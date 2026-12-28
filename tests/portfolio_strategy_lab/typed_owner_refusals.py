@@ -34,6 +34,9 @@ EXCLUDED_POSITIVE = {
     "alphalattice.control.product_host.composition.decision_advancement._Cancelled": (
         "decision_advancement.py:286; private cancellation control flow, with no code protocol"
     ),
+    "alphalattice.control.task_control.source_authoring.Unsound": (
+        "a data source's own check, which `plugin verify` answers as its fault and never raises"
+    ),
     "alphalattice.control.product_host.plugins.authoring._Fault": (
         "authoring.py:230,329; private verify control flow, caught in verify_plugin and "
         "answered as its FAILED check, never raised past it"

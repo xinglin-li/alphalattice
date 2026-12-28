@@ -1,0 +1,139 @@
+{
+  "name": {
+    "en": "Strategy test",
+    "zh": "策略检验"
+  },
+  "commands": [
+    "strategy judge",
+    "strategy show",
+    "strategy install",
+    "strategy check",
+    "strategy days"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Runs a strategy day by day over the past, and tests whether its excess return is significant.",
+      "zh": "在历史行情中逐日回测，检验超额收益是否显著。"
+    },
+    "unfit": {
+      "en": "It does not start a strategy. Ask your agent to put one that passed to work.",
+      "zh": "不会启用策略。通过检验的策略，可让智能体启用。"
+    },
+    "methods": [
+      {
+        "id": "strategy-lead",
+        "of": [
+          "lead",
+          "word",
+          "word_today",
+          "at_costs",
+          "since_written"
+        ]
+      },
+      {
+        "id": "added-to-earlier-files",
+        "of": [
+          "before_it"
+        ],
+        "when": {
+          "en": "Where other files were judged before it on the same list.",
+          "zh": "同一股票池此前已检验过其他文件时。"
+        }
+      },
+      {
+        "id": "total-return",
+        "of": [
+          "strategy",
+          "held_list",
+          "years"
+        ]
+      },
+      {
+        "id": "annualized-volatility",
+        "of": [
+          "strategy",
+          "held_list"
+        ]
+      },
+      {
+        "id": "maximum-drawdown",
+        "of": [
+          "strategy",
+          "held_list"
+        ]
+      },
+      {
+        "id": "sharpe-ratio",
+        "of": [
+          "strategy",
+          "held_list"
+        ]
+      },
+      {
+        "id": "rank-correlation",
+        "of": [
+          "ranking",
+          "lately",
+          "months"
+        ],
+        "when": {
+          "en": "For a model, in place of a strategy's lead.",
+          "zh": "仅用于模型，代替策略的超额收益。"
+        }
+      },
+      {
+        "id": "block-error",
+        "of": [
+          "ranking",
+          "first_names"
+        ],
+        "when": {
+          "en": "For a model, in place of a strategy's lead.",
+          "zh": "仅用于模型，代替策略的超额收益。"
+        }
+      },
+      {
+        "id": "bar-for-tries",
+        "of": [
+          "ranking"
+        ],
+        "when": {
+          "en": "For a model, in place of a strategy's lead.",
+          "zh": "仅用于模型，代替策略的超额收益。"
+        }
+      },
+      {
+        "id": "chance-score",
+        "of": [
+          "chance"
+        ],
+        "when": {
+          "en": "Where a chance was given before the test.",
+          "zh": "检验前已给出概率时。"
+        }
+      }
+    ],
+    "as_held": [
+      "sessions_missing",
+      "files_tried",
+      "names_read",
+      "days_left_out",
+      "days_cut",
+      "days_asked_again",
+      "days_read",
+      "fits_read",
+      "members_without_a_price",
+      "priced",
+      "costs"
+    ],
+    "glyph": "judge",
+    "picture": "beyond-luck",
+    "reads": [
+      "PRICES",
+      "FILES"
+    ],
+    "writes": [
+      "RESULTS"
+    ]
+  }
+}

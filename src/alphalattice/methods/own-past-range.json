@@ -1,0 +1,99 @@
+{
+ "id": "own-past-range",
+ "version": 1,
+ "name": {
+  "en": "One-day return range from historical returns",
+  "zh": "基于历史收益的单日区间"
+ },
+ "question": {
+  "en": "How far might the price move by the next close?",
+  "zh": "到下一个收盘时，价格可能变动多少？"
+ },
+ "asks": {
+  "en": [
+   "prediction interval",
+   "price range tomorrow",
+   "filtered historical simulation",
+   "80% range"
+  ],
+  "zh": [
+   "预测区间",
+   "明天价格区间",
+   "滤波历史模拟",
+   "会涨跌多少"
+  ]
+ },
+ "gives": {
+  "en": "An estimated range for the next session’s return.",
+  "zh": "下一个交易日收益率的估计区间。"
+ },
+ "how": {
+  "en": "Divide each of the last {tail} daily log returns by the volatility known at the previous close. Take the {low:.0%} and {high:.0%} quantiles, multiply each by current volatility and convert the bounds to simple returns.",
+  "zh": "将最近 {tail} 个交易日的对数收益率分别除以前一日收盘时已知的波动率。取 {low:.0%} 和 {high:.0%} 分位数，分别乘以当前波动率，再换算成简单收益率，得到区间上下限。"
+ },
+ "numbers": {
+  "tail": "alphalattice.tools.foretell.work:TAIL",
+  "low": "alphalattice.tools.foretell.work:ENDS.0",
+  "high": "alphalattice.tools.foretell.work:ENDS.1",
+  "begin": "alphalattice.tools.foretell.work:BEGIN"
+ },
+ "sources": [
+  "barone"
+ ],
+ "ours": {
+  "en": "The published method simulates entire paths. AlphaLattice uses the two quantiles of the daily distribution.",
+  "zh": "原方法模拟完整路径。这里仅取单日分布的两个分位数。"
+ },
+ "why": {
+  "en": "The stock’s own extreme moves help set the bounds. A normal distribution can give too narrow a range.",
+  "zh": "使用该股自身的极端涨跌确定区间。按正态分布估计的区间可能偏窄。"
+ },
+ "aside": {
+  "en": "Assuming normal returns throughout.",
+  "zh": "只使用正态分布估计区间。"
+ },
+ "assumes": {
+  "en": "The distribution of volatility-adjusted daily returns is stable over the year.",
+  "zh": "假定按波动率调整后的日收益率在一年内分布相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "Scheduled events such as quarterly earnings announcements can affect the range.",
+   "zh": "季度财报发布等已知日期的事件可能影响区间。"
+  },
+  "seen": {
+   "en": "The result notes that the estimate does not account for scheduled events.",
+   "zh": "结果会注明估计区间未考虑事件日期。"
+  },
+  "then": {
+   "en": "Check the earnings calendar alongside the range.",
+   "zh": "结合财报日历解读区间。"
+  }
+ },
+ "needs": {
+  "en": "The volatility estimate starts with {begin} daily returns. The bounds use {tail} subsequent returns.",
+  "zh": "先用 {begin} 个日收益率初始化波动率，再用 {tail} 个日收益率估计区间上下限。"
+ },
+ "parts": [
+  "ewma-volatility"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "In simulations, coverage was within 4 percentage points of 8 in 10.",
+    "zh": "随机模拟中，区间命中率与 80% 相差不超过 4 个百分点。"
+   },
+   "test": "tests/unit/tools/foretell/test_work.py::test_eight_in_ten_ranges_hold_on_returns_drawn_at_random"
+  },
+  {
+   "against": {
+    "en": "Each request backtests up to ten years of history, using only earlier data for each range.",
+    "zh": "每次查询都用自身近十年的数据回测，每个区间只使用起点之前的数据。"
+   },
+   "test": "tests/unit/tools/foretell/test_work.py::test_how_ranges_held_is_replayed_on_days_none_of_them_knew"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.foretell.work:_range"
+ ]
+}

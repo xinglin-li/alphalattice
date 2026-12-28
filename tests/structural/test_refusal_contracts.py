@@ -24,6 +24,26 @@ def test_every_refusal_the_client_raises_has_its_own_words() -> None:
         words = cli_contract.refusal_words(code)
         assert words.get("detail") not in (None, "", code) and words.get("next_action"), code
 
+    for suffix in (
+        "checkpoint_binding_mismatch",
+        "workspace_manifest_changed",
+        "package_or_model_epoch_mismatch",
+        "checkpoint_lineage_mismatch",
+        "universe_not_admitted",
+    ):
+        code = f"portfolio_update.{suffix}"
+        details = []
+        for lang in ("en", "zh"):
+            token = cli_contract.ANSWER_LANGUAGE.set(lang)
+            try:
+                words = cli_contract.refusal_words(code)
+                assert words.get("detail") and words["detail"] != code, (code, lang)
+                assert words.get("next_action"), (code, lang)
+                details.append(words["detail"])
+            finally:
+                cli_contract.ANSWER_LANGUAGE.reset(token)
+        assert details[0] != details[1], code
+
 
 def test_every_task_stop_sentence_fits_its_bound_and_reads_whole() -> None:
     """Every task stop sentence fits its bound and reads whole."""
@@ -151,7 +171,7 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
         ("interface/local_application/cli_contract.py", "host_checked"): (
             "a no-Host answer's command that serves the workspace it checked"
         ),
-        ("interface/local_application/cli_contract.py", "terminal_serve_command"): (
+        ("interface/local_application/cli_contract.py", "_terminal_prefix"): (
             "the shared configure and Host-refusal serve command names its workspace"
         ),
         ("interface/local_application/cli_contract.py", "entry"): (

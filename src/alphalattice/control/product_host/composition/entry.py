@@ -9,7 +9,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     DataRootInvalid,
@@ -94,18 +94,25 @@ def plugin(
     workspace: Path, command: tuple[str, str], name: str, **chosen: str
 ) -> dict[str, object]:
     """Write or check a workspace's own code, with no Host and no confirmation: a plugin
-    (`plugin new`, `plugin verify`), a strategy or a model (`strategy new`, `model check`)."""
+    (`plugin new`, `plugin library`, `plugin record`, `plugin verify`), a strategy or a model
+    (`strategy new`, `model check`)."""
     if command[0] in {"strategy", "model"}:
         return _own_file(workspace, command, name, **chosen)
     from alphalattice.control.product_host.plugins.authoring import (  # lazy: a plugin call only
+        library_plugin,
         new_plugin,
+        record_plugin,
         verify_plugin,
     )
 
     _bound_module(new_plugin.__module__)
-    answer: dict[str, object] = (new_plugin if command[1] == "new" else verify_plugin)(
-        workspace, name
-    )
+    runs: dict[str, Callable[..., dict[str, object]]] = {
+        "new": new_plugin,
+        "library": library_plugin,
+        "record": record_plugin,
+        "verify": verify_plugin,
+    }
+    answer: dict[str, object] = runs[command[1]](workspace, name, **chosen)
     return answer
 
 
@@ -376,6 +383,38 @@ def workspace_read_binding(workspace: Path) -> Iterator[None]:
         yield
 
 
+def run_line(line: list[str]) -> int:
+    """Run one command line in this process, whose workspace its caller has bound. It starts no
+    Host: what holds a terminal is refused before it comes here."""
+
+    def refuse_serve(_arguments: list[str]) -> int:
+        raise ValueError("a line run for another starts no Host")
+
+    return _command(line, line, refuse_serve, partial(_bind_workspace_data_root, named=False))
+
+
+def _command(
+    arguments: list[str],
+    line: list[str],
+    serve_with: Callable[[list[str]], int],
+    bind_data_root: Callable[..., Any],
+) -> int:
+    from alphalattice.interface.local_application.cli import main as root  # lazy: CLI dispatch
+
+    return int(
+        root(
+            arguments,
+            serve=serve_with,
+            restore=restore,
+            sandbox=sandbox,
+            plugin=plugin,
+            bind_data_root=bind_data_root,
+            open_tryout_workspace=partial(_open_tryout_workspace, bind=bind_data_root),
+            original_line=line,
+        )
+    )
+
+
 def _run(argv: list[str] | None, *, example: bool) -> int:
     from alphalattice.interface.local_application import thin_cli  # lazy: command dispatch
 
@@ -401,24 +440,12 @@ def _run(argv: list[str] | None, *, example: bool) -> int:
                 )
 
                 return delivery_lost(arguments, error)
-        from alphalattice.interface.local_application.cli import main as root  # lazy: CLI dispatch
         from alphalattice.interface.local_application.native_usage import (  # lazy: full CLI
             native_host_scope,
         )
 
         with native_host_scope(_agent_host_profile):
-            result = int(
-                root(
-                    arguments,
-                    serve=serve,
-                    restore=restore,
-                    sandbox=sandbox,
-                    plugin=plugin,
-                    bind_data_root=bind_data_root,
-                    open_tryout_workspace=partial(_open_tryout_workspace, bind=bind_data_root),
-                    original_line=line,
-                )
-            )
+            result = _command(arguments, line, serve, bind_data_root)
         sys.stdout.flush()  # noqa: TID251  # detect a closed CLI output pipe
         return result
     except thin_cli.HostStartRefusal as error:
@@ -483,7 +510,7 @@ def _run(argv: list[str] | None, *, example: bool) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.1",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.2",
                         ]
                     ),
                     "interpreter": sys.executable

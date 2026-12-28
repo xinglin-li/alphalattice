@@ -91,6 +91,7 @@
       ],
       "inputs": [
         "config/registries/caches.json",
+        "src/devtools/pipeline/cache_census.py",
         "src/devtools/pipeline/facets.py"
       ]
     },
@@ -2595,6 +2596,11 @@
       "admitted": "2026-12-15: admitted, agent_eval's integration share moving 295/335 -> 271/306: retired code's tests removed, and one unchanged test moved by the layout rule."
     },
     {
+      "budget": "pyramid:market_data_ops",
+      "value": "148/199 -> 154/207",
+      "admitted": "2026-12-26: admitted, market_data_ops' integration share rising 148/199 -> 154/207 for the prices of the companies no list holds: each of the six needs the real market store and world, which a unit test cannot reach under the layer contract."
+    },
+    {
       "budget": "pyramid:evaluation",
       "value": "39/230 -> 37/176",
       "admitted": "2026-12-23: the paid loop and its 54 tests leave, no integration test is added, and the ordinary ratchet judges later changes."
@@ -3031,14 +3037,17 @@
       "pattern": "tests/structural/test_schema_contract.py::*",
       "owner": "tests.structural",
       "inputs": [
+        "src/alphalattice/capabilities/data/errors.py",
         "src/alphalattice/foundation/data_layer/schema/*",
+        "src/alphalattice/foundation/data_layer/world_tables.py",
         "config/registries/test-sizes.json",
         "src/alphalattice/foundation/data_layer/log.py",
         "src/alphalattice/foundation/data_layer/project.py",
         "src/alphalattice/foundation/data_layer/root.py",
+        "src/alphalattice/protocols/research_authoring/selection.py",
         "src/devtools/testing/sizes.py"
       ],
-      "reason": "It judges only the DDL and its contract registry beside it, so a change elsewhere cannot move its verdict; the nightly runs it whole.",
+      "reason": "It checks the DDL, observation declarations and their schema readers, so the commit stage selects it for those inputs and the nightly runs it whole.",
       "escape_class": "a schema change that breaks a declared data-model rule",
       "review_date": "2026-12-17"
     }

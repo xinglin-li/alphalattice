@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from statsmodels.regression.linear_model import OLS
-from statsmodels.stats.sandwich_covariance import cov_hac
 
 from alphalattice.capabilities.validation.screening_statistics import FloatArray, newey_west_lag
 
@@ -36,6 +34,9 @@ def slopes_over_time(values: FloatArray, beside: FloatArray) -> SlopesOverTime:
         values: The series, one finite value a session in time order.
         beside: The others over the same sessions, a column each.
     """
+    from statsmodels.regression.linear_model import OLS  # lazy: only a fit
+    from statsmodels.stats.sandwich_covariance import cov_hac  # lazy: only a fit
+
     constant = np.ones(len(beside))
     fitted = OLS(values, np.column_stack((constant, beside)), missing="raise").fit()
     covariance = np.asarray(cov_hac(fitted, nlags=newey_west_lag(len(values)), use_correction=True))

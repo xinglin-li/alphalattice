@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from os.path import normcase
 from typing import Any, Final
 
+from alphalattice.foundation.data_layer.history_file_tries import SAID_IN_SCRIPTS
 from alphalattice.foundation.data_layer.log import HostLog
 
 _PAYLOAD: Final = "$.input.payload"
@@ -66,6 +67,7 @@ _STEPS: Final = (
     f" 'study', json_extract(k.record_json, '{_PLAN}.program.kind'), 'lifecycle', k.lifecycle,"
     " 'failure', json_extract(k.record_json, '$.failure_code'), 'asked_us', q.occurred_us,"
     " 'began_us', b.occurred_us, 'ended_us', e.occurred_us,"
+    f" 'trial', json_extract(k.record_json, '{_PAYLOAD}.trial'),"
     f" 'reads', json_object({_READS})) ORDER BY k.requested_seq) FROM task k"
     " JOIN definition_lineage l ON l.definition_id = k.type_id"
     " JOIN event q ON q.seq = k.requested_seq LEFT JOIN event b ON b.seq = k.started_seq"
@@ -74,7 +76,8 @@ _STEPS: Final = (
     " JOIN trial t ON t.trial_id = w.trial_id WHERE w.goal_id = ?1)),"
     " 'tries', (SELECT json_group_array(json_object('trial', t.trial_id, 'state', t.state,"
     " 'asked_us', s.occurred_us, 'began_us', e.started_us, 'ended_us', e.occurred_us,"
-    " 'chance', (SELECT p.confidence FROM prediction p WHERE p.trial_id = t.trial_id LIMIT 1))"
+    " 'chance', (SELECT p.confidence FROM prediction p WHERE p.trial_id = t.trial_id LIMIT 1),"
+    f" 'scripts', {SAID_IN_SCRIPTS})"
     " ORDER BY s.seq) FROM hypothesis h JOIN event s ON s.seq = h.stated_seq"
     " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id JOIN trial t"
     " ON t.trial_id = coalesce(own.trial_id, json_extract(s.attrs, '$.trial_id'))"
@@ -123,11 +126,12 @@ def steps_kept(log: HostLog, goal: str, traces: Sequence[str]) -> dict[str, list
         traces: The traces of its calls, which an answer and a question came in by.
 
     Returns:
-        `tasks`, each with what its plan says it `reads`; `tries`, the strategy files it asked for,
-        with the `chance` its agent gave each; `answers`, what each of its readers wrote, by its
-        `bundle`; `handed`, what each was handed and gave back; `asked`, the questions put to the
-        person and when they were answered; `notes`, the reviews written of it; `refused`, why each
-        refused call was; and `floors`, the committees that sat for it.
+        `tasks`, each with what its plan says it `reads` and the `trial` it judges; `tries`, the
+        strategy files it asked for, with the `chance` its agent gave each and how many versions it
+        said its `scripts` compared before; `answers`, what each of
+        its readers wrote, by its `bundle`; `handed`, what each was handed and gave back; `asked`,
+        the questions put to the person and when they were answered; `notes`, the reviews written of
+        it; `refused`, why each refused call was; and `floors`, the committees that sat for it.
     """
     found = log.read(_STEPS, (goal, json.dumps(list(traces))))
     held: dict[str, list[Any]] = json.loads(found[0][0])

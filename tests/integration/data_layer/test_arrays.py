@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 from contextlib import closing
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -38,9 +39,9 @@ def _workspace(log: Any, name: str) -> str:
 def test_a_digest_kept_again_with_another_dtype_is_refused_by_name() -> None:
     """Equal bytes are one array only with one dtype and shape: the log's profile refuses more."""
     lane = np.array([1.0, 2.0])
-    history.keep_array({"value": lane})
+    history.keep_array({"value": lane}, use="score")
     with pytest.raises(DataError) as refused:
-        history.keep_array({"value": lane.view("<i8")})
+        history.keep_array({"value": lane.view("<i8")}, use="score")
     assert refused.value.failure.code == "data_layer.array_digest_reused"
     assert history.read_array(arrays.digest({"value": lane}), packed=True) == lane.tobytes()
 
@@ -72,7 +73,7 @@ def test_two_workspaces_citing_one_lane_hold_one_body(
     lane = {"value": np.arange(5.0)}
     with verified_file_scope():
         for workspace in (_workspace(log, "w1"), _workspace(log, "w2"), "w1", "w2"):
-            arrays.keep(root, log, lane, workspace=workspace)
+            arrays.keep(root, log, lane, workspace=workspace, use="score")
         _check_the_host_reuses_only_a_proved_decode(root, lane)
     holds = log.read("SELECT root_kind, root_id FROM live_ref ORDER BY root_id")
     assert [tuple(row) for row in holds] == [("workspace", "w1"), ("workspace", "w2")]
@@ -82,7 +83,7 @@ def test_two_workspaces_citing_one_lane_hold_one_body(
     workspaces = ("w1", "w2")
     for workspace in (*workspaces, *workspaces):
         digest = history.keep_alpha_part(
-            "a" * 64, "layout", lambda: b"body", upgrade_owner=(log, root, workspace)
+            "a" * 64, "layout", lambda: b"body", upgrade_owner=(log, root, workspace), use="score"
         )
     link = history._alpha_part_link(log.read, "a" * 64, "layout")
     assert link is not None and digest == link[2]
@@ -138,7 +139,7 @@ def _check_collected_array_can_be_kept_again(
                 "write_table",
                 lambda *args, **kw: encode(*args, **{**kw, "compression": arrays.EARLIER_CODEC}),
             )
-        digest = arrays.keep(root, log, lane, workspace=None)
+        digest = arrays.keep(root, log, lane, workspace=None, use="score")
     artifact = arrays.describe(lane).artifact_id
     path = root / "blobs" / artifact
     original = path.read_bytes()
@@ -175,7 +176,7 @@ def _check_collected_array_can_be_kept_again(
     with monkeypatch.context() as held:
         if queued:
             held.setattr(os, "replace", held_target)
-        assert arrays.keep(root, log, lane, workspace=workspace) == digest
+        assert arrays.keep(root, log, lane, workspace=workspace, use="score") == digest
     assert not log.read(pending, (deletion,))
     profile = arrays.profile(log.read, digest)
     assert profile is not None
@@ -205,14 +206,14 @@ def _check_a_size_matching_neither_encoding_is_refused(monkeypatch: pytest.Monke
                 *args, **{**kw, "compression": arrays.EARLIER_CODEC, "write_statistics": True}
             ),
         )
-        arrays.keep_packed(root, log, payload, workspace=None)
+        arrays.keep_packed(root, log, payload, workspace=None, use="score")
     artifact = arrays.describe_packed(payload).artifact_id
     with closing(open_store_fixture(root, log)) as port, monkeypatch.context() as elapsed:
         after_window = log.clock() + timedelta(days=40) // timedelta(microseconds=1)
         elapsed.setattr(log, "clock", lambda: after_window)
         assert port.collect_unheld() == [artifact]
     with pytest.raises(DataError) as refused:
-        arrays.keep_packed(root, log, payload, workspace=_workspace(log, "rebuilds"))
+        arrays.keep_packed(root, log, payload, workspace=_workspace(log, "rebuilds"), use="score")
     assert refused.value.failure.code == "data_layer.array_restore_mismatch"
     state = "SELECT body_state FROM artifact WHERE artifact_id = ?"
     assert log.read(state, (artifact,))[0][0] == "collected"
@@ -227,7 +228,7 @@ def _check_a_workspace_copy_streams_a_large_parquet_body(
     log, root = history.held(), history.data_root()
     workspace = _workspace(log, "streamed")
     lane = {"value": np.random.default_rng(7).integers(0, 2**32, 400_000, dtype=np.uint32)}
-    digest = arrays.keep(root, log, lane, workspace=workspace)
+    digest = arrays.keep(root, log, lane, workspace=workspace, use="score")
     body = root / "blobs" / arrays.describe(lane).artifact_id
     assert body.stat().st_size > 1024 * 1024
     expected = FileDigestTrust.fresh_digest(body)
@@ -263,11 +264,15 @@ def test_a_workspace_copy_reads_the_lanes_it_carries_on_its_own_root(
     log, root = history.held(), history.data_root()
     held = history.workspace_on_log(source, "source")
     lane = {"value": np.array([np.nan, -0.0])}
-    columns = arrays.keep(root, log, lane, workspace=held)
-    packed = arrays.keep_packed(root, log, b"legacy", workspace=held)
+    columns = arrays.keep(root, log, lane, workspace=held, use="score")
+    packed = arrays.keep_packed(root, log, b"legacy", workspace=held, use="score")
     alpha_content = fixture_digest("carried-alpha")
     alpha = history.keep_alpha_part(
-        alpha_content, "alpha-layout", lambda: b"alpha body", upgrade_owner=(log, root, held)
+        alpha_content,
+        "alpha-layout",
+        lambda: b"alpha body",
+        upgrade_owner=(log, root, held),
+        use="score",
     )
     for name, data in (("dir/b", b"B"), ("dir/a", b"A"), ("dir/c", b"C")):
         history.keep_workspace_file(held, name, data)
@@ -310,7 +315,7 @@ class _Refused(Exception):
 
 def _kept_then_refused(log: Any, root: Path, lane: dict[str, Any]) -> None:
     with recorded_apart(), log.unit():
-        arrays.keep(root, log, lane, workspace=None, durable=False)
+        arrays.keep(root, log, lane, workspace=None, durable=False, use="score")
         raise _Refused
 
 
@@ -345,7 +350,7 @@ def _first_rename_refused(
             with monkeypatch.context() as observed:
                 observed.setattr(os, "fsync", record_sync)
                 for lane in lanes:
-                    arrays.keep(root, log, lane, workspace=None, durable=False)
+                    arrays.keep(root, log, lane, workspace=None, durable=False, use="score")
                 staged = tuple((root / "blobs").glob(f".*{arrays.STAGED}"))
                 assert len(staged) == len(lanes)
                 assert all(
@@ -404,13 +409,14 @@ def test_an_alpha_part_held_at_its_commit_is_placed_by_its_next_use(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """No restart: whichever door meets the committed part next finds its body in its place."""
-    keep, layout = history_alpha_arrays.keep_packed_alpha_part, "layout/1"
+    keep = partial(history_alpha_arrays.keep_packed_alpha_part, use="score")
+    layout = "layout/1"
     doors = (
         lambda digest, _: history.array_body_path(digest),
         lambda digest, _: history.alpha_part_body_path(digest, layout),
         lambda digest, _: history_alpha_arrays.hold_alpha_part(digest, layout),
         lambda _, part: keep(layout, part),
-        lambda _, part: history.keep_array(packed=part),
+        lambda _, part: history.keep_array(packed=part, use="score"),
     )
     log, replace = history.held(), os.replace
     for n, door in enumerate(doors):

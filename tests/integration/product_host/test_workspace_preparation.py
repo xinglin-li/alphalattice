@@ -358,6 +358,20 @@ def test_stage_file_replace_outlives_a_momentary_sharing_violation(
         assert list(target.parent.iterdir()) == [target]
         before = target.read_bytes()
 
+        # A STATUS read that meets the replace itself waits it out, on Windows a refused open.
+        real_read, met = Path.read_text, []
+
+        def replaced_meanwhile(path, *args, **kwargs):
+            if path == target and not met:
+                met.append(path)
+                raise PermissionError("being replaced")
+            return real_read(path, *args, **kwargs)
+
+        with monkeypatch.context() as during:
+            during.setattr(Path, "read_text", replaced_meanwhile)
+            assert app._load(task.task_id, "progress", optional=True) == values
+        assert met == [target]
+
         def refused(source, destination):
             if Path(destination).parent == target.parent:
                 calls.append(Path(destination))

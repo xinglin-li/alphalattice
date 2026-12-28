@@ -34,10 +34,12 @@ const LiveWatch = (() => {
 
   const way = (x, id) => ({page: 'strategies', extra: {strategy: x?.key || id}}); // and opens by that name
 
-  /* Why the schedule could not run its day, in the refusal's own words, until its day runs or the next session begins. */
+  /* Why the schedule could not run its day, in the refusal's own words, until its day runs or the next session begins. A list that
+   * was not published says its own sentence and what refused it: the day itself ran. */
   const refusedDay = ({refused_day: day}) => {
     if (!day) return '';
-    const {failure_code: code = '', detail = ''} = day.outcome, [name, subject] = code.split(':');
+    const {failure_code: code = '', detail = '', cause = ''} = day.outcome, [name, subject] = code.split(':');
+    if (name === 'research_update.list_not_published') return [t(name, {subject}), explainCode(cause)].filter(Boolean).join(' ');
     return say('refused_day', {why: catalogWord(name) ? t(name, {subject}) : detail ? t(detail) : code});
   };
   const nameOf = (x, id) => x?.name || (labelOf(id) ? labelWords(labelOf(id)) : id); // one whose backtest was not read has its label, or the name it runs by
@@ -50,9 +52,9 @@ const LiveWatch = (() => {
     const told = (of) => (row) => value ? of(row) : Board.bar(), figure = (key, word, of, rest) => ({key, word, say: told(of), width: 'number', ...rest});
     return Board.card('at_work', {name: say('at_work'), ic: 'layers'}, error ? Board.unread(say('not_read'), 'watch-again') : DataTable.render('at_work', {label: say('at_work'), rows, key: idOf, here: rows.length > 1 ? here?.runs_as : '', plain: true, ...(rows.some((row) => row.refused_day) && {under: refusedDay}),
       open: (row) => way(known.get(idOf(row)), idOf(row)),
-      columns: [{key: 'name', word: say('name'), say: (row) => nameOf(known.get(idOf(row)), idOf(row))},
-        figure('days', say('days'), (row) => row.days ? count(row.days.counted) : ''), figure('month', say('month'), (row) => share(row.last_month?.excess), {width: 'figures', under: (row) => row.last_month?.usual ? html`${say('range_word')}<br>${range(row.last_month.usual)}` : ''}), figure('range', say('range_word'), (row) => range(row.last_month?.usual), {width: 'figures', least: 2}),
-        figure('fall', say('fall'), (row) => share(row.fall?.now), {width: 'figures', under: (row) => row.fall ? say('deepest_is', {value: share(row.fall.deepest_of_history)}) : ''}), figure('deepest', say('deepest'), (row) => share(row.fall?.deepest_of_history), {least: 2}), {key: 'state', word: say('state'), say: told((row) => STATES[row.state](row))}]}));
+      columns: [{key: 'name', word: say('name'), width: 'rest', say: (row) => nameOf(known.get(idOf(row)), idOf(row))},
+        figure('days', say('days'), (row) => row.days ? count(row.days.counted) : '', {width: 'figures'}), figure('month', say('month'), (row) => share(row.last_month?.excess), {width: 'figures', under: (row) => row.last_month?.usual ? html`${say('range_word')}<br>${range(row.last_month.usual)}` : ''}), figure('range', say('range_word'), (row) => range(row.last_month?.usual), {width: 'figures', least: 2}),
+        figure('fall', say('fall'), (row) => share(row.fall?.now), {width: 'figures', under: (row) => row.fall ? say('deepest_is', {value: share(row.fall.deepest_of_history)}) : ''}), figure('deepest', say('deepest'), (row) => share(row.fall?.deepest_of_history), {width: 'figures', least: 2}), {key: 'state', word: say('state'), say: told((row) => STATES[row.state](row))}]}));
   }
 
   /* ---- the one in view: its excess in the range its history gives, and its fall beside the deepest of that history ---- */
@@ -66,7 +68,7 @@ const LiveWatch = (() => {
     const {course, days, since_work: came, fall} = v, few = v.state === 'TOO_FEW_DAYS', at = course.findIndex((one) => one.day === v.below_since);
     const line = (key, word, of, rest) => Chart.lines(`watch-${key}:${x.key}`, {days: course.map((one) => one.day), lines: [{kind: 'ours', name: word, values: course.map(of)}], draws: 'level', words: Chart.parts, label: word, ended: false, ...rest});
     const usual = few ? null : {name: say('range_word'), low: course.map((one) => one.usual.low), high: course.map((one) => one.usual.high)}, rest = isBlank(uncounted(days)) ? '' : html`<span>${uncounted(days)}</span>`, against = say('against_' + v.benchmark.toLowerCase()), beside = html`<span class="plot-beside">${usual ? Chart.ground(usual.name, say('range_what')) : ''}<span>${against}</span>${rest}</span>`;
-    const told = few ? days.counted ? pluralText(days.counted, 'workbench.page.watch_few_days_one', 'workbench.page.watch_few_days', {n: count(days.counted), needed: count(days.needed)}) : say('no_days', {needed: count(days.needed)}) : v.below_since ? since(v) : say('usual_days', {n: count(days.counted)});
+    const told = few ? days.counted ? t('workbench.page.watch_few_days', {n: count(days.counted), needed: count(days.needed)}) : say('no_days', {needed: count(days.needed)}) : v.below_since ? since(v) : say('usual_days', {n: count(days.counted)});
     if (!came) return Board.card('since', {name, ic: 'rise'}, html`<p>${told}</p>${rest ? html`<p>${rest}</p>` : ''}`); // no figure yet, so the sentence is the answer
     const own = Board.card('since', {name, ic: 'rise', value: share(came.excess), note: told}, line('excess', say('excess'), (one) => one.excess, {usual, since: at >= 0 ? {at, name: say('from', {day: v.below_since.slice(5)})} : null, ...(course.length > 1 ? {beside} : {mark: {value: 0, name: against}, beside: rest})}));
     return few ? own : pair(own, Board.card('since_fall', {name: say('fall_since'), ic: 'below', value: share(fall.now), note: say('fall_note')}, line('fall', say('fall_since'), (one) => one.fall, {mark: {value: fall.deepest_of_history, name: say('deepest_is', {value: share(fall.deepest_of_history)})}})));

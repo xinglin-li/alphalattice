@@ -1,0 +1,55 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:d64fbbd55df1b52b6071e38c3dfde3614ce7132db6b0f4a8d81872760c287946",
+   "successor": "blake3:41ed67c724aa88bd69dec6a2d202afae731b01a7f7a1b119ddf68022578f129d",
+   "change": "What is kept in memory goes by the workspace, not its folder",
+   "reason": "the key of five memories"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:16347de0dc1ec4c4ecd400a201810f35489cb912e61e6deab5ef88ab0f80dad2",
+   "successor": "blake3:e1b841583fbf21b6cbef9cda16a2e0e27267f778444e271149624bc8463d1066",
+   "change": "What is kept in memory goes by the workspace, not its folder",
+   "reason": "the key of five memories"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:33aa0313715f60ec8ab13579131753ce41353a0e6ea6ff3a3ca7c16d32d38aae",
+   "successor": "blake3:86c9ec35337ac0a9b350f13aced02d67051d6b544b5357e7ba61dc44d9b49f02",
+   "change": "What is kept in memory goes by the workspace, not its folder",
+   "reason": "the key of five memories"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:9a5907830b6e9d9110d9093f3f9198b1a7d8a4f50311de6a95e63e15aa468581",
+   "successor": "blake3:b377edd9950479bc7f643baeb37014eae1c3652da7f9b976f9c37ef6ac0776c2",
+   "change": "What is kept in memory goes by the workspace, not its folder",
+   "reason": "the key of five memories"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:f92d3bf1746e5be7505cb0f512bfaad6cc8302727661d5427ae5ca6dcf409811",
+   "successor": "blake3:26566afb67361f1a4f181a6ef7885ec149d3741288e0fea180a7c2c65cdfd38a",
+   "change": "What is kept in memory goes by the workspace, not its folder",
+   "reason": "the key of five memories"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:e1e6c160374bf712e5a1ab40455d53b2f715d103008aff233bb9b178336b522a",
+   "successor": "blake3:554403690fba920f4f4f69e9ee5c2b5bfe9d1ba7760a71828de7b96ffdd4b3bc",
+   "change": "What is kept in memory goes by the workspace, not its folder",
+   "reason": "the key of five memories"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:3817156828066f8e7aedafe3fc180e7e068c30dea5305309133ba4eee61338d3",
+   "successor": "blake3:3c4358d49b02ebd8bbe2f8aed5f9d1938bc523341b3c01ab0b13fbfc7c134552",
+   "change": "What is kept in memory goes by the workspace, not its folder",
+   "reason": "the key of five memories"
+  }
+ ]
+}

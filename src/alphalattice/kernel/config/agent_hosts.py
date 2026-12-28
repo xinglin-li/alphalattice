@@ -38,6 +38,9 @@ class AgentHost(NamedTuple):
     start_member: str | None = None
     """The app's own call that starts a helper for one member's part, `{role}` its card. Without
     one the session's own agent does each part itself, one after another."""
+    serve: str | None = None
+    """How a session of it keeps a Host running where its shell ends a detached one; without one
+    the start goes to a terminal."""
     home_variable: str | None = None
     """The environment variable that moves the app's own folder."""
     provider: str | None = None

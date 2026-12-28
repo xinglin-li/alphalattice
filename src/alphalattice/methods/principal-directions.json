@@ -1,0 +1,137 @@
+{
+ "id": "principal-directions",
+ "version": 1,
+ "name": {
+  "en": "Effective risk directions (principal component analysis)",
+  "zh": "有效风险方向数（主成分分析）"
+ },
+ "question": {
+  "en": "How many distinct directions account for the portfolio’s risk?",
+  "zh": "组合风险分散在多少个方向上？"
+ },
+ "asks": {
+  "en": [
+   "PCA",
+   "principal components",
+   "effective number of bets",
+   "independent bets"
+  ],
+  "zh": [
+   "主成分",
+   "独立方向",
+   "有效方向数",
+   "是不是同一个赌注"
+  ]
+ },
+ "gives": {
+  "en": "The effective number of independent risk directions in the portfolio.",
+  "zh": "组合承担的有效独立风险方向数。"
+ },
+ "how": {
+  "en": "Apply principal component analysis to at most {history:,} sessions of daily holding returns. Compute each component’s share of portfolio variance using current weights. Combine components whose eigenvalues reach at least {same:.0%} of the largest in their group. The effective count is the reciprocal of the sum of squared group shares. Report each half of the history separately when enough data are available.",
+  "zh": "用持仓的日收益率做主成分分析，最多取最近 {history:,} 个交易日。按当前持仓权重计算各主成分对组合方差的贡献占比。将特征值不低于组内最大值 {same:.0%} 的主成分合为一个方向。各方向占比平方和的倒数就是有效方向数。样本足够时，另列前后两半样本的结果。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Effective number of risk directions",
+    "zh": "有效风险方向数"
+   },
+   "tex": "N = \\frac{1}{\\sum_k p_k^2}, \\qquad p_k = \\frac{\\lambda_k (v_k^{\\top} w)^2}{w^{\\top} S w}",
+   "where": {
+    "en": "S is the covariance matrix of daily holding returns. Its eigenvalues are λₖ and its eigenvectors are vₖ. The weights are w, and pₖ is the share of portfolio variance in direction k. Add the shares of components whose eigenvalues are at least {same:.0%} of the largest in their group.",
+    "zh": "S 为持仓日收益率的协方差矩阵，λₖ 和 vₖ 分别为特征值和特征向量。w 为持仓权重，pₖ 为第 k 个方向的组合方差占比。特征值达到同组最大值 {same:.0%} 及以上的主成分合为一个方向，占比相加。"
+   }
+  }
+ ],
+ "numbers": {
+  "history": "alphalattice.tools.book_risk.work:HISTORY",
+  "year": "alphalattice.tools.book_risk.work:YEAR",
+  "same": "alphalattice.tools.book_risk.work:SAME_ROOT"
+ },
+ "sources": [
+  "pearson01"
+ ],
+ "ours": {
+  "en": "AlphaLattice uses the inverse sum of squared shares. Later studies use entropy instead.",
+  "zh": "AlphaLattice 以占比平方和的倒数计数。后续文献采用熵来度量。"
+ },
+ "library": [
+  "sklearn.decomposition.PCA"
+ ],
+ "guide": {
+  "distribution": "scikit-learn",
+  "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+  "path": "doc/modules/decomposition.rst",
+  "section": "Exact PCA and probabilistic interpretation",
+  "address": "https://scikit-learn.org/stable/modules/decomposition.html#exact-pca-and-probabilistic-interpretation"
+ },
+ "why": {
+  "en": "Holdings in different sectors can share a common source of risk.",
+  "zh": "可识别跨行业的共同风险。"
+ },
+ "aside": {
+  "en": "Unweighted principal component variance shares ignore portfolio weights.",
+  "zh": "常规主成分方差解释比例未考虑持仓权重。"
+ },
+ "assumes": {
+  "en": "Correlations between holdings are stable over the sample.",
+  "zh": "样本期内持仓间的相关性保持稳定。"
+ },
+ "fails": {
+  "when": {
+   "en": "Correlations can rise sharply during market declines.",
+   "zh": "市场急跌时，持仓间的相关性可能上升。"
+  },
+  "seen": {
+   "en": "The estimates for the two halves of the sample differ substantially.",
+   "zh": "前后两半样本的估计结果相差较大。"
+  },
+  "then": {
+   "en": "Check the estimate for the more recent half.",
+   "zh": "参考后半段的估计结果。"
+  }
+ },
+ "needs": {
+  "en": "The number of sessions with returns for every holding must be at least {year} and at least twice the number of holdings.",
+  "zh": "全部持仓均有收益率记录的交易日至少为 {year} 个，且不少于持仓数的两倍。"
+ },
+ "example": {
+  "given": {
+   "en": "Four holdings each have a weight of 25%. Three move together perfectly and the fourth moves independently.",
+   "zh": "四只股票各占 25%。三只完全同步，另一只独立波动。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "alike = np.array([[1, 1, 1, 0], [1, 1, 1, 0], [1, 1, 1, 0], [0, 0, 0, 1.0]])",
+   "weights = np.full(4, 0.25)",
+   "roots, ways = np.linalg.eigh(alike)",
+   "part = roots * (ways.T @ weights) ** 2",
+   "part /= part.sum()",
+   "print(f\"{part.max():.0%}\")",
+   "print(f\"{1 / (part @ part):.2f}\")"
+  ],
+  "prints": [
+   "90%",
+   "1.22"
+  ],
+  "means": {
+   "en": "The three correlated holdings account for 90% of portfolio variance. The four holdings represent 1.22 effective risk directions.",
+   "zh": "三只同步波动的股票贡献了组合方差的 90%。四只股票合计只有 1.22 个有效风险方向。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The check uses four identical holdings and one independent holding and reconciles the result with portfolio variance.",
+    "zh": "用四只走势相同的股票和一只独立波动的股票构造组合，核对各方向贡献之和与组合方差是否一致。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_risk_directions_follow_weights_and_stop_on_an_unpriced_holding"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:directions",
+  "alphalattice.tools.book_risk.work:_direction_shares"
+ ]
+}

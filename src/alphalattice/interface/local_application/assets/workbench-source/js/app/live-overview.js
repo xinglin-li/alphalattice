@@ -1,11 +1,10 @@
-/* The first page: the strategy's line with what the last day came to, under it the agent's work, then a card each for what
- * the day changed, what its review found, what it holds by industry, its ten largest and the research tried last. Each has
- * its picture and the way to its page, and a number stands once. The day is the Host's one value (`/api/workbench/today`),
- * read first; the strategies and the record are asked for once the day has come, and the research after them. */
+/* The first page gives one answer: what the last day came to, over the strategy's whole line. Under it a card each for what the
+ * day changed, what its review found and the agent's work, and then the research tried last. Each has the way to its page, and
+ * a number stands once. The day is the Host's one value (`/api/workbench/today`), read first; the strategies and the record are
+ * asked for once the day has come, and the research after them. */
 const LiveOverview = (() => {
   const say = (key, slots) => t('workbench.page.overview_' + key, slots);
   const way = (key, page, extra = {}) => link(say('open_' + key), page, 'text-btn', extra);
-  const before = (value) => value == null ? '' : say('before', {value});
 
   /* When the next update runs by itself, by the Host's own schedule; a press goes to its switch. */
   const SWITCH = ['settings', {row: 'researchUpdate'}], schedule = (v) => v.changed ? 'stopped' : v.status === 'DISABLED' ? 'off' : 'on';
@@ -31,7 +30,7 @@ const LiveOverview = (() => {
     if (!x && !failed && !(ran && x === undefined) && !v) return ''; // no day, and no strategy is known of
     const drawn = x && LiveStrategies.drawn(x, v), tested = drawn && say('tested', {ours: signedShare(drawn.ends.ours), name: x.against, index: signedShare(drawn.ends.index)});
     const day = r ? {value: r.ours, note: say('day', {day: r.day.slice(5), name: r.names[1], value: r.index})} : {value: tested || (v && x !== undefined ? LiveToday.say('unsettled') : ''), note: v ? waited(v) : ''};
-    return Board.card('strategy', {name: x?.name || v?.strategy || t(dockWord('strategies')), ...day, tools: html`${drawn?.lengths || ''}${way('strategy', 'strategies')}`}, x === undefined ? Board.held(true) : failed || drawn?.picture || '');
+    return Board.card('strategy', {name: x?.name || v?.strategy || t(dockWord('strategies')), ...day, tools: html`${drawn?.lengths || ''}${way('strategy', 'strategies')}`, answer: true}, x === undefined ? Board.held(true) : failed || drawn?.picture || '');
   }
 
   /* ---- the agent's work, in the order an owner reads it ---- */
@@ -44,13 +43,13 @@ const LiveOverview = (() => {
     return work(known('work_' + x.task_kind, codeWords(x.task_kind)), html`${say('step', {at: count(at), all: count(x.total_stage_count)})}${step ? ` \u00b7 ${step}` : ''}`, durationOf(x));
   }
   /* What waits on the person: an agent's questions with their choices, and one line that opens on whatever else waits. */
-  const waitsFor = (needs) => needs.unread ? LiveToday.say('needs_unread') : countText(needs.count, 'workbench.page.today_needs_one', 'workbench.page.today_needs');
+  const waitsFor = (needs) => needs.unread ? LiveToday.say('needs_unread') : t('workbench.page.today_needs', {n: count(needs.count)});
   const waits = (needs) => needs.count || needs.unread ? html`<p class="page-asks">${btn(html`${icon('warning')}${waitsFor(needs)}${icon('arrow')}`, 'card', 'needs', 'text-btn')}</p>` : '';
   /* An update that stopped stands before all else: its strategy, what it waits for, and its day. Prices in doubt lead to where they
    * are confirmed; whatever else stopped one leads to its report, which says how to go on. */
   const IN_DOUBT = 'data.truth_review_required', priced = (needs, x) => x.reason_code === IN_DOUBT && needs.prices;
   function halted(needs, x) {
-    const prices = priced(needs, x), why = prices ? countText(prices, 'workbench.page.overview_prices_one', 'workbench.page.overview_prices') : x.why;
+    const prices = priced(needs, x), why = prices ? t('workbench.page.overview_prices', {n: count(prices)}) : x.why;
     return work(LiveRecord.titleOf(x), Board.state('stopped', say('halted', {why})), (x.session || '').slice(5), prices ? {page: 'data'} : {page: 'requests', extra: {card: x.id}});
   }
   const WORTH = 2; // the few worth a look, by worth and never by date, a strategy below its history first; one alone beside an update that stopped
@@ -89,17 +88,11 @@ const LiveOverview = (() => {
     const n = v.reviewed_as?.levels.find((x) => x.level === 'watch').count, to = LiveToday.reviewAt(v);
     return Board.card('review', {name: LiveToday.say('review'), value: v.verdict ? LiveToday.verdictOf(v).words : LiveToday.unfinished(v), note: n ? say('risks', {n: count(n)}) : '', tools: way('review', to.page, to.extra)}, LiveToday.risks(v));
   }
-  /* The industry that weighs the most, over a bar an industry; a day whose industries are not known says how many it holds. */
-  function holdings(v) {
-    const held = count(v.counts.held), first = LiveToday.heaviest(v);
-    return Board.card('holdings', {name: LiveToday.say('holdings'), value: first ? `${first.name} ${first.share}` : held, note: first ? say('heaviest', {n: held}) : '', tools: way('holdings', 'portfolio', LiveToday.dayNamed())}, LiveToday.bySector(v));
-  }
-  const top = (v) => Board.card('top', {name: LiveToday.say('top'), value: v.top.now, note: before(v.top.before)}, LiveToday.largest(v));
   const tries = () => studied() === undefined ? '' : LiveTries.card((goal) => way('tries', 'portfolio-studies', {goal}));
-  /* The line leads, and the agent's work stands beside it. */
-  const beside = (...cards) => { const all = cards.filter((one) => one && !isBlank(one)); return all.length ? html`<div class="page-cards is-beside">${all}</div>` : ''; };
+  /* The cards under the answer, side by side. */
+  const row = (...cards) => { const all = cards.filter((one) => one && !isBlank(one)); return all.length ? html`<div class="page-cards is-row">${all}</div>` : ''; };
   /* While the first day is read the page stands in its own form, each card named over the grey of what it will say. */
-  const waiting = (needs) => html`<p class="sr-only" role="status">${LiveToday.say('reading')}</p>${beside(Board.card('strategy', {name: t(dockWord('strategies'))}, Board.held(true)), agent(needs, HELD))}<div class="page-cards">${[['changes', t(dockWord('changes'))], ...['review', 'holdings', 'top'].map((key) => [key, LiveToday.say(key)])].map(([key, name]) => Board.card(key, {name}, Board.held()))}</div>`;
+  const waiting = (needs) => html`<p class="sr-only" role="status">${LiveToday.say('reading')}</p>${Board.card('strategy', {name: t(dockWord('strategies')), answer: true}, Board.held(true))}${row(...[['changes', t(dockWord('changes'))], ['review', LiveToday.say('review')]].map(([key, name]) => Board.card(key, {name}, Board.held())), agent(needs, HELD))}`;
   /* `all`: what waits on the person: an agent's own questions (`asked`), how many prices are in doubt, and what there is beside them;
    * `unprepared`: no research input is here yet, and `loaded` what has come for one; `begun`: a goal is under way. A day with no
    * positions, or one not read, says so in the day's place; the strategy and the research stand all the same. */
@@ -109,8 +102,8 @@ const LiveOverview = (() => {
     const stops = (v || error) && !unprepared ? LiveHistory.stops() : [], needs = {...all, ...all.beside(stops.some((x) => priced(all, x)))};
     if (!v && !error) return html`${head}${loading && !unprepared ? html`<div class="page-column" aria-busy="true">${waiting(needs)}</div>` : agent(needs, false)}`;
     LiveToday.follow(today ? v : null, null, {needs: () => needs.count || needs.unread ? {name: waitsFor(needs), body: needs.list()} : null});
-    const off = error || none && v.date ? LiveToday.instead(v, error) : '', line = strategy(today ? v : null, v?.days?.length), cards = [...(today ? [changes, review, holdings, top].map((of) => of(v)) : []), tries()].filter(String), empty = none && !v.date && LiveStrategies.first() === null && !line && !unprepared && (begun || Data.history().length) ? html`<p class="page-none">${LiveToday.say('no_day')}</p>` : '';
-    return html`${head}<div class="page-column"${loading ? ' aria-busy="true"' : ''}>${off}${today ? LiveToday.near(v) : ''}${beside(line, agent(needs, !unprepared, stops))}${loaded}${cards.length ? html`<div class="page-cards">${cards}</div>` : ''}${LiveStrategies.table()}${empty}</div>`;
+    const off = error || none && v.date ? LiveToday.instead(v, error) : '', line = strategy(today ? v : null, v?.days?.length), tried = tries(), empty = none && !v.date && LiveStrategies.first() === null && !line && !unprepared && (begun || Data.history().length) ? html`<p class="page-none">${LiveToday.say('no_day')}</p>` : '';
+    return html`${head}<div class="page-column"${loading ? ' aria-busy="true"' : ''}>${off}${today ? LiveToday.near(v) : ''}${line}${row(today ? changes(v) : '', today ? review(v) : '', agent(needs, !unprepared, stops))}${loaded}${tried}${LiveStrategies.table()}${empty}</div>`;
   }
   return {page};
 })();

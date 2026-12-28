@@ -68,6 +68,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
     update_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import admission_waits_for
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
 from alphalattice.control.product_host.storage.backup import (
     defer_automatic_backup,
@@ -127,7 +128,6 @@ from alphalattice.foundation.feature_engine.storage.repositories import (
 from alphalattice.foundation.market_data_ops.runtime.universe_maintenance import (
     CurrentUniverseMaintenance,
     current_universe_maintenance_id,
-    fetches_locally,
 )
 from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
     CurrentUniverseOnboardingStatus,
@@ -143,7 +143,7 @@ from alphalattice.foundation.market_data_ops.sources.membership import (
 )
 from alphalattice.foundation.market_data_ops.sources.providers import (
     MarketDataProvider,
-    YFinanceMarketDataProvider,
+    fetches_locally,
     market_provider,
 )
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_reads
@@ -455,7 +455,9 @@ def _read_input_status_whole(
         ):
             state = replace(state, writer_revision=revision)
         if through is not None:
-            with market.market_reads() as (connection, tables):
+            # The list's own names and its market reference: another company's day is not theirs.
+            names = (*state.listing_ids, MarketReference.spy(state.manifest).listing_id)
+            with market.market_reads(listings=names) as (connection, tables):
                 physical = storage.first(
                     connection.execute(
                         f"SELECT max(d) FROM (SELECT session_date d FROM {tables['bars']} "
@@ -1009,8 +1011,8 @@ class WorkspaceDataUpdateApplication:
 
     @property
     def _provider_requires_network(self) -> bool:
-        """A supplied network adapter needs the same permission as the default one."""
-        return self.provider is None or isinstance(self.provider, YFinanceMarketDataProvider)
+        """A source that does not say it fetches locally needs the default one's permission."""
+        return not fetches_locally(self.provider)
 
     def source_access(self, plan: WorkspaceDataUpdatePlan) -> str:
         """The plan label and admission share the provider's access boundary."""
@@ -1186,6 +1188,8 @@ class WorkspaceDataUpdateApplication:
             Transition refusal, ordinary maintenance plan, human confirmation proposal with source
             access and valuation obligations, or the plan of the update that has not ended.
         """
+        if self.manifest.data_update is None:  # no list is prepared: nothing is opened for it
+            raise ValueError("workspace_data_update.not_configured")
         restored = {} if fresh else self.restored(self.cycle_owner)
         return {**self._planned(fresh, recovery_task_id), **restored}
 
@@ -1548,11 +1552,7 @@ class WorkspaceDataUpdateApplication:
             for task in registry.tasks():
                 if task.input == envelope and task.lifecycle is not TaskLifecycle.CANCELLED:
                     return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
-                if task.lifecycle not in {
-                    TaskLifecycle.SUCCEEDED,
-                    TaskLifecycle.BLOCKED,
-                    TaskLifecycle.CANCELLED,
-                }:
+                if admission_waits_for(task):
                     raise ValueError(
                         f"workspace_data_update.finish_or_recover_existing_task:{task.task_id}"
                     )
@@ -2938,6 +2938,7 @@ class WorkspaceDataUpdateApplication:
                 task,
                 plan.request.target_market_session,
                 self.clock(),
+                self.session.workspace,
             )
         return verified
 

@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from alphalattice.capabilities.domain_contracts.arrow_identity import canonical_value_group_items
 from alphalattice.capabilities.domain_contracts.domain.errors import AlphaLatticeError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.data_layer.array_uses import is_let_go
 from alphalattice.foundation.data_layer.history_alpha_arrays import read_alpha_part_table
 from alphalattice.kernel.identity import BLAKE3_PATTERN, identity_blake3, tagged_blake3
 
@@ -242,6 +243,8 @@ def _resolve_selected_folds(
                 raise AlphaSelectedScoreError(
                     "alpha_research.selected_scores_prediction_missing"
                 ) from error
+            if is_let_go(error):
+                raise
             raise AlphaSelectedScoreError(str(error)) from error
         if set(table.schema.names) != {"row_id", "prediction"}:
             raise AlphaSelectedScoreError(

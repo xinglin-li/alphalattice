@@ -1,11 +1,24 @@
 """The shared operation vocabulary and base contract for request fields."""
 
-from typing import Literal, get_args
+from enum import Enum
+from typing import Annotated, Literal, get_args
 
 from pydantic import ConfigDict
 from pydantic.main import BaseModel
 
 from ..tool_table import ToolOperation
+
+
+class HistoryType(Enum):
+    """A request field's local history type, without a change to its public JSON schema."""
+
+    PRODUCT_NAME = "name"
+    TICKER = "ticker"
+
+
+ProductName = Annotated[str, HistoryType.PRODUCT_NAME]
+Ticker = Annotated[str, HistoryType.TICKER]
+
 
 DECISION_CHOICE = r"approve|decline|SUBAGENTS|IN_SESSION|replace_.{1,160}"
 """An answer to an asked question: yes, no, a review's reader, or the running strategy that goes."""
@@ -61,6 +74,7 @@ type PortfolioResearchOperation = Literal[
     "EXPERIENCE_SQL",
     "DATA_SHOW",
     "DATA_ASK",
+    "DATA_FETCH",
     "DATA_TAKE",
     "EXPERIENCE_RECORD",
     "EXPERIENCE_ABOUT",
@@ -210,6 +224,7 @@ type PortfolioResearchOperation = Literal[
     "STRATEGY_DEPLOY",
     "STRATEGY_DAYS",
     "STRATEGY_JUDGE",
+    "STRATEGY_REPRODUCE",
     "STRATEGY_WATCH",
     "COMMITTEE_OPEN",
     "COMMITTEE_SUBMIT",

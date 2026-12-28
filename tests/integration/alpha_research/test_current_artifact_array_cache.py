@@ -42,6 +42,8 @@ from alphalattice.investment.alpha_research.scores.product_replay import (
 from alphalattice.kernel.identity import FileDigestTrust, blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 
+pytestmark = pytest.mark.usefixtures("recording_history")  # it holds what they publish
+
 
 def _source() -> FrozenPriceVolumeInputs:
     shape = (2, 2)
@@ -417,9 +419,14 @@ def _check_frozen_bytes(tmp_path):
     store = AlphaCurrentArtifactStore(tmp_path / "artifacts")
     payload = b"frozen input"
     category = "frozen-feature-arrays"
-    digest = store._publish_packed_bytes(category="current/" + category, payload=payload)
+    digest = store._publish_packed_bytes(
+        category="current/" + category, payload=payload, use="score"
+    )
     assert store._frozen_payload(category, digest) == payload
-    assert store._publish_packed_bytes(category="current/" + category, payload=payload) == digest
+    assert (
+        store._publish_packed_bytes(category="current/" + category, payload=payload, use="score")
+        == digest
+    )
     assert store._frozen_payload(category, digest) == payload
 
 

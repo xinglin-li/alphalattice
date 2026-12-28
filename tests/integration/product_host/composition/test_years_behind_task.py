@@ -13,6 +13,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import waits
 from alphalattice.control.product_host.composition import years_behind_task as owner
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
@@ -226,6 +227,39 @@ def test_the_years_go_on_after_each_interruption_and_ask_for_nothing_twice(years
 
 
 @pytest.mark.proves("product_host.the_years_behind_go_on_after_what_comes_between")
+def test_an_error_nobody_foresaw_keeps_no_host_up_and_costs_one_session(years: _Years) -> None:
+    """An idle Host may stop although the years are still permitted; once another session has
+    closed a new Task takes the failed one's place and asks for what is owed alone."""
+    set_network_access(years.session.workspace, enabled=True, now=years.now())
+
+    def breaks(name: str) -> None:
+        if name == "BBB":
+            raise KeyError("a fault of ours")
+
+    years.before = breaks
+    years.owner.idle()
+    waits.wait_until(
+        lambda _: years.stands()[0] == "RECOVERY_REQUIRED", timeout=60, what="the fault"
+    )
+    failed = years.owner.command.task()
+    assert failed is not None and years.owner.command.permitted()
+    assert not years.owner.keeps_host()
+    waits.wait_until(
+        lambda _: years.live.dispatcher.failure(failed.task_id), timeout=30, what="its own word"
+    )
+    years.before = lambda _: None
+    years.owner.go_on(failed)
+    assert years.owner.command.task() == failed  # not before another session has closed
+    years.ahead = timedelta(days=5)  # past any weekend and its holiday
+    years.owner.idle()
+    years.until("SUCCEEDED")
+
+    registry = years.session.task_control_registry
+    assert registry.task(failed.task_id).lifecycle == "CANCELLED"
+    assert years.asked == ["AAA", "BBB", "CCC"]
+
+
+@pytest.mark.proves("product_host.the_years_behind_go_on_after_what_comes_between")
 def test_the_persons_word_ends_the_years_and_a_yes_outlives_the_first_uses_hours(
     years: _Years, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -331,7 +365,7 @@ def test_a_split_after_the_prices_came_sends_the_years_back_before_the_first_ver
         """The list's market: one company read before a split at first, and none ever priced."""
         began.append(known_us)
         if missing == "reference" and len(began) == 1:
-            raise owner.DataError(
+            raise DataError(
                 "The earlier SPY reference prices have not arrived yet.",
                 code="strategy_judge.reference_not_in_yet",
             )

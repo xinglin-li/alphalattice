@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import math
+import re
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
-from enum import StrEnum
-from typing import Any, Protocol, Self
-from urllib.parse import urlsplit
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass
+from http.cookiejar import CookieJar, DefaultCookiePolicy
+from threading import Event
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, Self
+from urllib.parse import quote, quote_plus, urlsplit
 
 from .network import offline
+from .pace import PACE, Pace
+
+if TYPE_CHECKING:
+    from alphalattice.kernel.config import Secret
 
 
 class HttpResponse(Protocol):
@@ -44,19 +52,58 @@ class _Request(Protocol):
     def url(self) -> object: ...
 
 
-class HttpSource(StrEnum):
-    """Installed sources that can open an outbound HTTP session."""
+@dataclass(frozen=True, slots=True)
+class HttpSource:
+    """What one outbound source may reach, and how: the whole of its policy."""
 
-    MODEL_HUB = "model-hub"
-    SEC = "sec"
-    UNIVERSE = "universe"
-    YAHOO_FINANCE = "yfinance"
+    name: str
+    hosts: frozenset[str]
+    """Exact HTTPS hosts."""
+    connect_seconds: float
+    read_seconds: float
+    """The longest wait for a read, a write or, unless `pool_seconds` says else, a connection."""
+    pool_seconds: float | None = None
+    redirects: bool = True
+    """Whether a redirect is followed, its target admitted as any other address."""
+    per_second: float | None = None
+    """The most requests a second, over all its hosts; None for one that has no pace of its own
+    and keeps to what another source holds a host to."""
+    domains: tuple[str, ...] = ()
+    """Registered domains whose every host it admits: the model hub's alone, never a plugin's."""
+
+    MODEL_HUB: ClassVar[HttpSource]
+    SEC: ClassVar[HttpSource]
+    UNIVERSE: ClassVar[HttpSource]
+    YAHOO_FINANCE: ClassVar[HttpSource]
+
+    def admits(self, host: str | None) -> bool:
+        """Whether this exact host is one of its own."""
+        return host is not None and (
+            host in self.hosts
+            or any(host == domain or host.endswith(f".{domain}") for domain in self.domains)
+        )
 
 
-_SOURCE_HOSTS = {
-    HttpSource.SEC: frozenset({"data.sec.gov", "efts.sec.gov", "www.sec.gov"}),
-    HttpSource.UNIVERSE: frozenset({"en.wikipedia.org"}),
-    HttpSource.YAHOO_FINANCE: frozenset(
+# The hub moves its delivery hosts under its own domains (a pack redirects to us.aws.cdn.hf.co),
+# and every pack file is pinned by sha256.
+HttpSource.MODEL_HUB = HttpSource(
+    "model-hub", frozenset(), 30.0, 60.0, domains=("hf.co", "huggingface.co")
+)
+# SEC callers can lower or raise their request timeout, and lower the pace.
+HttpSource.SEC = HttpSource(
+    "sec",
+    frozenset({"data.sec.gov", "efts.sec.gov", "www.sec.gov"}),
+    15.0,
+    15.0,
+    redirects=False,
+    per_second=5.0,
+)
+HttpSource.UNIVERSE = HttpSource(
+    "universe", frozenset({"en.wikipedia.org"}), 10.0, 30.0, pool_seconds=10.0
+)
+HttpSource.YAHOO_FINANCE = HttpSource(
+    "yfinance",
+    frozenset(
         {
             "finance.yahoo.com",
             "query1.finance.yahoo.com",
@@ -66,29 +113,46 @@ _SOURCE_HOSTS = {
             "consent.yahoo.com",
         }
     ),
-}
-"""Exact HTTPS hosts for sources other than the model hub."""
-
-_MODEL_HUB_DOMAINS = ("hf.co", "huggingface.co")
-"""Registered domains whose hosts a source also admits. The hub moves its delivery hosts under
-its own domains (a pack redirects to us.aws.cdn.hf.co), and every pack file is pinned by sha256."""
+    30.0,
+    30.0,
+)
 
 
-def _admitted_host(source: HttpSource, host: str | None) -> bool:
-    if host is None:
-        return False
-    if source == HttpSource.MODEL_HUB:
-        return any(host == domain or host.endswith(f".{domain}") for domain in _MODEL_HUB_DOMAINS)
-    return host in _SOURCE_HOSTS[source]
+@dataclass(frozen=True, slots=True)
+class SentKey:
+    """A person's key for one host, and where it is sent: never in an address or a header this
+    side of the send, so nothing that is logged, raised or kept has held it."""
+
+    secret: Secret
+    host: str
+    """The one host it goes to; a request to another leaves without it."""
+    name: str
+    location: Literal["query", "header", "cookie", "library"]
+    """`library` is no place in a request: a library's process is given it and sends it itself."""
+
+    def spelled(self) -> list[bytes]:
+        """The key as an answer or an address may spell it, the longest first."""
+        value = self.secret.reveal()
+        quoted = {quote(value), quote_plus(value)}
+        lower = {re.sub("%[0-9A-F]{2}", lambda one: one[0].lower(), text) for text in quoted}
+        in_json = {json.dumps(value)[1:-1], value.replace("/", "\\/")}
+        spelled = {one.encode() for one in {value} | quoted | lower | in_json}
+        return sorted(spelled, key=len, reverse=True)
+
+    def hidden_bytes(self, body: bytes) -> bytes:
+        """`body` with the key taken out by its value."""
+        for one in self.spelled():
+            body = body.replace(one, KEY_SHOWN.encode())
+        return body
+
+    def hidden(self, text: str) -> str:
+        """`text` with the key taken out by its value."""
+        return self.hidden_bytes(text.encode()).decode()
 
 
-# Connect, then read/write/pool. SEC callers can lower or raise their existing request timeout.
-_SOURCE_TIMEOUTS = {
-    HttpSource.MODEL_HUB: (30.0, 60.0),
-    HttpSource.SEC: (15.0, 15.0),
-    HttpSource.YAHOO_FINANCE: (30.0, 30.0),
-    HttpSource.UNIVERSE: (10.0, 30.0),
-}
+_BOTH_WAYS = 2  # socket.SHUT_RDWR
+KEY_SHOWN = "KEY"
+"""What stands where a key's value stood."""
 
 
 class EgressRefusal(ValueError):
@@ -108,20 +172,29 @@ class EgressTimeout(EgressTransportError, TimeoutError):
     """A transport time bound expired."""
 
 
+class EgressEnded(EgressTransportError):
+    """The session was ended from another thread while a request of it was out."""
+
+
 def require_network(source: HttpSource) -> None:
     """Refuse an outbound source by name when networking is disabled."""
     if offline():
-        raise EgressRefusal("egress.network_disabled", source.value)
+        raise EgressRefusal("egress.network_disabled", source.name)
 
 
 def require_destination(source: HttpSource, url: str) -> None:
     """Admit a source's destination without DNS, including a redirect target."""
     require_network(source)
+    require_address(source, url)
+
+
+def require_address(source: HttpSource, url: str) -> None:
+    """Refuse an address that is not HTTPS at one of the source's own hosts."""
     try:
         target = urlsplit(url)
         allowed = (
             target.scheme == "https"
-            and _admitted_host(source, target.hostname)
+            and source.admits(target.hostname)
             and target.port in (None, 443)
             and target.username is None
             and target.password is None
@@ -129,7 +202,7 @@ def require_destination(source: HttpSource, url: str) -> None:
     except ValueError:
         allowed = False
     if not allowed:
-        raise EgressRefusal("egress.host_not_allowed", source.value)
+        raise EgressRefusal("egress.host_not_allowed", source.name)
 
 
 def direct_session(factory: Callable[[], Any] | None = None) -> Any:
@@ -153,30 +226,72 @@ class HttpEgress:
         *,
         headers: Mapping[str, str] | None = None,
         timeout_seconds: float | None = None,
-        transport: object | None = None,
+        transport: Any = None,
+        key: SentKey | None = None,
+        admitted: Callable[[], bool] | None = None,
+        per_second: float | None = None,
+        pace: Pace = PACE,
+        sleep: Callable[[float], object] | None = None,
     ) -> None:
-        """Open a session for the selected source and its timeout."""
+        """Open a session for the selected source and its timeout.
+
+        Args:
+            source: Its policy.
+            headers: Sent with every request.
+            timeout_seconds: Its caller's own bound in place of the source's.
+            transport: What sends, in place of the network.
+            key: The person's key, added as each request to its host leaves.
+            admitted: Whether its owner's own yes still holds, read when each request's turn has
+                come and before it leaves.
+            per_second: A lower pace than the source's.
+            pace: The gate its starts are taken from, the process's own unless given.
+            sleep: Waits for a start; `end` cuts the default's wait short.
+        """
         import httpx  # lazy: only a source opening an HTTP session needs its backend.
 
-        connect, read = _SOURCE_TIMEOUTS[source]
-        pool = connect if source == HttpSource.UNIVERSE else read
+        connect, read = source.connect_seconds, source.read_seconds
+        pool = read if source.pool_seconds is None else source.pool_seconds
         if timeout_seconds is not None:
             if not math.isfinite(timeout_seconds) or timeout_seconds <= 0:
-                raise EgressRefusal("egress.timeout_invalid", source.value)
+                raise EgressRefusal("egress.timeout_invalid", source.name)
             connect = pool = read = timeout_seconds
-        self._source = source
+        self._source, self._key, self._admitted = source, key, admitted
+        rate = source.per_second if per_second is None else per_second
+        self._interval = 0.0 if rate is None else 1.0 / rate
+        self._pace = pace
+        self._ended = Event()
+        self._sleep = self._ended.wait if sleep is None else sleep
+        self._sockets: list[Any] = []
+        cookies = None
+        if key is not None:
+            transport = _keyed(transport, key)
+            # An answer's cookie may hold the key, and a cookie goes to more hosts than one.
+            cookies = CookieJar(policy=DefaultCookiePolicy(allowed_domains=[]))
         self._client = httpx.Client(
             headers=headers,
             timeout=httpx.Timeout(read, connect=connect, pool=pool),
-            follow_redirects=source != HttpSource.SEC,
+            follow_redirects=source.redirects,
             transport=transport,
+            cookies=cookies,
             trust_env=False,
             event_hooks={"request": [self._before_send]},
         )
+        self._pace.join(source.hosts, self._interval)
 
     def _before_send(self, request: _Request) -> None:
         # HTTPX runs the request hook on the normalized URL before every send in its redirect loop.
-        require_destination(self._source, str(request.url))
+        url = str(request.url)
+        require_destination(self._source, url)
+        host = urlsplit(url).hostname or ""
+        self._pace.take(host, self._permitted, self._source.hosts, self._interval, self._sleep)
+
+    def _permitted(self) -> None:
+        """Refuse a request that may not leave now, whatever held when it was asked for."""
+        if self._ended.is_set():
+            raise EgressEnded(self._source.name)
+        require_network(self._source)
+        if self._admitted is not None and not self._admitted():
+            raise EgressRefusal("egress.network_disabled", self._source.name)
 
     @contextmanager
     def stream(
@@ -186,12 +301,38 @@ class HttpEgress:
         import httpx  # lazy: translate backend failures only when reading an outbound response.
 
         try:
-            with self._client.stream("GET", url, headers=headers) as response:
+            with self._client.stream(
+                "GET", url, headers=headers, extensions={"trace": self._watch}
+            ) as response:
                 yield response
-        except httpx.TimeoutException as exc:
-            raise EgressTimeout(str(exc)) from exc
         except httpx.HTTPError as exc:
-            raise EgressTransportError(str(exc)) from exc
+            failed = self._failed(exc, timed_out=isinstance(exc, httpx.TimeoutException))
+            raise failed from (exc if self._key is None else None)  # its words may hold the key
+
+    def _failed(self, error: Exception, *, timed_out: bool) -> EgressTransportError:
+        """The one maker of a transport failure's words, which hold no key."""
+        if self._ended.is_set():
+            return EgressEnded(self._source.name)
+        words = str(error) if self._key is None else self._key.hidden(str(error))
+        return EgressTimeout(words) if timed_out else EgressTransportError(words)
+
+    def _watch(self, event: str, info: Mapping[str, Any]) -> None:
+        """Hold each connection's socket as it opens, for `end`; one that opened after it sends
+        nothing."""
+        if event in ("connection.connect_tcp.complete", "connection.start_tls.complete"):
+            held = info["return_value"].get_extra_info("socket")
+            if held is not None:
+                self._sockets.append(held)
+        if self._ended.is_set() and event.endswith("send_request_headers.started"):
+            raise EgressEnded(self._source.name)
+
+    def end(self) -> None:
+        """End what is out, from any thread: a wait for a start, or a read of an answer, returns at
+        once and nothing more is sent."""
+        self._ended.set()
+        for held in list(self._sockets):
+            with suppress(OSError):
+                held.shutdown(_BOTH_WAYS)
 
     def get(self, url: str) -> HttpResponse:
         """Read a complete GET response."""
@@ -200,7 +341,9 @@ class HttpEgress:
             return response
 
     def close(self) -> None:
-        """Release the transport and any open connections."""
+        """Release the transport, any open connections and its hold on its hosts' pace."""
+        if not self._client.is_closed:
+            self._pace.leave(self._source.hosts, self._interval)
         self._client.close()
 
     def __enter__(self) -> Self:
@@ -210,3 +353,38 @@ class HttpEgress:
     def __exit__(self, *_: object) -> None:
         """Release the session after the caller leaves its scope."""
         self.close()
+
+
+def _keyed(transport: Any, key: SentKey) -> Any:
+    """`transport`, or the network's own, with `key` added to each request to its host as it
+    leaves. The caller's request, which httpx logs and its errors carry, never holds it."""
+    import httpx  # lazy: only a session with a key
+
+    inner = httpx.HTTPTransport(trust_env=False) if transport is None else transport
+
+    class Keyed:
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            if request.url.host != key.host:
+                return inner.handle_request(request)
+            value = key.secret.reveal()
+            url, headers = request.url, request.headers.copy()
+            if key.location == "query":
+                url = url.copy_set_param(key.name, value)
+            elif key.location == "header":
+                headers[key.name] = value
+            else:
+                headers["Cookie"] = f"{key.name}={value}"
+            return inner.handle_request(
+                httpx.Request(
+                    request.method,
+                    url,
+                    headers=headers,
+                    stream=request.stream,
+                    extensions=request.extensions,
+                )
+            )
+
+        def close(self) -> None:
+            inner.close()
+
+    return Keyed()

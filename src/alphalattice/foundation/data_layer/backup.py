@@ -22,10 +22,12 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final
 
+import alphalattice.foundation.data_layer.kept_files as kept_files
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 from alphalattice.capabilities.domain_contracts.environment import duckdb_thread_config
 from alphalattice.control.workspace_runtime.lock import WorkspaceLock
+from alphalattice.foundation.data_layer.array_uses import bodies_let_go
 from alphalattice.foundation.data_layer.chain import CHAIN_VERSION, LINKS, fold_segments
 from alphalattice.foundation.data_layer.governance import COPYING
 from alphalattice.foundation.data_layer.history_runtime import host_duckdb
@@ -34,6 +36,7 @@ from alphalattice.foundation.data_layer.root import (
     FOLDERS,
     bound_reads,
     catalog,
+    catalog_matches,
     copy_body,
     duckdb_session,
     enable_catalog_wal,
@@ -67,12 +70,16 @@ from alphalattice.foundation.data_layer.root import (
     portable_body_handle as _handle,
 )
 from alphalattice.foundation.data_layer.store import StorePort
+from alphalattice.foundation.data_layer.world_tables import WORLD
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import FileDigestTrust, is_blake3
+from alphalattice.kernel.storage import host_lease_path
 
 DATABASES: Final = ("log.sqlite", "catalog.sqlite")
-MANIFEST_VERSION: Final = 3
+MANIFEST_VERSION: Final = 4
+READ_VERSIONS: Final = (3, MANIFEST_VERSION)
+"""A generation of version 3 names no array body that was let go before it was taken."""
 GENERATIONS_KEPT: Final = 7
 """How many generations a machine repository keeps, newest first, as a workspace's backups do:
 each new one removes the oldest past it, then every pooled body no kept generation names."""
@@ -124,10 +131,14 @@ def read_manifest(generation: Path) -> dict[str, Any]:
         ) and len(set(paths)) == len(paths)
         if (
             type(value["version"]) is not int
-            or value["version"] != MANIFEST_VERSION
+            or value["version"] not in READ_VERSIONS
             or value["databases"] != list(DATABASES)
             or not valid_head
             or not valid_files
+            or not all(
+                _valid_digest(body["digest"]) and isinstance(body["use"], str)
+                for body in (value["let_go"] if value["version"] == MANIFEST_VERSION else ())
+            )
         ):
             raise ValueError("format, saved head or file set")
     except (OSError, ValueError, KeyError, TypeError) as error:
@@ -223,16 +234,21 @@ def _snapshot_apart(source: Path, target: Path) -> None:
 
 
 def _snapshot(source: Path, target: Path) -> None:
-    """Copy one committed SQLite state. A published catalog is one self-contained file."""
+    """Copy one committed SQLite state."""
     with (
         closing(sqlite3.connect(sqlite_read_only_uri(_real(source)), uri=True)) as src,
         closing(sqlite3.connect(_real(target))) as dst,
     ):
         src.backup(dst, pages=128)
-        if target.name == "catalog.sqlite":
-            mode = dst.execute("PRAGMA journal_mode = DELETE").fetchone()
-            if mode != ("delete",):
-                raise _refuse("backup_unreadable", f"could not finalize catalog snapshot {target}")
+
+
+def _snapshot_catalog(source: Path, target: Path) -> None:
+    """Copy a published catalog as one self-contained file."""
+    _snapshot(source, target)
+    with closing(sqlite3.connect(_real(target))) as copied:
+        mode = copied.execute("PRAGMA journal_mode = DELETE").fetchone()
+        if mode != ("delete",):
+            raise _refuse("backup_unreadable", f"could not finalize catalog snapshot {target}")
 
 
 def _head(path: Path) -> dict[str, Any]:
@@ -353,9 +369,14 @@ def _owners(
                 f"(READ_ONLY, DATA_PATH '{location}', OVERRIDE_DATA_PATH true)"
             ).complete()
             try:
-                for (name,) in lake.execute(
-                    f"SELECT DISTINCT doc_digest FROM {alias}.world.evidence_doc"
-                ).fetchall():
+                held = catalog_matches(lake, name=alias)
+                bodies = " UNION ".join(
+                    f"SELECT {column} FROM {alias}.world.{table.name} WHERE {column} IS NOT NULL"
+                    for table in WORLD.values()
+                    for column in table.bodies
+                    if column in held.get(table.name, {})
+                )
+                for (name,) in lake.execute(bodies).fetchall():
                     if name not in collected:
                         found.setdefault("blobs/" + name, None)
             finally:
@@ -439,14 +460,15 @@ def backup_data_root(root: Path, repository: Path) -> Path:
             with closing(
                 sqlite3.connect(sqlite_read_only_uri(partial / "machine/log.sqlite"), uri=True)
             ) as saved_log:
-                copied = copy_files(
-                    root,
-                    pool,
-                    files,
-                    read=lambda sql, args: saved_log.execute(sql, args).fetchall(),
-                    link=True,
-                    sources=sources,
-                )
+
+                def read(sql: str, args: tuple[Any, ...]) -> list[Any]:
+                    return saved_log.execute(sql, args).fetchall()
+
+                copied = copy_files(root, pool, files, read=read, link=True, sources=sources)
+                let_go = [
+                    {"digest": body.digest, "use": body.use, "size": body.size_bytes}
+                    for body in bodies_let_go(read)
+                ]
             manifest = dict(
                 version=MANIFEST_VERSION,
                 databases=list(DATABASES),
@@ -454,6 +476,7 @@ def backup_data_root(root: Path, repository: Path) -> Path:
                 created_at=utc_now().isoformat(),
                 copied_files=list(copied),
                 files=files,
+                let_go=let_go,
             )
             (partial / "manifest.json").write_text(
                 json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
@@ -522,6 +545,97 @@ def _prune(repository: Path, kept: int) -> None:
         shutil.rmtree(old)
     for path in unnamed:
         path.unlink()
+
+
+def generations_naming(repository: Path, workspace_id: str, inside: str) -> list[Path]:
+    """The generations that hold a workspace's kept files under `inside` or a body only they had."""
+    return [
+        path
+        for path in machine_generations(repository.resolve())
+        if any(_alone(path, workspace_id, inside))
+    ]
+
+
+def _alone(generation: Path, workspace_id: str, inside: str) -> kept_files.Alone:
+    with generation_reads(generation) as (_pool, read):
+        return kept_files.alone(read, workspace_id, inside)
+
+
+def forget_in_generations(repository: Path, workspace_id: str, inside: str) -> int:
+    """Take a workspace's kept files under `inside` out of every generation that holds them, which
+    is then what a backup taken after they were forgotten holds: its log says so by the events any
+    release reads, so it restores as before. Each is written beside the old one, with its age and
+    the next of its names (`<name>.1`), and then takes its place; one that a stop left beside its
+    successor goes first at the next pass. Returns how many held them.
+
+    Raises:
+        DataError: `data_layer.backup_repository_busy` while another Host writes there, or what
+            keeps a generation from being read; those already rewritten stay so.
+    """
+    repository = repository.resolve()
+    if not (repository / "generations").is_dir():
+        return 0
+    try:
+        with WorkspaceLock(_real(repository / REPOSITORY_LOCK)):
+            for path in machine_generations(repository):
+                if _successor(path).exists():
+                    shutil.rmtree(path)
+            found = generations_naming(repository, workspace_id, inside)
+            for generation in found:
+                _rewrite_without(generation, workspace_id, inside)
+            _prune(repository, GENERATIONS_KEPT)
+            return len(found)
+    except WorkspaceConflictError as error:
+        raise _refuse(
+            "backup_repository_busy",
+            f"another Host is writing machine backups to {repository}; retry once it ends",
+        ) from error
+    except (OSError, sqlite3.Error) as error:
+        raise _refuse(
+            "backup_unreadable",
+            f"a machine backup in {repository} could not be rewritten: {error}; restore access "
+            "and retry",
+        ) from error
+
+
+def _successor(generation: Path) -> Path:
+    """What stands for a generation once files were taken out of it."""
+    name, _, number = generation.name.partition(".")
+    return generation.with_name(f"{name}.{int(number or 0) + 1}")
+
+
+def _rewrite_without(generation: Path, workspace_id: str, inside: str) -> None:
+    """Its catalog stays as it was, and its log's copy forgets. That copy's whole chain is proved
+    before it takes the old one's place, since nothing else may read it before a restore."""
+    manifest, age = read_manifest(generation), generation.stat()
+    target = _successor(generation)
+    partial = generation.with_name(f".{uuid.uuid4().hex}.partial")
+    try:
+        make_body_directory(partial / "machine")
+        catalog_file, log_file = (f"machine/{one}" for one in ("catalog.sqlite", "log.sqlite"))
+        link_body(_real(generation / catalog_file), _real(partial / catalog_file))
+        _snapshot(generation / log_file, partial / log_file)
+        with HostLog.open(partial) as log:
+            gone = {f"blobs/{one}" for one in kept_files.forget(log, workspace_id, inside)}
+            [head] = log.read("SELECT seq, head, chain_version FROM chain_head WHERE id = 1")
+            with log.reading() as saved:
+                if not verify_whole(saved):
+                    raise _refuse(
+                        "backup_chain_broken",
+                        f"{generation} does not verify its whole chain; use an untampered backup",
+                    )
+        host_lease_path(partial).unlink(missing_ok=True)
+        files = [entry for entry in manifest["files"] if entry["path"] not in gone]
+        copied = [handle for handle in manifest["copied_files"] if handle not in gone]
+        told = manifest | {"head": dict(head), "files": files, "copied_files": copied}
+        sync_body(partial / log_file)
+        (partial / "manifest.json").write_text(json.dumps(told, indent=2) + "\n", encoding="utf-8")
+        os.utime(partial, ns=(age.st_atime_ns, age.st_mtime_ns))  # its place among the others
+        publish_body(partial, target, manifest="manifest.json")
+        shutil.rmtree(generation)
+    finally:
+        if partial.exists():
+            shutil.rmtree(partial)
 
 
 def relocate_catalog(catalog: Path, data: Path) -> None:
@@ -713,7 +827,8 @@ def restore_data_root(generation: Path, target: Path) -> Path:
         for folder in FOLDERS:
             (partial / folder).mkdir()
         for database in DATABASES:
-            _snapshot(generation / "machine" / database, partial / "machine" / database)
+            copy = _snapshot_catalog if database == "catalog.sqlite" else _snapshot
+            copy(generation / "machine" / database, partial / "machine" / database)
         with closing(
             sqlite3.connect(
                 sqlite_read_only_uri(_real(generation / "machine/log.sqlite")), uri=True

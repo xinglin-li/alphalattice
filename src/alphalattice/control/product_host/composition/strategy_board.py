@@ -115,10 +115,7 @@ def read_workbench_strategies(
 
 
 def strategy_board(operations: _PortfolioOperationsCore, language: Language) -> dict[str, Any]:
-    """The Strategies page: what runs first, then what is stopping, then every other strategy, the
-    newest first. An installed strategy stands once, by its newest book; a study of a policy of
-    one's own stands by itself; a strategy file stands from the day it first went to work, judged
-    or not yet.
+    """The Strategies page: every strategy as `standing_strategies` has it.
 
     Args:
         operations: The Host's operations: its saved books, its studies and what runs forward.
@@ -128,6 +125,15 @@ def strategy_board(operations: _PortfolioOperationsCore, language: Language) -> 
         `strategy_page`, under the status `STRATEGIES`, and a refusal for each whose own record
         cannot be read (`lost`).
     """
+    strategies, lost = standing_strategies(operations)
+    return {"status": "STRATEGIES", **strategy_page(strategies, language), "lost": lost}
+
+
+def standing_strategies(operations: _PortfolioOperationsCore) -> tuple[list[Strategy], _Lost]:
+    """What runs first, then what is stopping, then every other strategy, the newest first; and
+    those whose own record cannot be read. An installed strategy stands once, by its newest book; a
+    study of a policy of one's own stands by itself; a strategy file stands from the day it first
+    went to work, judged or not yet."""
     running = () if operations.activations is None else operations.activations.running()
     manifest = operations.workspace_manifest
     rows = () if manifest is None else manifest.decision_updates or ()
@@ -149,7 +155,7 @@ def strategy_board(operations: _PortfolioOperationsCore, language: Language) -> 
     ]
     order = ("in_use", "stopping")
     strategies.sort(key=lambda one: order.index(one.state) if one.state in order else len(order))
-    return {"status": "STRATEGIES", **strategy_page(strategies, language), "lost": lost}
+    return strategies, lost
 
 
 def compared_strategies(

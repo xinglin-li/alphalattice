@@ -1,7 +1,8 @@
 """What is known of a work only while it happens, written behind the Host's answers: the word a
-day came to, and that a work was opened in the Workbench.
+day came to, and that a work was opened in the Workbench. A finished work goes from here to the
+person's own collector, where they named one.
 
-One worker writes both once the Host is idle, so no page waits for a write, and it starts once a
+One worker does it all once the Host is idle, so no page waits for a write, and it starts once a
 page was shown or a Task moved, so a Host's first answer waits for no worker. A day's word is read
 when its review is published, or when its committee closes if one sat; the days whose word an
 earlier release left unsaid are read the same way, one at a time.
@@ -9,14 +10,26 @@ earlier release left unsaid are read the same way, one at a time.
 
 from __future__ import annotations
 
+import sqlite3
 from collections import deque
 from collections.abc import Mapping
+from contextlib import suppress
 from datetime import datetime
+from functools import partial
 from threading import Event, Lock
 from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
-from alphalattice.foundation.data_layer.history_runtime import opened_log
-from alphalattice.foundation.data_layer.history_work_facts import conclude, open_work, unconcluded
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer.history_runtime import opened_log, remote_spans
+from alphalattice.foundation.data_layer.history_work_facts import (
+    conclude,
+    open_work,
+    sent_on,
+    unconcluded,
+    unsent,
+)
+from alphalattice.interface.local_application.cli_contract import REQUEST_LANGUAGE
+from alphalattice.interface.local_application.process_page import STEPS
 
 from ..maintenance.signals import MaintenanceBackgroundHost, MaintenanceWakeController
 
@@ -59,13 +72,20 @@ class WorkNotes:
         self._stopping = Event()
         self._begun = self._owes = False
         self._opened: deque[str] = deque()
+        self._sends = True
+        """Whether the next finished work may leave: not while one is out, nor after one that did
+        not arrive, whose turn is the Host's next start."""
+        self._unread: set[str] = set()
+        """The finished works whose record this Host could not read; the next start tries again."""
         self._stands: set[str] = set()
         """The works this Host knows stand as opened, and the reviews it could not read."""
         self._wake = MaintenanceWakeController()
         self._worker: MaintenanceBackgroundHost | None = None
 
     def start(self) -> None:
-        """Watch for the Host's idle moments; the first that owes something starts the worker."""
+        """Watch for the Host's idle moments; the first that owes something starts the worker. Where
+        the person named a receiver, a work the last Host did not get there is owed."""
+        self._owes = self._owes or remote_spans() is not None
         self._host.dispatcher.watch_foreground_idle(self.idle)
 
     def idle(self) -> None:
@@ -109,8 +129,9 @@ class WorkNotes:
         return answer
 
     def write(self) -> None:
-        """Write each opening, then each day's word, until the Host has other work; what is left
-        waits for its next idle moment, and an open committee for its close."""
+        """Send each finished work, write each opening, then each day's word, until the Host has
+        other work; what is left waits for its next idle moment, and an open committee for its
+        close."""
         self._wake.set_next_due(None)
         self._owes = False
         try:
@@ -139,11 +160,50 @@ class WorkNotes:
             if work not in self._stands and open_work(log, workspace, work):
                 self._stands.add(work)
 
+    def _send_ended(self, log: HostLog, workspace: str) -> bool:
+        """Send the next finished work that its end says to, one at a time; whether the Host
+        stayed idle."""
+        from .record_operations import steps_of  # lazy: a work's record
+
+        if (remote := remote_spans()) is None:
+            return True
+        for work, language in unsent(log, workspace).items() if self._sends else ():
+            if work in self._unread:
+                continue
+            if not self._available():
+                return False
+            asked = REQUEST_LANGUAGE.set("zh" if language == "zh" else "en")
+            try:
+                page = steps_of(self._host, work)
+            finally:
+                REQUEST_LANGUAGE.reset(asked)
+            if page is None:  # still owed: the next start reads it again
+                self._unread.add(work)
+                continue
+            self._sends = False
+            sent = partial(self._told, log, workspace, work)
+            remote.finished_work(page.work, page.steps()[:STEPS], sent)
+            break
+        return True
+
+    def _told(self, log: HostLog, workspace: str, work: str, came: str | None) -> None:
+        """Record what came of a send as it is known, on the thread that sent it: a stopping Host's
+        worker has ended by then, and its log takes the receipt until it closes."""
+        if came is None:
+            return
+        with suppress(DataError, sqlite3.Error):  # it answered once the log had closed
+            sent_on(log, workspace, work, came)
+            self._sends = True
+            self.owe()
+            self.idle()
+
     def _write(self) -> bool:
         """Whether nothing more can be written now."""
         opened = opened_log()
         if opened is None:
             return True
+        if not self._send_ended(*opened):
+            return False
         self._note_openings(*opened)
         closing: list[datetime] = []
         for review in unconcluded(*opened):

@@ -318,6 +318,18 @@ def test_a_kept_body_is_used_where_it_stands(
         inputs._use_body("b1", tmp_path / found, lambda _body: (tmp_path / "other").read_text())
 
 
+@pytest.mark.proves("data_layer.a_table_is_named_only_while_its_body_stands")
+def test_a_table_whose_body_a_sweep_took_first_is_not_named() -> None:
+    """The newest body of its bytes decides: an older one still there does not stand for it, and
+    one in a workspace's own door is no body of the data root's."""
+    rows = [("a3", "present", "w1"), ("a2", "present", None), ("a1", "collected", None)]
+    assert inputs.kept_file(lambda _sql, _args: rows, "block_table", "d") == "a2"
+    for gone in ([], rows[:1], rows[2:] + rows[1:2]):
+        with pytest.raises(DataError, match="no longer there") as refused:
+            inputs.kept_file(lambda _sql, _args, held=gone: held, "block_table", "d")
+        assert refused.value.failure.code == "data_layer.input_missing"
+
+
 @pytest.mark.proves("data_layer.a_legacy_part_is_read_while_its_commit_places_it")
 @pytest.mark.parametrize("kept", [True, False], ids=["kept", "never-kept"])
 def test_a_legacy_part_is_read_before_and_after_its_commit_places_it(

@@ -3,7 +3,8 @@
 A reader holding a file for an instant (a page polling it, a scanner opening a fresh file, a
 stopped Host's last read) makes a replace fail on Windows with a sharing violation. Each replace
 here retries that refusal over a short table of delays, and one that outlasts them is
-`ReplaceBlocked`, naming the whole target; the target is untouched when a replace fails.
+`ReplaceBlocked`, naming the whole target; the target is untouched when a replace fails. A read of
+such a file meets the same refusal the other way round, and `read_replaced` waits it out.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ __all__ = [
     "fsync_directory",
     "pause",
     "publish_new",
+    "read_replaced",
     "rename_folder",
     "replace_durably",
     "replace_with_retry",
@@ -128,6 +130,21 @@ def replace_with_retry(
         os.replace(source, target)
 
     retry_held(replace, Path(target), delays=delays, settled=settled)
+
+
+def read_replaced(path: Path) -> str:
+    """The text of a file that is replaced while it is read.
+
+    Windows refuses to open a file at the instant of its replacement, under a millisecond. The
+    read is made again after each of `QUICK_REPLACE_DELAYS`; a refusal that outlasts them is
+    raised as the system said it.
+    """
+    for delay in QUICK_REPLACE_DELAYS:
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            pause(delay)
+    return path.read_text(encoding="utf-8")
 
 
 def publish_new(source: Path, target: Path) -> None:

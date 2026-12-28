@@ -1164,18 +1164,50 @@
       ]
     },
     "workspace-plugins": {
-      "summary": "a workspace plugin's manifest, entry module, sample slice and test, written into the workspace's plugins folder",
+      "summary": "a workspace plugin's manifest, entry module, sample and test, and a data source's recorded answers without the person's key, written into the workspace's plugins folder",
       "class": "authority-setting",
       "tier": 4,
       "home": "outside the data layer: plugins/<name>/ in the workspace folder, the person's own source files, enabled by name and hash in plugins.toml",
       "location": "workspace-file",
       "bytes": null,
       "writers": [
-        "product_host.plugins.authoring:new_plugin"
+        "product_host.plugins.authoring:new_plugin",
+        "task_control.source_authoring:record"
       ],
       "readers": [
         "product_host.plugins.authoring",
-        "product_host.plugins.registry"
+        "product_host.plugins.registry",
+        "task_control.source_authoring"
+      ]
+    },
+    "library-environments": {
+      "summary": "the environment of a library a data source is read by: its exact lock, the person's yes to it in their words, the installed packages, and which sources use it",
+      "class": "authority-setting",
+      "tier": 4,
+      "home": "library-environments/<id>/ in the data root, one for each set of declared packages and Python, shared by the sources that declare the same; deleted with the last of them that is forgotten",
+      "location": "data-root",
+      "bytes": null,
+      "writers": [
+        "task_control.library_environment:_tell",
+        "task_control.library_environment:plan",
+        "task_control.library_environment:use"
+      ],
+      "readers": [
+        "task_control.library_environment"
+      ]
+    },
+    "source-rows": {
+      "summary": "the checked rows a workspace's own data source brought, a file a run and form, each naming the source, its fingerprint, what was asked and when",
+      "class": "external-observation",
+      "tier": 3,
+      "home": "the workspace's kept files on the held log, source-rows/<source>/<fingerprint>/<day>.<run>.<form>.<last day>.parquet; kept when its source changes or goes, and then told as not kept up",
+      "location": "workspace-runtime",
+      "bytes": null,
+      "store_step": "task_control.source_rows.run_source hands the checked table to the data layer's kept files",
+      "writers": [],
+      "readers": [
+        "data_layer.source_tables",
+        "task_control.source_rows"
       ]
     },
     "workspace-strategies": {
@@ -1209,13 +1241,18 @@
       ],
       "writers": [
         "task_control.plugin_guard:_landlock",
+        "task_control.plugin_guard:library",
         "task_control.plugin_guard:serve",
         "task_control.plugin_staging:PluginStaging",
         "task_control.plugin_staging:write_arrow_output",
-        "task_control.plugin_staging:write_slice"
+        "task_control.plugin_staging:write_slice",
+        "task_control.source_child:write_rows",
+        "task_control.source_run:SourceRun"
       ],
       "readers": [
-        "task_control.plugin_staging"
+        "task_control.plugin_staging",
+        "task_control.source_child",
+        "task_control.source_rows"
       ]
     },
     "task-heartbeats": {
@@ -2932,7 +2969,7 @@
       "summary": "what a strategy's file answered on each day of a judgement that has not ended, one line a day, and what each of its fits returned, so a stopped one goes on from there",
       "class": "cache-scratch",
       "tier": 4,
-      "home": "strategies/.judging/<try id>/ in the workspace folder: answers.jsonl, a .fit file for each fit's bytes, and past-days.partial while fits are made",
+      "home": "strategies/.judging/<try id>/ in the workspace folder, <try id>-again/ for a verdict that is worked out again: answers.jsonl, a .fit file for each fit's bytes, and past-days.partial while fits are made",
       "location": "workspace-file",
       "bytes": null,
       "retire": "removed with its folder when the try ends, with a scorecard or as a file that did not run",
@@ -3585,6 +3622,8 @@
       "bytes": null,
       "writers": [
         "data_layer.backup:_snapshot",
+        "data_layer.backup:_snapshot_catalog",
+        "data_layer.backup:_rewrite_without",
         "data_layer.backup:backup_data_root",
         "data_layer.backup:generation_reads",
         "market_data_ops.storage.world_backup:encode",
@@ -3762,7 +3801,7 @@
       "summary": "local client answer bundles, chained writes and session-scoped MCP result snapshots",
       "class": "cache-scratch",
       "tier": 4,
-      "retire": "the Host verifies and moves staged files before registration, and recovery collects orphans. The MCP session keeps eight result snapshots in its temporary directory and releases them on eviction or exit",
+      "retire": "the Host verifies and moves staged files before registration, and recovery collects orphans. The MCP session keeps eight result snapshots in its temporary directory and releases them on eviction or exit; a call's document of text stands in a temporary directory while its line runs",
       "location": "host-home",
       "bytes": null,
       "writers": [
@@ -3772,6 +3811,7 @@
         "local_application.client:_write_new",
         "local_application.client:publish_whole",
         "local_application.mcp_stdio:_Resources",
+        "local_application.tool_lines:line_of",
         "product_host.composition.host_answer_submission:_keep_answer",
         "product_host.composition.host_answer_submission:_placed_first"
       ],
@@ -4058,16 +4098,18 @@
       "summary": "the 0.2.8 data root's databases: the event log with its definition registry, the search index, and the Host's lock",
       "class": "event-log",
       "tier": 1,
-      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/host.lock, the one Host's lock naming its holder, beside it each serving Host's endpoint record under its workspace's key, which the next Host's publication retires, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
+      "home": "the data root itself: log.sqlite (log.sql), written only by the Host's append, with the knowledge store's tables, the DuckLake catalog (catalog.sql) with its data/ files, written only by StorePort after its Parquet is staged under staging/, machine/host.lock, the one Host's lock naming its holder, beside it each serving Host's endpoint record under its workspace's key, which the next Host's publication retires, machine/workers/<pid>.json, each Task worker a Host started (its pid and start time and its Host's), removed by a later Host's start once it ends, blobs/<BLAKE3 hex>, each experience body the renderer keeps, blobs/<artifact_id>, each array body the array door keeps (data_layer.arrays), staged beside its place as blobs/.<artifact_id>.<pid>.staging, and blobs/<artifact_id>, each research-input file and binding manifest the input door keeps (data_layer.inputs), blobs/<artifact_id>, each script an agent ran and each print of one (data_layer.scripts), and views/research-inputs/<pin_id>/, each kept binding linked as its folder, rebuilt on a miss",
       "location": "machine-data-root",
       "bytes": null,
       "writers": [
+        "data_layer.scripts:_kept",
         "data_layer.log:HostLog",
         "data_layer.log:_sync",
         "data_layer.log:hold",
         "data_layer.log:record_worker",
         "data_layer.log:replay",
         "data_layer.root:_database",
+        "data_layer.root:_one_at_a_time",
         "data_layer.root:enable_catalog_wal",
         "data_layer.root:link_body",
         "data_layer.root:publish_body",
@@ -4078,7 +4120,8 @@
         "data_layer.backup:restore_data_root",
         "data_layer.backup:relocate_catalog",
         "data_layer.backup:_snapshot",
-        "data_layer.experiences:_keep",
+        "data_layer.backup:_snapshot_catalog",
+        "data_layer.experiences:keep_body",
         "data_layer.arrays:_place",
         "data_layer.arrays:_write_staged",
         "data_layer.arrays:_encode_table",
@@ -4110,6 +4153,7 @@
     "workspace_runtime.reader_threads:_DuckDB": "the storage port's driver, which opens every DuckDB instance: the workspace database for its repositories, whose tables the storage authorities list, and the in-memory sessions"
   },
   "not_persisting": {
+    "local_application.project_instructions:_opened": "opens a file of the person's project for reading alone, as a regular file that is neither followed as a link nor waited for as a pipe",
     "data_layer.backup:verify_data_root": "opens the source log with mode=ro to bind the verified backup to its saved history prefix; it reads seals and objects and never writes a store",
     "data_layer.backup:_consistent": "opens the copied log and attaches the copied catalog with mode=ro to verify snapshot references; SQLite refuses writes",
     "data_layer.root:catalog_paths": "opens the copied catalog with mode=ro to resolve its immutable file references; SQLite refuses writes",

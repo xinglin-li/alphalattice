@@ -1,29 +1,75 @@
-"""A tool's answer that stands with a dated update is worked out once and kept with the day."""
+"""A tool's answer that stands with a dated update is worked out once and kept with the day. One
+asked about a company no list holds has its prices brought first, by one fetch of its own, and says
+what it stands on and what it lacks."""
 
 from __future__ import annotations
 
 import json
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
+from typing import Any
 from uuid import uuid4
 
 import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.calendar import exchange_calendar
-from alphalattice.control.product_host.composition import kept_forecasts, tool_calls
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition import (
+    company_prices,
+    data_question,
+    data_take,
+    entry,
+    kept_forecasts,
+    named_courses,
+    tool_calls,
+)
+from alphalattice.control.product_host.composition.data_question import Brought
+from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.operation_route_families import (
     WorkspaceOperationCall,
 )
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    RequestProvenance,
+    worded_refusal,
+)
+from alphalattice.interface.local_application.client import COMPACT_ANSWER_BYTES
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
-from alphalattice.protocols.plugin_contract.readers import BookNow, Course
+from alphalattice.protocols.plugin_contract.readers import (
+    BookNow,
+    Course,
+    TableBars,
+    TableColumn,
+    TableRows,
+)
 from alphalattice.tools.book_risk import work
+from tests.integration.market_data_ops.runtime.test_asked_names import (
+    FRIDAY,
+    NOW,
+    PROFILE,
+    Source,
+    _hydrated,
+    _list_of,
+    _member,
+)
+from tests.integration.product_host.composition.test_data_question import _host
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/tool_calls.py"
+LISTED = ("KO", "PEP", "SPY")
 
 
 @pytest.fixture
@@ -107,6 +153,11 @@ def test_a_day_beside_another_says_what_it_says_alone(day):
     assert (day.read[2:], "beside" in day.ask()) == (["another"] * 2, False)
 
 
+def _all_held(names, **_asked):
+    """Every company asked is a list's, and has its prices."""
+    return {name: Brought(name, True, first=date(2024, 10, 1)) for name in names}
+
+
 def _course(name, kind, days):
     worth = np.linspace(1.0, 1.1, len(days))
     return Course(name, kind, name, "CLOSE", days, worth[:, None], worth, price=100 * worth)
@@ -128,6 +179,7 @@ def test_a_tools_answer_gives_each_number_its_unit_and_its_days(day, monkeypatch
         "last_filings": lambda _operations, _symbol: (),
     }
     monkeypatch.setattr(tool_calls, "READERS", {**tool_calls.READERS, **readers})
+    monkeypatch.setattr(tool_calls, "bring", _all_held)
 
     def look(*names):
         request = PortfolioResearchOperationRequest(operation="ANALYZE_LOOK", names=names)
@@ -183,6 +235,7 @@ def test_a_forecast_asked_for_twice_is_kept_once_and_marked_when_its_day_has_com
         )
 
     monkeypatch.setattr(tool_calls, "READERS", {**tool_calls.READERS, "courses": courses})
+    monkeypatch.setattr(tool_calls, "bring", _all_held)
 
     def foretell(*names, **given):
         request = PortfolioResearchOperationRequest(
@@ -194,8 +247,8 @@ def test_a_forecast_asked_for_twice_is_kept_once_and_marked_when_its_day_has_com
         return kept_forecasts.said_ranges(day.host, "listing-1")
 
     with monkeypatch.context() as undeclared:
-        undeclared.setattr(tool_calls, "FORETELLS", ())
-        with pytest.raises(AssertionError, match="does not declare it"):
+        undeclared.setattr(tool_calls, "EFFECTS", {})
+        with pytest.raises(AssertionError, match="handed keep undeclared"):
             foretell()
     assert kept() == ()
     # an hour into the next session some of it may be known: a week too is not kept
@@ -271,3 +324,702 @@ def test_a_forecast_asked_for_twice_is_kept_once_and_marked_when_its_day_has_com
         [],
         False,
     )
+
+
+@pytest.fixture
+def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """A workspace whose list holds KO and PEP to Friday, a session behind, and whose Host keeps
+    every operation it carries out."""
+    # A process keeps what it asked for by the workspace's path, and a passed case frees its own.
+    folder = tmp_path / f"workspace-{uuid4().hex[:8]}"
+    monkeypatch.setattr(Source, "moves", True)
+    history.open_history("w1", "workspace", folder, root=tmp_path / "data")
+    try:
+        store, manifest = MarketDataRepository(folder), _list_of(LISTED)
+        _hydrated(store, manifest, FRIDAY)
+        _member(store, manifest)
+        approved = {
+            "as_of_timestamp": NOW.isoformat(),
+            "sources": [],
+            "candidates": [
+                {"symbol": one, "source_memberships": []} for one in (*LISTED[:2], "LATE")
+            ],
+        }
+        monkeypatch.setattr(
+            WorkspaceReadinessRepository,
+            "load",
+            lambda *_asked: SimpleNamespace(active_candidate_manifest_document=approved),
+        )
+        monkeypatch.setattr(
+            MarketDataRepository, "source_admission_manifest", lambda *_a, **_k: manifest
+        )
+        spy = AskedNames(folder, PROFILE).listing_id("SPY")
+        # the list here holds the index as any other of its names
+        monkeypatch.setattr(data_question, "asked_names", lambda at: AskedNames(at, PROFILE))
+        monkeypatch.setattr(named_courses, "index_listing", lambda _workspace: spy)
+        for reader in (named_courses, tool_calls):  # as a list's preparation leaves it
+            monkeypatch.setattr(reader, "prepared_index", lambda _workspace: (store, spy))
+        monkeypatch.setattr(named_courses, "listed_companies", lambda *_asked: {})
+        yield _served(folder)
+    finally:
+        history.release_history()
+
+
+def _served(folder: Path) -> Any:
+    """A Host over the folder that keeps every operation it carries out."""
+    made = _host(folder, Source())
+    made.done, made.activations, made.workspace_manifest = [], None, None
+    made.workspace_session.task_control_registry = SimpleNamespace(tasks=tuple)
+
+    def execute(request: Any, *, caller: Any) -> dict[str, Any]:
+        made.done.append((request.operation, request.companies))
+        return data_question.route(WorkspaceOperationCall(made, request, caller))
+
+    made.execute = execute
+    return made
+
+
+@pytest.fixture
+def bare(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
+    """The same over a folder where no list was ever prepared."""
+    monkeypatch.setattr(Source, "moves", True)
+    folder = tmp_path / "project" / "workspaces" / f"research-{uuid4().hex[:8]}"
+    history.open_history("w1", "workspace", folder, root=tmp_path / "data")
+    try:
+        yield _served(folder)
+    finally:
+        history.release_history()
+
+
+def _ask(
+    host: Any,
+    tool: str,
+    *names: str,
+    caller: Any = "EXTERNAL_AUTOMATION",
+    sent: RequestProvenance | None = None,
+) -> dict[str, Any]:
+    """One question, with what its request says of the session that sends it."""
+    scope = REQUEST_PROVENANCE.set(sent)
+    try:
+        if tool == "take":
+            asked = {"table_names": ", ".join(names), "table_fields": "close"}
+            request = PortfolioResearchOperationRequest(operation="DATA_TAKE", **asked)
+            return data_take.route(WorkspaceOperationCall(host, request, caller))
+        name = f"ANALYZE_{tool.upper()}"
+        request = PortfolioResearchOperationRequest(operation=name, names=names)
+        return tool_calls.route(WorkspaceOperationCall(host, request, caller))
+    finally:
+        REQUEST_PROVENANCE.reset(scope)
+
+
+def _why(answer: dict[str, Any], name: str) -> list[str]:
+    return [one["why"] for one in answer.get("lacks", ()) if one["name"] == name and "why" in one]
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+@pytest.mark.parametrize("tool", ["look", "compare", "relate", "foretell", "take"])
+def test_a_tool_brings_a_company_no_list_holds_once(host: Any, tool: str) -> None:
+    """By its symbol or its name, by one fetch that is an operation of its own; asked again, or
+    about a list's company alone, nothing is sent and nothing is written."""
+    source = host.data_update.provider
+    listed = _ask(host, tool, "KO", "PEP")
+    assert listed.get("status") != "REFUSED" and not host.done and not source.asked
+    assert not (host.workspace_session.workspace / "asked-names.duckdb").exists()
+
+    first = _ask(host, tool, "Rocket Lab", "KO")
+    assert first.get("status") != "REFUSED"
+    assert [one for one, _ in source.asked] == ["RKLB"]
+    assert host.done == [("DATA_FETCH", ("RKLB",))]
+    if tool == "take":
+        assert "'RKLB', 'KO'" in first["statement"] and first["last_day"] == "2026-08-03"
+    else:
+        by_name = {one["name"]: one for one in first["subjects"]}
+        rocket, coke = by_name["RKLB"], by_name["KO"]
+        assert (rocket["in_a_list"], rocket["prices_from"]) == (False, "2026-05-01")
+        assert rocket["fetched_now"] and "in_a_list" not in coke and "sector" not in rocket
+        (lack,) = [one for one in first["lacks"] if one.get("why") == "asked_names.in_no_list"]
+        assert (lack["name"], lack["figure"]) == ("RKLB", "sector, place_among_others, filings")
+
+    again = _ask(host, tool, "RKLB", "KO")
+    assert len(source.asked) == len(host.done) == 1
+    assert tool == "take" or not any(one.get("fetched_now") for one in again["subjects"])
+
+
+@pytest.mark.proves("product_host.a_question_needs_no_list")
+@pytest.mark.parametrize("tool", ["look", "compare", "relate", "foretell", "take"])
+def test_a_question_is_answered_where_no_list_is_prepared(bare: Any, tool: str) -> None:
+    """The index the answer stands beside comes by the same fetch, once; nothing makes a store of
+    lists, and what was asked about is told with the two ways on."""
+    source, workspace = bare.data_update.provider, bare.workspace_session.workspace
+    first = _ask(bare, tool, "RKLB", "VTI")
+    assert first.get("status") != "REFUSED"
+    beside = set() if tool == "take" else {"SPY"}
+    assert {one for one, _ in source.asked} == {"RKLB", "VTI"} | beside
+    assert _ask(bare, tool, "RKLB", "VTI").get("status") != "REFUSED"
+    assert len(source.asked) == 2 + len(beside)  # none of them twice
+    if beside:
+        assert not _why(first, "SPY")
+        told = {one["name"]: one.get("in_a_list") for one in first["subjects"]}
+        assert (told["RKLB"], told["VTI"]) == (False, False)
+    assert not (workspace / "market-data.duckdb").exists()
+
+    stands = data_question.without_a_list(workspace)
+    assert (stands["status"], stands["companies"]) == ("NO_LIST_CHOSEN", 2)
+    assert [one["symbol"] for one in stands["asked_about"]] == ["RKLB", "VTI"]
+    assert {*stands["next_commands"]} == {"ask", "first_use"}
+
+
+@pytest.mark.proves("product_host.a_question_needs_no_list")
+def test_what_only_a_list_gives_is_refused_with_the_first_use(bare: Any) -> None:
+    """A strategy at work, its book and an industry need one; beside a company they are left out,
+    or stop the question where the tool would run them, and the source is not asked for them."""
+    workspace = bare.workspace_session.workspace
+    for name in ("book", "strategy:trend", "sector:Energy"):
+        refused = worded_refusal(_ask(bare, "look", name), workspace=workspace, now=NOW)
+        assert refused["failure_code"] == "analysis.no_list_prepared"
+        assert "first-use prepare" in refused["command"]
+    assert not bare.done and not bare.data_update.provider.asked
+    told = _ask(bare, "look", "RKLB", "sector:Energy")
+    assert [one["name"] for one in told["subjects"]] == ["RKLB"]
+    assert _why(told, "sector:Energy") == ["analysis.no_list_prepared"]
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_two_questions_at_once_send_for_a_company_once(host: Any) -> None:
+    """The later waits for the earlier's fetch, and both are answered from what it brought."""
+    source = host.data_update.provider
+    source.hold = Event()
+    with ThreadPoolExecutor(2) as people:
+        asked = [people.submit(_ask, host, tool, "RKLB", "KO") for tool in ("look", "relate")]
+        assert source.reached.wait(60)
+        source.hold.set()
+        told = [one.result(120) for one in asked]
+    assert [one for one, _ in source.asked] == ["RKLB"]
+    assert {one["subjects"][0]["prices_from"] for one in told} == {"2026-05-01"}
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_the_figures_end_on_the_last_day_all_asked_have_and_the_index_on_its_own(host: Any) -> None:
+    """The list stands a session behind the fund that was fetched: alone it is told to its own last
+    day, the index beside it to the index's; beside a list's company, to that company's."""
+    alone = _ask(host, "look", "VTI")["subjects"][0]["figures"]
+    assert alone["return"]["through"] == "2026-08-03"
+    assert alone["index_return"]["through"] == "2026-07-31"
+    both = _ask(host, "look", "VTI", "KO")
+    assert {one["figures"]["return"]["through"] for one in both["subjects"]} == {"2026-07-31"}
+    assert any("VTI" in said and "2026-08-03" in said for said in both["deceives"])
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+@pytest.mark.parametrize("tool", ["look", "foretell", "take"])
+def test_a_name_that_has_no_price_is_left_out_and_told(host: Any, tool: str) -> None:
+    """The others are answered for. A symbol nobody knows is asked of the source once, and one that
+    two companies fit is never asked; where nothing asked for stands, the question is refused."""
+    told = _ask(host, tool, "KO", "NOPE", "Alphabet")
+    unknown = "data_take.name_unknown" if tool == "take" else "analysis.name_unknown"
+    assert told.get("status") != "REFUSED"
+    assert _why(told, "NOPE") == [unknown]
+    assert _why(told, "Alphabet") == ["asked_names.several_fit"]
+    fits = next(one for one in told["lacks"] if one["name"] == "Alphabet")
+    assert fits["nearest"] == ["GOOGL", "GOOG"] and fits["next_step"]
+    refused = _ask(host, tool, "NOPE")
+    assert (refused["status"], refused["failure_code"]) == ("REFUSED", unknown)
+    assert [one["name"] for one in refused["lacks"]] == ["NOPE"]
+    assert [one for one, _ in host.data_update.provider.asked] == ["NOPE"]
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+@pytest.mark.parametrize("tool", ["compare", "relate"])
+def test_a_tool_that_needs_every_name_is_refused_for_want_of_one(host: Any, tool: str) -> None:
+    refused = _ask(host, tool, "KO", "NOPE")
+    assert (refused["status"], refused["asked"]) == ("REFUSED", "NOPE")
+    assert _why(refused, "NOPE") == ["analysis.name_unknown"]
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_who_may_only_read_starts_no_fetch_and_is_given_the_command(
+    host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A session that only reads, the service's own run, and a workspace whose network is off, whose
+    refusal carries the person's one question; more than 20 names are never sent for."""
+    command = "alphalattice data fetch RKLB"
+    reads = _ask(host, "look", "RKLB", sent=RequestProvenance(reads_only=True))
+    service = _ask(host, "look", "RKLB", caller="SERVICE_AUTOMATION")
+    assert reads == service and reads["command"] == command
+    assert reads["failure_code"] == "asked_names.session_reads_only"
+    host.done.clear()
+    assert _ask(host, "look", "book")["failure_code"] == "analysis.nothing_at_work"
+    many = _ask(host, "take", *(f"Q{chr(65 + n)}Z" for n in range(21)))
+    assert many["failure_code"] == "asked_names.too_many_to_fetch"
+    assert not host.done and not host.data_update.provider.asked
+
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    host.data_update.provider = None
+    told = _ask(host, "look", "KO", "RKLB")
+    assert _why(told, "RKLB") == ["asked_names.network_not_allowed"]
+    assert next(one for one in told["lacks"] if one["name"] == "RKLB")["next_step"] == command
+    workspace = host.workspace_session.workspace
+    stopped = worded_refusal(_ask(host, "look", "RKLB"), workspace=workspace, now=NOW)
+    assert [one["code"] for one in stopped["person_questions"]] == ["network.asked_prices"]
+    assert host.done == [("DATA_FETCH", ("RKLB",))] * 2  # which alone says whether it may be sent
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_a_lists_company_with_no_price_yet_is_told_with_the_command_that_brings_it(
+    host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A table is never empty without saying so, and one of others names the company it lacks."""
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    host.data_update.provider = None
+    alone = _ask(host, "take", "LATE")
+    assert alone["failure_code"] == "asked_names.network_not_allowed"
+    assert alone["command"] == "alphalattice data fetch LATE"
+    mixed = _ask(host, "take", "KO", "LATE")
+    assert mixed.get("status") != "REFUSED" and "'LATE'" not in mixed["statement"]
+    assert _why(mixed, "LATE") == ["asked_names.network_not_allowed"]
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_our_own_words_are_no_company_to_any_command(host: Any) -> None:
+    """`book`, a strategy and an industry are never asked of the source; the index is a list's."""
+    ours = ("Book", "strategy:trend", "sector:Energy")
+    took = _ask(host, "take", "KO", *ours)
+    assert [_why(took, one) for one in ours] == [["asked_names.not_a_company"]] * 3
+    request = PortfolioResearchOperationRequest(operation="DATA_FETCH", companies=(*ours, "SPY"))
+    told = data_question.route(WorkspaceOperationCall(host, request, "HUMAN"))["companies"]
+    assert [one.get("why") for one in told] == ["asked_names.not_a_company"] * 3 + [None]
+    assert told[-1]["in_a_list"] and not host.data_update.provider.asked
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_an_industry_or_a_strategy_that_is_not_here_leaves_the_others_told(
+    host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """As a company without a price does, and the others' prices are read once; a tool that needs
+    every name is refused for it."""
+    read, reads = named_courses.listing_prices, []
+
+    def counted(*asked: Any, **how: Any) -> Any:
+        reads.append(asked)
+        return read(*asked, **how)
+
+    monkeypatch.setattr(named_courses, "listing_prices", counted)
+    told = _ask(host, "look", "KO", "sector:Nowhere", "book")
+    assert len(reads) == 1
+    assert [one["name"] for one in told["subjects"]] == ["KO"]
+    assert _why(told, "sector:Nowhere") == ["analysis.name_unknown"]
+    assert _why(told, "book") == ["analysis.nothing_at_work"]
+    refused = _ask(host, "look", "sector:Nowhere", "book")
+    assert refused["status"] == "REFUSED" and len(refused["lacks"]) == 2
+    assert _ask(host, "compare", "KO", "sector:Nowhere")["asked"] == "sector:Nowhere"
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_what_somebody_asked_about_changes_no_figure_of_a_book(host: Any) -> None:
+    """A company its lists have no price of has none on a book's page after a fetch of it either."""
+    workspace = host.workspace_session.workspace
+    listings = [AskedNames(workspace, PROFILE).listing_id(one) for one in ("KO", "RKLB")]
+    days = [date(2026, 7, 29), date(2026, 7, 30), FRIDAY]
+
+    def page() -> Any:
+        held = np.array([True, True])
+        return company_prices.list_prices(workspace, listings, days, FRIDAY, [None, None], held)
+
+    before = page().close
+    assert np.isfinite(before[:, 0]).all() and np.isnan(before[:, 1]).all()
+    assert _ask(host, "look", "RKLB")["status"] == "ANALYZE_LOOK"
+    np.testing.assert_array_equal(page().close, before)
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_a_statement_names_the_symbols_that_stand_nowhere_and_fetches_none(
+    host: Any, tmp_path: Path
+) -> None:
+    """By `=` and by `IN`, wherever they stand in it, with the command that brings them."""
+    for asked in (
+        "SELECT count(*) FROM price WHERE symbol = 'RKLB'",
+        "WITH two AS (SELECT * FROM price p WHERE p.symbol IN ('KO', 'RKLB')) SELECT * FROM two",
+        "SELECT day FROM price WHERE 'RKLB' = symbol OR symbol = 'KO'",
+    ):
+        found = history.read_sql(statement=asked)
+        assert found is not None
+        (note,) = found["notes"]
+        assert "symbol RKLB," in note and "`alphalattice data fetch RKLB`" in note
+    staged = tmp_path / "data" / "staging" / "from.parquet"
+    with pytest.raises(DataError, match="`alphalattice data fetch RKLB`"):  # a table begins so
+        history.read_table(statement=asked, to=staged, at_most=1000)
+    held = history.read_sql(statement="SELECT day FROM price WHERE symbol = 'KO' AND close > 1")
+    assert held is not None and held["notes"] == []
+    request = PortfolioResearchOperationRequest(
+        operation="DATA_TAKE", experience_statement="SELECT * FROM price WHERE symbol = 'RKLB'"
+    )
+    refused = data_take.route(WorkspaceOperationCall(host, request, "EXTERNAL_AUTOMATION"))
+    assert refused["failure_code"] == "data_take.empty"
+    assert "alphalattice data fetch RKLB" in refused["detail"]
+    assert not host.done
+
+
+@dataclass(frozen=True)
+class WarningCase:
+    name: str
+    request: dict[str, Any]
+    path: tuple[str | int, ...]
+    qualifies: Callable[[Any], bool]
+
+
+def _table(source: str, steps: Sequence[dict[str, Any]] = (), **more: Any) -> dict[str, Any]:
+    return {"operation": "ANALYZE_TABLE", "rows_from": source, "steps": steps, **more}
+
+
+def _warning(code: str) -> Callable[[Any], bool]:
+    return lambda rows: any(row["code"] == code and row["detail"] for row in rows)
+
+
+def _check(name: str, state: str) -> Callable[[Any], bool]:
+    return lambda rows: any(
+        (row["name"], row["state"]) == (name, state) and row["reason"] for row in rows
+    )
+
+
+def _test_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Feed the Host deterministic data at the market-read boundary, leaving tool work live."""
+    calendar = exchange_calendar("XNYS")
+    sessions = np.asarray(
+        calendar.sessions_in_range(date(2025, 6, 2), date(2025, 12, 31)).values,
+        dtype="datetime64[D]",
+    )
+    closes = np.exp(np.cumsum(0.002 + 0.015 * np.sin(np.arange(len(sessions)))))
+    names = np.array([f"N{at:02}" for at in range(36)])
+    days = sessions[:12]
+    signal = np.tile(np.arange(len(names), dtype=float), len(days))
+    before = calendar.session_close(days[0].item()).to_pydatetime()
+    filed = datetime.fromisoformat(f"{days[0]}T16:18:00-04:00")
+    after_close = int(filed > before)
+    assert after_close == 1
+    base = {
+        "day": TableColumn(np.repeat(days, len(names))),
+        "symbol": TableColumn(np.tile(names, len(days))),
+        "sector": TableColumn(np.where(signal >= 18, "Technology", "Utilities")),
+        "signal": TableColumn(signal),
+        "before_filing": TableColumn(signal, known=after_close),
+        "after_3": TableColumn(signal / 10_000, known=3, spans=3),
+    }
+    plain = {name: column for name, column in base.items() if name not in {"signal", "after_3"}}
+    alternating = np.repeat(np.arange(len(days)) % 2 == 0, len(names))
+    rotating = {**base, "sector": TableColumn(np.where(alternating, "Technology", "Utilities"))}
+    file_columns = {
+        **base,
+        **{
+            f"file_column_{at}": TableColumn(signal, known=None, hides=("told_by_file",))
+            for at in range(70)
+        },
+    }
+
+    def rows(operations: object, source: str, **asked: Any) -> TableRows:
+        if source in {"retained", "retained-copy", "joined-copy"}:
+            return tool_calls.rows_of(operations, source, **asked)
+        if asked.get("roster_days"):
+            roster_days = np.asarray(asked["roster_days"], dtype="datetime64[D]")
+            roster_names = np.asarray(asked["roster_names"], dtype=str)
+            symbols = np.tile(roster_names, len(roster_days))
+            return TableRows(
+                {
+                    "day": TableColumn(np.repeat(roster_days, len(roster_names))),
+                    "symbol": TableColumn(symbols),
+                    "listing_id": TableColumn(np.char.add("listing-", symbols)),
+                },
+                roster_days,
+                {"from": source, "do": []},
+                str(days[-1]),
+                listing_matches={one: (f"listing-{one}",) for one in asked["resolve_names"]},
+            )
+        columns = {
+            "wide": file_columns,
+            "plain": plain,
+            "rotating": rotating,
+            "external": {**base, "file_column_0": file_columns["file_column_0"]},
+        }.get(source, base)
+        through = None if source == "plain" else str(days[-1])
+        return TableRows(columns, days, {"from": source, "do": []}, through)
+
+    def bars(
+        _operations: object,
+        asked: Sequence[str],
+        first: date,
+        last: date,
+        *,
+        include_prices: bool = False,
+        listing_ids: Sequence[str] = (),
+        ahead: int = 0,
+    ) -> TableBars:
+        assert (first, last) == (days[0].item(), days[-1].item())
+        if include_prices:
+            assert asked == listing_ids and ahead == 0
+        else:
+            assert list(asked) == names.tolist() and ahead == 3
+        trading_days = sessions[: len(days) + ahead]
+        prices = np.ones((len(trading_days), len(asked)), dtype=bool)
+        zeros = np.zeros(prices.shape)
+        return TableBars(
+            zeros, zeros, np.zeros(len(trading_days)), 0, prices, trading_days, str(days[-1])
+        )
+
+    def courses(_operations: object, asked: Sequence[str], **_named: Any) -> tuple[Course, ...]:
+        answer = []
+        for at, name in enumerate(asked):
+            short, live = name == "NEW", name == "book"
+            days = sessions[-8:] if short else sessions
+            worth = closes[-len(days) :] ** (1 + 0.15 * at)
+            answer.append(
+                Course(
+                    name,
+                    "BOOK" if live else "SHARE",
+                    name,
+                    "OPEN" if live else "CLOSE",
+                    days,
+                    worth[:, None],
+                    closes[-len(days) :],
+                    lived=sessions[-20].item() if live else None,
+                    cost="5" if live else None,
+                )
+            )
+        return tuple(answer)
+
+    def brought(asked: Sequence[str], **_options: Any) -> dict[str, Brought]:
+        return {
+            name: {
+                "NEW": Brought("NEW", apart=True, first=sessions[-8].item(), fetched_now=True),
+            }.get(name, Brought(name, listed=True, first=sessions[0].item()))
+            for name in asked
+        }
+
+    monkeypatch.setattr(tool_calls, "bring", brought)
+    monkeypatch.setattr(
+        tool_calls,
+        "READERS",
+        {
+            **tool_calls.READERS,
+            "courses": courses,
+            "table_rows": rows,
+            "table_bars": bars,
+            "book_now": lambda _: BookNow(sessions[-1].item(), "book", {}),
+            "last_filings": lambda *_: (),
+        },
+    )
+
+
+def _observes(answer: dict[str, Any], case: WarningCase) -> bool:
+    value: Any = answer
+    for key in case.path:
+        try:
+            value = value[key]
+        except (KeyError, IndexError, TypeError):
+            return False
+    return case.qualifies(value)
+
+
+@pytest.mark.proves("product_host.bounded_tool_answers_carry_their_limits")
+def test_bounded_answers_name_where_a_conclusion_can_go_wrong(
+    live: LocalPortfolioWebSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    request: pytest.FixtureRequest,
+) -> None:
+    """The command's first answer carries its limitations under each synthetic condition."""
+    _test_inputs(monkeypatch)
+    request_file = tmp_path / "request.json"
+
+    def ask(document: dict[str, Any], language: str = "en") -> dict[str, Any]:
+        request_file.write_text(json.dumps(document), encoding="utf-8")
+        capsys.readouterr()
+        entry.main(
+            [
+                "--workspace",
+                str(live.workspace),
+                "--view",
+                "compact",
+                "--lang",
+                language,
+                "request",
+                "--file",
+                str(request_file),
+            ]
+        )
+        printed = capsys.readouterr().out.strip()
+        assert len(printed.encode("utf-8")) <= COMPACT_ANSWER_BYTES
+        request.node.user_properties.append(("wire_utf8_bytes", len(printed.encode("utf-8"))))
+        return json.loads(printed)
+
+    sort = {"do": "sort", "by": "signal", "groups": 2, "outcome": "after_3"}
+    sorted_table = _table("roster", [sort])
+    compare = {"operation": "ANALYZE_COMPARE", "names": ["AAA", "BBB"]}
+    look = {"operation": "ANALYZE_LOOK"}
+    stale = _warning("kept_table_predates_market_data")
+    overlap = _warning("overlapping_forward_returns")
+    join = {"do": "transform", "join": {"table": "retained", "columns": ["signal"]}}
+    fresh_name = look | {"names": ["NEW"]}
+    short_history = WarningCase(
+        "fresh name lacks an annual swing",
+        fresh_name,
+        ("data", "lacks"),
+        lambda rows: any(
+            (row["name"], row["figure"], row["has"]) == ("NEW", "volatility_annualized", 8)
+            and row["needs"]
+            for row in rows
+        ),
+    )
+    cases = (
+        WarningCase(
+            "short verdict", compare, ("data", "subjects", 1, "verdict"), lambda x: x == "too short"
+        ),
+        WarningCase(
+            "survivors",
+            _table("roster"),
+            ("data", "deceives"),
+            lambda x: any("held here today" in y for y in x),
+        ),
+        WarningCase("overlap", sorted_table, ("data", "warnings"), overlap),
+        WarningCase(
+            "new forward column",
+            _table("plain", [{"do": "transform", "after": [3]}]),
+            ("data", "warnings"),
+            overlap,
+        ),
+        WarningCase("kept forward column", _table("retained"), ("data", "warnings"), overlap),
+        WarningCase(
+            "expected names",
+            _table("roster", [{"do": "describe", "expected": ["N00", "ABSENT"]}]),
+            ("data", "found", 0, "coverage", "missing", "NO_ROW", "names"),
+            lambda x: x == ["ABSENT"],
+        ),
+        WarningCase(
+            "after-close filing",
+            _table("roster", [sort | {"by": "before_filing"}]),
+            ("data", "failure_code"),
+            lambda x: x == "table.driver_known_later",
+        ),
+        WarningCase("earlier looks", sorted_table, ("data", "looks"), lambda x: x >= 2),
+        WarningCase(
+            "one industry", sorted_table, ("data", "checks"), _check("top_group_industry", "failed")
+        ),
+        WarningCase(
+            "industry changes between formation dates",
+            _table("rotating", [sort]),
+            ("data", "checks"),
+            lambda rows: any(
+                row["name"] == "top_group_industry"
+                and row["state"] == "passed"
+                and ("individual dates" in row["reason"] or "单个形成日" in row["reason"])
+                for row in rows
+            ),
+        ),
+        WarningCase(
+            "check skipped",
+            sorted_table,
+            ("data", "checks"),
+            _check("factor_adjustment", "not_run"),
+        ),
+        WarningCase(
+            "warning survives truncation",
+            _table("wide"),
+            ("data", "warnings"),
+            _warning("external_trials_not_counted"),
+        ),
+        WarningCase("saved table", _table("retained"), ("data", "warnings"), stale),
+        WarningCase(
+            "joined stale rows",
+            _table("plain", [join], save_as="joined-copy"),
+            ("data", "warnings"),
+            stale,
+        ),
+        WarningCase("resaved joined rows", _table("joined-copy"), ("data", "warnings"), stale),
+        WarningCase("resaved held rows", _table("retained-copy"), ("data", "warnings"), stale),
+        WarningCase(
+            "fresh short history",
+            fresh_name,
+            ("data", "subjects", 0, "fetched_now"),
+            lambda x: x is True,
+        ),
+        WarningCase(
+            "external trials",
+            _table("external"),
+            ("data", "warnings"),
+            _warning("external_trials_not_counted"),
+        ),
+        WarningCase(
+            "share direction",
+            {"operation": "ANALYZE_FORETELL", "names": ["AAA"]},
+            ("data", "deceives"),
+            lambda x: any("rises or falls is not foretold" in y for y in x),
+        ),
+        WarningCase(
+            "young strategy",
+            look | {"names": ["book"]},
+            ("data", "warnings"),
+            _warning("live_history_under_one_year"),
+        ),
+    )
+    saved = ask(_table("roster", save_as="retained"))
+    assert saved["data"]["table"]["kept"] == "SEVEN_DAYS", saved
+    assert saved["data"]["looks"] is None
+    assert not stale(saved["data"]["warnings"])
+    opened = history.opened_log()
+    assert opened is not None
+    log, workspace = opened
+    started = log.clock()
+    log.record(
+        "admission",
+        ("workspace", workspace),
+        {
+            "dataset": "market",
+            "provider": "synthetic",
+            "rows": {"bars": 1},
+            "parts": [{"part": "bars", "min_known_asof_us": started, "max_known_asof_us": started}],
+        },
+        phase="completed",
+        started_us=started,
+    )
+    log.flush()
+    copied = ask(_table("retained", save_as="retained-copy"))
+    assert copied["data"]["table"]["kept"] == "SEVEN_DAYS", copied
+    assert not stale(ask(_table("plain"))["data"]["warnings"])
+    missing = {}
+    for case in cases:
+        request.node.user_properties.append(("wire_case", case.name))
+        result = ask(case.request)
+        observed = (case, short_history) if case.name == "fresh short history" else (case,)
+        for signal in observed:
+            if not _observes(result, signal):
+                missing[signal.name] = result.get("data")
+                continue
+            muted = deepcopy(result)
+            parent: Any = muted
+            for key in signal.path[:-1]:
+                parent = parent[key]
+            field = signal.path[-1]
+            if field in {"warnings", "checks", "lacks", "deceives"}:
+                rows = parent[field]
+                at = next(index for index, row in enumerate(rows) if signal.qualifies([row]))
+                rows.pop(at)
+            else:
+                parent.pop(field)
+            assert not _observes(muted, signal), signal.name
+        if case.name in {"new forward column", "kept forward column"}:
+            assert result["data"]["table"]["columns"]["after_3"]["spans"] == 3
+            assert result["data"]["looks"] is None
+        if case.name == "warning survives truncation":
+            assert any(
+                path.startswith(("deceives.", "table.columns."))
+                for path in result["omitted_sections"]
+            ), case.name
+    assert not missing, missing
+    for case in (one for one in cases if one.path[-1] in {"warnings", "checks"}):
+        request.node.user_properties.append(("wire_case", f"{case.name} (zh)"))
+        result = ask(case.request, "zh")
+        assert _observes(result, case), case.name
+        messages = result["data"][case.path[-1]]
+        assert all(
+            any("一" <= char <= "鿿" for char in row.get("detail", row.get("reason", "")))
+            for row in messages
+        ), case.name

@@ -18,7 +18,14 @@ import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import arrays, backup, create_data_root
+from alphalattice.foundation.data_layer import (
+    arrays,
+    backup,
+    create_data_root,
+    governance,
+    kept_files,
+    store,
+)
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7, verify_whole
 from alphalattice.foundation.data_layer.project import recipe_key
@@ -94,8 +101,8 @@ def sample(tmp_path_factory):
         count_docs = "SELECT count(*) FROM lake.world.evidence_doc"
         assert reader.execute(count_docs).fetchall() == [(0,)]
         _admit(root, port)
-        arrays.keep(root, log, {"value": np.array([1.0, 2.0])}, workspace=None)
-        arrays.keep_packed(root, log, b"retained packed array", workspace=None)
+        arrays.keep(root, log, {"value": np.array([1.0, 2.0])}, workspace=None, use="score")
+        arrays.keep_packed(root, log, b"retained packed array", workspace=None, use="score")
         (root / "blobs/result").write_bytes(b"retained result")
         (root / "blobs/document").write_bytes(b"admitted synthetic Evidence document")
         log.record(
@@ -122,6 +129,10 @@ def sample(tmp_path_factory):
         log.flush()
         (root / "staging/transport.json").write_bytes(b"unadmitted transport")
         first = backup.backup_data_root(root, repository)
+        gone = arrays.describe_packed(b"an array let go between two backups")
+        arrays._keep(root, log, gone, None, True, use="score")
+        log.record("artifact.collected", ("artifact", gone.artifact_id), {})
+        (root / "blobs" / gone.artifact_id).unlink()
         (root / "blobs/later").write_bytes(b"second retained result")
         method = {"family": "method", "name": "synthetic", "version": 1}
         log.record(
@@ -185,6 +196,10 @@ def test_a_machine_backup_restores_every_retained_result_all_equal(
             )
             == b"retained packed array"
         )
+        gone = arrays.describe_packed(b"an array let go between two backups")
+        with pytest.raises(DataError) as refused:
+            arrays.read_packed(restored, log.read, gone.content_digest)
+        assert refused.value.failure.code == "data_layer.array_collected:score"
         port.close()
     assert (restored / "blobs/result").read_bytes() == b"retained result"
     assert (restored / "blobs/document").read_bytes() == b"admitted synthetic Evidence document"
@@ -193,6 +208,9 @@ def test_a_machine_backup_restores_every_retained_result_all_equal(
     assert backup.verify_data_root(generation)["head"] == manifest["head"]
     array_entries = [entry for entry in manifest["files"] if entry.get("kind") == "array"]
     assert len(array_entries) == 2
+    assert [(body["digest"], body["use"]) for body in manifest["let_go"]] == [
+        (gone.content_digest, "score")
+    ]
     assert {entry["digest"] for entry in array_entries} == {
         arrays.digest({"value": np.array([1.0, 2.0])}),
         arrays.describe_packed(b"retained packed array").content_digest,
@@ -246,12 +264,12 @@ def _check_machine_backup_streams_array_proof(tmp_path, monkeypatch):
         return read_table(reader, *args, **kwargs)
 
     with HostLog.open(root) as log:
-        assert arrays.keep(root, log, lane, workspace=None) == described.content_digest
+        assert arrays.keep(root, log, lane, workspace=None, use="score") == described.content_digest
         assert (root / handle).stat().st_size > 1024 * 1024
         log.record(
             "workspace.created", ("workspace", "legacy"), {"name": "legacy", "folder": str(root)}
         )
-        packed_digest = arrays.keep_packed(root, log, packed, workspace="legacy")
+        packed_digest = arrays.keep_packed(root, log, packed, workspace="legacy", use="score")
         with monkeypatch.context() as bounded:
             bounded.setattr(pq.ParquetFile, "read", record_whole_read)
             first = backup.backup_data_root(root, repository)
@@ -636,3 +654,81 @@ def test_a_write_burst_finishes_between_log_and_catalog_backup_and_restore_repai
     with closing(sqlite3.connect(restored / "machine/log.sqlite")) as con:
         con.row_factory = sqlite3.Row
         assert verify_whole(con)
+
+
+def _holding(folder, words):
+    """The files under `folder` whose bytes hold any of `words`."""
+    files = (path for path in folder.rglob("*") if path.is_file())
+    return [path.name for path in files if any(word in path.read_bytes() for word in words)]
+
+
+@pytest.mark.proves("data_layer.forgotten_files_leave_every_backup_whole")
+def test_forgotten_files_leave_every_backup_and_each_restores_as_before(tmp_path, monkeypatch):
+    """A folder of kept files goes with every body only it had, an overwritten and a removed one
+    included, from two generations made at different times; a third that never held it is not
+    touched. A body another workspace's file still is stays, until that one forgets it too."""
+    root, repository, inside = tmp_path / "root", tmp_path / "backups", "source-rows/rates"
+    old, new, gone, both, other = (b"rows " + one * 40 for one in (b"a", b"b", b"c", b"d", b"e"))
+    create_data_root(root)
+    with HostLog.open(root) as log, closing(open_store_fixture(root, log)) as port:
+        _admit(root, port)
+
+        def keep(workspace, name, body):
+            kept_files.keep(root, log, workspace, name, body)
+
+        keep("one", "source-rows/rates2/x", other)
+        never = backup.backup_data_root(root, repository)
+        before = (never / "manifest.json").read_bytes()
+        for name, body in (("x", old), ("x", new), ("y", gone), ("z", both)):
+            keep("one", f"{inside}/{name}", body)
+        keep("two", f"{inside}/z", both)
+        first = backup.backup_data_root(root, repository)
+        kept_files.remove(log, "one", f"{inside}/y")
+        second = backup.backup_data_root(root, repository)
+        ages = [path.stat().st_mtime_ns for path in backup.machine_generations(repository)]
+        assert backup.generations_naming(repository, "one", inside) == [second, first]
+
+        publish = backup.publish_body
+
+        def killed(staged, target, **given):
+            publish(staged, target, **given)
+            raise KeyboardInterrupt
+
+        with monkeypatch.context() as dying:  # the new one stands and the old one still does
+            dying.setattr(backup, "publish_body", killed)
+            with pytest.raises(KeyboardInterrupt):
+                backup.forget_in_generations(repository, "one", inside)
+        assert len(backup.machine_generations(repository)) == 4
+        with monkeypatch.context() as broken:  # an old break is found, and the backup stays
+            broken.setattr(backup, "verify_whole", lambda _con: False)
+            with pytest.raises(DataError, match="whole chain"):
+                backup.forget_in_generations(repository, "one", inside)
+        assert len(backup.machine_generations(repository)) == 3
+        assert backup.forget_in_generations(repository, "one", inside) == 1
+        assert backup.forget_in_generations(repository, "one", inside) == 0
+        log.flush()
+
+        assert not _holding(repository, (old, new, gone))
+        assert (never / "manifest.json").read_bytes() == before
+        generations = backup.machine_generations(repository)
+        assert ages == [path.stat().st_mtime_ns for path in generations]
+        assert [_holding(root / "blobs", (one,)) != [] for one in (old, new, gone)] == [True] * 3
+        with governance.COPYING:
+            for artifact in kept_files.forget(log, "one", inside):
+                assert store.delete(root, log, f"blobs/{artifact}")
+        assert not _holding(root, (old, new, gone))
+        assert kept_files.forget(log, "one", inside) == ()
+        assert kept_files.read(root, log.read, "two", f"{inside}/z") == both
+        assert kept_files.held(log.read, "one").keys() == {"source-rows/rates2/x"}
+        catalog = _catalog_rows(port)
+        [last] = kept_files.forget(log, "two", inside)
+        assert store.delete(root, log, f"blobs/{last}") and not _holding(root, (both,))
+
+    for number, generation in enumerate(generations):
+        restored = backup.restore_data_root(generation, tmp_path / f"restored-{number}")
+        with HostLog.open(restored) as log, closing(open_store_fixture(restored, log)) as port:
+            assert _catalog_rows(port) == catalog
+            assert kept_files.read(restored, log.read, "one", "source-rows/rates2/x") == other
+            assert not [n for n in kept_files.held(log.read, "one") if n.startswith(inside + "/")]
+            held = kept_files.read(restored, log.read, "two", f"{inside}/z")
+            assert held == (None if generation == never else both)

@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4, uuid7
 
 import pytest
 
@@ -322,11 +322,33 @@ def test_a_door_refusal_filled_with_its_subject_reads_in_chinese(
         cli_contract.ANSWER_LANGUAGE.reset(token)
 
 
-@pytest.mark.parametrize("spelling", ["printed", "whole", "short", "ambiguous", "unknown", "relay"])
+@pytest.mark.parametrize(
+    "spelling", ["printed", "whole", "short", "ambiguous", "unknown", "relay", "same-ms"]
+)
 def test_every_printed_command_reads_back_as_the_request_it_came_from(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any, fake_host: Any, spelling: str
 ) -> None:
     """Printed requests preserve their typed values when the client reads them back."""
+    if spelling == "same-ms":
+        from alphalattice.control.product_host.composition.reference_prefixes import ReferenceLedger
+        from alphalattice.interface.local_application.cli import main
+
+        earlier = uuid7()
+        later = UUID(int=earlier.int ^ 1)
+        assert earlier.time == later.time
+        first, second = str(earlier), str(later)
+        ledger = ReferenceLedger(tmp_path)
+        args = ["--workspace", str(tmp_path), "task", "list"]
+        for task, expected in ((first, first[:12]), (second, second)):
+            ledger.record({"task_id": task})
+            fake_host.answer = {"status": "OK", "task_id": task}
+            assert main(args, serve=lambda _: pytest.fail("unexpected Host launch")) == 0
+            answer = json.loads(capsys.readouterr().out)
+            assert answer["data"]["task_id"] == expected
+            read_back = {"operation": "STATUS", "task_id": answer["data"]["task_id"]}
+            client.whole_references(read_back, tmp_path)
+            assert read_back["task_id"] == task
+        return
     if spelling == "relay":
         _assert_the_same_relay_for_a_compact_id(tmp_path)
         _assert_nested_readback(tmp_path, monkeypatch)
@@ -676,8 +698,11 @@ def test_a_command_printed_for_powershell_sends_the_request_it_came_from(
             assert request_of(got["argv"]) == request
     # A wake's read_command is this join over its rerun: its output path keeps every backslash.
     output = str(tmp_path / "answer.wake1.json")
+    considered = '["two words"]'
+    arguments = ["--output", output, "--considered", considered]
     script.write_text(
-        join([sys.executable, str(echo), "--output", output], "powershell"), encoding="utf-8-sig"
+        join([sys.executable, str(echo), *arguments], "powershell", native=True),
+        encoding="utf-8-sig",
     )
     read = spawn.run(
         ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
@@ -689,7 +714,7 @@ def test_a_command_printed_for_powershell_sends_the_request_it_came_from(
         check=True,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
     )
-    assert json.loads(read.stdout.splitlines()[-1])["argv"] == ["--output", output]
+    assert json.loads(read.stdout.splitlines()[-1])["argv"] == arguments
 
 
 def _limited(limits: dict[str, str], name: str) -> object | None:

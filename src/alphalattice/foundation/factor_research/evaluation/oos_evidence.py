@@ -30,6 +30,7 @@ from alphalattice.capabilities.validation.screening_statistics import (
     newey_west_mean_test,
     stable_column_orders,
 )
+from alphalattice.foundation.factor_research.evaluation import MINIMUM_CROSS_SECTION_OBSERVATIONS
 from alphalattice.foundation.factor_research.evaluation.rank_correlation import (
     ordinal_percentile_columns,
 )
@@ -95,7 +96,9 @@ class FactorEvidencePolicy(_Contract):
     classification_rule: Literal["DIRECTIONAL_RESEARCH_EVIDENCE"] = "DIRECTIONAL_RESEARCH_EVIDENCE"
     fdr_alpha: float = Field(default=0.05, gt=0.0, lt=1.0)
     minimum_pair_coverage: float = Field(default=0.8, gt=0.0, le=1.0)
-    minimum_cross_section_observations: int = Field(default=100, ge=2)
+    minimum_cross_section_observations: int = Field(
+        default=MINIMUM_CROSS_SECTION_OBSERVATIONS, ge=2
+    )
     policy_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -269,7 +272,7 @@ class _FactorComputation:
 
 def build_factor_evidence_policy(
     *,
-    minimum_cross_section_observations: int = 100,
+    minimum_cross_section_observations: int = MINIMUM_CROSS_SECTION_OBSERVATIONS,
     prediction_horizon_sessions: FactorHorizon = 1,
 ) -> FactorEvidencePolicy:
     """Seal the fixed OOS evidence rules with the requested observation floor.

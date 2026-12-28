@@ -5,6 +5,7 @@
 
 | Attribute | Type | Meaning |
 | --- | --- | --- |
+| `agent_app` | string | The declared app ID, MCP client name, terminal, or unknown. 本地记录声明的应用标识、MCP 客户端名称、终端或未知来源。 |
 | `alphalattice.actor_id` | string | The actor responsible for this operation. |
 | `alphalattice.actor_kind` | string | The kind of actor responsible for this operation. |
 | `alphalattice.call_parent` | string | The CLI call's parent span ID, sent as baggage. |
@@ -18,13 +19,14 @@
 | `alphalattice.trial_id` | string | The research trial this operation serves. |
 | `alphalattice.workspace_id` | string | The workspace this operation serves. |
 | `call` | string | The worker's qualified callable name. |
+| `call_inputs` | string | Local history keeps schema-typed inputs, including product identifiers and names resolved by their owners, and agent SELECT statements up to 2,000 characters, with field names only for omitted and exported inputs. 本地历史记录请求架构允许的参数值（包括经产品模块确认的标识和名称）和不超过 2,000 字符的智能体 SELECT 语句，省略或导出的参数只保留字段名。 |
 | `caller` | string | The command or surface that initiated the product operation. |
 | `channel` | string | The phase or progress channel of the Task. |
 | `code` | string | The code of the question shown to the person. |
 | `command` | string | The CLI command name. |
 | `event_kind` | string | The type of activity reported by an agent client. |
 | `exit_code` | int | The CLI process exit code. |
-| `failure_code` | string | The product refusal code. A refused CLI call ends with the code its answer gave, without any detail after a colon; a line the parser refused adds the flag or argument by our name for it, or `unknown`, never what was typed. |
+| `failure_code` | string | The product refusal code. A refused CLI call ends with the code its answer gave, without any detail after a colon; a line the parser refused adds only declared field names or `unknown`. |
 | `goal_id` | string | The goal inherited by a recorded CLI or worker span. |
 | `links` | string[] | The preceding trace and span identifiers for linked CLI calls. |
 | `operation` | string | The product operation or request route. |
@@ -39,7 +41,7 @@
 
 | Span type | Required attributes | Description |
 | --- | --- | --- |
-| `cli.call` | `command` | A CLI invocation recorded by the Host. |
+| `cli.call` | `command` | A CLI invocation recorded by the Host. One a script made has the script's run as its parent; the script's text and what it printed stay on this machine and are on no span. |
 | `gen_ai.execute_tool` | `gen_ai.operation.name`, `gen_ai.tool.name` | Describes tool execution span. |
 | `gen_ai.invoke_agent.internal` | `gen_ai.operation.name` | Describes an in-process GenAI agent, workflow, or framework entrypoint invocation. |
 | `gen_ai.memory.client` | `gen_ai.memory.store.id`, `gen_ai.operation.name` | Describes a memory operation, including memory store lifecycle operations and memory record operations. |

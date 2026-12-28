@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
+from alphalattice.control.product_host.maintenance import signals
 from alphalattice.control.task_control import upgrade
 from alphalattice.foundation.data_layer import history
 from devtools.testing import isolation
@@ -190,9 +191,31 @@ def test_a_test_that_leaves_history_recording_fails_at_its_own_teardown(tmp_path
     assert _machine("tidy", *released) == "" and not history.recording()
     opened[0]()  # a wider fixture's Host: recording before the test starts, left as it is
     try:
-        assert _machine("inside", lambda: None) == "" and history.recording()
+        assert _machine("inside", follow) == "" and history.recording()
+        assert history.opened_log()[1] == "held"  # and not the workspace of the test's own Host
     finally:
         history.release_history()
+
+
+@pytest.mark.proves("testing.a_test_that_leaves_a_host_running_fails_by_name")
+def test_a_test_that_leaves_a_hosts_worker_or_a_modules_history_fails_by_name(tmp_path):
+    """A worker that runs with no Host open fails the test it is left by, and a history a wider
+    fixture never closed its module's last test; each is ended, so no later test meets it."""
+    worker = signals.MaintenanceBackgroundHost(
+        wake=signals.MaintenanceWakeController(), run_once=lambda: None, name="left-worker"
+    )
+    here, there = (SimpleNamespace(nodeid=PROBE, path=Path(name)) for name in ("a.py", "b.py"))
+    assert conftest._host_leak(here, there) == ""
+
+    worker.start()
+    left = conftest._host_leak(here, here)
+    history.open_history("wide", "wide", tmp_path / "wide")
+    within, ended = conftest._host_leak(here, here), conftest._host_leak(here, there)
+
+    named = f"tests.host_worker_left_running: {PROBE} left the Host's workers ['left-worker']"
+    assert left.startswith(named) and worker.close(timeout=0)
+    assert within == "" and "a wider fixture of a.py left the Host's history recording" in ended
+    assert not history.recording() and conftest._host_leak(here, there) == ""
 
 
 @pytest.mark.proves("testing.a_test_leaking_its_interpreter_or_a_person_root_fails_by_name")

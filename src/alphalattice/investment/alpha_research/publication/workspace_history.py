@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_left
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -22,8 +22,12 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStoreError,
 )
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
-from alphalattice.foundation.data_layer import arrays, history
-from alphalattice.foundation.data_layer.history_alpha_arrays import read_alpha_observation_part
+from alphalattice.foundation.data_layer import arrays, history, history_arrays
+from alphalattice.foundation.data_layer.array_uses import OBSERVATION_WINDOW, is_let_go
+from alphalattice.foundation.data_layer.history_alpha_arrays import (
+    hold_alpha_part,
+    read_alpha_observation_part,
+)
 from alphalattice.foundation.market_data_ops.storage.rebase import PRICES
 from alphalattice.foundation.market_data_ops.storage.rebase import apply as apply_rebase
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
@@ -39,6 +43,8 @@ from .contracts import (
 
 type _Columns = Mapping[str, npt.NDArray[np.float64]]
 type _PartColumns = dict[str, npt.NDArray[Any]]
+type FrozenWindow = tuple[tuple[date, ...], tuple[str, ...]]
+"""A frozen snapshot's sessions and its blocks, each of `HISTORY_PART_SESSIONS` of them."""
 type WorkspaceObservationBacking = dict[tuple[object, ...], tuple[_Columns, set[str]]]
 
 _BASE = "current/workspace-observation-history"
@@ -55,8 +61,50 @@ def _part_category(column_names: tuple[str, ...], shape: tuple[int, int]) -> str
     return f"{_PARTS}/{blake3_filename(layout)}"
 
 
+def _backed_by(category: str, part: WorkspaceObservationHistoryPart) -> str:
+    """The bodies a part stands in: the same values may stand whole for one head and in a frozen
+    block for another, and the proof of one is none of the other."""
+    return f"{category}/{part.content_hash}/{part.block_hash}/{part.own_hash}"
+
+
 HISTORY_PART_SESSIONS = 21
 """Sessions per stable history part: a day rewrites the parts its changed sessions fall in."""
+
+
+def _in_block(name: str) -> str:
+    """What a frozen observation block calls a kept history's column."""
+    lane, separator, column = name.partition("::")
+    if lane == "ohlcv":
+        return column
+    return f"formula::{column}" if lane == "observations" else f"{lane}{separator}{column}"
+
+
+def block_naming(
+    blocks: Iterable[str],
+    read: Callable[[str], Mapping[str, npt.NDArray[Any]]],
+    columns: Mapping[str, npt.NDArray[np.float64]],
+) -> tuple[str, tuple[str, ...]] | None:
+    """The first of `blocks` that holds these columns to the bit, and the columns it lacks. One
+    that holds another value of any, as a block kept by a rebase's agreement may, is none; nor is
+    one that was let go."""
+    for block in blocks:
+        try:
+            held = read(block)
+        except DataError as error:
+            if is_let_go(error):
+                continue
+            raise
+        shared = {
+            name: held[_in_block(name)]
+            for name in columns
+            if _in_block(name) in held and held[_in_block(name)].dtype == np.float64
+        }
+        if shared and all(
+            values.shape == columns[name].shape and same_history_bits(values, columns[name])
+            for name, values in shared.items()
+        ):
+            return block, tuple(name for name in columns if name not in shared)
+    return None
 
 
 def _same_parts(
@@ -248,6 +296,20 @@ def patched(
     return values if out is None else out
 
 
+FROZEN_BLOCKS = "current/frozen-observation-arrays"
+
+
+def blocks_of(frozen: Sequence[FrozenWindow], sessions: tuple[date, ...]) -> Iterable[str]:
+    """Each block of these snapshots that holds exactly these sessions, once."""
+    blocks: dict[str, None] = {}
+    for held, named in frozen:
+        start = bisect_left(held, sessions[0])
+        index, offset = divmod(start, HISTORY_PART_SESSIONS)
+        if not offset and held[start : start + HISTORY_PART_SESSIONS] == sessions:
+            blocks[named[index]] = None
+    return blocks
+
+
 def _publishable(
     capacity: object,
     sessions: tuple[date, ...],
@@ -333,9 +395,19 @@ class WorkspaceObservationHistoryRetention:
 class _WorkspaceObservationHistoryStore:
     """Alpha's marker-last history owner; its caller holds the workspace mutation gate."""
 
-    def __init__(self, root: Path, *, error: type[ValueError]) -> None:
+    def __init__(
+        self,
+        root: Path,
+        *,
+        error: type[ValueError],
+        block: Callable[[str], Mapping[str, npt.NDArray[Any]]],
+        frozen: Callable[[tuple[str, ...]], Sequence[FrozenWindow]],
+    ) -> None:
+        """`block` reads a frozen observation block, proved; `frozen` lists the snapshots of these
+        listings, the one of the most columns first."""
         self.root = root
         self.error = error
+        self.block, self.frozen = block, frozen
         self.content = ContentAddressedStore(root, uri_prefix="artifact://alpha-research")
 
     def _require_hash(self, value: str) -> None:
@@ -393,29 +465,54 @@ class _WorkspaceObservationHistoryStore:
         expected_shape = (part.stop - part.start, len(head.ordered_listing_ids))
         category = _part_category(head.column_names, expected_shape)
         self._require_hash(part.content_hash)
-        key = f"{category}/{part.content_hash}"
+        key = _backed_by(category, part)
         if key in verified:
             return verified[key]
         try:
-            shape, columns = read_alpha_observation_part(
-                part.content_hash,
-                category,
-                legacy_path=lambda: self._path(category, part.content_hash, "parquet"),
-            )
-            if shape != expected_shape or tuple(columns) != head.column_names:
-                raise self.error(_INVALID)
+            if part.block_hash is None:
+                columns = self._body(part.content_hash, head.column_names, expected_shape)
+            else:
+                own = self._own(part, expected_shape)
+                held = self.block(part.block_hash)
+                columns = {
+                    name: own[name] if name in own else held[_in_block(name)].reshape(-1)
+                    for name in head.column_names
+                }
+                if arrays.digest(columns) != part.content_hash:
+                    raise self.error(_INVALID)
         except ContentAddressedStoreError as error:
             code = (
                 _MISSING if str(error).startswith("content_store.artifact_missing:") else _INVALID
             )
             raise self.error(code) from error
         except DataError as error:
-            code = _MISSING if error.failure.code == "data_layer.part_missing" else _INVALID
+            if is_let_go(error):
+                raise
+            lost = error.failure.code in {"data_layer.part_missing", "data_layer.array_missing"}
+            code = _MISSING if lost else _INVALID
             raise self.error(code) from error
         except (OSError, pa.ArrowException, KeyError, TypeError, json.JSONDecodeError) as error:
             raise self.error(_INVALID) from error
         verified[key] = columns
         return columns
+
+    def _body(self, content_hash: str, names: tuple[str, ...], shape: tuple[int, int]) -> Any:
+        """These columns from the body that holds them alone, flat and proved."""
+        category = _part_category(names, shape)
+        found, columns = read_alpha_observation_part(
+            content_hash,
+            category,
+            legacy_path=lambda: self._path(category, content_hash, "parquet"),
+        )
+        if found != shape or tuple(columns) != names:
+            raise self.error(_INVALID)
+        return columns
+
+    def _own(self, part: WorkspaceObservationHistoryPart, shape: tuple[int, int]) -> _PartColumns:
+        """The columns the part's named block lacks."""
+        if part.own_hash is None:
+            return {}
+        return dict(self._body(part.own_hash, part.own_columns, shape))
 
     def _columns(
         self, head: WorkspaceObservationHistoryHead, seen: set[str] | None = None
@@ -503,14 +600,35 @@ class _WorkspaceObservationHistoryStore:
             previous = self._head(marker.previous_head_hash)
             if previous.scope_hash != scope_hash:
                 raise self.error(_INVALID)
-            for part in previous.parts:  # a part the current head shares was verified above
+            for part in previous.parts:  # the bodies the current head shares were verified above
                 shape = (part.stop - part.start, len(previous.ordered_listing_ids))
-                part_key = f"{_part_category(previous.column_names, shape)}/{part.content_hash}"
-                if part_key not in seen:
+                if _backed_by(_part_category(previous.column_names, shape), part) not in seen:
                     self._part(previous, part, {})
         if backing is not None and held is None:
             backing[key] = columns, seen
         return head, columns
+
+    def _keep(
+        self,
+        content: ContentAddressedStore,
+        columns: Mapping[str, npt.NDArray[Any]],
+        shape: tuple[int, int],
+    ) -> tuple[str, bool]:
+        """Keep a body of these columns; its digest, and whether it was written now."""
+        described = arrays.describe(columns)
+        encoded: list[bool] = []
+
+        def body() -> memoryview:
+            encoded.append(True)
+            return described.body()
+
+        history.keep_alpha_part(
+            described.content_digest,
+            _part_category(tuple(columns), shape),
+            body,
+            capacity=content.capacity,
+        )
+        return described.content_digest, bool(encoded)
 
     def _parts(
         self,
@@ -526,9 +644,12 @@ class _WorkspaceObservationHistoryStore:
         """The head's parts after the reused ones.
 
         The stable sessions in fixed parts, each kept while the current head holds it as it is,
-        then the open sessions. A part whose content and layout the part store already holds is
-        linked with its body never encoded, its sessions added to `linked`.
+        then the open sessions. A whole part whose frozen observation block stands writes what that
+        block lacks alone and names it, the block then held for the window too. A part
+        whose content and layout the part store already holds is linked with its body never
+        encoded, its sessions added to `linked`.
         """
+        frozen: Sequence[FrozenWindow] | None = None
         start = parts[-1].stop if parts else 0
         # Stable sessions in fixed parts: a part whose sessions and values the current head holds
         # as they are is kept, so a listing restated from a recent session rewrites only its parts.
@@ -550,28 +671,35 @@ class _WorkspaceObservationHistoryStore:
                 parts.append(kept)
                 start = stop
                 continue
+            columns = {name: value[start:stop] for name, value in held.items()}
+            shape = (stop - start, len(ordered_listing_ids))
+            found = None
+            if stop - start == HISTORY_PART_SESSIONS and stop <= stable_session_count:
+                if frozen is None:
+                    frozen = self.frozen(ordered_listing_ids)
+                blocks = blocks_of(frozen, formation_sessions[start:stop])
+                found = block_naming(blocks, self.block, columns)
+            values: dict[str, object] = {"start": start, "stop": stop}
+            block, own = found or (None, ())
+            written = False
             try:
-                columns = {name: value[start:stop] for name, value in held.items()}
-                described = arrays.describe(columns)
-                content_hash = described.content_digest
-                category = _part_category(tuple(held), (stop - start, len(ordered_listing_ids)))
-                encoded: list[bool] = []
-
-                def body(
-                    described: arrays.Described = described, encoded: list[bool] = encoded
-                ) -> memoryview:
-                    encoded.append(True)
-                    return described.body()
-
-                history.keep_alpha_part(content_hash, category, body, capacity=content.capacity)
-                if not encoded:
-                    linked.add((start, stop))
+                if own:
+                    lacked = {name: columns[name] for name in own}
+                    own_hash, written = self._keep(content, lacked, shape)
+                    values |= {"own_columns": own, "own_hash": own_hash}
+                if block and hold_alpha_part(block, FROZEN_BLOCKS, also=OBSERVATION_WINDOW):
+                    values |= {"content_hash": arrays.digest(columns), "block_hash": block}
+                else:
+                    content_hash, written = self._keep(content, columns, shape)
+                    values = {"start": start, "stop": stop, "content_hash": content_hash}
             except (ContentAddressedStoreError, DataError) as error:
                 raise self.error(_INVALID) from error
+            if not written:
+                linked.add((start, stop))
             parts.append(
                 seal_current_contract(
                     WorkspaceObservationHistoryPart,
-                    {"start": start, "stop": stop, "content_hash": content_hash},
+                    values,
                     "part_hash",
                 )
             )
@@ -686,8 +814,12 @@ class _WorkspaceObservationHistoryStore:
         # each once, but for a part linked to a body the store already held, proved where read.
         verified: dict[str, _PartColumns] = {}
         for part in head.parts[len(reusable) :]:
-            if (part.start, part.stop) not in linked:
+            if (part.start, part.stop) in linked:
+                continue
+            if part.block_hash is None:
                 self._part(head, part, verified)
+            else:  # its block was read and compared above
+                self._own(part, (part.stop - part.start, len(ordered_listing_ids)))
         try:
             content.publish_model(category=_HEADS, value=head, identity_field="head_hash")
         except ContentAddressedStoreError as error:
@@ -714,6 +846,40 @@ class _WorkspaceObservationHistoryStore:
             ).encode(),
         )
         return head
+
+    def end_windows(self, named_elsewhere: Collection[str]) -> None:
+        """End the open workspace's reference to each window that neither the newest head of any
+        slot nor the one before it names, nor a head `named_elsewhere` does. A frozen block a head
+        names is held for its result too, and no window's end takes it. It follows every
+        publish, one that finds its head standing included, and reads every slot's marker, a file
+        written first: an end cut short between the two is found by the next."""
+        held = history_arrays.arrays_held_for(OBSERVATION_WINDOW)
+        if not held:
+            return
+        heads = set()
+        for path in sorted((self.root / _MARKERS).iterdir()):
+            if path.suffix != ".json":
+                continue
+            digest = blake3_from_filename(path.stem)
+            marker = None if digest is None else self._marker(digest)
+            if marker is None:
+                raise self.error(_INVALID)
+            heads |= {marker.current_head_hash, marker.previous_head_hash or ""}
+        kept = {blake3_from_filename(p.stem) for p in (self.root / _HEADS).iterdir()}
+        heads |= kept.intersection(named_elsewhere)
+        needed = set()
+        for head in map(self._head, sorted(heads - {""})):
+            for part in head.parts:
+                shape = (part.stop - part.start, len(head.ordered_listing_ids))
+                own, names = part.content_hash, head.column_names
+                if part.block_hash is not None:
+                    if part.own_hash is None:
+                        continue
+                    own, names = part.own_hash, part.own_columns
+                needed.add(history.alpha_part_body_digest(own, _part_category(names, shape)))
+        history_arrays.release_arrays(
+            OBSERVATION_WINDOW, set(held) - needed, "no day's update needs it any more"
+        )
 
     def retention(
         self,
@@ -771,7 +937,11 @@ class _WorkspaceObservationHistoryStore:
                     head = self._head(digest)
                     all_heads.add(head.head_hash)
                     for part in head.parts:
-                        self._part(head, part, {})
+                        try:
+                            self._part(head, part, {})
+                        except DataError as error:  # one an earlier day named is let go
+                            if not is_let_go(error):
+                                raise
                 else:
                     protected.add(path)  # the old files stay as the upgrade's input
                     try:

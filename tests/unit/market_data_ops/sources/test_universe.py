@@ -14,6 +14,8 @@ from alphalattice.foundation.factor_research.experiments.execution import (
 from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import history_floor
 from alphalattice.foundation.market_data_ops.sources import universe as sources
 from alphalattice.foundation.market_data_ops.sources.manifest import (
+    ASKED_FOR,
+    asked_name_manifest,
     build_current_index_acquisition_manifest,
     build_quality_filtered_research_manifest,
     default_qualification_policy_hash,
@@ -79,6 +81,33 @@ def _document(
     document.pop("content_hash")
     sealed = json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return document | {"content_hash": tagged_blake3(identity_blake3(sealed.encode("utf-8")))}
+
+
+@pytest.mark.proves("market_data_ops.an_asked_name_has_the_id_a_list_gives_it")
+def test_an_asked_name_has_the_id_a_list_gives_it(tmp_path: Path) -> None:
+    """The same symbol of the same profile is one listing in a list and out of it, and the manifest
+    of an asked name says it is of no list. A share class is written the source's way."""
+    profile = _profile(tmp_path)
+    of_a_list = build_current_index_acquisition_manifest(
+        profile, bootstrap_from_candidate_manifest_document(_document(10))
+    )
+    asked = asked_name_manifest(profile, "AAA")
+    assert asked.listings == of_a_list.listings[:1]
+    assert (asked.universe_membership_basis, asked.profile.provider) == (ASKED_FOR, "yfinance")
+    share_class = asked_name_manifest(profile, "BRK.B")
+    assert share_class.listings[0].provider_symbol == "BRK-B"
+    assert share_class.manifest_id != asked.manifest_id
+
+
+@pytest.mark.proves("market_data_ops.an_asked_name_has_the_id_a_list_gives_it")
+def test_an_asked_name_is_one_manifest_whenever_it_is_asked(tmp_path: Path) -> None:
+    """Nothing of the day it is asked on enters its revision, so asking again adds no second one,
+    and its symbol stands from before any price it may have."""
+    profile = _profile(tmp_path)
+    first, again = asked_name_manifest(profile, "AAA"), asked_name_manifest(profile, "AAA")
+    assert first == again
+    assert first.profile.manifest_as_of == date(1970, 1, 1)
+    assert first.manifest_id.endswith(f":asked:AAA:{first.revision_sha256[:16]}")
 
 
 @pytest.mark.proves("market_data_ops.a_standard_names_its_history_floor")

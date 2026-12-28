@@ -67,7 +67,7 @@ DATA_ROOT_OPTION: Final = "--data-root"
 RESEARCH_WORKSPACE_MANIFEST_NAME: Final = "research-workspace.json"
 _RESTORED: Final = "held-state/generation.json"
 """What every restore writes, of each release."""
-_ONCE_OPENED: Final = ".alphalattice-writer.lock"
+WORKSPACE_LOCK_NAME: Final = ".alphalattice-writer.lock"
 """What the first writer of a workspace leaves in it, a Host's start included, in every release;
 no backup holds a lock file, so a restore never writes one."""
 _UV_PROGRAMS: Final = frozenset({"uv", "uvx"})
@@ -401,7 +401,14 @@ def restored_and_unopened(workspace: Path) -> bool:
     Two folders are taken for the other kind. A copy of an opened restore, made by a tool that
     left the lock file out, reads as unopened. A restore whose first open failed after it took
     the lock reads as opened, so its next open asks whether it is a copy."""
-    return (workspace / _RESTORED).is_file() and not (workspace / _ONCE_OPENED).exists()
+    return (workspace / _RESTORED).is_file() and not (workspace / WORKSPACE_LOCK_NAME).exists()
+
+
+def restore_awaits_its_open(workspace: Path) -> bool:
+    """Whether a restore left Tasks or a record here that no open has taken in: a start that
+    failed before it did leaves them waiting, though it took the lock."""
+    left = ("runtime/research-task-control.duckdb", "held-state/record")
+    return (workspace / _RESTORED).is_file() and any((workspace / one).exists() for one in left)
 
 
 def manifest_workspace_id(workspace: Path) -> str | None:

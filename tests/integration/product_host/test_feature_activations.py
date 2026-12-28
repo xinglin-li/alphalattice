@@ -309,6 +309,11 @@ def test_a_feature_review_matches_the_executed_input_catalog_and_preprocessing(
     for plan in different:
         assert listing[plan.plan_hash]["trial"] is None
         assert "activate" not in listing[plan.plan_hash]["next_requests"]
+    standing, unread = extensions.standing()
+    (mine,) = [row for row in standing if row["factor_id"] == factor]
+    assert mine["trial"]["feature_trial_id"] == trial.trial_id, "once, by the plan tried last"
+    assert mine["next_requests"]["activate"]["feature_factor_id"] == factor
+    assert unread == []
 
 
 def test_feature_trial_keys_cover_every_executed_definition_field() -> None:

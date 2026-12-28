@@ -1,0 +1,36 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: institutional_holding
+version: '1'
+status: proposed
+schema:
+- name: institutional_holding
+  physicalType: table
+  dataGranularityDescription: One holder's position in the subject on the reporting date. 报告日某机构对该证券的一项持仓。
+  properties:
+  - name: holder
+    logicalType: string
+    physicalType: VARCHAR
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 3
+    description: The holder's resolved identifier. 持有机构解析后的标识。
+  - name: shares
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: Shares owned at the reporting date. 报告日持有的股数。
+    customProperties:
+    - property: unit
+      value: shares
+  quality:
+  - id: holding_size
+    type: custom
+    engine: alphalattice
+    description: A position is a nonnegative count of shares. 持仓股数不得为负。
+    implementation: isfinite(shares) AND shares BETWEEN 0 AND 1e15 AND unit = 'shares'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: shares

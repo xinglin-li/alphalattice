@@ -14,6 +14,7 @@ SOURCE = Path(__file__).resolve().parents[2] / "src/alphalattice"
 # share DuckDB's one unfinished execute result on a connection.
 SQLITE_MODULE_READERS = {
     "control/task_control/runner.py": {"conn"},
+    "foundation/data_layer/carried_record.py": {"con", "self.con"},
     "foundation/data_layer/experiences.py": {"con"},
     "foundation/data_layer/history_entries.py": {"con"},
     "foundation/data_layer/history_file_research.py": {"con"},
@@ -27,6 +28,7 @@ SQLITE_MODULE_READERS = {
     "foundation/data_layer/knowledge.py": {"con"},
     "foundation/data_layer/log.py": {"con", "found", "last", "self._con", "source", "writer"},
     "foundation/data_layer/project.py": {"con", "home"},
+    "interface/local_application/project_instructions.py": {"con"},
     "kernel/door/decisions.py": {"connection"},
 }
 
@@ -78,7 +80,7 @@ SQLITE_READERS = {
         "_consistent": {"con"},
         "_head": {"con"},
         "relocate_catalog": {"con"},
-        "_snapshot": {"dst"},
+        "_snapshot_catalog": {"copied"},
         "verify_data_root": {"con"},
     },
     "foundation/data_layer/reading.py": {"_definition": {"con"}},
@@ -88,6 +90,8 @@ SQLITE_READERS = {
         "last_opened_folder": {"reader"},
         "require_log_schema": {"connection", "reader"},
     },
+    "foundation/data_layer/store.py": {"StorePort._stand": {"con"}},
+    "foundation/data_layer/world_tables.py": {"registered": {"read"}},  # the log's own, or first
     "foundation/market_data_ops/storage/world.py": {
         "_log_connection": {"con"},
         "_revisions": {"log"},

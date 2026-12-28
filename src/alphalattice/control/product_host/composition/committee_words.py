@@ -109,6 +109,11 @@ TAKE_LATE_TURN: Final = (
     "your turn open."
 )
 """The open turn's words for a specialist whose stance missed its window."""
+BY_ITS_FILE: Final = (
+    "To send the offered `{name}`, write {message} to your message file, then run your route's "
+    "submit."
+)
+"""How a member whose card runs its route alone sends a message the floor offers whole."""
 RULE_OWED: Final = (
     "A challenge addressed to you stands unruled: send one offered ruling for each (ADOPT, REJECT "
     "or FOR_THE_PERSON), its words written, now. Inside the discussion window the debate settles "
@@ -290,18 +295,23 @@ ROUTE_END: Final = (
 
 
 def member_start(host: object) -> str:
-    """How the PM's app starts the members: Codex and Claude Code by the words that name them,
-    any other by the call its file declares, and one that declares none holds every seat."""
+    """Use the call the PM's app declares to start each seat with its own bundle."""
     app = AGENT_HOSTS.get(str(host))
-    if app is None or f"in {app.title} " in MEMBER_START:
+    if app is None:
         return MEMBER_START
     if app.start_member is None:
         return HOLD_EVERY_SEAT
-    call = app.start_member.replace("{role}", "<agent_type>")
-    call = call.replace("<pack assignment>", "<bundle path and answer file>")
+    call = (
+        app.start_member.replace('description="Read Analyst bundle"', 'description="<seat title>"')
+        .replace('description="{role}"', 'description="<seat title>"')
+        .replace("<role and pack>", "<seat title>")
+        .replace("{role}", "<agent_type>")
+        .replace("<pack assignment>", "<bundle path>")
+    )
     return (
         "Prepare the three members' bundles. Start them together, each in its own session by "
-        f"`{call}`, with its bundle answer's agent_type and paths. If the named agent is "
+        f"`{call}`, with the seat's title, its bundle path and the bundle answer's agent_type. "
+        "If the named agent is "
         "unavailable, report its name and stop at the checkpoint."
     )
 
@@ -316,6 +326,6 @@ def floor_wait(host: object) -> tuple[str, str]:
     """The seconds one wait on the floor may take in this app, and its own words for a wait
     where the route's do not already serve it."""
     app = AGENT_HOSTS.get(str(host))
-    if app is None or member_start(host) == MEMBER_START:
+    if app is None or str(host) in {"codex", "claude-code"}:
         return "540", ""
     return str(longest_wait(host, 540)), f" {app.follow[0].upper()}{app.follow[1:]}."

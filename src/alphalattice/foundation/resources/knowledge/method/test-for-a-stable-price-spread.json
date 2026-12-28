@@ -1,0 +1,67 @@
+{
+ "title": {
+  "en": "Test a stable spread with cointegration",
+  "zh": "检验价格水平的长期协整关系"
+ },
+ "names": {
+  "en": [
+   "cointegration",
+   "Engle–Granger",
+   "pair spread",
+   "relative prices and equilibrium",
+   "stationary residuals",
+   "mean-reverting spread"
+  ],
+  "zh": [
+   "协整",
+   "残差平稳性",
+   "价差关系",
+   "相对价格",
+   "长期均衡",
+   "平稳残差",
+   "价差均值回归"
+  ]
+ },
+ "claim": {
+  "en": "For two price levels that may share a long-run relation, ask whether a linear combination is stationary.",
+  "zh": "两个价格水平可能存在长期关系时，可检验其某一线性组合是否平稳。",
+  "by": [
+   "engle87",
+   "statsmodels_coint"
+  ]
+ },
+ "ignored": {
+  "en": "Short-run return correlation and fitted level correlation do not establish cointegration.",
+  "zh": "短期收益相关或价格水平的拟合相关，均不足以认定协整。",
+  "by": [
+   "engle87",
+   "statsmodels_coint"
+  ]
+ },
+ "instead": {
+  "en": "Check that both levels are integrated of order one, fix deterministic terms and lags, and use Engle–Granger critical values for the residual test. No product command runs this test.",
+  "zh": "先核查两个价格水平是否为一阶单整，再确定确定性项与滞后规则，并采用 Engle–Granger 临界值检验残差。系统没有执行该检验的命令。",
+  "by": [
+   "engle87",
+   "statsmodels_coint"
+  ]
+ },
+ "fails": {
+  "en": "A structural change or a search over many pairs can undermine a single-pair result.",
+  "zh": "结构变化或对多组配对反复筛选，都可能使单组配对的检验结论失去原有解释。",
+  "by": [
+   "engle87",
+   "statsmodels_coint"
+  ]
+ },
+ "against": {
+  "en": "Rejection supports the specified relation on the tested data. Reversion speed, later stability and executable hedges need further evidence.",
+  "zh": "拒绝无协整原假设，可为样本期内设定的长期关系提供证据。回归速度、后续稳定性和对冲可执行性仍须另行验证。",
+  "by": [
+   "engle87",
+   "statsmodels_coint"
+  ]
+ },
+ "use": [],
+ "checked": "2026-12-26"
+}

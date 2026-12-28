@@ -5,6 +5,13 @@
    "table": "evidence_doc",
    "key": [
     "doc_id"
+   ],
+   "valid": [
+    "available_at"
+   ],
+   "marketed": false,
+   "bodies": [
+    "doc_digest"
    ]
   }
  ]

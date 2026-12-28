@@ -1,0 +1,133 @@
+{
+ "id": "added-to-earlier-files",
+ "version": 1,
+ "name": {
+  "en": "Incremental lead (spanning test)",
+  "zh": "策略增量（张成检验）"
+ },
+ "question": {
+  "en": "Can a fixed mix of earlier strategies explain the new strategy’s lead?",
+  "zh": "此前策略的固定权重组合能解释新策略的超额收益吗？"
+ },
+ "asks": {
+  "en": [
+   "spanning test",
+   "before_it",
+   "is this file only a mix of my earlier ones"
+  ],
+  "zh": [
+   "张成检验",
+   "相对之前策略的增量",
+   "是不是之前策略的组合"
+  ]
+ },
+ "gives": {
+  "en": "The part of the strategy’s lead that a fixed mix of earlier strategies cannot explain.",
+  "zh": "此前策略的固定权重组合无法解释的超额收益。"
+ },
+ "how": {
+  "en": "Use daily leads on the same list. Include at most one earlier strategy per {each} sessions, starting with the strongest correlations in absolute value. Center each series and fit the weights by least squares. Apply those weights to the original daily leads and subtract the result from the new strategy’s lead. The mean difference is the daily contribution. A difference that is constant within rounding error counts as zero contribution. The adjustment to the block standard error grows with the number of strategies included.",
+  "zh": "在同一股票池上，先计算新策略与此前各策略日超额收益的相关系数。按相关系数的绝对值从高到低选取策略，每 {each} 个交易日最多纳入一个。各序列减去各自的均值后，用最小二乘法估计组合权重。将权重用于原始序列，算出组合的日超额收益，再从新策略的日超额收益中扣除。差值的均值就是日均增量。若差值在舍入误差范围内保持不变，增量记为零。纳入的策略越多，区块标准误的上调幅度越大。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Average daily contribution",
+    "zh": "日均增量"
+   },
+   "tex": "a = \\begin{cases} \\bar{d} - \\sum_j \\beta_j \\bar{d}_j & \\lVert e - \\bar{e} \\rVert > \\varepsilon \\lVert d - \\bar{d} \\rVert \\\\ 0 & \\lVert e - \\bar{e} \\rVert \\le \\varepsilon \\lVert d - \\bar{d} \\rVert \\end{cases} \\qquad \\mathrm{se}(a) = \\mathrm{se}_b(e) \\sqrt{\\frac{n}{n - k}}",
+   "where": {
+    "en": "d is the new strategy’s daily lead and dⱼ is the daily lead of earlier strategy j. The fit uses n sessions and k earlier strategies. β gives the least-squares weights. Subtracting the weighted sum of earlier leads from d gives the difference e. The formula uses its block standard error. If the variation in e is at most ε = {same:g} times the variation in d, the test treats it as rounding error. The two series then differ by at most a constant, and both the contribution and its standard error are zero.",
+    "zh": "d 为新策略的日超额收益，dⱼ 为此前第 j 个策略的日超额收益。用 n 个交易日的数据和 k 个此前的策略，按最小二乘法估计权重 β。e 为新策略与该组合的日超额收益之差，采用区块法估计标准误。若 e 的波动不超过 d 的波动的 ε 倍（ε = {same:g}），则按舍入误差处理。此时两条序列至多相差一个常数，增量和标准误都记为零。"
+   }
+  }
+ ],
+ "numbers": {
+  "each": "alphalattice.capabilities.validation.spanning:SESSIONS_EACH",
+  "same": "alphalattice.capabilities.validation.spanning:_SAME"
+ },
+ "sources": [
+  "huberman87",
+  "harvey21"
+ ],
+ "ours": {
+  "en": "AlphaLattice estimates the standard error in blocks of trading days. If an earlier strategy has no data for a day, its lead for that day counts as zero.",
+  "zh": "按交易日区块估计标准误。此前的策略在某个交易日缺少数据时，当日超额收益按零计。"
+ },
+ "library": [
+  "numpy.linalg.lstsq"
+ ],
+ "why": {
+  "en": "A mix of strategies selected for their past performance can inherit a lead due to chance. Its t statistic can far exceed the cutoff for the number of tries.",
+  "zh": "从多次检验中挑出表现最好的策略再组合，可能保留挑选时的偶然优势。即使领先纯属偶然，组合的 t 值也可能远高于按检验次数调整的临界值。"
+ },
+ "aside": {
+  "en": "Raising the cutoff for the number of tries alone still lets such combinations pass.",
+  "zh": "即使按检验次数提高临界值，这类组合仍能通过检验。"
+ },
+ "assumes": {
+  "en": "The weights of the earlier strategies stay fixed throughout the sample.",
+  "zh": "整个样本期内，组合中各策略的权重固定。"
+ },
+ "fails": {
+  "when": {
+   "en": "The comparison excludes strategies tested elsewhere that have no record here.",
+   "zh": "在其他地方检验过、此处没有记录的策略不会纳入比较。"
+  },
+  "seen": {
+   "en": "The figures alone cannot reveal which strategies are missing.",
+   "zh": "仅凭结果无法判断哪些策略未计入。"
+  },
+  "then": {
+   "en": "Test the strategy on data collected after you chose it.",
+   "zh": "用选定策略之后的新数据再次检验。"
+  }
+ },
+ "needs": {
+  "en": "The comparison requires at least one earlier strategy tested on the same list and {each} sessions per strategy included.",
+  "zh": "同一股票池上至少要有一个此前检验过的策略。每纳入一个策略，至少需要 {each} 个交易日。"
+ },
+ "example": {
+  "given": {
+   "en": "The new strategy’s daily lead equals half the daily lead of an earlier strategy plus a small additional amount.",
+   "zh": "新策略每天的超额收益等于原策略当天超额收益的一半，再加上一个较小的数。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "earlier = np.array([0.4, -0.2, 0.6, -0.4, 0.1])",
+   "file = 0.5 * earlier + np.array([0.03, 0.01, 0.02, 0.02, 0.02])",
+   "slope = np.polyfit(earlier, file, 1)[0]",
+   "print(f\"{slope:.2f}\", f\"{file.mean():.2f}\", f\"{file.mean() - slope * earlier.mean():.2f}\")"
+  ],
+  "prints": [
+   "0.51 0.07 0.02"
+  ],
+  "means": {
+   "en": "The new strategy led by 0.07 percentage points per day on average. After accounting for the earlier strategy, 0.02 percentage points remained.",
+   "zh": "新策略日均超额收益为 0.07 个百分点。扣除此前策略能解释的部分，日均增量为 0.02 个百分点。"
+  }
+ },
+ "parts": [
+  "block-error"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "The simulation compares pass rates for combinations selected by chance and strategies with a genuine lead.",
+    "zh": "模拟比较偶然领先的策略组合与具有真实优势的策略各自的通过率。"
+   },
+   "test": "tests/unit/validation/test_spanning.py::test_a_file_made_of_lucky_ones_is_not_better_and_a_true_one_still_is"
+  },
+  {
+   "against": {
+    "en": "The test recovers the contribution of each strategy in an equal mix of three.",
+    "zh": "将三个策略等权组合后，检验能还原各自的贡献。"
+   },
+   "test": "tests/unit/validation/test_spanning.py::test_an_equal_mix_of_three_is_theirs_part_by_part"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.spanning:added"
+ ]
+}

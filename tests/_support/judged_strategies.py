@@ -26,7 +26,7 @@ from alphalattice.investment.portfolio_strategy_lab.application import strategy_
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import _manifest, admit_market_fixture
 from tests.pytest_environment import closure_on_log
-from tests.researcher_methodology_surface.session_workspace import copy_workspace
+from tests.researcher_methodology_surface.session_workspace import copy_workspace, on_seed_machine
 from tests.workspace_maintenance.data_update_support import data_update_session
 
 ENTRY = {
@@ -38,11 +38,12 @@ ENTRY = {
 
 @pytest.fixture(scope="module")
 def served(
-    qualified: Path, tmp_path_factory: pytest.TempPathFactory
+    qualified: Path, qualified_seed: Path, tmp_path_factory: pytest.TempPathFactory
 ) -> Iterator[Callable[[str], LocalPortfolioWebSession]]:
     """Copies of a workspace of two years, each ready to be served. A file needs three, so here
     only the last seven months are shut and seventy days are enough: `test_strategy_trial` proves
-    the span a person's file gets."""
+    the span a person's file gets. The copies share a data root of the file's own: a session one
+    test adds stands in the store of every workspace on that root."""
 
     def ready(name: str) -> LocalPortfolioWebSession:
         workspace = copy_workspace(qualified, tmp_path_factory.mktemp(name) / "workspace")
@@ -56,7 +57,7 @@ def served(
         closure_on_log(workspace)
         return data_update_session(workspace, manifest)
 
-    with pytest.MonkeyPatch.context() as shorter:
+    with on_seed_machine(qualified_seed), pytest.MonkeyPatch.context() as shorter:
         shorter.setattr(strategy_trial, "LEAST", 70)
         shorter.setattr(strategy_trial, "open_until", lambda held: held - timedelta(days=210))
         yield ready

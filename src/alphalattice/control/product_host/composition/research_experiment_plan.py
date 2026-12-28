@@ -58,16 +58,20 @@ TASK_KIND = RESEARCH_EXPERIMENT_TASK_KIND
 STAGES = ("execute_sealed_experiment", "verify_experiment_evidence")
 
 
-def review_road_start(update_task_id: str, strategy_package_id: str) -> dict[str, object]:
-    """The review road's start on an update's positions (`strategy-book review --update <task>
-    --package <package> --dir <dir>`), run as it is printed: it leaves out the new folder its
-    bundles go to, which the Host names (`RoadSpec.names_folder`) unless the agent gives one."""
+def review_road_start(
+    update_task_id: str | None,
+    strategy_package_id: str,
+    *,
+    book_task_id: str | None = None,
+) -> dict[str, object]:
+    """Start the review of a dated update or an active book using the road's default folder."""
     return {
         "operation": "ROAD_RUN",
         "road": "evidence-review",
         "road_inputs": {
-            "update_task_id": update_task_id,
             "strategy_package_id": strategy_package_id,
+            **({"update_task_id": update_task_id} if update_task_id is not None else {}),
+            **({"book_task_id": book_task_id} if book_task_id is not None else {}),
         },
     }
 

@@ -1,0 +1,104 @@
+{
+ "id": "walk-forward",
+ "version": 1,
+ "name": {
+  "en": "Walk-forward validation with a gap and a holdout",
+  "zh": "滚动样本外检验（含隔离期和预留样本）"
+ },
+ "question": {
+  "en": "Does the factor still work on data outside the training period?",
+  "zh": "因子在训练期之后仍然有效吗？"
+ },
+ "asks": {
+  "en": [
+   "walk forward",
+   "out of sample",
+   "purging",
+   "embargo",
+   "cross validation",
+   "holdout"
+  ],
+  "zh": [
+   "样本外",
+   "滚动检验",
+   "隔离期",
+   "前瞻偏差"
+  ]
+ },
+ "gives": {
+  "en": "Evidence of factor performance on data outside the training sample.",
+  "zh": "因子在训练样本之外的表现。"
+ },
+ "how": {
+  "en": "Determine the factor’s direction from {train} training sessions. Test it over the next {judged} validation sessions. Advance by {step} sessions and repeat for at least {folds} folds. Exclude observations whose outcomes overlap the next period. Reserve the final {shut} sessions and leave them out of development.",
+  "zh": "用 {train} 个交易日确定因子方向，在随后 {judged} 个交易日检验。窗口每次前移 {step} 个交易日，至少完成 {folds} 轮。剔除收益期跨入下一段的观测，最后 {shut} 个交易日留作封存样本，开发期间不读取。"
+ },
+ "numbers": {
+  "train": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.train_sessions",
+  "judged": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.validation_sessions",
+  "step": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.step_sessions",
+  "folds": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.minimum_folds",
+  "shut": "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy.sealed_holdout_sessions"
+ },
+ "ours": {
+  "en": "Walk-forward validation with a gap is standard practice. AlphaLattice sets the window lengths.",
+  "zh": "带隔离期的滚动检验是通行做法。各段长度由 AlphaLattice 设定。"
+ },
+ "guide": {
+  "distribution": "scikit-learn",
+  "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+  "path": "doc/modules/cross_validation.rst",
+  "section": "Time Series Split",
+  "address": "https://scikit-learn.org/stable/modules/cross_validation.html#time-series-split"
+ },
+ "why": {
+  "en": "Testing a rule on the same data used to select it often overstates its performance.",
+  "zh": "用同一批数据筛选和检验规则，可能高估规则的实际表现。"
+ },
+ "aside": {
+  "en": "Random splits can put future observations in the training sample for an earlier test.",
+  "zh": "随机划分样本可能让训练集包含检验期之后的数据。"
+ },
+ "assumes": {
+  "en": "Patterns observed during training can persist into the next period.",
+  "zh": "训练期内的规律可能延续到下一段。"
+ },
+ "fails": {
+  "when": {
+   "en": "Market conditions can change between training and validation.",
+   "zh": "训练期与检验期的市场环境可能不同。"
+  },
+  "seen": {
+   "en": "One fold accounts for most of the average result.",
+   "zh": "总体均值主要由某一轮的结果决定。"
+  },
+  "then": {
+   "en": "Inspect each fold separately.",
+   "zh": "逐轮核对检验结果。"
+  }
+ },
+ "needs": {
+  "en": "At least {folds} complete folds and a separate holdout of {shut} sessions are required.",
+  "zh": "至少需要 {folds} 个完整的检验轮次，另留 {shut} 个交易日作为封存样本。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The check verifies that observations with overlapping outcomes are excluded.",
+    "zh": "核对跨段观测是否已剔除。"
+   },
+   "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_factor_walk_forward_purges_labels_and_adjusts_the_full_family"
+  },
+  {
+   "against": {
+    "en": "The check verifies that only the training period determines direction.",
+    "zh": "核对因子方向是否仅由训练期数据确定。"
+   },
+   "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_oos_evidence_freezes_training_orientation_and_uses_full_by_family"
+  }
+ ],
+ "code": [
+  "alphalattice.foundation.factor_research.programs.walk_forward:FactorWalkForwardPolicy",
+  "alphalattice.foundation.factor_research.evaluation.oos_evidence:_fold_orientation"
+ ]
+}

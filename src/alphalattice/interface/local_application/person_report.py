@@ -640,7 +640,7 @@ class _Page:
 
     @staticmethod
     def _words(key: str, chinese: bool, **slots: object) -> str:
-        return filled(catalog_words()[f"report.{key}"]["zh-CN" if chinese else "en"], slots)
+        return filled(f"report.{key}", slots, locale="zh-CN" if chinese else "en")
 
     def name(self, ticker: str) -> str:
         known, code = self.reading.companies.get(ticker), html.escape(ticker)
@@ -904,7 +904,7 @@ class _Page:
         opened, cutoff = self.hindsight
         shown = [f for f in self.review["dossier"]["findings"] if f["affected_entities"]]
         later = sum(any(map(self._came_later, _citations(f))) for f in shown)
-        key = {0: "later_none", 1: "later_one"}.get(later, "later_some")
+        key = "later_some" if later else "later_none"
         counted = self._words(key, self.chinese, count=later, total=len(shown))
         if cutoff.date() == opened.date():
             return [self.said("reviewed_after_open", counted=counted)]

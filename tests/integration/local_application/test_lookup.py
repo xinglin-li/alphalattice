@@ -5,12 +5,14 @@ from __future__ import annotations
 import json
 import re
 from contextlib import suppress
+from itertools import batched
 from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
 
+from alphalattice.capabilities.knowledge.methods import method_told
 from alphalattice.interface.local_application import cli, client, example_host, lookup
 from alphalattice.interface.local_application.cli_contract import command_table, flag
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
@@ -147,6 +149,461 @@ filing/a-late-report | 公司推迟提交年报意味着什么？
 """What a research asks, each after the entry of knowledge that answers it."""
 
 
+METHOD_EXAM = """\
+development | method/freeze-the-research-plan
+What should I write down before looking at the returns?
+看结果以前，哪些条件必须先写进研究方案？
+development | method/freeze-the-research-plan
+Can I end the experiment once the score turns positive?
+分数刚转正就结束试验，会影响显著性吗？
+development | method/freeze-the-research-plan
+I changed the end date after a bad month. How do I label the result?
+因为某个月拖累业绩，我改了截止日，这次还算验证吗？
+development | data/an-index-list-has-dates trap/only-the-survivors
+What happens if I backtest today's constituents in earlier years?
+用现有成分股回测多年前，会产生什么偏差？
+development | data/an-index-list-has-dates trap/only-the-survivors
+How do I handle a company that was delisted while I owned it?
+组合持仓中途退市，末笔收益该怎么处理？
+development | trap/looking-ahead filing/public-after-the-close data/restated-figures
+Could yesterday's closing decision have seen this earnings release?
+报告是昨天提交的，昨天收盘策略究竟看得到吗？
+development | trap/looking-ahead filing/public-after-the-close data/restated-figures
+Which filing version should a simulated April decision read?
+回到四月份做模拟决策，该使用哪个申报版本？
+development | trap/looking-ahead filing/public-after-the-close data/restated-figures
+Why is the fiscal period end too early for the earnings input?
+为什么不能一到财季结束就把财报数据放进回测？
+development | data/raw-prices-and-actions data/a-price-level-then data/a-split-left-in
+Should a minimum-dollar-price screen use the adjusted close?
+最低股价筛选应使用复权价还是实际价？
+development | data/raw-prices-and-actions data/a-price-level-then data/a-split-left-in
+How do I tell whether the vendor has already included dividends?
+怎么核实行情供应商是否已经计入股息再投资？
+development | method/audit-the-comparable-sample
+Why did thousands of observations disappear after I joined these returns?
+两条收益序列一连接就少了很多行，哪里可能出了问题？
+development | method/audit-the-comparable-sample
+One market closed early and the other did not. Which observations pair up?
+一个交易所提前收市，另一个正常收市，这天怎么配对？
+development | method/audit-the-comparable-sample
+Can I fill a suspended name's missing close with zero return?
+停牌日没有收盘记录，能把收益直接填成零吗？
+development | trap/the-wrong-benchmark
+Is a large-cap index a fair comparison for this small-company strategy?
+小盘策略与大盘指数比较，能说明选股能力吗？
+development | trap/the-wrong-benchmark
+Should I compare against cash, the whole list, or the broad market?
+这个问题的对照应选现金、同股票池还是宽基指数？
+development | method/read-factor-groups
+Is the spread coming from winners, losers, or both?
+多空差究竟来自头组上涨还是尾组走弱？
+development | method/read-factor-groups
+Does a signal improve gradually across all quantiles?
+各分位数组合的后续收益有没有逐级变化？
+development | method/read-factor-groups
+Why did the effect vanish when I weighted by capitalization?
+换成市值加权后差异消失，应怎样理解？
+development | model/trading-costs
+How much did the rebalance really buy and sell after price drift?
+价格先变动再调仓，实际买卖了组合的多少？
+development | model/trading-costs
+What is the difference between reporting one-way and total traded value?
+报告里的单边换手和双边成交额有什么区别？
+development | model/trading-costs
+At what fee level does the net lead disappear?
+单边费率升到多少时，扣费后的超额会消失？
+development | model/trading-costs
+Will the best gross variant stay ahead if spreads widen?
+价差变宽后，毛收益第一的方案还领先吗？
+development | model/trading-costs
+What should I keep fixed when varying the execution charge?
+检验不同交易费率时，哪些研究条件应锁定？
+development | method/estimate-capacity-with-scenarios
+How much of the market's volume would a larger book require?
+组合规模扩大后，订单会占市场成交量多少？
+development | method/estimate-capacity-with-scenarios
+What happens if orders larger than the allowed participation are deferred?
+超过成交占比上限的订单推迟执行，会怎样影响结果？
+development | method/choose-a-t-test-or-resampling
+When is a paired mean interval reasonable for daily active returns?
+每日主动收益在什么条件下适合用配对 t 区间？
+development | method/choose-a-t-test-or-resampling
+Should I resample individual days or keep neighboring dates together?
+重抽样时可以逐日抽取，还是应该保留相邻交易日？
+development | method/choose-a-t-test-or-resampling
+How do I compare two strategies that ran on exactly the same dates?
+两套策略在完全相同的日期运行，该怎样比较均值？
+development | trap/overlapping-returns
+I computed a new one-month return every day. How do I correct the standard error?
+每天都算过去一个月的收益，标准误应该怎么修正？
+development | trap/overlapping-returns
+Does sharing holding days inflate how much evidence I appear to have?
+许多远期标签覆盖同一批交易日，会高估样本信息量吗？
+development | trap/too-short-a-span
+How many years would I need to detect a modest net improvement?
+要识别不大的净超额，至少要多少年的记录？
+development | trap/too-short-a-span
+The current sample is small. What effect could it realistically detect?
+目前样本偏少，可以识别多大的效应？
+development | trap/too-short-a-span
+How do I pick the length of a comparison before seeing its outcome?
+未看试验结果时，应如何确定比较区间的长度？
+development | method/control-family-wise-error
+I tried a dozen variants. How should I adjust the smallest p-value?
+同一想法试了十几套参数，最低 p 值应如何校正？
+development | method/control-family-wise-error
+What threshold controls the chance of any false positive in my planned comparisons?
+怎样定门槛，才能控制整组比较至少出现一次误报的概率？
+development | method/screen-with-false-discovery-control
+I can tolerate some false leads in a screening list. How should I set the cutoff?
+做候选池初筛时允许少量误报，应该用什么门槛？
+development | method/screen-with-false-discovery-control
+Does a five-percent FDR mean this individual result is ninety-five percent credible?
+错误发现率目标为 5%，能理解成每个入围结果有 95% 把握吗？
+development | method/screen-with-false-discovery-control
+Can I apply BH when my factor tests are dependent?
+因子检验之间可能相关，BH 还适用吗？
+development | method/deflate-a-selected-sharpe
+The champion has the highest risk-adjusted return across many runs. How much is selection?
+多轮回测只挑夏普最高的方案，怎样估算选优本身的影响？
+development | method/deflate-a-selected-sharpe
+Which trial information do I need for a backtest-overfitting adjustment?
+想校正回测过拟合，至少需要保留哪些试验信息？
+development | method/validate-forward-with-purged-labels
+How do I split a model when the training labels run into the test dates?
+训练标签的收益区间延伸到验证期，应该怎么切分？
+development | method/validate-forward-with-purged-labels
+Can I fit a scaler once before rolling through historical forecasts?
+做历史滚动验证时，可以先在全样本上标准化吗？
+development | method/validate-forward-with-purged-labels
+What should I remove from the last few training sessions before each evaluation?
+每段验证前，应从训练尾部剔除怎样的记录？
+development | model/forecasting-volatility
+Does a fitted variance process really improve on the simple exponentially weighted forecast?
+拟合条件方差模型，相对指数加权的朴素方法有实际改善吗？
+development | model/forecasting-volatility
+Which loss should I score when squared returns are a noisy volatility proxy?
+用日收益平方代理波动，模型比较采用哪类损失更合适？
+development | method/score-forecast-intervals
+My prediction bands contain most outcomes, but they are very wide. Are they any good?
+预测区间命中率很高，但区间很宽，这算预测得好吗？
+development | method/score-forecast-intervals
+Why are forecast misses concentrated in the same few weeks?
+区间未命中总集中在几周，评价时怎么处理？
+development | method/score-forecast-intervals
+Can I score ranges that were issued only on volatile days?
+只在波动大的时候才发布区间，覆盖率还能直接比较吗？
+development | method/test-for-a-stable-price-spread
+These two stocks move together. Does their relative price tend to return to an equilibrium?
+两只股票经常同涨同跌，它们的相对价格会回到均衡吗？
+development | method/test-for-a-stable-price-spread
+What critical values apply to a unit-root check on fitted pair residuals?
+检验配对回归的残差单位根，临界值应怎样选？
+development | method/define-the-event-counterfactual
+How much of the move around an announcement is unusual after market movements?
+剔除市场波动后，公告附近还有多大的异常收益？
+development | method/define-the-event-counterfactual
+Which unaffected companies make a fair comparison for the disclosure?
+应选哪些未受事件影响的公司来做对照？
+development | method/define-the-event-counterfactual
+A release arrived after the bell. Where should the response window start?
+消息在收盘后公开，事件窗应该从哪一段开始？
+development | trap/a-chosen-start
+Can I say the rule works differently in high- and low-volatility markets?
+如何判断策略在高低波动时期的表现确有差异？
+development | trap/a-chosen-start
+Does a breakpoint estimated using all years support live switching?
+用全样本估出的断点，能否证明当时可实时切换仓位？
+development | method/read-co-movement-in-a-crisis
+How much did these holdings lose together on bad market days?
+市场最差的那些天，这些持仓共同亏了多少？
+development | method/read-co-movement-in-a-crisis
+Could rising correlations just reflect higher volatility in the stress sample?
+压力期相关系数升高，会不会仅仅因为波动变大？
+development | method/read-co-movement-in-a-crisis
+How reliable is a downside estimate based on one crash?
+下行估计只有一次危机样本，是否可信？
+development | method/try-a-negative-control
+What outcome should stay quiet if the signal has the proposed mechanism?
+如果假设的作用机制成立，哪个结果原则上不会受影响？
+development | method/try-a-negative-control
+Could made-up disclosure dates produce a similar result?
+换成无真实披露的对照日期，还会看到相近效应吗？
+development | trap/hidden-bets
+How much of my strategy's performance is market, size or style exposure?
+策略的业绩有多少可由市场、规模或风格敞口解释？
+development | trap/hidden-bets
+How do I test the remaining intercept after accounting for common risks?
+控制共同风险后，怎样检验剩下的回归截距？
+development | trap/hidden-bets
+What happens to the residual if I change the factor set?
+换一组合乎经济逻辑的因子，剩余收益会改变吗？
+development | method/test-the-added-input
+Does this new feature add anything beyond the strong baseline inputs?
+新特征的预测力相比最强基线变量有没有增量？
+development | method/test-the-added-input
+If I turn a predictor off, should I refit both model versions?
+做特征消融时，基准和新版本是否都应重新拟合？
+development | method/read-the-interval-against-a-margin
+The result is statistically significant but only a few basis points. Is it meaningful?
+虽然统计显著，但只有几个基点，实务上值得在意吗？
+development | method/read-the-interval-against-a-margin
+What would it take to say two models are practically equivalent?
+满足什么条件，才能说两个方案在实务上等效？
+development | method/read-the-interval-against-a-margin
+The confidence interval spans a loss and a large gain. How should I report this?
+区间同时包含亏损和可观超额，该怎样写结论？
+development | method/reconcile-mean-lead-with-wealth
+My strategy won on the average day yet ended with less money. How can that happen?
+策略平均每天占优，为什么最后的钱反而少？
+development | method/reconcile-mean-lead-with-wealth
+Should I average return differences or compound each portfolio's series?
+应对每日收益差取均值，还是分别计算组合复利？
+development | method/record-a-reproducible-result
+Which identifiers let another reader rerun exactly what the report used?
+另一个人要重做这次分析，应提供哪些精确标识？
+development | method/record-a-reproducible-result
+How should I save the dataset vintage and the cutoff behind a conclusion?
+需要怎样记录结论依赖的数据版本与信息截点？
+development | method/record-a-reproducible-result
+What does the record need if a random seed can move the answer?
+运行结果受随机种子影响时，复现记录应记什么？
+development | trap/best-of-many method/freeze-the-research-plan
+What should I retain when a backtest fails or is abandoned?
+回测运行失败或提前放弃时，要保留哪些记录？
+development | trap/best-of-many method/freeze-the-research-plan
+How do I label a variant I considered but never ran?
+考虑过但没有执行的参数版本，台账怎样标记？
+held | method/freeze-the-research-plan
+How many looks at the reserved data can I take?
+留出的验证期计划查看几次才合适？
+held | method/freeze-the-research-plan
+Decide in advance what evidence would make me drop this idea.
+帮我先定下在哪些情况下停止这个研究。
+held | data/an-index-list-has-dates trap/only-the-survivors
+A symbol changed twice in the sample. Which identifier belongs in the join?
+样本中一只证券改了两次代码，连接键应当用什么？
+held | data/an-index-list-has-dates trap/only-the-survivors
+Can quarter-end holdings establish who was eligible between reports?
+只有季末披露，能确认季度内每天的入选资格吗？
+held | data/an-index-list-has-dates trap/only-the-survivors
+Show how the result changes if terminal returns are missing.
+帮我列出退市终值缺失时，结论会受多大影响。
+held | trap/looking-ahead filing/public-after-the-close data/restated-figures
+A correction came later. Can I use it for an earlier signal?
+随后更正的数字能否用于更正之前的信号？
+held | trap/looking-ahead filing/public-after-the-close data/restated-figures
+Show me how to handle filings with a date and no time.
+没有具体公开时刻的申报记录，历史连接应怎么做？
+held | data/raw-prices-and-actions data/a-price-level-then data/a-split-left-in
+The chart halved overnight. Was that a loss or an action?
+隔夜股价减半，是股东亏损还是发生了拆股？
+held | data/raw-prices-and-actions data/a-price-level-then data/a-split-left-in
+Why did my old eligibility results change after a dividend?
+后来的派息为什么会改变以前的筛选结果？
+held | data/raw-prices-and-actions data/a-price-level-then data/a-split-left-in
+Which price series should I use for simulated fills?
+模拟成交应使用哪种口径的价格？
+held | method/audit-the-comparable-sample
+Report how many stress dates the two strategies actually share.
+把两套方案实际重合的压力期日期和数量列出来。
+held | method/audit-the-comparable-sample
+How do I separate a halt from a feed outage?
+怎样区分停牌没有报价和数据源故障？
+held | trap/the-wrong-benchmark
+My two series use different dividends and execution times. Can I compare their leads?
+两组序列分红与成交时点口径不同，超额还可比吗？
+held | trap/the-wrong-benchmark
+Which comparator separates stock selection from the universe effect?
+哪种对照能把选股和股票池本身的影响区分开？
+held | trap/the-wrong-benchmark
+Show me what equal weighting itself contributes to our comparison.
+帮我了解等权基准自身带来了哪些敞口。
+held | method/read-factor-groups
+What should I inspect when most observations have the same rank?
+大量证券得分并列时，分组结果该看什么？
+held | method/read-factor-groups
+Compare the long leg with the whole eligible universe.
+单看多头组，它相对全部当时可选证券表现如何？
+held | model/trading-costs
+Why did target weights stay equal while the strategy traded?
+每期目标都等权，为什么仍会发生成交？
+held | model/trading-costs
+Should flows and in-kind transfers count toward the reported measure?
+申赎资金与实物划转是否应计入换手？
+held | model/trading-costs
+Reconcile the weight changes with actual notionals before applying fees.
+算费率前，先核对权重变化是否对应实际成交金额。
+held | model/trading-costs
+Are the inputs to this fee model charged per side or per round trip?
+这里的交易费用输入是单边还是一次往返？
+held | model/trading-costs
+Put the gross and net returns side by side for several realistic rates.
+请按几档合理费率并列给出毛收益和净收益。
+held | method/estimate-capacity-with-scenarios
+At what capital size does estimated market impact erase the lead?
+资金规模达到什么水平时，预估冲击会吞掉超额收益？
+held | method/estimate-capacity-with-scenarios
+Is average daily volume enough to justify a fill assumption?
+只有平均日成交额，能否据此认定订单都能成交？
+held | method/estimate-capacity-with-scenarios
+Stress the deployment size under thinner volume and wider spreads.
+用缩量和价差扩大的两档情况重估可承载规模。
+held | method/choose-a-t-test-or-resampling
+The spread has a few enormous days. Which uncertainty estimate fits?
+收益差受少数巨大波动日影响，误差该怎样估计？
+held | method/choose-a-t-test-or-resampling
+Check whether the conclusion changes when the resampling blocks are longer.
+用更长区块重抽样时，试验结论是否发生变化？
+held | trap/overlapping-returns
+What lag span makes sense when outcomes share sessions?
+收益窗口共用交易日时，HAC 的滞后范围该如何选？
+held | trap/overlapping-returns
+Could the answer change if I sample only disjoint windows?
+改用无交叠的持有期，结论可能变化多大？
+held | trap/overlapping-returns
+Why are thousands of rolling monthly observations less convincing than they look?
+上千条滚动月收益，为什么不能看作上千个独立观测？
+held | trap/too-short-a-span
+Does adding old markets increase the precision that matters?
+把很早的制度时期纳入样本，真的会让当前问题更容易判断吗？
+held | trap/too-short-a-span
+The result is insignificant. Could the study just lack power?
+未达到显著水平，会不会只是检验功效不足？
+held | method/control-family-wise-error
+How is Holm different from using the same divided threshold for each test?
+Holm 逐步调整与每项统一除以检验数有何区别？
+held | method/control-family-wise-error
+Do abandoned comparisons belong in the count?
+筛选中淘汰的比较需要计入总次数吗？
+held | method/control-family-wise-error
+Which tests are in the same family if any can trigger the same decision?
+只要一项显著就会推进同一个决策，这些检验是否同属一族？
+held | method/screen-with-false-discovery-control
+How should I treat the stronger dependence case without overstating discovery rates?
+依赖关系较复杂时，怎样避免对筛选准确率过度承诺？
+held | method/screen-with-false-discovery-control
+What should follow a batch screening before a candidate is accepted?
+批量筛选结果出来后，入围项还要怎样确认？
+held | method/deflate-a-selected-sharpe
+How do skew and heavy tails affect the assessment of the winning ratio?
+收益偏度和厚尾会怎样影响对胜出夏普的判断？
+held | method/deflate-a-selected-sharpe
+My variants are almost identical. Can I count each as an independent try?
+参数版本十分接近，能把每个都算成一次独立试验吗？
+held | method/deflate-a-selected-sharpe
+The failures were never saved. How much confidence can I put in the chosen Sharpe?
+失败运行没有留档，胜出的夏普应当如何解读？
+held | method/validate-forward-with-purged-labels
+Does a split with future training rows represent what could have run live?
+用验证期之后的数据训练，还能称为当时可运行的回放吗？
+held | method/validate-forward-with-purged-labels
+I changed the parameters after each validation. Which data still qualifies as untouched?
+每次看完验证都调参，还有哪些数据可算真正留出？
+held | model/forecasting-volatility
+How do I compare two volatility models on the same future horizon?
+两种波动模型如何在同一期限和同一批样本外日期上比较？
+held | model/forecasting-volatility
+A complex model fits the sample well. Is that enough to keep it?
+复杂模型在训练期拟合更好，是否足以选用？
+held | model/forecasting-volatility
+Does a lower variance forecasting loss tell me the direction of the move?
+波动预测损失较低，能判断下一期的涨跌方向吗？
+held | method/score-forecast-intervals
+How do I compare interval estimates with the same nominal probability?
+两套区间标称概率一样，怎样判断哪套更有信息量？
+held | method/score-forecast-intervals
+Should overlapping monthly forecasts be treated as independent hits?
+连续发布的月度区间彼此重叠，命中次数能独立计数吗？
+held | method/test-for-a-stable-price-spread
+How do I distinguish a shared trend from stable mean reversion?
+怎样区分共同趋势与价差持续向均值回归？
+held | method/test-for-a-stable-price-spread
+The spread broke after a corporate event. How should I interpret the older test?
+公司事件后价差关系改变，以前的检验还能说明什么？
+held | method/test-for-a-stable-price-spread
+Do I need a search adjustment after testing hundreds of pairs?
+一共筛了几百对证券，最后保留的一对应怎样修正？
+held | method/define-the-event-counterfactual
+What if several firms report on the same day?
+多家发行人在同一天披露，误差该如何处理？
+held | method/define-the-event-counterfactual
+How should I deal with another important announcement inside the event window?
+事件窗内还有另一条重大消息，应如何判读主要事件？
+held | trap/a-chosen-start
+I split at the worst drawdown. Is that independent evidence?
+在最大回撤当天切开样本，算独立证据吗？
+held | trap/a-chosen-start
+How much support is there if one market state appeared only twice?
+某种市场状态只出现过两次，证据能支持多强的结论？
+held | trap/a-chosen-start
+What state indicator was actually available at each decision?
+每个历史决策时点，实际可观测的是哪一种状态指标？
+held | method/read-co-movement-in-a-crisis
+How do I compare stress results when the two markets trade at different hours?
+两边开收盘时间不同，怎样比较共同下跌？
+held | method/read-co-movement-in-a-crisis
+What would let me distinguish common shocks from contagion?
+怎样区分资产同时遭受共同冲击与风险真的互相传染？
+held | method/try-a-negative-control
+How can the placebo keep the original patterns across dates and issuers?
+安慰剂检验怎样保留原数据的时间和发行人相关结构？
+held | method/try-a-negative-control
+The control shows a similar effect. Which assumptions should I revisit?
+对照上也出现同样的效应，应先复核哪些假设？
+held | method/try-a-negative-control
+Does a quiet placebo remove every alternative explanation?
+安慰剂未检出效应，能排除所有其他解释吗？
+held | trap/hidden-bets
+Which frequencies and currencies should be aligned before the regression?
+因子回归前，应怎样统一频率、日期和计价币种？
+held | trap/hidden-bets
+Does a positive residual show stock-selection skill?
+回归残余收益为正，是否就代表有选股能力？
+held | method/test-the-added-input
+How do I compare two fits without giving one more tuning opportunities?
+两套模型怎样控制调参机会相同再比较？
+held | method/test-the-added-input
+What if a similar feature was already in the baseline?
+若基线里已有近似特征，单项撤掉后没有变化该怎么解释？
+held | method/test-the-added-input
+Can I attribute a better result when the data and signal changed together?
+改信号的同时也改了输入数据，还能说提振来自新信号吗？
+held | method/read-the-interval-against-a-margin
+How do I choose the smallest difference worth caring about before seeing the data?
+看数据以前，如何确定多大的差异才有经济意义？
+held | method/read-the-interval-against-a-margin
+Does failing to reject zero establish that the effect is negligible?
+没有拒绝零差异，能否断言效应小到可以忽略？
+held | method/reconcile-mean-lead-with-wealth
+How can I show both the significance test and the owner's ending value?
+怎样在报告中同时展示显著性检验和持有人的最终收益？
+held | method/reconcile-mean-lead-with-wealth
+Which costs and cash flows belong in the growth calculation?
+计算财富增长时，应纳入哪些现金流与交易成本？
+held | method/reconcile-mean-lead-with-wealth
+Is an annual rate useful for a backtest that lasted only a few weeks?
+回测只有几个星期，给出年化收益有多大意义？
+held | method/record-a-reproducible-result
+Can I link to the latest artifact if I used an earlier snapshot?
+实际用了旧快照，报告链接可以写成最新版本吗？
+held | method/record-a-reproducible-result
+A teammate reproduced my run. Have we independently validated the claim?
+同事复算出一样的结果，就能算是独立验证了吗？
+held | trap/best-of-many method/freeze-the-research-plan
+Which old attempt does this change descend from and what actually changed?
+这次版本从哪一个试验改来，具体只动了什么？
+held | trap/best-of-many method/freeze-the-research-plan
+I know only the winners from an earlier search. What can I claim about the search size?
+早期只留下胜出的几个方案，还能认定一共试了多少次吗？
+held | trap/best-of-many method/freeze-the-research-plan
+How can the next researcher see an honest history of candidate choices?
+怎样让接手的人看到真实的试验选择过程和淘汰原因？
+"""  # noqa: RUF001
+"""Development or held-out partition, expected entries, and the same question in both languages."""
+
+
 FRONT = [
     asked
     for page in ("README.md", "README.zh-CN.md")
@@ -169,6 +626,32 @@ def no_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(tmp_path / "models"))
 
 
+RESEARCH_ROUTES = {
+    "analyze table": [
+        ("Which stocks fell out of this comparison?", "比较时哪些股票缺失了\uff1f"),
+        (
+            "Did last month's losers bounce back in weak markets too?",
+            "上个月跌得最狠的股票\uff0c在弱市也会反弹吗\uff1f",
+        ),
+        (
+            "Which industry fills most of the highest score group?",
+            "得分最高的一组主要来自哪个行业\uff1f",
+        ),
+        (
+            "Which of these five banks tends to move first?",
+            "这五家银行里\uff0c哪一家的走势通常领先\uff1f",
+        ),
+    ],
+    "analyze look": [("Is Nvidia more volatile than usual?", "英伟达最近的波动比平时大吗\uff1f")],
+    "portfolio risk": [
+        (
+            "How many different risks am I really taking in this book?",
+            "现在的持仓风险集中在几个方向\uff1f",
+        ),
+    ],
+}
+
+
 @pytest.mark.proves("local_application.a_sentence_finds_its_command")
 @pytest.mark.parametrize(
     ("store", "least"),
@@ -184,6 +667,19 @@ def test_the_right_family_is_among_the_first_three(
     family among the first three, and eighty-five where no model is installed, each in 2 KB."""
     if store == "none":
         request.getfixturevalue("no_model")
+        for command, pairs in RESEARCH_ROUTES.items():
+            guide = lookup.requests()["commands"][command]["reference"]
+            for pair in pairs:
+                for language, sentence in zip(("en", "zh"), pair, strict=True):
+                    told = lookup.answer(sentence, cli.needs)
+                    commands = [row for one in told["found"] for row in one.get("commands", ())]
+                    assert commands and commands[0]["command"] == f"alphalattice {command}", (
+                        sentence,
+                        commands,
+                    )
+                    assert guide["when"][language] in commands[0]["does"]
+                    assert guide["example"]["line"] in commands[0]["does"]
+
     exam = [line.split(" | ") for line in EXAM.splitlines()]
     assert (len(exam), len(FRONT)) == (100, 4)
     missed, ways = [], set()
@@ -214,18 +710,97 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
 
     if store == "none":
         request.getfixturevalue("no_model")
-    missed = []
-    for line in ASKED.splitlines():
-        name, asked = line.split(" | ")
-        for told in (
-            lookup.answer(asked, cli.needs),
-            lookup.answer(asked, cli.needs, sent=printed),
-        ):
-            near = [one for one in told["found"] if "knowledge" in one]
-            named = [one for row in near for one in (row["knowledge"], *row.get("also", ()))]
-            if name not in named:
-                missed.append(asked)
-    assert len(ASKED.splitlines()) == 20 and missed == []
+
+    guide = lookup.answer("What is the chance-score formula?", cli.needs)["found"][0]
+    assert guide["method"] == "chance-score"
+    assert guide["library_reference"]["kind"] == "guide"
+    assert guide["library_reference"]["address"].startswith("https://scikit-learn.org/")
+    assert guide["library_reference"]["excerpt"]
+
+    api = lookup.answer("What does scipy.stats.spearmanr measure?", cli.needs)["found"][0]
+    assert api["method"] == "rank-correlation"
+    assert api["assumes"]
+    assert api["needs"] == method_told("rank-correlation")["needs"]
+    assert api["library_reference"]["kind"] == "installed_api"
+    assert api["library_reference"]["name"] == "scipy.stats.spearmanr"
+    assert api["library_reference"]["excerpt"]
+
+    asked = "When does cross-sectional residualization using numpy.linalg.lstsq fail?"
+    shared = lookup.answer(asked, cli.needs)["found"][0]
+    assert shared["method"] == "cross-section-residual"
+    assert shared["library_reference"]["name"] == "numpy.linalg.lstsq"
+    assert shared["library_reference"]["excerpt"]
+    declared = method_told("cross-section-residual")
+    assert declared["fails"].keys() == {"when", "seen", "then"} and all(declared["fails"].values())
+    assert (shared["fails"], shared["needs"]) == (declared["fails"], declared["needs"])
+
+    def read(asked: str) -> list[list[dict[str, Any]]]:
+        return [
+            [row for row in told["found"] if {"knowledge", "method"} & {*row}]
+            for told in (
+                lookup.answer(asked, cli.needs),
+                lookup.answer(asked, cli.needs, sent=printed),
+            )
+        ]
+
+    def names(rows: list[dict[str, Any]]) -> set[str]:
+        return {name for row in rows for name in (row.get("knowledge"), *row.get("also", ()))}
+
+    questions = [line.split(" | ") for line in ASKED.splitlines()]
+    assert len(questions) == 20
+    misses = [
+        asked for name, asked in questions if any(name not in names(rows) for rows in read(asked))
+    ]
+    assert misses == []
+
+    methods = list(batched(METHOD_EXAM.splitlines(), 3, strict=True))
+    assert len(methods) == 150
+    assert sum(label.startswith("held | ") for label, *_ in methods) == 75
+    scores = {
+        (partition, language): []
+        for partition in ("development", "held")
+        for language in ("en", "zh")
+    }
+    entries = lookup.known_entries().keys()
+    for label, english, chinese in methods:
+        partition, names_expected = label.split(" | ")
+        expected = set(names_expected.split())
+        assert expected <= entries
+        if len(expected) != 1 or not names_expected.startswith("method/"):
+            continue
+        for language, asked in (("en", english), ("zh", chinese)):
+            found = [names(rows) for rows in read(asked)]
+            scores[partition, language].append(all(expected & one for one in found))
+    for cohort, hits in scores.items():
+        assert hits and sum(hits) * 2 >= len(hits), (cohort, sum(hits), len(hits))
+
+    for asked, name in (
+        (
+            "When should I use a paired t test or a block bootstrap for matched daily returns?",
+            "method/choose-a-t-test-or-resampling",
+        ),
+        (
+            "因子检验存在相关性\uff0c应怎样控制错误发现率\uff1f",
+            "method/screen-with-false-discovery-control",
+        ),
+        (
+            "How do I select the event window and estimation window for an earnings disclosure?",
+            "method/define-the-event-counterfactual",
+        ),
+        (
+            "差异不显著时\uff0c能否按事先设定的等效界值认定等效\uff1f",
+            "method/read-the-interval-against-a-margin",
+        ),
+        (
+            "Could I detect a spurious signal with a placebo event or a negative control?",
+            "method/try-a-negative-control",
+        ),
+    ):
+        for rows in read(asked):
+            assert rows and rows[0].get("knowledge") == name, (asked, names(rows))
+            assert all(rows[0].get(part) for part in ("instead", "fails", "against", "sources")), (
+                asked
+            )
 
 
 @pytest.mark.proves("local_application.a_lookup_takes_one_said_sentence")

@@ -74,7 +74,7 @@ const Data = (() => {
       wire = {controller, readers: 0, settled: false, pending: null};
       reads.set(key, wire);
       wire.pending = (async () => {
-        const response = await fetch(addressOf(path), {credentials: 'same-origin', headers: {Accept: acceptedMedia, 'X-Alphalattice-Language': language}, ...(controller ? {signal: controller.signal} : {})});
+        const response = await fetch(addressOf(path), {credentials: 'same-origin', headers: {Accept: acceptedMedia, 'X-Alphalattice-Language': language, ...(path.startsWith('/api/activity?') && typeof Shown !== 'undefined' ? {'X-Alphalattice-Page': Shown.says()} : {})}, ...(controller ? {signal: controller.signal} : {})});
         return {ok: response.ok, status: response.status, headers: response.headers, text: await response.text()};
       })().finally(() => {
         wire.settled = true;
@@ -103,10 +103,10 @@ const Data = (() => {
     });
   }
   /* The Host works on one answer at a time, so what a page stands on is asked for first. What the side and the head say besides
-   * waits until none of it is under way: a page asks for its next part as it draws the one before. */
+   * waits until none of it is under way: a page asks for its next part as it draws the one before. `within` is the most it waits. */
   const OWN = /^\w+:\/api\/(workbench\/|session\b|research-history\b|experiments$|data-update\b|workspace\/data-issues\b)/, PATIENCE = 6000;
-  async function afterOwn() {
-    const until = Date.now() + PATIENCE, own = () => [...reads].filter(([key]) => OWN.test(key)).map(([, wire]) => wire.pending);
+  async function afterOwn(within = PATIENCE) {
+    const until = Date.now() + within, own = () => [...reads].filter(([key]) => OWN.test(key)).map(([, wire]) => wire.pending);
     for (let waits = own(); waits.length && Date.now() < until; waits = own()) {
       let bell;
       await Promise.race([Promise.allSettled(waits), new Promise((go) => { bell = setTimeout(go, until - Date.now()); })]);
@@ -192,7 +192,8 @@ const Data = (() => {
    * A page is one Host's: the instance its session answer names. A Host ends, and another program may take its port. So a
    * page that has heard nothing for a while asks who answers there, with no credentials, before it sends anything that
    * carries its session, and a command always asks first. What leaves in the seconds between may still reach that
-   * program: the session in it opens no other Host, since each draws its own as it starts and holds it in memory alone.
+   * program: the session in it opens no other Host, since each draws its own as it starts and holds it in memory alone;
+   * and the address of the page (`Shown.says`), on the activity read: its name, ids of ours, a day and a ticker, never what was typed.
    * A page that has lost its Host keeps all it has read: its reads wait, no command leaves it, nor what a person's press
    * begins with a read, and the same instance alone ends that (`Window.syncHost` says it in one line). */
   const host = {instance: '', heard: 0, lost: false, stopping: false, asking: null, seeking: null, back: null, found: null, timer: null};

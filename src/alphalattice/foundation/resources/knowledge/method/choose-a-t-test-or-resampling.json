@@ -1,0 +1,73 @@
+{
+ "title": {
+  "en": "Choose a paired t test or block resampling",
+  "zh": "选择配对 t 检验或分块重抽样"
+ },
+ "names": {
+  "en": [
+   "paired differences",
+   "sampling uncertainty",
+   "block bootstrap",
+   "paired mean difference",
+   "strategies on the same dates",
+   "time-series block bootstrap",
+   "paired returns"
+  ],
+  "zh": [
+   "配对收益差",
+   "抽样误差",
+   "区块自助法",
+   "配对差值均值",
+   "策略同日比较",
+   "序列相关",
+   "分块重抽样"
+  ]
+ },
+ "claim": {
+  "en": "For a mean difference between matched series, apply paired inference to the differences. Their serial dependence determines which error estimate is credible.",
+  "zh": "比较配对序列的均值时，应以配对差值为推断对象，并根据差值的序列相关性选择误差估计方法。",
+  "by": [
+   "nist_two_sample",
+   "politis94"
+  ]
+ },
+ "ignored": {
+  "en": "A paired t interval requires plausibly independent differences and an adequate approximation for their mean. Resampling single days also breaks serial dependence.",
+  "zh": "配对 t 区间要求差值近似独立，且均值的抽样分布可充分近似。逐日独立重抽样也会破坏序列相关性。",
+  "by": [
+   "nist_two_sample",
+   "politis94"
+  ]
+ },
+ "instead": {
+  "en": "When weakly dependent differences are reasonably stationary, consider a block bootstrap and check block-length sensitivity. analyze compare reports its own fixed-block comparison. No command selects or fits a custom block design.",
+  "zh": "差值弱相关且近似平稳时，可考虑分块自助法，并检验结果对块长的敏感性。analyze compare 提供固定分块的比较。系统没有选择检验或拟合自定义分块方案的命令。",
+  "by": [
+   "nist_two_sample",
+   "politis94"
+  ],
+  "see": [
+   "trap/overlapping-returns"
+  ]
+ },
+ "fails": {
+  "en": "Blocks do not make a drifting relation stationary or compensate for very few independent stretches.",
+  "zh": "分块无法消除关系随时间漂移的问题，也无法弥补有效独立时段不足。",
+  "by": [
+   "nist_two_sample",
+   "politis94"
+  ]
+ },
+ "against": {
+  "en": "The interval reflects sampling uncertainty under the design. Multiple testing and omitted costs require separate checks.",
+  "zh": "区间反映该设计下的抽样不确定性。多重检验和遗漏成本须另行核查。",
+  "by": [
+   "nist_two_sample",
+   "politis94"
+  ]
+ },
+ "use": [
+  "analyze compare"
+ ],
+ "checked": "2026-12-26"
+}

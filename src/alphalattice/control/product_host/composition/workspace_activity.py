@@ -1124,7 +1124,11 @@ class WorkspaceActivity:
         ledger = self._reads
         page = None if ledger is None else ledger.observations_after(query.after, limit=query.limit)
         referenced = {str(value) for value in query.watch}
+        by_item, calls = ({}, {}) if ledger is None or page is None else ledger.calls(page.items)
         items = [] if page is None else [activity_item(item) for item in page.items]
+        for item in items:
+            if call := by_item.get(str(item["observation_id"])):
+                item["call_key"] = call
         if page is not None:
             referenced.update(
                 item.record.task_id for item in page.items if item.record.task_id is not None
@@ -1140,7 +1144,7 @@ class WorkspaceActivity:
             "items": items,
             "unavailable": 0 if page is None else page.unavailable_count,
             "tasks": tasks,
-            "calls": _calls(ledger, page),
+            "calls": calls,
             "observer": self.observer_state(),
             **({"workspace_writer": writer} if (writer := self.gate.waiting()) else {}),
             "read_cost": {
@@ -2100,14 +2104,6 @@ OWN: Final = (
 )
 """A record's own fields, beside its payload and the clock the Host kept it at: what no column
 of its event holds."""
-
-
-def _calls(
-    reads: LogObservations | None, page: ObservationReadPage | None
-) -> dict[str, dict[str, object]]:
-    """The CLI call at the root of each trace a page's items are in, by trace."""
-    traces = {item.trace_id for item in page.items if item.trace_id} if page else set()
-    return reads.calls(traces) if reads is not None and traces else {}
 
 
 def _own(record: ObservationDraft | ObservationRecord) -> dict[str, Any]:

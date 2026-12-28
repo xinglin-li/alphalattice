@@ -1,0 +1,46 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: insider_transaction
+version: '1'
+status: proposed
+schema:
+- name: insider_transaction
+  physicalType: table
+  dataGranularityDescription: One disclosed insider transaction in the subject. 披露的一笔该证券内幕人士交易。
+  properties:
+  - name: transaction
+    logicalType: string
+    physicalType: VARCHAR
+    required: true
+    primaryKey: true
+    primaryKeyPosition: 3
+    description: The resolved identifier of the transaction. 该笔交易解析后的标识。
+  - name: owner_cik
+    logicalType: string
+    physicalType: VARCHAR
+    description: The reporting owner's CIK, if supplied. 来源提供时记录申报人的 CIK。
+  - name: securities_transacted
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: Number of securities in the transaction. 交易涉及的证券数量。
+    customProperties:
+    - property: unit
+      value: shares
+  - name: acquisition_or_disposition
+    logicalType: string
+    physicalType: VARCHAR
+    required: true
+    description: Whether the owner acquired or disposed of the securities. 交易方向为取得或处置。
+  quality:
+  - id: inside_transaction_value
+    type: custom
+    engine: alphalattice
+    description: The trade gives a nonnegative quantity and a direction. 交易记录须注明非负数量及取得或处置方向。
+    implementation: isfinite(securities_transacted) AND securities_transacted BETWEEN 0 AND 1e15 AND
+      acquisition_or_disposition IN ('A', 'D') AND unit = 'shares'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: securities_transacted

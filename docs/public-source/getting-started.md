@@ -1,5 +1,5 @@
 # Getting started
-Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
+Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
 
 For the versioned wheel command and Claude Code plugin, see
 [Install and start](install.md) / [安装并启动](install.md).
@@ -14,9 +14,9 @@ wheel, and Local Web. The [README](../../README.md) states the scope of platform
 
 ## Prerequisites by system
 
-The 0.3.1 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+The 0.3.2 checkout and wheel use Python 3.14, uv and a browser. A source checkout
 uses locked Node dependencies to build the Workbench.
-From 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-030) using
+From 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-031) using
 your existing data root and workspace. From releases before 0.2.10,
 [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
@@ -87,7 +87,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.3.1.
+   0.3.2.
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
@@ -182,6 +182,8 @@ both supported uses. To see one before you start, ask for the trial:
   the Nasdaq-100 by each stock's return over the past year, its last month left
   out, reviews the first eight and shows a sample report: an illustration, never
   positions to hold.
+- **A question first:** in a new folder, ask about any company by its symbol, such as `How has
+  RKLB done this year?`. It is answered at once and needs no list; the first use can come later.
 - **First use:** start in a new folder with your intent, or
   `Positions for <date>, reviewed.` The agent prepares the Nasdaq-100's data and
   starts one short strategy file, which you can open, ask about and change, then
@@ -229,7 +231,7 @@ abandon it; cancel a running Task separately.
 An answer can name a next step. A refusal can identify a data shortfall, missing
 permission or required decision; read its explanation and permitted continuation.
 A provider deferral retains fetched listings and names when the existing
-preparation can resume. After a fault in a first use, the agent runs the retry it is offered, in the same workspace. After a disconnect, it reads the existing Task.
+preparation can resume. After a fault in a first use, the agent follows the printed continuation in the same workspace. If the Host stopped after accepting work, the answer shows how to restart it and read the existing Task.
 [Data and care](data-and-care.md) explains recovery.
 
 Workspace network access starts closed, and `ALPHALATTICE_NETWORK_DISABLED=1`
@@ -242,9 +244,9 @@ gives the exact consent words, activity disclosure and controls for stopping acc
 
 ## Measured preparation and CPU budget
 
-In 0.3.1's measured runs on the Nasdaq-100, first use reached the committee's
-report in 10.6 minutes with Claude Code and Haiku and 22.4 minutes with Codex and
-GPT-6 Luna; the [0.3.1 release notes](release-notes.md#031) hold the table.
+In 0.3.2's measured runs on the Nasdaq-100, first use reached the committee's
+report in 9.0 minutes with Claude Code and Haiku and 14.5 minutes with Codex and
+GPT-6 Luna; the [0.3.2 release notes](release-notes.md#032) hold the table.
 
 ```powershell
 alphalattice cpu-budget show

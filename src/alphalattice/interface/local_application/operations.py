@@ -1,7 +1,7 @@
 """The registry of typed operations, their fields and their public CLI commands.
 
 ``PortfolioResearchOperation`` names the operations, the request contracts define
-their fields, and the activity ledger's ``READ_OPERATIONS`` identifies reads. Public
+their fields, and ``READ_OPERATIONS`` is written from each command's `effect`. Public
 operations have CLI names in the form ``alphalattice <noun> <verb>``. Internal
 operations may be called by Host routes and have no installed CLI name.
 The registry guard checks that those owners agree with the Host's routes.
@@ -17,12 +17,14 @@ import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final, get_args
+from typing import Annotated, Any, Final, get_args, get_origin
 
 from pydantic.json_schema import GenerateJsonSchema, JsonSchemaValue
 from pydantic_core import core_schema
 
-from alphalattice.interface.local_application.activity import READ_OPERATIONS, WORKSPACE_SETTINGS
+from alphalattice.foundation.data_layer.register_asked import TAKE_FILTERS, TAKE_SELECTORS
+from alphalattice.interface.local_application.activity import WORKSPACE_SETTINGS
+from alphalattice.interface.local_application.cli_contract import Effect
 from alphalattice.interface.local_application.goals import (
     GoalDeclaration,
     GoalEnding,
@@ -30,6 +32,7 @@ from alphalattice.interface.local_application.goals import (
 )
 from alphalattice.interface.local_application.portfolio_request_fields.contracts import (
     EMBEDDED_OPERATION,
+    HistoryType,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     FIRST_USE_STEPS,
@@ -38,7 +41,12 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
     full_request_document,
 )
+from alphalattice.interface.local_application.portfolio_research_fields import (
+    STRATEGY_JUDGE_ENTRY_FIELDS,
+)
 from alphalattice.interface.local_application.tool_table import COMMANDS as TOOL_COMMANDS
+from alphalattice.interface.local_application.tool_table import EFFECTS as TOOL_EFFECTS
+from alphalattice.interface.local_application.tool_table import LISTED as TOOL_LISTED
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 OPERATIONS: Final[tuple[str, ...]] = tuple(get_args(PortfolioResearchOperation.__value__))
@@ -63,6 +71,13 @@ class Command:
     """The operation that owns this command when the two are alternate selector branches."""
     internal_consumers: tuple[str, ...] = ()
     """The composed clients of an operation without a standalone command."""
+    effect: Effect = "changes"
+    """What it leaves behind."""
+    listed: str | None = None
+    """When to use it, for one that every app's list of tools has; None is reached by `read` or
+    `run`."""
+    record_select: bool = False
+    """Whether this command's positional SELECT belongs in local call history."""
 
     @property
     def internal(self) -> bool:
@@ -76,34 +91,40 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Reads one exact book's saved report or latest Forward composite.",
         "task_id",
+        effect="reads",
     ),
     "EXPERIMENT_DECLARATION_CONVERT": Command(
         "declaration",
         "convert",
         "Converts a declaration between JSON and YAML; admits no plan or Task.",
+        effect="reads",
     ),
     "ACTIVITY_LIST": Command(
         "activity",
         "list",
         "Reads one page of the activity feed, with the state of any watched Tasks.",
         collection=True,
+        effect="reads",
     ),
     "ACTIVITY_RECENT": Command(
         "activity",
         "recent",
         "Lists the newest requests grouped by agent session and goal, each with its read.",
         collection=True,
+        effect="reads",
     ),
     "ACTIVITY_REFUSALS": Command(
         "activity",
         "refusals",
         "Counts refusals over the last days (30 by default), most frequent first.",
         collection=True,
+        effect="reads",
     ),
     "AGENT_ANSWER_SUBMIT": Command(
         "bundle",
         "submit",
         "Submits an agent's answer to its bundle; the Host accepts it or names each problem.",
+        listed="Use when you hold a review bundle, to hand in the answer it asks for.",
     ),
     "AGENT_BUNDLE_PREPARE": Command(
         "bundle",
@@ -122,11 +143,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "compare",
         "Compares two saved installed-strategy results: which controls differ and how metrics "
         "compare; no winner.",
+        effect="reads",
     ),
     "CONTROLS": Command(
         "strategy-book",
         "controls",
         "Lists the controls of an installed strategy's Portfolio book, with defaults and limits.",
+        effect="reads",
     ),
     "CPU_BUDGET_SET": Command(
         "cpu-budget",
@@ -137,6 +160,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "cpu-budget",
         "show",
         "Shows the CPU budget, the machine's load and how many Tasks may wait.",
+        effect="reads",
     ),
     "CRO_REVIEW": Command(
         "review",
@@ -147,12 +171,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "review",
         "dossier",
         "Delivers a book's CRO dossier and answer contract, in parts when it is large.",
+        effect="reads",
     ),
     "CRO_REVIEW_FINDING": Command(
         "review",
         "finding",
         "Delivers one CRO finding with its verified cited evidence.",
         "finding_handle",
+        effect="reads",
     ),
     "CRO_REVIEW_SUBMIT": Command(
         "review",
@@ -169,6 +195,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists data issues with evidence, options, decisions and grants by page or exact case.",
         collection=True,
+        effect="reads",
     ),
     "DATA_ISSUE_CONFIRM": Command(
         "issue",
@@ -200,6 +227,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "data-update",
         "show",
         "Shows the workspace's data state and the latest data update Task, or the one named.",
+        effect="reads",
     ),
     "DATA_UPDATE_RUN": Command(
         "data-update",
@@ -222,6 +250,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "committee",
         "submit",
         "Sends one member's message to the committee's floor, checked by its rules.",
+        listed="Use in the committee, to say your member's stance, reply, ruling or verdict.",
     ),
     "COMMITTEE_DAILY_ASK": Command(
         "committee",
@@ -240,12 +269,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows the committee's floor: its stage, members, tension points and the messages a "
         "member has not seen.",
+        effect="reads",
     ),
     "PLUGIN_LIST": Command(
         "plugin",
         "list",
         "Lists each installed capability: its plugin, effect, state and input schema.",
         collection=True,
+        effect="reads",
     ),
     "PLUGIN_INVOKE": Command(
         "plugin",
@@ -261,6 +292,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "its id when it is already approved; given a bundle folder, the road whose briefs named "
         "it and the answers that road still awaits.",
         "road",
+        effect="reads",
     ),
     "ROAD_RUN": Command(
         "road",
@@ -293,6 +325,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "usage-reading",
         "show",
         "Shows whether the Host may receive and read native agent telemetry, and what it keeps.",
+        effect="reads",
     ),
     "USAGE_READING_SET": Command(
         "usage-reading",
@@ -304,6 +337,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows how the lead reads a review's Analyst bundles, the person's standing answer, and "
         "the bundle count it covers.",
+        effect="reads",
     ),
     "ANALYST_READS_SET": Command(
         "analyst-reads",
@@ -325,11 +359,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "evidence",
         "show",
         "Shows a book's Evidence and CRO state, from preparation to published review.",
+        effect="reads",
     ),
     "EVIDENCE_CRO_EXPORT": Command(
         "evidence",
         "export",
         "Exports a published CRO review with its dossier and verified evidence spans.",
+        effect="reads",
     ),
     "EVIDENCE_DOCUMENTS": Command(
         "evidence",
@@ -337,18 +373,21 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Lists the workspace's retained SEC documents, newest first, a page at a time; fetches "
         "nothing.",
         collection=True,
+        effect="reads",
     ),
     "EVIDENCE_LEDGER": Command(
         "evidence",
         "ledger",
         "Reads a book's issuer-topic reading ledger from its sealed packets, twenty groups a page.",
         collection=True,
+        effect="reads",
     ),
     "EVIDENCE_PACKET": Command(
         "evidence",
         "packet",
         "Delivers one prepared evidence packet for an Analyst, whole, in parts or as a chosen "
         "detail.",
+        effect="reads",
     ),
     "EVIDENCE_PREPARE": Command(
         "evidence",
@@ -395,17 +434,20 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists every study Task with its kind, input and declared choices.",
         collection=True,
+        effect="reads",
     ),
     "EXPERIMENT_ALPHA_COMPARE": Command(
         "candidate",
         "compare",
         "Compares two saved Alpha candidates from stored evidence; names no winner, recomputes "
         "nothing.",
+        effect="reads",
     ),
     "EXPERIMENT_COMPARE": Command(
         "study",
         "compare",
         "Compares two completed Portfolio books on the same input and support; names no winner.",
+        effect="reads",
     ),
     "EXPERIMENT_CONTINUE": Command(
         "study",
@@ -418,6 +460,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "study",
         "controls",
         "Shows the controls and an editable declaration for a new study on a research input.",
+        effect="reads",
     ),
     "EXPERIMENT_CURATE": Command(
         "curation",
@@ -430,42 +473,49 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows a completed Factor study's curation choices and what a decision must name.",
         "task_id",
+        effect="reads",
     ),
     "EXPERIMENT_DELIVERY_EXPORT": Command(
         "book",
         "export",
         "Exports one delivery report binding a selected book with its comparison, Risk link and "
         "review.",
+        effect="reads",
     ),
     "EXPERIMENT_DRAFT": Command(
         "study",
         "draft",
         "Copies a completed study's declaration for editing, onto its own input or a chosen one.",
         "task_id",
+        effect="reads",
     ),
     "EXPERIMENT_EXPORT": Command(
         "study",
         "export",
         "Exports a verified study as JSON, YAML and HTML with an export hash.",
         "task_id",
+        effect="reads",
     ),
     "EXPERIMENT_FOUNDATIONS": Command(
         "foundation",
         "list",
         "Lists Foundation admissions with each current, historical or refused read.",
         collection=True,
+        effect="reads",
     ),
     "EXPERIMENT_FOUNDATION_DRAFT": Command(
         "foundation",
         "draft",
         "Drafts the Alpha declaration that builds on a sealed Foundation.",
         "foundation_admission_hash",
+        effect="reads",
     ),
     "EXPERIMENT_FOUNDATION_EXPORT": Command(
         "foundation",
         "export",
         "Exports a sealed Foundation admission as JSON.",
         "foundation_admission_hash",
+        effect="reads",
     ),
     "EXPERIMENT_FOUNDATION_PREVIEW": Command(
         "foundation",
@@ -477,11 +527,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows one sealed Foundation by its admission hash, read from its recorded graph.",
         "foundation_admission_hash",
+        effect="reads",
     ),
     "EXPERIMENT_FOUNDATION_SUMMARY": Command(
         "foundation",
         "summary",
         "Reads one sealed admission's label metadata without verifying its source graph.",
+        effect="reads",
     ),
     "EXPERIMENT_FOUNDATION_SEAL": Command(
         "foundation",
@@ -510,11 +562,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "book",
         "draft",
         "Drafts a Portfolio book declaration from one candidate of a completed Alpha study.",
+        effect="reads",
     ),
     "EXPERIMENT_PREVIEW_READBACK": Command(
         "study",
         "show",
         "Shows a kept plan by its hash: available, expired, invalid or missing, and what follows.",
+        effect="reads",
     ),
     "EXPERIMENT_PROMOTE": Command(
         "study",
@@ -528,6 +582,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Shows a saved study verified against its sealed evidence, its standing first.",
         "task_id",
         alternate_for="EXPERIMENT_PREVIEW_READBACK",
+        effect="reads",
     ),
     "EXPERIMENT_REPLAY": Command(
         "study",
@@ -535,17 +590,20 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Checks a saved study still matches the installed code and evidence; recomputes nothing, "
         "admits no Task.",
         "task_id",
+        effect="reads",
     ),
     "EXPERIMENT_RISK_EXPORT": Command(
         "risk-link",
         "export",
         "Exports one linked Risk report of a Portfolio book as HTML with its hash.",
+        effect="reads",
     ),
     "EXPERIMENT_RISK_LINKS": Command(
         "risk-link",
         "list",
         "Lists the Risk reports linked to a Portfolio book, each with its export request.",
         collection=True,
+        effect="reads",
     ),
     "EXPERIMENT_RUN": Command(
         "study", "run", "Runs a kept plan as a Task, optionally testing a stated hypothesis."
@@ -556,6 +614,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Shows a completed Alpha study's recorded model, training facts and metrics, without "
         "re-verifying evidence.",
         "task_id",
+        effect="reads",
     ),
     "EXPERIMENT_VERIFY_ALL": Command(
         "study",
@@ -568,6 +627,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "export",
         "Returns the export manifest of a saved result; recomputes nothing.",
         "result_hash",
+        effect="reads",
     ),
     "FEATURE_ACTIVATE": Command(
         "feature",
@@ -582,12 +642,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "feature",
         "show",
         "Shows a feature build Task: its verified columns, counts and what they can feed.",
+        effect="reads",
     ),
     "FEATURE_CATALOG_CONTROLS": Command(
         "feature",
         "controls",
         "Shows the formula language, admitted recipes and an editable feature declaration for an "
         "input.",
+        effect="reads",
     ),
     "FEATURE_CATALOG_PLAN": Command(
         "feature",
@@ -599,6 +661,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows a saved feature plan: its changes, work and next requests.",
         alternate_for="FEATURE_CATALOG_BUILD_READBACK",
+        effect="reads",
     ),
     "FEATURE_DEACTIVATE": Command(
         "feature",
@@ -612,12 +675,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Lists the formula factors the workspace's plans declare, with activation and latest "
         "trial.",
         collection=True,
+        effect="reads",
     ),
     "FEATURE_REVIEW": Command(
         "feature",
         "review",
         "Shows a formula factor's review packet: contract, trials, build coverage and activation.",
         "feature_factor_id",
+        effect="reads",
     ),
     "FEATURE_TRIAL": Command(
         "trial",
@@ -629,18 +694,21 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists feature trials with their state and current step.",
         collection=True,
+        effect="reads",
     ),
     "FEATURE_TRIAL_READBACK": Command(
         "trial",
         "show",
         "Shows a feature trial's steps and, once complete, its comparison; changes nothing.",
         "feature_trial_id",
+        effect="reads",
     ),
     "FINALIZATION": Command(
         "release",
         "show",
         "Shows a frozen candidate's release state and next permitted action; grants nothing.",
         "candidate_hash",
+        effect="reads",
     ),
     "FREEZE": Command(
         "release",
@@ -657,6 +725,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "goal",
         "continue",
         "Returns the draft that continues a study linked to the goal; plans and runs nothing.",
+        effect="reads",
     ),
     "GOAL_EXPORT": Command(
         "goal",
@@ -664,29 +733,37 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Exports a goal's verified record, with the book deliveries it names, as JSON, YAML or "
         "HTML.",
         "goal_id",
+        effect="reads",
     ),
     "GOAL_LIST": Command(
         "goal",
         "list",
         "Lists goals newest first, a page at a time, or those of one agent session.",
         collection=True,
+        effect="reads",
     ),
     "GOAL_NARRATIVE": Command(
         "goal",
         "narrative",
         "Shows a goal's saved revision as recorded, without re-verifying its evidence.",
         "goal_id",
+        effect="reads",
     ),
     "REFLECTION_READ": Command(
-        "reflection", "read", "Reads the recorded digest of one closed question."
+        "reflection", "read", "Reads the recorded digest of one closed question.", effect="reads"
     ),
     "GOAL_PROFILE": Command(
-        "goal", "profile", "Reads recorded stage times and coverage for a goal.", "goal_id"
+        "goal",
+        "profile",
+        "Reads recorded stage times and coverage for a goal.",
+        "goal_id",
+        effect="reads",
     ),
     "GOAL_REFERENCE": Command(
         "goal",
         "reference",
         "Verifies one named reference of an exact saved goal revision at its owner.",
+        effect="reads",
     ),
     "GOAL_NOTE": Command(
         "goal",
@@ -713,12 +790,15 @@ GRAMMAR: Final[dict[str, Command]] = {
         "schema",
         "Prints the goal declaration, reference, note and submission schemas, with a starter "
         "declaration.",
+        effect="reads",
     ),
     "GOAL_SHOW": Command(
         "goal",
         "show",
         "Shows a goal's latest or a chosen revision, re-verifying every reference at its owner.",
         "goal_id",
+        effect="reads",
+        listed="Use to see where the research goal stands and what it still lacks.",
     ),
     "GOAL_SUBMIT": Command(
         "goal",
@@ -730,8 +810,10 @@ GRAMMAR: Final[dict[str, Command]] = {
     "GOAL_TAKE": Command(
         "goal",
         "take",
-        "Binds this agent session to an open goal, so its requests are recorded under it.",
-        "goal_id",
+        "Goes on with a research begun in another app or an earlier conversation: with no id, "
+        "lists the works that can be gone on with; with an id, or its last eight characters, binds "
+        "this agent session to it and says what is done, what failed and what is left.",
+        "record_id",
     ),
     "MODEL_ACTIVATE": Command(
         "model",
@@ -750,6 +832,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists installed and extension Alpha models, each with its review packet.",
         collection=True,
+        effect="reads",
     ),
     "MODEL_TRAINING_INPUT_PLAN": Command(
         "training",
@@ -767,9 +850,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows the model-input preparation Task, sources and support; "
         "fitting and validation are later Alpha study work.",
+        effect="reads",
     ),
     "NETWORK_ACCESS": Command(
-        "network", "show", "Shows whether this workspace may reach the network and what decided it."
+        "network",
+        "show",
+        "Shows whether this workspace may reach the network and what decided it.",
+        effect="reads",
     ),
     "NETWORK_ACCESS_SET": Command(
         "network", "set", "Turns this workspace's network access on or off."
@@ -778,6 +865,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "evidence-consent",
         "show",
         "Shows the consent to official SEC acquisition and the budget it admits.",
+        effect="reads",
     ),
     "EVIDENCE_CONSENT_SET": Command(
         "evidence-consent",
@@ -789,12 +877,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists every operation with its required and allowed fields, and the request schema.",
         collection=True,
+        effect="reads",
     ),
     "PENDING_DECISIONS": Command(
         "decision",
         "list",
         "Lists everything waiting on a person, each with the request that takes it.",
         collection=True,
+        effect="reads",
     ),
     "DECISION_ANSWER": Command(
         "decision",
@@ -818,6 +908,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "portfolio-update",
         "show",
         "Shows a Portfolio update Task, or a strategy's latest, with the book it published.",
+        effect="reads",
     ),
     "PORTFOLIO_UPDATE_RUN": Command(
         "portfolio-update",
@@ -836,12 +927,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Opens a saved result's report: window, book, controls and readouts; reruns nothing.",
         "result_hash",
+        effect="reads",
     ),
     "RESEARCH_HISTORY": Command(
         "history",
         "list",
         "Lists past studies, installed results, updates and CRO reviews, a page at a time.",
         collection=True,
+        effect="reads",
     ),
     "RECORD_LIST": Command(
         "record",
@@ -850,6 +943,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "entry's id and title, what was asked, what it came to, what it taught, how it stands and "
         "how many files it tried.",
         collection=True,
+        effect="reads",
     ),
     "RECORD_SHOW": Command(
         "record",
@@ -858,12 +952,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "what was not done, what it taught, what comes next, and where it stopped with the "
         "request that goes on; with --export, its report as one page too.",
         "record_id",
+        effect="reads",
     ),
     "EXPERIENCE_READ": Command(
         "experience",
         "list",
         "Reads saved reviews alongside recorded trials, measures, conclusions and lessons.",
         collection=True,
+        effect="reads",
     ),
     "EXPERIENCE_BRIEF": Command(
         "experience",
@@ -871,12 +967,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Reads what to know before new work on a goal within a token budget at the chosen time, "
         "with current decisions and lessons ahead of saved reviews and the goal's own reviews "
         "ahead of reviews from goals of the same kind in the workspace.",
+        effect="reads",
     ),
     "EXPERIENCE_CLASS": Command(
         "experience",
         "class",
         "Reads every trial of a trial's class, across goals, workspaces and agents, as known at "
         "a time: each member and its measures, each metric's spread and the search's size.",
+        effect="reads",
     ),
     "EXPERIENCE_RECALL": Command(
         "experience",
@@ -885,6 +983,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "workspace, as known at a time, each with its text, its trials' classes and any cited "
         "fact that no longer stands; until the retrieval models are installed, from its full-text "
         "half alone, naming the missing vector half and its install.",
+        effect="reads",
     ),
     "EXPERIENCE_RESEARCH": Command(
         "experience",
@@ -892,12 +991,14 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Reads a goal's research whole, as known at a time: its question, what it taught, and each "
         "strategy file or study tried for it, in order, with what it came to and the mark it had "
         "to pass; without a goal, the tries made for none.",
+        effect="reads",
     ),
     "EXPERIENCE_SQL": Command(
         "experience",
         "sql",
         "Answers one read-only SELECT, as `data ask` does, over the history's views and the "
         "market's.",
+        effect="reads",
     ),
     "DATA_SHOW": Command(
         "data",
@@ -905,6 +1006,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Lists what a question to the data may read: the prices, companies, index lists and "
         "filings here, each view with a line for every column, its span, how many rows it holds "
         "and questions already put to it; and the history's views.",
+        effect="reads",
     ),
     "DATA_ASK": Command(
         "data",
@@ -912,6 +1014,19 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a "
         "statement it refuses is told what to change.",
         "experience_statement",
+        record_select=True,
+        effect="reads",
+        listed="Use for any figure one read-only SELECT can give, over what `data show` lists; "
+        "1,000 rows at most.",
+    ),
+    "DATA_FETCH": Command(
+        "data",
+        "fetch",
+        "Brings the daily prices, splits and dividends of up to 20 companies no index list here "
+        "holds, by symbol or name, from Yahoo under the workspace's network setting, and each "
+        "company's filings and dated figures from the SEC once the person has agreed to filings; "
+        "what is held already is not asked for again.",
+        "companies",
     ),
     "DATA_TAKE": Command(
         "data",
@@ -920,6 +1035,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and "
         "days given.",
         "experience_statement",
+        record_select=True,
     ),
     "EXPERIENCE_RECORD": Command(
         "experience",
@@ -956,6 +1072,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists each research input and its versions, naming any that cannot be read.",
         collection=True,
+        effect="reads",
     ),
     "RESEARCH_INPUT_CONFIRM": Command(
         "input",
@@ -969,13 +1086,17 @@ GRAMMAR: Final[dict[str, Command]] = {
         "research_input_id",
     ),
     "RESEARCH_INPUT_READBACK": Command(
-        "input", "show", "Shows an input capture Task and the input version it published."
+        "input",
+        "show",
+        "Shows an input capture Task and the input version it published.",
+        effect="reads",
     ),
     "RESEARCH_STRATEGY_CONTROLS": Command(
         "strategy",
         "controls",
         "Shows the strategy-preparation declaration schema and the completed Alpha and Risk "
         "studies it can use.",
+        effect="reads",
     ),
     "STRATEGY_ACTIVATE": Command(
         "strategy",
@@ -1011,11 +1132,19 @@ GRAMMAR: Final[dict[str, Command]] = {
         "accepts a declared span ending at least a month later, and resumes a stopped run.",
         "strategy_file",
     ),
+    "STRATEGY_REPRODUCE": Command(
+        "strategy",
+        "reproduce",
+        "Works a kept verdict out again from the prices known when it was judged and says whether "
+        "it comes out the same; it enters no try and changes no result.",
+        "strategy_trial",
+    ),
     "STRATEGY_WATCH": Command(
         "strategy",
         "watch",
         "Compares settled results with each running strategy's historical range to show when "
         "a sustained shortfall began, with daily results for a named strategy.",
+        effect="reads",
     ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
@@ -1044,6 +1173,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "strategy",
         "show",
         "Shows a strategy preparation Task, what it prepared and what is still missing.",
+        effect="reads",
     ),
     "RESEARCH_UPDATE_AUTOMATION_CONFIGURE": Command(
         "automation",
@@ -1055,6 +1185,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "automation",
         "show",
         "Shows whether the daily research update is on, its packages and next due time.",
+        effect="reads",
     ),
     "RESEARCH_UPDATE_PLAN": Command(
         "research-update",
@@ -1067,6 +1198,8 @@ GRAMMAR: Final[dict[str, Command]] = {
         "research-update",
         "show",
         "Shows a research update Task, or a strategy's latest, with the book it published.",
+        effect="reads",
+        listed="Use to read a research date's update: its state, and the book it published.",
     ),
     "RESEARCH_UPDATE_RUN": Command(
         "research-update",
@@ -1078,6 +1211,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists result metadata, for one Task when selected; opens no reports.",
         collection=True,
+        effect="reads",
     ),
     "RUN": Command(
         "strategy-book",
@@ -1089,11 +1223,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows one Task's state, stages, timing and incident; may wait for it to move on.",
         "task_id",
+        effect="reads",
     ),
     "STORAGE_CONFIRM": Command(
         "storage",
         "confirm",
-        "Applies a storage clean-up plan: deletes the Panel chunks or missing workspace it names.",
+        "Applies a storage plan: deletes the Panel chunks, missing workspace or source's rows it "
+        "names.",
     ),
     "STORAGE_EVIDENCE_REBUILD": Command(
         "storage",
@@ -1108,10 +1244,14 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STORAGE_PLAN": Command(
         "storage",
         "plan",
-        "Plans a storage clean-up of Panel chunks, and one of each missing workspace, to confirm.",
+        "Plans a storage clean-up of Panel chunks, one of each missing workspace, or a source's "
+        "rows, to confirm.",
     ),
     "STORAGE_CAP_SHOW": Command(
-        "storage", "cap", "Shows the operator storage cap, its automatic estimate and free disk."
+        "storage",
+        "cap",
+        "Shows the operator storage cap, its automatic estimate and free disk.",
+        effect="reads",
     ),
     "STORAGE_CAP_SET": Command(
         "storage",
@@ -1123,6 +1263,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "storage",
         "show",
         "Shows storage use, evidence bytes, pending clean-up and missing workspaces.",
+        effect="reads",
     ),
     "STRATEGY_CALIBRATION_PLAN": Command(
         "calibration",
@@ -1134,6 +1275,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "calibration",
         "show",
         "Shows a calibration Task, or a strategy's latest, and the Portfolio input it published.",
+        effect="reads",
     ),
     "STRATEGY_CALIBRATION_RUN": Command(
         "calibration",
@@ -1149,6 +1291,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "score",
         "show",
         "Shows a scoring Task, or a strategy's latest, and the score snapshot it published.",
+        effect="reads",
     ),
     "STRATEGY_SCORE_RUN": Command(
         "score", "run", "Runs a planned scoring as a Task, or reuses the identical published score."
@@ -1158,6 +1301,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists the workspace's Tasks with their states, or one agent session's, a page at a time.",
         collection=True,
+        effect="reads",
     ),
     "TASK_GUARDIAN": Command(
         "recovery",
@@ -1165,18 +1309,21 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Reads every unfinished Task: liveness, stages, kept work, incidents and permitted "
         "recovery.",
         collection=True,
+        effect="reads",
     ),
     "TASK_INCIDENTS": Command(
         "incident",
         "list",
         "Lists the supervisor's incident records, open first, with what was done about each.",
         collection=True,
+        effect="reads",
     ),
     "TASK_RECOVERY": Command(
         "recovery",
         "show",
         "Shows what stopped a Task, what stays verified and what recovery its owner permits.",
         "task_id",
+        effect="reads",
     ),
     "TASK_REMEDIATE": Command(
         "incident",
@@ -1199,6 +1346,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "upgrade",
         "show",
         "Shows what the installed upgrade changed: saved studies, reviews and waiting Tasks.",
+        effect="reads",
     ),
     "WORKSPACE_BACKUP": Command(
         "backup",
@@ -1210,6 +1358,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists the kept backup generations and the backup root; makes none.",
         collection=True,
+        effect="reads",
     ),
     "WORKSPACE_PREPARE_CONFIRM": Command(
         "preparation",
@@ -1227,18 +1376,29 @@ GRAMMAR: Final[dict[str, Command]] = {
         "preview",
         "Shows what a running preparation has so far: its universe, then a preliminary market "
         "view over the listings loaded; never an input.",
+        effect="reads",
     ),
     "WORKSPACE_PREPARE_READBACK": Command(
         "preparation",
         "show",
         "Shows the latest preparation Task, or the one named, and the inputs it published.",
+        effect="reads",
     ),
     "WORKSPACE_SHOW": Command(
         "workspace",
         "show",
         "Shows the workspace's inputs, recent studies and Tasks, data state, and next steps.",
+        effect="reads",
+        listed="Use first in a session, to see what the workspace holds, runs and waits for.",
     ),
-    **{operation: Command(*row) for operation, row in TOOL_COMMANDS.items()},
+    **{
+        operation: Command(
+            *row,
+            effect="adds" if operation in TOOL_EFFECTS else "reads",
+            listed=TOOL_LISTED.get(operation),
+        )
+        for operation, row in TOOL_COMMANDS.items()
+    },
 }
 """Every operation's command, declared (the user, 2026-10-01: the CLI's grammar). Two operations
 share a command only where their required selectors tell them apart (`study show <id>` or
@@ -1270,6 +1430,7 @@ FLAGS: Final[dict[str, str]] = {
     "strategy_chance": "chance",
     "strategy_idea": "idea",
     "strategy_label": "label",
+    "strategy_trial": "trial",
     "strategy_change": "change",
     "strategy_considered": "considered",
     "agent_role": "role",
@@ -1359,6 +1520,7 @@ FLAGS: Final[dict[str, str]] = {
     "experience_limit": "limit",
     "experience_query": "query",
     "experience_statement": "statement",
+    "companies": "companies",
     "lesson_id": "lesson",
     "lesson_about": "about",
     "lesson_found": "found",
@@ -1418,6 +1580,7 @@ FLAGS: Final[dict[str, str]] = {
     "score_plan_hash": "plan",
     "score_snapshot_hash": "snapshot",
     "session_limit": "session-limit",
+    "source_name": "source",
     "storage_plan_hash": "plan",
     "strategy_package_id": "package",
     "task_id": "task",
@@ -1562,6 +1725,36 @@ def _field_paths(
             yield from _field_paths(items, definitions, f"{path}[]", seen)
 
 
+def _recorded_annotation(annotation: object) -> list[dict[str, Any]]:
+    """Read the field author's local history type, including a list's declared item type."""
+    origin, arguments = get_origin(annotation), get_args(annotation)
+    if origin is Annotated:
+        local = [{"kind": kind.value} for kind in arguments[1:] if isinstance(kind, HistoryType)]
+        return local or _recorded_annotation(arguments[0])
+    if origin in (list, tuple):
+        items = [kind for argument in arguments for kind in _recorded_annotation(argument)]
+        return [{"kind": "list", "items": items}] if items else []
+    return [kind for argument in arguments for kind in _recorded_annotation(argument)]
+
+
+def _recorded_field(spec: dict[str, Any], definitions: dict[str, Any]) -> list[dict[str, Any]]:
+    """Project the schema types that may reach local call history; plain strings stay out."""
+    kept: list[dict[str, Any]] = []
+    for option in _schema_options(spec, definitions):
+        if choices := option.get("enum") or ([option["const"]] if "const" in option else []):
+            kept.append({"kind": "choice", "values": choices})
+        elif option.get("format") == "date" or option.get("pattern") == r"^\d{4}-\d{2}-\d{2}$":
+            kept.append({"kind": "day"})
+        elif option.get("type") in ("number", "integer", "boolean"):
+            kept.append({"kind": option["type"]})
+        elif isinstance(items := option.get("items"), dict):
+            if types := _recorded_field(items, definitions):
+                kept.append({"kind": "list", "items": types})
+        elif _reference({k: v for k, v in option.items() if k != "anyOf"}):
+            kept.append({"kind": "id"})
+    return kept
+
+
 def _first_sentence(text: str) -> str:
     """A field's meaning, its description's first sentence on one line."""
     line = " ".join(text.split())
@@ -1612,7 +1805,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
         (
             ("workspace", "The workspace: its inputs, recent studies and Tasks, what flows need."),
             ("session", "An agent session's binding to its workspace: bind, unbind, usage."),
-            ("workbench", "Get a fresh single-use link from the serving Host."),
+            ("workbench", "The page the person has open: what it shows, a record opened, a link."),
             ("goal", "A goal an agent works for: open or take it, note it, submit it."),
             ("road", "A registered road the Host walks: propose it, run it, cancel it."),
             ("data", "The market here, asked in one SELECT: what may be read, and the question."),
@@ -1647,7 +1840,10 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
     ),
     (
         "Small questions, answered in seconds",
-        (("analyze", "One question about a share, an index, a Sector, a strategy or the book."),),
+        (
+            ("analyze", "One question about a share, an index, a Sector, a strategy or the book."),
+            ("script", "A Python file of your own that calls these commands as functions."),
+        ),
     ),
     (
         "Portfolio",
@@ -1696,6 +1892,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
     (
         "The workspace's care",
         (
+            ("source", "Forget what a data source of your own brought."),
             ("storage", "Storage clean-up, pins and rebuilds."),
             ("backup", "Backups of what the workspace cannot rebuild, and restores."),
             ("network", "Whether the workspace may reach the network."),
@@ -1746,6 +1943,7 @@ TOOL_OPERATIONS: Final[frozenset[str]] = frozenset(
         "CANCEL",
         "RUN",
         "GOAL_SHOW",
+        "GOAL_TAKE",
         "REFLECTION_READ",
         "GOAL_SUBMIT",
         "DATA_ISSUES",
@@ -1778,12 +1976,6 @@ sends several requests (`first-use prepare`, `review continue`, `committee wait`
 `bundle prepare`, whose client writes the bundle's folder a specialist then reads."""
 
 
-def tool_name(line: str) -> str:
-    """A command's MCP tool name: its words joined by underscores (`bundle submit`,
-    `bundle_submit`), so a tool reads as the command an agent already knows."""
-    return line.replace("-", "_").replace(" ", "_")
-
-
 ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
     # The plan reads one declaration, its YAML text or its object, and refuses both or none
     # (`research_experiment.one_document_required`).
@@ -1804,6 +1996,29 @@ ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
 as its `oneOf` (the review's F4). The gate holds each group to the request's own fields."""
 
 
+def _conditional_arguments() -> dict[str, dict[str, list[str]]]:
+    """Project the field groups shared with the request owners' conditional checks."""
+    take = {
+        "statement": "experience_statement",
+        "names": "table_names",
+        "listed": "table_list",
+        "fields": "table_fields",
+        "first_day": "first_day",
+        "last_day": "last_day",
+    }
+    names = {
+        field: f"<{flag_name(dest)}>" if field == "statement" else f"--{flag_name(dest)}"
+        for field, dest in take.items()
+    }
+    return {
+        "strategy judge": {"entry": [f"--{flag_name(one)}" for one in STRATEGY_JUDGE_ENTRY_FIELDS]},
+        "data take": {
+            "input": [names[one] for one in TAKE_SELECTORS],
+            "filters": [names[one] for one in TAKE_FILTERS],
+        },
+    }
+
+
 def table() -> dict[str, Any]:
     """Describe the CLI command and request-field contract.
 
@@ -1812,6 +2027,7 @@ def table() -> dict[str, Any]:
         request field's JSON types from the request document schema.
     """
     document = full_request_document().model_json_schema()
+    annotations = full_request_document().model_fields
     properties = document["properties"]
     definitions = document.get("$defs", {})
     contracts = {operation: fields(operation) for operation in OPERATIONS}
@@ -1861,6 +2077,19 @@ def table() -> dict[str, Any]:
         # Each field the contract types as a hash or an id: the only ones where the client reads
         # a beginning the compact view shows back as the whole value.
         "references": sorted(references),
+        "recorded_inputs": {
+            name: kinds
+            for name, spec in sorted(properties.items())
+            if (
+                kinds := _recorded_annotation(annotations[name].rebuild_annotation())
+                or _recorded_field(spec, definitions)
+            )
+        },
+        "recorded_selects": {
+            op: command.positional
+            for op, command in sorted(GRAMMAR.items())
+            if command.record_select
+        },
         "request_paths": sorted(paths - properties.keys()),
         "request_roots": sorted(request_roots),
         "workspace_settings": sorted(WORKSPACE_SETTINGS),
@@ -1871,7 +2100,10 @@ def table() -> dict[str, Any]:
         "internal": sorted(op for op, command in GRAMMAR.items() if command.internal),
         # The operations that change nothing (the activity ledger's): each answer names what it
         # read and reads again from itself through `--from`.
-        "reads": sorted(READ_OPERATIONS),
+        "reads": sorted(op for op, command in GRAMMAR.items() if command.effect != "changes"),
+        "adds": sorted(op for op, command in GRAMMAR.items() if command.effect == "adds"),
+        # The tools every app's list has beside the server's own.
+        "listed": {op: command.listed for op, command in sorted(GRAMMAR.items()) if command.listed},
         "collections": sorted(op for op, command in GRAMMAR.items() if command.collection),
         # Each request's exactly-one field groups, as its owner refuses otherwise.
         "alternatives": {
@@ -1880,6 +2112,7 @@ def table() -> dict[str, Any]:
         # The top-level help's common path and its objects in the research's order.
         "help_groups": [[group, [list(pair) for pair in nouns]] for group, nouns in HELP_GROUPS],
         "common_path": list(COMMON_PATH),
+        "conditional_arguments": _conditional_arguments(),
     }
 
 

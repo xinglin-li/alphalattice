@@ -48,6 +48,7 @@ html body[data-page] #main .step-one > .tabs { margin: 0; padding: 0 var(--space
 .step-card > :is(p, .text-btn, details) { margin: 0 var(--space-4) var(--space-3); }
 :is(.step-card, .step-said) > p { max-width: none; overflow-wrap: anywhere; white-space: pre-line; }
 .step-said > p { margin: 0; }
+.step-printed { max-width: 100%; margin: 0; padding: var(--space-3) var(--space-4); border-radius: var(--radius-block); background: var(--ground); font: var(--style-aside-size)/var(--style-aside-leading) var(--font-mono); white-space: pre; overflow-x: auto; }
 .step-facts { margin: var(--space-2) 0 0; padding-left: var(--space-5); color: var(--muted); }
 .step-given { display: grid; gap: var(--space-4); margin: 0; }
 .step-given dt { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); font-weight: var(--weight-strong); }

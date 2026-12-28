@@ -43,6 +43,7 @@ from alphalattice.control.product_host.composition import (
     evidence_authority_setup,
     retrieval_pack_setup,
 )
+from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.log import hold
 from alphalattice.interface.local_application import (
     cli,
@@ -56,6 +57,7 @@ from alphalattice.interface.local_application import (
     thin_cli,
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.project_instructions import shipped_digests, whose
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, override
 from tests.portfolio_strategy_lab.cli_support import _agent_project
 
@@ -1592,8 +1594,16 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         assert launcher
         assert shutil.which("alphalattice") is None and project_layout.tool_command() == (launcher,)
 
+    skill = "/skills/alphalattice-research/SKILL.md"
+    catalog = "src/alphalattice/foundation/resources/script-libraries.json"
+    project_catalog = ".agents/script-libraries.json"
+
     def unchanged(name):
         shown, original = (project / name).read_bytes(), (ROOT / name).read_bytes()
+        if name.endswith(skill) and off_path != "source":
+            installed_link = f"../../../{project_catalog}".encode()
+            assert b"(" + installed_link + b")" in shown
+            shown = shown.replace(installed_link, f"../../../{catalog}".encode())
         role = host == "claude-code" and name.startswith(".claude/agents/")
         if (not off_path and not role) or Path(name).suffix not in {".md", ".toml"}:
             assert shown == original
@@ -1668,6 +1678,13 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         destination.parent.mkdir(parents=True, exist_ok=True)
         source = Path(sys.executable) if name.startswith(".venv/") else ROOT / name
         destination.write_bytes(source.read_bytes())
+    installed_catalog = (
+        installed / catalog
+        if off_path == "source"
+        else installed.parent.parent / catalog.removeprefix("src/")
+    )
+    installed_catalog.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(ROOT / catalog, installed_catalog)
     project = installed if off_path == "source" else tmp_path / "agent-project"
     if host == "codex" and off_path is False:
         existing = project / ".codex/config.toml"
@@ -1680,6 +1697,8 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     assert native_setup.main() == 0
     assert json.loads(capsys.readouterr().out)["status"] == "LOCAL_DECLARATIONS_VALIDATED"
     unchanged("AGENTS.md")
+    if off_path != "source":
+        assert (project / project_catalog).read_bytes() == (ROOT / catalog).read_bytes()
     host_directory = ".codex/" if host == "codex" else ".claude/"
     directories = [
         name
@@ -1698,6 +1717,10 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
 
         assert "`alphalattice workspace show`" in cards.command_block("alphalattice_risk")
     configured_guidance = [name for name in guidance if name in copied_resources]
+    shipped = shipped_digests()  # as a version of a project's prompts is told from the person's
+    for name in configured_guidance:
+        version = {"path": name, "blake3": digest((project / name).read_bytes())}
+        assert whose([version], shipped) == "ours", name
     _assert_guidance_links_resolve(project, configured_guidance)
     _assert_guidance_links_resolve(project, ["AGENTS.md"], public_pages=True)
     if host == "codex":

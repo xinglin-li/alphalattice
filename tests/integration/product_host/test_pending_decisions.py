@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from itertools import pairwise
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -834,7 +835,11 @@ def test_a_stopped_update_whose_day_another_did_is_over_for_every_reader(
     assert registry.task(stopped.task_id) == stopped and live.resume_refusal(stopped) is None
     did = follows("2026-12-23")
     made.append(did.task_id)
-    assert run_to_its_end(live, did).lifecycle is TaskLifecycle.SUCCEEDED
+    let_go: list[set[UUID]] = []
+    with monkeypatch.context() as ends:  # what both let go goes once, in the write that ends both
+        ends.setattr(registry, "ending", lambda ids: partial(let_go.append, set(ids)))
+        assert run_to_its_end(live, did).lifecycle is TaskLifecycle.SUCCEEDED
+    assert let_go == [{did.task_id, stopped.task_id} if named else {did.task_id}]
     assert standing() == (False,) * 4
     led = {"successor": {"operation": "STATUS", "task_id": str(did.task_id)}, "positions": export}
     assert live.resume() == ()  # as a Host's start does

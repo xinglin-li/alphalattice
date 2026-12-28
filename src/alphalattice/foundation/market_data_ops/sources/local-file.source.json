@@ -1,0 +1,32 @@
+{
+  "name": [
+    "Local file",
+    "本地文件"
+  ],
+  "brings": [
+    "Recorded daily bars, splits, distributions and adjusted closes if supplied.",
+    "已记录的日线行情、拆股、分配，以及文件提供的复权收盘价。"
+  ],
+  "markets": [
+    "The prepared workspace's market profile",
+    "已准备工作区的市场配置"
+  ],
+  "first_day": [
+    "Earliest session in each file",
+    "各文件中最早的交易日"
+  ],
+  "key": [
+    "None",
+    "无需密钥"
+  ],
+  "cost": [
+    "No fee for reading a local file",
+    "读取本地文件不收费"
+  ],
+  "terms": "https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints",
+  "start": "alphalattice serve --no-browser --detach",
+  "setup": [
+    "Put one file per symbol in market-bars/ before starting the workspace Host.",
+    "启动工作区 Host 前，在 market-bars/ 中按证券代码放入独立文件。"
+  ]
+}

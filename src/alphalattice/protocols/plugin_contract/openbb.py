@@ -1,0 +1,98 @@
+"""The one map from OpenBB's standard models to a source's rows, whoever the vendor is.
+
+A source that OpenBB reads needs no code of its own: its file imports `fetch` from here, and its
+`library.openbb` names the vendor's module and the model. OpenBB is a program apart, called by name
+in a process of its own (`library_run`); nothing here imports it.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any, Final
+
+from alphalattice.protocols.plugin_contract.data_source import ASKS_LIBRARY, Ask, DataSource
+
+PRICES: Final = ("open", "high", "low", "close", "volume")
+_NOTHING_HELD: Final = ("EmptyDataError",)
+_RATIO: Final = ("split_ratio", "numerator", "denominator")
+_PAID: Final = ("ex_dividend_date", "amount")
+
+
+def fetch(ask: Ask, get: Any) -> list[dict[str, Any]]:
+    """The rows of what is asked, each value under the standard model's own name for it."""
+    source: DataSource = get.source
+    if source.library is None or source.library.openbb is None:
+        raise ValueError("library.openbb names the vendor's module and the model")
+    asked = source.library.openbb
+    if ask.part != "actions":
+        return [
+            _row(source, name, one)
+            for name, one in _rows(ask, get, asked.provider, asked.model, asked.asks)
+        ]
+    splits = [
+        _beside(one, "date", *_RATIO) | {"name": name, "day": one["date"], "split": _split(one)}
+        for name, one in _rows(ask, get, asked.provider, "HistoricalSplits", {}, days=False)
+        if str(ask.first_day) <= str(one["date"])[:10] <= str(ask.last_day)
+    ]
+    dividends = [
+        _beside(one, *_PAID) | {"name": name, "day": one[_PAID[0]], "dividend": one[_PAID[1]]}
+        for name, one in _rows(ask, get, asked.provider, "HistoricalDividends", {})
+    ]
+    held: dict[Any, dict[str, Any]] = {}
+    for one in [*splits, *dividends]:  # one row for a name's day, though a vendor tells them apart
+        row = held.setdefault((one["name"], one["day"]), {"split": None, "dividend": None})
+        row |= {k if row.get(k) in (None, v) else f"next_{k}": v for k, v in one.items()}
+    return list(held.values())
+
+
+def _values(source: DataSource, name: str, one: Mapping[str, Any]) -> dict[str, Any]:
+    if source.serves == "series":  # FRED's own model names its column by the series
+        return {"value": one["value"] if "value" in one else one[name]}
+    split = None if one.get("split_ratio") is None else _split(one)
+    acted = {"split": split, "dividend": one.get("dividend")}
+    return {name: one[name] for name in PRICES} | (acted if source.actions == "with" else {})
+
+
+def _row(source: DataSource, name: str, one: Mapping[str, Any]) -> dict[str, Any]:
+    """A row by our names, with what the vendor tells beside it under its own."""
+    own = {"name": name, "day": one["date"], **_values(source, name, one)}
+    return _beside(one, "date", name, *(_RATIO if "split" in own else ())) | own
+
+
+def _beside(one: Mapping[str, Any], *said: str) -> dict[str, Any]:
+    return {k: v for k, v in one.items() if k not in ("symbol", *said) and v is not None}
+
+
+def _split(one: Mapping[str, Any]) -> float:
+    """How many shares one became: told as two numbers, or as `3:1`, `3/1` or 3."""
+    if one.get("numerator") is not None and one.get("denominator") is not None:
+        return float(one["numerator"]) / float(one["denominator"])
+    into, _, of = str(one["split_ratio"]).replace("/", ":").partition(":")
+    return float(into) / float(of or 1)
+
+
+def _rows(
+    ask: Ask, get: Any, provider: str, model: str, asks: Mapping[str, Any], *, days: bool = True
+) -> list[tuple[str, dict[str, Any]]]:
+    """Each name's rows of one model, asked of the vendor's module; none where it holds none."""
+    source: DataSource = get.source
+    within = {"start_date": str(ask.first_day), "end_date": str(ask.last_day)} if days else {}
+    given = {
+        "provider_name": provider,
+        "model_name": model,
+        "params": {"symbol": "$NAME", **within, **asks},
+        "credentials": None if source.key is None else {source.key.name: "$KEY"},
+    }
+    call = {
+        "module": "openbb_core.provider.query_executor",
+        "steps": [{"name": "QueryExecutor", "with": {}}, {"name": "execute", "with": given}],
+        "each": list(ask.names),
+        "absent": _NOTHING_HELD,
+    }
+    return [
+        (name, one)
+        for name, answer in get(ASKS_LIBRARY, call=json.dumps(call)).items()
+        if answer is not None
+        for one in (answer["result"] if isinstance(answer, dict) else answer)
+    ]

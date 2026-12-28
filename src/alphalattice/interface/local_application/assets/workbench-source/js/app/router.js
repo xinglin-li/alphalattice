@@ -12,10 +12,11 @@ const historyRoute = () => Object.fromEntries(Object.entries(HISTORY_ROUTE).filt
  * `review_publication` / `review_selector`, `preparation`, `update`); `input` and `session` name
  * the research input and the holdings date; History carries its filters (`q`, `kind`, `mode`);
  * `facts=1` and `record=1` reopen the inspector's Facts or Record on that object; `theme` and
- * `lang` never travel (a viewer's own). `copyLink()` is the one writer of a shareable address. */
+ * `lang` never travel (a viewer's own), save in the example: each language of it is a workspace of its
+ * own, so its addresses name theirs. `copyLink()` is the one writer of a shareable address. */
 function copyLink() {
   const q = hashParams();
-  for (const k of ['theme', 'lang']) q.delete(k);
+  for (const k of Data.example ? ['theme'] : ['theme', 'lang']) q.delete(k);
   return copyText(location.href.split('#')[0] + '#' + q.toString(), 'Link copied');
 }
 /* The review's working desk (LiveReview) stands behind the two pages that show a review: `desk` in the address names it. */
@@ -46,7 +47,7 @@ function routeUrl(page, extra = {}) {
   // A cleared value leaves the address rather than lingering as an empty key (the rule below,
   // for links as for rewrites): a copied address stays readable, and the way up to a page's
   // list is the page's own address. The prototype's `state=normal` had no reader and went.
-  const entries = Object.entries({page, input: app.input, book: app.book, session: app.session, ...context}).filter(([, v]) => v !== '' && v !== null && v !== undefined);
+  const entries = Object.entries({page, input: app.input, book: app.book, session: app.session, ...context, ...(Data.example ? {lang: I18N.locale} : {})}).filter(([, v]) => v !== '' && v !== null && v !== undefined);
   return '#' + new URLSearchParams(entries).toString();
 }
 const hashParams = () => new URLSearchParams(location.hash.slice(1));
@@ -164,12 +165,23 @@ function routeObject(q = hashParams()) {
 }
 /* A reader's addressed subject, separate from Facts/Record and viewer preferences. Both
  * pushed choices and pending reads use this same grammar, including the object's context. */
-function readingAddress(q = hashParams()) {
-  const page = q.get('page') || app.page;
+function readingKeys(page) {
   const keys = ['input', 'session', 'task', 'reference', 'team', 'actor', 'event', 'committee', 'committee_point', ...(OBJECT_KEYS[page]?.clears || [])];
   if (page === 'lab') keys.push('plan', 'origin', 'draft_source', 'research_input', 'input_binding', 'experiment_kind');
   if (['evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff'].includes(page)) keys.push('book', 'prepared_task', 'prepared_unit', 'work', 'desk', 'reach');
-  return JSON.stringify([page, routeObject(q), ...[...new Set(keys)].map(key => q.get(key) || '')]);
+  return [...new Set(keys)];
+}
+function readingAddress(q = hashParams()) {
+  const page = q.get('page') || app.page;
+  return JSON.stringify([page, routeObject(q), ...readingKeys(page).map(key => q.get(key) || '')]);
+}
+/* What the page shows, as the Host is told it: the selectors the Host reads (`shown_pages.py`) and no other, so what an
+ * address carries for the page alone, a draft's source or a search, stays here. The strategies' page shows one where its
+ * address names none, and says which. */
+const SHOWN_KEYS = ['goal', 'case', 'strategy', 'book', 'study', 'test', 'alpha_left_task', 'alpha_right_task', 'compare', 'forward_update', 'update', 'task', 'review_publication', 'foundation', 'card', 'part', 'step', 'day', 'date', 'session', 'performance'];
+function shownAddress(q = hashParams()) {
+  const page = q.get('page') || app.page, said = (key) => q.get(key) || (key === 'strategy' && page === 'strategies' ? LiveStrategies.standing() : '');
+  return new URLSearchParams([['page', page], ...SHOWN_KEYS.map((key) => [key, said(key)]).filter(([, value]) => value)]).toString();
 }
 /* The id of the object the address shows, or '' on a page's list (or a page without objects). */
 function routeObjectId() {
@@ -399,13 +411,13 @@ function patchPage() {
   // arrival is a patch of the same page -- without this, the link never opened its object.
   if (LiveGoals.pages.has(app.page)) queueMicrotask(LiveGoals.ensure);
   if (LiveModels.pages.has(app.page)) queueMicrotask(LiveModels.ensure);
-  if (LivePlugins.pages.has(app.page)) queueMicrotask(LivePlugins.ensure);
   if (LiveFeatureResearch.pages.has(app.page)) queueMicrotask(LiveFeatureResearch.ensure);
   if (LiveReview.pages.has(app.page)) queueMicrotask(LiveReview.ensure);
   if (LiveStudy.pages.has(app.page)) queueMicrotask(LiveStudy.ensure);
   Inspect.hoverAgain();
   if (!changed) return;
   Window.syncFrame(); // the frame follows what arrived: the Workroom's room comes by a patch after the first paint, and the console is decided by its columns (2026-09-22)
+  Board.markCut(); DataTable.fit(); // a replaced table fits its columns and its words again, as after a render
   markScrollEdges(main); // a replaced scroller says its hidden edges again (2026-09-22: a patch dropped them until the next render)
   Portfolio.bindCharts(); // a replaced chart keeps its readers and its navigator
   Controls.sync();
@@ -537,7 +549,6 @@ function renderPage() {
   if (app.page==='lab') queueMicrotask(LiveResearch.ready);
   if (LiveGoals.pages.has(app.page)) queueMicrotask(LiveGoals.ensure);
   if (LiveModels.pages.has(app.page)) queueMicrotask(LiveModels.ensure);
-  if (LivePlugins.pages.has(app.page)) queueMicrotask(LivePlugins.ensure);
   if (LiveFeatureResearch.pages.has(app.page)) queueMicrotask(LiveFeatureResearch.ensure);
   // the review reader learns of every navigation from the route it did not write itself
   if (typeof LiveReview.observeRoute==='function') LiveReview.observeRoute();

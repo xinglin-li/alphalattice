@@ -1,0 +1,54 @@
+{
+  "name": {
+    "en": "Filing review",
+    "zh": "公告审查"
+  },
+  "commands": [
+    "review request",
+    "review dossier",
+    "evidence run",
+    "review continue",
+    "review finding",
+    "review submit",
+    "evidence continue",
+    "evidence refresh",
+    "evidence preview",
+    "evidence select",
+    "evidence packet",
+    "evidence documents",
+    "evidence quote",
+    "evidence submit",
+    "evidence show",
+    "evidence ledger",
+    "evidence export",
+    "evidence install",
+    "evidence-consent set",
+    "evidence-consent show",
+    "analyst-reads set",
+    "analyst-reads show",
+    "bundle prepare",
+    "bundle submit"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Reads the new filings of the companies held, and lists the risks and the weight each one touches.",
+      "zh": "阅读持仓公司的新公告，列出风险及涉及的权重。"
+    },
+    "unfit": {
+      "en": "It does not measure price risk. For how much a portfolio could lose, use Risk analysis.",
+      "zh": "不衡量价格风险。想测算组合可能的亏损，请使用风险分析。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "filing",
+    "reads": [
+      "BOOK",
+      "FILINGS"
+    ],
+    "writes": [
+      "RESULTS"
+    ],
+    "reaches": [
+      "SEC_EDGAR"
+    ]
+  }
+}

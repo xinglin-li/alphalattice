@@ -7,14 +7,17 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import pytest
 
+from alphalattice.control.product_host.composition import record_operations, work_notes
 from alphalattice.control.product_host.composition.work_notes import DayWord, WorkNotes
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history_forward_record import record_book, record_review
 from alphalattice.foundation.data_layer.history_work_facts import unconcluded
 from alphalattice.foundation.data_layer.log import uuid7
+from alphalattice.interface.local_application.cli_contract import REQUEST_LANGUAGE
 from alphalattice.kernel.execution import Timers
 from tests._support.history_fixtures import recording_history as recording_history
 
@@ -178,3 +181,56 @@ def test_a_writer_its_host_failed_before_starting_closes_quietly(host: Host) -> 
     """A Host that fails before it starts its workers closes them all the same: nothing is waited
     for, and nothing is raised over the failure that stopped it."""
     assert WorkNotes(host, Timers()).close(0.0)
+
+
+@pytest.mark.proves("composition.a_finished_works_end_waits_for_no_send")
+def test_a_finished_work_is_sent_on_once_and_one_that_did_not_arrive_at_the_next_start(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One at a time while the Host is idle, in the language its end was asked in. What arrived or
+    is too large is done with; after one that did not arrive the rest wait for the next start, and
+    so does one whose record could not be read, which holds up no other."""
+    works = [str(UUID(int=n)) for n in range(1, 6)]
+    for work in works:
+        history.record("goal.set", ("goal", work), {"title": work})
+        history.record("goal.closed", ("goal", work), {"state": "done", "tell": "zh"})
+    sent: list[tuple[str, str]] = []
+    came: list[Callable[[str | None], None]] = []
+    unread, tried = {works[0]}, []
+
+    def steps_of(_host: Host, work: str) -> Any:
+        """One step, named in the language of whoever ended the work."""
+        tried.append(work)
+        named = SimpleNamespace(name=REQUEST_LANGUAGE.get())
+        return None if work in unread else SimpleNamespace(work=work, steps=lambda: [named])
+
+    def finished_work(work: str, steps: Any, told: Callable[[str | None], None]) -> None:
+        sent.append((work, steps[0].name))
+        came.append(told)
+
+    receiver = SimpleNamespace(finished_work=finished_work)
+    monkeypatch.setattr(work_notes, "remote_spans", lambda: receiver)
+    monkeypatch.setattr(record_operations, "steps_of", steps_of)
+    notes, host.idle = WorkNotes(host, Timers()), False
+    notes.write()
+    assert sent == []
+    host.idle = True
+    for said in ("sent", "too_large", None):
+        notes.write()
+        notes.write()  # one is on its way: no other leaves beside it
+        came[-1](said)
+    notes.write()
+    assert sent == [(work, "zh") for work in works[1:4]]
+    assert events("work.sent_on") == [(work, None) for work in works[1:3]]
+    assert tried == works[:4]  # the unread one was asked for once
+    assert notes.close(30)  # an answer that arrived woke this Host's own writer: it ends first
+
+    unread.clear()
+    after = WorkNotes(host, Timers())
+    after.write()
+    assert after.close(0.0)  # the Host stops while its answer is on the way
+    came[-1]("sent")
+    WorkNotes(host, Timers()).write()
+    assert [work for work, _ in sent[3:]] == [works[0], works[3]]
+    history.close_history()
+    came[-1]("sent")  # one that answers once the log has closed troubles nobody

@@ -11,7 +11,7 @@ const LiveActivity = (() => {
   // for the most the read gives: the Team page's retained sessions are whatever that
   // tail holds; later reads continue from the cursor.
   const LIMIT = 200, VISIBLE = 50, MAX_GROUPS = 200, MAX_ITEMS = 40, MAX_PAGES = 4;
-  const INTERVAL = 3000, HIDDEN_INTERVAL = 15000, BACKOFF = 10000, CATCH_UP = 250;
+  const INTERVAL = 3000, HIDDEN_INTERVAL = 15000, BACKOFF = 10000, CATCH_UP = 250, BEHIND = 400;
   const S = {cursor: null, epoch: null, watermark: 0, groups: new Map(), tasks: {}, calls: {}, error: '', observer: null,
     notice: '', unavailable: 0, unseen: 0, primed: false, fetching: null, timer: null, cost: null, disposition: null, stopped: false,
     stale: false, following: null, paused: null, followGeneration: 0, pendingOpen: null, pendingNoticed: null, opening: null, reconciled: 0, acted: false};
@@ -57,7 +57,7 @@ const LiveActivity = (() => {
     const keep = new Set([...S.groups.values()].map((g) => g.task_id).filter(Boolean));
     for (const task of followedTasks()) keep.add(task);
     for (const id of Object.keys(S.tasks)) if (!keep.has(id)) delete S.tasks[id];
-    const traced = new Set([...S.groups.values()].flatMap((g) => g.items.map((v) => v.trace_id)));
+    const traced = new Set([...S.groups.values()].flatMap((g) => g.items.map((v) => v.call_key)));
     for (const trace of Object.keys(S.calls)) if (!traced.has(trace)) delete S.calls[trace];
   }
   /* Facts of a group. Three truths stay apart: what the operation returned, what Task Control
@@ -73,7 +73,7 @@ const LiveActivity = (() => {
     const p = (returned || requested)?.payload || {};
     const live = g.task_id ? S.tasks[g.task_id] || null : null;
     const gap = g.items.some((v) => v.availability !== 'AVAILABLE');
-    const call = S.calls[g.items.find((v) => S.calls[v.trace_id])?.trace_id] || null; // the CLI call it ran under
+    const call = S.calls[(returned || requested)?.call_key || g.items.at(-1)?.call_key] || null;
     let state, tone, basis;
     if (live?.status === 'REFUSED') { state = 'REFUSED'; tone = 'refused'; basis = 'unavailable'; }
     else if (live) { state = live.lifecycle; tone = state.toLowerCase(); basis = 'current'; }
@@ -418,7 +418,15 @@ const LiveActivity = (() => {
     const refusedSubject = f.state === 'REFUSED' ? subjectLine(f, g, true) : '';
     if (refusedSubject) meta[4] = joinMarkup([meta[4], refusedSubject].filter(Boolean));
     const observations = html`${factsRef(html`${t('Exact observations')} · ${g.items.length}`, html`${meta.filter(Boolean).map(bit => html`<p>${bit}</p>`)}${exact}${f.payload.latency_milliseconds !== undefined ? html`<p>${t('Owner latency')}: ${f.payload.latency_milliseconds} ms</p>` : ''}`)}`;
-    return objectRow({lead: lead, name: title, why: refusedSubject ? '' : subjectLine(f, g) || t('No reference recorded'), to: way, cls: 'activity-row' + (attention ? ' attention' : '')}, {columns: ['state', 'basis', 'live', 'result', 'failure', 'worker', 'gap', 'observations'], props: [...meta.map((bit, index) => bit && index && !attention && f.basis === 'current' ? ['', bit, 'drop'] : bit), observations], time: clock(g.at), actions: nextRead(f, g), attrs: html`data-activity-key="${g.key}"`});
+    const values = Object.entries(f.call?.inputs?.values || {}).map(([name, value]) => name + '=' + JSON.stringify(value)).join(' ? ');
+    const omitted = f.call?.inputs?.left_out || [];
+    const request = [
+      values && t('activity.call_inputs', {inputs: values}),
+      omitted.length && t('activity.call_left_out', {fields: omitted.join(', ')}),
+      f.call?.app && t('activity.call_app', {app: f.call.app}),
+    ].filter(Boolean).join(' ? ');
+    const why = refusedSubject ? '' : subjectLine(f, g) || t('No reference recorded');
+    return objectRow({lead: lead, name: title, why: request ? html`<span>${request}</span>${why ? html`<br>${why}` : ''}` : why, to: way, cls: 'activity-row' + (attention ? ' attention' : '')}, {columns: ['state', 'basis', 'live', 'result', 'failure', 'worker', 'gap', 'observations'], props: [...meta.map((bit, index) => bit && index && !attention && f.basis === 'current' ? ['', bit, 'drop'] : bit), observations], time: clock(g.at), actions: nextRead(f, g), attrs: html`data-activity-key="${g.key}"`});
   }
   /* The record of one object: the recorded groups that name its Task, as the feed's
    * own rows in recorded order; the exact observations under each. */
@@ -543,6 +551,8 @@ const LiveActivity = (() => {
     let behind = false;
     S.fetching = (async () => {
       try {
+        // The first read is the longest: what the page stands on is asked before it, and this waits for that BEHIND ms at most.
+        if (!S.primed) { await Data.afterOwn(BEHIND); if (S.stopped) return; }
         for (let pages = 0; pages < MAX_PAGES; pages++) {
           const query = new URLSearchParams({limit: String(LIMIT)});
           if (S.cursor) query.set('after', S.cursor);
@@ -550,6 +560,7 @@ const LiveActivity = (() => {
           if (watch.length) query.set('watch', watch.join(','));
           const page = await Data.readShared('/api/activity?' + query, true);
           absorbPage(page);
+          if (typeof Shown !== 'undefined') Shown.heard(page.show);
           behind = Boolean(page.more);
           if (!behind || page.disposition === 'UNAVAILABLE' || Data.example) break; // the example has its first page alone
         }
@@ -621,7 +632,7 @@ const LiveActivity = (() => {
     document.querySelector('#lane')?.addEventListener('scroll', (event) => { if (event.target.scrollTop > 0) acted(); }, {passive: true});
     document.addEventListener('input', (event) => { if (event.isTrusted) acted(); }, true);
   }
-  return {currentGoal: () => G.body ? {...G.body.goal, question: G.body.record?.question} : null, section, logLines, starterOf, recordOf, refresh, markSeen, bind, facts, nextRead, absorbPage, open, openSavedResult, cadence, stop, resume, follow, pin, acted, setFollowing, pauseFollowing, comeBack, followWord, reportReady: () => Boolean(G.report), openReport, taskSettled, setNotices, noticesState, readSessionUsage,
+  return {currentGoal: () => G.body ? {...G.body.goal, question: G.body.record?.question} : null, section, logLines, starterOf, recordOf, refresh, markSeen, bind, facts, nextRead, absorbPage, open, openSavedResult, cadence, stop, resume, follow, pin, acted, setFollowing, pauseFollowing, comeBack, followWord, busy, reportReady: () => Boolean(G.report), openReport, taskSettled, setNotices, noticesState, readSessionUsage,
     retained: () => [...S.groups.values()],
     nativeUsageState: usageOf, usageNote,
     state: () => ({cursor: S.cursor, epoch: S.epoch, groups: S.groups.size, unseen: S.unseen, error: S.error, notice: S.notice, tasks: Object.keys(S.tasks).length, watermark: S.watermark, disposition: S.disposition, stale: S.stale, stopped: S.stopped, fetching: Boolean(S.fetching), timer: S.timer !== null, following: S.following, paused: S.paused, pendingOpen: S.pendingOpen, opening: Boolean(S.opening), generation: S.followGeneration}),

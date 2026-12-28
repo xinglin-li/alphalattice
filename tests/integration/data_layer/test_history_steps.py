@@ -62,7 +62,8 @@ def two(log: HostLog) -> dict[str, str]:
         ran = {"workspace": "w1", "trace": trace, "span": trace[:16]}
         log.record("task", ("task", held[work]), phase="started", **ran)
         plan = {"target_session": "2026-12-23", "authority": {"ordered_listing_ids": ["a", "b"]}}
-        read = {"input": {"payload": {"plan": plan}}, "failure_code": "net.off"}
+        payload = {"plan": plan, "trial": held[name]}
+        read = {"input": {"payload": payload}, "failure_code": "net.off"}
         for stood in ("RUNNING", "SUCCEEDED"):
             saved(log, held[work], read, stood)
         log.record("task", ("task", held[work]), phase="completed", started_us=1, **ran)
@@ -105,6 +106,7 @@ def test_a_work_is_read_with_its_own_steps_alone(log: HostLog, two: dict[str, st
     reads = {name: value for name, value in ran["reads"].items() if value is not None}
     assert (ran["id"], ran["kind"], ran["lifecycle"]) == (two[FIRST], DAY, "SUCCEEDED")
     assert (ran["failure"], reads) == ("net.off", {"companies": 2, "last": "2026-12-23"})
+    assert ran["trial"] == two["calm"], "the try it judged"
     assert ran["asked_us"] <= ran["began_us"] <= ran["ended_us"]
     assert (tried["trial"], tried["state"]) == (two["calm"], "completed")
     assert tried["asked_us"] <= tried["began_us"] <= tried["ended_us"]

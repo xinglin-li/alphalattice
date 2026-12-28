@@ -26,20 +26,36 @@ class _Contract(BaseModel):  # type: ignore[misc]
 
 
 class WorkspaceObservationHistoryPart(_Contract):
-    """One complete session segment of exact float64 observation columns."""
+    """One complete session segment of exact float64 observation columns.
+
+    Its values stand in a body of their own, or in the frozen observation block of the same
+    sessions and listings, with a body of their own for the columns that block lacks alone.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     kind: Literal["WorkspaceObservationHistoryPart"] = "WorkspaceObservationHistoryPart"
     start: int = Field(ge=0)
     stop: int = Field(ge=1)
     content_hash: str = Field(pattern=BLAKE3_PATTERN)
+    """What every column holds, wherever its values stand."""
+    block_hash: str | None = Field(
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
+    )
+    """Absent, as the two after it, while no block is named, so an earlier part keeps its seal."""
+    own_columns: tuple[str, ...] = Field(default=(), exclude_if=lambda v: not v)
+    own_hash: str | None = Field(
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
+    )
     part_hash: str = Field(pattern=BLAKE3_PATTERN)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
     def validate_identity(self) -> WorkspaceObservationHistoryPart:
-        """Verify the nonempty session range and canonical part commitment."""
-        if self.stop <= self.start or self.part_hash != canonical_hash(
-            self.model_dump(mode="json", exclude={"part_hash"})
+        """Verify the nonempty session range, the named bodies and the part commitment."""
+        if (
+            self.stop <= self.start
+            or (self.own_hash is None) != (not self.own_columns)
+            or (self.block_hash is None and self.own_hash is not None)
+            or self.part_hash != canonical_hash(self.model_dump(mode="json", exclude={"part_hash"}))
         ):
             raise ValueError("alpha_research.workspace_observation_history_invalid")
         return self

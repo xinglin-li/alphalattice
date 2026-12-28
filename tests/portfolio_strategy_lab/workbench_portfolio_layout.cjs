@@ -215,7 +215,7 @@ async function performanceSaysHowItDid(lang) {
  let markup=await go('#page=performance&book='+BOOK+'&performance=forward');await D.openPortfolio(BOOK,null,'performance',null,null,'forward');markup=await page();
  assert.equal(D.raw().notice,NOTICE);assert.equal(D.notice(),word(NOTICE));assert.equal(D.notice()===NOTICE,lang==='en','the report\'s fixed sentence reads in the page\'s language, its record as written');
  const said=()=>text(markup),none=word('workbench.page.holdings_none_realized');
- assert.ok(said().includes('+1.78% 1 '+word('workbench.page.holdings_days_one'))&&said().includes(word('workbench.page.holdings_pending'))&&said().includes(word('workbench.page.holdings_proposed')),said().slice(0,600));
+ assert.ok(said().includes('+1.78% 1 '+word('workbench.page.holdings_days',{n:1}))&&said().includes(word('workbench.page.holdings_pending'))&&said().includes(word('workbench.page.holdings_proposed')),said().slice(0,600));
  assert.ok(!markup.includes('data-chart-id="realized"'),'one day is a figure, never a chart');
  // Under five days the past replay stands open under its own name, with the sealed report's own metrics.
  const fold=action=>{const tag=[...markup.matchAll(/<button[^>]*>/g)].map(m=>m[0]).find(one=>one.includes('data-action="'+action+'"')&&one.includes('perf-fold'));assert.ok(tag,action);return /aria-expanded="(\w+)"/.exec(tag)[1];};

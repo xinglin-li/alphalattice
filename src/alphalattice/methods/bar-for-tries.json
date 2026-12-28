@@ -1,0 +1,136 @@
+{
+ "id": "bar-for-tries",
+ "version": 1,
+ "name": {
+  "en": "Šidák cutoff for multiple tries",
+  "zh": "多重检验的临界值（Šidák 校正）"
+ },
+ "question": {
+  "en": "After several tries, is the best result still statistically significant?",
+  "zh": "检验多个版本后，最好的结果仍然显著吗？"
+ },
+ "asks": {
+  "en": [
+   "multiple testing",
+   "Sidak",
+   "data snooping",
+   "overfitting",
+   "p-hacking",
+   "deflated Sharpe ratio"
+  ],
+  "zh": [
+   "多重检验",
+   "多策略检验",
+   "过拟合",
+   "试了很多次还算数吗"
+  ]
+ },
+ "gives": {
+  "en": "The critical t value a result must exceed for the given number of tries.",
+  "zh": "按检验次数调整后的临界值。结果的 t 值须高于该值才算显著。"
+ },
+ "how": {
+  "en": "The cutoff measures distance above zero in standard errors. The Šidák correction targets a {luck:.0%} probability of at least one false positive across all tries. It uses Student’s t distribution with one fewer degree of freedom than the number of blocks in the sample.",
+  "zh": "临界值用标准误的倍数表示。Šidák 校正的目标是将全部检验中至少出现一次误报的概率控制在 {luck:.0%}。临界值取自 t 分布，自由度为样本区块数减一。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Critical t value",
+    "zh": "t 分布临界值"
+   },
+   "tex": "c_m = F_{t_\\nu}^{-1}\\!\\left((1 - \\alpha)^{1/m}\\right), \\qquad \\nu = \\frac{n}{b} - 1",
+   "where": {
+    "en": "m is the number of tries and n is the number of trading sessions. Each block spans b = {together} sessions by default. Models with longer forecast horizons may use longer blocks. The target error rate is α = {luck:.0%}. F is the cumulative distribution function of Student’s t distribution with ν degrees of freedom.",
+    "zh": "m 为检验次数，n 为交易日数。区块长度 b 默认为 {together} 个交易日，模型预测期较长时会增加。α = {luck:.0%} 表示目标误报率。F 为 t 分布函数，自由度为 ν。"
+   }
+  }
+ ],
+ "numbers": {
+  "luck": "alphalattice.capabilities.validation.chance:_LUCK",
+  "together": "alphalattice.capabilities.validation.chance:TOGETHER",
+  "spoken": "alphalattice.capabilities.validation.chance:SPOKEN_FROM",
+  "runs": "alphalattice.capabilities.validation.chance:LEAST_RUNS"
+ },
+ "sources": [
+  "sidak"
+ ],
+ "library": [
+  "scipy.special.stdtrit"
+ ],
+ "why": {
+  "en": "With more tries, a positive lead is more likely to occur by chance. The cutoff accounts for both the number of tries and the length of the sample.",
+  "zh": "检验次数越多，越容易出现偶然领先的版本。临界值同时取决于检验次数和样本长度。"
+ },
+ "aside": {
+  "en": "Each simulation covered two years and a hundred tries. The normal cutoff produced at least one false positive in 13% of simulations, compared with 4% for the t cutoff.",
+  "zh": "每组模拟使用两年数据，做一百次检验。采用正态分布临界值时，13% 的模拟至少出现一次误报。改用 t 分布临界值后，这一比例为 4%。"
+ },
+ "assumes": {
+  "en": "The calculation assumes that all tries are counted and independent. Positive correlation between tries makes the cutoff conservative.",
+  "zh": "计算假定所有检验都已计入，且相互独立。各次检验正相关时，临界值偏高。"
+ },
+ "fails": {
+  "when": {
+   "en": "The count may omit tries from other studies or systems.",
+   "zh": "在其他地方做过的检验可能未计入总次数。"
+  },
+  "seen": {
+   "en": "The reported figures alone cannot reveal missing tries.",
+   "zh": "仅凭已记录的结果无法判断检验次数是否完整。"
+  },
+  "then": {
+   "en": "Test the chosen version on fresh data from after the selection date.",
+   "zh": "选定版本后，用后续的新数据再次检验。"
+  }
+ },
+ "needs": {
+  "en": "The sample must span at least {spoken} trading sessions and contain at least {runs} blocks.",
+  "zh": "样本至少要覆盖 {spoken} 个交易日，且不少于 {runs} 个区块。"
+ },
+ "example": {
+  "given": {
+   "en": "The sample covers nine years, or 2268 trading sessions. Compare the cutoffs for one, ten and a hundred tries.",
+   "zh": "样本覆盖九年，共 2268 个交易日。比较检验 1 次、10 次和 100 次时的临界值。"
+  },
+  "run": [
+   "from scipy.special import stdtrit",
+   "",
+   "sessions, together, luck = 2268, 21, 0.05",
+   "for files in (1, 10, 100):",
+   "    print(files, f\"{stdtrit(sessions / together - 1, (1 - luck) ** (1 / files)):.2f}\")"
+  ],
+  "numbers": [
+   "together",
+   "luck"
+  ],
+  "prints": [
+   "1 1.66",
+   "10 2.61",
+   "100 3.38"
+  ],
+  "means": {
+   "en": "The critical t value rises from 1.66 for one try to 2.61 for ten tries and 3.38 for a hundred.",
+   "zh": "检验 1 次时，临界值为 1.66。检验 10 次时升至 2.61，检验 100 次时升至 3.38。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The cutoff rises as the number of tries increases or the sample gets shorter.",
+    "zh": "检验次数增加或样本缩短时，临界值上升。"
+   },
+   "test": "tests/unit/portfolio_strategy_lab/reporting/test_strategy_lead.py::test_the_bar_rises_with_the_files_tried_and_on_a_shorter_span"
+  },
+  {
+   "against": {
+    "en": "The simulations used 20,000 series with no effect over two, four or nine years. Out of a hundred simulations, 4.9 to 6.1 produced a false positive for a single try and 1.0 to 6.5 for the best of twenty tries.",
+    "zh": "用 20,000 组无效应的模拟序列核对，样本期为两年、四年或九年。单次检验的误报率为 4.9% 至 6.1%，二十次检验取最优结果时为 1.0% 至 6.5%。"
+   },
+   "test": null
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.chance:bar"
+ ]
+}

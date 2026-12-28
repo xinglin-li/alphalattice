@@ -4,7 +4,6 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.register_asked import (
-    Company,
     TableAsked,
     TableSelect,
     table_select,
@@ -12,17 +11,15 @@ from alphalattice.foundation.data_layer.register_asked import (
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/register_asked.py"
 pytestmark = pytest.mark.proves("data_layer.a_table_is_asked_by_names_or_by_one_select")
-COMPANIES = (
-    Company("KO", None, "Coca-Cola", "Staples"),
-    Company("META", "FB, TFB", "Meta", "Technology"),
-)
+TODAY = {"ko": "KO", "KO": "KO", "FB": "META"}
+"""The symbol today of each company asked, as the Host's one resolver gives it."""
 
 
 def _select(**given: str) -> TableSelect:
-    """The SELECT over a register of two companies, two lists and one factor."""
+    """The SELECT over two companies, two lists and one factor."""
     return table_select(
         TableAsked(**given),
-        companies=lambda: {one.symbol: one for one in COMPANIES},
+        symbols=lambda names: [TODAY[one] for one in names],
         lists=lambda: ["DJIA", "SP500"],
         factors=lambda: ("mom_252_21",),
     )
@@ -32,10 +29,10 @@ def _select(**given: str) -> TableSelect:
     ("given", "statement"),
     [
         pytest.param(
-            {"names": "ko, Coca-Cola", "fields": "Close", "last_day": "2026-12-04"},
+            {"names": "ko", "fields": "Close", "last_day": "2026-12-04"},
             "SELECT symbol, day, close FROM price WHERE symbol IN ('KO') AND day <= '2026-12-04'"
             " ORDER BY symbol, day",
-            id="a-name-twice",
+            id="one-field-to-a-day",
         ),
         pytest.param(
             {"listed": "S&P 500", "fields": "day, close, name"},
@@ -51,8 +48,8 @@ def _select(**given: str) -> TableSelect:
         ),
         pytest.param(
             {"names": "KO"},
-            "SELECT symbol, day, open, high, low, close, volume, dividend, total_return FROM price"
-            " WHERE symbol IN ('KO') ORDER BY symbol, day",
+            "SELECT symbol, day, open, high, low, close, volume, dividend, total_return,"
+            " close_as_traded FROM price WHERE symbol IN ('KO') ORDER BY symbol, day",
             id="no-field-named",
         ),
         pytest.param({"statement": "SELECT 1 AS n"}, "SELECT 1 AS n", id="one-select-as-sent"),
@@ -81,7 +78,6 @@ def test_the_export_keeps_the_symbol_selection_for_its_snapshot() -> None:
             "give one SELECT alone",
             id="a-select-and-fields",
         ),
-        pytest.param({"names": "KOO"}, "name_unknown", "the nearest: KO", id="a-name"),
         pytest.param({"listed": "SP50"}, "list_unknown", "nearest is SP500", id="a-list"),
         pytest.param(
             {"listed": "russell"}, "list_unknown", "there are DJIA, SP500", id="no-like-list"

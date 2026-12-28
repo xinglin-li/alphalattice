@@ -945,6 +945,7 @@ def test_the_daily_after_a_swap_publishes_the_new_strategy_and_settles_the_old(
     offered = live.operations.execute(
         PortfolioResearchOperationRequest(operation="CONTROLS", strategy_package_id=PACKAGE)
     )["activation"]
+    assert live.operations.activations.starts(PACKAGE), "as its offer says"
     began = _activation_result(live, offered["next_requests"]["activate"]["task_id"])
     assert began["status"] == "ACTIVATED", began
     on = _json(
@@ -956,6 +957,7 @@ def test_the_daily_after_a_swap_publishes_the_new_strategy_and_settles_the_old(
     assert on["status"] == "ENABLED_SERVICE_LIFETIME", on
     assert set(done("the first day", (PACKAGE, "2026-09-10"))) == {(PACKAGE, "2026-09-10")}
     new = _studied_book(study_host).package
+    assert not live.operations.activations.starts(new), "only in the place of the one that runs"
 
     ask = ["--workspace", str(live.workspace), "--view", "full", "strategy", "deploy", new]
     main(ask, serve=lambda _: 99)

@@ -12,10 +12,10 @@ It answers:
 
 - How much is Nvidia up this year?
 - If I had put $10,000 in Microsoft three months ago, what is it worth?
-- How many stocks do I hold, and how big is the largest?
+- Is Nvidia more volatile than usual?
 - 英伟达今年涨了多少？
 - 三个月前买一万美元微软，现在值多少？
-- 特斯拉一天跌超过 5% 常见吗？
+- 英伟达最近的波动比平时大吗？
 <!-- /use -->
 
 ## What its answer means

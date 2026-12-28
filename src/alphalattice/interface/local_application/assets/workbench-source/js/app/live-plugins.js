@@ -1,24 +1,23 @@
-/* The Plugins page: each installed capability as its manifest declares it -- its effect, its state and its
- * parameters -- and a run of one. The run form is the capability's input schema read as fields: a string, integer,
- * number or boolean parameter, or an array of them, is a field of its own; any other parameter goes in one JSON
- * field. A run answers its receipt, or the Host's refusal by name. The page names no capability: the Host's list
- * is the page, read once a visit. */
+/* A capability's run: its parameters as its manifest declares them, and the receipt of a run. The form is the capability's input
+ * schema read as fields: a string, integer, number or boolean parameter, or an array of them, is a field of its own; any other
+ * parameter goes in one JSON field. A run answers its receipt, or the Host's refusal by name. It stands last on the capability's
+ * own page (`LiveShelf`); what a model may be read with (`live-ranking.js`) comes from the same list, read once a visit, and only
+ * once one of the two asks for it. */
 const LivePlugins = (() => {
   const pages = new Set(['plugins']);
-  const S = {body: null, error: '', loading: false, ticket: 0, busy: false, receipt: null, refused: ''};
+  const S = {body: null, error: '', loading: false, ticket: 0, ran: null}; // `ran`: the last run, with the capability it was of
   const SCALARS = new Set(['string', 'integer', 'number', 'boolean']);
-  const STATE = {DISCOVERED: 'metadata', VERIFIED: 'verified', ACTIVE: 'succeeded', EVICTED: 'metadata'};
-  const addressed = () => hashParams().get('capability') || '';
-  const nameOf = (p) => html`<span class="mono">${p.capability}</span>`;
-  async function ensure(asked = false) {
-    if (!asked && !pages.has(app.page) || S.body || S.loading || S.error) return;
+  /* The capability whose page is open: by its key on the shelf, or by its id, as addresses had it before. */
+  const addressed = () => { const at = hashParams(), key = at.get('card') || ''; return at.get('capability') || key.slice(key.indexOf(':') + 1); };
+  async function ensure() {
+    if (S.body || S.loading || S.error) return;
     const ticket = ++S.ticket; S.loading = true;
     try { const b = await Data.read('/api/plugins'); if (ticket === S.ticket) S.body = b; }
     catch (e) { if (ticket === S.ticket) S.error = e.message; }
     finally { if (ticket === S.ticket) { S.loading = false; if (pages.has(app.page)) render(); else patchMain(); } }
   }
-  function leave() { S.ticket++; S.body = null; S.error = ''; S.loading = false; S.receipt = null; S.refused = ''; }
-  function refresh() { leave(); render(); void ensure(); }
+  function leave() { S.ticket++; S.body = null; S.error = ''; S.loading = false; if (!S.ran?.busy) S.ran = null; }
+  function refresh() { leave(); render(); }
   /* Each parameter with the field it takes: its own for a scalar or an array of scalars, else the JSON field. */
   const kindOf = (spec) => spec.type === 'array' && SCALARS.has(spec.items?.type) ? 'array' : SCALARS.has(spec.type) ? spec.type : '';
   const params = (p) => Object.entries(p.input_schema?.properties || {}).map(([name, spec]) => ({name, spec, kind: kindOf(spec), required: (p.input_schema.required || []).includes(name)}));
@@ -45,36 +44,30 @@ const LivePlugins = (() => {
   /* The form is read before the page repaints, which replaces its controls. */
   async function run() {
     const p = (S.body?.capabilities || []).find((x) => x.capability === addressed());
-    if (!p || S.busy) return;
+    if (!p || S.ran?.busy) return;
+    const ran = S.ran = {of: p.capability, busy: false, receipt: null, refused: ''};
     let payload;
     try { payload = {capability: p.capability, params: values()}; }
-    catch (e) { S.refused = e.message; render(); return; }
-    S.busy = true; S.refused = ''; S.receipt = null; render();
-    try { S.receipt = (await Data.post('/api/plugins/run', payload)).receipt; }
-    catch (e) { S.refused = e.message; }
-    finally { S.busy = false; render(); }
+    catch (e) { ran.refused = e.message; render(); return; }
+    ran.busy = true; render();
+    try { ran.receipt = (await Data.post('/api/plugins/run', payload)).receipt; }
+    catch (e) { ran.refused = e.message; }
+    finally { ran.busy = false; if (pages.has(app.page)) render(); }
   }
-  const row = (p) => objectRow({state: STATE[p.state] || 'metadata', name: nameOf(p), to: {action: 'plugin-open', value: p.capability}}, {key: p.capability, word: codeWords(p.state), props: [codeWords(p.effect_mode), t(p.workspace ? 'Workspace' : 'Installed')]});
   function receipt(r) {
     return panel(t('Receipt'), '', html`${kv([[t('Status'), codeWords(r.status)], [t('plugins.label.idempotency_key'), hashCell(r.idempotency_key)], [t('Run time'), durationText(r.wall_ms)], [t('Output'), html`<pre class="code-block">${JSON.stringify(r.output, null, 2)}</pre>`]], 'kv-columns')}`);
   }
-  function page() {
-    if (!pages.has(app.page)) return null;
-    const id = addressed();
-    const top = html`${S.error ? notRead(t('plugins.label.not_read'), S.error, explainCode(S.error), btn(t('Read again'), 'plugins-refresh', '', 'button compact')) : ''}${S.refused ? notRead(t('plugins.label.run_refused'), S.refused, explainCode(S.refused)) : ''}`;
-    if (!id) {
-      const head = objectHead(t('plugins.label.title'), t('plugins.label.lede'), '');
-      if (!S.body) return html`${head}${top}${S.error ? '' : skeleton('rows')}`;
-      const all = S.body.capabilities || [];
-      return html`${head}${top}${all.length ? html`<div class="card-list lines slotted">${all.map(row)}</div>` : emptyState(t('plugins.label.none'))}`;
-    }
-    if (!S.body) return html`${top}${S.error ? '' : skeleton('head')}`;
-    const p = (S.body.capabilities || []).find((x) => x.capability === id);
-    if (!p) return html`${top}${objectHead(html`<span class="mono">${id}</span>`, '', '')}${emptyState(t('plugins.label.gone'), btn(t('plugins.label.all'), 'plugins-list', '', 'button'))}`;
+  /* The last part of a capability's page: what stops it from being read, its form, and the receipt of its last run. */
+  function form(id) {
+    void ensure();
+    const ran = S.ran?.of === id ? S.ran : {};
+    const p = (S.body?.capabilities || []).filter((x) => x.capability === id)[0];
+    const top = html`${S.error ? notRead(t('plugins.label.not_read'), S.error, explainCode(S.error), btn(t('Read again'), 'plugins-refresh', '', 'button compact')) : ''}${ran.refused ? notRead(t('plugins.label.run_refused'), ran.refused, explainCode(ran.refused)) : ''}`;
+    if (!p) return html`${top}${S.error || S.body ? '' : skeleton('rows')}`;
     const fields = params(p), own = fields.filter((f) => f.kind), others = fields.filter((f) => !f.kind);
     const json = others.length ? html`<div class="field"><label for="plugin-params">${t('plugins.label.other_params')}: <span class="mono">${others.map((f) => f.name).join(', ')}</span></label><textarea id="plugin-params" class="ui-field" rows="4">{}</textarea></div>` : '';
-    const form = panel(t('Run'), t('plugins.label.form_note'), html`${own.map(control)}${json}${typedBtn(t('Run'), 'plugin-run', '', 'button primary', S.busy ? 'Waiting for the product owner' : '')}`);
-    return html`${top}${objectHead(nameOf(p), html`<p class="lede">${codeWords(p.effect_mode)} · ${codeWords(p.state)}</p>`, '', '', [], {object: true, id: p.capability})}${form}${S.receipt ? receipt(S.receipt) : ''}`;
+    const run = panel(t('Run'), html`${codeWords(p.effect_mode)} \u00b7 ${t('plugins.label.form_note')}`, html`${own.map(control)}${json}${typedBtn(t('Run'), 'plugin-run', '', 'button primary', S.ran?.busy ? 'Waiting for the product owner' : '')}`);
+    return html`${top}${run}${ran.receipt ? receipt(ran.receipt) : ''}`;
   }
   async function answer(value) {
     const [id, choice] = value.split(':');
@@ -91,6 +84,5 @@ const LivePlugins = (() => {
     await Data.refreshDecisions();
     render();
   }
-  function open(id) { S.receipt = null; S.refused = ''; navigate('plugins', {capability: id}, {replace: true}); }
-  return {pages, all: () => S.body ? S.body.capabilities || [] : S.error ? [] : null, ensure, leave, refresh, page, open, run, answer, list: () => navigate('plugins', {capability: ''})};
+  return {pages, all: () => S.body ? S.body.capabilities || [] : S.error ? [] : null, ensure, leave, refresh, form, run, answer};
 })();

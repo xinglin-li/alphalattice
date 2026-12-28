@@ -917,6 +917,94 @@ def test_message_ids_keep_chinese_when_english_changes_and_refuse_invalid_forms(
             assert set(found) <= set(capsys.readouterr().out.splitlines())
 
     check({"job.ready": entry}, 0, staged=True)
+    counted = entry | {
+        "words": {"en": "Ready {item} newly loaded widgets", "zh-CN": "已有 {item} 个项目"}
+    }
+    check({"job.counted": counted}, 1, diagnostic="declare one", staged=True)
+    counted["one"] = {"by": "item", "en": "Ready {item} newly loaded widget"}
+    check({"job.counted": counted}, 0, staged=True)
+    one = counted.pop("one")
+    check({"job.counted": counted}, 1, diagnostic="declare one", staged=True)
+    check(
+        {"job.counted": counted | {"one": one | {"by": "missing"}}},
+        1,
+        diagnostic="one must have by",
+    )
+    extra = counted | {
+        "arguments": ["item", "workspace"],
+        "words": {
+            "en": "Checked {item} sessions for {workspace}",
+            "zh-CN": "{workspace} \u5171\u6838\u5bf9 {item} \u4e2a\u4ea4\u6613\u65e5",
+        },
+    }
+    missed = {
+        "job.criteria": counted | {"words": counted["words"] | {"en": "Reviewed {item} criteria"}},
+        "job.linebreak": counted
+        | {"words": counted["words"] | {"en": "Restored {item}\nsessions"}},
+        "job.wrong_slot": extra
+        | {"one": {"by": "workspace", "en": "Checked {item} session for {workspace}"}},
+        "job.still_plural": counted | {"one": one | {"en": "Ready {item} newly loaded entries"}},
+    }
+    reports = counted | {"words": counted["words"] | {"en": "Collected {item} reports"}}
+    missed["job.plural_compound"] = reports | {"one": one | {"en": "Collected {item} report files"}}
+    check(missed, 1, diagnostic="counts 'criteria'", staged=True)
+    check({"job.linebreak": missed["job.linebreak"]}, 1, diagnostic="counts 'sessions'")
+    check({"job.wrong_slot": missed["job.wrong_slot"]}, 1, diagnostic="one.by must name")
+    check(
+        {"job.still_plural": missed["job.still_plural"]}, 1, diagnostic="must use a singular noun"
+    )
+    check(
+        {"job.plural_compound": missed["job.plural_compound"]},
+        1,
+        diagnostic="must use a singular noun",
+    )
+    check(
+        {"job.literal_compound": reports | {"one": one | {"en": "Collected one report files"}}},
+        1,
+        diagnostic="must use a singular noun",
+    )
+    check(
+        {
+            "job.singular_compound": reports
+            | {
+                "words": reports["words"] | {"en": "Collected {item} report files"},
+                "one": one | {"en": "Collected {item} report file"},
+            },
+            "job.singular_predicate": reports
+            | {
+                "words": reports["words"] | {"en": "{item} analysts file notices"},
+                "one": one | {"en": "{item} analyst files a notice"},
+            },
+        },
+        0,
+    )
+    check(
+        {"job.same_plural": extra | {"one": {"by": "item", "en": extra["words"]["en"]}}},
+        1,
+        diagnostic="must use a singular noun",
+    )
+    check(
+        {
+            "job.criteria": missed["job.criteria"]
+            | {"one": {"by": "item", "en": "Reviewed one criteria"}}
+        },
+        1,
+        diagnostic="must use a singular noun",
+    )
+    check(
+        {
+            "job.criteria": missed["job.criteria"]
+            | {"one": {"by": "item", "en": "Reviewed {item} criterion"}}
+        },
+        0,
+    )
+    check({"job.counted": counted | {"never_one": "The batch admits two or more."}}, 0)
+    check(
+        {"job.counted": counted | {"one": one | {"zh-CN": "已有 1 个项目"}}},
+        1,
+        diagnostic="duplicates",
+    )
+    check({"job.counted": counted | {"one": one | {"zh-CN": "首个项目已就绪"}}}, 0)
     entry["words"]["en"] = "Prepared {item}"
     check({"job.ready": entry}, 0)  # Copy changes do not change message identity.
     for locale in ("en", "zh-CN"):

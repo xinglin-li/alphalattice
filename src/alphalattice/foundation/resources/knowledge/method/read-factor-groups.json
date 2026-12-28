@@ -1,0 +1,68 @@
+{
+ "title": {
+  "en": "Read the whole factor sort",
+  "zh": "解读因子分组的完整收益分布"
+ },
+ "names": {
+  "en": [
+   "quantile portfolios",
+   "monotonicity",
+   "top-minus-bottom",
+   "quantile portfolio returns",
+   "long-short spread by group",
+   "top and bottom groups",
+   "equal-weight and value-weight tests"
+  ],
+  "zh": [
+   "因子分层",
+   "分组收益",
+   "分位分组",
+   "多空收益差",
+   "头组与尾组",
+   "市值加权",
+   "等权分组"
+  ]
+ },
+ "claim": {
+  "en": "Sort by the signal to locate where forward returns differ across groups.",
+  "zh": "按信号值分组，考察未来收益差异主要出现在何处。",
+  "by": [
+   "french_sorts",
+   "novy16"
+  ]
+ },
+ "ignored": {
+  "en": "An extreme-group spread can reflect one tail or the weighting of a few observations.",
+  "zh": "极端组之间的收益差可能仅由一端驱动，也可能受少数样本的权重支配。",
+  "by": [
+   "french_sorts",
+   "novy16"
+  ]
+ },
+ "instead": {
+  "en": "Fix the dated universe, cutoffs and weights. Report every group's return and size; compare each tail with the universe. No command performs this general audit.",
+  "zh": "预先确定各期样本范围、分组阈值和权重。报告各组收益与样本量，并将两端分别与全样本比较。系统没有执行此项通用核查的命令。",
+  "by": [
+   "french_sorts",
+   "novy16"
+  ]
+ },
+ "fails": {
+  "en": "A cut point or weight chosen from the same outcomes is part of the search.",
+  "zh": "若分组阈值或权重依据同一批收益选定，应将这些选择计入试验范围。",
+  "by": [
+   "french_sorts",
+   "novy16"
+  ]
+ },
+ "against": {
+  "en": "A consistent gradient describes the tested sample. Spread, turnover and costs require separate examination.",
+  "zh": "稳定的收益梯度表明样本内具有排序关系。两端收益差、换手率和交易成本仍须分别核查。",
+  "by": [
+   "french_sorts",
+   "novy16"
+  ]
+ },
+ "use": [],
+ "checked": "2026-12-26"
+}

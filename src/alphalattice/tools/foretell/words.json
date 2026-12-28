@@ -4,7 +4,7 @@
     "zh": "{title}截至 {settles} 收盘的 80% 概率区间：较 {day} 收盘变动 {low} 至 {high}"
   },
   "one_priced": {
-    "en": "{title}, by the close of {settles}: an 80% chance that it ends between {low_price} and {high_price} dollars, {low} to {high} from the close of {day}",
+    "en": "{title}, by the close of {settles}: an 80% chance that it ends between ${low_price} and ${high_price}, {low} to {high} from the close of {day}",
     "zh": "{title}截至 {settles} 收盘的 80% 概率区间：{low_price} 至 {high_price} 美元，较 {day} 收盘变动 {low} 至 {high}"
   },
   "one_untold": {
@@ -13,7 +13,11 @@
   },
   "held": {
     "en": "{said}. Looking back, such ranges held {held} times of {count}",
-    "zh": "{said}。回看此前 {count} 段互不重叠的同长区间，实际落入 {held} 次"
+    "zh": "{said}。回看此前 {count} 段互不重叠的同长区间，实际落入 {held} 次",
+    "one": {
+      "by": "held",
+      "en": "{said}. Looking back, such ranges held {held} time of {count}"
+    }
   },
   "then": {
     "en": "{a}. {b}",
@@ -34,6 +38,10 @@
   "also": {
     "en": "{a}, {b}",
     "zh": "{a}、{b}"
+  },
+  "late": {
+    "en": "The ranges count from the close of {day}, the last that all still trading here have; later prices stand for {further}.",
+    "zh": "区间自 {day} 收盘起算，即仍在交易的各项都有行情的最后一日；行情更新的有：{further}。"
   },
   "begun": {
     "en": "{title}: the market has opened since the close of {day}, the last one here, so part of what this range spans may be known already, and it is not kept. Ask again once the prices hold the next close; `alphalattice data-update plan` says how to bring them.",

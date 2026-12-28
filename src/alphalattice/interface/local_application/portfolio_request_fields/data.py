@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 from ..questions import PersonConfirmation
-from .contracts import RequestFieldModel
+from .contracts import ProductName, RequestFieldModel
 
 
 class RequestFields(RequestFieldModel):
@@ -31,6 +31,11 @@ class RequestFields(RequestFieldModel):
     """A person's recorded grant for a data decision, by its hash."""
     storage_plan_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """The storage clean-up plan to confirm, by the hash its PLAN answered."""
+    source_name: str | None = Field(
+        default=None, max_length=120, pattern=r"^[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*$"
+    )
+    """A data source of the workspace's own, by its name: plan the deletion of every row it
+    brought, in place of the clean-up, or confirm that plan."""
     evidence_index_id: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
     """The Evidence retrieval index to rebuild, by the id the storage view listed."""
     input_pinned: bool | None = Field(default=None, strict=True)
@@ -44,7 +49,7 @@ class RequestFields(RequestFieldModel):
     table_names: str | None = Field(default=None, min_length=1, max_length=8192)
     """The companies of the table, with commas between: symbols, or names as `data show` spells
     them (`NVDA, Coca-Cola`)."""
-    table_list: str | None = Field(default=None, min_length=1, max_length=60)
+    table_list: ProductName | None = Field(default=None, min_length=1, max_length=60)
     """The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA."""
     table_fields: str | None = Field(default=None, min_length=1, max_length=512)
     """The table's columns, with commas between, of `price` and `company` as `data show` lists

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
@@ -36,6 +36,14 @@ _SECRET_VALUE_FORMS: Final = (
 SECRET_VALUE: Final = re.compile(
     "|".join(before + re.escape(literal) + after for before, literal, after in _SECRET_VALUE_FORMS)
 )
+_KEY: Final = r"-----{} [A-Z ]*PRIVATE KEY-----"
+_KEY_BEGINS, _KEY_ENDS = _KEY.format("BEGIN"), _KEY.format("END")
+_WHOLE_SECRET: Final = re.compile(
+    rf"{_KEY_BEGINS}(?:.*?{_KEY_ENDS}|.*)|{SECRET_VALUE.pattern}", re.DOTALL
+)
+"""A credential from its first character to its last: a private key's marker opens lines of it, up
+to the marker that closes them or, where none does, to the end."""
+_KEY_OPEN: Final = re.compile(rf"{_KEY_BEGINS}(?!.*{_KEY_ENDS})", re.DOTALL)
 PART_KEYS: Final = ("part", "min_known_asof_us", "max_known_asof_us")
 
 Superseded = Callable[[str, Any, Any], bool]
@@ -121,6 +129,24 @@ def _parts_malformed(parts: Any) -> bool:
     )
 
 
+_START: Final = (
+    r"(?:file:|(?<![A-Za-z0-9_])[A-Za-z]:(?=[\\/])|\\\\(?=\w)"
+    r"|(?<![A-Za-z0-9_/\\.])\\{1,2}(?=[^\s\\\"'])|(?<![\w:/\\.])//(?=\w)"
+    r"|(?<![\w:/\\.])(?:~\w*|\.\.?|%\w+%|\$[\w:{}]+)[\\/]"
+    r"|(?:(?<=[\s\"'`(\[{,;:=|>\uff0c\u3002\uff1b\uff1a\u3001\uff08\u201c\u300a])|^)/(?=[^\s/])"
+    r"|(?<=[^\x00-\x7f])/(?=[\w.~-]*[A-Za-z0-9]|[^\s/]+/))"
+)
+"""How a place in somebody's files begins: at a drive, a share, a home, a variable, a folder above
+or the root, whichever way its slash leans."""
+_PLACE: Final = re.compile(rf"(?<=\"){_START}[^\"\r\n]*|{_START}[^\r\n]*", re.MULTILINE)
+
+
+def without_places(text: str) -> str:
+    """The text with `[path]` for each file or folder of a machine and all that follows it in its
+    line, or in its double quotes: a name may hold spaces, so nothing else says where it ends."""
+    return _PLACE.sub("[path]", text)
+
+
 def secrets_in(value: Any, name: str = "") -> list[str]:
     """Each place in an attribute tree holding a credential.
 
@@ -135,6 +161,25 @@ def secrets_in(value: Any, name: str = "") -> list[str]:
     if isinstance(value, str) and (named or SECRET_VALUE.search(value)):
         return [name or "value"]
     return []
+
+
+def without_secrets(text: str) -> str:
+    """A text with each credential taken out of it, whole."""
+    return _WHOLE_SECRET.sub("[redacted]", text)
+
+
+def lines_without_secrets(lines: Iterable[str]) -> Iterator[str]:
+    """The lines of a text as they come, as `without_secrets` leaves the text: a private key is
+    left out from its first line to its last."""
+    in_key = False
+    for line in lines:
+        if in_key:
+            ended = re.search(_KEY_ENDS, line)
+            if ended is None:
+                continue
+            line = line[ended.end() :]
+        in_key = _KEY_OPEN.search(line) is not None
+        yield without_secrets(line)
 
 
 def _body_secret(body: bytes | None) -> list[str]:

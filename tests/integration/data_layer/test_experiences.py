@@ -473,6 +473,38 @@ def test_the_host_renders_a_note_into_an_experience_it_versions_and_replaces(
 
 
 @pytest.mark.proves("data_layer.an_experience_renders_again_equal")
+@pytest.mark.parametrize("renderer", [1, 2], ids=["bodies-gone", "bodies-gone-and-a-new-renderer"])
+def test_a_refresh_writes_each_note_before_it_renders_the_next(tmp_path, monkeypatch, renderer):
+    """However many are due, one body is held at a time, and no note is rendered twice."""
+    root, did = tmp_path / "data", []
+    create_data_root(root)
+    render, keep = experiences.render, experiences.keep_body
+    with HostLog.open(root, now_us=T0) as log:
+        _world(log, trials=4)
+        for n in range(3):
+            _note(log, "trial", f"t{n}", text=experiences.note_text("H", "M", f"trial {n}", []))
+        monkeypatch.setattr(experiences, "RENDERER_VERSION", 1)
+        made = experiences.render_pending(log, root / "blobs")
+        bodies = {path.name: path.read_bytes() for path in (root / "blobs").iterdir()}
+        for name in bodies:
+            (root / "blobs" / name).unlink()
+        monkeypatch.setattr(experiences, "RENDERER_VERSION", renderer)
+        monkeypatch.setattr(
+            experiences,
+            "render",
+            lambda note, *of: did.append(note["subject_id"]) or render(note, *of),
+        )
+        monkeypatch.setattr(experiences, "keep_body", lambda *of: did.append("kept") or keep(*of))
+
+        again = experiences.refresh_rendered(log, root / "blobs")
+
+        assert did == ["t0", "kept", "t1", "kept", "t2", "kept"]
+        assert again == ([] if renderer == 1 else made)
+        assert {path.name: path.read_bytes() for path in (root / "blobs").iterdir()} == bodies
+        assert experiences.refresh_rendered(log, root / "blobs") == []
+
+
+@pytest.mark.proves("data_layer.an_experience_renders_again_equal")
 def test_a_grown_log_replays_its_experiences_equal(tmp_path, monkeypatch):
     """A log grown to many trials, each reviewed, rendered, re-rendered and some replaced, replays
     ALL EQUAL from its events, and each body renders again to the bytes its event named."""

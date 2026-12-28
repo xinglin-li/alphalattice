@@ -5,6 +5,19 @@ Use each command with the `alphalattice` prefix. The
 [CLI guide](cli.md) covers common options and saved answers. Run the command
 with `--help` for argument types and limits.
 
+Example answers show selected fields from one offline workspace with synthetic inputs.
+
+## Find a command
+
+- Inspect, query and export market data / 查看、查询和导出市场数据 — [data show](#data-show) → [data ask](#data-ask) → [data take](#data-take)
+- Examine prices, relationships and possible outcomes / 分析价格、相关性与可能的结果 — [analyze look](#analyze-look) → [analyze compare](#analyze-compare) → [analyze relate](#analyze-relate) → [analyze foretell](#analyze-foretell) → [analyze table](#analyze-table)
+- Write, judge and watch a strategy / 编写、评估和跟踪策略 — [strategy new](#strategy-new) → [strategy check](#strategy-check) → [strategy judge](#strategy-judge) → [strategy watch](#strategy-watch)
+- Read a book’s risk / 查看组合风险 — [portfolio risk](#portfolio-risk)
+- Find a saved research record / 查找已保存的研究记录 — [record list](#record-list) → [record show](#record-show)
+- Check the active workspace / 确认当前工作区 — [workspace show](#workspace-show)
+
+## All commands
+
 ## Start and follow the work
 
 ### activity list
@@ -37,6 +50,57 @@ Counts refusals over the last days (30 by default), most frequent first.
 Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.
 
 - Required `<statement>`.
+  - `<statement>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.
+
+- Use it — Read a bounded result from a read-only SQL query.
+- Other cases — Use data take when you need the whole result in a file.
+- Next — Use data take to export the same query.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 通过只读 SQL 获取有限行数的查询结果。
+- 其他情形 — 若需将完整结果写入文件，请用 data take。
+- 后续步骤 — 用 data take 导出同一查询的结果。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol'
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "columns": [
+    "symbol",
+    "sessions"
+  ],
+  "rows": [
+    [
+      "EXA",
+      783
+    ],
+    [
+      "EXB",
+      783
+    ],
+    [
+      "SPY",
+      783
+    ]
+  ]
+}
+```
+
+### data fetch
+
+Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo under the workspace's network setting, and each company's filings and dated figures from the SEC once the person has agreed to filings; what is held already is not asked for again.
+
+- Required `<companies>`.
 
 ### data show
 
@@ -44,11 +108,80 @@ Lists what a question to the data may read: the prices, companies, index lists a
 
 This command has no command-specific arguments.
 
+- Use it — See which market views and columns the workspace offers.
+- Other cases — Use data ask when you already know the view and want rows.
+- Next — Use data ask with a view named in the answer.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 查看工作区提供的市场数据视图与字段。
+- 其他情形 — 若已确定视图并需要查询记录，请用 data ask。
+- 后续步骤 — 选定返回结果中的视图后，用 data ask 查询。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice data show
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "market.price.columns.close": "The last price of the day, in today's shares: splits are taken out, dividends are not.",
+  "market.price.columns.day": "The trading day.",
+  "market.price.columns.symbol": "The symbol the share trades under today, for all its days."
+}
+```
+
 ### data take
 
 Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and days given.
 
-- Optional `<statement>`, `--first-day`, `--last-day`, `--fields`, `--as`, `--list`, `--names`.
+- Optional `--as`.
+- `--fields`, `--first-day`, `--last-day`. Use these only with company names or a list.
+- `<statement>`, `--names`, `--list`. Supply exactly one input: a SELECT, company names, or a list.
+  - `<statement>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.
+  - `--first-day` — The span's first day, as YYYY-MM-DD.
+  - `--last-day` — The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the last session held.
+  - `--fields` — The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.
+  - `--as` — `csv`, which any Python and any spreadsheet opens, when absent; or `parquet`. one of csv, parquet
+  - `--list` — The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA.
+  - `--names` — The companies of the table, with commas between: symbols, or names as `data show` spells them (`NVDA, Coca-Cola`).
+
+- Use it — Write a market-data query result to CSV or Parquet.
+- Other cases — Use data ask to inspect a small result before exporting.
+- Next — Open the file reported by the command.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 将市场数据查询结果写入 CSV 或 Parquet。
+- 其他情形 — 导出前可用 data ask 检查少量结果。
+- 后续步骤 — 打开命令返回的文件。
+- `--fields`, `--first-day`, `--last-day`. 这些选项仅适用于按公司或名单导出。
+- `<statement>`, `--names`, `--list`. 请从 SELECT 语句、公司名称或名单中任选一种输入。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA' ORDER BY day LIMIT 3"
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "first_day": "2023-06-16",
+  "last_day": "2023-06-21",
+  "rows": 3
+}
+```
 
 ### decision answer
 
@@ -156,9 +289,9 @@ Submits the completion document; the Host seals the goal complete or lists what 
 
 ### goal take
 
-Binds this agent session to an open goal, so its requests are recorded under it.
+Goes on with a research begun in another app or an earlier conversation: with no id, lists the works that can be gone on with; with an id, or its last eight characters, binds this agent session to it and says what is done, what failed and what is left.
 
-- Required `<goal>`.
+- Optional `--goal`, `<id>`.
 
 ### recovery list
 
@@ -235,6 +368,34 @@ Shows one Task's state, stages, timing and incident; may wait for it to move on.
 Shows the workspace's inputs, recent studies and Tasks, data state, and next steps.
 
 This command has no command-specific arguments.
+
+- Use it — Confirm the workspace and see what it holds before starting research.
+- Other cases — Use data show for the market views and their columns.
+- Next — Run data show to choose a view to query.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 开始研究前，确认当前工作区及其已有内容。
+- 其他情形 — 若需查看市场数据视图及字段，请用 data show。
+- 后续步骤 — 用 data show 选定要查询的视图。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice workspace show
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "execution_mode": "RESEARCH_PREPARATION",
+  "installed_strategies": []
+}
+```
 
 ## Studies: Factor, then Alpha; Risk beside them
 
@@ -536,6 +697,39 @@ Which did better, and is the difference real?
 
 - Required `<names>`.
 - Optional `--since`.
+  - `<names>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `--since` — The day to count from, at its close (YYYY-MM-DD).
+
+- Use it — Compare returns and risk for several subjects on a shared period.
+- Other cases — Use analyze look to examine one share’s recent movement.
+- Next — Use analyze relate to check co-movement.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 在同一时间区间比较多个标的的收益与风险。
+- 其他情形 — 若需细看一只股票的近期走势，请用 analyze look。
+- 后续步骤 — 用 analyze relate 查看各标的之间的联动。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice analyze compare EXA EXB
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "subjects.0.figures.return.value": 0.035874,
+  "subjects.0.name": "EXA",
+  "subjects.1.figures.return.value": 0.050466,
+  "subjects.1.name": "EXB",
+  "subjects.1.verdict": "not told apart"
+}
+```
 
 ### analyze foretell
 
@@ -543,6 +737,38 @@ How far may it move next, and how sure is that?
 
 - Required `<names>`.
 - Optional `--ahead`.
+  - `--ahead` — How far: `day` (the next session), `week` (5 sessions) or `month` (21); left out, `day`.
+  - `<names>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+
+- Use it — Measure what the workspace can support about a named subject’s forward returns.
+- Other cases — Use analyze look to review observed performance.
+- Next — Read the reported coverage before drawing a conclusion.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 基于工作区证据，评估指定标的的未来收益。
+- 其他情形 — 若需查看已发生的收益，请用 analyze look。
+- 后续步骤 — 先检查返回结果中的样本覆盖情况，再作判断。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice analyze foretell EXA --ahead week
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "subjects.0.figures.high_price.value": 120.71,
+  "subjects.0.figures.low_price.value": 113.11,
+  "subjects.0.name": "EXA",
+  "subjects.0.settles": "2026-08-07"
+}
+```
 
 ### analyze look
 
@@ -550,6 +776,44 @@ How has it done, and how does it move?
 
 - Required `<names>`.
 - Optional `--amount`, `--since`.
+  - `--amount` — Dollars put in at that close, to say what they are worth now. above 0
+  - `<names>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `--since` — The day to count from, at its close (YYYY-MM-DD).
+
+- Use it — Inspect a share’s returns and recent price movement.
+- Other cases — Use analyze compare to compare several shares on common dates.
+- Next — Use analyze relate to check what moves with it.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 查看个股收益和近期价格波动。
+- 其他情形 — 若需按相同日期比较多只股票，请用 analyze compare。
+- 后续步骤 — 用 analyze relate 查看与该股同向或反向变动的标的。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice analyze look EXA
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "status": "ANALYZE_LOOK",
+  "subjects.0.figures.return": {
+    "count": 252,
+    "from": "2025-07-30",
+    "through": "2026-07-31",
+    "unit": "fraction",
+    "value": 0.035874
+  },
+  "subjects.0.name": "EXA"
+}
+```
 
 ### analyze relate
 
@@ -557,6 +821,83 @@ What does it move with, and has that changed?
 
 - Required `<names>`.
 - Optional `--since`.
+  - `<names>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `--since` — The day to count from, at its close (YYYY-MM-DD).
+
+- Use it — Check how daily returns have moved together.
+- Other cases — Use analyze compare for returns and risk side by side.
+- Next — Use analyze table to construct a further test from dated rows.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 查看标的日收益的联动关系。
+- 其他情形 — 若需并列查看收益与风险，请用 analyze compare。
+- 后续步骤 — 如需用逐日记录做进一步检验，请用 analyze table。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice analyze relate EXA EXB
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "subjects.0.name": "EXA",
+  "subjects.2.figures.correlation": {
+    "count": 252,
+    "from": "2025-07-30",
+    "through": "2026-07-31",
+    "unit": "ratio",
+    "value": -0.0257
+  },
+  "subjects.2.name": "EXB"
+}
+```
+
+### analyze table
+
+Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.
+
+- Required `<rows-from>`.
+- Optional `--keep-always`, `--save-as`, `--steps`.
+  - `--keep-always` — With --save-as, keep the saved table indefinitely instead of seven days.
+  - `<rows-from>` — What the table begins from: the name of one kept here, a SELECT over the views `data show` lists with `symbol` and `day` among its columns, or the full path of a CSV or Parquet file.
+  - `--save-as` — The name to keep the table under, for a later question to begin from.
+  - `--steps` — Steps in order: transform adds columns, describe reads columns and optional expected keys, sort groups by a signal and test compares outcomes or tests the last sort's spread in a regime.
+
+- Use it — Run a sequence of analysis steps on dated rows.
+- Other cases — Use data ask if a read-only query answers the question.
+- Next — Use --save-as to keep the table for a later analysis.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 对带日期的记录依次执行分析步骤。
+- 其他情形 — 若只读查询即可回答问题，请用 data ask。
+- 后续步骤 — 若后续分析需要复用结果，请用 --save-as 保存表格。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice analyze table 'SELECT symbol, day, close FROM price ORDER BY symbol, day LIMIT 10' --steps '[{"do":"describe","columns":["close"]}]'
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "found.0.columns.close.mean": 101.376,
+  "found.0.do": "describe",
+  "table.rows": 10
+}
+```
 
 ## Portfolio
 
@@ -579,6 +920,38 @@ Shows how a dated book could lose, and how much: what carries its risk, what pas
 
 - Required `<task>`.
 - Optional `--beside`.
+  - `--beside` — The Task of another dated update, whose own whole answer stands under `beside`.
+  - `<task>` — The Task, by its id.
+
+- Use it — Read a book's risk using the Task ID from a dated Portfolio update.
+- Other cases — Use analyze relate to compare the underlying names’ returns.
+- Next — Read the Task’s record for the inputs and decisions behind the result.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 使用组合更新的任务 ID 查看对应日期的组合风险。
+- 其他情形 — 若需比较成分标的的收益联动，请用 analyze relate。
+- 后续步骤 — 查看任务记录，了解结果依据的输入和决策。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice portfolio risk a1fa0001-000
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "companies": 2,
+  "covered_weight": 1.0,
+  "risk_as_of": "2026-07-31",
+  "status": "BOOK_RISK"
+}
+```
 
 ### portfolio show
 
@@ -650,6 +1023,41 @@ Runs eligible installed research strategies forward in Daily with the sizing of 
 - Required `<task>`.
 - Optional `--dir`, `--person-said`.
 
+### strategy check
+
+Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change.
+
+- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py.
+
+- Use it — Check that a strategy file can load and run on a small guarded sample.
+- Other cases — Use strategy judge to submit a checked file for evaluation.
+- Next — Run strategy judge on the checked file.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 检查策略文件能否加载，并在受限环境的小样本上运行。
+- 其他情形 — 检查通过后，如需正式评估，请用 strategy judge。
+- 后续步骤 — 用 strategy judge 评估检查通过的文件。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice strategy check example
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "sample.days": 12,
+  "status": "PASSED",
+  "strategy": "example"
+}
+```
+
 ### strategy controls
 
 Shows the strategy-preparation declaration schema and the completed Alpha and Risk studies it can use.
@@ -686,7 +1094,81 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.
 
 - Required `<strategy-file>`.
-- Optional `--changed-from`, `--sentence`, `--chance`, `--change`, `--considered`, `--idea`, `--label`.
+- Optional `--changed-from`, `--sentence`, `--change`, `--considered`, `--tried-in-scripts`.
+- `--idea`, `--label`, `--chance`. Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.
+  - `--changed-from` — The try this file was changed from, by the id its scorecard shows; a copy that `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none.
+  - `--sentence` — The person's own sentence that asked for the work, as they typed it; never your wording.
+  - `--chance` — The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1
+  - `--change` — The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.
+  - `--considered` — What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.
+  - `<strategy-file>` — The file to judge: its name in the workspace's folder of its kind, without .py.
+  - `--idea` — The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.
+  - `--label` — A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.
+  - `--tried-in-scripts` — How many versions your scripts compared before this file was chosen, 0 where they chose nothing. from 0 to 1000000
+
+- Use it — Enter a checked strategy for judgement or read its existing judgement.
+- Other cases — Use strategy check to validate the file before entering it.
+- Next — Follow the Task if the answer starts one.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 提交已检查的策略进行评估，或读取现有评估。
+- 其他情形 — 提交前请先用 strategy check 验证文件。
+- 后续步骤 — 若返回结果启动了任务，请跟进该任务。
+- `--idea`, `--label`, `--chance`. 新评估须提供全部三项。三项均省略时可读取或继续同一文件内容的最近一次评估。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice strategy judge example --idea 'Hold the sample list' --label 'Example strategy' --chance 0.5
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "next_requests.status.operation": "STATUS",
+  "status": "ADMITTED"
+}
+```
+
+### strategy new
+
+Write a strategy's file that runs as it stands into the workspace's strategies folder; the author then writes what it holds each day.
+
+- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py.
+- `--like` — The working file to start from: a strategy of this workspace by its name, to change one thing in it, or one that ships: every name of the list held alike (hold-the-list), the 20 that rose most over a year in equal parts, the example a first use starts with (strongest-twenty), the 35, half in cash in rough times (momentum), or a ridge over every factor that learns each quarter (slow-ridge).
+
+- Use it — Create a strategy file to edit, optionally from a working starter.
+- Other cases — Use strategy check if the file already exists.
+- Next — Run strategy check after editing the file.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 新建可编辑的策略文件，也可从现有模板开始。
+- 其他情形 — 若策略文件已存在，请用 strategy check 检查。
+- 后续步骤 — 编辑后用 strategy check 检查文件。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice strategy new example --like hold-the-list
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "file": "strategies/example.py",
+  "status": "WRITTEN"
+}
+```
 
 ### strategy plan
 
@@ -694,6 +1176,12 @@ Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.
 
 - Required `--file`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
+
+### strategy reproduce
+
+Works a kept verdict out again from the prices known when it was judged and says whether it comes out the same; it enters no try and changes no result.
+
+- Required `<trial>`.
 
 ### strategy run
 
@@ -713,6 +1201,35 @@ Shows a strategy preparation Task, what it prepared and what is still missing.
 Compares settled results with each running strategy's historical range to show when a sustained shortfall began, with daily results for a named strategy.
 
 - Optional `--package`.
+  - `--package` — The installed strategy package, by its id.
+
+- Use it — Read the state of strategies the workspace tracks.
+- Other cases — Use strategy judge to evaluate an authored file before installation.
+- Next — Open the record for the strategy you want to investigate.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 查看工作区所跟踪策略的当前状态。
+- 其他情形 — 若需在安装前评估策略文件，请用 strategy judge。
+- 后续步骤 — 打开待查策略对应的记录。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice strategy watch
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "status": "WATCHED",
+  "strategies": []
+}
+```
 
 ### strategy-book controls
 
@@ -1174,6 +1691,40 @@ Shows the latest preparation Task, or the one named, and the inputs it published
 Lists everything done in the workspace, the last moved first and a page at a time: each entry's id and title, what was asked, what it came to, what it taught, how it stands and how many files it tried.
 
 - Optional `--cursor`, `--limit`, `--kind`, `--state`, `--words`.
+  - `--cursor` — Where a list reads on: the `next_cursor` its previous page answered.
+  - `--limit` — How many entries one page reads, 1 to 50. from 1 to 50
+  - `--kind` — Only the entries of this kind. one of research, backtest, factor, day
+  - `--state` — Only the entries that stand so; `open` is a goal nobody closed and nothing works on, and `reading` one of an earlier release whose end the Host has not read yet. one of running, open, reading, finished, stopped, dropped, unreadable
+  - `--words` — Only the entries whose id, title, question, conclusion or lesson holds each of these words.
+
+- Use it — Find saved research entries before opening a specific record.
+- Other cases — Use record show when you already have a record ID.
+- Next — Pass a listed ID to record show.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 在打开具体记录前，先检索已保存的研究条目。
+- 其他情形 — 若已掌握记录 ID，请用 record show。
+- 后续步骤 — 将列表中的 ID 交给 record show。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice record list
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "entries.0.title": "Compare two sample shares",
+  "status": "RECORD",
+  "total": 1
+}
+```
 
 ### record show
 
@@ -1181,6 +1732,37 @@ Shows one entry whole by its id, or the id's last eight characters: what it rest
 
 - Required `<id>`.
 - Optional `--export`.
+  - `--export` — Whether the entry's report is composed too, and kept as one page in the workspace's `output` folder.
+  - `<id>` — An entry's id, as `record list` gives it, or the id's last eight characters.
+
+- Use it — Open one saved record by its ID.
+- Other cases — Use record list when you need to find its ID.
+- Next — Follow the related records the answer names.
+
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 按 ID 查看一条已保存的记录。
+- 其他情形 — 若需查找该记录的 ID，请用 record list。
+- 后续步骤 — 按返回结果提供的链接查看相关记录。
+
+</details>
+
+**Example / 示例**
+
+```sh
+alphalattice record show 00000102
+```
+
+**Answer excerpt / 结果节选**
+
+```json
+{
+  "state": "running",
+  "status": "RECORD_ENTRY",
+  "title": "Compare two sample shares"
+}
+```
 
 ### research-update plan
 
@@ -1287,10 +1869,10 @@ This command has no command-specific arguments.
 
 ### storage confirm
 
-Applies a storage clean-up plan: deletes the Panel chunks or missing workspace it names.
+Applies a storage plan: deletes the Panel chunks, missing workspace or source's rows it names.
 
 - Required `--plan`.
-- Optional `--person-said`.
+- Optional `--person-said`, `--source`.
 
 ### storage pin
 
@@ -1301,9 +1883,9 @@ Refuses: a research input takes no pin and the retrieval store keeps no evidence
 
 ### storage plan
 
-Plans a storage clean-up of Panel chunks, and one of each missing workspace, to confirm.
+Plans a storage clean-up of Panel chunks, one of each missing workspace, or a source's rows, to confirm.
 
-This command has no command-specific arguments.
+- Optional `--source`.
 
 ### storage rebuild
 

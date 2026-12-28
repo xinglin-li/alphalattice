@@ -1,0 +1,79 @@
+{
+ "id": "factor-tilts",
+ "version": 1,
+ "name": {
+  "en": "Portfolio factor tilts",
+  "zh": "组合因子偏离"
+ },
+ "question": {
+  "en": "Which company characteristics are overrepresented in the portfolio?",
+  "zh": "与股票池相比，组合更偏向哪类公司？"
+ },
+ "asks": {
+  "en": [
+   "style exposure",
+   "factor exposure",
+   "tilt"
+  ],
+  "zh": [
+   "风格暴露",
+   "因子暴露",
+   "偏向哪类公司"
+  ]
+ },
+ "gives": {
+  "en": "The portfolio’s factor rankings relative to the full list.",
+  "zh": "组合与整个股票池在各因子排名上的差异。"
+ },
+ "how": {
+  "en": "Rank stocks within their sectors for each measure. Compare the portfolio-weighted mean rank of holdings with available data to the unweighted mean rank across the list.",
+  "zh": "对每项指标，先在行业内给股票排名。按持仓权重计算有数据股票的平均排名，再与整个股票池的简单平均排名比较。"
+ },
+ "numbers": {},
+ "ours": {
+  "en": "The calculation uses mean ranks. No specific paper is cited.",
+  "zh": "采用排名均值，未引用特定论文。"
+ },
+ "why": {
+  "en": "Comparing average ranks reveals factor tilts without fitting a regression.",
+  "zh": "比较平均排名即可看出组合的因子偏离，无需拟合回归模型。"
+ },
+ "aside": {
+  "en": "Factor loadings estimated by regression.",
+  "zh": "用回归估计的因子载荷。"
+ },
+ "assumes": {
+  "en": "Ranks capture the extent of the tilt.",
+  "zh": "排名足以反映偏离程度。"
+ },
+ "fails": {
+  "when": {
+   "en": "A few extreme holdings can drive the tilt.",
+   "zh": "少数排名极端的持仓可能主导组合偏离。"
+  },
+  "seen": {
+   "en": "Check how widely individual holdings’ ranks vary.",
+   "zh": "查看各只持仓的排名差异。"
+  },
+  "then": {
+   "en": "Inspect individual holdings and their ranks.",
+   "zh": "逐一核对持仓和排名。"
+  }
+ },
+ "needs": {
+  "en": "Factor values for the holdings on the date in question.",
+  "zh": "需要持仓在当日的因子数据。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "A manual calculation checks the average rank.",
+    "zh": "手工复算平均排名。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_a_tilt_is_the_books_mean_rank_beside_the_lists_plain_mean"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:tilts"
+ ]
+}

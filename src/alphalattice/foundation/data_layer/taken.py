@@ -3,7 +3,8 @@
 The statements' reading process writes the file, so no row passes through the Host. It stands
 hidden while it is written and takes its name once it is whole, so a table under a name is a whole
 one. A take that fails removes its own hidden file, and the next take what a stopped one left:
-hidden files of this name alone. A folder that a link leads elsewhere is never written to.
+hidden files of this name alone. A folder that a link leads elsewhere is never written to. What a
+script takes is read back at once, and its file goes with it (`once`).
 """
 
 from __future__ import annotations
@@ -14,12 +15,15 @@ from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.asking import WAIT_SECONDS
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.files import replace_with_retry
+
+if TYPE_CHECKING:
+    import pyarrow as pa
 
 _ONE_TAKE: Final = Lock()
 """A take removes what a stopped one left, so two never write at once."""
@@ -83,4 +87,14 @@ def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
         _ONE_TAKE.release()
 
 
-__all__ = ["Table", "staged"]
+def once(file: Path) -> pa.Table:
+    """The rows of a taken Parquet file, which its one reader takes away with it."""
+    import pyarrow.parquet as pq  # lazy: only a script's own process reads a taken file back
+
+    try:
+        return pq.read_table(file)
+    finally:
+        file.unlink(missing_ok=True)
+
+
+__all__ = ["Table", "once", "staged"]

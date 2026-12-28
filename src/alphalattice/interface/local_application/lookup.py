@@ -22,8 +22,10 @@ from typing import Any, Final, NamedTuple
 from alphalattice.capabilities.domain_contracts.adapter_families import product_entry_points
 from alphalattice.capabilities.domain_contracts.runtime_resources import (
     REFUSAL_WORDS_RESOURCE,
+    REQUESTS_RESOURCE,
     runtime_json,
 )
+from alphalattice.capabilities.knowledge import library_guides
 from alphalattice.capabilities.knowledge.known import (
     KnownEntry,
     Language,
@@ -32,21 +34,30 @@ from alphalattice.capabilities.knowledge.known import (
     entry_told,
     known_entries,
 )
+from alphalattice.capabilities.knowledge.methods import Method, method_told, method_words, methods
 from alphalattice.interface.local_application.cli_contract import (
     command_table,
     refusal_words,
 )
 from alphalattice.interface.local_application.cli_profile import (
     ROOT_COMMANDS,
+    answer_excerpt,
+    example_line,
+    option_conditions,
+    reference_words,
     registered_commands,
 )
+from alphalattice.interface.local_application.tool_shelf import MethodUse, method_uses
+from alphalattice.protocols.plugin_contract.source_reference import named_sources, source_rows
 
-REQUESTS_RESOURCE: Final = "src/alphalattice/interface/local_application/requests.json"
-"""What a person says for each command, what each family does not answer and the requests table."""
 FOUND: Final = 3
 """How many things one answer holds."""
 ANSWER_BYTES: Final = 2_000
 """The room one answer takes as it is sent; what does not fit is named in `more`."""
+_SHORT: Final = ("name", "gives", "how")
+_CORE: Final = (*_SHORT, "why", "assumes", "fails", "needs")
+_WHOLE: Final = (*_CORE, "formulas", "library", "checked")
+"""What of a method's record is told where the whole has no room."""
 LESSONS: Final = 2
 """How many of the workspace's own lessons an answer adds."""
 LESSON_SECONDS: Final = 5.0
@@ -55,12 +66,14 @@ _ROUTE: Final = re.compile(r"`alphalattice ([a-z][a-z-]*)(?: ([a-z][a-z-]*))?")
 _CODE: Final = re.compile(r"\b[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\b")
 _ENTRY: Final = re.compile(r"[a-z0-9_]+(?:/[a-z0-9-]+)?")
 """A whole word that may be an entry's id or a factor's own name."""
+_METHOD: Final = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)+")
+"""A whole word that may be a method's record or a field of an answer: two words or more in one."""
 _HAN: Final = re.compile(r"[\u4e00-\u9fff]")
 
 type Needs = Callable[[], Mapping[str, list[str]]]
 """What each command cannot run without, which the command line tells (`cli.needs`)."""
 type Target = tuple[str, str]
-"""What a passage leads to: its kind (`command`, `limit`, `refusal`, `knowledge`,
+"""What a passage leads to: its kind (`command`, `limit`, `refusal`, `knowledge`, `method`,
 `capability`) and its name in that kind."""
 
 
@@ -89,7 +102,7 @@ def commands(needs: Needs = dict) -> dict[str, dict[str, Any]]:
     for words, row in profile.local.items():
         found[" ".join(words)] = {
             "does": row.purpose,
-            "changes": row.changes,
+            "changes": row.effect != "reads",
             "decides": "person" if row.asks else "agent",
         }
     for words, operations in profile.operations.items():
@@ -130,11 +143,15 @@ def _capabilities() -> dict[str, str]:
 
 
 def passages(
-    here: Mapping[str, Any], known: Mapping[str, KnownEntry], installed: Mapping[str, str]
+    here: Mapping[str, Any],
+    known: Mapping[str, KnownEntry],
+    recorded: Mapping[str, Method],
+    installed: Mapping[str, str],
 ) -> Iterator[Passage]:
     """Every text the search reads: a command with what is said for it, each row of the requests
     table, each refusal, each entry of knowledge in each language by its title, its other names,
-    its claim and what comes of ignoring it, and each installed capability."""
+    its claim and what comes of ignoring it, each method's record by its name, what is asked for
+    it and what it gives, and each installed capability."""
     said = requests()["commands"]
     for name, row in here.items():
         words = said.get(name, {"en": (), "zh": ()})
@@ -158,6 +175,12 @@ def passages(
             )
             text = f"{title}. {'; '.join(names)}. {claim} {ignored}"
             yield Passage(text, (("knowledge", name),))
+    for name, record in recorded.items():
+        for language in ("en", "zh"):
+            title, asks, gives = (
+                getattr(part, language) for part in (record.name, record.asks, record.gives)
+            )
+            yield Passage(f"{title}. {'; '.join(asks)}. {gives}", (("method", name),))
     for name, source in installed.items():
         yield Passage(f"{name.replace('_', ' ')} {source}", (("capability", name),))
 
@@ -202,7 +225,7 @@ def _built(store: Path, _installed: bool, needs: Needs) -> Search:
     from alphalattice.foundation.data_layer.passages import Passages  # lazy: the first question
 
     here, installed = commands(needs), _capabilities()
-    kept = tuple(passages(here, known_entries(), installed))
+    kept = tuple(passages(here, known_entries(), methods(), installed))
     encoder = _encoder(store) if _installed else None
     index = Passages([one.text for one in kept], encoder)
     return Search(kept, index, encoder is not None, here, installed)
@@ -214,12 +237,29 @@ def _search(needs: Needs) -> Search:
         return _built(store, store.is_dir(), needs)
 
 
+def _fields_named(sentence: str) -> dict[str, list[tuple[str, MethodUse]]]:
+    """Each field of an answer that the sentence holds, with every method it is worked out by. A
+    field of one plain word names none: it stands in many a sentence."""
+    named = [one for one in _METHOD.findall(sentence) if "_" in one]
+    found = {
+        field: [
+            (name, use)
+            for name, uses in method_uses().items()
+            for use in uses
+            if field in use.fields
+        ]
+        for field in dict.fromkeys(named)
+    }
+    return {field: by for field, by in found.items() if by}
+
+
 def ranked(sentence: str, held: Search) -> list[Target]:
     """What the sentence is nearest to, the best first. A refusal is found when the sentence is
     nearer to it than to anything offered, or holds its code, which is then searched by the
     refusal's own words: it comes first, and alone of its kind, since most of them share the words
     of the commands that raise them. So does an entry of knowledge when the sentence holds its
-    name or that of a factor it covers."""
+    name or that of a factor it covers, and a method when it holds its record's name or that of a
+    field of an answer the method gives, or is what the record is asked for, word for word."""
     from alphalattice.foundation.feature_engine.catalog.papers import (  # lazy: a question
         factor_formulas,
     )
@@ -227,12 +267,26 @@ def ranked(sentence: str, held: Search) -> list[Target]:
     words = runtime_json(REFUSAL_WORDS_RESOURCE)
     held_codes = [code for code in _CODE.findall(sentence) if code in words]
     order: dict[Target, None] = {("refusal", code): None for code in held_codes[:1]}
+    order |= dict.fromkeys(("source", name) for name in named_sources(sentence))
     asked = " ".join([sentence, *(words[code]["detail"] for code in held_codes[:1])])
     shipped, covered = factor_formulas(), entry_of_factor()
     named = [covered[one] if one in shipped else one for one in _ENTRY.findall(sentence)]
     order |= {("knowledge", name): None for name in named if name in known_entries()}
-    for place, _ in held.index.search(asked):
-        targets = held.passages[place].targets
+    typed = [name for by in _fields_named(sentence).values() for name, _ in by]
+    typed += _METHOD.findall(sentence)
+    whole = sentence.strip(" .?!\u3002\uff1f\uff01").casefold()
+    asked_for = [
+        name
+        for name, one in methods().items()
+        if whole in {said.casefold() for said in (*one.asks.en, *one.asks.zh)}
+    ]
+    found = [held.passages[place].targets for place, _ in held.index.search(asked)]
+    methods_ranked = [name for targets in found for kind, name in targets if kind == "method"]
+    by_library = library_guides.library_matches(sentence, methods_ranked)
+    order |= {
+        ("method", name): None for name in (*typed, *asked_for, *by_library) if name in methods()
+    }
+    for targets in found:
         kind = targets[0][0]
         if kind != "refusal" or not order:
             order |= dict.fromkeys(targets)
@@ -241,11 +295,12 @@ def ranked(sentence: str, held: Search) -> list[Target]:
 
 def _thing(target: Target) -> Target:
     """The one thing of an answer a target belongs to: a command stands in its family, and every
-    entry of knowledge in one, since several would leave no room for what can be done about it."""
+    entry of knowledge and every method in one, since several would leave no room for what can be
+    done about it."""
     kind, name = target
     if kind == "command":
         return "family", family(name)
-    return (kind, "") if kind == "knowledge" else target
+    return ("knowledge", "") if kind in {"knowledge", "method"} else target
 
 
 def _command(name: str, row: Mapping[str, Any]) -> dict[str, Any]:
@@ -259,11 +314,90 @@ def _command(name: str, row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _with_reference(
+    row: dict[str, Any], guide: Sequence[str], conditions: Mapping[tuple[str, ...], str]
+) -> dict[str, Any]:
+    """Project the declared guidance into the command's existing fields."""
+    needs = [
+        *row.get("needs", ()),
+        *(f"{', '.join(flags)} — {words}" for flags, words in conditions.items()),
+    ]
+    return {
+        **row,
+        "does": " ".join(guide),
+        **({"needs": needs} if needs else {}),
+    }
+
+
+def _guide_commands(
+    entries: Sequence[dict[str, Any]],
+    language: Language,
+    fits: Callable[[], bool],
+    excerpt: Callable[[str, Language], str] | None,
+) -> None:
+    """Give each chosen command its guidance where the answer has room: when to use it and its
+    example, then, with an `excerpt`, its other words and what an answer of it looks like."""
+    declared = requests()["commands"]
+    for entry in entries:
+        rows = entry.get("commands", ())
+        for at, row in enumerate(rows):
+            name = row["command"].removeprefix("alphalattice ")
+            if (guide := declared.get(name, {}).get("reference")) is None:
+                continue
+            short = _with_reference(row, (guide["when"][language], guide["example"]["line"]), {})
+            rows[at] = short
+            if not fits():
+                rows[at] = row
+                continue
+            if excerpt is None:
+                continue
+            conditions = option_conditions(name, command_table(), language, guide)
+            guidance = (*reference_words(guide, language), example_line(guide, language))
+            rows[at] = full = _with_reference(row, guidance, conditions)
+            if not fits():
+                rows[at] = short
+                continue
+            rows[at] = _with_reference(row, (*guidance, excerpt(name, language)), conditions)
+            if not fits():
+                rows[at] = full
+
+
+def _given(use: MethodUse, language: Language) -> dict[str, Any]:
+    when = {"when": getattr(use.when, language)} if use.when else {}
+    return {"command": f"alphalattice {use.command}", **when}
+
+
+def _method(name: str, language: Language, parts: Sequence[str] = _WHOLE) -> dict[str, Any]:
+    """Give the requested parts and the commands whose answers rest on this method."""
+    uses = method_uses().get(name, ())
+    if parts in (_WHOLE, _CORE):
+        told = method_told(name, language)
+        papers = [one["cited"] for one in told["sources"]]
+    else:
+        told = method_words(name, language, parts)
+        papers = []
+    return {
+        "method": name,
+        **{part: told[part] for part in parts if told[part]},
+        **({"sources": papers} if papers else {}),
+        **(
+            {"given_by": [_given(use, language) | {"fields": list(use.fields)} for use in uses]}
+            if uses
+            else {}
+        ),
+    }
+
+
 def _entry(
-    thing: Target, nearest: Sequence[str], held: Search, language: Language
+    thing: Target,
+    nearest: Sequence[str],
+    held: Search,
+    language: Language,
+    parts: Sequence[str] = _WHOLE,
 ) -> dict[str, Any]:
     """One thing as the answer gives it, a family with its nearest command alone. Of what is known,
-    the nearest entry stands whole, in the sentence's language, and the next ones by name."""
+    the nearest entry or method stands whole, in the sentence's language, and by name the nearest
+    entries, `FOUND` in all, and one method more."""
     kind, name = thing
     if kind == "family":
         verbs = sorted(one for one in held.commands if family(one) == name)
@@ -286,27 +420,79 @@ def _entry(
     if kind == "refusal":
         words = refusal_words(name)
         return {"refusal": name, "says": words["detail"], "way_out": words["next_action"]}
+    if kind == "source":
+        return source_rows(language)[name]
     if kind == "knowledge":
         first, *others = nearest
-        return {"knowledge": first, **entry_told(first, language), "also": others[: FOUND - 1]}
+        entries = [one for one in nearest if one in known_entries()][:FOUND]
+        beside = [one for one in others if one not in known_entries()][:1]
+        told = (
+            {"knowledge": first, **entry_told(first, language)}
+            if first in entries
+            else _method(first, language, parts)
+        )
+        return {**told, "also": [*(one for one in entries if one != first), *beside]}
     return {"capability": name, "from": held.capabilities[name], "run": "alphalattice plugin run"}
 
 
 def _forms(
-    thing: Target, nearest: Sequence[str], held: Search, language: Language
+    thing: Target,
+    nearest: Sequence[str],
+    held: Search,
+    language: Language,
+    *,
+    named_api: bool = False,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """One thing whole, and what an answer gives of it where that has no room: an entry of
-    knowledge whole in the sentence's language and in English, which takes less room where a front
-    escapes the rest, else its claim with what the claim rests on; anything else in one form."""
-    whole = [_entry(thing, nearest, held, language)]
+    knowledge or a method whole in the sentence's language and in English, which takes less room
+    where a front escapes the rest, a method without its formulas, its library and its checks,
+    which come last (`_whole_methods`); else the entry's claim with what the claim rests on, or what
+    the method gives and how. Every form of a named API keeps the method's cautions.
+    """
+    if named_api:
+        cautions = ("assumes", "fails", "needs")
+        forms = [
+            _entry(thing, nearest, held, one, (*_SHORT, *cautions))
+            for one in dict.fromkeys((language, "en"))
+        ]
+        compact = [
+            {key: value for key, value in form.items() if key in ("method", "name", *cautions)}
+            for form in forms
+        ]
+        return forms, compact
+    whole = _entry(thing, nearest, held, language)
     if thing[0] != "knowledge":
-        return whole, []
-    beside = {"also": whole[0]["also"]}
+        return [whole], []
+    beside = {"also": whole["also"]}
     claims = [
         {"knowledge": nearest[0], **claim_told(nearest[0], one), **beside}
+        if nearest[0] in known_entries()
+        else {**_method(nearest[0], one, _SHORT), **beside}
         for one in dict.fromkeys((language, "en"))
     ]
-    return [*whole, _entry(thing, nearest, held, "en")], claims
+    parts = _WHOLE if nearest[0] in known_entries() else _CORE
+    forms = [_entry(thing, nearest, held, one, parts) for one in dict.fromkeys((language, "en"))]
+    return forms, claims
+
+
+def _whole_methods(
+    entries: list[dict[str, Any]], language: Language, fits: Callable[[], bool], sentence: str
+) -> None:
+    """Give ordinary method answers their formulas, library and checks where they fit."""
+    for at, entry in enumerate(entries):
+        if "method" not in entry or "assumes" not in entry:
+            continue
+        method = entry["method"]
+        if library_guides.named_library(method, sentence) is not None:
+            continue
+        for one in dict.fromkeys((language, "en")):
+            told = _method(method, one)
+            if told["gives"] != entry["gives"]:
+                continue
+            entries[at] = {**entry, **told}
+            if not fits():
+                entries[at] = entry
+            break
 
 
 def _bytes(value: object) -> int:
@@ -372,7 +558,9 @@ def answer(
 ) -> dict[str, Any]:
     """What the product has for one sentence, with what the workspace learned about it; `sent`
     measures an answer in the form its front sends it."""
-    return told(sentence, _search(needs), _learned(sentence, workspace), sent=sent)
+    return told(
+        sentence, _search(needs), _learned(sentence, workspace), sent=sent, excerpt=answer_excerpt
+    )
 
 
 def told(
@@ -381,11 +569,14 @@ def told(
     learned: Iterable[Mapping[str, Any]] = (),
     *,
     sent: Callable[[dict[str, Any]], int] = _bytes,
+    excerpt: Callable[[str, Language], str] | None = None,
 ) -> dict[str, Any]:
     """At most `FOUND` things for one sentence, the nearest first, within `ANSWER_BYTES` as it is
-    `sent`: a family of commands, a refusal's way out, an entry of knowledge, or that it is not
-    offered. What the workspace itself learned has room after the nearest, before the others
-    (`_beside`). Each has its name in `more` until it has its place."""
+    `sent`: a family of commands, a refusal's way out, an entry of knowledge or a method's record,
+    or that it is not offered. A field of an answer that more than one method works out is told with
+    each of them, its command and when (`worked_out_by`). What the workspace itself learned has room
+    after the nearest, before the others (`_beside`). Each has its name in `more` until it has its
+    place."""
     order = ranked(sentence, held)
     language: Language = "zh" if _HAN.search(sentence) else "en"
     things = list(dict.fromkeys(_thing(one) for one in order))
@@ -394,9 +585,15 @@ def told(
         nearest.setdefault(_thing(target), []).extend(target[1:] if target[0] != "family" else ())
     names = [thing[1] or nearest[thing][0] for thing in things[:FOUND]]
     known = next((nearest[one][0] for one in things[:FOUND] if one[0] == "knowledge"), None)
-    lessons, first = _beside(learned, known)
+    lessons, first = _beside(learned, known if known in known_entries() else None)
+    several = {
+        field: [{"method": name, **_given(use, language)} for name, use in by]
+        for field, by in _fields_named(sentence).items()
+        if len({name for name, _ in by}) > 1
+    }
     body: dict[str, Any] = {
         "status": "FOUND" if things else "NOTHING_FOUND",
+        **({"worked_out_by": several} if several else {}),
         **({"learned_here": []} if first else {}),
         "found": [],
         "searched_by": "words and meaning" if held.by_meaning else "words alone",
@@ -417,19 +614,52 @@ def told(
 
     own = [{key: part for key, part in one.items() if key != "about"} for one in lessons]
     beside: dict[str, Any] = {"learned_here": own} if own else {}
+    excerpts: list[dict[str, str]] = []
+    near_commands = {
+        nearest[thing][0] for thing in things[:FOUND] if thing[0] == "family" and nearest[thing]
+    }
 
-    def place_thing(name: str, thing: Target) -> None:
+    def place_thing(name: str, thing: Target, *, primary: bool = False) -> None:
         """Place one thing whole where it has room with the lessons beside it, else without them,
         else in its short form; with room for neither its name alone stays, to be opened by."""
-        forms, short = _forms(thing, nearest[thing], held, language)
+        named = nearest[thing]
+        named_api = (
+            primary
+            and thing[0] == "knowledge"
+            and named[0] in methods()
+            and library_guides.named_library(named[0], sentence) is not None
+        )
+        forms, short = _forms(thing, named, held, language, named_api=named_api)
         ways = [(them, one) for them in (beside, {}) for one in forms]
-        for with_them, one in [*ways, *(({}, one) for one in short)]:
+        ways.extend(({}, one) for one in short)
+        if primary and (method := forms[0].get("method")):
+            references = library_guides.references(method, sentence)
+            if (
+                len(references) > 1
+                and not named_api
+                and any(use.command in near_commands for use in method_uses().get(method, ()))
+            ):
+                # Leave room for the command that gives this method's result.
+                *passages, citation = references
+                excerpts.extend(passages)
+                references = (citation,)
+            ways = [
+                (them, {**one, "library_reference": reference})
+                for reference in references
+                for them, one in ways
+            ] + ways
+        for with_them, one in ways:
             if sent(whole({**with_them, "found": [*body["found"], one]}, more)) <= ANSWER_BYTES:
                 place(name, found=[*body["found"], one])
                 return
 
+    def fits() -> bool:
+        return sent(whole({}, more)) <= ANSWER_BYTES
+
     for name, thing in zip(names[:1], things, strict=False):
-        place_thing(name, thing)
+        place_thing(name, thing, primary=True)
+        if excerpt is not None:  # the first command's own words come before what else is near
+            _guide_commands(body["found"], language, fits, None)
     for lesson in own:
         place(lesson["experience"], learned_here=[*body.get("learned_here", ()), lesson])
     for name, thing in zip(names[1:], things[1:], strict=False):
@@ -451,7 +681,19 @@ def told(
             body["found"], entry = found, fuller
         if not entry.get("also", True):
             del entry["also"]
+    if excerpt is not None:
+        _guide_commands(body["found"], language, fits, excerpt)
+    found = body["found"]
+    if excerpts and found and "library_reference" in found[0]:
+        first = found[0]
+        for reference in excerpts:
+            found[0] = {**first, "library_reference": reference}
+            if fits():
+                break
+        else:
+            found[0] = first
+    _whole_methods(found, language, fits, sentence)
     return whole({}, more)
 
 
-__all__ = ["REQUESTS_RESOURCE", "Passage", "Search", "answer", "commands", "told"]
+__all__ = ["Passage", "Search", "answer", "commands", "told"]

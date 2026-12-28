@@ -7,7 +7,7 @@ from pydantic import ConfigDict, Field
 
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
-from .contracts import RequestFieldModel
+from .contracts import ProductName, RequestFieldModel
 
 
 class ConsideredIdea(RequestFieldModel):
@@ -31,11 +31,11 @@ class RequestFields(RequestFieldModel):
     spec: dict[str, object] | None = None
     """The Portfolio book's controls (`strategy-book controls` lists them); those left out keep
     their defaults."""
-    strategy_package_id: str | None = Field(default=None, min_length=1)
+    strategy_package_id: ProductName | None = Field(default=None, min_length=1)
     """The installed strategy package, by its id."""
-    strategy_name: str | None = Field(default=None, min_length=1, max_length=160)
+    strategy_name: ProductName | None = Field(default=None, min_length=1, max_length=160)
     """The strategy to put to work, by its name."""
-    strategy_replaced: str | None = Field(default=None, min_length=1, max_length=160)
+    strategy_replaced: ProductName | None = Field(default=None, min_length=1, max_length=160)
     """The strategy that goes, by its name, where more than one runs."""
     recovery_task_id: UUID | None = None
     """The stopped Task whose owner replan this existing planner/admission continues."""
@@ -67,7 +67,7 @@ class RequestFields(RequestFieldModel):
     last_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     """The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the
     last session held."""
-    strategy_file: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
+    strategy_file: ProductName | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$")
     """The file to judge: its name in the workspace's folder of its kind, without .py. Where the
     person asked for several versions, judge each in this same turn: each answer counts them and
     gives the command that closes the question with its conclusion and its lesson."""
@@ -82,6 +82,8 @@ class RequestFields(RequestFieldModel):
     strategy_chance: float | None = Field(default=None, ge=0, le=1)
     """The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a
     model's scores rank what follows."""
+    strategy_trial: str | None = None
+    """The judged try whose verdict is worked out again, by the id its scorecard shows."""
     changed_from: str | None = None
     """The try this file was changed from, by the id its scorecard shows; a copy that
     `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none."""
@@ -91,6 +93,9 @@ class RequestFields(RequestFieldModel):
     strategy_considered: tuple[ConsideredIdea, ...] | None = Field(default=None, max_length=5)
     """What was considered and not run, up to five ideas, each with why; an empty list says that
     nothing was."""
+    tried_in_scripts: int | None = Field(default=None, strict=True, ge=0, le=1_000_000)
+    """How many versions your scripts compared before this file was chosen, 0 where they chose
+    nothing. Needed once a script of the research has read prices; it joins the files tried."""
     automation_enabled: bool | None = Field(default=None, strict=True)
     """true lets the daily research update run by itself; false stops it."""
     automation_package_ids: tuple[str, ...] | None = None

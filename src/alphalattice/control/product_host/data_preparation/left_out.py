@@ -20,7 +20,10 @@ from alphalattice.foundation.feature_engine.inputs.contracts import (
 )
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage import coverage
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MarketDataRepository,
+    market_store,
+)
 from alphalattice.interface.local_application.message_catalog import catalog_words
 
 _WHY: Final = {
@@ -52,7 +55,7 @@ _PROFILE: Final = "us-current-index-research"
 def listed(market: MarketDataRepository) -> dict[str, str]:
     """The ticker of every company of the workspace's list, by its listing; none before there is
     a list."""
-    return dict(_rosters(market).get("list", {}))
+    return {} if market_store(market) is None else dict(_rosters(market).get("list", {}))
 
 
 def _rosters(market: MarketDataRepository) -> dict[str, dict[str, str]]:

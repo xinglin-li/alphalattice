@@ -40,13 +40,26 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
+from queue import SimpleQueue
 from typing import Any
+from uuid import uuid4
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.control.task_control import plugin_guard
 from alphalattice.control.task_control.plugin_staging import StagingRefused
+from alphalattice.control.task_control.source_run import NEXT as SOURCE_NEXT
+from alphalattice.control.task_control.source_run import SourceRun
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.execution import carry_cancellation, child_process, stop_reason
+from alphalattice.kernel.egress import EgressEnded
+from alphalattice.kernel.execution import (
+    ExecutionStopped,
+    cancel_execution,
+    carry_cancellation,
+    child_process,
+    execution_cancellation,
+    interrupt_on_execution_stop,
+    stop_reason,
+)
 from alphalattice.kernel.resources import OPENMP_SEARCH, native_worker_thread_settings
 from alphalattice.protocols.plugin_contract import (
     ActionInvocation,
@@ -54,6 +67,7 @@ from alphalattice.protocols.plugin_contract import (
     ExecutionContext,
     Lease,
 )
+from alphalattice.protocols.plugin_contract.data_source import GET_BYTES
 
 ANSWER_BYTES = 1 << 16
 """The most of the child's answer the Host reads; a longer one is no answer."""
@@ -88,6 +102,10 @@ NEXT = {
     ),
     "task_control.plugin_failed": "repair the plugin's error and rerun",
     "task_control.plugin_child_unanswered": "rerun; report the system if it recurs",
+    "task_control.source_library_failed": SOURCE_NEXT["task_control.source_library_failed"],
+    "task_control.source_rows_invalid": (
+        "return a list of rows, each with exactly the columns its part has, as the source gave them"
+    ),
 }
 """What to do about each refusal of a guarded child."""
 
@@ -101,6 +119,8 @@ class GuardedRun:
     """The child's own high-water mark, read once at its end where its system keeps one."""
     capped: bool
     """Whether a native limit held its tree to the lease (`spawn.TreeRun.capped`)."""
+    staged: Mapping[str, Any] | None = None
+    """The file a data source staged its rows in, and how many it holds."""
 
     @property
     def lease_proved(self) -> bool:
@@ -117,6 +137,8 @@ class GuardedPlugin:
     sources: Mapping[str, bytes]
     invocation: ActionInvocation
     slice: Path | None = field(default=None, kw_only=True)
+    source: SourceRun | None = field(default=None, kw_only=True)
+    """What answers a data source's requests; its child asks it for as long as it runs."""
 
     def __call__(
         self, context: ExecutionContext, started: Callable[[], None] | None = None
@@ -146,14 +168,19 @@ class GuardedPlugin:
                 "context": context.model_dump(mode="json"),
                 "hold": started is not None,
                 "slice": None if self.slice is None else str(self.slice),
+                "source": None
+                if self.source is None
+                else self.source.source.model_dump(mode="json"),
             },
         }
         body = (json.dumps(request) + "\n").encode()
         exited, frame = None, b""
         try:
-            if started is None:
+            if self.source is not None:
+                completed, frame = _answering(home, lease, body, self.source, started)
+            elif started is None:
                 with tempfile.TemporaryFile(buffering=0) as answer:  # the child cannot name it
-                    completed = _child(home, lease, answer, input=body)
+                    completed = start_child(home, lease, answer, input=body)
                     frame = file_answer(answer.fileno())
             else:
                 completed, frame = _held(home, lease, body, started)
@@ -177,7 +204,9 @@ class GuardedPlugin:
             wall_ms=result["wall_ms"],
             peak_bytes=measured_peak(completed.peak_bytes, result),
         )
-        return GuardedRun(receipt, result["lifetime_peak_bytes"], completed.capped)
+        return GuardedRun(
+            receipt, result["lifetime_peak_bytes"], completed.capped, result.get("staged")
+        )
 
 
 def measured_peak(tree: int | None, result: Mapping[str, Any]) -> int:
@@ -261,7 +290,7 @@ def _held(
     )
     try:
         converse.start()
-        completed = _child(home, lease, answer, stdin=request_stream)
+        completed = start_child(home, lease, answer, stdin=request_stream)
     finally:
         os.close(answer)  # the child's ends: its tree has ended, so the streams end with it
         os.close(request_stream)
@@ -280,22 +309,151 @@ def _converse(
             os.close(request.pop())
 
     try:
-        unsent = memoryview(body)
-        with suppress(OSError):  # a child that ended before reading it all
-            while unsent:
-                unsent = unsent[os.write(kept, unsent) :]
+        _write_whole(kept, body)
         frames.append(read_answer(reply, started, release))
     finally:
         for end in (reply, *request):
             os.close(end)
 
 
-def _child(home: Path, lease: Lease, answer: Any, **request: Any) -> child_process.TreeRun[Any]:
+def _answering(
+    home: Path,
+    lease: Lease,
+    body: bytes,
+    source: SourceRun,
+    started: Callable[[], None] | None,
+) -> tuple[child_process.TreeRun[Any], bytes]:
+    """Run a data source's child and answer it while it runs: one thread hears it, another sends
+    its request and each answer, so neither side waits for the other to read. What ends the run,
+    `source`'s own refusal or the owner's stop, ends the child and the request that is out."""
+    reply, answer = os.pipe()
+    request_stream, kept = os.pipe()
+    asked: SimpleQueue[Mapping[str, Any] | None] = SimpleQueue()
+    frames, run = [b""], uuid4()
+
+    def end(error: Exception) -> None:
+        source.refused = error
+        cancel_execution(run)
+
+    unwatch = interrupt_on_execution_stop(lambda: cancel_execution(run))
+    try:
+        if (reason := stop_reason()) is not None:
+            raise ExecutionStopped(reason)
+        with execution_cancellation(run):
+            threads = [
+                threading.Thread(target=carry_cancellation(partial(_guarding, end, work)))
+                for work in (
+                    partial(_hear, reply, asked, started or (lambda: None), frames),
+                    partial(_send, kept, body, asked, source),
+                )
+            ]
+            for thread in threads:
+                thread.start()
+            try:
+                completed = start_child(home, lease, answer, stdin=request_stream)
+            finally:
+                source.end()
+                os.close(answer)  # the child's ends: its tree has ended, so the streams end too
+                os.close(request_stream)
+                for thread in threads:
+                    thread.join(_STREAM_SECONDS)
+                source.clear()
+    except ExecutionStopped as stopped:
+        if source.refused is not None:
+            raise source.refused from None
+        raise ExecutionStopped(stop_reason() or str(stopped)) from stopped
+    finally:
+        unwatch()
+    if source.refused is not None:
+        raise source.refused
+    return completed, frames[0]
+
+
+def _guarding(end: Callable[[Exception], None], work: Callable[[], None]) -> None:
+    """A stream thread's work, whose fault ends the run rather than leaving it to its timeout."""
+    try:
+        work()
+    except EgressEnded:
+        pass  # the run ended first
+    except Exception as error:
+        if stop_reason() is None:
+            end(error)
+
+
+def _hear(
+    reply: int,
+    asked: SimpleQueue[Mapping[str, Any] | None],
+    started: Callable[[], None],
+    frames: list[bytes],
+) -> None:
+    """Read the child's lines: its started notification, each request, and its one answer with
+    whatever follows it, which makes it none (`child_answer`)."""
+    held = b""
+    try:
+        for part in iter(partial(os.read, reply, 1 << 16), b""):
+            held += part
+            while frames[0] == b"" and b"\n" in held:
+                line, _, held = held.partition(b"\n")
+                method = _method(line)
+                if method == "source.get":
+                    asked.put(json.loads(line))
+                elif method == "plugin.started":
+                    started()
+                else:  # its answer, or no line of ours, which `child_answer` refuses
+                    frames[0] = line + b"\n"
+            if frames[0] or len(held) > ANSWER_BYTES:
+                frames[0], held = (frames[0] + held)[: ANSWER_BYTES + 1], b""
+    finally:
+        os.close(reply)
+        asked.put(None)
+
+
+def _send(
+    kept: int, body: bytes, asked: SimpleQueue[Mapping[str, Any] | None], source: SourceRun
+) -> None:
+    """Send the child its request, then the answer to each of its own as it is fetched."""
+    try:
+        _write_whole(kept, body)
+        for frame in iter(asked.get, None):
+            if stop_reason() is not None:
+                return
+            result = source.answer(frame.get("params") or {})
+            line = {"jsonrpc": "2.0", "id": frame.get("id"), "result": result}
+            _write_whole(kept, (json.dumps(line) + "\n").encode())
+    finally:
+        os.close(kept)
+
+
+def _method(line: bytes) -> object:
+    """What a child's line asks for; None for its answer and for a line that is no request."""
+    try:
+        frame = json.loads(line) if len(line) <= GET_BYTES else None
+    except ValueError:
+        return None
+    return frame.get("method") if isinstance(frame, dict) else None
+
+
+def _write_whole(stream: int, body: bytes) -> None:
+    unsent = memoryview(body)
+    with suppress(OSError):  # a child that ended before reading it all
+        while unsent:
+            unsent = unsent[os.write(stream, unsent) :]
+
+
+def start_child(
+    home: Path, lease: Lease, answer: Any, *, python: Path | None = None, **request: Any
+) -> child_process.TreeRun[Any]:
     """Start the guarded child under its lease, its answer stream given, and wait for its end.
     On Windows it starts in its interpreter's own folder and enters its home itself
     (`plugin_guard.confine`): CreateProcess takes no working directory past MAX_PATH, which a
-    home in a deep workspace passes, even where long paths are enabled."""
-    command = child_command(plugin_guard.__name__)
+    home in a deep workspace passes, even where long paths are enabled. A `python` of another
+    environment runs the guard from its file, for it has none of our packages, and is given the
+    proxy settings of `request`'s `way_out`."""
+    way_out = request.pop("way_out", None)
+    command = child_command(plugin_guard.__name__, python)
+    environment = child_environment(home, lease.threads, python)
+    if way_out is not None:
+        environment |= dict.fromkeys(("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"), way_out)
     return spawn.run(
         command,
         **request,
@@ -303,30 +461,44 @@ def _child(home: Path, lease: Lease, answer: Any, **request: Any) -> child_proce
         stderr=subprocess.DEVNULL,
         timeout=lease.timeout_ms / 1000,
         cwd=Path(command[0]).parent if sys.platform == "win32" else home,
-        env=child_environment(home, lease.threads),
+        env=environment,
         process_kind="plugin_child",
         leased_memory=lease.memory_bytes,
         active_processes=1,
     )
 
 
-def child_command(module: str) -> list[str]:
+def child_command(module: str, other: Path | None = None) -> list[str]:
     """A guarded child's command: `module` in the interpreter itself, so the Job's one process
-    is the plugin's. A Windows venv's launcher would start the interpreter as a second one."""
+    is the plugin's. A Windows venv's launcher would start the interpreter as a second one. An
+    `other` environment's Python is given the module's file."""
+    if other is not None:
+        file = str(sys.modules[module].__file__)
+        return [str(_base_python(other)), "-I", "-B", "-S", file]  # `plugin_guard` lets its site in
     python = sys.executable
     if sys.platform == "win32" and sys.prefix != sys.base_prefix:
         python = getattr(sys, "_base_executable", python)
     return [python, "-I", "-B", "-m", module]
 
 
-def child_environment(home: Path, threads: int) -> dict[str, str]:
+def _base_python(python: Path) -> Path:
+    """The interpreter behind an environment's launcher on Windows, as its own file names it."""
+    if sys.platform != "win32":
+        return python
+    lines = (python.parents[1] / "pyvenv.cfg").read_text(encoding="utf-8").splitlines()
+    told = {name.strip(): value.strip() for name, _, value in (x.partition("=") for x in lines)}
+    return Path(told["home"]) / python.name
+
+
+def child_environment(home: Path, threads: int, other: Path | None = None) -> dict[str, str]:
     """A guarded child's whole environment: the system's own names, its home and its threads."""
     inherited = process_config().child_environment()
     environment = {name: inherited[name] for name in _SYSTEM if name in inherited}
     environment.update(dict.fromkeys(plugin_guard.REDIRECTED, str(home)))
     environment.update(native_worker_thread_settings(threads))
-    if sys.platform == "win32" and sys.prefix != sys.base_prefix:
-        environment["__PYVENV_LAUNCHER__"] = sys.executable  # the venv the interpreter reads
+    if sys.platform == "win32" and (other is not None or sys.prefix != sys.base_prefix):
+        # the venv the interpreter reads
+        environment["__PYVENV_LAUNCHER__"] = sys.executable if other is None else str(other)
     return environment
 
 
@@ -347,10 +519,12 @@ def _clear_labels(staging: Path, returncode: int | None, frame: bytes) -> None:
         raise named from refused
 
 
-def child_answer(returncode: int, frame: bytes) -> Mapping[str, Any]:
+def child_answer(
+    returncode: int, frame: bytes, shown: Callable[[str], str] = str
+) -> Mapping[str, Any]:
     """The result of a child that exited 0 with its one JSON-RPC answer, or the refusal by name
     its answer carries, with the hook's record; anything else is no answer, refused with the
-    exit status alone."""
+    exit status alone. `shown` gives a refusal's words as they may be read, before they are cut."""
     unanswered = StagingRefused(
         "task_control.plugin_child_unanswered",
         f"exit {returncode}; {NEXT['task_control.plugin_child_unanswered']}",
@@ -365,9 +539,9 @@ def child_answer(returncode: int, frame: bytes) -> Mapping[str, Any]:
             raise ValueError("not this request's answer")
         if "error" in answer:
             data = answer["error"]["data"]
-            code, detail = data["code"], str(data["detail"])[:_DETAIL_CHARACTERS]
+            code, detail = data["code"], shown(str(data["detail"]))[:_DETAIL_CHARACTERS]
             refusals = tuple(
-                {key: str(value)[:_DETAIL_CHARACTERS] for key, value in item.items()}
+                {key: shown(str(value))[:_DETAIL_CHARACTERS] for key, value in item.items()}
                 for item in data["refusals"]
             )
             if code not in NEXT:

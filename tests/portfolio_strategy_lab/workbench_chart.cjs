@@ -129,6 +129,16 @@ run('workbench_chart',async()=>{
     }
     assert.deepEqual(called(drawn([dot('A',2,4),{...dot('B',1,3),lifts:undefined}],'B')).map(([name])=>name).sort(),['A','B'],'one with nothing more to say keeps its name');
     assert.notEqual(called(drawn([dot('A',2,4),dot('Z',1.98,1.95)])).find(([name])=>name==='Z')?.[1],'right','a dot beside the line\u2019s end leaves its name free');
+    // Beside rows it is as high as they are. The names are set for the height the picture states: a pressed name that the dots drive
+    // toward another, wherever its own dot stands, never reaches it.
+    const under={over:-26,under:6},apart=[],around=(y,by,all)=>all.map(x=>dot(`N${by}${x}`,2+x,y+by,''));
+    for(let y=3.2;y<=5.4;y+=0.05){
+      const c=makeContext({hash:'#page=overview&card=H'});c.probe.readRoute();
+      const on=String(c.probe.Chart.points({label:'Risk',lined:true,rows:[dot('P',2,3),dot('H',2,y,''),...around(3,0,[-0.15,0.15]),...around(y,0,[-0.4,0.4]),...around(y,0.5,[-0.6,-0.45,-0.3,-0.15,0,0.15,0.3,0.45,0.6]),dot('T',0.1,6,'')],x:{name:'Weight'},y:{name:'Risk'}}));
+      const high=parseFloat(/--plot-high:([\d.]+)px/.exec(on)[1])-20,tops=Object.fromEntries(marked(on,'plot-spot').map(n=>[n.attrs['data-value'],parseFloat(of(n,'top'))*high/100]));
+      for(const width of ['is-full','is-least']){const [mine,its]=['H ','P'].map(key=>{const side=called(on).find(([name,at])=>`${name} `.startsWith(key)&&(at.endsWith(width)||!at.includes(' ')))[1];return tops[key.trim()]+under[side.split(/[- ]/)[0]];});if(Number.isFinite(mine-its))apart.push(Math.abs(mine-its));}
+    }
+    assert.ok(apart.length>20&&Math.min(...apart)>=20,'a line of words between them: '+Math.min(...apart)+' of '+apart.length);
     const floor=[dot('A',2,4),dot('F',1,0.2),...[0.2,0.45].flatMap((y,j)=>[0.6,0.7,0.8,0.9,1.1,1.2,1.3,1.4].map((x,i)=>dot(`N${j}${i}`,x,y,'')))],low=called(drawn(floor,'F')).filter(([name])=>name.startsWith('F '));
     assert.ok(low.length&&low.every(([,side])=>!side.startsWith('under')),'a name at the foot of the picture stands clear of its axis words: '+JSON.stringify(low));
   });
@@ -155,12 +165,12 @@ run('workbench_chart',async()=>{
     const markup=Chart.pairs({label:'Industries',act:'today-sector',names:['Before','After'],rows:[row('Tech',30,40,'gain','+10.0'),row('Banks',20,10,'loss','\u221210.0'),{name:'Other',was:5,now:5,tone:'',said:'0.0'}]});
     const roads=marked(markup,'page-road').map(n=>[n.attrs.class.trim(),...['from','span','was','now'].map(key=>of(n,'--move-'+key))]);
     assert.deepEqual(roads,[['page-road gain','75.00%','25.00%','75.00%','100.00%'],['page-road loss','25.00%','25.00%','50.00%','25.00%'],['page-road','12.50%','0.00%','12.50%','12.50%']]);
-    assert.equal(words(markup),'Before 30.0% After 40.0% Tech +10.0 Banks \u221210.0 Other 0.0 0% 10% 20% 30% 40%');
+    assert.equal(words(markup),'Before 30.0% After 40.0% Tech +10.0 Banks \u221210.0 Other 0.0','the first row, read out over its marks, is the scale');
     assert.deepEqual(marked(markup,'bar-row').map(n=>[n.tag,n.attrs['data-value'],n.attrs['data-tip']]),[['button','Tech','30 \u2192 40'],['button','Banks','20 \u2192 10'],['span',undefined,undefined]],'one with a key is pressed');
     const far=(name,now)=>/<small class="is-far" style="left:([^"]*)"/.exec(String(Chart.pairs({label:'Far',names:['Was',name],rows:[{name:'A',was:0,now,said:'+4.0'},{name:'B',was:0,now:40,said:'0.0'}]})))[1];
     assert.deepEqual([far('A',36),far('A name as long as this one',36)],['min(90.00%,calc(100% + 18px))','min(90.00%,calc(100% + -196px))'],'the name at the right never passes the end of its row, where the figures end');
     const alone=Chart.pairs({label:'Top',act:'today-sector',rows:[{key:'x',name:'X',now:2,said:'2%',on:true},{key:'y',name:'Y',now:1,said:'1%'}]});
-    assert.deepEqual(marked(alone,'page-road').map(n=>n.attrs.class),['page-road one','page-road one']);assert.deepEqual(marked(alone,'bar-row').map(n=>[n.attrs['aria-pressed'],hasClass(n,'is-faded')]),[['true',false],['false',true]]);
+    assert.equal(words(alone),'X 2% Y 1% 0% 0.5% 1.0% 1.5% 2.0%','and with nothing read out it has one under it');assert.deepEqual(marked(alone,'page-road').map(n=>n.attrs.class),['page-road one','page-road one']);assert.deepEqual(marked(alone,'bar-row').map(n=>[n.attrs['aria-pressed'],hasClass(n,'is-faded')]),[['true',false],['false',true]]);
     assert.ok(!String(alone).includes('pair-heads'));
     const least=marked(Chart.pairs({label:'Top',rows:[{name:'X',now:0.21,said:'0.21%'}]}),'page-road')[0].attrs.style;assert.ok(parseFloat(/--move-now:([\d.]+)/.exec(least)[1])<=100,'the largest stands before its figure, never on it: '+least);
     const keys=Chart.sides(['Before','After']);assert.deepEqual(marked(keys,'pair-key').map(n=>hasClass(n,'is-ring')),[true,false]);assert.equal(words(keys),'Before After','where the card names the two, the ring and the dot stand by their names');

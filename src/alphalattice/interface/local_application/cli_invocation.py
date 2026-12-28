@@ -12,7 +12,8 @@ import tempfile
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from pathlib import Path
-from typing import NamedTuple, TextIO
+from time import monotonic
+from typing import Final, NamedTuple, Self, TextIO
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspacePurpose,
@@ -20,8 +21,20 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 from alphalattice.capabilities.domain_contracts.project_layout import (
     command_prefix as layout_command_prefix,
 )
-from alphalattice.interface.local_application.thin_cli import CLI_ENVIRONMENT, CLI_OPERATION, select
+from alphalattice.interface.local_application.thin_cli import (
+    CALL_TERMINAL,
+    CLI_ENVIRONMENT,
+    CLI_OPERATION,
+    pipe_answer_encoding,
+    select,
+)
 from alphalattice.kernel.config import current as process_config
+
+WAIT_SECONDS: Final = 540
+"""The longest an app gives one call."""
+SHORT_WAIT: Final = 45
+"""How long a command that waits does so in a call that gives no deadline: under the minute the
+strictest app gives a call."""
 
 
 class Call(NamedTuple):
@@ -34,6 +47,18 @@ class Call(NamedTuple):
     workspace_purpose: WorkspacePurpose | None = None
     whole: list[bytes] | None = None
     """Where a caller that prints no file keeps what `--output` would have saved."""
+    wait_until: float | None = None
+    """When its waits end, so that what they waited for is still read and sent in time."""
+    answer_by: float | None = None
+    """When its last request ends, where its caller gave a deadline."""
+
+    def within(self, deadline: float | None, arrived: float) -> Self:
+        """This command as a call that `arrived` then and gives it `deadline` seconds."""
+        if deadline is None:
+            return self._replace(wait_until=arrived + SHORT_WAIT)
+        return self._replace(
+            wait_until=arrived + deadline * 0.8, answer_by=arrived + deadline * 0.9
+        )
 
 
 CLI_CALL: ContextVar[Call | None] = ContextVar("cli_invocation", default=None)
@@ -91,6 +116,14 @@ def unused_answer() -> Path:
     return saved
 
 
+def time_left(seconds: float, *, waiting: bool = False) -> float:
+    """What one request, or a wait, may take: the `seconds` it asks for or usually has, or what is
+    left of its call's deadline where that is less. A line typed at a terminal has no deadline."""
+    call = CLI_CALL.get()
+    ends = None if call is None else call.wait_until if waiting else call.answer_by
+    return seconds if ends is None else max(0.0, min(seconds, ends - monotonic()))
+
+
 def whole_answer() -> list[bytes] | None:
     """Where the current call keeps its command's whole answer; None keeps none."""
     call = CLI_CALL.get()
@@ -129,9 +162,36 @@ def stream(file: TextIO | None = None, *, error: bool = False) -> TextIO:
     return chosen
 
 
+def utf8_answer_output() -> bool:
+    """Use the caller's captured codec, or prepare the local pipe for literal UTF-8."""
+    call = CLI_CALL.get()
+    if call is not None:
+        return call.stdout.encoding == "utf-8"
+    output = stream()
+    if output is None or output.isatty() or pipe_answer_encoding() != "utf-8":
+        return False
+    if isinstance(output, io.TextIOWrapper) and codecs.lookup(output.encoding).name != "utf-8":
+        output.reconfigure(encoding="utf-8")
+    return isinstance(output, io.StringIO) or (
+        output.encoding is not None and codecs.lookup(output.encoding).name == "utf-8"
+    )
+
+
+ANSWER_USES_UTF8: ContextVar[Callable[[], bool]] = ContextVar(
+    "answer_uses_utf8", default=utf8_answer_output
+)
+"""The lazy stream check, cached for one CLI invocation."""
+
+
 def interactive() -> bool:
     """A local terminal can answer a prompt from this invocation."""
     return CLI_CALL.get() is None and sys.stdin.isatty()
+
+
+def from_terminal() -> bool:
+    """Whether the CLI came from an interactive terminal, forwarded or direct."""
+    call = CLI_CALL.get()
+    return interactive() if call is None else call.environment.get(CALL_TERMINAL) == "1"
 
 
 def cli_print(

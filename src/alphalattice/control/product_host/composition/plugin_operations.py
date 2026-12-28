@@ -52,6 +52,12 @@ def route(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str
                 }
                 for entry in registry.listing()
             ],
+            **(
+                {"refused": [refused(one.code) | {"capability": one.name} for one in kept_out]}
+                if (kept_out := registry.refusals)
+                else {}
+            ),
+            **({"brought": brought} if (brought := registry.brought()) else {}),
         }
     name = request.capability or ""
     try:

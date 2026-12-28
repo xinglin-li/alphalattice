@@ -65,6 +65,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     write_sealed_file,
 )
 from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer.array_uses import is_let_go
 from alphalattice.foundation.data_layer.arrays import immutable_npz_arrays
 from alphalattice.foundation.data_layer.history_alpha_arrays import keep_packed_alpha_part
 from alphalattice.foundation.data_layer.root import link_body
@@ -713,13 +714,16 @@ class AlphaDevelopmentArtifactStore:
         category: str,
         payload: bytes | memoryview,
         durable: bool = True,
+        use: str | None = None,
     ) -> str:
+        """Keep packed bytes, for the `use` its category does not say (`history.layout_use`)."""
         if category.startswith("current/") and self._packed_is_door(
             category.removeprefix("current/")
         ):
             digest: str = keep_packed_alpha_part(
                 category,
                 payload,
+                use=use,
                 capacity=self._packed_capacity,
                 durable=durable,
             )
@@ -735,7 +739,12 @@ class AlphaDevelopmentArtifactStore:
         return content_hash
 
     def import_packed(
-        self, source: AlphaDevelopmentArtifactStore, *, category: str, content_hash: str
+        self,
+        source: AlphaDevelopmentArtifactStore,
+        *,
+        category: str,
+        content_hash: str,
+        use: str | None = None,
     ) -> str:
         """Keep an independently retained path to verified immutable input bytes.
 
@@ -753,7 +762,9 @@ class AlphaDevelopmentArtifactStore:
 
         if self._packed_is_door(category):
             payload = source._frozen_payload(category, content_hash)
-            return self._publish_packed_bytes(category="current/" + category, payload=payload)
+            return self._publish_packed_bytes(
+                category="current/" + category, payload=payload, use=use
+            )
         if not origin.resolve().is_relative_to(source.root.parent):
             raise self._packed_readback_error("alpha_research.frozen_input_path_outside_root")
 
@@ -875,9 +886,11 @@ class AlphaDevelopmentArtifactStore:
                 raise ContentAddressedStoreError("content_store.artifact_tampered")
             return payload
         except DataError as error:
+            if is_let_go(error):
+                raise
             code = (
                 "content_store.artifact_missing"
-                if error.failure.code == "data_layer.part_missing"
+                if error.failure.code in {"data_layer.part_missing", "data_layer.array_missing"}
                 else "content_store.artifact_tampered"
             )
             raise ContentAddressedStoreError(f"{code}: {content_hash}") from error
@@ -887,8 +900,10 @@ class AlphaDevelopmentArtifactStore:
         try:
             return cast(memoryview, history.read_alpha_part(content_hash, layout))
         except DataError as error:
-            if error.failure.code == "data_layer.part_missing":
+            if error.failure.code in {"data_layer.part_missing", "data_layer.array_missing"}:
                 raise FileNotFoundError(f"{kind} is missing") from error
+            if is_let_go(error):
+                raise
             raise self._packed_readback_error(f"{kind} content changed") from error
 
     def _packed_source_path(self, category: str, content_hash: str) -> Path:
@@ -926,12 +941,13 @@ class AlphaDevelopmentArtifactStore:
                     content_hash, "current/" + category
                 )
                 after = path.stat()
+            except FileNotFoundError:  # let go or lost since its path was read: the log says which
+                self._packed_source_path(category, content_hash)
+                raise
             except DataError as error:
-                if error.failure.code in {
-                    "data_layer.part_missing",
-                    "data_layer.array_missing",
-                    "data_layer.array_collected",
-                }:
+                if is_let_go(error):
+                    raise
+                if error.failure.code in {"data_layer.part_missing", "data_layer.array_missing"}:
                     raise FileNotFoundError(f"alpha array is missing: {content_hash}") from error
                 raise self._packed_readback_error(
                     "alpha_research.frozen_input_content_invalid"
@@ -3483,7 +3499,9 @@ def alpha_array_upgrade_family(holder: Callable[[Path], str | None]) -> Family:
         held = holder(workspace)
         for path, layout in alpha_array_files(workspace):
             digest = history.alpha_part_body_digest(_artifact_file_identity(path), layout)
-            if digest is None or not history.array_held_by(digest, held):
+            if digest is None or not (
+                history.array_held_by(digest, held) or history.array_let_go(digest)
+            ):
                 return True
         return False
 

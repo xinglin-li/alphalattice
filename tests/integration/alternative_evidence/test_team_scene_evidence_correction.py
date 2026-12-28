@@ -29,7 +29,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -1222,6 +1222,139 @@ def _a_correction_cut_short_is_completed_once(host, monkeypatch, *, filed: bool)
         ] == "new-answer"
 
 
+def _ordinary_gate_requests(operations, gate, client, monkeypatch):
+    """Prepare two plan requests and an offline filing read for the held-gate replay."""
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from alphalattice.control.product_host.plugins.factor_slot import workspace_kernel_registry
+    from alphalattice.control.product_host.research_authoring import feature_research
+    from alphalattice.control.product_host.research_authoring.factor_inputs import FactorInputBundle
+    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.evidence.alternative_evidence.sources.admission import OfficialSourceAdmission
+    from alphalattice.evidence.alternative_evidence.sources.sec_edgar import SecEdgarSource
+    from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+    from alphalattice.foundation.feature_engine.catalog.service import FeatureCatalogCrudPlanner
+    from alphalattice.foundation.feature_engine.producers.factors.formula import (
+        formula_specification,
+    )
+    from tests._support.sec_full_text_search import Filed, SmallSec
+
+    # This evidence workspace has a study but no running forward strategy. The fixed
+    # downstream plan exercises the real held gate and the normal update request route.
+    def plan_update(package, _through):
+        with gate.hold():
+            plan_hash = fixture_digest("busy replay update plan")
+            return {
+                "status": "PLANNED",
+                "strategy_package_id": package,
+                "update_plan_hash": plan_hash,
+                "next_requests": {
+                    "run": {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": plan_hash}
+                },
+            }
+
+    monkeypatch.setattr(
+        type(operations),
+        "research_updates",
+        property(lambda _self: SimpleNamespace(plan=plan_update)),
+    )
+    update = {
+        "operation": "RESEARCH_UPDATE_PLAN",
+        "strategy_package_id": operations.workspace_manifest.default_strategy_package_id,
+    }
+
+    # Use the shipped definitions and the real planner with a recorded Panel identity.
+    catalog = FeatureCatalog.load()
+    base = FeatureCatalogCrudPlanner(
+        workspace_kernel_registry(operations.workspace_session.workspace)
+    ).revision(catalog)
+    workspace = operations.workspace_session.workspace
+    panel_hash = fixture_digest("busy replay panel")
+    bundle = FactorInputBundle.create(
+        panel_snapshot_hash=panel_hash,
+        outcome_snapshot_hash=fixture_digest("busy replay outcome"),
+        sessions=(operations.goals.clock().date(),),
+        files=(("factor-input.json", fixture_digest("busy replay input")),),
+    )
+
+    class RecordedPanel(ArtifactResolver):
+        def load_feature_panel_manifest(self, manifest_uri):
+            assert manifest_uri == self.feature_panel_manifest_uri(panel_hash)
+            return {
+                "snapshot_hash": panel_hash,
+                "safe_summary": {"lineage": {"catalog_hash": catalog.binding.catalog_hash}},
+            }
+
+    monkeypatch.setattr(feature_research, "ArtifactResolver", RecordedPanel)
+    monkeypatch.setattr(feature_research, "read_factor_bundle", lambda *_args, **_kwargs: bundle)
+    monkeypatch.setattr(
+        feature_research, "factor_input_paths", lambda *_: (workspace, workspace / "artifacts")
+    )
+    factor = "busy_replay_formula"
+    specification = formula_specification(
+        catalog.factors[0].model_copy(
+            update={
+                "factor_id": factor,
+                "formula_ref": "factor.formula",
+                "formula": "-(close / lag(close, 5) - 1)",
+                "lag_sessions": 0,
+                "core_anchor": False,
+            }
+        )
+    )
+    feature = {
+        "operation": "FEATURE_CATALOG_PLAN",
+        "feature_document": {
+            "input_binding_hash": bundle.binding_hash,
+            "base_revision_hash": base.revision_hash,
+            "edits": [
+                {
+                    "operation": "CREATE",
+                    "factor_id": factor,
+                    "specification": specification.model_dump(mode="json"),
+                    "preprocessing_recipe": "ROBUST_SECTOR_NEUTRAL_Z",
+                }
+            ],
+            "reason": "Check the same definition plan after the gate is free.",
+        },
+    }
+
+    issuer = operations.review.registry.entries[0]
+    filed_on = operations.goals.clock().date() - timedelta(days=3)
+    filing = Filed(
+        1,
+        issuer.cik,
+        "Fixture Company",
+        "10-Q",
+        filed_on,
+        "We face a labor shortage in our plants.",
+    )
+    monkeypatch.setattr(
+        operations,
+        "official_source",
+        OfficialSourceAdmission(
+            source=SecEdgarSource(SmallSec(filing, tickers={issuer.ticker: issuer.cik})),
+            network_consent=True,
+            transport_origin="INJECTED",
+        ),
+    )
+    found = client.request(
+        {
+            "operation": "EVIDENCE_SEARCH",
+            "filing_question": {
+                "phrases": ["labor shortage"],
+                "companies": [issuer.ticker],
+                "filed_from": filed_on.isoformat(),
+                "filed_to": filed_on.isoformat(),
+            },
+        }
+    )
+    assert found["status"] == "FILINGS_FOUND" and found["filings"], found
+    quote = found["next_requests"]["open"]
+    return [(update, "PLANNED"), (feature, "DEFINITION_PLANNED"), (quote, "FILING_SENTENCES")]
+
+
 def _busy_refusal_is_counted_and_the_same_answer_can_be_resent(host, monkeypatch):
     service, client, _workspace, _goal, answer, bundle = host
     invalid = {**answer, "findings": [dict(item) for item in answer["findings"]]}
@@ -1244,16 +1377,10 @@ def _busy_refusal_is_counted_and_the_same_answer_can_be_resent(host, monkeypatch
     from alphalattice.control.workspace_runtime import mutation_gate
 
     monkeypatch.setattr(mutation_gate, "DEFAULT_WAIT_SECONDS", 0.05, raising=False)
-    application = service.session.web.application
-    body = json.dumps({"operation": "FEATURE_CATALOG_PLAN", "feature_document": {}}).encode()
-    admitted = AdmittedRequest(
-        route=application.routes[("POST", "/api/client/operations")],
-        asset=None,
-        query={},
-        content_length=len(body),
-        issues_session=False,
-        provenance=RequestProvenance(),
-    )
+    operations = service.session.operations
+    offered = _ordinary_gate_requests(operations, gate, client, monkeypatch)
+    holder_task = str(uuid4())
+    again = []
     entered, release = threading.Event(), threading.Event()
 
     def hold_background():
@@ -1263,29 +1390,32 @@ def _busy_refusal_is_counted_and_the_same_answer_can_be_resent(host, monkeypatch
 
     holder = threading.Thread(
         target=lambda: mutation_gate.run_background(
-            hold_background, "AGENT_BUNDLE_PREPARE", "held-task"
+            hold_background, "AGENT_BUNDLE_PREPARE", holder_task
         )
     )
     holder.start()
     try:
         assert entered.wait(5)
         with ThreadPoolExecutor(max_workers=1) as pool:
-            ordinary = pool.submit(application.dispatch, admitted, body)
-            response = ordinary.result(timeout=6)
-            assert response.status == 200  # the operation returns its coded refusal
-            blocked = json.loads(response.body)
-            assert (
-                blocked["status"] == "REFUSED"
-                and blocked["failure_code"] == "workspace_context.writer_busy"
-            )
-            assert blocked["next_requests"]["activity"] == {"operation": "ACTIVITY_RECENT"}
+            for submitted, accepted_status in offered:
+                blocked = pool.submit(client.request, submitted).result(timeout=6)
+                assert (blocked["status"], blocked["failure_code"]) == (
+                    "REFUSED",
+                    "workspace_context.writer_busy",
+                )
+                assert blocked["blocking_operation"] == "AGENT_BUNDLE_PREPARE"
+                assert blocked["next_requests"] == {
+                    "wait": {"operation": "STATUS", "task_id": holder_task, "wait_seconds": 20},
+                    "again": submitted,
+                }
+                again.append((blocked["next_requests"]["again"], accepted_status))
             pending = pool.submit(client.request, request)
             completed, _waiting = wait({pending}, timeout=6)
             # The wait can name whom it waited behind, read without the gate.
             held = gate.holder()
             assert held and (held["operation"], held["task_id"]) == (
                 "AGENT_BUNDLE_PREPARE",
-                "held-task",
+                holder_task,
             )
             refused = pending.result(timeout=10)
     finally:
@@ -1293,6 +1423,8 @@ def _busy_refusal_is_counted_and_the_same_answer_can_be_resent(host, monkeypatch
         holder.join(timeout=10)
     assert not holder.is_alive()
     assert gate.holder() is None
+    for resend, accepted_status in again:
+        assert client.request(resend)["status"] == accepted_status
     assert completed, "the busy request did not finish while the workspace gate was held"
     assert refused["status"] == "REFUSED_REVIEW_STALLED"
     assert refused["failure_code"] == "agent_bundle.admission_busy"

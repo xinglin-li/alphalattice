@@ -7,10 +7,18 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.foundation.data_layer.array_uses import (
+    admitted,
+    is_let_go,
+    layout_use,
+    let_go,
+    name_use,
+    released,
+)
 from alphalattice.foundation.data_layer.history_runtime import (
     _array_reader,
     _held_log,
@@ -43,7 +51,9 @@ def parquet_body(table: Any) -> Callable[[], bytes]:
 
 
 def _alpha_part_link(read: Callable[..., Any], content_hash: str, layout: str) -> Any:
-    """The checked relation and array profile, read together from the log."""
+    """The checked relation and array profile, read together from the log. A part made again in
+    other bytes after its first body was let go has a relation to each, of the same values: the
+    newest whose body stands is the part's, else the newest."""
     rows = read(
         "SELECT a.artifact_id, u.artifact_id, b.content_digest, b.body_state,"
         " b.type_id = (SELECT definition_id FROM definition_name"
@@ -52,23 +62,54 @@ def _alpha_part_link(read: Callable[..., Any], content_hash: str, layout: str) -
         " LEFT JOIN event_artifact u ON u.seq = a.produced_seq AND u.role = 'used'"
         " LEFT JOIN artifact b ON b.artifact_id = u.artifact_id"
         " WHERE d.family = 'artifact_type' AND d.name = 'alpha_part'"
-        " AND a.content_digest = ? AND json_extract(a.shape, '$.layout') = ?",
+        " AND a.content_digest = ? AND json_extract(a.shape, '$.layout') = ?"
+        " ORDER BY b.body_state = 'present' DESC, a.produced_seq DESC",
         (content_hash, layout),
     )
     if not rows:
         return None
-    if (
-        len(rows) != 1
-        or rows[0][1] is None
-        or rows[0][2] is None
-        or rows[0][3] != "present"
-        or rows[0][4] != 1
-        or rows[0][5] is None
+    if any(
+        row[1] is None
+        or row[2] is None
+        or row[3] not in ("present", "collected")
+        or row[4] != 1
+        or row[5] is None
+        for row in rows
     ):
         raise DataError(
             "the Alpha part's array relation is invalid", code="data_layer.part_invalid"
         )
     return rows[0]
+
+
+def _related(read: Callable[..., Any], content_hash: str, layout: str) -> set[str]:
+    """The digests of every body a part was kept as."""
+    return {
+        str(digest)
+        for (digest,) in read(
+            "SELECT b.content_digest FROM artifact a"
+            " JOIN definition_name d ON d.definition_id = a.type_id"
+            " JOIN event_artifact u ON u.seq = a.produced_seq AND u.role = 'used'"
+            " JOIN artifact b ON b.artifact_id = u.artifact_id"
+            " WHERE d.family = 'artifact_type' AND d.name = 'alpha_part'"
+            " AND a.content_digest = ? AND json_extract(a.shape, '$.layout') = ?",
+            (content_hash, layout),
+        )
+    }
+
+
+def _one_part(
+    read: Callable[..., Any], content_hash: str, layout: str, kept: str, digest: str
+) -> bool:
+    """Whether the body kept for a part is the one named, or another the part was kept as."""
+    return kept == digest or {kept, digest} <= _related(read, content_hash, layout)
+
+
+def _standing(read: Callable[..., Any], link: Any) -> Any:
+    """The relation, refused as let go when its body was."""
+    if link is not None and link[3] == "collected":
+        raise let_go(read, str(link[1]), str(link[2]))
+    return link
 
 
 def _alpha_part_body(read: Callable[..., Any], content_hash: str, layout: str) -> str | None:
@@ -98,7 +139,8 @@ def _collected_alpha_part(content_hash: str, layout: str) -> tuple[str, Path] | 
 
 
 def keep_collected_alpha_parts(parts: AlphaParts) -> None:
-    """The Host keeps a successful child's parts through the ordinary array door."""
+    """The Host keeps a successful child's parts through the ordinary array door, each for the use
+    its layout says."""
     for (content_hash, layout), (digest, path) in parts.items():
         with mapped_body(path) as body:  # held while the part is kept, and no longer
             kept = keep_alpha_part(
@@ -107,7 +149,9 @@ def keep_collected_alpha_parts(parts: AlphaParts) -> None:
                 lambda digest=digest, body=body: _proved_alpha_part(digest, body),
                 durable=False,
             )
-        if kept != digest:
+        with _array_reader() as (_root, read):
+            same = _one_part(read, content_hash, layout, kept, digest)
+        if not same:
             raise DataError(
                 "the Alpha part changed during the child call", code="data_layer.part_invalid"
             )
@@ -146,7 +190,7 @@ def _collect_alpha_part(
     key = (content_hash, layout)
     if key in parts:
         return parts[key][0]
-    kept = kept_alpha_part(content_hash, layout)
+    kept = _kept_unless_let_go(content_hash, layout)
     if kept is not None:
         # Preserve the first body even when a later fit serialized it differently.
         digest, payload = kept
@@ -170,17 +214,26 @@ def keep_alpha_part(
     layout: str,
     body: Callable[[], bytes | memoryview],
     *,
+    use: str | None = None,
     capacity: Callable[[int], None] | None = None,
     durable: bool = True,
     upgrade_owner: tuple[HostLog, Path, str | None] | None = None,
     when_written: Callable[[str], None] | None = None,
 ) -> str:
     """Relate a body to its unchanged content and layout identities and return its digest. The
-    body already related to the pair is held and linked, with `body` never called; else `body()`
-    is encoded once and kept. The optional writer proof names only a newly written body of the
+    body already related to the pair is held and linked, with `body` never called; else, one let go
+    included, `body()` is encoded once and kept. `use` is what it is kept for where the layout does
+    not say it (`layout_use`). The optional writer proof names only a newly written body of the
     supplied value; callers use it only after a successful keep."""
     return _keep_alpha_part(
-        content_hash, layout, body, capacity, durable, upgrade_owner, when_written=when_written
+        content_hash,
+        layout,
+        body,
+        capacity,
+        durable,
+        upgrade_owner,
+        use=use,
+        when_written=when_written,
     )
 
 
@@ -188,6 +241,7 @@ def keep_packed_alpha_part(
     layout: str,
     payload: bytes | memoryview | Callable[[], bytes],
     *,
+    use: str | None = None,
     capacity: Callable[[int], None] | None = None,
     durable: bool = True,
     prefer_retained: Callable[[], str | None] | None = None,
@@ -211,11 +265,11 @@ def keep_packed_alpha_part(
             def missing() -> bytes:
                 raise DataError("the Alpha part is missing", code="data_layer.part_missing")
 
-            if keep_alpha_part(retained, layout, missing, durable=durable) != retained:
+            if keep_alpha_part(retained, layout, missing, use=use, durable=durable) != retained:
                 raise DataError("the retained Alpha part changed", code="data_layer.part_invalid")
             return retained
     kept = _keep_alpha_part(
-        digest, layout, lambda: packed, capacity, durable, None, described=described
+        digest, layout, lambda: packed, capacity, durable, None, use=use, described=described
     )
     if kept != digest:
         raise DataError("the packed Alpha part changed", code="data_layer.part_invalid")
@@ -230,9 +284,13 @@ def _keep_alpha_part(
     durable: bool,
     upgrade_owner: tuple[HostLog, Path, str | None] | None,
     *,
+    use: str | None,
     described: Described | None = None,
     when_written: Callable[[str], None] | None = None,
 ) -> str:
+    use = use or layout_use(layout)
+    if use is not None or upgrade_owner is None:  # a body of an earlier version may not say it
+        use = admitted(use)
     collected = _ALPHA_PARTS.get()
     if collected is not None and upgrade_owner is None:
         return _collect_alpha_part(
@@ -250,78 +308,83 @@ def _keep_alpha_part(
             with _held_log() as found:
                 current = found
             log, workspace, root = current if current is not None else (held(), None, data_root())
-        existing = _link(log, root, workspace, content_hash, layout, durable)
-        if existing is not None:
-            return existing
+        link = _alpha_part_link(log.read, content_hash, layout)
+        if link is not None and link[3] == "present":
+            return _hold_link(log, root, workspace, link, durable, use)
         if described is None:
             described = arrays.describe_packed(body())
         digest = arrays._keep(
-            root, log, described, workspace, False, capacity, when_written=when_written
+            root, log, described, workspace, False, capacity, use=use, when_written=when_written
         )
-        name = "alpha_part"
-        versions = log.read(
-            "SELECT version FROM definition_current WHERE family = 'artifact_type' AND name = ?",
-            (name,),
-        )
-        if not versions:
-            key = {"family": "artifact_type", "name": name, "version": 1}
-            definition = key | {
-                "spec": {"storage": "none", "table": None, "measures": [], "keep": "while_active"},
-                "status": "standard",
-                "owner": "host",
-                "text": "An Alpha part's content and layout identities and the array it uses.",
-            }
-            log.record(
-                "definition.registered",
-                ("definition", "artifact_type/" + name),
-                key,
-                text=json.dumps(definition, sort_keys=True),
-                node="host",
-            )
-            version = 1
-        else:
-            version = int(versions[0][0])
-        log.record(
-            "artifact.produced",
-            ("artifact", uuid7()),
-            {
-                "type": name,
-                "type_version": version,
-                "identity_kind": "content",
-                "storage": "none",
-                "meaning": "An Alpha part's content and layout identities.",
-                "content_digest": content_hash,
-                "shape": {"layout": layout},
-                "used": [described.artifact_id],
-                "held": workspace is not None,
-            },
-            workspace=workspace,
-            node="host",
-        )
+        if link is not None:  # one let go: a relation that names this very body stands again
+            link = _alpha_part_link(log.read, content_hash, layout)
+            if link[3] == "present":
+                return _hold_link(log, root, workspace, link, durable, use)
+        _relate(log, workspace, content_hash, layout, described.artifact_id)
         if durable:
             log.flush()
         return digest
 
 
-def _link(
-    log: HostLog,
-    root: Path,
-    workspace: str | None,
-    content_hash: str,
-    layout: str,
-    durable: bool,
-) -> str | None:
+def _relate(
+    log: HostLog, workspace: str | None, content_hash: str, layout: str, artifact: str
+) -> None:
+    """Record that a part's content and layout identities use the array `artifact`."""
+    name = "alpha_part"
+    versions = log.read(
+        "SELECT version FROM definition_current WHERE family = 'artifact_type' AND name = ?",
+        (name,),
+    )
+    if not versions:
+        key = {"family": "artifact_type", "name": name, "version": 1}
+        definition = key | {
+            "spec": {"storage": "none", "table": None, "measures": [], "keep": "while_active"},
+            "status": "standard",
+            "owner": "host",
+            "text": "An Alpha part's content and layout identities and the array it uses.",
+        }
+        log.record(
+            "definition.registered",
+            ("definition", "artifact_type/" + name),
+            key,
+            text=json.dumps(definition, sort_keys=True),
+            node="host",
+        )
+        version = 1
+    else:
+        version = int(versions[0][0])
+    log.record(
+        "artifact.produced",
+        ("artifact", uuid7()),
+        {
+            "type": name,
+            "type_version": version,
+            "identity_kind": "content",
+            "storage": "none",
+            "meaning": "An Alpha part's content and layout identities.",
+            "content_digest": content_hash,
+            "shape": {"layout": layout},
+            "used": [artifact],
+            "held": workspace is not None,
+        },
+        workspace=workspace,
+        node="host",
+    )
+
+
+def _hold_link(
+    log: HostLog, root: Path, workspace: str | None, link: Any, durable: bool, use: str | None
+) -> str:
     """The first body for a semantic identity stays authoritative: it and its relation are held
     here, its file present. Its bytes are proved where they are read (`read_alpha_part`)."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    link = _alpha_part_link(log.read, content_hash, layout)
-    if link is None:
-        return None
     with arrays._writing:
         if not arrays.in_place(root, log.read, str(link[1]), str(link[2])):
             raise DataError("the Alpha part is missing", code="data_layer.part_missing")
         arrays._hold(log, str(link[1]), workspace)
+        if use is not None:
+            name_use(log, str(link[1]), use, workspace)
     arrays._hold(log, str(link[0]), workspace)
     if durable:
         log.flush()
@@ -339,17 +402,32 @@ def kept_alpha_part(content_hash: str, layout: str) -> tuple[str, memoryview] | 
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
     with _array_reader() as (root, read):
-        link = _alpha_part_link(read, content_hash, layout)
+        link = _standing(read, _alpha_part_link(read, content_hash, layout))
         if link is None:
             return None
         digest, artifact, shape = str(link[2]), str(link[1]), link[5]
+        asked = False
 
-        def profile(_sql: str, args: tuple[Any, ...]) -> list[Any]:
+        def profile(sql: str, args: tuple[Any, ...]) -> list[Any]:
+            nonlocal asked
+            if asked:  # the body was not there: the log says whether it was let go since
+                return cast(list[Any], read(sql, args))
+            asked = True
             if args != (digest, arrays.TYPE):
                 raise DataError("the Alpha array profile changed", code="data_layer.part_invalid")
             return [(artifact, "present", shape)]
 
         return digest, arrays.read_packed(root, profile, digest, packed_only=True)
+
+
+def _kept_unless_let_go(content_hash: str, layout: str) -> tuple[str, memoryview] | None:
+    """`kept_alpha_part` for a writer, which makes one that was let go again."""
+    try:
+        return kept_alpha_part(content_hash, layout)
+    except DataError as error:
+        if not is_let_go(error):
+            raise
+        return None
 
 
 def read_alpha_part(content_hash: str, layout: str) -> memoryview:
@@ -376,15 +454,23 @@ def read_alpha_part_table(
     raise DataError("the Alpha part is missing", code="data_layer.part_missing")
 
 
-def hold_alpha_part(content_hash: str, layout: str) -> bool:
-    """Hold an already-linked Alpha body for the publishing workspace without encoding it."""
+def hold_alpha_part(content_hash: str, layout: str, *, also: str | None = None) -> bool:
+    """Hold an already-linked Alpha body for the publishing workspace without encoding it, for the
+    use its layout says and for one it is named for now (`also`): the end of neither takes it."""
     with _once:
         with _held_log() as found:  # released before a held body is waited for
             current = found
         if current is None:
             return False
         log, workspace, root = current
-        return _link(log, root, workspace, content_hash, layout, durable=True) is not None
+        link = _alpha_part_link(log.read, content_hash, layout)
+        if link is None or link[3] != "present":
+            return False
+        _hold_link(log, root, workspace, link, also is None, layout_use(layout))
+        if also is not None:
+            name_use(log, str(link[1]), also, workspace)
+            log.flush()
+        return True
 
 
 def read_alpha_observation_part(
@@ -419,16 +505,16 @@ def alpha_part_body_path(content_hash: str, layout: str) -> Path:
     if staged is not None:
         return staged[1]
     with _array_reader() as (root, read):
-        link = _alpha_part_link(read, content_hash, layout)
+        link = _standing(read, _alpha_part_link(read, content_hash, layout))
         if link is None:
             raise DataError("the Alpha part is missing", code="data_layer.part_missing")
         arrays.in_place(root, read, str(link[1]), str(link[2]))
         return root / "blobs" / str(link[1])
 
 
-def _held_alpha_parts(read: Callable[..., Any], workspace: str) -> dict[tuple[str, str], str]:
+def _held_alpha_parts(read: Callable[..., Any], workspace: str) -> dict[tuple[str, str], set[str]]:
     """The Alpha part relations `workspace` holds with their present, held array bodies, read in
-    one query: each content and layout pair to its body's digest."""
+    one query: each content and layout pair to its bodies' digests."""
     rows = read(
         "SELECT a.content_digest, json_extract(a.shape, '$.layout'), b.content_digest"
         " FROM live_ref l JOIN artifact a ON a.artifact_id = l.artifact_id"
@@ -441,7 +527,10 @@ def _held_alpha_parts(read: Callable[..., Any], workspace: str) -> dict[tuple[st
         " AND d.family = 'artifact_type' AND d.name = 'alpha_part' AND b.body_state = 'present'",
         (workspace,),
     )
-    return {(str(content), str(layout)): str(digest) for content, layout, digest in rows}
+    held: dict[tuple[str, str], set[str]] = {}
+    for content, layout, digest in rows:
+        held.setdefault((str(content), str(layout)), set()).add(str(digest))
+    return held
 
 
 def _import_alpha_parts(root: Path, log: HostLog, folder: Path, workspace: str) -> None:
@@ -465,7 +554,7 @@ def _import_alpha_parts(root: Path, log: HostLog, folder: Path, workspace: str) 
         rows = json.loads(payload)
         if not isinstance(rows, list):
             raise ValueError("not a list")
-        held = _held_alpha_parts(log.read, workspace)
+        held, ended = _held_alpha_parts(log.read, workspace), released(log.read, workspace)
         seen: set[tuple[str, str]] = set()
         for row in rows:
             if not isinstance(row, list) or len(row) != 3:
@@ -481,15 +570,25 @@ def _import_alpha_parts(root: Path, log: HostLog, folder: Path, workspace: str) 
             ):
                 raise ValueError("invalid or duplicate part relation")
             seen.add((content, layout))
-            if held.get((content, layout)) == digest:
+            if digest in held.get((content, layout), ()):
                 continue  # admitted at an earlier start: this workspace holds it and its body
+            known = arrays.profile(log.read, digest)
+            if known is not None and known["body_state"] == "present" and digest in ended:
+                continue  # let go since: the relation stands, and nothing holds the body for it
+            if known is not None and known["body_state"] == "collected":
+                link = _alpha_part_link(log.read, content, layout)
+                if link is None:
+                    _relate(log, workspace, content, layout, known["artifact_id"])
+                elif link[3] == "collected":
+                    arrays._hold(log, str(link[0]), workspace)
+                elif (content, layout) not in held:
+                    _hold_link(log, root, workspace, link, True, layout_use(layout))
+                continue
             body = arrays.read_packed(root, log.read, digest, packed_only=True)
-            if (
-                keep_alpha_part(
-                    content, layout, lambda body=body: body, upgrade_owner=(log, root, workspace)
-                )
-                != digest
-            ):
+            kept = keep_alpha_part(
+                content, layout, lambda body=body: body, upgrade_owner=(log, root, workspace)
+            )
+            if not _one_part(log.read, content, layout, kept, digest):
                 raise ValueError("part relation differs from the held one")
     except (OSError, ValueError, TypeError, json.JSONDecodeError) as error:
         raise DataError(

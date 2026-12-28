@@ -5,6 +5,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const catalog = '../../src/alphalattice/interface/local_application/message_catalog.cjs';
+const messages = fs.existsSync(path.join(__dirname, catalog)) ? require(catalog) : () => ({});
 
 // Create each harness context in one place; only an explicit app directory adds library defaults.
 library.context = function(c, appDir) {
@@ -58,7 +60,7 @@ function library(appDir) {
   library.context(context);
   vm.runInContext(text.slice(from, to) + ';globalThis.out={SHORT,short,LIST_PAGE,LEGEND,LOBBY,param};', context);
   // Formal overlays on pre-bridge source retain the legacy-only context; retire with that base.
-  return {...context.out, BREAKPOINTS, PARAMETER_VALUES, LABELS, MESSAGE_WORDS: fs.existsSync(path.join(__dirname,'../../src/alphalattice/interface/local_application/message_catalog.cjs')) ? require('../../src/alphalattice/interface/local_application/message_catalog.cjs')() : {}};
+  return {...context.out, BREAKPOINTS, PARAMETER_VALUES, LABELS, MESSAGE_WORDS: messages(), MESSAGE_ONE: messages('one')};
 }
 // the Evidence library's builders: the marked section of components.js evaluated inside the
 // harness's own context, so each builder composes that harness's stubs (html, btnAttrs, panel ...)
@@ -96,7 +98,21 @@ function hostRoutes() {
 }
 library.hostRoutes = hostRoutes;
 // the context gains what it does not define itself (a harness may keep its own stub)
+library.countedWords = (c, appDir) => {
+  let words;
+  const actual = () => words ??= library.words(appDir);
+  c.count ??= (value) => actual().count(value);
+  const text = c.t;
+  if (typeof text === 'function') c.t = (key, vars) => {
+    if (!Object.hasOwn(messages('one'), key)) return text(key, vars);
+    const reader = actual();
+    reader.I18N.set(c.I18N?.zh ? 'zh-CN' : 'en');
+    return reader.t(key, vars);
+  };
+};
+
 library.into = (c, appDir) => {
+  library.countedWords(c, appDir);
   c.unsettled ??= (code, words) => String(code).startsWith('local_web.outcome_unknown') ? c.t('local_web.outcome_unknown.word') : words;
   if (!c.refusalParts) {
     const source = fs.readFileSync(path.join(appDir, 'components.js'), 'utf8');
@@ -158,8 +174,8 @@ library.readingSource = (appDir) => {
     ';globalThis.pctNumber=pctNumber;globalThis.pctText=pctText;globalThis.pctFraction=pctFraction;' +
     'globalThis.short=short;globalThis.mono=mono;globalThis.roundDecimalText=roundDecimalText;' +
     'globalThis.CODE_WORDS=CODE_WORDS;globalThis.codeWords=codeWords;' +
-    'globalThis.coded=coded;globalThis.explainCode=explainCode;globalThis.methodWords=methodWords;globalThis.countText=countText;' +
-    'globalThis.pluralText=pluralText;globalThis.whenText=whenText;globalThis.prerequisiteWays=prerequisiteWays;';
+    'globalThis.coded=coded;globalThis.explainCode=explainCode;globalThis.methodWords=methodWords;' +
+    'globalThis.whenText=whenText;globalThis.prerequisiteWays=prerequisiteWays;';
 };
 // A small isolated prerequisite reader for flow harnesses that deliberately keep their own word
 // stubs. Its only UI dependencies are supplied by that harness; tooltip and reader globals stay out.
@@ -215,7 +231,7 @@ library.words = (appDir, routeUrl = null) => {
   library.context(c);
   for (const name of ['html.js', '../data/zh.js', 'i18n.js', 'status.js', 'icons.js', 'tools.js', 'components.js'])
     vm.runInContext(fs.readFileSync(path.join(appDir, name), 'utf8'), c);
-  return vm.runInContext('({MESSAGE_WORDS, I18N, t, said, html, link, coded, badge, countText, actorWords, ACTORS, codeWords, declaredCodeWord, stageOf, stageWord, stateLine, stateOf, signed, typedBtn, refCell, hashCell, locatorCell, codeCell, notRead,refusedRow, refusal, refusalParts, causeLine, evidenceRow, goalReferenceIntegrity, hint, objectRow, stat, figureTile, glyphWord, measureStrip, TONE, EVIDENCE, CODE_WORDS, STATES, STAGES, MESSAGE_KINDS})', c);
+  return vm.runInContext('({MESSAGE_WORDS, I18N, t, said, html, link, coded, badge, count, actorWords, ACTORS, codeWords, declaredCodeWord, stageOf, stageWord, stateLine, stateOf, signed, typedBtn, refCell, hashCell, locatorCell, codeCell, notRead,refusedRow, refusal, refusalParts, causeLine, evidenceRow, goalReferenceIntegrity, hint, objectRow, stat, figureTile, glyphWord, measureStrip, TONE, EVIDENCE, CODE_WORDS, STATES, STAGES, MESSAGE_KINDS})', c);
 };
 // The handover's one-argument Node command also enumerates the public owners. Pytest
 // supplies this JSON directly so its eight harnesses need no extra interpreter process.
@@ -253,7 +269,7 @@ library.tasksPage = function(appDir, recovery) {
     openDialog:(kind,title,body)=>{state.dialog={kind,title,body:String(body)};},
     Settings:{...emptyPage,dailyUpdate:()=>({value:null,refused:''})}, LiveTeam:emptyPage, LiveGoals:emptyPage, LiveModels:emptyPage, LivePlugins:emptyPage,
     LiveFeatureResearch:emptyPage, LiveReview:emptyPage, LiveVerdict:{...emptyPage,shows:()=>false}, LiveHistory:{...emptyPage,shows:()=>false}, LiveStrategies:{...emptyPage,shows:()=>false}, LiveStudy:emptyPage,
-    LiveOverview:emptyPage, LiveRanking:{...emptyPage,shows:()=>false}, LiveRecord:{...emptyPage,shows:()=>false}, LivePrices:{late:()=>null,loaded:()=>'',read(){},report:()=>''}, LiveTries:{...emptyPage,shows:()=>false}, LiveBeside:{...emptyPage,shows:()=>false}, LiveFactors:{...emptyPage,shows:()=>false},
+    LiveOverview:emptyPage, LiveRanking:{...emptyPage,shows:()=>false}, LiveRecord:{...emptyPage,shows:()=>false}, LiveMembers:{...emptyPage,shows:()=>false}, LiveShelf:{...emptyPage,shows:()=>false}, LivePrices:{late:()=>null,loaded:()=>'',read(){},report:()=>''}, LiveTries:{...emptyPage,shows:()=>false}, LiveBeside:{...emptyPage,shows:()=>false}, LiveFactors:{...emptyPage,shows:()=>false},
     LiveResearch:emptyPage,
     LiveActivity:{refresh:async()=>{},markSeen(){},starterOf:()=>'',logLines:()=>[],retained:()=>[]},
     Inspect:{focus:false,selectAddressMode:(_mode,keys)=>c.replaceHash(keys),

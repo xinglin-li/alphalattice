@@ -181,9 +181,6 @@ class SearchHit:
     rowid: int
     channels: tuple[str, ...] = ()
     """The channels that found the chunk: "lexical", "vector" or both, in that order."""
-    likeness: float | None = None
-    """How like the question it is in meaning, as the vector channel scored it; None where that
-    channel did not find it."""
 
 
 @dataclass(frozen=True)
@@ -220,7 +217,6 @@ def fuse(
             hit,
             score=scores[key],
             channels=("lexical",) * (key in words) + ("vector",) * (key in likeness),
-            likeness=likeness.get(key),
         )
         for key, hit in hits.items()
     )

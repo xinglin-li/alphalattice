@@ -1,0 +1,70 @@
+{
+ "title": {
+  "en": "Estimate capacity with execution scenarios",
+  "zh": "基于执行情景估计策略容量"
+ },
+ "names": {
+  "en": [
+   "participation rate",
+   "market impact",
+   "capital capacity",
+   "trade size relative to market volume",
+   "break-even assets under management",
+   "unfilled orders"
+  ],
+  "zh": [
+   "成交占比",
+   "市场冲击",
+   "资金容量",
+   "策略可承载资金规模",
+   "市场成交量占比",
+   "盈亏平衡容量",
+   "未成交订单"
+  ]
+ },
+ "claim": {
+  "en": "Capacity is the scale at which a strategy meets a declared net-performance condition under specified execution assumptions.",
+  "zh": "容量是指在给定执行假设下，策略仍能满足预设净绩效要求的资金规模。",
+  "by": [
+   "frazzini12",
+   "almgren01"
+  ]
+ },
+ "ignored": {
+  "en": "A constant per-trade fee does not reflect market impact or the return forgone on unfilled orders.",
+  "zh": "固定交易费率无法反映市场冲击，也无法覆盖未成交订单的机会成本。",
+  "by": [
+   "frazzini12",
+   "almgren01"
+  ]
+ },
+ "instead": {
+  "en": "Vary capital and participation limits. Model fills, spread and impact, and report how net results change. No product command calculates capacity.",
+  "zh": "设置不同资金规模与成交量参与率上限，模拟成交、买卖价差及市场冲击，并报告净绩效的变化。系统没有计算容量的命令。",
+  "by": [
+   "frazzini12",
+   "almgren01"
+  ],
+  "see": [
+   "model/trading-costs"
+  ]
+ },
+ "fails": {
+  "en": "Capacity depends on the execution policy and liquidity in the sample.",
+  "zh": "容量估计取决于执行规则及样本期流动性。",
+  "by": [
+   "frazzini12",
+   "almgren01"
+  ]
+ },
+ "against": {
+  "en": "Report the range across scenarios, including lower volume and wider spreads.",
+  "zh": "报告各情景下的估计区间，纳入成交量下降、买卖价差扩大的情形。",
+  "by": [
+   "frazzini12",
+   "almgren01"
+  ]
+ },
+ "use": [],
+ "checked": "2026-12-26"
+}

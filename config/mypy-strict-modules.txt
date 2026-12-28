@@ -222,6 +222,10 @@ src/alphalattice/control/task_control/authored_file.py
 src/alphalattice/control/task_control/file_exam.py
 src/alphalattice/control/task_control/model_authoring.py
 src/alphalattice/control/task_control/model_file.py
+src/alphalattice/control/task_control/source_authoring.py
+src/alphalattice/control/task_control/source_child.py
+src/alphalattice/control/task_control/source_rows.py
+src/alphalattice/control/task_control/source_run.py
 src/alphalattice/control/task_control/strategy_authoring.py
 src/alphalattice/control/task_control/strategy_day.py
 src/alphalattice/control/task_control/strategy_file.py
@@ -237,10 +241,12 @@ src/alphalattice/control/product_host/composition/research_delivery.py
 src/alphalattice/control/product_host/composition/company_name_display.py
 src/alphalattice/control/product_host/composition/goals.py
 src/alphalattice/control/product_host/composition/goal_check.py
+src/alphalattice/control/product_host/goals/taking.py
 src/alphalattice/control/product_host/composition/goal_case_routes.py
 src/alphalattice/control/product_host/publication/goals.py
 src/alphalattice/control/product_host/composition/local_web_connection.py
 scripts/run_alphalattice.py
+src/alphalattice/foundation/market_data_ops/runtime/asked_names.py
 src/alphalattice/foundation/market_data_ops/runtime/filing_prices.py
 src/alphalattice/foundation/market_data_ops/runtime/hydration.py
 src/alphalattice/foundation/market_data_ops/sources/filing_price_binding.py
@@ -269,7 +275,9 @@ src/alphalattice/protocols/actor_execution/answers.py
 src/alphalattice/protocols/actor_execution/bundles.py
 src/alphalattice/protocols/plugin_contract/__init__.py
 src/alphalattice/protocols/plugin_contract/contracts.py
+src/alphalattice/protocols/plugin_contract/data_source.py
 src/alphalattice/protocols/plugin_contract/evidence_source.py
+src/alphalattice/protocols/plugin_contract/source_reference.py
 src/alphalattice/foundation/feature_engine/panels/development_input.py
 src/alphalattice/capabilities/quant/cross_section.py
 src/alphalattice/foundation/feature_engine/catalog/authoring_surface.py
@@ -307,3 +315,4 @@ src/alphalattice/capabilities/domain_contracts/bounded_memo.py
 src/alphalattice/investment/alpha_research/experiments/development_chunk_identity.py
 src/alphalattice/kernel/storage/__init__.py
 src/alphalattice/kernel/storage/port.py
+src/alphalattice/kernel/egress/pace.py

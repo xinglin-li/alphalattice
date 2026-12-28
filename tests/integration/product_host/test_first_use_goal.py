@@ -73,10 +73,18 @@ from alphalattice.control.product_host.publication.goals import (
 from alphalattice.control.workspace_runtime.network_access import NetworkAccess, network_access
 from alphalattice.evidence.alternative_evidence.sources.admission import CONSENT
 from alphalattice.foundation.data_layer import history
-from alphalattice.interface.local_application import cli, client, mcp_stdio, thin_cli
+from alphalattice.interface.local_application import (
+    cli,
+    cli_contract,
+    client,
+    mcp_stdio,
+    native_bridge,
+    thin_cli,
+)
 from alphalattice.interface.local_application.cli_contract import (
     DELIVERY_LOST,
     REQUEST_PROVENANCE,
+    ROAD_WAIT_EXPIRED,
     RequestProvenance,
     command,
     refusal_problem,
@@ -105,6 +113,7 @@ from tests._support.earlier_opening import (
 )
 from tests._support.history_fixtures import native_first_use
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.storage_place_checks import assert_storage_places_known
 from tests._support.workspace_reporting import assert_tryout_page
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import _resolved, _Resolver
@@ -120,6 +129,7 @@ SESSION = "00000000-0000-4000-8000-0000000000f1"
 OTHER_SESSION = "00000000-0000-4000-8000-0000000000f2"
 ELSEWHERE = ("1" * 32, "2" * 16)  # a call the same session made in another workspace
 PLANTED = ("3" * 32, "4" * 16)  # its next call there, after the planted gap
+JUDGED = ("e" * 32, "e" * 16, None)
 PLANTED_GAP_US = 5_000_000
 PASSED = ("0af7651916cd43dd8448eb211c80319c", "b7ad6b7169203331")
 """A caller's own trace and span, passed as its TRACEPARENT."""
@@ -389,10 +399,19 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
             conversation=SESSION,
             ended=(resumed + 1, 0),
         )
+        # a session the goal does not list: its call's start names the goal, and its end does not
+        judging, who = (
+            {"command": "strategy judge"},
+            {"caller": ("agent", "b"), "conversation": "b"},
+        )
+        history.call(JUDGED, now, judging | {"goal_id": opened["goal_id"]}, **who)
+        history.call(JUDGED, now, judging, **who, ended=(now + 1, 0))
     goal = history.goal_trace(opened["goal_id"], [SESSION])  # the session that worked for it
     assert not {ELSEWHERE[1], PLANTED[1]} & {call["span_id"] for call in goal["calls"]}
     native = native_first_use(SESSION, now + 1, resumed)  # the spike's records over that gap
     split = history.goal_trace(opened["goal_id"], [SESSION], native, workspace=elsewhere)
+    ends = {call["span_id"]: call["ended_us"] for call in split["calls"]}
+    assert ends[JUDGED[1]] == now + 1
     _assert_each_command_is_one_call(log, before, goal)
     first = split["agent"][0]
     assert (first["started_us"], first["ended_us"]) == (now + 1, resumed)
@@ -419,6 +438,7 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
     ]
     assert breakdown["untraced_flagged_calls"] == len(flagged)
     assert all(c.get("untraced_flagged") for c in flagged)
+    assert_storage_places_known(live.workspace, history.data_root())
 
 
 def _assert_each_command_is_one_call(log: Path, before: int, goal: Any) -> None:
@@ -1095,12 +1115,22 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
         code, settled = _cli(live, *named, *relay)
         assert (code, settled["committee_daily"]) == (0, "ON")
 
-        code, offered = _cli(live, *named, "committee", "ask-daily")
+        code, offered = _cli(
+            live, "--view", "compact", *named, "committee", "ask-daily", envelope=True
+        )
         assert code == 0, offered
-        (question,) = offered["person_questions"]
+        (question,) = offered["data"]["person_questions"]
+        assert all("--goal" not in shlex.split(line) for line in offered["next_commands"].values())
+        directions = question["way_on"]
+        question_ids = []
+        for language in ("en", "zh-CN"):
+            found = re.search(r"--question-id ([0-9a-f-]+)", directions[language])
+            assert found, directions
+            question_ids.append(str(UUID(found[1])))
+        assert question_ids[0] == question_ids[1]
+        assert question_ids[0].startswith(question["question_id"])
         code, settled = _cli(
             live,
-            *named,
             "committee",
             "daily",
             "--enabled",
@@ -1108,7 +1138,7 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             "--person-said",
             "No",
             "--question-id",
-            question["question_id"],
+            question_ids[0],
         )
         assert (code, settled["committee_daily"]) == (0, "OFF")
         return
@@ -3412,50 +3442,157 @@ BRIEF, LONG, LONGEST = "Read today's book", "\U0001f4d6" * 1200, "\U0001f4d6" * 
 
 @pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
 @pytest.mark.parametrize(
-    ("code", "exit_code", "read", "goes_on", "sentence"),
+    ("code", "exit_code", "read", "goes_on", "sentence", "mode"),
     [
-        pytest.param(DELIVERY_LOST, 4, None, True, BRIEF, id="cut-as-it-was-sent"),
-        pytest.param(DELIVERY_LOST, 2, "STATUS", True, BRIEF, id="cut-as-it-followed"),
-        pytest.param("catalog.replace_blocked", 2, None, True, BRIEF, id="held-file"),
+        pytest.param(DELIVERY_LOST, 4, None, True, BRIEF, "ordinary", id="cut-as-it-was-sent"),
         pytest.param(
-            "catalog.replace_blocked", 2, "STATUS", False, BRIEF, id="held-file-with-a-way-on"
+            "local_client.service_not_running",
+            4,
+            "STATUS",
+            True,
+            BRIEF,
+            "ordinary",
+            id="host-stopped-after-work",
         ),
-        pytest.param(DELIVERY_LOST, 4, None, True, LONG, id="cut-as-a-long-one-was-sent"),
-        pytest.param(DELIVERY_LOST, 4, None, True, LONGEST, id="cut-as-the-longest-was-sent"),
-        pytest.param(DELIVERY_LOST, 2, "STATUS", True, LONGEST, id="cut-as-the-longest-followed"),
+        pytest.param(DELIVERY_LOST, 2, "STATUS", True, BRIEF, "ordinary", id="cut-as-it-followed"),
+        pytest.param("catalog.replace_blocked", 2, None, True, BRIEF, "ordinary", id="held-file"),
+        pytest.param(
+            "catalog.replace_blocked",
+            2,
+            "STATUS",
+            False,
+            BRIEF,
+            "ordinary",
+            id="held-file-with-a-way-on",
+        ),
+        pytest.param(
+            DELIVERY_LOST, 4, None, True, LONG, "ordinary", id="cut-as-a-long-one-was-sent"
+        ),
+        pytest.param(
+            DELIVERY_LOST, 4, None, True, LONGEST, "ordinary", id="cut-as-the-longest-was-sent"
+        ),
+        pytest.param(
+            DELIVERY_LOST, 2, "STATUS", True, LONGEST, "ordinary", id="cut-as-the-longest-followed"
+        ),
+        pytest.param(DELIVERY_LOST, 4, None, True, BRIEF, "saved", id="cut-with-output"),
+        pytest.param(ROAD_WAIT_EXPIRED, 3, None, True, BRIEF, "wait", id="wait-exhausted"),
+        pytest.param(
+            "local_client.service_not_running",
+            4,
+            "STATUS",
+            True,
+            BRIEF,
+            "codex-mcp",
+            id="host-stopped-with-mcp-start",
+        ),
+        pytest.param(
+            "local_client.service_not_running",
+            4,
+            "STATUS",
+            True,
+            BRIEF,
+            "codex-terminal",
+            id="host-stopped-with-terminal-start",
+        ),
     ],
 )
 def test_a_first_use_stopped_by_a_fault_prints_its_own_line(
-    tmp_path, monkeypatch, capsys, code, exit_code, read, goes_on, sentence
+    tmp_path, monkeypatch, capsys, code, exit_code, read, goes_on, sentence, mode
 ):
     """A cut connection or a held file leaves the same line to go on, unless a refusal offered its
     own way. A sentence too long for the answer's bound is left for the caller to put back; the
     full view prints it whole."""
 
     def step(*_: Any) -> dict[str, Any]:
-        if exit_code == 4:
+        if exit_code in {3, 4}:
+            if code == "local_client.service_not_running":
+                sent = client._SENT_WORK.get()
+                assert sent is not None
+                sent.latest = {"operation": "EXPERIMENT_RUN", "task_id": TASK["task_id"]}
             raise client.LocalResearchClientError(code) from ConnectionResetError()
         offered = {"next_requests": {"read": {"operation": read, "task_id": TASK["task_id"]}}}
         return {"status": "REFUSED", "failure_code": code, **(offered if read else {})}
 
-    served = SimpleNamespace(workspace=tmp_path, timeout=1.0, goal=None, workspace_purpose=None)
+    workspace = tmp_path
     monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    if mode.startswith("codex-"):
+        monkeypatch.setattr(cli_contract, "os", SimpleNamespace(**{**vars(os), "name": "nt"}))
+        monkeypatch.setenv("CODEX_THREAD_ID", str(UUID(int=1)))
+        monkeypatch.delenv("CLAUDE_CODE_SESSION_ID", raising=False)
+        workspace = tmp_path / "workspace"
+        workspace.mkdir()
+        root_name = "alphalattice-data" if mode == "codex-mcp" else "other-data"
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(native_bridge, "session_project", lambda *_: tmp_path.resolve())
+        monkeypatch.setattr(cli_contract, "data_root", lambda: tmp_path / root_name)
+    served = SimpleNamespace(workspace=workspace, timeout=1.0, goal=None, workspace_purpose=None)
     monkeypatch.setattr(client, "attached", lambda *_, **__: served)
     monkeypatch.setitem(client.AGENT_STEPS, "first-use", step)
     line = ["first-use", "prepare", "--sentence", sentence, "--date", "2026-10-02"]
-    options = ["--workspace", str(tmp_path)]
-    assert cli.main([*options, *line], serve=lambda _: 99) == exit_code
+    options = ["--workspace", str(workspace), "--request-timeout", "37"]
+    saved = tmp_path / "answer file.json"
+    if mode == "saved":
+        line += ["--output", str(saved)]
+    if mode in {"saved", "wait"}:
+        line += ["--max-wait", "43"]
+    sent_line = [*options, *line]
+    original_line = [*options, "--data-root", str(tmp_path / "data root"), *line]
+    assert (
+        cli.main(sent_line, serve=lambda _: pytest.fail("no serve"), original_line=original_line)
+        == exit_code
+    )
     printed = capsys.readouterr().out
     assert len(printed) <= client.BOUNDED_READ_BYTES
-    if goes_on:
-        cli.main([*options, "--view", "full", *line], serve=lambda _: 99)
-        whole = json.loads(capsys.readouterr().out)["next_command"]
-        assert shlex.split(whole)[-len(line) :] == line
     answer = json.loads(printed)
+    if goes_on and mode not in {"saved", "wait"}:
+        cli.main([*options, "--view", "full", *line], serve=lambda _: 99)
+        whole = shlex.split(json.loads(capsys.readouterr().out)["next_command"])
+        assert whole[-len(line) :] == line
+        assert whole[whole.index("--request-timeout") + 1] == "37"
     ways = {*(answer.get("next_commands") or {}), *answer.get("omitted_sections", ())}
     assert answer["failure_code"] == code
-    assert not read or {"read", "next_requests.read"} & ways
+    if mode.startswith("codex-"):
+        requests = answer["next_requests"]
+        assert list(requests) == ["serve", "read"]
+        assert requests["read"] == {"operation": "STATUS", "task_id": TASK["task_id"]}
+        assert "read" not in (answer.get("next_commands") or {})
+        assert shlex.join(["task", "show", TASK["task_id"]]) in answer["detail"]
+        if mode == "codex-mcp":
+            assert answer["next_action"] == "SERVE_WITH_THE_MCP_TOOL"
+            assert requests["serve"] == {
+                "mcp_tool": {
+                    "server": "alphalattice",
+                    "name": "serve_workspace",
+                    "arguments": {"workspace": str(workspace.resolve())},
+                }
+            }
+        else:
+            assert answer["next_action"] == "RUN_TERMINAL_COMMAND_FROM_ANOTHER_TERMINAL"
+            assert requests["serve"] == {"terminal_command": answer["terminal_command"]}
+            assert answer["terminal_command"][-3:] == ["serve", "--no-browser", "--detach"]
+    else:
+        assert not read or {"read", "next_requests.read"} & ways
+        if code == "local_client.service_not_running":
+            commands = answer["next_commands"]
+            assert list(commands) == ["serve", "read"]
+            assert shlex.split(commands["serve"])[-3:] == ["serve", "--no-browser", "--detach"]
+            assert shlex.split(commands["read"])[-3:] == ["task", "show", TASK["task_id"]]
     offered = answer.get("next_command")
+    if mode in {"saved", "wait"}:
+        sent = shlex.split(offered)
+        assert "--request-timeout" in sent
+        assert sent[sent.index("--request-timeout") + 1] == "37"
+        output_index = next(
+            i for i, part in enumerate(sent) if part.partition("=")[0] == "--output"
+        )
+        _, equals, token_value = sent[output_index].partition("=")
+        output = token_value if equals else sent[output_index + 1]
+        unchanged = [part for part in original_line if part not in {"--output", str(saved)}]
+        assert sent[1:output_index] + sent[output_index + (1 if equals else 2) :] == unchanged
+        assert Path(output).is_absolute()
+        if mode == "saved":
+            assert Path(output) == saved.with_name("answer file.wake1.json")
+        return
     if sentence != BRIEF:
         assert offered is None
         offered, line[3] = answer["next_templates"]["first_use"], "<sentence>"
@@ -3544,26 +3681,30 @@ def test_an_updates_plan_a_held_file_refused_prints_itself_again(
 
 @pytest.mark.proves("product_host.an_unfinished_first_use_is_found_again")
 def test_a_task_or_book_with_no_command_names_the_first_use_still_open(live, monkeypatch):
-    """Its answer keeps every field and adds the first use's own line, where it offers no way on,
-    until that first use's hours have passed; goals that cannot be read add nothing."""
+    """Its answer keeps every field and adds the first use's own line for attributed work,
+    until that first use's hours have passed; other Tasks and unreadable Goals add nothing."""
     operations, goals = live.operations, live.operations.goals
     now = [datetime(2026, 10, 2, 15, tzinfo=UTC)]
     monkeypatch.setattr(goals, "clock", lambda: now[0])
     _ask(goals, "first", SESSION)
-    again = first_use_again(live.workspace, goals.first_use())
-    monkeypatch.setattr(type(operations), "status", lambda *_, **__: dict(TASK))
-    monkeypatch.setattr(type(operations), "run", lambda *_, **__: dict(BOOK))
-    for body, request in (
-        (TASK, Request(operation="STATUS", task_id=UUID(int=7))),
-        (BOOK, Request(operation="RUN", spec={"strategy_package_id": "book"})),
-    ):
-        answer = operations.execute(request)
-        assert {key: answer[key] for key in body} == body
-        assert answer["next_command"] == again
+    first = goals.first_use()
+    again, own, other = first_use_again(live.workspace, first), UUID(int=7), UUID(int=8)
+    monkeypatch.setattr(goals.store, "first_use_attributed", lambda _: [{"task_id": str(own)}])
+    for task in (own, other):
+        status, run = ({**answer, "task_id": str(task)} for answer in (TASK, BOOK))
+        monkeypatch.setattr(type(operations), "status", lambda *_, body=status, **__: dict(body))
+        monkeypatch.setattr(type(operations), "run", lambda *_, body=run, **__: dict(body))
+        for body, request in (
+            (status, Request(operation="STATUS", task_id=task)),
+            (run, Request(operation="RUN", spec={"strategy_package_id": "book"})),
+        ):
+            answer = operations.execute(request)
+            assert {key: answer[key] for key in body} == body
+            assert answer.get("next_command") == (again if task == own else None)
 
     def left(answer: dict[str, Any]) -> bool:
         before = dict(answer)
-        goals.offer_first_use_recovery(answer)
+        goals.offer_first_use_recovery(answer, task_id=str(own))
         return answer == before
 
     assert left({"next_requests": {"read": {"operation": "WORKSPACE_SHOW"}}})
@@ -3703,6 +3844,8 @@ def test_a_new_workspaces_serve_goes_on_in_the_unfinished_first_use(
     printed = capsys.readouterr().out.splitlines()
     if goes_on is None:
         assert served == named and printed == []
+        if case == "outside-the-project":
+            assert_storage_places_known(tmp_path / "outside", root)
         return
     assert served == (release / "workspaces" / goes_on).resolve() and on_root == str(root)
     assert bindings.count(served) == 1  # its manifest answers once for its data root

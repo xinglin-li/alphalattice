@@ -54,7 +54,8 @@ STRICT_READERS = {
     ),
     COMPOSITION + "portfolio_operations_upkeep.py": (
         "PortfolioOperationsUpkeep",
-        "_tasks_start_now _tasks_wait",
+        # A set is let go only where no work that still needs it goes unread.
+        "_tasks_start_now _tasks_wait _training_sets_to_end settle_interrupted_ends",
     ),
     COMPOSITION + "portfolio_operations_views.py": (
         "PortfolioOperationsViews",
@@ -73,8 +74,9 @@ STRICT_READERS = {
         "StrategyActivation",
         "standing _newest_book",
     ),
-    # The newest Task of the years behind and of the example's judge say what is done next.
-    COMPOSITION + "years_behind_task.py": ("", "YearsBehindCommand.task YearsBehind._judged"),
+    # The newest Task of a work behind the person's, and of the example's judge, say what is next.
+    COMPOSITION + "behind_task.py": ("", "BehindCommand.task"),
+    COMPOSITION + "years_behind_task.py": ("", "YearsBehind._judged"),
     # A strategy's newest book is chosen for an answer: one that cannot be read may be the newest.
     COMPOSITION + "strategy_board.py": ("", "saved_books"),
     COMPOSITION + "strategy_calibration.py": (

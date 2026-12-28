@@ -1,0 +1,32 @@
+{
+  "name": [
+    "SEC EDGAR",
+    "SEC EDGAR 公告"
+  ],
+  "brings": [
+    "Company filings and their full-text search.",
+    "上市公司公告原文与全文检索。"
+  ],
+  "markets": [
+    "US SEC registrants, including foreign filers",
+    "在美国证券交易委员会提交文件的境内外发行人"
+  ],
+  "first_day": [
+    "Varies by issuer and filing type. XBRL requirements began in 2009.",
+    "因发行人及文件类型而异。XBRL 申报要求始于 2009 年。"
+  ],
+  "key": [
+    "No API key",
+    "无需 API 密钥"
+  ],
+  "cost": [
+    "No charge for public filings",
+    "公开申报文件免收访问费"
+  ],
+  "terms": "https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data",
+  "start": "alphalattice evidence search --file \"question.yaml\"",
+  "setup": [
+    "Prepare a filing question and approve live access when prompted.",
+    "先准备申报文件检索问题，再按提示确认实时访问权限。"
+  ]
+}

@@ -141,6 +141,7 @@ OBSERVED_OPERATIONS: frozenset[str] = OBSERVED_READ_OPERATIONS | frozenset(
         "STRATEGY_DAYS",
         "DATA_TAKE",
         "STRATEGY_JUDGE",
+        "STRATEGY_REPRODUCE",
         "WORKSPACE_PREPARE_CONFIRM",
         "WORKSPACE_PREPARE_PLAN",
         "WAKE_REGISTER",
@@ -151,6 +152,7 @@ OBSERVED_OPERATIONS: frozenset[str] = OBSERVED_READ_OPERATIONS | frozenset(
         "ROAD_CANCEL",
         "DIRECTION_KEEP",
         "DIRECTION_TAKE_BACK",
+        "DATA_FETCH",
     }
 )
 """Previews, submissions, confirmations and Task commands: recorded on entry and
@@ -197,11 +199,11 @@ OPENS_NO_GOAL: frozenset[str] = (
     | OBSERVED_READ_OPERATIONS
     | WORKSPACE_SETTINGS
     | {"COMMITTEE_SUBMIT"}
-    | {"DIRECTION_KEEP", "DIRECTION_TAKE_BACK"}
+    | {"DIRECTION_KEEP", "DIRECTION_TAKE_BACK", "DATA_FETCH"}
 )
 """Research that never opens a goal of its own: a record of itself, workspace settings, what the
-person says of later research, and a committee message, which counts toward its floor's goal or is
-refused."""
+person says of later research, the prices a question needs, and a committee message, which counts
+toward its floor's goal or is refused."""
 
 
 TRIES: frozenset[str] = frozenset(

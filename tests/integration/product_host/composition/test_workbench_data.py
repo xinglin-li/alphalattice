@@ -8,6 +8,7 @@ import pytest
 
 from alphalattice.control.product_host.composition import workbench_data
 from alphalattice.control.product_host.composition.workbench_data import read_workbench_data
+from alphalattice.control.product_host.data_preparation import left_out
 from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedReadbacks
 from alphalattice.interface.local_application.web import LocalWebError
 
@@ -58,6 +59,7 @@ def _operations(record, *, small=False, **more_aside):
         readbacks=VerifiedReadbacks(),
         todays={},
         workspace_session=SimpleNamespace(workspace=None),
+        plugins=SimpleNamespace(kept_tables=lambda: [OWN]),
     )
 
 
@@ -70,6 +72,7 @@ def held(monkeypatch):
         sector_classifications=lambda _: {"aaa": "Technology", "bbb": "Materials"},
     )
     monkeypatch.setattr(workbench_data, "FeatureStateRepository", lambda *_, **__: state)
+    monkeypatch.setattr(left_out, "market_store", lambda market: market)  # its market stands
     monkeypatch.setattr(workbench_data, "company_names", lambda *_: NAMES)
     state.written = 1
     monkeypatch.setattr(workbench_data.coverage, "written", lambda _: (state.written,))
@@ -86,6 +89,7 @@ def held(monkeypatch):
     return state
 
 
+OWN = {"source": "mine", "kind": "prices", "whose": "prices.csv", "through": "2026-12-21"}
 PREPARED = SimpleNamespace(active_manifest_revision="r", last_checked_at=CHECKED)
 
 
@@ -174,7 +178,8 @@ def test_what_the_workspace_does_not_hold_is_left_out_and_an_unprepared_one_says
         ("filings", 0, None),
     ]
     assert read["filings"] == 0
-    assert read_workbench_data(_operations(None), {}) == {"status": "NOT_PREPARED"}
+    unprepared = read_workbench_data(_operations(None), {})  # a source needs no list before it
+    assert unprepared == {"status": "NOT_PREPARED", "sources": [OWN]}
     for query in ({"day": ["2026-12-16"]}, {"language": ["fr"]}):
         with pytest.raises(LocalWebError):
             read_workbench_data(_operations(PREPARED), query)

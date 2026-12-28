@@ -25,6 +25,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     resolve_workspace_model_lifecycle,
     update_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import admission_waits_for
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     PROFILE,
     factor_input_paths,
@@ -598,11 +599,7 @@ class ModelTrainingInputApplication:
                         and previous.input_binding_hash != plan.input_binding_hash
                     ):
                         replaced.append(existing)
-                if existing.lifecycle not in {
-                    TaskLifecycle.SUCCEEDED,
-                    TaskLifecycle.BLOCKED,
-                    TaskLifecycle.CANCELLED,
-                }:
+                if admission_waits_for(existing):
                     raise ValueError(
                         f"model_training.finish_or_recover_existing_task:{existing.task_id}"
                     )

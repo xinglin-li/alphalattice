@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:9639a068cb89936df31f8293585e5de1561b038e98ed93aa7f08836a10d384f3",
+   "successor": "blake3:7faf59e5e1e11c6e2d9b507e2551ac834f797b2f354d6e4d00469c1cf864cba1",
+   "change": "A day whose worker died goes on, and a rule's sentence comes from its one home",
+   "reason": "a stopped update held its day for ever, and one English sentence stood on a Chinese page"
+  }
+ ]
+}

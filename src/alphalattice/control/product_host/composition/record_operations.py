@@ -30,7 +30,7 @@ from alphalattice.control.product_host.composition.strategy_scorecards import (
     version_names,
 )
 from alphalattice.control.product_host.composition.task_kinds import PORTFOLIO_UPDATE_TASK_KIND
-from alphalattice.control.product_host.composition.work_process import process_of
+from alphalattice.control.product_host.composition.work_process import process_of, scripts_of
 from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
     session_work_operation,
@@ -243,12 +243,18 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, object]:
     )
 
 
+_ASKED: Final = frozenset(
+    {"kind", "state", "words", "cursor", "id", "day", "tz", "done", "member", "version"}
+)
+"""What the page may ask of the list."""
+
+
 def read_workbench_record(host: _Host, query: Mapping[str, list[str]]) -> dict[str, object]:
     """The page's read: a page of the list, or one entry by its id, each as the commands answer it
     with what its row needs beside (`_faced`); or how many works stand each way (`states`)."""
     if set(query) == {"states"}:
         return _states(host)
-    if set(query) - {"kind", "state", "words", "cursor", "id", "day", "tz", "done"}:
+    if set(query) - _ASKED:
         raise LocalWebError("workbench.query_field_unknown")
     days = _days(query)
     if (last := _optional(query, "done")) is not None:
@@ -259,7 +265,13 @@ def read_workbench_record(host: _Host, query: Mapping[str, list[str]]) -> dict[s
     if (work := _optional(query, "id")) is not None:
         entry = show(host, work, faced=True)
         steps = _steps_known(host, entry)
-        return entry if steps is None else entry | {"process": steps.count()}
+        if steps is None:
+            return entry
+        return entry | {
+            "process": steps.count(),
+            "paused_seconds": steps.paused_seconds(),
+            "later": [one["said"] for one in steps.later()],
+        }
     for name, known in (("kind", KINDS), ("state", STATES)):
         if asked[name] is not None and asked[name] not in known:
             raise LocalWebError(f"local_web.query_parameter_invalid:{name}")
@@ -271,19 +283,38 @@ def read_workbench_record(host: _Host, query: Mapping[str, list[str]]) -> dict[s
         cursor=asked["cursor"],
         faced=True,
         done_on=days,
+        under=_under(query),
     )
+
+
+def _under(query: Mapping[str, list[str]]) -> dict[str, set[int]] | None:
+    """The works of the member asked for by their ids, each with the versions it had; of one version
+    alone where that is named."""
+    from ....interface.local_application.project_team import project_team  # lazy: on use
+    from .committee import reads_bundles  # lazy: on use
+
+    member, version = _optional(query, "member"), _optional(query, "version")
+    if member is None or (opened := opened_log()) is None:
+        return None
+    if version is not None and not version.isdecimal():
+        raise LocalWebError("local_web.query_parameter_invalid:version")
+    team = project_team(*opened)
+    if (one := team.member(member)) is None:
+        return {}
+    works = team.works(one, reads_bundles(one.key))
+    return {work: at for work, at in works.items() if version is None or int(version) in at}
 
 
 def read_workbench_process(host: _Host, query: Mapping[str, list[str]]) -> dict[str, object]:
     """The page's read of how a goal's work was done: every step it took, a long text of it cut,
-    or one step whole by its key (`step`); or of several goals (`of`) how many each took and how
-    many were lost."""
+    or one step whole by its key (`step`); or of several goals (`of`) how many each took, how many
+    were lost and how long it paused."""
     if set(query) - {"goal_id", "step"} and set(query) != {"of"}:
         raise LocalWebError("workbench.query_field_unknown")
     if works := query.get("of"):
         if len(works) > _COUNTED:
             raise LocalWebError("local_web.query_parameter_invalid:of")
-        taken = {work: _steps_known(host, show(host, work, faced=True)) for work in works}
+        taken = {work: steps_of(host, work) for work in works}
         counts = {work: None if one is None else one.tally() for work, one in taken.items()}
         return {"status": "PROCESS_COUNTS", "works": counts}
     entry = show(host, named(query, "goal_id"), faced=True)
@@ -295,6 +326,11 @@ def read_workbench_process(host: _Host, query: Mapping[str, list[str]]) -> dict[
     if (step := steps.whole(key)) is None:
         raise LocalWebError("local_web.query_parameter_invalid:step")
     return {"status": "PROCESS_STEP", "id": entry["id"], "step": step}
+
+
+def steps_of(host: _Host, work: str) -> ProcessPage | None:
+    """The steps of a goal; None for one whose record cannot be read."""
+    return _steps_known(host, show(host, work, faced=True))
 
 
 def _steps_taken(host: _Host, entry: Mapping[str, Any]) -> ProcessPage | None:
@@ -367,6 +403,19 @@ def _done_by_day(host: _Host, last: int, days: _Days) -> dict[str, object]:
     }
 
 
+def goals_listed(log: HostLog, workspace: str) -> tuple[Entry, ...]:
+    """Every goal the list holds, the last moved first."""
+    held = entries(log, holds=_listed, workspace=workspace).entries
+    return tuple(one for one in held if one.source == "goal")
+
+
+def listed_works(log: HostLog, workspace: str) -> frozenset[str]:
+    """The ids of every work the list holds."""
+    return frozenset(
+        one.subject for one in entries(log, holds=_listed, workspace=workspace).entries
+    )
+
+
 def listing(
     host: _Host,
     *,
@@ -377,6 +426,7 @@ def listing(
     limit: int = PAGE,
     faced: bool = False,
     done_on: _Days | None = None,
+    under: Mapping[str, int | None] | None = None,
 ) -> dict[str, object]:
     """A page of this workspace's entries, the last moved first.
 
@@ -389,6 +439,7 @@ def listing(
         limit: How many rows at most.
         faced: Whether each row is for the Workbench's page (`_faced`).
         done_on: The reader's days; where they name one, only what has something done on it.
+        under: Only these works, each with the version of a member it ran under.
 
     Returns:
         The rows, how many of each kind the workspace holds, or the day asked for, whatever else
@@ -404,7 +455,7 @@ def listing(
     log, workspace = opened
     folder = host.workspace_session.workspace
     on = None if done_on is None else done_on.asked
-    sifted = state is not None or bool(words and words.split()) or on is not None
+    sifted = bool(state or (words and words.split()) or on is not None or under is not None)
     page = entries(
         log,
         holds=_listed,
@@ -429,6 +480,12 @@ def listing(
         rows = [found for found in rows if kind in (None, found[0].kind)]
     if sifted:
         rows = [found for found in rows if _asked_for(found[1], state, words)]
+        if under is not None:
+            rows = [
+                (one, row | {"versions": sorted(under[one.subject])})
+                for one, row in rows
+                if one.subject in under
+            ]
         total = len(rows)
         if after is not None:
             rows = [found for found in rows if (found[0].moved_seq, found[0].opened_seq) < after]
@@ -480,6 +537,8 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
     body = row | _rest(log, entry, goal, row, page, language, host.workspace_session.workspace)
     body |= _about(log, entry, goal, body["rests_on"], host)
     body |= _weighed(entry, page, body["tries_list"], host.workspace_session.workspace, language)
+    if goal is not None and not (faced or export) and (ran := scripts_of(host, goal)):
+        body["scripts"] = ran
     if goal is not None:
         reviews = [ref.request.get("review_publication_hash") for ref in goal.references]
         for review in dict.fromkeys(filter(None, reviews)):
@@ -501,6 +560,18 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
     if goal is not None:  # its own page, drawn once, with this entry
         document = str(host.goals.exported(goal, "HUMAN", entry=body)["html"])
     return answer | {"html": document or _framed(host, body, record)}
+
+
+def entry_title(work: str) -> tuple[str, str] | None:
+    """The one entry of this workspace with that id, or the end of it: its id and its title."""
+    if len(work) < SHORT or (opened := opened_log()) is None:
+        return None
+    log, workspace = opened
+    page = entries(log, work=work.lower())
+    here = [one for one in page.entries if one.workspace == workspace]
+    if len(here) != 1:
+        return None
+    return here[0].subject, _title(here[0], page) or here[0].subject
 
 
 def goal_entry(goal: Goal, workspace: Path) -> dict[str, Any]:
@@ -705,13 +776,18 @@ def _row(
         "state": standing,
         "reason": reason,
         "reason_code": code,
-        "word": next((one for one in _WORD_ORDER if one in came), "none"),
+        "word": _first_of(came),
         "tries": len(came),
         "passed": came.count("passed"),
         "opened_at": _moment(entry.opened_us),
         "moved_at": _moment(entry.moved_us),
         "finished_at": ended,
     }
+
+
+def _first_of(came: Sequence[str]) -> str:
+    """The one word of several tests: the first of theirs in the order they lead in."""
+    return next((one for one in _WORD_ORDER if one in came), "none")
 
 
 def _of_the_host(entry: Entry) -> bool:
@@ -749,6 +825,8 @@ def _by_itself(
     if asked:
         said["asked"] = ("\uff1b" if language == "zh" else "; ").join(asked)
         said["conclusion"] = came_said(asked.values(), language)
+        came = [one.state for one in asked.values()]
+        said |= {"word": _first_of(came), "passed": came.count("passed")}
         said["lesson"] = next(iter(_lessons(entry)), None)
     return said
 
@@ -1295,5 +1373,5 @@ def _moment(at_us: int) -> str:
     return datetime.fromtimestamp(at_us / 1e6, UTC).isoformat()
 
 
-__all__ = ["PAGE", "STATES", "goal_entry", "listing", "read_workbench_process"]
+__all__ = ["PAGE", "STATES", "entry_title", "goal_entry", "listing", "read_workbench_process"]
 __all__ += ["read_workbench_record", "route", "show"]

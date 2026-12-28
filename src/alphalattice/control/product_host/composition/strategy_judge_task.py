@@ -17,9 +17,9 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import count
-from operator import itemgetter
+from operator import attrgetter, itemgetter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, Self
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
@@ -44,6 +44,7 @@ from alphalattice.control.product_host.publication.goals import (
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
+from alphalattice.control.product_host.scripts import runs
 from alphalattice.control.task_control.authored_file import (
     AuthoredFile,
     Kind,
@@ -81,12 +82,13 @@ from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
-from alphalattice.foundation.data_layer import experiences, history
+from alphalattice.foundation.data_layer import experiences, history, scripts
 from alphalattice.foundation.data_layer.history_entries import studies as finished_studies
 from alphalattice.foundation.data_layer.history_file_research import (
     Research,
     ResearchTry,
     files_of,
+    parent_result,
     research,
     researched,
 )
@@ -113,10 +115,12 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     enter,
     join,
     ledger,
+    said_in_scripts,
     start,
     versions,
 )
 from alphalattice.foundation.data_layer.history_work_facts import work_facts
+from alphalattice.foundation.data_layer.tables import looks
 from alphalattice.foundation.feature_engine.runtime.dated_days import (
     MEMBERS_KNOWN,
     REFERENCE_NOT_IN,
@@ -133,6 +137,9 @@ from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, entry, worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.portfolio_research_fields import (
+    STRATEGY_JUDGE_ENTRY_FIELDS,
+)
 from alphalattice.interface.local_application.record_report import short, spoken, work_name
 from alphalattice.interface.local_application.request_offers import join as command_line
 from alphalattice.interface.local_application.request_offers import shell
@@ -165,6 +172,7 @@ from alphalattice.kernel.identity import (
     identity_blake3,
     tagged_blake3,
 )
+from alphalattice.kernel.telemetry import resolved_input
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.publication.goals import GoalStore
@@ -179,14 +187,9 @@ if TYPE_CHECKING:
     from .goals import GoalApplication
     from .operation_route_families import WorkspaceOperationCall
 
-_STAGE: Final = "judge"
-_INPUT: Final = "strategy-judge"
-_KEPT: Final = ".judging"
+KEPT_IN: Final = ".judging"
 """Where an open try keeps its answers, in its file's folder by its id, until it ends."""
 _HOST: Final = ("host", "host")
-_VERIFIER: Final = f"{STRATEGY_JUDGE_TASK_KIND}.{_STAGE}"
-_WORKFLOW_ID = tagged_blake3(identity_blake3(canonical_json([_STAGE]).encode()))
-_VERIFIER_ID = tagged_blake3(identity_blake3(canonical_json([_VERIFIER]).encode()))
 EXAMPLE_IDEA: Final = (
     "The companies of the Nasdaq-100 that rose most over the last year, its last month left out,"
     " go on rising for a while."
@@ -194,7 +197,7 @@ EXAMPLE_IDEA: Final = (
 EXAMPLE_CHANCE: Final = 0.4
 """The example's idea, and how likely we think it is to lead its own list over the years it is
 judged on."""
-_MACHINES: Final = frozenset({NO_ROOM, UNHELD})
+MACHINES: Final = frozenset({NO_ROOM, UNHELD})
 """What a child is refused with for this computer's want, not its file's: the try stays open."""
 COMPARED: Final = 5
 """The most tries one comparison holds."""
@@ -205,7 +208,7 @@ _FAULTS: Final = {
 }
 
 
-class _Judge(NamedTuple):
+class Judge(NamedTuple):
     """How one kind of file is judged and its scorecard read."""
 
     kind: Kind[Any]
@@ -235,7 +238,7 @@ class _Judge(NamedTuple):
 _JUDGES: Final = {
     judge.kind.noun: judge
     for judge in (
-        _Judge(
+        Judge(
             STRATEGY,
             strategy_trial.JUDGE,
             {"bps_per_side": strategy_trial.COST_BPS_PER_SIDE},
@@ -247,7 +250,7 @@ _JUDGES: Final = {
             "StrategyScorecard",
             "Judge a strategy's file over the past beside holding its own list.",
         ),
-        _Judge(
+        Judge(
             MODEL,
             model_trial.JUDGE,
             {},
@@ -263,7 +266,7 @@ _JUDGES: Final = {
 }
 
 
-def _judge_of(said: Mapping[str, Any]) -> _Judge:
+def judge_of(said: Mapping[str, Any]) -> Judge:
     """The judge of what a request, a Task's input or a scorecard is of."""
     return _JUDGES[said.get("kind", STRATEGY.noun)]
 
@@ -284,46 +287,93 @@ class _Operations(_Host, Protocol):
     def goals(self) -> GoalApplication: ...
 
 
+class Declared(NamedTuple):
+    """What a kind of Task over one try is, the same for each of them."""
+
+    stage: str
+    input: str
+    goal: str
+    deliverable: Callable[[Judge], str]
+    summary: Callable[[Judge], str]
+    stopped: str
+    """The code of a stop no other names."""
+
+    def ids(self, kind: str) -> tuple[str, str, str]:
+        """Its verifier's name, and its verifier and its workflow by their hashes."""
+        verifier = f"{kind}.{self.stage}"
+        by_hash = (
+            tagged_blake3(identity_blake3(canonical_json([name]).encode()))
+            for name in (verifier, self.stage)
+        )
+        return (verifier, *by_hash)
+
+
 class StrategyJudgeCommand:
     """Judge one entered file on a Task worker."""
 
     command_kind = task_kind = STRATEGY_JUDGE_TASK_KIND
     replans = (TaskReplan(task_kind=STRATEGY_JUDGE_TASK_KIND, admitting="STRATEGY_JUDGE"),)
+    declared = Declared(
+        "judge",
+        "strategy-judge",
+        "JUDGE_STRATEGY_FILE",
+        attrgetter("deliverable"),
+        attrgetter("summary"),
+        "strategy_judge.stopped",
+    )
 
     def __init__(self, host: _Host, entered: Mapping[str, str] | None = None) -> None:
         """Bind the workspace, and the try and file a request entered."""
         self.host, self.entered = host, entered
         self.session = host.workspace_session
         self.clock = host.dispatcher.clock
+        self._verifier, self._verifier_id, self._workflow_id = self.declared.ids(self.task_kind)
 
-    def for_try(self, trial: str, file: AuthoredFile) -> StrategyJudgeCommand:
+    def for_try(self, trial: str, file: AuthoredFile) -> Self:
         """Bind an entered try and its file."""
         named = _JUDGES[file.kind.noun].named
-        return StrategyJudgeCommand(self.host, {"trial": trial, "file": file.hash, **named})
+        return type(self)(self.host, {"trial": trial, "file": file.hash, **named})
 
-    def admit(self) -> CommandAdmission:
-        """Admit the entered try; one already admitted joins its Task."""
+    def under_way(self, trial: str, file: str) -> UUID | None:
+        """The Task that judges this try now; None where none does, as for one that stopped."""
+        for judge in _JUDGES.values():
+            own = StrategyJudgeCommand(self.host, {"trial": trial, "file": file, **judge.named})
+            envelope, _, plan = own._work()
+            found = self.session.task_control_registry.duplicate_admission(
+                input_envelope=envelope, plan=plan
+            )
+            if found is not None:
+                return found.record.task_id
+        return None
+
+    def _work(self) -> tuple[TaskInputEnvelope, ResearchGoal, ResearchPlan]:
+        """What the entered try's Task is: its input, what it is for and its one step."""
         assert self.entered is not None
-        judge = _judge_of(self.entered)
+        judge, declared = judge_of(self.entered), self.declared
         envelope = TaskInputEnvelope.create(
-            task_kind=STRATEGY_JUDGE_TASK_KIND, input_schema_id=_INPUT, payload=dict(self.entered)
+            task_kind=self.task_kind, input_schema_id=declared.input, payload=dict(self.entered)
         )
         goal = ResearchGoal.create(
-            goal_kind="JUDGE_STRATEGY_FILE",
+            goal_kind=declared.goal,
             input_hash=envelope.input_hash,
-            deliverable_kind=judge.deliverable,
-            summary=judge.summary,
+            deliverable_kind=declared.deliverable(judge),
+            summary=declared.summary(judge),
         )
         plan = ResearchPlan.create(
             goal_hash=goal.goal_hash,
-            workflow_definition_hash=_WORKFLOW_ID,
-            verifier_catalog_hash=_VERIFIER_ID,
+            workflow_definition_hash=self._workflow_id,
+            verifier_catalog_hash=self._verifier_id,
             work_items=(
                 WorkItemDefinition.create(
-                    stage_id=_STAGE, dependency_ids=(), verifier_id=_VERIFIER
+                    stage_id=declared.stage, dependency_ids=(), verifier_id=self._verifier
                 ),
             ),
         )
+        return envelope, goal, plan
+
+    def admit(self) -> CommandAdmission:
+        """Admit the entered try; one already admitted joins its Task."""
+        envelope, goal, plan = self._work()
         admission = self.session.task_control_registry.admit(
             input_envelope=envelope, goal=goal, plan=plan, observed_at=self.clock()
         )
@@ -342,7 +392,7 @@ class StrategyJudgeCommand:
     def compatibility(self, task: TaskRecord) -> TaskExecutionCompatibility:
         """Bind a recovery to the judge that began the try."""
         return self.session.workflow_compatibility(
-            task, contract=_judge_of(task.input.payload).contract, workflow=_WORKFLOW_ID
+            task, contract=judge_of(task.input.payload).contract, workflow=self._workflow_id
         )
 
     def execute_stage(
@@ -351,7 +401,7 @@ class StrategyJudgeCommand:
         """Judge the try and keep its scorecard; a stop leaves both open."""
         payload = task.input.payload
         try:
-            digest = self._judge(_judge_of(payload), str(payload["trial"]), str(payload["file"]))
+            digest = self._judge(judge_of(payload), str(payload["trial"]), str(payload["file"]))
         except MemoryError:
             return StageExecutionResult(
                 StageDisposition.BLOCKED, failure_code=MEMORY_ALLOCATION_REFUSED
@@ -360,21 +410,21 @@ class StrategyJudgeCommand:
             code = (
                 error.code
                 if isinstance(error, StrategyRefused)
-                else public_failure(error, "strategy_judge.stopped")
+                else public_failure(error, self.declared.stopped)
             )
             return StageExecutionResult(StageDisposition.BLOCKED, failure_code=code)
         return StageExecutionResult(
             StageDisposition.READY,
             evidence=(
                 TaskEvidence(
-                    evidence_kind=_VERIFIER,
+                    evidence_kind=self._verifier,
                     reference=f"playpen://{CATEGORY}/{digest}",
                     content_hash=digest,
                 ),
             ),
         )
 
-    def _judge(self, judge: _Judge, trial: str, file: str) -> str:
+    def _judge(self, judge: Judge, trial: str, file: str) -> str:
         """Run the try to its end and answer with its scorecard's digest."""
         workspace, kind = self.session.workspace, judge.kind
         log, held = ledger()
@@ -382,7 +432,7 @@ class StrategyJudgeCommand:
             return ended.scorecard
         checked = kept(resolve_confined(workspace, kind.checked), file, kind)
         running = start(log, held, trial, file, judge=judge.version, costs=judge.costs, actor=_HOST)
-        folder = make_confined_parents(workspace, f"{kind.folder}/{_KEPT}/{trial}/any").parent
+        folder = make_confined_parents(workspace, f"{kind.folder}/{KEPT_IN}/{trial}/any").parent
         try:
             scorecard = judge.judge(
                 workspace,
@@ -407,7 +457,7 @@ class StrategyJudgeCommand:
                 shutil.rmtree(folder)  # it asked nothing: it reads another moment, once they are in
             raise
         except StrategyRefused as error:
-            if error.code in _MACHINES:
+            if error.code in MACHINES:
                 raise
             digest = self._publish(_did_not_run(judge, checked, running, error))
             fault = _FAULTS.get(error.code, FileFault.REFUSED_ANSWER)
@@ -468,7 +518,7 @@ class StrategyJudgeCommand:
         through = sessions_held(workspace)[1]
         listed = blake3_filename(list_revision).rpartition("-")[2][:12]
         folder = make_confined_parents(
-            workspace, f"{STRATEGY.folder}/{_KEPT}/{trial}/{listed}/any"
+            workspace, f"{STRATEGY.folder}/{KEPT_IN}/{trial}/{listed}/any"
         ).parent
         if (digest := year_shown(log, trial, through, list_revision)) is not None:
             document = self.later_days(digest)  # it had ended before this start
@@ -558,11 +608,19 @@ class StrategyJudgeCommand:
             ),
             opened=year_opened(ledger()[0], trial),
         )
-        judge = _judge_of(scorecard)
+        judge = judge_of(scorecard)
         if "before_it" in scorecard:
             scorecard |= {"before_it": _as_judged(self.session.workspace, scorecard["before_it"])}
         since = days_since(scorecard["file"])
         read = judge.read_scorecard(scorecard, standing, shut, since)
+        if judge.kind is STRATEGY and (
+            warning := _cash_warning(self.session.workspace, trial, scorecard)
+        ):
+            read["warnings"] = [*read.get("warnings", ()), warning]
+        if (tried := said_in_scripts(ledger()[0], trial)) is not None:
+            read["files_tried"]["in_scripts_as_agent_said"] = tried
+            said = str(worded("strategy_judge.said_in_scripts")).format(tried=f"{tried:,}")
+            read["in_words"] = [*read["in_words"], said]
         return {"status": "JUDGED", "trial": trial} | read
 
     def status(
@@ -579,6 +637,36 @@ class StrategyJudgeCommand:
         if projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
             return refused(projection.latest_failure_code)
         return {}
+
+
+def _cash_warning(
+    workspace: Path, trial: str, scorecard: Mapping[str, Any]
+) -> dict[str, str] | None:
+    """Read the cash share of this try and, when held, of the exact try it changed."""
+    cash = scorecard.get("strategy", {}).get("cash")
+    sessions = scorecard["span"].get("sessions")
+    if cash is None or cash <= 0.1 or not sessions:
+        return None
+    code = "strategy_judge.cash_held"
+    log, held = ledger()
+    before = None
+    if (parent := parent_result(log, held, trial)) is not None and parent.lead is not None:
+        try:
+            previous = kept_line(workspace, parent.scorecard)
+        except (ValueError, LookupError, OSError):
+            pass  # A copied workspace may hold this result without its predecessor.
+        else:
+            before = previous.get("strategy", {}).get("cash")
+    slots = {"cash": f"{cash:.1%}", "sessions": sessions}
+    if before is None:
+        detail = str(worded(code, slots=slots))
+    else:
+        detail = str(
+            worded("strategy_judge.cash_beside", slots=slots | {"before": f"{before:.1%}"})
+        )
+        if cash != before:
+            detail += " " + str(worded("strategy_judge.cash_effect"))
+    return {"code": code, "detail": detail}
 
 
 def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
@@ -602,7 +690,7 @@ def _as_judged(workspace: Path, before: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _did_not_run(
-    judge: _Judge, file: AuthoredFile, trial: RunningTry, error: StrategyRefused
+    judge: Judge, file: AuthoredFile, trial: RunningTry, error: StrategyRefused
 ) -> dict[str, Any]:
     """The scorecard of a try its own file stopped: what was wrong, and what to change."""
     return judge.named | {
@@ -620,21 +708,25 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     workspace = operations.workspace_session.workspace
     name = str(request.strategy_file)
     now_us = world_reads.cutoff(utc_now())
-    kind = _judge_of({} if request.file_kind is None else {"kind": request.file_kind}).kind
+    kind = judge_of({} if request.file_kind is None else {"kind": request.file_kind}).kind
     shown = kind.shown(name)
     try:
         file = checked_file(workspace, name, kind)
+        resolved_input("strategy_file", name, name)
         log, held = ledger()
         provenance = REQUEST_PROVENANCE.get()
         actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
         open_goal = operations.goals.attributed_goal(provenance)
         goal = None if open_goal is None else str(open_goal.goal_id)
-        entered = (request.strategy_idea, request.strategy_label, request.strategy_chance)
+        works, tried = runs.work_of(operations), request.tried_in_scripts
+        idea, label, chance = (getattr(request, field) for field in STRATEGY_JUDGE_ENTRY_FIELDS)
+        entered = (idea, label, chance)
         if None in entered:
             trial = newest_try(log, held, file.hash)
             if trial is None or any(part is not None for part in entered):
                 return refused("strategy_judge.entry_needed")
-            join(log, held, trial, goal, actor=actor)
+            compared = None if tried is None else (*works, tried)
+            join(log, held, trial, goal, compared=compared, actor=actor)
             return _went_on(operations, file, trial, file_result(log, trial))
         if file.universe != LIST:
             return refused("strategy_judge.list_not_held") | {
@@ -646,8 +738,11 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         ahead = file.ahead if isinstance(file, ModelFile) else 0
         span = strategy_trial.judged_span(workspace, file.learns, now_us=now_us, ahead=ahead)
         weighed = request.strategy_considered
+        if tried is None and scripts.unsaid(log.read, held, *works):
+            return refused("strategy_judge.script_tries_needed")
         entry = replace(
             _entry(entered, file, span, now_us, goal),
+            scripts=None if tried is None else (*works, tried),
             parent=request.changed_from or _source_of(log, held, file),
             change=request.strategy_change,
             considered=None
@@ -686,7 +781,12 @@ def _went_on(
     if standing is not None:
         asked = _still_asked(operations.goals, operations.workspace_session.workspace, trial)
         return command.answer(trial, standing) | asked
-    sent = operations.dispatcher.submit(command)
+    return sent_to_its_task(operations.dispatcher, command, trial)
+
+
+def sent_to_its_task(dispatcher: Any, command: StrategyJudgeCommand, trial: str) -> dict[str, Any]:
+    """Send a command over one try, and answer with its Task and the read that follows it."""
+    sent = dispatcher.submit(command)
     if sent.task_id is None:
         return dict(sent.answer())
     task_id = str(sent.task_id)
@@ -717,12 +817,16 @@ def _still_asked(goals: GoalApplication, workspace: Path, trial: str) -> dict[st
         return {}
     own = session_work_operation(goal.declaration) is None
     asked = goal_history.sentence(goal) or (goal.declaration.objective if own else None)
-    told = "" if asked is None else str(worded("strategy_judge.question_asked")).format(asked=asked)
+    told = (
+        ""
+        if asked is None
+        else str(worded("strategy_judge.question_asked")).format(asked=asked) + " "
+    )
     end = str(workspace / "output" / goal_id / f"ending-{made}.yaml")
     show = ["--view", "summary", "goal", "show", goal_id, "--save-declaration", end]
     return {
         "next_action": "JUDGE_THE_NEXT_VERSION_OR_CLOSE",
-        "detail": str(worded("strategy_judge.next_version")).format(count=made, asked=told).strip(),
+        "detail": str(worded("strategy_judge.next_version")).format(count=made, asked=told),
         "next_commands": {
             "close": command_line([*entry(workspace), *show], shell()),
             "send": command_line([*entry(workspace), "request", "--file", end], shell()),
@@ -823,9 +927,16 @@ def _not_given(entry: FileEntry) -> dict[str, Any]:
     return {"not_given": named, "detail": said} if named else {}
 
 
+def reproduce(call: WorkspaceOperationCall[Any]) -> dict[str, Any]:
+    """Send a kept verdict to the Task that works it out again."""
+    sent: dict[str, Any] = call.operations.reproduce_task.send(str(call.request.strategy_trial))
+    return sent
+
+
 def read_research(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     """A goal's research from its question to its last try, or the workspace's loose tries for no
-    goal, as known at the request's known time; refused by name for a goal not held then."""
+    goal, as known at the request's known time; refused by name for a goal not held then. A try
+    being judged now names its Task (`judged_by`)."""
     request, operations = call.request, call.operations
     known = request.experience_known_at
     try:
@@ -837,6 +948,10 @@ def read_research(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         )
     except DataError as error:  # the read's own code, or the history unavailable
         return refused(public_failure(error, "experience.history_unavailable"))
+    for one in found["tries"] if known is None else ():
+        if "file" in one and one["state"] in {"registered", "running"}:
+            task = operations.judge_task.under_way(one["trial"], one["file"])
+            one |= {} if task is None else {"judged_by": str(task)}
     return found | {"known_at": known}
 
 
@@ -924,7 +1039,12 @@ def _one_research(
     )
     lines = [
         *(
-            (one.asked_us, _research_try(workspace, one, found.files_now) | {"name": name})
+            (
+                one.asked_us,
+                _research_try(workspace, one, found.files_now)
+                | {"name": name}
+                | _looked_before(log, held, goal, one.asked_us),
+            )
             for one, name in zip(found.tries, names, strict=True)
         ),
         *(
@@ -974,7 +1094,7 @@ def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str
         scorecard = None if file is None else _scorecard_of(workspace, log, trial)
         if file is None or scorecard is None:
             return refused("experience.trial_unknown")
-        judge = _judge_of(scorecard)
+        judge = judge_of(scorecard)
         beside = judge.stands_beside(scorecard, days_since(file))
     except DataError as error:
         return refused(public_failure(error, "experience.history_unavailable"))
@@ -1012,7 +1132,7 @@ def read_compared(trials: Sequence[str], workspace: Path) -> dict[str, object]:
             code, why = _unread(error)
             lost.append({"trial": trial, "failure_code": code, "detail": why})
             continue
-        if scorecard is None or _judge_of(scorecard).kind is not STRATEGY:
+        if scorecard is None or judge_of(scorecard).kind is not STRATEGY:
             return refused("experience.trial_unknown")  # a model holds no book
         held[trial] = scorecard
     if len(held) < 2:
@@ -1108,12 +1228,20 @@ def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str
     assert one.files_then is not None  # an ended try with a scorecard had started
     try:
         scorecard = kept_line(workspace, one.result.scorecard)
-        read = _judge_of(scorecard).read_try
+        read = judge_of(scorecard).read_try
         return said | read(scorecard, one.result, files_then=one.files_then, files_now=files_now)
     except (ValueError, LookupError, OSError) as error:
         code, why = _unread(error)
         missing = code.startswith("content_store.artifact_missing")
         return said | {"state": "unreadable" if missing else "damaged", "why": why}
+
+
+def _looked_before(log: HostLog, workspace: str, goal: str | None, at_us: int) -> dict[str, str]:
+    """A sentence on the looks at returns ahead a goal took before a file was asked about, where it
+    took any. The file's own bar counts files, not these."""
+    count = 0 if goal is None else looks(log.read, workspace, goal, before_us=at_us)
+    said = worded("table.looked_before")
+    return {"looked_before": str(said).format(count=count)} if count else {}
 
 
 def _unread(error: ValueError | LookupError | OSError) -> tuple[str, str]:
@@ -1139,5 +1267,6 @@ __all__ = [
     "read_opened_try",
     "read_research",
     "read_researches",
+    "reproduce",
     "route",
 ]

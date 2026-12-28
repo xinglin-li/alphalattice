@@ -21,6 +21,14 @@ def door_words():
     )
 
 
+def takes_subject(entry):
+    """Whether a refusal's words name what follows its code's colon, its message's own included."""
+    if "message_id" not in entry:
+        return "{subject}" in entry["detail"]
+    messages = json.loads((ROOT / "config/registries/messages.json").read_text("utf-8"))["entries"]
+    return "subject" in messages[entry["message_id"]]["arguments"]
+
+
 def fill_subject(text, subject="SUBJECT-7f3a", *, numbered=False):
     index = iter(range(text.count("{subject}")))
     return re.sub(

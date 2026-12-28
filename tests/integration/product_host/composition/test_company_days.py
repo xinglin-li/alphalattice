@@ -294,7 +294,7 @@ def prices(monkeypatch):
         "fund": _priced(np.linspace(100, 200, 299)),
     }
     monkeypatch.setattr(company_prices, "index_listing", lambda _workspace: "fund")
-    monkeypatch.setattr(company_prices, "listing_prices", lambda *_asked: found)
+    monkeypatch.setattr(company_prices, "listing_prices", lambda *_asked, asked_for: found)
     listings = ("a", "alike", "other", "young", "gone")
     entered = [DAYS[290], None, None, DAYS[299], None]
     held = np.array([True, True, True, True, False])

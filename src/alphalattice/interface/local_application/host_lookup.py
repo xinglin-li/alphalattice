@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+    WORKSPACE_LOCK_NAME,
     WorkspaceDataRootRefusal,
     recorded_research_workspace,
     workspace_in_project,
@@ -26,6 +28,9 @@ from alphalattice.interface.local_application.thin_cli import (
     DELIVERY_LOST,
     connect_current_host,
 )
+
+LATE_HOST_PROBE_SECONDS: Final = 3.0
+"""Bound one listener check after an answer misses its deadline."""
 
 WORKSPACE_SCAN_LIMIT: Final = 64
 """Maximum project workspaces checked; overflow is reported as partial."""
@@ -95,6 +100,46 @@ def workspace_absence_recovery(absence: WorkspaceAbsence, detail: str) -> tuple[
                 listed = str(worded("local_client.workspace_absent_choices"))
                 return detail + " " + listed.format(workspaces=", ".join(folders)), None
     return no_choices, None
+
+
+def may_open(workspace: Path) -> bool:
+    """Whether a question may make this folder a research workspace: nothing stands in it, and no
+    research workspace stands in its project, so a misspelt path is told and never opened.
+
+    Args:
+        workspace: The folder the question names.
+    """
+    from alphalattice.interface.local_application.native_bridge import (  # lazy: a new folder
+        NativeBridgeError,
+        session_project,
+    )
+
+    try:
+        asked, cwd = workspace.resolve(), cli_invocation.cwd().resolve()
+        if asked.exists() and any(one.name != WORKSPACE_LOCK_NAME for one in asked.iterdir()):
+            return False
+        # The folder's own project, wherever the question is asked from, before the caller's.
+        try:
+            project = session_project(asked, None).resolve()
+        except NativeBridgeError:
+            project = cwd
+        own = asked.parent.parent if asked.parent.name == "workspaces" else asked.parent
+        projects = {project} if asked == project else {own}
+        if workspace_in_project(asked, project):
+            projects.add(project)
+        for each in projects:
+            if recorded_research_workspace(each) is not None:
+                return False
+            folders = [each, *_folders(each), *_folders(each / "workspaces")]
+            if any((one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file() for one in folders):
+                return False
+    except (OSError, ValueError):  # what cannot be read is not taken for a new project
+        return False
+    return True
+
+
+def _folders(folder: Path) -> list[Path]:
+    return [one for one in folder.iterdir() if one.is_dir()] if folder.is_dir() else []
 
 
 def serving_workspaces(
@@ -181,7 +226,7 @@ def failure_with_hosts(
     cwd = cli_invocation.cwd()
     project = None
     no_host = code == "local_client.service_not_running"
-    if no_host and not answered and sent_work is None and os.name == "nt":
+    if no_host and os.name == "nt":
         session = agent_session(cli_invocation.environment())
         if session is not None and session[0] == "codex":
             from alphalattice.interface.local_application.native_bridge import (  # lazy: Windows
@@ -207,7 +252,8 @@ def failure_with_hosts(
         code == DELIVERY_LOST
         and isinstance(cause, TimeoutError)
         and ((keyed := refusal.next_action == RESEND_KEYED) or "next_requests" in facts)
-        and connect_current_host(workspace, 1, mode="discover").status == "SERVING"
+        and connect_current_host(workspace, LATE_HOST_PROBE_SECONDS, mode="late").status
+        == "SERVING"
     ):
         # The Host is up and still at work: its answer is late, and nothing needs a start. A keyed
         # submission keeps its own words, which send it again as it is.

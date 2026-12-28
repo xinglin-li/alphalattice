@@ -1,0 +1,922 @@
+{
+ "guides": {
+  "chance-score": {
+   "source": {
+    "distribution": "scikit-learn",
+    "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+    "path": "doc/modules/model_evaluation.rst",
+    "section": "Brier score loss",
+    "address": "https://scikit-learn.org/stable/modules/model_evaluation.html#brier-score-loss"
+   },
+   "version": "1.9.1",
+   "text": "Brier score loss\n----------------\n\nThe :func:`brier_score_loss` function computes the `Brier score\n<https://en.wikipedia.org/wiki/Brier_score>`_ for binary and multiclass\nprobabilistic predictions and is equivalent to the mean squared error.\nQuoting Wikipedia:\n\n    \"The Brier score is a strictly proper scoring rule that measures the accuracy of\n    probabilistic predictions. [...] [It] is applicable to tasks in which predictions\n    must assign probabilities to a set of mutually exclusive discrete outcomes or\n    classes.\"\n\nLet the true labels for a set of :math:`N` data points be encoded as a 1-of-K binary\nindicator matrix :math:`Y`, i.e., :math:`y_{i,k} = 1` if sample :math:`i` has\nlabel :math:`k` taken from a set of :math:`K` labels. Let :math:`\\hat{P}` be a matrix\nof probability estimates with elements :math:`\\hat{p}_{i,k} \\approx \\operatorname{Pr}(y_{i,k} = 1)`.\nFollowing the original definition by [Brier1950]_, the Brier score is given by:\n\n.. math::\n\n  BS(Y, \\hat{P}) = \\frac{1}{N}\\sum_{i=0}^{N-1}\\sum_{k=0}^{K-1}(y_{i,k} - \\hat{p}_{i,k})^{2}\n\nThe Brier score lies in the interval :math:`[0, 2]` and the lower the value the\nbetter the probability estimates are (the mean squared difference is smaller).\nActually, the Brier score is a strictly proper scoring rule, meaning that it\nachieves the best score only when the estimated probabilities equal the\ntrue ones.\n\nNote that in the binary case, the Brier score is usually divided by two and\nranges between :math:`[0,1]`. For binary targets :math:`y_i \\in \\{0, 1\\}` and\nprobability estimates :math:`\\hat{p}_i  \\approx \\operatorname{Pr}(y_i = 1)`\nfor the positive class, the Brier score is then equal to:\n\n.. math::\n\n   BS(y, \\hat{p}) = \\frac{1}{N} \\sum_{i=0}^{N - 1}(y_i - \\hat{p}_i)^2\n\nThe :func:`brier_score_loss` function computes the Brier score given the\nground-truth labels and predicted probabilities, as returned by an estimator's\n``predict_proba`` method. The `scale_by_half` parameter controls which of the\ntwo above definitions to follow.\n\n\n    >>> import numpy as np\n    >>> from sklearn.metrics import brier_score_loss\n    >>> y_true = np.array([0, 1, 1, 0])\n    >>> y_true_categorical = np.array([\"spam\", \"ham\", \"ham\", \"spam\"])\n    >>> y_prob = np.array([0.1, 0.9, 0.8, 0.4])\n    >>> brier_score_loss(y_true, y_prob)\n    0.055\n    >>> brier_score_loss(y_true, 1 - y_prob, pos_label=0)\n    0.055\n    >>> brier_score_loss(y_true_categorical, y_prob, pos_label=\"ham\")\n    0.055\n    >>> brier_score_loss(\n    ...    [\"eggs\", \"ham\", \"spam\"],\n    ...    [[0.8, 0.1, 0.1], [0.2, 0.7, 0.1], [0.2, 0.2, 0.6]],\n    ...    labels=[\"eggs\", \"ham\", \"spam\"],\n    ... )\n    0.146\n\n.. note::\n    As a strictly proper scoring rules for probabilistic predictions,\n    the Brier score assesses calibration (reliability) and\n    discriminative power (resolution) of a model, as well as the randomness of the data\n    (uncertainty) at the same time. This follows from the well-known Brier score\n    decomposition of Murphy [Murphy1973]_. As it is not clear which term dominates,\n    the score is of limited use for assessing calibration alone (unless one computes\n    each term of the decomposition). A lower Brier loss, for instance, does not\n    necessarily mean a better calibrated model, it could also mean a worse calibrated\n    model with much more discriminatory power, e.g. using many more features.\n\n.. rubric:: Examples\n\n* See :ref:`sphx_glr_auto_examples_calibration_plot_calibration.py`\n  for an example of Brier score loss usage to perform probability\n  calibration of classifiers.\n\n.. rubric:: References\n\n.. [Brier1950] G. Brier (1950).\n  :doi:`\"Verification of forecasts expressed in terms of probability\"\n  <10.1175/1520-0493(1950)078%3C0001:VOFEIT%3E2.0.CO;2>`.\n  Monthly Weather Review 78(1), 1-3\n\n.. [Murphy1973] Allan H. Murphy (1973).\n  :doi:`\"A New Vector Partition of the Probability Score\"\n  <10.1175/1520-0450(1973)012%3C0595:ANVPOT%3E2.0.CO;2>`\n  Journal of Applied Meteorology and Climatology, 12(4), 595-600\n\n.. _class_likelihood_ratios:\n"
+  },
+  "false-discovery-rate": {
+   "source": {
+    "distribution": "statsmodels",
+    "revision": "278ff9950636cdd4939b4055e339a8e681d79cab",
+    "path": "docs/source/stats.rst",
+    "section": "Multiple Tests and Multiple Comparison Procedures",
+    "address": "https://www.statsmodels.org/stable/stats.html#multiple-tests-and-multiple-comparison-procedures"
+   },
+   "version": "0.15.0",
+   "text": "Multiple Tests and Multiple Comparison Procedures\n-------------------------------------------------\n\n`multipletests` is a function for p-value correction, which includes p-value\ncorrection based on fdr in `fdrcorrection` and based on local fdr in\n`local_fdr_correction`.\n`tukeyhsd` performs simultaneous testing for the comparison of (independent) means.\nThese three functions are verified.\nGroupsStats and MultiComparison are convenience classes to multiple comparisons similar\nto one way ANOVA, but still in development\n\n.. module:: statsmodels.sandbox.stats.multicomp\n   :synopsis: Experimental methods for controlling size while performing multiple comparisons\n\n\n.. currentmodule:: statsmodels.stats.multitest\n\n.. autosummary::\n   :toctree: generated/\n\n   multipletests\n   fdrcorrection\n   local_fdr_correction\n   LocalFDRCorrectionResult\n\n.. currentmodule:: statsmodels.sandbox.stats.multicomp\n\n.. autosummary::\n   :toctree: generated/\n\n   GroupsStats\n   MultiComparison\n   TukeyHSDResults\n   tukeyhsd\n\n.. module:: statsmodels.stats.multicomp\n   :synopsis: Methods for controlling size while performing multiple comparisons\n\n.. currentmodule:: statsmodels.stats.multicomp\n\n.. autosummary::\n   :toctree: generated/\n\n   pairwise_tukeyhsd\n\n.. module:: statsmodels.stats.multitest\n   :synopsis: Multiple testing p-value and FDR adjustments\n\n.. currentmodule:: statsmodels.stats.multitest\n\n.. autosummary::\n   :toctree: generated/\n\n   local_fdr\n   fdrcorrection_twostage\n   NullDistribution\n   RegressionFDR\n\n.. module:: statsmodels.stats.knockoff_regeffects\n   :synopsis: Regression Knock-Off Effects\n\n.. currentmodule:: statsmodels.stats.knockoff_regeffects\n\n.. autosummary::\n   :toctree: generated/\n\n   CorrelationEffects\n   OLSEffects\n   ForwardEffects\n   RegModelEffects\n\nThe following functions are not (yet) public\n\n.. currentmodule:: statsmodels.sandbox.stats.multicomp\n\n.. autosummary::\n   :toctree: generated/\n\n   varcorrection_pairs_unbalanced\n   varcorrection_pairs_unequal\n   varcorrection_unbalanced\n   varcorrection_unequal\n\n   StepDown\n   catstack\n   ccols\n   compare_ordered\n   distance_st_range\n   get_tukeyQcrit\n   homogeneous_subsets\n   maxzero\n   maxzerodown\n   mcfdr\n   qcrit\n   randmvn\n   rankdata\n   rejectionline\n   set_partition\n   set_remove_subs\n   tiecorrect\n\n\n.. currentmodule:: statsmodels.stats.multitest\n\n.. autosummary::\n   :toctree: generated/\n\n   _ecdf\n\n\n.. _tost:\n"
+  },
+  "principal-directions": {
+   "source": {
+    "distribution": "scikit-learn",
+    "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+    "path": "doc/modules/decomposition.rst",
+    "section": "Exact PCA and probabilistic interpretation",
+    "address": "https://scikit-learn.org/stable/modules/decomposition.html#exact-pca-and-probabilistic-interpretation"
+   },
+   "version": "1.9.1",
+   "text": "Exact PCA and probabilistic interpretation\n------------------------------------------\n\nPCA is used to decompose a multivariate dataset in a set of successive\northogonal components that explain a maximum amount of the variance. In\nscikit-learn, :class:`PCA` is implemented as a *transformer* object\nthat learns :math:`n` components in its ``fit`` method, and can be used on new\ndata to project it on these components.\n\nPCA centers but does not scale the input data for each feature before\napplying the SVD. The optional parameter ``whiten=True`` makes it\npossible to project the data onto the singular space while scaling each\ncomponent to unit variance. This is often useful if the models down-stream make\nstrong assumptions on the isotropy of the signal: this is for example the case\nfor Support Vector Machines with the RBF kernel and the K-Means clustering\nalgorithm.\n\nBelow is an example of the iris dataset, which is comprised of 4\nfeatures, projected on the 2 dimensions that explain most variance:\n\n.. figure:: ../auto_examples/decomposition/images/sphx_glr_plot_pca_vs_lda_001.png\n    :target: ../auto_examples/decomposition/plot_pca_vs_lda.html\n    :align: center\n    :scale: 75%\n\n\nThe :class:`PCA` object also provides a\nprobabilistic interpretation of the PCA that can give a likelihood of\ndata based on the amount of variance it explains. As such it implements a\n:term:`score` method that can be used in cross-validation:\n\n.. figure:: ../auto_examples/decomposition/images/sphx_glr_plot_pca_vs_fa_model_selection_001.png\n    :target: ../auto_examples/decomposition/plot_pca_vs_fa_model_selection.html\n    :align: center\n    :scale: 75%\n\n\n.. rubric:: Examples\n\n* :ref:`sphx_glr_auto_examples_decomposition_plot_pca_iris.py`\n* :ref:`sphx_glr_auto_examples_decomposition_plot_pca_vs_lda.py`\n* :ref:`sphx_glr_auto_examples_decomposition_plot_pca_vs_fa_model_selection.py`\n\n\n.. _IncrementalPCA:\n"
+  },
+  "rank-correlation": {
+   "source": {
+    "distribution": "scipy",
+    "revision": "e4e854eaa8f18d807cd3496028e257e36caa93cc",
+    "path": "doc/source/tutorial/stats/hypothesis_spearmanr.md",
+    "section": "Spearman correlation coefficient",
+    "address": "https://docs.scipy.org/doc/scipy/tutorial/stats/hypothesis_spearmanr.html#spearman-correlation-coefficient"
+   },
+   "version": "1.18.1",
+   "text": "# Spearman correlation coefficient\n\nThe Spearman rank-order correlation coefficient is a nonparametric measure of\nthe monotonicity of the relationship between two datasets.\n\nConsider the following data from [^1], which studied the relationship between\nfree proline (an amino acid) and total collagen (a protein often found in\nconnective tissue) in unhealthy human livers.\n\nThe `x` and `y` arrays below record measurements of the two compounds. The\nobservations are paired: each free proline measurement was taken from the same\nliver as the total collagen measurement at the same index.\n\n```{code-cell}\nimport numpy as np\n# total collagen (mg/g dry weight of liver)\nx = np.array([7.1, 7.1, 7.2, 8.3, 9.4, 10.5, 11.4])\n# free proline (μ mole/g dry weight of liver)\ny = np.array([2.8, 2.9, 2.8, 2.6, 3.5, 4.6, 5.0])\n```\n\nThese data were analyzed in [^2] using Spearman's correlation coefficient, a\nstatistic sensitive to monotonic correlation between the samples, implemented\nas {func}`scipy.stats.spearmanr`.\n\n```{code-cell}\nfrom scipy import stats\nres = stats.spearmanr(x, y)\nres.statistic\n```\n\nThe value of this statistic tends to be high (close to 1) for samples with a\nstrongly positive ordinal correlation, low (close to -1) for samples with a\nstrongly negative ordinal correlation, and small in magnitude (close to zero)\nfor samples with weak ordinal correlation.\n\nThe test is performed by comparing the observed value of the statistic against\nthe null distribution: the distribution of statistic values derived under the\nnull hypothesis that total collagen and free proline measurements are\nindependent.\n\nFor this test, the statistic can be transformed such that the null distribution\nfor large samples is Student's t distribution with `len(x) - 2` degrees of freedom.\n\n```{code-cell}\nimport matplotlib.pyplot as plt\ndof = len(x)-2  # len(x) == len(y)\ndist = stats.t(df=dof)\nt_vals = np.linspace(-5, 5, 100)\npdf = dist.pdf(t_vals)\nfig, ax = plt.subplots(figsize=(8, 5))\n\ndef plot(ax):  # we'll reuse this\n    ax.plot(t_vals, pdf)\n    ax.set_title(\"Spearman's Rho Test Null Distribution\")\n    ax.set_xlabel(\"statistic\")\n    ax.set_ylabel(\"probability density\")\n\nplot(ax)\nplt.show()\n```\n\nThe comparison is quantified by the p-value: the proportion of values in the\nnull distribution as extreme or more extreme than the observed value of the\nstatistic. In a two-sided test in which the statistic is positive, elements of\nthe null distribution greater than the transformed statistic and elements of the\nnull distribution less than the negative of the observed statistic are both\nconsidered \"more extreme\".\n\n```{code-cell}\nfig, ax = plt.subplots(figsize=(8, 5))\nplot(ax)\nrs = res.statistic  # original statistic\ntransformed = rs * np.sqrt(dof / ((rs+1.0)*(1.0-rs)))\npvalue = dist.cdf(-transformed) + dist.sf(transformed)\nannotation = (f'p-value={pvalue:.4f}\\n(shaded area)')\nprops = dict(facecolor='black', width=1, headwidth=5, headlength=8)\n_ = ax.annotate(annotation, (2.7, 0.025), (3, 0.03), arrowprops=props)\ni = t_vals >= transformed\nax.fill_between(t_vals[i], y1=0, y2=pdf[i], color='C0')\ni = t_vals <= -transformed\nax.fill_between(t_vals[i], y1=0, y2=pdf[i], color='C0')\nax.set_xlim(-5, 5)\nax.set_ylim(0, 0.1)\nplt.show()\n```\n\n```{code-cell}\nres.pvalue\n```\n\nIf the p-value is \"small\" - that is, if there is a low probability of sampling\ndata from independent distributions that produces such an extreme value of the\nstatistic - this may be taken as evidence against the null hypothesis in favor\nof the alternative: the distribution of total collagen and free proline are\n*not* independent. Note that:\n\n- The inverse is not true; that is, the test is not used to provide\n  evidence for the null hypothesis.\n- The threshold for values that will be considered \"small\" is a choice that\n  should be made before the data is analyzed [^3] with consideration of the\n  risks of both false positives (incorrectly rejecting the null hypothesis)\n  and false negatives (failure to reject a false null hypothesis).\n- Small p-values are not evidence for a *large* effect; rather, they can\n  only provide evidence for a \"significant\" effect, meaning that they are\n  unlikely to have occurred under the null hypothesis.\n\nSuppose that before performing the experiment, the authors had reason to predict\na positive correlation between the total collagen and free proline measurements,\nand that they had chosen to assess the plausibility of the null hypothesis\nagainst a one-sided alternative: free proline has a positive ordinal correlation\nwith total collagen. In this case, only those values in the null distribution\nthat are as great or greater than the observed statistic are considered to be\nmore extreme.\n\n```{code-cell}\nres = stats.spearmanr(x, y, alternative='greater')\nres.statistic\n```\n\n```{code-cell}\nfig, ax = plt.subplots(figsize=(8, 5))\nplot(ax)\npvalue = dist.sf(transformed)\nannotation = (f'p-value={pvalue:.6f}\\n(shaded area)')\nprops = dict(facecolor='black', width=1, headwidth=5, headlength=8)\n_ = ax.annotate(annotation, (3, 0.018), (3.5, 0.03), arrowprops=props)\ni = t_vals >= transformed\nax.fill_between(t_vals[i], y1=0, y2=pdf[i], color='C0')\nax.set_xlim(1, 5)\nax.set_ylim(0, 0.1)\nplt.show()\n```\n\n```{code-cell}\nres.pvalue\n```\n\nNote that the t-distribution provides an asymptotic approximation of the null\ndistribution; it is only accurate for samples with many observations. For small\nsamples, it may be more appropriate to perform a permutation test [^4]: Under the\nnull hypothesis that total collagen and free proline are independent, each of\nthe free proline measurements were equally likely to have been observed with any\nof the total collagen measurements. Therefore, we can form an *exact* null\ndistribution by calculating the statistic under each possible pairing of\nelements between `x` and `y`.\n\n```{code-cell}\ndef statistic(x):  # explore all possible pairings by permuting `x`\n    rs = stats.spearmanr(x, y).statistic  # ignore pvalue\n    transformed = rs * np.sqrt(dof / ((rs+1.0)*(1.0-rs)))\n    return transformed\nref = stats.permutation_test((x,), statistic, alternative='greater',\n                             permutation_type='pairings')\nfig, ax = plt.subplots(figsize=(8, 5))\nplot(ax)\nax.hist(ref.null_distribution, np.linspace(-5, 5, 26),\n        density=True)\nax.legend(['asymptotic approximation\\n(many observations)',\n           f'exact \\n({len(ref.null_distribution)} permutations)'])\nplt.show()\n```\n\n```{code-cell}\nref.pvalue\n```\n\n## References\n\n[^1]: Kershenobich, D., Fierro, F. J., & Rojkind, M. (1970). The relationship\nbetween the free pool of proline and collagen content in human liver cirrhosis.\nThe Journal of Clinical Investigation, 49(12), 2246-2249.\n[^2]: Hollander, M., Wolfe, D. A., & Chicken, E. (2013). Nonparametric\nstatistical methods. John Wiley & Sons.\n[^3]: Phipson, B. and Smyth, G. K. (2010). Permutation P-values Should Never Be\nZero: Calculating Exact P-values When Permutations Are Randomly Drawn.\nStatistical Applications in Genetics and Molecular Biology 9.1.\n[^4]: Ludbrook, J., & Dudley, H. (1998). Why permutation tests are superior to\nt and F tests in biomedical research. The American Statistician, 52(2), 127-132.\n"
+  },
+  "walk-forward": {
+   "source": {
+    "distribution": "scikit-learn",
+    "revision": "866c0f51e7560ef0303cbcc5f159df5382ea9e3f",
+    "path": "doc/modules/cross_validation.rst",
+    "section": "Time Series Split",
+    "address": "https://scikit-learn.org/stable/modules/cross_validation.html#time-series-split"
+   },
+   "version": "1.9.1",
+   "text": "Time Series Split\n^^^^^^^^^^^^^^^^^\n\n:class:`TimeSeriesSplit` is a variation of *k-fold* which\nreturns first :math:`k` folds as train set and the :math:`(k+1)` th\nfold as test set. Note that unlike standard cross-validation methods,\nsuccessive training sets are supersets of those that come before them.\nAlso, it adds all surplus data to the first training partition, which\nis always used to train the model.\n\nThis class can be used to cross-validate time series data samples\nthat are observed at fixed time intervals. Indeed, the folds must\nrepresent the same duration, in order to have comparable metrics across folds.\n\nExample of 3-split time series cross-validation on a dataset with 6 samples::\n\n  >>> from sklearn.model_selection import TimeSeriesSplit\n\n  >>> X = np.array([[1, 2], [3, 4], [1, 2], [3, 4], [1, 2], [3, 4]])\n  >>> y = np.array([1, 2, 3, 4, 5, 6])\n  >>> tscv = TimeSeriesSplit(n_splits=3)\n  >>> print(tscv)\n  TimeSeriesSplit(gap=0, max_train_size=None, n_splits=3, test_size=None)\n  >>> for train, test in tscv.split(X):\n  ...     print(\"%s %s\" % (train, test))\n  [0 1 2] [3]\n  [0 1 2 3] [4]\n  [0 1 2 3 4] [5]\n\nHere is a visualization of the cross-validation behavior.\n\n.. figure:: ../auto_examples/model_selection/images/sphx_glr_plot_cv_indices_013.png\n   :target: ../auto_examples/model_selection/plot_cv_indices.html\n   :align: center\n   :scale: 75%\n"
+  }
+ },
+ "licenses": {
+  "scikit-learn@866c0f51e7560ef0303cbcc5f159df5382ea9e3f": "BSD 3-Clause License\n\nCopyright (c) 2007-2026 The scikit-learn developers.\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n* Redistributions of source code must retain the above copyright notice, this\n  list of conditions and the following disclaimer.\n\n* Redistributions in binary form must reproduce the above copyright notice,\n  this list of conditions and the following disclaimer in the documentation\n  and/or other materials provided with the distribution.\n\n* Neither the name of the copyright holder nor the names of its\n  contributors may be used to endorse or promote products derived from\n  this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE\nDISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE\nFOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,\nOR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n",
+  "statsmodels@278ff9950636cdd4939b4055e339a8e681d79cab": "Copyright (C) 2006, Jonathan E. Taylor\nAll rights reserved.\n\nCopyright (c) 2006-2008 Scipy Developers.\nAll rights reserved.\n\nCopyright (c) 2009-2018 statsmodels Developers.\nAll rights reserved.\n\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions are met:\n\n  a. Redistributions of source code must retain the above copyright notice,\n     this list of conditions and the following disclaimer.\n  b. Redistributions in binary form must reproduce the above copyright\n     notice, this list of conditions and the following disclaimer in the\n     documentation and/or other materials provided with the distribution.\n  c. Neither the name of statsmodels nor the names of its contributors\n     may be used to endorse or promote products derived from this software\n     without specific prior written permission.\n\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS \"AS IS\"\nAND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE\nIMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE\nARE DISCLAIMED. IN NO EVENT SHALL STATSMODELS OR CONTRIBUTORS BE LIABLE FOR\nANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL\nDAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR\nSERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER\nCAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT\nLIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY\nOUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH\nDAMAGE.\n",
+  "scipy@e4e854eaa8f18d807cd3496028e257e36caa93cc": "Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.\nAll rights reserved.\n\nRedistribution and use in source and binary forms, with or without\nmodification, are permitted provided that the following conditions\nare met:\n\n1. Redistributions of source code must retain the above copyright\n   notice, this list of conditions and the following disclaimer.\n\n2. Redistributions in binary form must reproduce the above\n   copyright notice, this list of conditions and the following\n   disclaimer in the documentation and/or other materials provided\n   with the distribution.\n\n3. Neither the name of the copyright holder nor the names of its\n   contributors may be used to endorse or promote products derived\n   from this software without specific prior written permission.\n\nTHIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS\n\"AS IS\" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT\nLIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR\nA PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT\nOWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,\nSPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT\nLIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,\nDATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY\nTHEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT\n(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE\nOF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.\n"
+ },
+ "api_sources": {
+  "numpy.corrcoef": {
+   "path": "numpy/lib/_function_base_impl.py",
+   "version": "2.5.5",
+   "offset": 98725,
+   "length": 4633,
+   "checksum": "wxx4saMy1ptvb3v4zTfQTS6vF5VCKpdzLIY6ODIboK4",
+   "size": 200086,
+   "passages": [
+    [
+     0,
+     55
+    ],
+    [
+     57,
+     219
+    ],
+    [
+     221,
+     282
+    ],
+    [
+     284,
+     334
+    ],
+    [
+     336,
+     946
+    ],
+    [
+     948,
+     1115
+    ],
+    [
+     1117,
+     1201
+    ],
+    [
+     1203,
+     1244
+    ],
+    [
+     1246,
+     1578
+    ],
+    [
+     1580,
+     1620
+    ],
+    [
+     1622,
+     1907
+    ],
+    [
+     1909,
+     2326
+    ],
+    [
+     2328,
+     2498
+    ],
+    [
+     2500,
+     3285
+    ],
+    [
+     3287,
+     3494
+    ],
+    [
+     3496,
+     4120
+    ]
+   ]
+  },
+  "numpy.linalg.lstsq": {
+   "path": "numpy/linalg/_linalg.py",
+   "version": "2.5.5",
+   "offset": 80992,
+   "length": 3369,
+   "checksum": "mf8d0AoJoDLEkginnfpM7jackGEgKJHTzCEaPxabCBA",
+   "size": 119048,
+   "passages": [
+    [
+     0,
+     62
+    ],
+    [
+     64,
+     614
+    ],
+    [
+     616,
+     1351
+    ],
+    [
+     1353,
+     1875
+    ],
+    [
+     1877,
+     1940
+    ],
+    [
+     1942,
+     2007
+    ],
+    [
+     2009,
+     2089
+    ],
+    [
+     2091,
+     2168
+    ],
+    [
+     2170,
+     2261
+    ],
+    [
+     2263,
+     2391
+    ],
+    [
+     2393,
+     2521
+    ],
+    [
+     2523,
+     2647
+    ],
+    [
+     2649,
+     2716
+    ],
+    [
+     2718,
+     2759
+    ],
+    [
+     2761,
+     2953
+    ]
+   ]
+  },
+  "scipy.cluster.hierarchy.linkage": {
+   "path": "scipy/cluster/hierarchy/_hierarchy_impl.py",
+   "version": "1.18.1",
+   "offset": 25310,
+   "length": 8627,
+   "checksum": "cejf7TEjECapvmLiFpTbSMhBO2AG_yA5lfJeAt_EKz8",
+   "size": 158999,
+   "passages": [
+    [
+     0,
+     46
+    ],
+    [
+     48,
+     144
+    ],
+    [
+     146,
+     394
+    ],
+    [
+     396,
+     858
+    ],
+    [
+     860,
+     1384
+    ],
+    [
+     1386,
+     1549
+    ],
+    [
+     1551,
+     1712
+    ],
+    [
+     1714,
+     2051
+    ],
+    [
+     2053,
+     2170
+    ],
+    [
+     2172,
+     4607
+    ],
+    [
+     4609,
+     4812
+    ],
+    [
+     6060,
+     6148
+    ],
+    [
+     6150,
+     6972
+    ],
+    [
+     7050,
+     7381
+    ],
+    [
+     7383,
+     7549
+    ],
+    [
+     7551,
+     7639
+    ],
+    [
+     7641,
+     7746
+    ]
+   ]
+  },
+  "scipy.special.stdtrit": {
+   "path": "scipy/special/_add_newdocs.py",
+   "version": "1.18.1",
+   "offset": 217246,
+   "length": 3685,
+   "checksum": "rI-SgyLXhH8Emeeog_9tvDpFSx61mjgEO0jpXRKa7Tc",
+   "size": 250693,
+   "passages": [
+    [
+     0,
+     24
+    ],
+    [
+     26,
+     76
+    ],
+    [
+     78,
+     220
+    ],
+    [
+     222,
+     286
+    ],
+    [
+     288,
+     454
+    ],
+    [
+     456,
+     542
+    ],
+    [
+     673,
+     876
+    ],
+    [
+     878,
+     983
+    ],
+    [
+     985,
+     1057
+    ],
+    [
+     1059,
+     1339
+    ],
+    [
+     1341,
+     1540
+    ],
+    [
+     1542,
+     1599
+    ],
+    [
+     1601,
+     1948
+    ],
+    [
+     1950,
+     2071
+    ],
+    [
+     2073,
+     2144
+    ],
+    [
+     2146,
+     2429
+    ],
+    [
+     2431,
+     2543
+    ],
+    [
+     2545,
+     2748
+    ],
+    [
+     2750,
+     3020
+    ],
+    [
+     3022,
+     3242
+    ]
+   ]
+  },
+  "scipy.stats.kurtosis": {
+   "path": "scipy/stats/_stats_py.py",
+   "version": "1.18.1",
+   "offset": 49528,
+   "length": 3056,
+   "checksum": "LxDclMvs3H_hGcNZVVCbRoyfzzbtjpjh9X8azDXPYCM",
+   "size": 452488,
+   "passages": [
+    [
+     0,
+     54
+    ],
+    [
+     56,
+     242
+    ],
+    [
+     244,
+     366
+    ],
+    [
+     368,
+     430
+    ],
+    [
+     1130,
+     1250
+    ],
+    [
+     1252,
+     1418
+    ],
+    [
+     1420,
+     1649
+    ],
+    [
+     1651,
+     1803
+    ],
+    [
+     1805,
+     1971
+    ],
+    [
+     1973,
+     2077
+    ],
+    [
+     2079,
+     2180
+    ],
+    [
+     2182,
+     2556
+    ],
+    [
+     2558,
+     2709
+    ]
+   ]
+  },
+  "scipy.stats.norm": {
+   "path": "scipy/stats/_continuous_distns.py",
+   "version": "1.18.1",
+   "offset": 11486,
+   "length": 425,
+   "checksum": "asy6sCWKL-yMmTBvow5DV1FPN9ljy2G9gvmFSB0m5k0",
+   "size": 425515,
+   "passages": [
+    [
+     0,
+     36
+    ],
+    [
+     38,
+     152
+    ],
+    [
+     172,
+     231
+    ],
+    [
+     233,
+     287
+    ],
+    [
+     289,
+     317
+    ]
+   ]
+  },
+  "scipy.stats.percentileofscore": {
+   "path": "scipy/stats/_stats_py.py",
+   "version": "1.18.1",
+   "offset": 77310,
+   "length": 3164,
+   "checksum": "LxDclMvs3H_hGcNZVVCbRoyfzzbtjpjh9X8azDXPYCM",
+   "size": 452488,
+   "passages": [
+    [
+     0,
+     68
+    ],
+    [
+     70,
+     266
+    ],
+    [
+     1559,
+     1664
+    ],
+    [
+     1754,
+     1831
+    ],
+    [
+     1833,
+     1933
+    ],
+    [
+     1935,
+     2037
+    ],
+    [
+     2039,
+     2091
+    ],
+    [
+     2093,
+     2134
+    ],
+    [
+     2136,
+     2203
+    ],
+    [
+     2205,
+     2248
+    ],
+    [
+     2250,
+     2315
+    ],
+    [
+     2317,
+     2371
+    ],
+    [
+     2373,
+     2438
+    ],
+    [
+     2440,
+     2491
+    ],
+    [
+     2493,
+     2563
+    ],
+    [
+     2565,
+     2592
+    ],
+    [
+     2594,
+     2686
+    ],
+    [
+     2688,
+     2750
+    ],
+    [
+     2752,
+     2809
+    ]
+   ]
+  },
+  "scipy.stats.spearmanr": {
+   "path": "scipy/stats/_stats_py.py",
+   "version": "1.18.1",
+   "offset": 197594,
+   "length": 7036,
+   "checksum": "LxDclMvs3H_hGcNZVVCbRoyfzzbtjpjh9X8azDXPYCM",
+   "size": 452488,
+   "passages": [
+    [
+     0,
+     69
+    ],
+    [
+     71,
+     496
+    ],
+    [
+     498,
+     947
+    ],
+    [
+     2916,
+     3110
+    ],
+    [
+     3112,
+     3292
+    ],
+    [
+     3360,
+     3699
+    ],
+    [
+     3701,
+     3718
+    ],
+    [
+     3720,
+     3902
+    ],
+    [
+     3904,
+     4121
+    ],
+    [
+     4123,
+     4243
+    ],
+    [
+     4245,
+     4723
+    ],
+    [
+     4725,
+     4999
+    ],
+    [
+     5001,
+     5120
+    ],
+    [
+     5122,
+     5246
+    ],
+    [
+     5248,
+     5428
+    ],
+    [
+     5430,
+     5720
+    ],
+    [
+     5722,
+     5886
+    ],
+    [
+     5888,
+     6229
+    ],
+    [
+     6231,
+     6292
+    ]
+   ]
+  },
+  "sklearn.decomposition.PCA": {
+   "path": "sklearn/decomposition/_pca.py",
+   "version": "1.9.1",
+   "offset": 3875,
+   "length": 11313,
+   "checksum": "PT3ULVghD5l1FMGUhFe_MMxxe6l2BXzoxwyXm1Qlops",
+   "size": 35071,
+   "passages": [
+    [
+     0,
+     35
+    ],
+    [
+     37,
+     243
+    ],
+    [
+     245,
+     442
+    ],
+    [
+     444,
+     658
+    ],
+    [
+     660,
+     830
+    ],
+    [
+     832,
+     917
+    ],
+    [
+     919,
+     960
+    ],
+    [
+     962,
+     1842
+    ],
+    [
+     1844,
+     2025
+    ],
+    [
+     2027,
+     2545
+    ],
+    [
+     2547,
+     4446
+    ],
+    [
+     4448,
+     4610
+    ],
+    [
+     4612,
+     4814
+    ],
+    [
+     4816,
+     5144
+    ],
+    [
+     5146,
+     5400
+    ],
+    [
+     5402,
+     5669
+    ],
+    [
+     5671,
+     6024
+    ],
+    [
+     6026,
+     6332
+    ],
+    [
+     6334,
+     6581
+    ],
+    [
+     6583,
+     6855
+    ],
+    [
+     6857,
+     6992
+    ],
+    [
+     6994,
+     7322
+    ],
+    [
+     7324,
+     7384
+    ],
+    [
+     7386,
+     7859
+    ],
+    [
+     7861,
+     7957
+    ],
+    [
+     7959,
+     8155
+    ],
+    [
+     8157,
+     8392
+    ],
+    [
+     8394,
+     8611
+    ],
+    [
+     8613,
+     8933
+    ],
+    [
+     8935,
+     8999
+    ],
+    [
+     9001,
+     9481
+    ],
+    [
+     9483,
+     9810
+    ],
+    [
+     9812,
+     10022
+    ],
+    [
+     10024,
+     10223
+    ]
+   ]
+  },
+  "statsmodels.regression.linear_model.OLS": {
+   "path": "statsmodels/regression/linear_model.py",
+   "version": "0.15.0",
+   "offset": 34613,
+   "length": 1699,
+   "checksum": "ziUVNR9iFMGi7zTKKlGJhqVs-YFwZ9VDtw2q43xKgbU",
+   "size": 137466,
+   "passages": [
+    [
+     0,
+     29
+    ],
+    [
+     31,
+     118
+    ],
+    [
+     120,
+     250
+    ],
+    [
+     252,
+     328
+    ],
+    [
+     330,
+     709
+    ],
+    [
+     711,
+     789
+    ],
+    [
+     791,
+     1269
+    ],
+    [
+     1271,
+     1398
+    ]
+   ]
+  },
+  "statsmodels.stats.multitest.multipletests": {
+   "path": "statsmodels/stats/multitest.py",
+   "version": "0.15.0",
+   "offset": 2346,
+   "length": 3639,
+   "checksum": "0gjzbQ1hkYrJ9e-S1TWIG1PwwKoAIZ_qOiAEqsh5gNo",
+   "size": 36717,
+   "passages": [
+    [
+     0,
+     54
+    ],
+    [
+     56,
+     1010
+    ],
+    [
+     1012,
+     1743
+    ],
+    [
+     1745,
+     2030
+    ],
+    [
+     2032,
+     2101
+    ],
+    [
+     2103,
+     2405
+    ],
+    [
+     2407,
+     2639
+    ],
+    [
+     2641,
+     2774
+    ],
+    [
+     2776,
+     2886
+    ],
+    [
+     2888,
+     2899
+    ],
+    [
+     2901,
+     3141
+    ],
+    [
+     3143,
+     3274
+    ]
+   ]
+  },
+  "statsmodels.stats.sandwich_covariance.cov_hac": {
+   "path": "statsmodels/stats/sandwich_covariance.py",
+   "version": "0.15.0",
+   "offset": 30301,
+   "length": 1140,
+   "checksum": "MUQ7O70NSN6e94ArbOzy1c7N1cgRLiVjQrpLjPXpXMo",
+   "size": 39754,
+   "passages": [
+    [
+     0,
+     76
+    ],
+    [
+     78,
+     169
+    ],
+    [
+     171,
+     704
+    ],
+    [
+     706,
+     810
+    ],
+    [
+     812,
+     921
+    ],
+    [
+     923,
+     994
+    ]
+   ]
+  }
+ }
+}

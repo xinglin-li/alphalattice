@@ -1,0 +1,91 @@
+{
+ "id": "lead-and-lag",
+ "version": 1,
+ "name": {
+  "en": "Lead–lag test",
+  "zh": "领先与滞后检验"
+ },
+ "question": {
+  "en": "Does one stock tend to move before another?",
+  "zh": "一只股票的走势是否领先另一只？"
+ },
+ "asks": {
+  "en": [
+   "lead lag",
+   "Granger",
+   "which stock leads"
+  ],
+  "zh": [
+   "领先滞后",
+   "谁先动",
+   "格兰杰"
+  ]
+ },
+ "gives": {
+  "en": "Whether one stock’s daily return helps explain the other stock’s next-day return.",
+  "zh": "一只股票的当日收益率能否解释另一只股票下一交易日的收益率。"
+ },
+ "how": {
+  "en": "For each ordered pair, regress the second stock’s next-session return on the first stock’s current return. Control for the current returns of the second stock and the market. Use heteroskedasticity-robust standard errors and a cutoff that accounts for all pairs.",
+  "zh": "逐一检验每个有序股票对。用第一只股票的当日收益率解释第二只股票下一交易日的收益率，同时控制第二只股票和大盘的当日收益率。采用异方差稳健标准误，计算临界值时计入全部配对。"
+ },
+ "numbers": {
+  "judged": "alphalattice.tools.table.blocks:JUDGED_FROM"
+ },
+ "sources": [
+  "white80"
+ ],
+ "why": {
+  "en": "Without a market control, stocks often appear to lead others that respond more slowly to market moves.",
+  "zh": "不同股票对大盘变化的反应速度不同。若不控制大盘收益率，可能误以为一只股票的走势领先另一只。"
+ },
+ "aside": {
+  "en": "Lagged correlation alone.",
+  "zh": "只计算滞后相关系数。"
+ },
+ "assumes": {
+  "en": "Both stocks close at the same time.",
+  "zh": "两只股票的收盘时间一致。"
+ },
+ "fails": {
+  "when": {
+   "en": "Infrequent trading can create an apparent lag.",
+   "zh": "成交稀少的股票可能表现出滞后。"
+  },
+  "seen": {
+   "en": "The same stock appears to lag every other stock.",
+   "zh": "该股的走势似乎总是落后于其他股票。"
+  },
+  "then": {
+   "en": "Exclude that stock and rerun the test.",
+   "zh": "剔除该股后重新检验。"
+  }
+ },
+ "needs": {
+  "en": "At least {judged} common sessions are required.",
+  "zh": "至少需要 {judged} 个共同交易日。"
+ },
+ "parts": [
+  "bar-for-tries"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "A manual calculation checks the standard errors.",
+    "zh": "手工复算标准误。"
+   },
+   "test": "tests/unit/tools/table/test_work.py::test_market_and_exchange_day_both_matter_to_who_moves_first"
+  },
+  {
+   "against": {
+    "en": "The test identifies a stock given a lead in the example data.",
+    "zh": "用样例数据核对能否识别预设的领先股票。"
+   },
+   "test": "tests/unit/tools/table/test_work.py::test_of_a_few_shares_the_one_that_moves_first_is_found_against_every_pair"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.table.blocks:moves_first",
+  "alphalattice.tools.table.blocks:_slope"
+ ]
+}

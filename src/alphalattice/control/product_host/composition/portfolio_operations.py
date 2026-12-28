@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import date
 from typing import TYPE_CHECKING, cast
+from uuid import UUID
 
 from alphalattice.control.product_host.composition.decision_advancement import (
     DecisionAdvancementCommand,
@@ -32,17 +33,22 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_SCORE_TASK_KIND,
 )
 from alphalattice.control.workspace_runtime.content_store import ContentAddressedStoreError
+from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     public_failure,
     safe_failure_code,
 )
 from alphalattice.interface.local_application.portfolio_research import LocalApplicationError
+from alphalattice.interface.local_application.project_instructions import Work, look_behind
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
 
 if TYPE_CHECKING:
+    from alphalattice.control.product_host.composition.decision_advancement import (
+        DecisionAdvancementPlan,
+    )
     from alphalattice.control.product_host.composition.operation_route_families import (
         WorkspaceOperationCall,
     )
@@ -69,6 +75,19 @@ def recovery_command(operations: PortfolioResearchOperations, kind: str) -> Loca
         return StrategyCalibrationCommand(operations.calibration)
     assert kind == STRATEGY_SCORE_TASK_KIND and operations.scoring is not None
     return StrategyScoreCommand(operations.scoring)
+
+
+def _its_own_day(
+    operations: PortfolioResearchOperations, asked: DecisionAdvancementPlan, joined: UUID
+) -> dict[str, object]:
+    """What a run that joined an update going on past its day is told: which day each is of, and
+    how its own is read."""
+    task = operations.workspace_session.task_control_registry.task(joined)
+    through, day = task.input.payload["plan"]["target"], asked.target.isoformat()
+    if through == day:
+        return {}
+    said = str(worded("research_update.joined_a_longer_update"))
+    return {"detail": said.format(asked=day, through=through)}
 
 
 def execute(
@@ -171,8 +190,12 @@ def execute(
                         "status": "REUSED_IN_FLIGHT",
                         "task_id": str(sent.task_id),
                         "lifecycle": sent.lifecycle,
+                        **_its_own_day(operations, asked, cast(UUID, sent.task_id)),
                         **({} if way_on is None else {"next_requests": way_on}),
                     }
+                if sent.task_id is not None:
+                    began = Work("task", str(sent.task_id))
+                    look_behind(operations.workspace_session.workspace, began)
                 again = {
                     "operation": request.operation,
                     "update_plan_hash": request.update_plan_hash,

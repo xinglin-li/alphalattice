@@ -24,7 +24,7 @@ const LiveRanking = (() => {
   const nameOf = (m) => m.name || methodWords(m.method), keyOf = (m) => m.task_id || m.trial; // a model's own file is judged, never trained by a study
   const MARKS = {holds: 'passed', fading: 'watch', untold: 'untold', unproven: 'short', short: 'short'};
   const kindOf = (m) => m.unread ? 'lost' : MARKS[m.standing] || 'none', standOf = (m) => m.unread ? t('workbench.page.judged_lost') : say(m.standing || 'no_record');
-  const days = (n) => pluralText(n, 'workbench.page.model_day_one', 'workbench.page.model_day', {n: count(n)}), every = (n) => pluralText(n, 'workbench.page.model_every_one', 'workbench.page.model_every', {n: count(n)});
+  const days = (n) => say('day', {n: count(n)}), every = (n) => say('every', {n: count(n)});
   const ic = (value) => fmt(value, 3), scoreOf = (value) => say('t', {t: fmt(value, 2)});
   const earned = (value) => value === null ? '' : signedShare(value, 2);
   const markOf = (m) => html`<span class="state-mark is-${kindOf(m)}">${icon(Board.SHAPES[kindOf(m)])}</span>`, wordOf = (m) => html`<span class="reader-word">${standOf(m)}</span>`;
@@ -110,7 +110,7 @@ const LiveRanking = (() => {
       [say('method'), m.trial ? say('own_file') : methodWords(m.method)],
       m.trial && [say('judged'), when(m.made)],
       !m.trial && [say('features'), count(m.features)],
-      !m.trial && [say('learns'), html`${pluralText(years(learned), 'workbench.page.model_years_one', 'workbench.page.model_years', {n: count(years(learned))})} \u00b7 <span class="num">${Researches.months(learned.start, learned.end)}</span>`],
+      !m.trial && [say('learns'), html`${t('workbench.page.model_years', {n: count(years(learned))})} \u00b7 <span class="num">${Researches.months(learned.start, learned.end)}</span>`],
       r && [say('ahead'), say('ahead_said', {days: days(r.horizon)})],
       (r?.trained || newest) && [say('last'), html`<span class="num">${r?.trained || newest.month}</span>`],
       r?.next && [say('next'), html`<span class="num">${r.next}</span>`],
@@ -122,9 +122,9 @@ const LiveRanking = (() => {
     const figures = Board.strip([
       m.ic !== null && {name: say('ic'), value: ic(m.ic), note: m.ic_t === null ? '' : scoreOf(m.ic_t)},
       r && {name: say('recent'), value: ic(r.recent), note: r.before === null ? '' : say('before', {ic: ic(r.before)})},
-      m.excess !== null && {name: r ? pluralText(r.horizon, 'workbench.page.model_excess_day', 'workbench.page.model_excess_days', {n: count(v.names), days: count(r.horizon)}) : say('excess', {n: count(v.names)}), value: earned(m.excess), tone: Board.toneOf(earned(m.excess)), note: m.excess_t === null ? '' : scoreOf(m.excess_t)},
+      m.excess !== null && {name: r ? say('excess_days', {n: count(v.names), days: count(r.horizon)}) : say('excess', {n: count(v.names)}), value: earned(m.excess), tone: Board.toneOf(earned(m.excess)), note: m.excess_t === null ? '' : scoreOf(m.excess_t)},
       r && {name: say('scored'), value: count(r.days), note: say('scored_from', {month: r.start.slice(0, 7)})}], nameOf(m));
-    const missing = m.standing === 'untold' && !m.unread ? html`<p>${t('report.strategy.untold')}</p>` : m.unread ? notRead(say('records_not_read'), {body: m.unread}, '', btn(t('Try again'), 'ranking-again')) : m.standing === 'short' ? html`<p>${pluralText(m.sessions_missing, 'workbench.page.model_short_one', 'workbench.page.model_short_said', {n: count(m.sessions_missing)})}</p>` : m.standing ? '' : emptyState(say('no_record_said'), '', '', '', {ask: say('no_record_ask', {name: nameOf(m)})});
+    const missing = m.standing === 'untold' && !m.unread ? html`<p>${t('report.strategy.untold')}</p>` : m.unread ? notRead(say('records_not_read'), {body: m.unread}, '', btn(t('Try again'), 'ranking-again')) : m.standing === 'short' ? html`<p>${t('workbench.page.model_short_said', {n: count(m.sessions_missing)})}</p>` : m.standing ? '' : emptyState(say('no_record_said'), '', '', '', {ask: say('no_record_ask', {name: nameOf(m)})});
     const said = r ? html`<p>${say('said', {n: count(r.names), days: days(r.horizon)})}</p>` : '', pair = (...all) => all.some((x) => !isBlank(x)) ? html`<div class="reader-pair">${all}</div>` : '';
     const parts = html`${r ? pair(byMonth(m), tenths(m)) : ''}${pair(leans(m), first(m))}${trainings(m)}${r ? excess(v, m) : ''}`;
     return html`<div class="reader-parts">${missing}${said}${m.ic === null && m.excess === null ? '' : figures}${Panel.beside(parts, facts(m))}</div>`;
@@ -133,7 +133,7 @@ const LiveRanking = (() => {
   /* ---- the methods and the plugins: what stands installed, and what a person turns on or off ---- */
   const plain = (id) => String(id).split('.').at(-1).replaceAll('_', ' ');
   function kinds() {
-    LiveModels.ensure(true); LivePlugins.ensure(true);
+    LiveModels.ensure(true); LivePlugins.ensure();
     const methods = LiveModels.all(), plugins = LivePlugins.all();
     const STATES = {INSTALLED: ['none', 'installed'], ACTIVE: ['passed', 'on'], NOT_ACTIVE: ['none', 'off']};
     const stand = (m) => m.status === 'REFUSED' ? Board.state('failed', say('refused')) : Board.state(STATES[m.state]?.[0] || 'none', say(STATES[m.state]?.[1] || 'off'));

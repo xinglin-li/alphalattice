@@ -633,12 +633,15 @@ the other configuration boundaries by review.
 - *Adapted:* The typed managed-storage cap is an operator LIMIT under PA1, outside method identity.
 - *Why:* Capacity changes must preserve sealed research.
 
-One operator cap, automatically sized from managed data/free space, governs capacity/retention without changing fresh research/plans/Tasks/input seals; accepted setting/cleanup offers resolve excess, while historical budget receipts stay exact.
+One operator cap, automatically sized from managed data/free space, governs capacity/retention without changing fresh research/plans/Tasks/input seals; accepted setting/cleanup offers resolve excess, while historical budget receipts stay exact. What a run prepared only to fit or to score is held while that work needs it and let go after, its recipe, axes and digests kept with the sealed result; a proof takes the sealed result in its place and says so; nothing a verdict, a report or a person cites is let go.
 
 *Held by:*
 `test: tests/integration/product_host/test_current_state_storage.py::test_storage_cap_counts_managed_models_panels_and_artifacts_and_follows_the_operator`,
 `test: tests/integration/product_host/test_current_state_storage.py::test_cleanup_plan_checks_old_cap_receipts_and_new_plans_exclude_execution_capacity`,
-`test: tests/integration/local_application/test_cli_contract.py::test_storage_cap_is_one_operator_setting_through_the_real_cli`; `test: tests/integration/product_host/test_workspace_preparation.py::test_new_preparation_plan_and_exact_task_reuse_ignore_the_operator_cap`.
+`test: tests/integration/local_application/test_cli_contract.py::test_storage_cap_is_one_operator_setting_through_the_real_cli`; `test: tests/integration/product_host/test_workspace_preparation.py::test_new_preparation_plan_and_exact_task_reuse_ignore_the_operator_cap`,
+`test: tests/integration/alpha_research/test_model_lifecycle.py::test_a_set_let_go_after_its_fit_is_proved_by_it_and_made_again_for_a_new_one`,
+`test: tests/integration/shared_kernel/test_workspace_observation_history.py::test_a_window_is_held_by_the_newest_two_heads_of_a_slot_and_by_one_named_elsewhere`,
+`test: tests/integration/product_host/composition/test_portfolio_operations_upkeep.py::test_a_studys_training_sets_go_in_the_unit_that_ends_its_task`.
 
 
 ## DA. Data and formats

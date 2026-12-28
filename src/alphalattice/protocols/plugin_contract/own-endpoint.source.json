@@ -1,0 +1,32 @@
+{
+  "name": [
+    "Your own endpoint",
+    "自有数据接口"
+  ],
+  "brings": [
+    "Prices, corporate actions or a time series, as declared in the plugin.",
+    "插件所声明的价格、公司行动或时间序列。"
+  ],
+  "markets": [
+    "As declared by the provider",
+    "以数据源声明为准"
+  ],
+  "first_day": [
+    "As declared by the provider",
+    "以数据源声明为准"
+  ],
+  "key": [
+    "As required by the declared host",
+    "按声明域名的要求配置"
+  ],
+  "cost": [
+    "Depends on the provider",
+    "视数据供应商而定"
+  ],
+  "terms": "https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints",
+  "start": "alphalattice plugin new my-prices --kind data",
+  "setup": [
+    "Declare the endpoint and response format in the plugin.",
+    "在插件中声明接口地址及返回格式。"
+  ]
+}

@@ -41,6 +41,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
 
+import alphalattice.foundation.data_layer.array_uses as array_uses
 import alphalattice.foundation.data_layer.experiences as experiences
 import alphalattice.foundation.data_layer.governance as governance
 import alphalattice.foundation.data_layer.knowledge as knowledge
@@ -55,6 +56,7 @@ from alphalattice.capabilities.domain_contracts.environment import offline
 from alphalattice.foundation.data_layer.admit import secrets_in
 from alphalattice.foundation.data_layer.asking import STATEMENTS_IDLE, StatementReader
 from alphalattice.foundation.data_layer.breakdown import goal_trace as traced_goal
+from alphalattice.foundation.data_layer.breakdown import whole_calls
 from alphalattice.foundation.data_layer.log import (
     HostLog,
     _committed_guard,
@@ -84,6 +86,7 @@ from alphalattice.foundation.data_layer.root import (
     require_catalog_attachment,
     write_carried,
 )
+from alphalattice.foundation.data_layer.source_tables import FOLDER as SOURCE_ROWS
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now, wall_time_ns
 from alphalattice.kernel.config import Change, process_override
@@ -95,6 +98,7 @@ from alphalattice.kernel.identity import FileDigestTrust, seal_bytes
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.knowledge import Retrieved
     from alphalattice.foundation.data_layer.result_receipts import ResultReceiptFrontier
+    from alphalattice.foundation.data_layer.spans import ExternalSpanProcessor
     from alphalattice.foundation.data_layer.store import StorePort
 
 OTLP_ENDPOINT_ENV: Final = "OTEL_EXPORTER_OTLP_ENDPOINT"
@@ -221,7 +225,7 @@ _lifecycle = threading.RLock()
 """Serialize Host start, last close and process-local root switches."""
 CALLS_KEPT: Final = 1024
 """The live CLI calls, and the conversations' last calls, the Host keeps for links."""
-_calls: dict[str, list[str]] = {}
+_calls: dict[str, tuple[list[str], dict[str, Any]]] = {}
 _conversations: dict[str, str] = {}
 _once = threading.Lock()
 _open: dict[str, Any] = {}
@@ -328,13 +332,27 @@ def store() -> StorePort | None:
         from alphalattice.foundation.data_layer.store import StorePort  # lazy: the data extra
 
         port = StorePort.open(
-            root, log, owner=host_duckdb(root), owner_lifetime=True, wal_held=wal_held
+            root,
+            log,
+            owner=host_duckdb(root),
+            owner_lifetime=True,
+            wal_held=wal_held,
+            bound=_renew_readers,
         )
         with _lock:
             _open["store"] = port
     # The collector takes the backup's lock first, so run it outside the log guard.
     port.started["unheld"] = port.collect_unheld()
     return port
+
+
+def _renew_readers() -> None:
+    """Have the reading processes, the pages' and the statements', open their views again at their
+    next read: a table was declared in the catalog after they opened."""
+    with _lock:
+        readers = [_open[name] for name in ("reading", "asking") if _open.get(name) is not None]
+    for reader in readers:
+        reader.renew()
 
 
 def catalog_root() -> Path:
@@ -1029,11 +1047,46 @@ def keep_workspace_file(
     return digest
 
 
+def keep_workspace_files(workspace_id: str, files: Mapping[str, bytes | memoryview]) -> None:
+    """Keep several files of the workspace as one change, all of them or none
+    (`kept_files.keep_set`)."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+
+    kept_files.keep_set(Path(_open["root"]), _kept_file_log(), workspace_id, files)
+
+
 def remove_workspace_file(workspace_id: str, name: str) -> None:
     """Remove the workspace's kept file `name` on the log its kept files are read from."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
     kept_files.remove(_kept_file_log(), workspace_id, name)
+
+
+def workspace_files_alone(workspace_id: str, inside: str) -> tuple[int, dict[str, int]]:
+    """How many files the workspace keeps under `inside`, and the bytes of each body that would go
+    with them, by its digest (`kept_files.alone`)."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+
+    with _array_reader() as (_root, read):
+        found = kept_files.alone(read, workspace_id, inside)
+    return len(found.names), dict(found.bodies.values())
+
+
+def forget_workspace_files(workspace_id: str, inside: str) -> int:
+    """Remove the workspace's kept files under `inside` with every body nothing else holds
+    (`kept_files.forget`). Returns how many bodies another reader still has open, which the
+    deletion queue takes at the Host's next start."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+    from alphalattice.foundation.data_layer.store import delete  # lazy: DuckDB
+
+    log, root = _kept_file_log(), Path(_open["root"])
+    with governance.COPYING:
+        gone = [
+            delete(root, log, f"blobs/{one}")
+            for one in kept_files.forget(log, workspace_id, inside)
+        ]
+        log.flush()
+    return gone.count(False)
 
 
 def _kept_file_log() -> HostLog:
@@ -1081,6 +1134,7 @@ def _carry(
         return 0
     workspace_id = str(known[0][0])
     count = int(arrays.carry(read, root, workspace_id, copy, place=place))
+    arrays.carry_uses(read, workspace_id, copy, place=place)
     rows = read(
         "SELECT a.content_digest, json_extract(a.shape, '$.layout'), b.content_digest,"
         " b.body_state, b.type_id = (SELECT definition_id FROM definition_name"
@@ -1093,27 +1147,30 @@ def _carry(
         " AND held.root_kind = 'workspace' AND held.root_id = l.root_id"
         " WHERE l.root_kind = 'workspace' AND l.root_id = ?"
         " AND d.family = 'artifact_type' AND d.name = 'alpha_part'"
-        " ORDER BY a.content_digest, json_extract(a.shape, '$.layout')",
+        " ORDER BY a.content_digest, json_extract(a.shape, '$.layout'),"
+        " b.body_state = 'present' DESC, a.produced_seq DESC",
         (workspace_id,),
     )
     target = copy / arrays.CARRIED / "alpha-parts.json"
+    ended = array_uses.released(read, workspace_id)
     if rows or target.exists():
-        keys: set[tuple[Any, Any]] = set()
+        # A part's own relation comes first: the newest whose body stands, else the newest.
+        parts: dict[tuple[Any, Any], list[Any]] = {}
         for row in rows:
+            gone = row[3] == "collected" or row[2] in ended
             if (
-                (row[0], row[1]) in keys
-                or not row[0]
+                not row[0]
                 or not row[1]
                 or not row[2]
-                or row[3] != "present"
+                or not (gone or row[3] == "present")
                 or row[4] != 1
-                or row[5] is None
+                or (row[5] is None and not gone)
             ):
                 raise DataError(
                     "an Alpha part relation cannot be carried", code="data_layer.part_invalid"
                 )
-            keys.add((row[0], row[1]))
-        payload = json.dumps([list(row[:3]) for row in rows], separators=(",", ":")).encode()
+            parts.setdefault((row[0], row[1]), list(row[:3]))
+        payload = json.dumps(list(parts.values()), separators=(",", ":")).encode()
         place(target, payload, partial(_write_index, target, payload))
     _carry_kept_files(read, workspace_id, copy / arrays.CARRIED, place)
     return count
@@ -1232,6 +1289,17 @@ def recording() -> bool:
     return "workspace" in _open
 
 
+type Place = tuple[str | None, Path]
+
+
+def place(folder: Path) -> Place:
+    """What a memory of this process keeps an answer about `folder` by: the id its Host opened the
+    workspace under, beside the path. A person may delete a folder and make another of the same
+    name, and the path alone would answer the new one from the old. Nothing is read."""
+    with _lock:
+        return _open.get("workspace"), folder
+
+
 def flush() -> None:
     """Commit the Host's open batch, so a reply never names an event a crash could still lose;
     nothing when this process holds no log."""
@@ -1244,6 +1312,13 @@ def opened_log() -> tuple[HostLog, str] | None:
     """The Host's log and its workspace while its history records; None outside a Host."""
     with _lock:
         return (_open["log"], str(_open["workspace"])) if recording() else None
+
+
+def remote_spans() -> ExternalSpanProcessor | None:
+    """What sends spans to the person's own collector; None where they named none."""
+    with _lock:
+        found: ExternalSpanProcessor | None = _open.get("remote")
+        return found
 
 
 def receive_agent_telemetry(rows: list[dict[str, Any]]) -> int:
@@ -1772,6 +1847,22 @@ def take_table(
     return {"file": str(table.file), "bytes": table.file.stat().st_size} | found
 
 
+def read_table(
+    *, statement: str, to: Path, at_most: int, waits: Callable[[], str | None] = lambda: None
+) -> dict[str, Any] | None:
+    """Every row of one agent SELECT over the market's views, written as Parquet at `to`, a file
+    in the store's staging, by the process that read them (`sql_read.table`); None if
+    unavailable."""
+    return _search_memory(
+        "table",
+        lambda read: int(read["rows"]),
+        statement=statement,
+        file=to,
+        at_most=at_most,
+        waits=waits,
+    )
+
+
 def read_surface(*, waits: Callable[[], str | None] = lambda: None) -> dict[str, Any] | None:
     """What such a SELECT may read, as it stands (`sql_read.described`); None if unavailable."""
     return _search_memory("surface", lambda read: len(read["market"]), waits=waits)
@@ -1891,6 +1982,16 @@ def read_experience_brief(
     )
 
 
+def _source_files(log: HostLog, workspace: str) -> tuple[tuple[str, str, str], ...]:
+    """What the workspace's own data sources brought, for the process that reads it."""
+    import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
+
+    found: tuple[tuple[str, str, str], ...] = kept_files.bodies(
+        Path(_open["root"]), log.read, workspace, SOURCE_ROWS
+    )
+    return found
+
+
 def _told(log: HostLog, waits: Callable[[], str | None]) -> str | None:
     """What `waits` says, with all it wrote committed for the process that reads next."""
     said = waits()
@@ -1908,13 +2009,15 @@ def _search_memory(
     """The reader's `name` read, as one gen_ai `search_memory` client span over the experience
     store, its record count `count` of the answer; the query and the records stay off it, the
     conventions making both opt-in. None while the history is not open."""
-    asking = name in {"sql", "surface", "take"}
+    asking = name in {"sql", "surface", "take", "table"}
     opened = _reader("asking" if asking else "reading")
     if opened is None:
         return None
     reading, log, workspace = opened
     if asking:
         filters["waits"] = partial(_told, log, filters["waits"])
+        if workspace is not None and ("source_" in filters.get("statement", "source_").lower()):
+            filters["brought"] = _source_files(log, workspace)
     else:
         log.flush()
     if experience_peers is not None and workspace is not None:
@@ -1957,7 +2060,7 @@ def step(
     caller: tuple[str, str] | None = None,
     goal: str | None = None,
     **attributes: str,
-) -> Iterator[None]:
+) -> Iterator[Callable[[str, str], None] | None]:
     """One span for one step the Host serves, in the trace `headers` (W3C) name, working for the
     Host's workspace and `goal` and acting for `caller` (an agent's session), whatever the baggage
     names; every span and record under it carries them. Nothing while the history is deferred."""
@@ -1982,10 +2085,25 @@ def step(
     try:
         with provider.get_tracer("host").start_as_current_span(
             name, attributes=attributes, record_exception=False
-        ):
-            yield
+        ) as span:
+            yield span.set_attribute
     finally:
         context.detach(token)
+
+
+def remember_call_inputs(trace: str, span: str, values: Mapping[str, Any]) -> None:
+    """Keep owner-resolved inputs with a live call until its existing end arrives."""
+    with _lock:
+        if (opened := _calls.get(f"{trace}-{span}")) is not None:
+            for field, value in values.items():
+                opened[1].setdefault(field, value)
+
+
+def call_inputs(trace: str, span: str) -> dict[str, Any]:
+    """Read the resolved inputs for exactly this live call."""
+    with _lock:
+        opened = _calls.get(f"{trace}-{span}")
+        return {} if opened is None else dict(opened[1])
 
 
 def call(
@@ -2005,9 +2123,11 @@ def call(
     if exporter is None:
         return
     trace, span, parent = ids
+    key = f"{trace}-{span}"
     with _lock:
-        links = _calls.pop(span, None) if ended is not None else None
-        if ended is None and span in _calls:
+        opened = _calls.pop(key, None) if ended is not None else None
+        links = None if opened is None else opened[0]
+        if ended is None and key in _calls:
             return
         if links is None:
             previous = _conversations.pop(conversation, None) if conversation else None
@@ -2016,7 +2136,7 @@ def call(
                 _conversations[conversation] = f"{trace}-{span}"
                 _bound(_conversations)
         if ended is None:
-            _calls[span] = links
+            _calls[key] = (links, {})
             _bound(_calls)
     attrs = _attributes(attributes) | ({telemetry.LINKS: links} if links else {})
     attrs |= {} if caller else {telemetry.UNATTRIBUTED: True}
@@ -2176,7 +2296,8 @@ def goal_trace(
 ) -> dict[str, Any] | None:
     """A goal's waterfall and time breakdown, read from the log: each CLI call `workspace` (else
     the Host's) recorded naming the goal or made by one of `sessions` (those that worked for it),
-    and the steps under each call, its agents' gaps split by their conversations' `native` records
+    each whole, its end as its start, and one that names another goal is that goal's alone; and the
+    steps under each call, its agents' gaps split by their conversations' `native` records
     where there are any (`breakdown.goal_trace`). A session working in another workspace on the
     same log adds nothing. None outside a Host."""
     log = _open.get("log")
@@ -2199,19 +2320,20 @@ def goal_trace(
         )
     ]
     traces = sorted({row["trace_id"] for row in calls})
-    steps: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for at in range(0, len(traces), 500):
         chunk = traces[at : at + 500]
         marks = ", ".join("?" * len(chunk))
-        steps += map(
+        rows += map(
             dict,
             log.read(
                 f"SELECT {columns} FROM event WHERE workspace_id = ?"
-                f" AND trace_id IN ({marks}) AND phase IS NOT NULL"
-                f" AND type <> '{telemetry.SPAN_CLI_CALL}' ORDER BY seq",
+                f" AND trace_id IN ({marks}) AND phase IS NOT NULL ORDER BY seq",
                 (where, *chunk),
             ),
         )
+    steps = [row for row in rows if row["type"] != telemetry.SPAN_CLI_CALL]
+    calls = whole_calls(goal_id, calls, rows)
     return traced_goal(calls, steps, native=native)
 
 

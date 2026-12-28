@@ -30,7 +30,7 @@ from typing import IO, Any, Final
 
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import sql_read
+from alphalattice.foundation.data_layer import sql_read, table_rows
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
@@ -42,8 +42,8 @@ from alphalattice.foundation.data_layer.root import (
     require_log_schema,
     sql_path,
     view_statements,
-    world_table_ids,
 )
+from alphalattice.foundation.data_layer.world_tables import Registered, registered, views
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import ThreadWork, child_process, execution_port, interruptible
 from alphalattice.kernel.resources import cpu_width
@@ -61,7 +61,7 @@ def reading_session(
     log: bool = True,
     owner: Any = None,
     owner_lifetime: bool = False,
-    catalog_tables: dict[str, str] | None = None,
+    catalog_tables: dict[str, Registered] | None = None,
 ) -> Any | None:
     """DuckDB with `root`'s log attached read-only and views.sql defined, in UTC; None when
     `duckdb_session` defers (READING_DEFERRED). The caller closes it. Without `log`, only the
@@ -91,7 +91,7 @@ def _configure_reading(
     *,
     log: bool,
     shared: bool,
-    catalog_tables: dict[str, str] | None = None,
+    catalog_tables: dict[str, Registered] | None = None,
 ) -> None:
     """Attach the log and catalog as they stand when the reader first needs their views."""
     machine = root / "machine"
@@ -104,23 +104,26 @@ def _configure_reading(
         path = sql_path(log_path)
         connection.execute(f"ATTACH '{path}' AS log (TYPE SQLITE, READ_ONLY)").complete()
     lake = (machine / "catalog.sqlite").exists()
-    if lake:
+    held: dict[str, dict[str, tuple[str, bool]]] = {}
+    if lake:  # before the ids: a table's is registered before the table is made
         attach_catalog(connection, root, name=alias, read_only=True)
-        catalog_matches(connection, name=alias)
-    table_ids = {}
+        held = catalog_matches(connection, name=alias)
+    known: dict[str, Registered] = {}
     if lake and log:
-        table_ids = world_table_ids(connection, attached=True)
+        known = registered(connection, attached=True)
     elif lake and catalog_tables is not None:
-        table_ids = catalog_tables
+        known = catalog_tables
     elif lake:
         with read_committed_log(root) as con:
-            table_ids = world_table_ids(con)
+            known = registered(con)
     if shared:
         # The read-only views and writer macros have their own in-memory namespaces.
         connection.execute("ATTACH ':memory:' AS read_views").complete()
         connection.execute("USE read_views").complete()
     market = market_statements() if lake and log else ()
-    for statement in itertools.chain(view_statements(table_ids), market):
+    table_ids = {name: at.identity for name, at in known.items()}
+    declared = views(known, held, market=lake and log)
+    for statement in itertools.chain(view_statements(table_ids), market, declared):
         if (lake or "lake." not in statement) and (log or "log." not in statement):
             connection.execute(statement.replace("lake.", f"{alias}.")).complete()
 
@@ -189,6 +192,8 @@ class CatalogReader:
 STATEMENTS: Final = "statements"
 """What the entry is given besides its root to answer an agent's statements (`asking`), before
 the folder it may write a taken table to."""
+FILE: Final = "file"
+"""What it is given besides a path to read that one file of the person's."""
 SESSION_BYTES: Final = 1_000_000_000
 """What a statement's DuckDB session may hold; the pages' holds the driver's own limit."""
 _OUTLASTS: Final = (25.0, 65.0)
@@ -210,7 +215,13 @@ class LogReader:
         self._ended = False
         self._child: child_process.PipedService | None = None
         self._used = False
+        self._renewed = False
         self._answers: ThreadWork | None = None
+
+    def renew(self) -> None:
+        """Have the next read start another process, whose views are opened then; a read under way
+        ends in the views it began with. It waits for nothing."""
+        self._renewed = True
 
     def start_ahead(self) -> None:
         """Launch once ahead of the first read, without waiting for the child to import."""
@@ -236,8 +247,13 @@ class LogReader:
                 raise DataError(
                     f"the history at {self.root} has closed", code="data_layer.history_unavailable"
                 )
-            self._used = True
             child = self._child
+            if self._renewed:
+                self._renewed = False
+                if child is not None:
+                    _end(child, kill=not self._used)
+                    self._child = child = None
+            self._used = True
             if child is None or child.poll() is not None:
                 try:
                     child = self._child = self._launch()
@@ -347,21 +363,24 @@ def serve(
     *,
     statements: bool = False,
     taken: Path | None = None,
+    file: bool = False,
 ) -> None:
     """Answer each read sent, by name with its filters, from `reading_session` over `root` until
     the requests end. This process holds no HostLog, so its DuckDB is the only SQLite library that
     opens the log here. The pages' reads and an agent's `statements` each have a process of their
     own; a statement's is locked (`sql_read`), smaller (`SESSION_BYTES`, a quarter of the cores),
     may write whole tables to the folder `taken` alone, and ends itself when one outlasts the Host
-    that would have ended it."""
+    that would have ended it. So does one for a `file` of the person's, which is its `root` and the
+    one path it opens."""
+    read = _filed if file else _asked if statements else _read
     held: tuple[Any, bool] | None = None
     try:
         for name, filters in _requests(requests):
-            late = _outlasting(name) if statements else nullcontext()
+            late = _outlasting(name) if statements or file else nullcontext()
             try:
                 with late:
-                    held = _serving(root, held, statements=statements, taken=taken)
-                    said = (_asked if statements else _read)(held[0], root, name, filters)
+                    held = _serving(root, held, statements=statements, taken=taken, file=file)
+                    said = read(held[0], root, name, filters)
                 _send(answers, (True, said))
             except DataError as error:  # a read's own refusal, by its code
                 _send(answers, (False, (error.failure.code, str(error))))
@@ -389,24 +408,42 @@ def _read(session: Any, _root: Path, name: str, filters: dict[str, Any]) -> Any:
 
 def _asked(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
     """An agent's statement, one's whole table, what one may read, or that the views stand open."""
+    sql_read.bring(session, root, filters.pop("brought", None))
     if name == "sql":
         return sql_read.answer(session, root=root, **filters)
     if name == "take":
         return sql_read.take(session, **filters)
+    if name == "table":
+        return sql_read.table(session, **filters)
     return None if name == "ready" else sql_read.described(session, **filters)
 
 
+def _filed(session: Any, path: Path, name: str, filters: dict[str, Any]) -> Any:
+    """A person's file as a table's rows, or that it stands open."""
+    if name == "ready":
+        return None
+    return table_rows.file_written(session, path, to=filters["to"], at_most=filters["at_most"])
+
+
 def _serving(
-    root: Path, held: tuple[Any, bool] | None, *, statements: bool, taken: Path | None = None
+    root: Path,
+    held: tuple[Any, bool] | None,
+    *,
+    statements: bool,
+    taken: Path | None = None,
+    file: bool = False,
 ) -> tuple[Any, bool]:
     """The session every read here is answered from, and whether it has the catalog: opened at
     the first read, and again once the catalog stands, which a first use creates after the Host
     started this process."""
-    lake = (root / "machine" / "catalog.sqlite").exists()
+    lake = not file and (root / "machine" / "catalog.sqlite").exists()
     if held is not None and held[1] == lake:
         return held
     if held is not None:
         held[0].close()
+    if file:
+        threads = max(1, cpu_width() // 4)
+        return table_rows.open_file(root, threads=threads, memory_bytes=SESSION_BYTES), lake
     session = (
         duckdb_session(root, threads=max(1, cpu_width() // 4), memory_bytes=SESSION_BYTES)
         if statements
@@ -1402,4 +1439,5 @@ if __name__ == "__main__":
     storage.install_driver(reader_threads.DRIVER)
     _, held_root, *asked = sys.argv
     into = Path(asked[1]) if asked[1:] else None
-    serve(Path(held_root), sys.stdin.buffer, sys.stdout.buffer, statements=bool(asked), taken=into)  # noqa: TID251  # answer pipe
+    what = {"statements": asked[:1] == [STATEMENTS], "file": asked == [FILE]}
+    serve(Path(held_root), sys.stdin.buffer, sys.stdout.buffer, taken=into, **what)  # noqa: TID251  # answer pipe

@@ -87,7 +87,6 @@ html body[data-page] #main .plot-several h3.is-on { font-weight: var(--weight-st
 .plot-spark .plot-line { fill: none; stroke-width: var(--page-stroke); vector-effect: non-scaling-stroke; }
 /* ---- bars ---- */
 .is-low .plot-part { height: var(--plot-low); }
-.is-lined .is-named .plot-part { height: calc(var(--plot-rows) * var(--plot-row) - var(--plot-word) - 3 * var(--stack-text)); }
 body[data-page] .plot-bar { position: absolute; inset-block: 0; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; }
 .plot-bar::before { content: ""; position: absolute; top: var(--bar-from); right: var(--plot-gap); left: var(--plot-gap); height: var(--bar-high); min-height: 1px; max-width: var(--plot-bar-most); margin-inline: auto; border-radius: var(--radius-control) var(--radius-control) 0 0; background: var(--dot-ink, var(--bar-ink)); }
 .plot-bar.is-sorts::before { content: none; }
@@ -166,6 +165,9 @@ a.bar-row { text-decoration: none; }
 .page-card .meter-progress > .meter-bar > span { background: var(--line-ink); }
 /* ---- under a picture: the legend of three lines or more, or what a span drawn on them came to ---- */
 .page-picture > figcaption { display: grid; justify-items: center; font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
+/* Under a page's answer it is one line as wide as the picture, and what a chosen span came to stands over it. */
+.is-answer .page-picture > figcaption { display: flex; flex-wrap: wrap; column-gap: var(--space-3); }
+.is-answer .plot-said { flex: 0 0 100%; }
 .plot-said { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 var(--space-3); }
 .plot-said:not(:empty), .plot-beside { margin-top: var(--space-2); }
 .plot-said b { font-weight: var(--weight-strong); }
@@ -201,7 +203,7 @@ body[data-page] .plot-tip > .plot-go { justify-self: start; min-height: 0; heigh
 .is-drawn .plot-field > svg, .is-drawn .plot-bar { animation: page-drawn var(--plot-draw) var(--curve-arrive); }
 @keyframes page-drawn { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 /* The picture a page is of has more height where it has the width, and a wide one has the names and the words set for it. */
-@container picture (width >= 640px) { .page-axis > .is-some { display: block; } .is-tall .plot-part:first-child { height: var(--plot-tall); } }
+@container picture (width >= 640px) { .page-axis > .is-some { display: block; } .is-tall .plot-part:first-child { height: var(--plot-tall); } .is-answer .plot-part { height: calc(var(--plot-tall) + var(--space-6)); } }
 @container picture (width >= 800px) {
   :is(.plot-called, .page-axis > span).is-full { display: block; }
   .plot-called.is-least { display: none; }

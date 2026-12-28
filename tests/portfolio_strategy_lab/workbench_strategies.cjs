@@ -184,7 +184,7 @@ run('workbench_strategies',async()=>{
     const range=markupNodes(since).find(n=>hasClass(n,'plot-usual'));assert.equal(range.attrs.d.split('L').length,8,'the range of each day, there and back');assert.ok(range.attrs.d.match(/ -?[\d.]+/g).map(Number).every(y=>y>=0&&y<=300),'and none of it past the picture: '+range.attrs.d);
     assert.ok(words(since).includes('Since 12-17'));assert.match(since,/class="plot-since" style="left:33\.33%"/);
     const key=markupNodes(since).find(n=>hasClass(n,'hint'));assert.ok(words(since).endsWith('Usual range vs. S&P 500 with dividends'),words(since));assert.equal(key.attrs['data-tip'],"Usual range: of the whole excess since it went into use, where eight in ten stand. Status: whether each day's excess has lately kept below the average of its history.",'the two are told apart where the ground is named');
-    assert.equal(cardOf(markup,'since_fall'),'Drawdown \u22121.8% From its highest day in use');assert.ok(words(fall).includes('Deepest in history \u221225.2%')&&fall.includes('class="plot-mark"'));assert.ok(!fall.includes('plot-usual'));
+    assert.equal(cardOf(markup,'since_fall'),'Drawdown \u22121.8% From its highest day in use');assert.ok(words(fall).includes(r.word('watch_deepest_is',{value:'\u221225.2%'}))&&fall.includes('class="plot-mark"'));assert.ok(!fall.includes('plot-usual'));
     const tip={innerHTML:''},plot={dataset:{plot:markupNodes(since).find(n=>n.attrs['data-plot']).attrs['data-plot']},style:{setProperty(){}},querySelector:()=>tip,closest:()=>plot};r.p.Chart.keys({key:'ArrowLeft',target:plot});
     assert.equal(words(tip.innerHTML),'2026-12-18 Excess \u22122.0% Usual range \u22121.7% to +2.0%');
     assert.match(partOf(await reader({work:[{...BELOW,below_since:'2026-12-16'}]}).open(),'since'),/class="plot-since" style="left:0\.00%"/,'one that fell short from its first day is marked there');
@@ -216,6 +216,7 @@ run('workbench_strategies',async()=>{
     const [named]=row.p.LiveStrategies.below();assert.deepEqual([named.name,named.way.page,named.way.extra.strategy],[lone,'strategies',lone]);
     for(const strategies of [answers.strategies,[]]) for(const lang of ['en','zh-CN']) { const r=reader({...answers,strategies,hash:'#page=strategies&strategy='+lone});if(lang!=='en')zh(r);await r.open();const markup=await r.open(),text=words(viewed(markup));
       assert.ok(text.startsWith(lone+' '+r.word('strategies_in_use')+' ')&&text.includes(r.word('strategies_no_backtest')),lang+': '+text.slice(0,200));for(const part of ['line','holds','recent'])assert.ok(!markup.includes(`data-part="${part}"`),'nothing of another strategy: '+part);
+      assert.equal(new URLSearchParams(vm.runInContext('shownAddress()',r.c)).get('strategy'),lone,'and the Host is told the one it shows');
       assert.ok(partOf(markup,'since').includes('plot-usual')&&r.reads.includes('/api/strategy/watch?strategy_package_id='+lone),'its own days in use'); }
     const failed=await reader({...answers,work:Error('fixture.unreadable: Not read.'),hash:'#page=strategies&strategy='+lone}).open();assert.ok(pressed(failed,'watch-again').length===1&&!failed.includes('data-part="line"'),'nor another where it is not known whether it runs');
     const early=await reader({strategies:[PASSED],work:new Promise(()=>{}),hash:'#page=strategies&strategy='+lone}).open();assert.ok(early.includes('aria-busy="true"')&&!words(early).includes('Low volatility'),'nor for a moment, while that is asked');
@@ -243,6 +244,8 @@ run('workbench_strategies',async()=>{
     const r=with_(day(moved+':score_inputs','')),line=said(await r.open());assert.ok(line.startsWith('Daily update not run: The update was planned on bindings that have changed since'),line);
     const own=said(await zh(with_(day(moved,''))).open());assert.ok(own.startsWith('\u6bcf\u65e5\u66f4\u65b0\u672a\u6267\u884c\uff1a\u8fd9\u6b21\u66f4\u65b0'),own);
     assert.equal(said(await with_(day('a.code_of_its_own','It waits for the earlier day.')).open()),'Daily update not run: It waits for the earlier day.');
+    const list=day('research_update.list_not_published:2026-08-10','');list.outcome.cause=moved;const told=said(await with_(list).open());
+    assert.ok(told.startsWith('The positions of 2026-08-10 are made.')&&told.includes('bindings that have changed'),told); // its day ran: the list alone waits, and what refused it follows
     assert.equal(said(await reader().open()),'','and nothing where its days run');
   });
   await check('with none at work neither stands, and one that does not run has no such cards',async()=>{

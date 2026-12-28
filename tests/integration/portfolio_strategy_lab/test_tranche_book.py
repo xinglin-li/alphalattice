@@ -32,6 +32,8 @@ from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import
 )
 from tests._support.identity_fixtures import fixture_digest
 
+pytestmark = pytest.mark.usefixtures("recording_history")  # it holds what they publish
+
 
 @pytest.mark.parametrize(
     "sizing",

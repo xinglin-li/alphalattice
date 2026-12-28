@@ -3,7 +3,7 @@ with what its committee said and what the person was asked, worded by `process_p
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -13,7 +13,7 @@ from alphalattice.control.product_host.composition.company_name_display import (
     page_companies,
 )
 from alphalattice.control.product_host.publication.goals import sessions_of
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import history, scripts
 from alphalattice.foundation.data_layer.history_steps import steps_kept
 from alphalattice.interface.local_application.cli_contract import error_projection, worded
 from alphalattice.interface.local_application.process_page import ProcessPage, Told, Work
@@ -28,6 +28,7 @@ if TYPE_CHECKING:
         EvidenceReviewApplication,
     )
     from alphalattice.control.product_host.publication.goals import GoalStore
+    from alphalattice.foundation.data_layer.log import HostLog
     from alphalattice.interface.local_application.goals import Goal
     from alphalattice.interface.local_application.person_report import Language
     from alphalattice.kernel.door import AskedQuestion
@@ -71,6 +72,7 @@ def process_of(
     trace = history.goal_trace(ident, sessions, workspace=workspace)
     calls = () if trace is None else trace["calls"]
     kept = steps_kept(log, ident, sorted({call["trace_id"] for call in calls}))
+    kept["scripts"] = _ran(log, workspace, calls, code=False)
     kept["refused"] = [one | {"category": _category(one["code"])} for one in kept["refused"]]
     floors = [
         floor
@@ -93,8 +95,30 @@ def process_of(
         opened_us=_at(entry["opened_at"]),
         ended_us=None if ended is None else _at(ended),
         tries=entry["tries_list"],
+        session=asked_from[0]["session_id"] if asked_from else None,
+        state=goal.state,
     )
     return ProcessPage(work, trace, kept, told, language)
+
+
+def scripts_of(host: _Host, goal: Goal) -> list[dict[str, Any]]:
+    """The scripts run for a goal as an agent reads them back: each one's text, how it ended, what
+    it printed and how many calls it made."""
+    opened = history.opened_log()
+    if opened is None:
+        return []
+    log, workspace = opened
+    ident = goal.goal_id
+    sessions = [one["session_id"] for one in sessions_of(host.goals.store.attributed(ident))]
+    trace = history.goal_trace(str(ident), sessions, workspace=workspace)
+    return [] if trace is None else _ran(log, workspace, trace["calls"], code=True)
+
+
+def _ran(
+    log: HostLog, workspace: str, calls: Iterable[Mapping[str, Any]], *, code: bool
+) -> list[dict[str, Any]]:
+    spans = [call["span_id"] for call in calls if call["name"] == "script run"]
+    return scripts.runs(log, history.data_root(), workspace, spans, code=code) if spans else []
 
 
 def _category(code: str | None) -> str | None:

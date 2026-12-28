@@ -24,6 +24,9 @@ from alphalattice.control.product_host.composition import (
     strategy_scoring,
     task_recovery,
 )
+from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
+    PortfolioOperationsRecovery,
+)
 from alphalattice.control.product_host.composition.research_history import ResearchHistory
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceCalibrationInput,
@@ -35,6 +38,9 @@ from alphalattice.control.product_host.data_preparation import (
     input_capture,
     model_training,
     research_strategy,
+)
+from alphalattice.control.product_host.maintenance.data_update import (
+    WorkspaceDataUpdateApplication,
 )
 from alphalattice.control.product_host.research_authoring.frozen_portfolio import (
     FrozenPortfolioPreparationRequest,
@@ -589,6 +595,27 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
     return app, plan, updates, data, checkpoint
 
 
+@pytest.mark.proves("product_host.a_day_its_worker_left_unfinished_goes_on")
+@pytest.mark.parametrize("scored", [False, True], ids=["no-score-yet", "scored-before"])
+def test_a_models_day_is_planned_though_no_source_can_be_read(tmp_path, monkeypatch, scored):
+    """Features a dead worker left half built name no source: the day is planned all the same, and
+    a score kept for it, which nothing can be compared with, is asked for again."""
+    app, plan, *_ = _planned_update(tmp_path, monkeypatch)
+
+    def refused(_workspace):
+        raise ValueError("workspace_data_update.panel_binding_mismatch")
+
+    monkeypatch.setattr(decision_advancement, "workspace_input_status", refused)
+    score = SimpleNamespace(observation_snapshot_hash="kept", snapshot_hash="kept")
+    app._historical_scores = lambda *_: {plan.target: score} if scored else {}
+    app.scoring.store.load_frozen_observation_snapshots = lambda _: {
+        "kept": SimpleNamespace(source_binding_hash="before")
+    }
+    anew = app.plan(plan.package_id, plan.target)
+    assert anew["status"] == "PLANNED"
+    assert anew["score_sessions"] == [plan.target.isoformat()]
+
+
 @pytest.mark.proves("product_host.an_undated_daily_answers_the_latest_settled_session")
 @pytest.mark.parametrize(
     ("stamp", "zone", "fold", "prior", "latest", "lifecycle", "named"),
@@ -763,6 +790,13 @@ def test_only_an_update_that_runs_is_what_a_start_waits_for(tmp_path, monkeypatc
     assert app.running() == (task.task_id if runs else None)
 
 
+_OVER = {
+    "BUILD_DIED": "feature.materialization_failed",
+    "AUDIT_RAN_OUT": "workspace_maintenance.derived_manifest_evidence_incomplete",
+}
+"""The stops of a data stage whose day is planned again, not run on."""
+
+
 class _WaitingDay:
     """An earlier day in a waiting state, in Task Control's registry and the Host's dispatcher."""
 
@@ -792,14 +826,16 @@ class _WaitingDay:
         clock = self.app.clock
         self.dispatcher = host_dispatcher.LocalBackgroundDispatcher(self.registry, clock=clock)
         self.dispatcher._owned_tasks.add(self.task_id)
-        self.bound = state == "BLOCKED"  # its data stage stopped with the stock list its own
+        self.bound = state in {"BLOCKED", *_OVER}  # stopped with the stock list its own
+        if state == "BUILD_DIED":  # no rerun resumes it
+            self.data.holds_list = lambda _task: False
         self.data.bound_the_list = lambda task, _owner: self.bound and task == self.task()
         self.data.restored, planned = self._given_back, self.data.plan
         self.data.plan = lambda fresh: {} if self.bound else planned(fresh)  # nothing beside it
 
-    def _admitted(self, plan):
+    def _admitted(self, plan, **sealed):
         sent, goal, work = decision_advancement.task_contract(plan)
-        contract = {"input_envelope": sent, "goal": goal, "plan": work}
+        contract = {"input_envelope": sent, "goal": goal, "plan": work, **sealed}
         return self.registry.admit(**contract, observed_at=self.app.clock()).record.task_id
 
     def _reach(self, state):
@@ -813,7 +849,8 @@ class _WaitingDay:
         elif state != "RUNNING":
             at |= {"execution_id": started[1].execution_id, "stage_id": self.plan.stages[0]}
             self.registry.begin_work_item(**at)
-            self.registry.block_work_item(**at, failure_code="a.b", deferred=state == "DEFERRED")
+            code = _OVER.get(state, "a.b")
+            self.registry.block_work_item(**at, failure_code=code, deferred=state == "DEFERRED")
 
     def _given_back(self, _owner):
         if not self.bound or self.task().lifecycle is not TaskLifecycle.CANCELLED:
@@ -897,8 +934,53 @@ def test_a_waiting_day_only_others_moved_is_planned_anew(tmp_path, monkeypatch, 
     assert day.planned()["in_flight"]["task_id"] == str(new) != str(day.task_id)
 
 
+@pytest.mark.proves("product_host.a_day_its_worker_left_unfinished_goes_on")
+@pytest.mark.parametrize("raced", [False, True], ids=["alone", "beside-another-plan"])
+@pytest.mark.parametrize("state", _OVER, ids=["its-worker-died", "its-audit-ran-out"])
+def test_a_day_no_rerun_can_finish_is_planned_anew(tmp_path, monkeypatch, state, raced):
+    """Its features' worker died, or its list's audit ran out: it offers no rerun, and ends once
+    whichever of two plans came first; the list goes back and the day is planned in its place."""
+    day = _WaitingDay(tmp_path, monkeypatch, state)
+    host = SimpleNamespace(
+        data_update=WorkspaceDataUpdateApplication,
+        workspace_session=SimpleNamespace(task_control_registry=day.registry),
+    )
+    assert PortfolioOperationsRecovery._resume_offer(host, day.task_id) == {}
+    stopped = day.task()
+    # The run its own plan printed answers the Task as it stands, and opens nothing again.
+    day.data.resume_stopped = None
+    assert day.app.admit(day.plan).lifecycle == TaskLifecycle.BLOCKED.value
+    assert day.task() == stopped
+    if raced:
+        end = day.registry.end_waiting
+
+        def ended_since(task, **written):
+            end(task, **written)
+            day._given_back(None)
+            return end(task, **written)
+
+        monkeypatch.setattr(day.registry, "end_waiting", ended_since)
+    anew = day.planned()
+    assert (anew["target_session"], anew["latest_session"]) == ("2026-09-30", "2026-10-01")
+    assert anew["replaces_task_id"] == str(day.task_id) and "in_flight" not in anew
+    assert (day.task().lifecycle, day.bound) == (TaskLifecycle.CANCELLED, False)
+    # The stopped day's own printed plan answers the run, though the plan ended that day.
+    run = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": anew["update_plan_hash"]}
+    answer = {**anew, "next_requests": {"run": run}}
+    recovery = PortfolioOperationsRecovery.__new__(PortfolioOperationsRecovery)
+    recovery.workspace_session, recovery.dispatcher = host.workspace_session, day.dispatcher
+    declared = decision_advancement.DecisionAdvancementApplication.replans[0]
+    assert recovery._recovery_preview_answer(stopped, declared, answer) == answer
+    new = day.runs(anew).task_id
+    assert day.registry.recovery_links(day.task_id)[-1].successor_task_id == new
+    assert day.planned()["in_flight"]["task_id"] == str(new)
+    assert day.registry.task(day.other.task_id) == day.other
+
+
 @pytest.mark.proves("product_host.a_waiting_day_is_offered_next_wherever_a_host_stopped")
-@pytest.mark.parametrize("state", ["QUEUED", "DEFERRED", "RECOVERY_REQUIRED", "BLOCKED"])
+@pytest.mark.parametrize(
+    "state", ["QUEUED", "DEFERRED", "RECOVERY_REQUIRED", "BLOCKED", "BUILD_DIED"]
+)
 @pytest.mark.parametrize(
     "stopped",
     ["at-the-list", "at-the-plan", "at-its-name", "in-the-admission", "after-the-admission"],
@@ -1037,10 +1119,13 @@ def test_a_stopped_days_own_run_starts_nothing_beside_the_one_in_its_place(
     again = day.app.admit(day.app.resuming(day.plan.content_hash))
     assert (again.task_id, again.joined) == (sent.task_id, True)
     assert again.expected_task_hash is None and day.task() == before
-    newer = day.app.admit(day.asked["later-day" if place == "same-day" else "same-day"])
-    first = {"same-day": sent, "later-day": newer}[place].task_id
-    assert newer.task_id != sent.task_id and day.app.admit(day.plan).task_id == first
-    assert day.dispatcher.request_cancel(newer.task_id)
+    # Two under way, as an earlier release admitted them in either order.
+    other = day.asked["later-day" if place == "same-day" else "same-day"]
+    run = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": other.content_hash}
+    newer = day._admitted(other, continues=(before,), admission_request=run)
+    first = {"same-day": sent.task_id, "later-day": newer}[place]
+    assert newer != sent.task_id and day.app.admit(day.plan).task_id == first
+    assert day.dispatcher.request_cancel(newer)
     at = {"observed_at": day.app.clock()}
     fits = compatibility(day.registry.task(sent.task_id).plan)
     day.registry.start_next(compatibility=fits, worker_instance_id=uuid4(), **at)
@@ -1099,6 +1184,12 @@ def test_a_stopped_day_is_over_by_its_own_dates_publication_alone(tmp_path, monk
         assert positions["update_publication_hash"] == own[0].content_hash
         assert "2026-09-29" in read["detail"]  # where the positions it settled were decided
         assert day.app.did_instead(day.plan.content_hash) == (beside, positions)
+    # One asked for that day and joined the later update, so its plan has no Task of its own.
+    joined = day.app._save("decision-plans", day.asked["same-day"])
+    assert day.app.did_instead(joined) == ((beside, positions) if own else (None, {}))
+    # One planned after that day stood published does it again, on corrected data: its own work.
+    corrected = _asked_again(day.plan, parent_hash=made[-1])
+    assert day.app.did_instead(day.app._save("decision-plans", corrected)) == (None, {})
     anew = day.app._ended_as_done("chosen-package", history)
     ended = day.task()
     named = [link.successor_task_id for link in day.registry.recovery_links(day.task_id)]
@@ -1569,6 +1660,40 @@ def test_a_day_already_done_answers_its_run_with_the_read_of_its_positions(done_
     _assert_request(answer["next_requests"]["read"], read)
 
 
+@pytest.mark.proves("product_host.one_day_asked_twice_is_one_update")
+@pytest.mark.parametrize("longer", [False, True], ids=["same-day", "a-day-within"])
+def test_a_run_joined_to_a_longer_update_says_how_its_own_day_is_read(longer: bool) -> None:
+    """A named date is never answered with another date's positions unsaid."""
+    from alphalattice.control.product_host.composition import portfolio_operations
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+
+    plan = _research_update_plan(fixture_digest("research update authority"))
+    later = plan.target + timedelta(days=1)
+    began = _asked_again(plan, through=later) if longer else plan
+    task = _stopped_task(decision_advancement.task_contract(began), TaskLifecycle.RUNNING)
+    sent = SimpleNamespace(
+        disposition="JOINED", task_id=task.task_id, lifecycle="RUNNING", answer=dict
+    )
+    operations: Any = SimpleNamespace(
+        service=True,
+        research_updates=_planned_run(plan),
+        dispatcher=SimpleNamespace(submit=lambda _command: sent),
+        workspace_session=SimpleNamespace(
+            task_control_registry=SimpleNamespace(task={task.task_id: task}.__getitem__)
+        ),
+    )
+    request = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": plan.content_hash}
+    answer = portfolio_operations.execute(
+        operations, PortfolioResearchOperationRequest(**request), caller="INSTALLED_AGENT"
+    )
+    assert (answer["status"], answer["task_id"]) == ("REUSED_IN_FLIGHT", str(task.task_id))
+    said = answer.get("detail", "")
+    assert bool(said) is longer
+    assert not longer or (str(plan.target) in said and str(later) in said and "run again" in said)
+
+
 @pytest.mark.proves("product_host.a_task_overtaken_in_the_queue_ends_by_name")
 @pytest.mark.parametrize(
     "code",
@@ -1618,19 +1743,42 @@ def test_a_calibration_or_book_update_overtaken_in_the_queue_ends_by_name(code, 
     assert "Nothing was lost" in words and "Plan the same work again" in words
 
 
-def _asked_again(plan):
-    """The same day's plan as another asker seals it a moment later."""
+def _asked_again(plan, through=None, **changed):
+    """The plan as another asker seals it a moment later: of the same day, or `through` a later
+    one that decides this one's day first."""
     data = plan.data_plan
     held = {
         name: getattr(data.request, name)
         for name in inspect.signature(type(data.request).create).parameters
     }
     held["requested_at"] += timedelta(seconds=1)
+    if through is not None:
+        held["target_market_session"] = through
+        days = (*plan.decision_sessions, through)
+        changed |= {"target": through, "decision_sessions": days, "score_sessions": days}
     request = type(data.request).create(**held)
     fields = {n: getattr(data, n) for n in type(data).model_fields if n != "content_hash"}
     data = type(data).seal(**{**fields, "request": request})
     fields = {n: getattr(plan, n) for n in type(plan).model_fields if n != "content_hash"}
-    return type(plan).create(**{**fields, "data_plan": data})
+    return type(plan).create(**{**fields, "data_plan": data, **changed})
+
+
+@pytest.mark.proves("product_host.one_day_asked_twice_is_one_update")
+def test_a_day_the_update_under_way_decides_on_its_way_is_asked_of_no_second_one():
+    """The Host's daily goes through the newest close while an agent asks for the day before it:
+    the longer one does that day too. The longer one is never answered by the shorter, nor a day
+    by an update of another history."""
+    day = _research_update_plan(fixture_digest("research update authority"))
+    longer = _asked_again(day, through=day.target + timedelta(days=1))
+    other = _asked_again(longer, parent_hash=fixture_digest("another day stands published"))
+    asked = {
+        name: decision_advancement.task_contract(plan)[0]
+        for name, plan in {"day": day, "longer": longer, "other": other}.items()
+    }
+    does = decision_advancement._does_the_day
+    assert does(asked["longer"], asked["day"]) and does(asked["day"], asked["day"])
+    assert not does(asked["day"], asked["longer"])
+    assert not does(asked["other"], asked["day"])
 
 
 @pytest.mark.proves("product_host.one_day_asked_twice_is_one_update")
@@ -1670,14 +1818,16 @@ def test_only_the_time_of_asking_is_left_out_of_what_an_update_asks():
 
 @pytest.mark.proves("product_host.one_day_asked_twice_is_one_update")
 @pytest.mark.parametrize("seen_before_the_lock", [True, False], ids=["seen", "at-once"])
+@pytest.mark.parametrize("longer", [False, True], ids=["same-day", "a-day-within"])
 @pytest.mark.parametrize("lifecycle", list(TaskLifecycle), ids=lambda state: state.value)
 def test_one_day_asked_twice_joins_only_the_update_under_way(
-    tmp_path, monkeypatch, lifecycle, seen_before_the_lock
+    tmp_path, monkeypatch, lifecycle, longer, seen_before_the_lock
 ):
     """The second asker is answered by the update queued or running, though that one has already
     moved the data; one that ended, stopped or was asked to stop is never joined."""
     app, plan, updates, _data, _checkpoint = _planned_update(tmp_path, monkeypatch)
-    first = _stopped_task(decision_advancement.task_contract(plan), lifecycle)
+    began = _asked_again(plan, through=plan.target + timedelta(days=1)) if longer else plan
+    first = _stopped_task(decision_advancement.task_contract(began), lifecycle)
     new = SimpleNamespace(task_id=uuid4(), lifecycle=TaskLifecycle.QUEUED)
 
     def admit(*, same_work, **_sealed):

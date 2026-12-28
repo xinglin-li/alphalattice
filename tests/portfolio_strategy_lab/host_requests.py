@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
 )
 from alphalattice.control.task_control.registry import DuckDbTaskControlRegistry
 from alphalattice.control.workspace_runtime.mutation_gate import request_deadline
+from alphalattice.interface.local_application.shown_pages import PAGE_HEADER
 from alphalattice.interface.local_application.web import (
     SESSION_COOKIE,
     SESSION_HEADER,
@@ -49,6 +50,7 @@ def _request(
     accept: str | None = None,
     token: str | None = "valid",
     cookie: str | None = "valid",
+    page: str | None = None,
     timeout: float = 30.0,
 ) -> tuple[int, dict[str, str], bytes]:
     """One raw HTTP round trip, with every header this service checks exposed."""
@@ -74,6 +76,8 @@ def _request(
         request.add_header(SESSION_HEADER, resolved_token)
     if resolved_cookie is not None:
         request.add_header("Cookie", f"{SESSION_COOKIE}={resolved_cookie}")
+    if page is not None:
+        request.add_header(PAGE_HEADER, page)
     try:
         with _OPENER.open(request, timeout=timeout) as response:
             return response.status, dict(response.headers), response.read()

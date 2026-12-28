@@ -15,7 +15,7 @@ from itertools import chain
 from typing import Final, NamedTuple
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.sql_read import SURFACE
+from alphalattice.foundation.data_layer.world_tables import SURFACE
 
 _PRICE: Final[dict[str, str]] = SURFACE["market"]["price"]["columns"]
 _COMPANY: Final[dict[str, str]] = SURFACE["market"]["company"]["columns"]
@@ -38,6 +38,10 @@ class Company(NamedTuple):
     sector: str | None
 
 
+TAKE_SELECTORS: Final = ("statement", "names", "listed")
+TAKE_FILTERS: Final = ("fields", "first_day", "last_day")
+
+
 class TableAsked(NamedTuple):
     """A table as a request asks for it: by one SELECT, or by names or a list, with the fields and
     days wanted."""
@@ -55,6 +59,7 @@ class TableSelect(NamedTuple):
 
     statement: str
     requested: str | None = None
+    listed: str | None = None
 
 
 def quoted(text: str) -> str:
@@ -81,22 +86,22 @@ def trading_as(companies: Mapping[str, Company], asked: str) -> Company | None:
 def table_select(
     asked: TableAsked,
     *,
-    companies: Callable[[], Mapping[str, Company]],
+    symbols: Callable[[Sequence[str]], Sequence[str]],
     lists: Callable[[], Collection[str]],
     factors: Callable[[], Collection[str]],
 ) -> TableSelect:
-    """The SELECT a table is asked by, `companies`, `lists` and `factors` read only where it
-    names one.
+    """The SELECT a table is asked by, `symbols`, `lists` and `factors` read only where it names
+    one, once the rest of what was asked stands.
 
     Raises:
         DataError: `data_take.asked_two_ways` unless exactly one of a SELECT, names or a list is
-            given, a SELECT alone; `data_take.name_unknown`, `list_unknown` or `field_unknown` for
+            given, a SELECT alone; `data_take.list_unknown` or `field_unknown` for
             a name nothing here has; `data_take.field_is_a_factor`; `data_take.day_invalid`.
     """
     names = _split(asked.names)
-    others = (asked.fields, asked.first_day, asked.last_day)
-    if sum(map(bool, (asked.statement, names, asked.listed))) != 1 or (
-        asked.statement and any(one is not None for one in others)
+    starts = {"statement": asked.statement, "names": names, "listed": asked.listed}
+    if sum(bool(starts[each]) for each in TAKE_SELECTORS) != 1 or (
+        asked.statement and any(getattr(asked, each) is not None for each in TAKE_FILTERS)
     ):
         raise DataError(
             "give one SELECT alone, or `--names` or `--list` with the `--fields`, `--first-day`"
@@ -107,15 +112,16 @@ def table_select(
         return TableSelect(asked.statement)
     fields = _fields(asked.fields, factors)
     first, last = _days(asked.first_day, asked.last_day)
+    listed = None
     if asked.listed:
-        listed = quoted(_list(asked.listed, lists()))
-        requested = f"SELECT symbol FROM member WHERE list = '{listed}' AND until IS NULL"
+        listed = _list(asked.listed, lists())
+        requested = f"SELECT symbol FROM member WHERE list = '{quoted(listed)}' AND until IS NULL"
         who = f"symbol IN ({requested})"
     else:
-        symbols = ", ".join(f"'{quoted(symbol)}'" for symbol in _symbols(names, companies()))
-        requested = f"SELECT unnest([{symbols}]) AS symbol"
-        who = f"symbol IN ({symbols})"
-    return _select(who, fields, first, last, requested)
+        asked_for = ", ".join(f"'{quoted(symbol)}'" for symbol in symbols(names))
+        requested = f"SELECT unnest([{asked_for}]) AS symbol"
+        who = f"symbol IN ({asked_for})"
+    return _select(who, fields, first, last, requested)._replace(listed=listed)
 
 
 def _select(
@@ -147,23 +153,6 @@ def _select(
 def _split(given: str | None) -> tuple[str, ...]:
     """The names between commas, each once."""
     return tuple(dict.fromkeys(one.strip() for one in (given or "").split(",") if one.strip()))
-
-
-def _symbols(names: Sequence[str], companies: Mapping[str, Company]) -> tuple[str, ...]:
-    """The symbols today of companies and funds asked by symbol, by a former one or by name."""
-    called = {one.name.casefold(): one.symbol for one in companies.values() if one.name}
-    found = []
-    for asked in names:
-        held = trading_as(companies, asked)
-        symbol = called.get(asked.casefold()) if held is None else held.symbol
-        if symbol is None:
-            near = nearest(asked.casefold(), {one.casefold(): one for one in companies} | called)
-            said = f"; the nearest: {', '.join(near)}" if near else ""
-            raise DataError(
-                f"no company here is called {asked}{said}", code="data_take.name_unknown"
-            )
-        found.append(symbol)
-    return tuple(dict.fromkeys(found))
 
 
 def _fields(given: str | None, factors: Callable[[], Collection[str]]) -> tuple[str, ...]:

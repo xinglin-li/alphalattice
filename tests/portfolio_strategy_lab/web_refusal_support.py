@@ -18,6 +18,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     OPERATION_ROUTES,
 )
 from alphalattice.control.research_program.authoring import document as authoring_document
+from alphalattice.control.workspace_runtime.mutation_gate import GateBusy
 from alphalattice.interface.local_application import call_span, native_setup, workbench_assets
 from alphalattice.interface.local_application.activity import (
     ACTIVITY_MAXIMUM_LIMIT,
@@ -28,8 +29,11 @@ from alphalattice.interface.local_application.cli_contract import (
     AGENT_VENDOR_HEADER,
     CLIENT_HEADER,
     INSTANCE_HEADER,
+    SCRIPT_PATH,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     WORKBENCH_LINK_PATH,
+    WORKBENCH_OPEN_PATH,
+    WORKBENCH_SHOW_PATH,
     WORKSPACE_HEADER,
     command_table,
     refusal_words,
@@ -212,6 +216,7 @@ REQUIRED_SEED_FIELDS = frozenset(
         "storage_cap_bytes",
         "strategy_file",
         "strategy_package_id",
+        "strategy_trial",
         "task_id",
         "update_plan_hash",
         "update_task_id",
@@ -232,7 +237,9 @@ PUBLIC_SEAMS = frozenset(
         "today",
         "day_report",
         "listing",
+        "told",
         "token_urlsafe",
+        "Owners",
         "read_compared",
         "read_workbench_factor",
         "read_workbench_try",
@@ -242,7 +249,9 @@ PUBLIC_SEAMS = frozenset(
         "read_workbench_data",
         "read_workbench_factors",
         "read_workbench_models",
+        "read_workbench_plugins",
         "read_workbench_strategies",
+        "read_workbench_team",
         "read_workbench_process",
         "named_days",
         "workbench_review",
@@ -399,6 +408,8 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("GET", "/api/workbench/strategies"): ({}, "read_workbench_strategies", None),
             ("GET", "/api/workbench/history"): ({"day": TASK}, "named_days", None),
             ("GET", "/api/workbench/record"): ({}, "listing", None),
+            ("GET", "/api/workbench/team"): ({}, "read_workbench_team", None),
+            ("GET", "/api/workbench/plugins"): ({}, "read_workbench_plugins", None),
             ("GET", "/api/workbench/process"): (
                 {"goal_id": TASK},
                 "read_workbench_process",
@@ -413,6 +424,8 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("GET", "/api/session"): ({}, "session_projection", None),
             ("POST", "/api/session/reading"): ({}, "admit_reader", None),
             ("POST", WORKBENCH_LINK_PATH): ({}, "token_urlsafe", None),
+            ("POST", WORKBENCH_SHOW_PATH): ({}, "Owners", None),
+            ("POST", WORKBENCH_OPEN_PATH): ({"record": TASK}, "Owners", None),
             ("GET", "/"): ({}, "page_frame", None),
             ("GET", "/workbench.html"): ({}, "page_frame", None),
             ("GET", "/report"): ({"result_hash": HASH}, "open_html", None),
@@ -429,7 +442,7 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("POST", "/api/experiments/declaration"): (
                 {"experiment_yaml": "{}"},
                 "load_authoring_document",
-                None,
+                "EXPERIMENT_DECLARATION_CONVERT",
             ),
             ("GET", "/api/activity"): ({}, "read", None),
             ("GET", "/api/activity/external"): ({}, "read_external", None),
@@ -444,6 +457,7 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 None,
             ),
             ("POST", call_span.CALL_PATH): ({"ended_us": 2, "exit_code": 0}, "record", None),
+            ("POST", SCRIPT_PATH): ({"exit_code": 0, "printed": ""}, "told", None),
             ("POST", SECTOR_DEVELOPMENT_PUBLISH_PATH): (
                 {
                     "causal_outcome_snapshot_hash": HASH,
@@ -479,6 +493,10 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
     """Find the public method a route calls, with its owner when one instance is held."""
     if seam == "token_urlsafe":
         return secrets, seam, None
+    if seam == "Owners":
+        from alphalattice.control.product_host.workbench import shown
+
+        return shown, seam, None
     if seam == "page_frame":
         return workbench_assets, seam, None
     if seam == "publish":
@@ -493,6 +511,10 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         return native_setup, seam, None
     if seam == "record":  # a CLI call's end, recorded in the Host's history
         return call_span, seam, None
+    if seam == "told":  # a script's beginning or end
+        from alphalattice.control.product_host.scripts import runs
+
+        return runs, seam, None
     if seam in {"read_workbench_companies", "read_workbench_company"}:
         from alphalattice.control.product_host.composition import company_days
 
@@ -509,6 +531,14 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         from alphalattice.control.product_host.composition import workbench_models
 
         return workbench_models, seam, None
+    if seam == "read_workbench_plugins":
+        from alphalattice.control.product_host.composition import workbench_plugins
+
+        return workbench_plugins, seam, None
+    if seam == "read_workbench_team":
+        from alphalattice.control.product_host.composition import workbench_team
+
+        return workbench_team, seam, None
     if seam == "read_workbench_data":
         from alphalattice.control.product_host.composition import workbench_data
 
@@ -618,7 +648,9 @@ def over_loopback(live: Any, probe: RouteProbe) -> tuple[int, dict[str, Any]]:
         return loopback_request(connection, live, probe)
 
 
-def assert_owner_refusal(answer: dict[str, Any], case: RefusalCase) -> None:
+def assert_owner_refusal(
+    answer: dict[str, Any], case: RefusalCase, *, retry: dict[str, Any] | None = None
+) -> None:
     """Keep every owner's code and the exact catalogue words where declared."""
     code = answer.get("failure_code") or answer.get("refused")
     assert code == case.code and not untyped_failure(str(code)), (case.name, answer)
@@ -626,7 +658,10 @@ def assert_owner_refusal(answer: dict[str, Any], case: RefusalCase) -> None:
     if words:
         assert answer.get("status") == "REFUSED", (case.name, answer)
         assert answer.get("detail") == words["detail"], (case.name, answer, words)
-        if answer.get("next_action"):
+        if retry is not None:
+            assert answer.get("next_action") == "ASK_THE_SAME_QUESTION_AGAIN", (case.name, answer)
+            assert answer.get("next_requests") == {"again": retry}, (case.name, answer)
+        elif answer.get("next_action"):
             assert answer["next_action"] == words["next_action"], (case.name, answer, words)
         else:
             # A bound owner offer is the documented alternative to a manual action.
@@ -658,6 +693,12 @@ def inject_public_refusal(
             assert activation is owner and str(task_id) == probe.fields["task_id"]
 
         patch.setattr(target, "check_admission", admit_probe)
+        if case.code == GateBusy.code:
+            # A later holder snapshot is unrelated to the refused Task.
+            gate = live.operations.workspace_session.mutation_gate
+            patch.setattr(
+                gate, "holder", lambda: {"operation": "STRATEGY_ACTIVATE", "task_id": TASK}
+            )
 
     def raise_refusal(*args: Any, **kwargs: Any) -> Any:
         if owner is not None:
@@ -695,21 +736,31 @@ def exercise_matrix(
             label = (probe.key, case.name, probe.seam)
             assert counter["calls"] == 1, (label, "owner not reached", status, answer)
             assert live.web.application.routes[probe.key].handler is original_handler, label
-            # Native setup and Task Control publish these refusals as owner answers;
-            # other raised owner refusals keep the HTTP400 boundary.
+            # The dispatcher turns its writer refusal into a retry of the operation.
+            retry = (
+                {"operation": probe.operation, **probe.fields}
+                if case.code == GateBusy.code
+                and probe.seam in ACTIVATION_SEAMS | {"configure", "load_authoring_document"}
+                else None
+            )
+            # Native setup and Task Control also publish owner answers at this boundary.
             owner_returned = (
-                probe.seam == "admitted_session_project"
-                and isinstance(case.factory(), NativeBridgeError)
-            ) or (
-                probe.seam == "load_authoring_document"
-                and case.name in RETURNED_TASK_AUTHORITY_ERRORS
+                retry is not None
+                or (
+                    probe.seam == "admitted_session_project"
+                    and isinstance(case.factory(), NativeBridgeError)
+                )
+                or (
+                    probe.seam == "load_authoring_document"
+                    and case.name in RETURNED_TASK_AUTHORITY_ERRORS
+                )
             )
             assert status == (200 if owner_returned else expected_status), (
                 label,
                 status,
                 answer,
             )
-            assert_owner_refusal(answer, case)
+            assert_owner_refusal(answer, case, retry=retry)
 
 
 def exercise_registered_handler_matrix(
@@ -798,7 +849,7 @@ def exercise_observed_owner_matrix(
         query["after"] = [page["cursor"]]
     actual = Counter((item["phase"], item["failure_code"]) for item in recorded)
     expected = Counter(
-        [("FAILED", case.code) for case in preserved]
+        [("RETURNED" if case.code == GateBusy.code else "FAILED", case.code) for case in preserved]
         + [("RETURNED", case.code) for case in canonical]
     )
     assert actual == expected, (actual, expected)

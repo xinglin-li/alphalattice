@@ -5,7 +5,7 @@ a day has no positions."""
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import closing
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -17,11 +17,13 @@ from uuid import UUID
 import numpy as np
 
 from alphalattice.capabilities.data.calendar import (
+    exchange_calendar,
     next_us_session,
     next_us_session_day_start,
     us_session_day_window,
 )
 from alphalattice.control.data_platform.readiness import daily_source_ready_at
+from alphalattice.control.product_host.composition.data_question import INDEX, asked_names
 from alphalattice.control.workspace_runtime.database import open_workspace_database
 from alphalattice.foundation.data_layer.history_file_research import goals_of
 from alphalattice.foundation.data_layer.history_runtime import opened_log
@@ -39,7 +41,7 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
-    holds_market,
+    market_store,
 )
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
@@ -495,15 +497,25 @@ def _book_of(
     return operations.application.pipeline.find_for_task(UUID(task))
 
 
-def _index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
-    """The prices and the index fund's listing in them; None in a workspace without it."""
-    market = MarketDataRepository(workspace)
-    if not holds_market(market):
+def prepared_index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
+    """The lists' prices and the index fund's listing in them; None before a list's preparation
+    has brought it."""
+    if (market := market_store(MarketDataRepository(workspace))) is None:
         return None
     reference = FeatureStateRepository(workspace, market_data=market).market_reference(
         SPY_REFERENCE_ID
     )
     return None if reference is None else (market, str(reference["listing_id"]))
+
+
+def _index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
+    """The prices and the index fund's listing in them: the lists', and before any was prepared
+    those that were asked for; None in a workspace without it."""
+    if (found := prepared_index(workspace)) is not None:
+        return found
+    asked = asked_names(workspace)
+    fund, apart = asked.listing_id(INDEX), asked.store()
+    return None if apart is None or not apart.raw_bar_sessions(fund) else (apart, fund)
 
 
 def index_listing(workspace: Path) -> str | None:
@@ -568,7 +580,9 @@ def price_history(
     if index is None:
         raise NotHeld("book_risk.index_prices_not_held")
     market, fund = index
-    found = _prices(market, (*dict.fromkeys((*listings, fund)),), date.min, through)
+    names = tuple(dict.fromkeys((*listings, fund)))
+    ranges = market.listing_raw_ranges(names, through=through)
+    found = _prices(market, tuple(ranges), date.min, through)
     if fund not in found:
         raise NotHeld("book_risk.index_prices_not_held")
     sessions = found[fund].sessions
@@ -579,7 +593,13 @@ def price_history(
         came = worth_at_opens(prices)
         _, rows, own = np.intersect1d(sessions, prices.sessions, return_indices=True)
         worth[rows, column] = came[own]
-    return PriceHistory(tuple(sessions.tolist()), worth[:, :-1], worth[:, -1])
+    calendar = exchange_calendar("XNYS").sessions_in_range(sessions[0].item(), through)
+    return PriceHistory(
+        tuple(sessions.tolist()),
+        worth[:, :-1],
+        worth[:, -1],
+        np.asarray(calendar.values, dtype="datetime64[D]"),
+    )
 
 
 def day_ranks(operations: _PortfolioOperationsCore, day: date) -> DayRanks:
@@ -636,15 +656,28 @@ def study_record(operations: _PortfolioOperationsCore, task: str | None) -> Stud
 
 
 def listing_prices(
-    workspace: Path, listings: Sequence[str], first: date, through: date
+    workspace: Path,
+    listings: Sequence[str],
+    first: date,
+    through: date,
+    *,
+    asked_for: Collection[str],
 ) -> dict[str, ProjectedColumns]:
-    """Each listing's prices over the span, as `_prices` reads them; none for one the workspace's
-    market store has never held, and in a workspace without one."""
-    market = MarketDataRepository(workspace)
-    if not holds_market(market):
-        return {}
-    held = market.listing_raw_ranges(listings, through=through)
-    return _prices(market, list(held), first, through) if held else {}
+    """Each listing's prices over the span, as `_prices` reads them; none for one the workspace has
+    never held. They are the lists'. Of a company that a question itself names and no list has a
+    price of (`asked_for`), the prices that were fetched for it are read where they reach further;
+    any other reader names none, so what somebody asked about changes no figure of it."""
+    market = market_store(MarketDataRepository(workspace))
+    held = {} if market is None else market.listing_raw_ranges(listings, through=through)
+    found = {}
+    if asked_for and (apart := asked_names(workspace).store()) is not None:
+        spans = apart.listing_raw_ranges(tuple(asked_for), through=through)
+        asked = [one for one, (_, last) in spans.items() if one not in held or last > held[one][1]]
+        found = _prices(apart, asked, first, through) if asked else {}
+    own = [one for one in held if one not in found]
+    if market is not None and own:
+        found |= _prices(market, own, first, through)
+    return found
 
 
 def index_returns(workspace: Path, days: Sequence[Mapping[str, Any]]) -> dict[str, float]:

@@ -1,0 +1,103 @@
+{
+ "id": "total-return",
+ "version": 1,
+ "name": {
+  "en": "Total return",
+  "zh": "总收益率"
+ },
+ "question": {
+  "en": "How much did a dollar grow or decline over the period?",
+  "zh": "期初投入一元，到期末增值或减少了多少？"
+ },
+ "asks": {
+  "en": [
+   "return",
+   "performance",
+   "dividends reinvested"
+  ],
+  "zh": [
+   "收益率",
+   "涨幅",
+   "含分红收益",
+   "复权"
+  ]
+ },
+ "gives": {
+  "en": "The percentage change in value over the holding period, including dividends.",
+  "zh": "计入分红后，持有期内价值变动的比例。"
+ },
+ "how": {
+  "en": "Divide the ending value by the starting value and subtract one. The calculation reinvests dividends on the ex-dividend date and adjusts for stock splits. The price return is shown separately.",
+  "zh": "期末价值除以期初价值再减一。分红在除息日再投资，计算时剔除拆股影响。另列仅按价格计算的收益率。"
+ },
+ "numbers": {},
+ "ours": {
+  "en": "The calculation uses basic arithmetic. No specific paper is cited.",
+  "zh": "采用基本算术公式，未引用特定论文。"
+ },
+ "why": {
+  "en": "It counts dividends as well as price, before taxes and costs.",
+  "zh": "同时计入分红与价格变动，未扣税费。"
+ },
+ "aside": {
+  "en": "Price return alone excludes dividends.",
+  "zh": "只看价格收益率会漏掉分红。"
+ },
+ "assumes": {
+  "en": "Dividends can be reinvested at that day’s price without taxes or fees.",
+  "zh": "假定分红可按当日价格再投资，不计税费。"
+ },
+ "fails": {
+  "when": {
+   "en": "A direct comparison with a stock can mislead because only the strategy return includes trading costs.",
+   "zh": "直接比较策略和个股的收益率时，只有策略收益率扣除了交易成本。"
+  },
+  "seen": {
+   "en": "Check the trading costs listed for the strategy.",
+   "zh": "查看结果列出的策略交易成本。"
+  },
+  "then": {
+   "en": "Compare strategies under the same cost assumptions.",
+   "zh": "在相同的成本假设下比较两个策略。"
+  }
+ },
+ "needs": {
+  "en": "Prices for at least two trading sessions.",
+  "zh": "至少需要两个交易日的价格。"
+ },
+ "example": {
+  "given": {
+   "en": "A stock rises from 100 to 104 and pays a dividend of 1 during the period.",
+   "zh": "某只股票的价格从 100 涨到 104，期间每股分红 1。"
+  },
+  "run": [
+   "price, dividend = [100, 102, 104], [0, 1, 0]",
+   "worth = 1.0",
+   "for before, now, paid in zip(price, price[1:], dividend[1:]):",
+   "    worth *= (now + paid) / before",
+   "print(f\"{worth - 1:.2%}\")",
+   "print(f\"{price[-1] / price[0] - 1:.2%}\")"
+  ],
+  "prints": [
+   "5.02%",
+   "4.00%"
+  ],
+  "means": {
+   "en": "Total return was 5.02% with dividends reinvested. The price return was 4.00%.",
+   "zh": "分红再投资后的总收益率为 5.02%，价格收益率为 4.00%。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "A manual calculation on a simulated price path checks the result.",
+    "zh": "用模拟价格序列手工复算。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.look.work:_since",
+  "alphalattice.tools.compare.work:_own"
+ ]
+}

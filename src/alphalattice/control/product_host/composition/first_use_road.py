@@ -347,6 +347,7 @@ def first_use_again(workspace: Path, goal: Goal) -> str:
         str(own.target_date),
         new_research=separate,
         starts_on=own.first_use_list,
+        goal=str(goal.goal_id),
     )
 
 

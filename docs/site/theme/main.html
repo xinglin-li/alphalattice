@@ -1,0 +1,45 @@
+{%- set zh = config.extra.code == "zh" -%}
+{%- macro w(a, b) -%}{{ a if zh else b }}{%- endmacro -%}
+<!doctype html>
+<html lang="{{ w('zh-CN', 'en') }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{ page.title }} · AlphaLattice Docs</title>
+<link rel="canonical" href="{{ page.canonical_url }}">
+<link rel="alternate" type="text/markdown" href="{{ (config.site_url ~ page.file.src_uri) }}">
+<link rel="alternate" hreflang="{{ w('en', 'zh-CN') }}" href="{{ config.extra.other ~ page.url }}">
+<link rel="stylesheet" href="{{ 'assets/site.css'|url }}">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="{{ base_url }}" data-zh="{{ 1 if zh else 0 }}">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="{{ w('章节目录', 'Contents') }}">{% include "icons/hamb.svg" %}</button>
+<a class="brand" href="{{ config.extra.home }}">{% include "icons/brand.svg" %}AlphaLattice</a>
+{% macro tabs() -%}
+{% for tab in config.extra.tabs %}
+<a href="{{ tab.url|url }}"{% if page.meta.tab == tab.id %} class="on" aria-current="true"{% endif %}>{{ tab.title }}</a>
+{% endfor %}
+{%- endmacro %}
+<nav class="leftlinks" aria-label="{{ w('文档分类', 'Documentation sections') }}">{{ tabs() }}</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="{{ w('切换明暗', 'Switch theme') }}">{% include "icons/theme.svg" %}</button>
+<a id="language" class="ic" href="{{ config.extra.other_path ~ page.url }}">{{ w("EN", "中文") }}</a>
+<a id="gh" class="ic" aria-label="GitHub" href="{{ config.repo_url }}">{% include "icons/gh.svg" %}</a>
+<a class="go" href="{{ config.extra.home }}#start">{{ w("安装", "Install") }}</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="{{ w('搜索文档', 'Search the documents') }}">{% include "icons/search.svg" %}<span>{{ w("搜索文档", "Search docs") }}</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">{{ tabs() }}</div>{% for group in nav if config.extra.group_tabs[group.title] == page.meta.tab %}<details open><summary>{{ group.title }}{% include "icons/chev.svg" %}</summary>{% for item in group.children %}<a href="{{ item.url|url }}"{% if item.active %} class="now" aria-current="page"{% endif %}>{{ item.title }}</a>{% endfor %}</details>{% endfor %}</nav>
+<main{% if page.meta.reference_index %} class="reference-index"{% endif %}>
+<div class="ln"><div class="crumb"><a href="{{ nav.homepage.url|url if nav.homepage else '.'|url }}">{{ w("文档", "Docs") }}</a>{% for a in page.ancestors|reverse %}{% include "icons/chev.svg" %}<span>{{ a.title }}</span>{% endfor %}</div>
+<div class="pagecopy"><button id="copyMd" data-md="{{ page.file.src_uri|url }}">{% include "icons/copy.svg" %}<span class="copyword">{{ w("复制本页", "Copy page") }}</span></button><button class="more" aria-expanded="false" aria-label="{{ w('更多', 'More') }}">{% include "icons/chev.svg" %}</button>
+<div class="menu" hidden><button data-copy-page>{{ w("复制本页", "Copy page") }}<small>{{ w("Markdown 格式，可粘贴给智能体", "As Markdown, to paste to an agent") }}</small></button><a href="{{ page.file.src_uri|url }}">{{ w("查看 Markdown", "View as Markdown") }}<small>{{ w("在浏览器中打开本页的纯文本", "Open the plain text of this page") }}</small></a></div></div></div>
+{{ page.content }}
+<div class="nextcards">{% if page.previous_page %}<a href="{{ page.previous_page.url|url }}"><small>{{ w("上一页", "Previous") }}</small>{{ page.previous_page.title }}</a>{% endif %}{% if page.next_page %}<a class="after" href="{{ page.next_page.url|url }}"><small>{{ w("下一页", "Next") }}</small>{{ page.next_page.title }}</a>{% endif %}</div>
+</main>
+<aside class="side"><strong>{{ w("本页内容", "On this page") }}</strong>{% for s in page.toc %}<a href="{{ s.url }}">{{ s.title }}</a>{% endfor %}</aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="{{ w('搜索主题、结果字段或命令', 'Search topics, fields and commands') }}"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">{{ w("↑ ↓ 选择　 Enter 打开　 Esc 关闭", "↑ ↓ Navigate　 Enter Open　 Esc Close") }}</div></dialog>
+<script src="{{ 'assets/site.js'|url }}" defer></script>
+</body></html>

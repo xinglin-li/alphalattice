@@ -1,0 +1,101 @@
+{
+ "id": "decile-spread",
+ "version": 1,
+ "name": {
+  "en": "Top-minus-bottom decile spread",
+  "zh": "最高与最低十分位组的收益差"
+ },
+ "question": {
+  "en": "How much did the top decile earn relative to the bottom decile?",
+  "zh": "排名最高和最低的两个十分位组，收益率相差多少？"
+ },
+ "asks": {
+  "en": [
+   "decile",
+   "long short spread",
+   "top minus bottom"
+  ],
+  "zh": [
+   "十分位",
+   "多空收益差",
+   "头尾组收益差"
+  ]
+ },
+ "gives": {
+  "en": "The difference in subsequent returns between the highest and lowest factor groups.",
+  "zh": "因子排名最高组与最低组的后续收益率之差。"
+ },
+ "how": {
+  "en": "Rank stocks by factor value each day, assigning ties their average rank. Subtract the bottom decile’s mean forward simple return from the top decile’s. Average these daily spreads.",
+  "zh": "每个交易日按因子值给股票排序，相同值取平均秩。用最高十分位组的平均后续简单收益率减去最低十分位组的对应值，再对各日收益差取均值。"
+ },
+ "numbers": {
+  "names": "alphalattice.foundation.factor_research.evaluation:MINIMUM_CROSS_SECTION_OBSERVATIONS"
+ },
+ "ours": {
+  "en": "Grouping by decile is standard practice. No specific paper is cited.",
+  "zh": "按十分位分组是通行做法，未引用特定论文。"
+ },
+ "why": {
+  "en": "The spread measures the return difference associated with the ranking. Rank correlation alone gives no return magnitude.",
+  "zh": "收益差反映排序对应的收益幅度。仅凭秩相关系数无法读出这一幅度。"
+ },
+ "aside": {
+  "en": "Grouping stocks into thirds includes more stocks that the factor barely distinguishes.",
+  "zh": "按三分位分组会纳入更多因子难以区分的股票。"
+ },
+ "assumes": {
+  "en": "Stocks at both ends could trade at the recorded prices.",
+  "zh": "两端的股票均可按记录的价格成交。"
+ },
+ "fails": {
+  "when": {
+   "en": "A few small companies can dominate the two extreme groups.",
+   "zh": "两端可能集中在少数小公司。"
+  },
+  "seen": {
+   "en": "Check for high daily turnover in the extreme groups.",
+   "zh": "核对两端分组的日换手率是否偏高。"
+  },
+  "then": {
+   "en": "Check the strategy test for results after costs.",
+   "zh": "查看策略检验中扣除成本后的结果。"
+  }
+ },
+ "needs": {
+  "en": "At least {names} stocks per trading session.",
+  "zh": "每个交易日至少需要 {names} 只股票。"
+ },
+ "example": {
+  "given": {
+   "en": "Rank twenty stocks by factor value. Returns increase slightly with each step in rank.",
+   "zh": "将二十只股票按因子值排序，收益率随因子值逐只上升。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "earned = np.linspace(-0.010, 0.028, 20)",
+   "tenth = len(earned) // 10",
+   "print(f\"{earned[-tenth:].mean() - earned[:tenth].mean():.2%}\")"
+  ],
+  "prints": [
+   "3.60%"
+  ],
+  "means": {
+   "en": "The average return spread between the two highest and two lowest stocks is 3.60%.",
+   "zh": "排名最高的两只股票与最低的两只股票之间，平均收益率之差为 3.60%。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Single-factor and multi-factor calculations agree bit for bit.",
+    "zh": "单因子和多因子的计算结果逐位一致。"
+   },
+   "test": "tests/integration/factor_research/test_execution_target_and_walk_forward.py::test_session_major_oos_evidence_is_the_one_factor_statistic_bit_for_bit"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.screening_statistics:decile_spread_from_ranks"
+ ]
+}

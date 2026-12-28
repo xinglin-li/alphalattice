@@ -50,7 +50,7 @@ import threading
 import time
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import InitVar, dataclass, field, replace
 from email.message import Message
 from functools import partial
 from http import HTTPStatus
@@ -73,9 +73,13 @@ from alphalattice.interface.local_application.call_span import (
     CALL_PATH,
     REQUEST_CALL,
     CallSpan,
+    application,
     ended,
+    operation_inputs,
     record,
     request_call,
+    resolving_inputs,
+    tool_fields,
 )
 from alphalattice.interface.local_application.cli_contract import (
     BINDING_NOTICE,
@@ -88,6 +92,8 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_LANGUAGE,
     REQUEST_PROVENANCE,
     WORKBENCH_LINK_PATH,
+    WORKBENCH_OPEN_PATH,
+    WORKBENCH_SHOW_PATH,
     WORKSPACE_HEADER,
     WORKSPACE_PURPOSE_HEADER,
     RequestProvenance,
@@ -109,6 +115,7 @@ from alphalattice.interface.local_application.native_usage import (
     NativeHostProfileReader,
     native_host_scope,
 )
+from alphalattice.interface.local_application.shown_pages import PAGE_HEADER, PAGE_SAYS
 from alphalattice.kernel.config import AGENT_HOSTS, consume_secret
 from alphalattice.kernel.door import (
     CLI_OPERATION,
@@ -318,6 +325,11 @@ class AdmittedRequest:
     browser_language: Literal["en", "zh"] | None = None
     call: CallSpan | None = None
     """The CLI invocation an external request comes from, whose span its step is under."""
+    page_says: str | None = field(default=None, repr=False)
+    """What a page of the Workbench says it shows (`shown_pages`); no log or refusal repeats it."""
+    mcp_fields: tuple[str, ...] | None = None
+    app: str | None = None
+    """The app the MCP connection named, used only on an observed request."""
 
 
 TRACE_HEADERS: Final = ("traceparent", "baggage")
@@ -328,6 +340,7 @@ def _step(
     route: Route,
     operation: object,
     admitted: AdmittedRequest,
+    payload: Mapping[str, Any],
     *,
     traced: bool,
 ) -> Iterator[None]:
@@ -338,17 +351,82 @@ def _step(
         yield
         return
     from alphalattice.foundation.data_layer.history import step  # lazy: the Host's, never the CLI's
+    from alphalattice.foundation.data_layer.history_runtime import (  # lazy: Host call state
+        remember_call_inputs,
+    )
 
-    named = operation if isinstance(operation, str) else route.path
+    table = command_table()
+    if isinstance(operation, str) and operation in table["fields"]:
+        named = operation
+    else:
+        named = "unknown" if operation is not None or route.path == OPERATIONS_PATH else route.path
     who = admitted.provenance or RequestProvenance()
+    fields = {telemetry.OPERATION: named, telemetry.ROUTE: f"{route.method} {route.path}"}
+    app = admitted.app if admitted.call is None else None
+    command = "" if admitted.call is None else admitted.call.command
+    observes = app is not None or named in table["commands"].get(command, ())
+    if app is not None:
+        command = next(
+            (form for form, ops in table["commands"].items() if named in ops),
+            "",
+        )
+        fields |= {
+            telemetry.AGENT_APP: who.vendor or app,
+            telemetry.COMMAND: command or named,
+        }
     with step(
         telemetry.SPAN_HOST_REQUEST,
         dict(admitted.trace),
         caller=None if who.session is None else ("agent", who.session),
         goal=who.goal_id,
-        **{telemetry.OPERATION: named, telemetry.ROUTE: f"{route.method} {route.path}"},
-    ):
-        yield
+        **fields,
+    ) as attribute:
+        resolved: dict[str, Any] = {}
+        try:
+            if observes:
+                with resolving_inputs(payload, named) as resolved:
+                    yield
+            else:
+                yield
+        finally:
+            if resolved or (app is not None and attribute is not None):
+                from alphalattice.foundation.data_layer.admit import secrets_in  # lazy: policy
+
+                requested = (
+                    payload
+                    if admitted.mcp_fields is None
+                    else {
+                        field: payload[field] for field in admitted.mcp_fields if field in payload
+                    }
+                )
+                inputs = operation_inputs(
+                    command,
+                    named,
+                    requested,
+                    agent=app is not None or who.vendor is not None,
+                    resolved=resolved,
+                    scan=secrets_in,
+                )
+                if admitted.call is not None:
+                    remember_call_inputs(
+                        admitted.call.trace,
+                        admitted.call.span,
+                        {
+                            name: value
+                            for name, value in inputs["values"].items()
+                            if name in resolved
+                        },
+                    )
+                elif attribute is not None:
+                    if admitted.mcp_fields is not None:
+                        inputs["left_out"] = sorted(
+                            set(inputs["left_out"])
+                            | (set(admitted.mcp_fields) - inputs["values"].keys())
+                        )
+                    attribute(
+                        telemetry.CALL_INPUTS,
+                        json.dumps(inputs, ensure_ascii=False, separators=(",", ":")),
+                    )
 
 
 DEFAULT_IDLE_TIMEOUT_SECONDS: Final = 900
@@ -391,6 +469,11 @@ class LocalWebApplication:
     external_workspace_id: str | None = None
     workspace: Path | None = field(default=None, repr=False)
     workspace_purpose: WorkspacePurpose | None = None
+    workbench_session: Callable[[RequestProvenance, str | None], bool] | None = field(
+        default=None, repr=False
+    )
+    call_option_fields: InitVar[Callable[[str], Collection[str]] | None] = None
+    mcp_tool_fields: Callable[[str], Collection[str]] | None = field(default=None, repr=False)
     cookie_name: str = field(default=SESSION_COOKIE, init=False, repr=False)
     routes: dict[tuple[str, str], Route] = field(
         default_factory=lambda: {
@@ -429,6 +512,13 @@ class LocalWebApplication:
     withheld: Callable[[], dict[str, object]] | None = field(default=None, repr=False)
     """While set, every path with no route or asset is refused with this refusal, not as
     unknown: a Host that serves only its upgrade's routes says why, with its progress."""
+
+    def __post_init__(self, call_option_fields: Callable[[str], Collection[str]] | None) -> None:
+        """Bind the command parser to the default call-end route when one is supplied."""
+        if call_option_fields is not None and (route := self.routes.get(("POST", CALL_PATH))):
+            self.routes[("POST", CALL_PATH)] = replace(
+                route, handler=partial(ended, option_fields=call_option_fields)
+            )
 
     def route(
         self,
@@ -674,6 +764,14 @@ class LocalWebApplication:
             # An external client may name its agent session and a goal (OP13).
             provenance = request_provenance(headers) if external else None
             call = request_call(headers) if external else None
+            app = application(headers) if external else None
+            fields = (
+                tool_fields(headers, self.mcp_tool_fields)
+                if app is not None and self.mcp_tool_fields is not None
+                else None
+            )
+            if call is not None and fields is not None:
+                call = replace(call, tool_fields=fields)
         except ValueError as error:
             self.refusals += 1
             return self._refuse(HTTPStatus.BAD_REQUEST, str(error))
@@ -689,6 +787,9 @@ class LocalWebApplication:
             language=language if external else "en",
             browser_language=language if route is not None and not external else None,
             call=call,
+            page_says=headers.get(PAGE_HEADER) if signed_in else None,
+            app=app,
+            mcp_fields=fields,
             trace=tuple(  # header names are case-insensitive; a client may send `Traceparent`
                 (name.lower(), value)
                 for name, value in headers.items()
@@ -760,8 +861,8 @@ class LocalWebApplication:
         """Offer this Session's first view and its sealed Goal, each with a one-use key.
 
         A daily Session works on a Host already serving and never sees `serve`'s launch line, so
-        its first answer carries `workbench`: OPEN_THE_WORKBENCH's words and a launch link of its
-        own that opens the Workbench once. The Host's own launch key never leaves its line.
+        the first answer after it opens or takes a Goal carries `workbench`: OPEN_THE_WORKBENCH's
+        words and a one-use launch link. The Host's own launch key never leaves its line.
 
         Completion is identified by operation and status, never a nested report.
         Its new key stays one-use even when the first key was spent.
@@ -770,15 +871,27 @@ class LocalWebApplication:
         the start's words. goal_hash binds its sealed revision.
         Other repeated reads keep the existing no-key behavior.
         """
-        session = (getattr(provenance, "vendor", None), getattr(provenance, "session", None))
-        loopback = [host for host in self.allowed_hosts if host.startswith(LOOPBACK_HOST)]
-        if not (session[0] and session[1]) or not isinstance(answer, dict) or not loopback:
+        if (
+            provenance is None
+            or not provenance.vendor
+            or not provenance.session
+            or not isinstance(answer, dict)
+            or self.workbench_session is None
+        ):
             return answer
+        session = (provenance.vendor, provenance.session)
         closing = operation == "GOAL_SUBMIT" and answer.get("status") == "COMPLETE"
+        if (session in self.offered and not closing) or not any(
+            host.startswith(LOOPBACK_HOST) for host in self.allowed_hosts
+        ):
+            return answer
+        named = answer.get("goal_id") if closing else provenance.goal_id
+        if not self.workbench_session(provenance, str(named) if named is not None else None):
+            return answer
         with self._offers:
             if session in self.offered and not closing:
                 return answer
-            self.offered.add((str(session[0]), str(session[1])))
+            self.offered.add(session)
             offer = self._mint_workbench_offer(answer if closing else None)
         return {**answer, "workbench": offer}
 
@@ -898,6 +1011,7 @@ class LocalWebApplication:
         scope = REQUEST_PROVENANCE.set(admitted.provenance)
         language = REQUEST_LANGUAGE.set(admitted.language)
         browser_language = BROWSER_LANGUAGE.set(admitted.browser_language)
+        page_says = PAGE_SAYS.set(admitted.page_says)
         called = REQUEST_CALL.set(admitted.call)
         route_commands = RELEASE_ROUTE_COMMANDS.set(
             ResponseCommands(
@@ -937,15 +1051,19 @@ class LocalWebApplication:
                 and not route.otlp
                 and (route.external_client or writes)
             )
-            with _step(route, operation, admitted, traced=traced):
+            with _step(route, operation, admitted, payload, traced=traced):
                 answer = with_binding_notice(action())
                 if (
                     not reflection_read
                     and not route.otlp
+                    and not payload.get("committee_key")
+                    and "committee_key" not in admitted.query
                     and route.path
                     not in {
                         CALL_PATH,
                         WORKBENCH_LINK_PATH,
+                        WORKBENCH_OPEN_PATH,
+                        WORKBENCH_SHOW_PATH,
                         "/api/client/session/event",
                     }
                 ):
@@ -991,6 +1109,7 @@ class LocalWebApplication:
             REQUEST_PROVENANCE.reset(scope)
             REQUEST_LANGUAGE.reset(language)
             BROWSER_LANGUAGE.reset(browser_language)
+            PAGE_SAYS.reset(page_says)
             REQUEST_CALL.reset(called)
             RELEASE_ROUTE_COMMANDS.reset(route_commands)
             BINDING_NOTICE.reset(notice)

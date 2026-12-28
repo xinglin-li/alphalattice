@@ -217,7 +217,7 @@ function table(headers, rows, note = '', classes = '', options = {}) {
   const head = (x) => html`<th scope="col" class="col-${x.type}${x.cls ? ' ' + x.cls : ''}" data-column-type="${x.type}"${x.ariaSort ? html` aria-sort="${x.ariaSort}"` : ''}>${x.label}${x.unit ? html`<small>${x.unit}</small>` : ''}</th>`;
   const body = hasRows ? typedTableRows(rows, columns) : html`<tr><td colspan="${headers.length}">${emptyState(t('No records yet.'))}</td></tr>`;
   const foot = options.foot ? html`<tfoot>${typedTableRows(tr(options.foot), columns)}</tfoot>` : '';
-  const countLine = options.report && options.countLine !== false ? html`<p class="report-count">${countText(options.count ?? (Array.isArray(rows) ? rows.length : 0), '{n} entry', '{n} entries')}</p>` : '';
+  const countLine = options.report && options.countLine !== false ? html`<p class="report-count">${t('workbench.page.count_entries', {n: count(options.count ?? (Array.isArray(rows) ? rows.length : 0))})}</p>` : '';
   return html`${countLine}<div class="table-scroll${options.report ? ' report-scroll' : ''}" tabindex="0" role="region" aria-label="${t(options.report ? 'Data report' : 'Scrollable data table')}"><table class="data-table ${classes}${options.report ? ' report-table' : ''}${options.grid ? ' grid' : ''}${options.spread ? ' spread' : ''}" data-share="${shares.filter(Boolean).length}" data-data-surface="editorial"><thead><tr>${columns.map(head)}</tr></thead><tbody>${body}</tbody>${foot}</table></div>${note ? html`<p class="table-note">${note}</p>` : ''}`;
 }
 function field(label, id, value, type = 'text', hint = '', attrs = '', {inline = false} = {}) {
@@ -852,7 +852,7 @@ function stepList(items, o = {}) {
     const open = s.open !== undefined ? s.open : s.current || ['BLOCKED', 'CANCELLED', 'FAILED'].includes(String(s.mark).toUpperCase());
     const refs = Array.isArray(s.refs) ? s.refs : [];
     const has = s.note || s.line || refs.length || (s.lines && s.lines.length) || s.under;
-    return html`<li><details class="run-step${s.current ? ' is-current' : ''}" data-mark="${s.mark}"${open && has ? ' open' : ''}${has ? '' : ' data-empty="true"'}><summary class="run-step-head">${icon('chevron')}<span class="run-step-num">${String(i + 1).padStart(2, '0')}</span>${statusDot(s.mark)}<strong>${s.name}</strong><span class="run-step-word">${codeWords(s.mark)}${s.evidence ? html` · ${countText(s.evidence, '{n} evidence reference', '{n} evidence references')}` : ''}</span>${s.at ? html`<time class="run-step-at">${s.at}</time>` : ''}</summary>${has ? html`<div class="run-step-body">${s.line ? html`<p class="run-step-line">${s.line}</p>` : ''}${s.note ? html`<p class="run-step-note">${s.note}</p>` : ''}${refs.length ? html`<div class="run-step-refs">${refs.map(ref)}</div>` : ''}${s.lines && s.lines.length ? html`<div class="run-log-lines run-step-log" role="log" aria-label="${s.name}">${s.lines}</div>` : ''}${s.under || ''}</div>` : ''}</details></li>`;
+    return html`<li><details class="run-step${s.current ? ' is-current' : ''}" data-mark="${s.mark}"${open && has ? ' open' : ''}${has ? '' : ' data-empty="true"'}><summary class="run-step-head">${icon('chevron')}<span class="run-step-num">${String(i + 1).padStart(2, '0')}</span>${statusDot(s.mark)}<strong>${s.name}</strong><span class="run-step-word">${codeWords(s.mark)}${s.evidence ? html` · ${t('workbench.page.count_evidence_references', {n: count(s.evidence)})}` : ''}</span>${s.at ? html`<time class="run-step-at">${s.at}</time>` : ''}</summary>${has ? html`<div class="run-step-body">${s.line ? html`<p class="run-step-line">${s.line}</p>` : ''}${s.note ? html`<p class="run-step-note">${s.note}</p>` : ''}${refs.length ? html`<div class="run-step-refs">${refs.map(ref)}</div>` : ''}${s.lines && s.lines.length ? html`<div class="run-log-lines run-step-log" role="log" aria-label="${s.name}">${s.lines}</div>` : ''}${s.under || ''}</div>` : ''}</details></li>`;
   })}</ol>`;
 }
 /* One log: the shell every run reads its record in -- a head (the title, its line, the
@@ -976,19 +976,19 @@ function goalReferenceIntegrity(body) {
   return {state: complete ? 'verified' : 'partial', word: t(complete ? 'Reference integrity checked' : 'Reference integrity not verified'), limit};
 }
 const EVIDENCE = {
-  version: (x) => ({kind: 'Evidence version', subject: html`${t('as of')} ${dayOf(x.evidence_as_of)}`, why: html`${countText(x.issuer_count, '{n} issuer', '{n} issuers')} · ${t('expires')} ${dayOf(x.evidence_expires_at)}`, state: x.is_selected ? 'ready' : 'pending', word: t(x.is_selected ? 'Selected' : 'Eligible'), id: x.analysis_publication_hash}),
+  version: (x) => ({kind: 'Evidence version', subject: html`${t('as of')} ${dayOf(x.evidence_as_of)}`, why: html`${t('workbench.page.count_issuers', {n: count(x.issuer_count)})} · ${t('expires')} ${dayOf(x.evidence_expires_at)}`, state: x.is_selected ? 'ready' : 'pending', word: t(x.is_selected ? 'Selected' : 'Eligible'), id: x.analysis_publication_hash}),
   issuer: (x) => ({kind: 'Issuer', subject: entityNames(x.tickers) || x.entity_id, why: x.findings_summary || (x.selection_reason ? codeWords(x.selection_reason) : ''), ...evidenceState(x.conclusion || x.exposure_band), columns: ['weight', 'change', 'band'], props: [weightWords(x.ending_weight), changeWords(x.signed_change), x.conclusion && x.exposure_band ? codeWords(x.exposure_band) : ''], id: x.entity_id}),
   filing: (x) => ({kind: 'Filing', subject: html`${x.document_type ? String(x.document_type) : x.document_handle}${x.revision || x.revision_label ? html` · ${x.revision || x.revision_label}` : ''}`, why: html`${x.entity_id || ''}${x.available_at ? html` · ${t('available')} ${when(x.available_at)}` : ''}`, ...(x.status ? evidenceState(x.status, 'recorded') : {state: 'recorded', word: t('Candidate')}), id: x.document_handle}),
   section: (x) => ({kind: 'Section', subject: x.title || '', why: html`${x.document_handle || ''}${x.start_line ? html` · ${t('lines {from}–{to}', {from: x.start_line, to: x.end_line})}` : ''}`, state: 'recorded', word: t('Recorded'), id: x.document_handle}),
-  finding: (x) => ({kind: 'Finding', subject: x.topic ? codeWords(x.topic) : x.finding_handle, why: html`${entityNames(x.affected_entities)}${x.direction ? html` · ${codeWords(x.direction)}` : ''}${x.summary ? html` · ${x.summary}` : ''}`, ...evidenceState(x.structure || x.direction), columns: ['citations', 'severity', 'handle'], props: [x.supporting_document_count != null ? t('{a} supporting · {b} contradicting', {a: countText(x.supporting_document_count, '{n} document', '{n} documents'), b: count(x.contradicting_document_count)}) : x.cites != null ? countText(x.cites, '{n} citation', '{n} citations') : '', x.severity ? evidenceState(x.severity).word : '', x.topic ? ['', html`<span class="mono">${x.finding_handle}</span>`, 'drop'] : ''], id: x.finding_handle}), // item 6 (law 96): the topic leads, the handle follows small -- the first fact a narrow list drops
+  finding: (x) => ({kind: 'Finding', subject: x.topic ? codeWords(x.topic) : x.finding_handle, why: html`${entityNames(x.affected_entities)}${x.direction ? html` · ${codeWords(x.direction)}` : ''}${x.summary ? html` · ${x.summary}` : ''}`, ...evidenceState(x.structure || x.direction), columns: ['citations', 'severity', 'handle'], props: [x.supporting_document_count != null ? t('{a} supporting · {b} contradicting', {a: t('workbench.page.count_documents', {n: count(x.supporting_document_count)}), b: count(x.contradicting_document_count)}) : x.cites != null ? t('workbench.page.count_citations', {n: count(x.cites)}) : '', x.severity ? evidenceState(x.severity).word : '', x.topic ? ['', html`<span class="mono">${x.finding_handle}</span>`, 'drop'] : ''], id: x.finding_handle}), // item 6 (law 96): the topic leads, the handle follows small -- the first fact a narrow list drops
   citation: (x) => ({kind: 'Citation', subject: x.entity_id ? html`${x.entity_id}${x.document_type ? html` · ${String(x.document_type)}` : x.title ? html` · ${x.title}` : ''}` : html`<span class="mono">${x.span_handle}</span>`, why: x.entity_id && x.title && x.document_type && String(x.title).replace(/\s+/g, ' ').trim().toLowerCase() !== `${x.entity_id} ${String(x.document_type)}`.toLowerCase() ? x.title : '', state: x.excerpt ? 'verified' : 'recorded', word: t(x.excerpt ? 'Verified' : 'Recorded'), columns: ['span', 'document', 'available'], props: [x.entity_id ? html`<span class="mono">${x.span_handle}</span>` : '', x.document_handle ? html`<span class="mono">${x.document_handle}</span>` : '', x.available_at ? html`${t('available')} ${when(x.available_at)}` : ''], id: x.span_handle}),
   // item 6 (law 96): an issue leads with its issuers and the position's impact over the CRO's inference; its handle follows small
-  issue: (x) => ({kind: 'review|Issue', subject: html`${entityNames(x.affected_entities) || ''}${x.position_impact_direction ? html` · ${codeWords(x.position_impact_direction)}` : ''}`, why: x.cro_inference || (x.rule_id ? (/^[A-Z][A-Z_]+$/.test(String(x.rule_id)) ? codeWords(x.rule_id) : x.rule_id) : ''), ...evidenceState(x.severity_if_true), columns: ['citations', 'handle'], props: [x.cited_finding_handles ? countText(x.cited_finding_handles.length, '{n} cited finding', '{n} cited findings') : '', ['', html`<span class="mono">${x.issue_handle}</span>`, 'drop']], id: x.issue_handle}),
+  issue: (x) => ({kind: 'review|Issue', subject: html`${entityNames(x.affected_entities) || ''}${x.position_impact_direction ? html` · ${codeWords(x.position_impact_direction)}` : ''}`, why: x.cro_inference || (x.rule_id ? (/^[A-Z][A-Z_]+$/.test(String(x.rule_id)) ? codeWords(x.rule_id) : x.rule_id) : ''), ...evidenceState(x.severity_if_true), columns: ['citations', 'handle'], props: [x.cited_finding_handles ? t('workbench.page.count_cited_findings', {n: count(x.cited_finding_handles.length)}) : '', ['', html`<span class="mono">${x.issue_handle}</span>`, 'drop']], id: x.issue_handle}),
   review: (x) => ({kind: 'Review', subject: x.review_publication_hash ? html`<span class="mono">${short(x.review_publication_hash, SHORT.hash)}</span>` : codeWords(x.state), why: x.disposition ? html`${codeWords(x.disposition)} · ${codeWords(x.review_state)}` : x.explanation || '', ...evidenceState(x.state), columns: ['asof', 'attribution'], props: [x.evidence_as_of ? html`${t('evidence as of')} ${dayOf(x.evidence_as_of)}` : '', attributionWords(x.review_attribution)], id: x.review_publication_hash}),
   case: (x) => ({kind: 'Research case', subject: x.document?.title || x.title || '', why: x.document?.question || x.question || '', ...goalReferenceIntegrity(x), columns: ['integrity', 'revision', 'purpose'], props: [goalReferenceIntegrity(x).limit, x.revision != null ? t('revision {n}', {n: x.revision}) : '', x.purpose || x.document?.purpose ? codeWords(x.purpose || x.document.purpose) : ''], id: x.case_hash}),
   reference: (x) => ({kind: 'Reference', subject: x.reference?.label || x.label || '', why: html`${codeWords((x.reference || x).stage)} · ${codeWords((x.reference || x).request?.operation)}${(x.reference || x).intent_relation ? html` · ${codeWords((x.reference || x).intent_relation)}` : ''}`, ...(x.failure_code ? {state: 'blocked', word: codeWords(x.state || 'UNAVAILABLE')} : evidenceState(x.state, 'recorded')), columns: ['failure'], props: [x.failure_code ? [t('Failure'), html`<span class="mono">${x.failure_code}</span>`, 'drop'] : ''], id: (x.reference || x).reference_id}),
   handoff: (x) => ({kind: x.dossier ? 'CRO dossier' : 'Analyst packet', subject: html`<span class="mono">${short(x.dossier?.dossier_hash || x.packet_hash || '', SHORT.hash)}</span>`, why: x.claim || '', state: x.status ? 'ready' : 'metadata', word: codeWords(x.status), columns: ['asof'], props: [x.dossier?.evidence_as_of || x.source_expires_at ? html`${t(x.dossier ? 'evidence as of' : 'source expires')} ${dayOf(x.dossier?.evidence_as_of || x.source_expires_at)}` : ''], id: x.dossier?.dossier_hash || x.packet_hash}),
-  report: (x) => ({kind: 'Report', subject: html`<span class="mono">${short(x.report_hash || x.export_hash || '', SHORT.hash)}</span>`, why: html`${codeWords(x.review_status)}${x.review?.recommendation?.route ? html` · ${codeWords(x.review.recommendation.route)}` : ''}`, state: x.historical ? 'historical' : 'succeeded', word: t(x.historical ? 'Historical' : 'Published'), columns: ['verified'], props: [x.evidence?.verified_spans ? countText(x.evidence.verified_spans.length, '{n} verified span', '{n} verified spans') : ''], id: x.report_hash}),
+  report: (x) => ({kind: 'Report', subject: html`<span class="mono">${short(x.report_hash || x.export_hash || '', SHORT.hash)}</span>`, why: html`${codeWords(x.review_status)}${x.review?.recommendation?.route ? html` · ${codeWords(x.review.recommendation.route)}` : ''}`, state: x.historical ? 'historical' : 'succeeded', word: t(x.historical ? 'Historical' : 'Published'), columns: ['verified'], props: [x.evidence?.verified_spans ? t('workbench.page.count_verified_spans', {n: count(x.evidence.verified_spans.length)}) : ''], id: x.report_hash}),
 };
 /* The reading of one evidence object: `type` a key of `EVIDENCE` and `x` the owner's projection,
  * or a reading already made (the Team's observations read themselves). */
@@ -1239,10 +1239,10 @@ function pageOf(list, page, size = LIST_PAGE) {
 }
 /* The foot of a paged list: the count in words (`one` / `many`, when `total` is given), the page,
  * and Previous / Next -- each an [action, value] pair, held at its end. */
-function pager({total = null, one = '', many = '', page, pages, prev, next}) {
-  if (pages <= 1) return total === null ? '' : html`<div class="table-foot"><span>${countText(total, one, many)}</span></div>`; // one page has no page to turn
+function pager({total = null, words = '', page, pages, prev, next}) {
+  if (pages <= 1) return total === null ? '' : html`<div class="table-foot"><span>${t(words, {n: count(total)})}</span></div>`; // one page has no page to turn
   const turn = (label, [action, value], held, reason) => btnAttrs(t(label), action, value, 'button compact', held ? html`aria-disabled="true" data-tip="${t(reason)}"` : '');
-  return html`<div class="table-foot"><span>${total === null ? '' : html`${countText(total, one, many)} · `}${t('Page {n} of {total}', {n: count(page + 1), total: count(pages)})}</span><span class="table-pages">${turn('Previous', prev, page === 0, 'First page')}${turn('Next', next, page >= pages - 1, 'Last page')}</span></div>`;
+  return html`<div class="table-foot"><span>${total === null ? '' : html`${t(words, {n: count(total)})} · `}${t('Page {n} of {total}', {n: count(page + 1), total: count(pages)})}</span><span class="table-pages">${turn('Previous', prev, page === 0, 'First page')}${turn('Next', next, page >= pages - 1, 'Last page')}</span></div>`;
 }
 /* A long table's page turns at its head too (the user's phase 6 reading): the same turns as its foot, shown only when
  * there is more than one page; the count stays the foot's. */
@@ -1334,7 +1334,7 @@ const Lobby = (() => {
       const shown = folded ? [] : all ? g.items : g.items.slice(0, LOBBY.shown);
       // a group's note is its state's way on (a held Task's), in the owner's table's words
       const head = html`<div class="group-head lobby-head">${btnAttrs(html`${icon('chevron')}<span>${g.label}</span><b class="num">${count(n)}</b>`, 'lobby-fold', `${name}:${g.key}`, 'lobby-fold', html`aria-expanded="${!folded}"`)}${g.note ? html`<span class="lobby-note">${g.note}</span>` : ''}</div>`;
-      const rest = !folded && n > LOBBY.shown ? btnAttrs(all ? t('Show less') : countText(n - LOBBY.shown, 'Show {n} more', 'Show {n} more'), 'lobby-more', `${name}:${g.key}`, 'text-btn lobby-more') : '';
+      const rest = !folded && n > LOBBY.shown ? btnAttrs(all ? t('Show less') : t('Show {n} more', {n: count(n - LOBBY.shown)}), 'lobby-more', `${name}:${g.key}`, 'text-btn lobby-more') : '';
       return html`${head}${shown.map((x) => spec.row(x, d))}${rest}`;
     };
     const search = spec.words ? html`<div class="search-field lobby-search">${icon('search')}<input id="lobby-q-${name}" class="search-input" type="search" data-lobby-query="${name}" value="${now.query}" placeholder="${spec.placeholder || t('Search')}" aria-label="${spec.placeholder || t('Search')}" autocomplete="off"></div>` : '';
@@ -1835,7 +1835,7 @@ const CODE_WORDS = {
   SUBMIT_CRO_ASSESSMENT: 'Submit the CRO assessment',
   NOT_ALLOCATION_RISK: 'Separately linked Risk references',
   PREPARING_FEATURE_CLOSURE: 'Preparing features',
-  noop: 'No work needed', completed: 'Completed',
+  noop: 'No work needed', completed: 'Completed', ok: 'Completed', cache_hit: 'Reused', // a capability's run ends in the last two
   REFUSED_INVALID_COMMAND: 'Invalid command refused',
   'research_foundation.not_current': 'This Foundation is no longer current',
   COMPLETE_RECEIPT_AND_SCORE_SUPPORT_REQUIRED: 'Complete receipt and score support required',
@@ -2085,6 +2085,7 @@ const CODE_WORDS = {
   EXPERIENCE_SQL: "experience.label.sql",
   DATA_SHOW: "data_ask.label.show",
   DATA_ASK: "data_ask.label.ask",
+  DATA_FETCH: "data_ask.label.fetch",
   DATA_TAKE: "data_take.label.take",
   EXPERIENCE_BRIEF: "experience.label.brief",
   EXPERIENCE_RECORD: "experience.label.review",
@@ -2125,6 +2126,7 @@ const CODE_WORDS = {
   STRATEGY_DEACTIVATE: "Stop strategy forward",
   STRATEGY_DEPLOY: "strategy_deploy.label.deploy",
   STRATEGY_JUDGE: "strategy_judge.label.judge",
+  STRATEGY_REPRODUCE: "strategy_reproduce.label.run",
   STRATEGY_SCORE_PLAN: "Scoring PLAN",
   STRATEGY_SCORE_READBACK: "Read scoring",
   STRATEGY_SCORE_RUN: "Run scoring",
@@ -2168,6 +2170,7 @@ const CODE_WORDS = {
   "claude-code": "Claude Code",
   "cursor": "workbench.app.cursor",
   "deepseek-harness": "workbench.app.deepseek_harness",
+  "opencode": "workbench.app.opencode",
   "vs-code": "workbench.app.vs_code",
   "agent": "Agent",
   "codex": "Codex",
@@ -2275,7 +2278,7 @@ const CODE_WORDS = {
   NO_FINDING_IN_SCOPE: 'No finding in scope', CONCERNS_NOT_ADJUDICATED: 'Concerns not adjudicated', NO_ADVERSE_ISSUE: 'No adverse issue', ISSUE_NOTED_WITHIN_LIMITS: 'Issue noted within limits', EVIDENCE_GAP: 'Evidence gap', HUMAN_REVIEW_REQUIRED: 'Human review required', ISSUE_STANDS: 'Issue stands',
   NO_MATERIAL_OBJECTION: 'No material objection', ACCEPT_WITH_LIMITS: 'Accept with limits', REQUEST_EVIDENCE_REFRESH: 'Request an evidence refresh', MATERIAL_OBJECTION: 'Material objection', RECONSIDER_CANDIDATE: 'Reconsider the candidate',
   COMPLETE: 'complete', PARTIAL: 'partial', UNIQUE_CURRENT: 'the one current analysis', DEVELOPMENT_RESULT: 'Development result', INSTALLED_RESULT: 'Installed result',
-  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', years_behind: 'workbench.page.work_years_behind', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
+  research_experiment: 'Research experiment', study_verification_sweep: 'Verify saved studies', strategy_judge: 'strategy_judge.label.judge', strategy_reproduce: 'strategy_reproduce.label.run', years_behind: 'workbench.page.work_years_behind', reported_figures: 'workbench.page.work_reported_figures', evidence_install: 'Install Evidence', INVERSE_VOLATILITY_FROM_THE_LINKED_RISK_STUDY: 'Inverse volatility from the linked Risk study', COVARIANCE_FROM_THE_LINKED_RISK_STUDY: 'Covariance from the linked Risk study', ALREADY_PROMOTION: 'Already on the whole universe', 'research_lane.sample_scheme_superseded': 'Sampled under an earlier scheme', 'alpha_research.lifecycle_program_scheme_superseded': 'Sealed under an earlier scheme', 'risk_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'portfolio_research.program_scheme_superseded': 'Sealed under an earlier scheme', 'task_control.queue_full': 'The Task queue is full', REFUSED_QUEUE_FULL: 'The Task queue is full', 'study_verification_sweep.not_admitted': 'Not admitted', 'research_input.manifest_missing': 'Its manifest is missing', 'research_input.bundle_unreadable': 'Its files do not read', workspace_data_update: 'Data update', workspace_prepare: 'Workspace preparation', workspace_preparation: 'Workspace preparation', evidence_review: 'Evidence review', alternative_evidence: 'Alternative evidence',
   'research_workspace.manifest_from_newer_build': 'Written by a newer build', // R13 (B13)
   'research_authoring.section_key_unknown': 'A key its section does not name', // Owner refusal.
   // a formula factor's packet -- what activation adds and does, a trial's outcome and steps, the Alpha study's change, the refusals
@@ -2402,7 +2405,7 @@ const CODE_LINES = {
     'REQUIRED_BASELINE_MISSING':'evidence.baseline_missing.explained',
     'alternative_evidence.sec_response_too_large':'evidence.oversize.explained',
     'alternative_evidence.task_failed':'The preparation Task failed and its owner recorded the code; Tasks holds the recovery actions.',
-    'REFUSED_MODEL_AUTHORITY_NOT_ADMITTED':'The product runs no model of its own: an agent answers the Analyst\'s packet and the CRO\'s dossier through its bundle. Saved evidence and reviews stay readable.', // no model of the product's own since AG2
+    'REFUSED_MODEL_AUTHORITY_NOT_ADMITTED':'evidence_review.model_authority_general.detail', // no model of the product's own since AG2
     'REFUSED_NO_ADMITTED_EVIDENCE_RUNTIME':'No evidence runtime is admitted, so there is nothing to prepare sources with.',
     'alternative_evidence.external_analysis_binding_changed':'The answer was bound to a different packet: the prepared Task or its packet changed since the answer was written. Read the packet again and answer that one; nothing was recorded.',
     'unknown_span_reference':'A cited span handle is not among the packet\'s admitted passages. Only listed span handles may be cited; nothing was recorded.',
@@ -2481,7 +2484,7 @@ const METHOD_WORDS = { // what the label table names (U72: the risk methods, the
   CROSS_SECTIONAL_TOTAL_RETURN_STD_Z: 'cross-sectional total return · standardized z', CROSS_SECTIONAL_STD_Z: 'cross-sectional standardized z',
   SECTOR_RESIDUAL_CROSS_SECTIONAL_STD_Z: 'sector-residual return · standardized z', SECTOR_RESIDUAL_RANK_GAUSS: 'sector-residual return · rank-Gaussian', SECTOR_RESIDUAL_ROBUST_Z: 'sector-residual return · robust z',
   ridge: 'Ridge', lasso: 'Lasso', elastic_net: 'Elastic net',
-  dynamic_panel_lightgbm: 'LightGBM', regularized_linear: 'Regularized linear model',
+  dynamic_panel_lightgbm: 'workbench.page.method_dynamic_panel_lightgbm', regularized_linear: 'workbench.page.method_regularized_linear',
   BENJAMINI_YEKUTIELI_FDR: 'Benjamini–Yekutieli FDR', ABSOLUTE_CORRELATION_CLUSTER: 'absolute-correlation cluster',
   // a Portfolio study's weight rule and catalog policy: its book's name, its facts and the Lab's choices
   TOP_K_EQUAL_WEIGHT: 'top names, equal weight', TOP_K_MINIMUM_VARIANCE: 'top names, minimum variance', TOP_K_SCORE_RISK_COST: 'top names, score against risk and cost', SECTOR_DEVIATION_PENALTY: 'top names, sector deviation penalty',
@@ -2647,8 +2650,6 @@ function signedShare(part, places = 1) {
   const text = fmt(Math.abs(100 * part), places);
   return (/[1-9]/.test(text) ? part > 0 ? '+' : '−' : '') + text + '%';
 }
-const pluralText = (n, one, many, args = {}) => t(Number(n) === 1 ? one : many, args); // a noun by its count (no `(s)` anywhere); the count is in the args or said before
-const countText = (n, one, many) => pluralText(n, one, many, {n: count(n)});
 /* Record grammar: the owner's exact date or instant, in UTC -- for Facts alone (law 133). */
 function whenText(iso) {
   const s = String(iso || ''), m = s.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/);
@@ -2689,7 +2690,7 @@ const MINUTE = 60e3, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 function ago(iso) {
   const p = instantParts(iso), now = new Date();
   if (!p) return '';
-  const say = (key, n) => pluralText(n, `workbench.page.ago_${key}_one`, `workbench.page.ago_${key}`, {n: count(n)}), passed = now - new Date(p.year, p.month - 1, p.day, p.hh, p.mm, p.ss);
+  const say = (key, n) => t(`workbench.page.ago_${key}`, {n: count(n)}), passed = now - new Date(p.year, p.month - 1, p.day, p.hh, p.mm, p.ss);
   const days = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(p.year, p.month - 1, p.day)) / DAY);
   if (p.timed && passed < MINUTE) return t('workbench.page.ago_now');
   if (p.timed && passed < HOUR) return say('minute', Math.floor(passed / MINUTE));

@@ -1,0 +1,193 @@
+# The reports a company files, as the SEC lists them. An Open Data Contract Standard file; `customProperties` holds what
+# the standard has no word for (world_tables.py). The words here explain; a new version is a column or a check more.
+apiVersion: v3.2.0
+kind: DataContract
+id: filing_notice
+version: "1"
+status: active
+schema:
+  - name: filing_notice
+    physicalType: table
+    dataGranularityDescription: One report a company filed itself, as the SEC lists it.
+    description: >-
+      The home of what the SEC says of a report: its form, its period and the moments it was accepted and public. The text of one, where
+      this store holds it, is a row of evidence_doc under the same accession number.
+    properties:
+      - name: issuer_id
+        logicalType: string
+        physicalType: UUID
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The company, by the one id issuer_binding gives it.
+        customProperties:
+          - {property: identity, value: link}
+      - name: accession
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The SEC's number of the report.
+        customProperties:
+          - {property: identity, value: "external: the SEC's accession number"}
+          - property: permanence
+            value:
+              reference: https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data
+              guarantee: The SEC gives each accepted submission one accession number of its own and never uses it again.
+      - name: form
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K, DEF 14A, and /A for an amendment."
+      - name: items
+        logicalType: string
+        physicalType: VARCHAR
+        description: "The items an 8-K reports under, with commas between: 2.02 is a quarter's results."
+      - name: period_end
+        logicalType: date
+        physicalType: DATE
+        description: The last day of the period it reports on; empty where the SEC lists none.
+      - name: accepted_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: The moment the SEC accepted it.
+      - name: filed_on
+        logicalType: date
+        physicalType: DATE
+        required: true
+        description: The day the SEC dates it, a later one than its acceptance for most of what comes from 17:30 on.
+      - name: public_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: The moment it was public, its acceptance or 06:00 in New York on the day it is dated where that is later.
+      - name: fetched_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: When this store read the SEC's list; of two lists the later is right.
+        customProperties:
+          - {property: compared, value: false}
+    quality:
+      - id: public_before_accepted
+        type: custom
+        engine: alphalattice
+        description: No report is public before the SEC accepted it.
+        implementation: public_at >= accepted_at
+      - id: not_a_companys_report
+        type: custom
+        engine: alphalattice
+        description: An annual or quarterly report, a report of an event, a proxy statement, or an amendment of one.
+        implementation: regexp_full_match(form, '(10-KT?|10-QT?|8-K)(/A)?|(PRE|DEF)[AMR ]14A')
+    customProperties:
+      - {property: knownFrom, value: public_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: fetched_at}
+      - {property: source, value: SEC_EDGAR}
+  - name: filing
+    physicalType: view
+    description: >-
+      One row a filing this copy knows of, under each share of its company: the reports the SEC lists for the companies asked
+      for, and the ones a review has read. Not every company, nor every filing.
+    synonyms:
+      - {synonym: filings}
+      - {synonym: document}
+      - {synonym: documents}
+      - {synonym: evidence_doc}
+      - {synonym: evidence_doc_asof}
+      - {synonym: sec}
+      - {synonym: report}
+      - {synonym: reports}
+    properties:
+      - name: symbol
+        description: The company, by its symbol today; empty where this copy cannot say which company it is.
+      - name: form
+        description: "The form, as the SEC names it: 10-K, 10-Q, 8-K."
+      - name: public_day
+        description: The day it was public, in New York. Most results come after 16:00, so that day's close had not heard of them.
+      - name: known_day
+        description: >-
+          The first trading day at whose close it was public as it reads here. Judge a filing from this day's close, never from
+          `public_day`'s; empty until that day is held here.
+      - name: period_end
+        description: The last day of the period it reports on; empty when it names none.
+      - name: title
+        description: What it is filed as, with its accession number.
+      - name: text_here
+        description: Whether its text is in this copy; where it is not, only that it was filed is known.
+    customProperties:
+      - {property: days, value: [public_day, public_day]}
+      - {property: marks, value: {}}
+      - property: asks
+        value:
+          - question: Did Hewlett Packard file anything last month?
+            statement: >-
+              SELECT public_day, form, title FROM filing WHERE symbol = 'HPQ' AND public_day >= (SELECT max(public_day) FROM
+              filing) - INTERVAL 1 MONTH ORDER BY public_day
+          - question: What is the newest 10-Q here of each company?
+            statement: >-
+              SELECT symbol, max(public_day) AS public_day FROM filing WHERE form = '10-Q' GROUP BY symbol ORDER BY
+              public_day DESC
+          - question: What did each share do in the month after its 8-Ks?
+            statement: >-
+              SELECT f.symbol, f.known_day, count(*) AS days, exp(sum(ln(1 + p.total_return))) - 1 AS month_after FROM (SELECT
+              DISTINCT symbol, known_day FROM filing WHERE form = '8-K') f JOIN price p ON p.symbol = f.symbol AND p.day >
+              f.known_day AND p.day <= f.known_day + INTERVAL 1 MONTH GROUP BY ALL ORDER BY f.known_day, f.symbol
+          - question: How many filings of each form are here?
+            statement: SELECT form, count(DISTINCT title) AS filings FROM filing GROUP BY form ORDER BY filings DESC
+      - property: statement
+        # A document is of the public source alone, never one a person brought. Each is kept under the symbol its company was
+        # asked for by on the day it was fetched, an old filing too, so the share that had that symbol on that day is the
+        # company, and its symbol today is read from there. Empty where the day is not kept, or the share has no symbol any
+        # more. A notice names its company itself, and a held document does where no share is bound to that company yet.
+        # What the SEC accepts from 17:30 on it dates, and shows, on its next working day, save the few forms it shows that
+        # evening and dates the same: so the later of the day it was accepted and the day it is dated is the one it was public.
+        # A notice's known_day is its own version's (filing_notice_known). A document stands under its first version, the one
+        # that was public that day: what a later reading of it changed is never shown as known then. One withdrawn since is left out.
+        value: |
+          WITH dated AS (
+            SELECT r.version_id, r.entity_id, split_part(r.source_ref, '/', 1) AS accession, r.document_type AS form,
+                   r.report_period_end AS period_end, r.title, r.accepted_at, r.published_at,
+                   r.published_precision = 'DATE' AS a_date_alone,
+                   CAST(timezone('America/New_York', r.retrieved_at) AS DATE) AS fetched,
+                   CAST(timezone('America/New_York', r.accepted_at) AS DATE) AS accepted,
+                   CAST(timezone(if(r.published_precision = 'DATE', 'UTC', 'America/New_York'), r.published_at) AS DATE) AS shown
+            FROM lake.world.evidence_doc r
+            JOIN log.definition_lineage n ON n.definition_id = r.provider_id AND n.family = 'provider' AND n.name = 'SEC_EDGAR'
+            WHERE NOT r.retracted AND r.doc_id IN (
+              SELECT o.doc_id FROM lake.world.evidence_doc o WHERE NOT o.retracted
+              AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = world_table_id('evidence_doc') AND s.version_id = o.version_id))
+            QUALIFY row_number() OVER (PARTITION BY r.doc_id ORDER BY r.known_asof, r.version_id) = 1
+          ), filed AS (
+            SELECT *, greatest(accepted, shown) AS public_day,
+                   CASE WHEN accepted_at IS NULL AND a_date_alone THEN timezone('America/New_York', shown + INTERVAL 1 DAY)
+                        WHEN shown > accepted THEN timezone('America/New_York', shown + INTERVAL 6 HOUR)
+                        ELSE coalesce(accepted_at, published_at) END AS public_at
+            FROM dated
+          ), held AS (
+            SELECT CASE WHEN f.fetched IS NOT NULL AND a.listing_id IS NULL THEN f.entity_id WHEN a.held THEN m.symbol END AS symbol,
+                   f.accession, f.form, f.public_day, c.session_date AS known_day, f.period_end, f.title
+            FROM filed f ASOF LEFT JOIN market_close c ON c.closed_at >= f.public_at
+            LEFT JOIN LATERAL (
+              SELECT listing_id, valid_from, f.fetched BETWEEN valid_from AND coalesce(valid_to, DATE '9999-12-31') AS held
+              FROM market_alias WHERE plain = replace(f.entity_id, '-', '.')
+            ) a ON true LEFT JOIN market_share m ON m.listing_id = a.listing_id
+            WHERE f.public_day IS NOT NULL
+            QUALIFY row_number() OVER (PARTITION BY f.version_id ORDER BY a.held DESC NULLS LAST, a.valid_from DESC, a.listing_id) = 1
+          ), named AS (
+            SELECT DISTINCT b.issuer_id, m.symbol FROM issuer_binding_latest b
+            JOIN market_share m ON b.scheme = 'listing' AND CAST(m.listing_id AS VARCHAR) = b.value
+          )
+          SELECT coalesce(b.symbol, d.symbol) AS symbol, n.form, CAST(timezone('America/New_York', n.public_at) AS DATE) AS public_day,
+                 n.known_day, n.period_end, coalesce(d.title, n.form || ' ' || n.accession) AS title, d.accession IS NOT NULL AS text_here
+          FROM filing_notice_known n LEFT JOIN named b ON b.issuer_id = n.issuer_id
+          LEFT JOIN (SELECT accession, min(title) AS title, min(symbol) AS symbol FROM held GROUP BY accession) d ON d.accession = n.accession
+          WHERE n.visible_to IS NULL
+          UNION ALL
+          SELECT symbol, form, public_day, known_day, period_end, title, true FROM held
+          WHERE accession NOT IN (SELECT accession FROM filing_notice_latest)
+slaProperties:
+  - {property: retention, value: forever}

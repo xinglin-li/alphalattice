@@ -291,8 +291,8 @@ const LiveWorkspace = (() => {
     rows.push(['Storage',t(p.candidate_count_basis==='KNOWN_AFTER_SOURCE_CAPTURE'?'Estimated by the owner after the sources are captured (the candidate count is known then); not known at this preview.':'Estimated by the owner from the retained scope.')]);
     const estimate=p.resource_estimate, recovery=p.recovery_work;
     if(estimate) {
-      if(estimate.cpu_budget!=null) rows.push(['CPU budget',estimate.cpu_budget==='auto'?t('Auto'):countText(estimate.cpu_budget,'{n} core','{n} cores')]);
-      if(estimate.cpu_cores!=null) rows.push(['CPU estimate',countText(estimate.cpu_cores,'{n} core','{n} cores')]);
+      if(estimate.cpu_budget!=null) rows.push(['CPU budget',estimate.cpu_budget==='auto'?t('Auto'):t('workbench.page.count_cores', {n: count(estimate.cpu_budget)})]);
+      if(estimate.cpu_cores!=null) rows.push(['CPU estimate',t('workbench.page.count_cores', {n: count(estimate.cpu_cores)})]);
       if(estimate.cpu_sampled_at) rows.push(['Load sampled',when(estimate.cpu_sampled_at)]);
       if(estimate.cpu_selection==='RUN_START' && estimate.cpu_detail) rows.push(['CPU scheduling',t(estimate.cpu_detail)]);
       if(estimate.wall_seconds!=null) rows.push([estimate.elapsed_scope==='REMAINING_WORK'?'Estimated remaining time':'Estimated run time',durationText(estimate.wall_seconds*1000)]);
@@ -320,9 +320,9 @@ const LiveWorkspace = (() => {
     rows.push(['Work',t(p.target_session && before.data_through && p.target_session<=before.data_through ? 'The workspace already holds the target session: the owner checks the due sources and reuses the unchanged data and Features exactly; no Task is admitted when nothing changed.' : 'Fetch the sessions after the current cutoff for every admitted member, maintain the Features and the Panel for them, publish one update receipt; no Factor research.')]);
     rows.push(['Source access',t(p.source_access==='HOST_SUPPLIED_PROVIDER' ? 'The configured provider, after this confirmation; no data API key is requested.' : 'Network access must be admitted explicitly for this service; the owner stops by name otherwise.')]);
     rows.push(['Membership sources',t(p.source_check_due ? 'Due: the current index memberships are read again before the fetch.' : 'Not due: the last membership check stands.')]);
-    if(p.candidate_recheck) rows.push(['Candidate recheck',countText(p.candidate_recheck.listing_ids?.length ?? '','{n} listing due for its Feature recheck','{n} listings due for their Feature recheck')]);
-    if(p.candidate_data_recheck) rows.push(['Data recheck',countText(p.candidate_data_recheck.listing_ids?.length ?? '','{n} failed candidate due for a raw retry','{n} failed candidates due for a raw retry')]);
-    if(change) rows.push(['Change requiring confirmation',change.action==='UNIVERSE' ? t('Membership transition: {a}, {r}; the entrants are hydrated and qualified before they enter.',{a:countText(change.additions?.length ?? 0,'{n} addition','{n} additions'),r:countText(change.removals?.length ?? 0,'{n} removal','{n} removals')}) : t('Full-history audit of {n}: {labels}',{n:countText(change.full_history_listing_ids?.length ?? 0,'{n} listing','{n} listings'),labels:(p.audit_labels || []).join(', ') || ''})]);
+    if(p.candidate_recheck) rows.push(['Candidate recheck',t('workbench.page.count_listings_due_for_their_feature_recheck', {n: count(p.candidate_recheck.listing_ids?.length ?? '')})]);
+    if(p.candidate_data_recheck) rows.push(['Data recheck',t('workbench.page.count_failed_candidates_due_for_a_raw_retry', {n: count(p.candidate_data_recheck.listing_ids?.length ?? '')})]);
+    if(change) rows.push(['Change requiring confirmation',change.action==='UNIVERSE' ? t('Membership transition: {a}, {r}; the entrants are hydrated and qualified before they enter.',{a:t('workbench.page.count_additions', {n: count(change.additions?.length ?? 0)}),r:t('workbench.page.count_removals', {n: count(change.removals?.length ?? 0)})}) : t('Full-history audit of {n}: {labels}',{n:t('workbench.page.count_listings', {n: count(change.full_history_listing_ids?.length ?? 0)}),labels:(p.audit_labels || []).join(', ') || ''})]);
     // the same company under another ticker, and what a yes does to a holding of it
     for(const [old,now] of change?.renamed || []) rows.push(['workbench.page.index_new_ticker',t('workbench.page.index_renamed',{old,new:now})]);
     rows.push(['Unchanged',t('Published input versions, saved research and every selection. Foundation research is retained as it is.')]);
@@ -563,7 +563,7 @@ const LiveWorkspace = (() => {
     return {...result,detail:html`${result.detail}${clocks}`};
   }
   function kept(v) {
-    return html`<div class="tp-retained">${icon('archive')}<div><span>${t('Kept safe')}</span><strong>${v.artifact_refs.length ? countText(v.artifact_refs.length,'{n} artifact reference verified by its owner','{n} artifact references verified by their owners') : v.verified_stage_count ? t('{n} of {total} stages verified; their records are kept by Task Control',{n:v.verified_stage_count,total:v.total_stage_count}) : t('No stage verified yet; nothing to keep beyond the admitted Task')}</strong><small>${t('A lost Web connection or a closed page does not erase it; a resume re-verifies it from its evidence and runs only the unverified stage again.')}</small></div></div>`;
+    return html`<div class="tp-retained">${icon('archive')}<div><span>${t('Kept safe')}</span><strong>${v.artifact_refs.length ? t('workbench.page.count_artifact_references_verified_by_their_owners', {n: count(v.artifact_refs.length)}) : v.verified_stage_count ? t('{n} of {total} stages verified; their records are kept by Task Control',{n:v.verified_stage_count,total:v.total_stage_count}) : t('No stage verified yet; nothing to keep beyond the admitted Task')}</strong><small>${t('A lost Web connection or a closed page does not erase it; a resume re-verifies it from its evidence and runs only the unverified stage again.')}</small></div></div>`;
   }
   /* The attention state in plain language, with the consequence and only the owner's currently
    * permitted continuation. The owner's code stays in the details. */
@@ -697,7 +697,7 @@ const LiveWorkspace = (() => {
   }
   // The reader's own outage is the page's fact, kept apart from the Task's: what is shown is
   // the last owner observation, nothing is signalled as fresh, and a successful read recovers.
-  const disconnected=(state)=>state.stale ? html`<section class="panel prep-attention prep-disconnected" data-box="decision" data-disconnected="true"><div class="tp-callout attention">${icon('warning')}<p><strong>${t('Owners not reachable')}</strong> · <span class="mono">${state.stale.error}</span><br>${t('This page could not read the owners since {time} ({m}). What is shown is their last observation; whether the Task is still running is not known here and nothing is inferred from time. Reading continues; a successful read replaces this notice.',{time:W.sinceWhen(state),m:countText(state.stale.failures,'{n} failed read','{n} failed reads')})}</p></div></section>` : '';
+  const disconnected=(state)=>state.stale ? html`<section class="panel prep-attention prep-disconnected" data-box="decision" data-disconnected="true"><div class="tp-callout attention">${icon('warning')}<p><strong>${t('Owners not reachable')}</strong> · <span class="mono">${state.stale.error}</span><br>${t('This page could not read the owners since {time} ({m}). What is shown is their last observation; whether the Task is still running is not known here and nothing is inferred from time. Reading continues; a successful read replaces this notice.',{time:W.sinceWhen(state),m:t('workbench.page.count_failed_reads', {n: count(state.stale.failures)})})}</p></div></section>` : '';
   /* The viewer's explicit choices on the area, delegated to the shared work area. The way back
    * to the latest Task of the page's kind from a refused or another Task. */
   const fold=()=>W.fold(), inspect=(stageId)=>W.inspect(stageId), follow=()=>W.follow();
@@ -764,7 +764,7 @@ const LiveWorkspace = (() => {
     if(w?.availability==='BOUND' && w.stage_id!=='market_data_increment' && c.phase!=='completed') { const step=featureStep(w,state,wait); return {...step,detail:html`${step.detail} · ${cycleAt}`}; }
     if(c.phase==='completed' || c.status==='noop') {
       const cs=c.change_set;
-      return {count:html`<span class="tp-denom">${cs ? t('{n} with new sessions · {c} with corrected history · membership {a} in, {o} out',{n:countText(cs.listings_with_new_sessions,'{n} listing','{n} listings'),c:countText(cs.listings_with_corrections,'{n} listing','{n} listings'),a:cs.membership_additions??'—',o:cs.membership_removals??'—'}) : t('The cycle recorded no market-data change: the workspace was already current')}</span>`,bar:null,detail:cycleAt,wait};
+      return {count:html`<span class="tp-denom">${cs ? t('{n} with new sessions · {c} with corrected history · membership {a} in, {o} out',{n:t('workbench.page.count_listings', {n: count(cs.listings_with_new_sessions)}),c:t('workbench.page.count_listings', {n: count(cs.listings_with_corrections)}),a:cs.membership_additions??'—',o:cs.membership_removals??'—'}) : t('The cycle recorded no market-data change: the workspace was already current')}</span>`,bar:null,detail:cycleAt,wait};
     }
     if(m && m.availability && m.availability!=='AVAILABLE') return {count:html`<span class="tp-denom">${t(m.availability==='UNREADABLE' ? 'The maintenance units of this update could not be read' : 'The maintenance units of this update are not available')}</span>`,bar:null,detail:html`${said(m.failure_code)} · ${cycleAt}`,wait};
     if(m && m.counts) {
@@ -800,7 +800,7 @@ const LiveWorkspace = (() => {
   // the runner's counts that are not none, each in its words (N6: a zero tally is not shown, law 81)
   const unitCounts=(n)=>[[n.with_new_sessions,'{n} with new sessions'],[n.corrected,'{n} corrected'],[n.reverified,'{n} re-verified'],[n.failed,'{n} failed'],[n.pending,'{n} pending']].filter(([x])=>Number(x)>0).map(([x,w])=>t(w,{n:count(x)})).join(' · ') || t('nothing recorded yet');
   const unitKind=(r)=>r.state==='FAILED' ? 'failed' : r.state!=='UPDATED' ? 'pending' : r.new_sessions?.length ? 'new data' : r.restated_sessions ? 'corrected' : 're-verified';
-  const unitText=(r)=>r.state==='FAILED' ? html`${t('failed')} · ${said(r.failure_code)}` : r.new_sessions?.length ? html`${pluralText(r.new_sessions.length,'{n} new session fetched through {d}','{n} new sessions fetched through {d}',{n:count(r.new_sessions.length),d:r.raw_through || r.new_sessions.at(-1)})}${r.restated_sessions ? html` · ${countText(r.restated_sessions,'{n} earlier session corrected','{n} earlier sessions corrected')}` : ''}` : r.restated_sessions ? pluralText(r.restated_sessions,'{n} earlier session corrected in retained history through {d}; no new session','{n} earlier sessions corrected in retained history through {d}; no new session',{n:count(r.restated_sessions),d:r.raw_through || ''}) : t('history re-verified through {d}; nothing new to fetch, nothing corrected',{d:r.raw_through || ''});
+  const unitText=(r)=>r.state==='FAILED' ? html`${t('failed')} · ${said(r.failure_code)}` : r.new_sessions?.length ? html`${t('workbench.page.count_new_sessions_fetched_through', {n:count(r.new_sessions.length),d:r.raw_through || r.new_sessions.at(-1)})}${r.restated_sessions ? html` · ${t('workbench.page.count_earlier_sessions_corrected', {n: count(r.restated_sessions)})}` : ''}` : r.restated_sessions ? t('workbench.page.count_earlier_sessions_corrected_in_retained_history_through_no_new_session', {n:count(r.restated_sessions),d:r.raw_through || ''}) : t('history re-verified through {d}; nothing new to fetch, nothing corrected',{d:r.raw_through || ''});
   /* One listing, one line (N6): the time, the symbol, what the runner recorded, the audit; the
    * listing's identity is the symbol's tip. */
   function maintenanceRow(r) {
@@ -930,7 +930,7 @@ const LiveWorkspace = (() => {
     const i=b.inputs || {}, through=i.data_through || i.panel_through, checks=b.daily_health?.checks || [], failed=checks.filter(x=>x.status!=='PASS').length, late=LivePrices.late();
     const asks=askingYou(), held=Data.dailyHeld(Settings.dailyUpdate()), life=v?.lifecycle || '', settled=!v || SETTLED.has(life);
     const word=stateMoving(life) ? 'updating' : asks.length && held!==null ? held ? 'daily_held' : 'waits' : stateHeld(life) ? 'stopped' : asks.length || b.current_input_failure || between || !through ? 'not_ready' : failed ? 'checks_failed' : late===undefined ? '' : late===null ? 'ready' : late ? 'late' : 'fresh';
-    const names=asks.slice(0,3).flatMap(subjectsOf).join(I18N.zh ? '、' : ', ')+(asks.length>3 ? '…' : ''), several=(n,slots)=>pluralText(n,`workbench.page.data_${word}_one`,`workbench.page.data_${word}`,{n:count(n),...slots});
+    const names=asks.slice(0,3).flatMap(subjectsOf).join(I18N.zh ? '、' : ', ')+(asks.length>3 ? '…' : ''), several=(n,slots)=>sayData(word,{n:count(n),...slots});
     const said=word==='waits' || word==='daily_held' ? several(asks.length,{names}) : word==='late' ? several(late) : word ? sayData(word,{n:count(failed),m:count(checks.length)}) : '';
     const again=settled && !between ? action(sayData('update'),'preview','update','','button') : '';
     const done=b.receipt?.completed_at, passed=checks.length && !failed ? sayData('checks_passed',{n:count(checks.length)}) : '';
@@ -969,7 +969,7 @@ const LiveWorkspace = (() => {
       if(!states.get('issues')) void refresh('issues','',true);
       // the menu offers to prepare it only where there is no preparation yet; one that is there says its own way on, whatever its state
       const preparation=states.get('welcome')?.body, refused=prepareRefused(), none=!refused && preparation && !preparation.task_id;
-      return html`${objectHead(t(dockWord('data')),'','','',none ? [{ic:'cube',action:'workspace-preview',value:'prepare',word:t('Prepare workspace')}] : [])}${LiveTasks.currentGroup?.() || ''}${refused ? cannotPrepare() : none ? unprepared() : preparation ? firstUse() : skeleton('rows')}${issuesSection()}`;
+      return html`${objectHead(t(dockWord('data')),'','','',none ? [{ic:'cube',action:'workspace-preview',value:'prepare',word:t('Prepare workspace')}] : [])}${LiveTasks.currentGroup?.() || ''}${refused ? cannotPrepare() : none ? unprepared() : preparation ? firstUse() : skeleton('rows')}${LivePrices.sources()}${issuesSection()}`;
     }
     const settled=!v || SETTLED.has(v.lifecycle), between=b?.next_action==='DATA_UPDATE_PLAN';
     const head=html`${objectHead(t(dockWord('data')))}${LiveTasks.currentGroup?.() || ''}`;
@@ -1011,7 +1011,7 @@ const LiveWorkspace = (() => {
   const issueReading=issue=>Boolean(Data.decisionsPending) && undecided(issue); // whose choice it is comes with the decisions
   const pct=(a,b)=>{ if(!(Number.isFinite(a)&&Number.isFinite(b)&&b)) return ''; const c=(a/b-1)*100; return (c>0 ? '+' : '')+pctNumber(c); }; // the shared percentage rule, a move with its sign
   /* The owner's checks of one listing's evidence, in words: what explains the move and what does not. */
-  const checksText=(e)=>{const parts=[];if(e.action_explained===false)parts.push(t('workbench.page.price_no_action'));if(e.provider_correction_observed===false)parts.push(t('workbench.page.price_uncorrected'));if(e.identity_verified===true)parts.push(t('workbench.page.price_right_company'));if(e.retry_exhausted)parts.push(t('workbench.page.price_refetched'));if(e.range_start||e.range_end)parts.push(t('workbench.page.price_checked',{a:e.range_start || '',b:e.range_end || ''}));const moves=Array.isArray(e.unexplained_moves) ? e.unexplained_moves.length : 0;if(moves>1)parts.push(countText(moves-1,'{n} more unexplained move','{n} more unexplained moves'));else if(!moves&&Array.isArray(e.unexplained_sessions)&&e.unexplained_sessions.length)parts.push(pluralText(e.unexplained_sessions.length,'{n} unexplained session: {s}','{n} unexplained sessions: {s}',{n:count(e.unexplained_sessions.length),s:e.unexplained_sessions.slice(0,4).join(', ')+(e.unexplained_sessions.length>4 ? ' …' : '')}));return parts.join(' · ') || t('evidence recorded');};
+  const checksText=(e)=>{const parts=[];if(e.action_explained===false)parts.push(t('workbench.page.price_no_action'));if(e.provider_correction_observed===false)parts.push(t('workbench.page.price_uncorrected'));if(e.identity_verified===true)parts.push(t('workbench.page.price_right_company'));if(e.retry_exhausted)parts.push(t('workbench.page.price_refetched'));if(e.range_start||e.range_end)parts.push(t('workbench.page.price_checked',{a:e.range_start || '',b:e.range_end || ''}));const moves=Array.isArray(e.unexplained_moves) ? e.unexplained_moves.length : 0;if(moves>1)parts.push(t('workbench.page.count_more_unexplained_moves', {n: count(moves-1)}));else if(!moves&&Array.isArray(e.unexplained_sessions)&&e.unexplained_sessions.length)parts.push(t('workbench.page.count_unexplained_sessions', {n:count(e.unexplained_sessions.length),s:e.unexplained_sessions.slice(0,4).join(', ')+(e.unexplained_sessions.length>4 ? ' …' : '')}));return parts.join(' · ') || t('evidence recorded');};
   /* The move as a figure (N6): the close before, the close, the change -- the owner's own numbers. */
   function moveFigure(e) {
     const m=Array.isArray(e.unexplained_moves) ? e.unexplained_moves[0] : null;
@@ -1036,7 +1036,7 @@ const LiveWorkspace = (() => {
     const subjects=(c.listing_ids || []).map(id=>listingName(issue.subjects,id));
     const evidence=(c.evidence || []).slice(0,6);
     const ok=(o)=>issue.confirmable_option_ids.includes(o.option_id), yours=(c.options || []).filter(ok), owners=(c.options || []).filter(o=>!ok(o));
-    const evidenceMarkup=html`${evidence.map(e=>html`<div class="issue-evidence-item">${evidence.length>1 ? html`<h3>${listingName(issue.subjects,e.listing_id)}</h3>` : ''}${moveFigure(e)}<p class="issue-checks">${checksText(e)}</p></div>`)}${(c.evidence || []).length>6 ? html`<p class="issue-checks">${countText(c.evidence.length-6,'{n} more listing in the exact record','{n} more listings in the exact record')}</p>` : ''}`;
+    const evidenceMarkup=html`${evidence.map(e=>html`<div class="issue-evidence-item">${evidence.length>1 ? html`<h3>${listingName(issue.subjects,e.listing_id)}</h3>` : ''}${moveFigure(e)}<p class="issue-checks">${checksText(e)}</p></div>`)}${(c.evidence || []).length>6 ? html`<p class="issue-checks">${t('workbench.page.count_more_listings_in_the_exact_record', {n: count(c.evidence.length-6)})}</p>` : ''}`;
     const standing=issue.standing_quarantine?.standing?.filter(s=>s.continuation_refused?.length) || [];
     const why=html`${standing.length ? noteLine(t('Asked again although a decision stands'),t('the owner could not continue the standing quarantine: {reasons}',{reasons:standing.flatMap(s=>s.continuation_refused).map(x=>codeWords(x)).join(', ')}),'info') : ''}${effect?.failure_reasons?.length ? noteLine(t('Refused at execution'),effect.failure_reasons.map(x=>codeWords(x)).join(', '),'warning') : ''}`;
     // your decision: the permitted responses in words while it is asked; the recorded one in its place
@@ -1142,7 +1142,7 @@ const LiveWorkspace = (() => {
       const years=v.start && v.end ? Math.round((new Date(v.end)-new Date(v.start))/YEAR) : 0, used=runs ? runs.filter(x=>x.input_binding_hash===v.binding_hash).length : null, bad=v.unreadable || !v.available;
       return plainRow({id:'version-'+v.binding_hash.slice(-8),name:v.end ? sayInputs('to',{day:v.end}) : sayInputs('unread'),line:v.start ? sayInputs('from',{day:v.start,years:count(years)}) : '',open:v.binding_hash===shown,
         end:bad ? Board.state('watch',sayInputs('unread')) : v.configured_default ? Board.state('passed',sayInputs('in_use')) : v.end===cutoff ? sayInputs('newest') : '',
-        body:kv([groups.length>1 ? [sayInputs('kind'),familyName(v.group.input_id)] : null,[sayInputs('came'),inputLifecycle(v.lifecycle)],bad ? [sayInputs('files'),html`${sayInputs('files_missing')}${v.unreadable ? html` ${explain(v.unreadable) || codeWords(v.unreadable)}` : ''}`] : null,used===null ? null : [sayInputs('used'),countText(used,'workbench.page.inputs_used_one','workbench.page.inputs_used_n')],[sayIssue('id'),copyId(v.binding_hash)]].filter(Boolean))});
+        body:kv([groups.length>1 ? [sayInputs('kind'),familyName(v.group.input_id)] : null,[sayInputs('came'),inputLifecycle(v.lifecycle)],bad ? [sayInputs('files'),html`${sayInputs('files_missing')}${v.unreadable ? html` ${explain(v.unreadable) || codeWords(v.unreadable)}` : ''}`] : null,used===null ? null : [sayInputs('used'),t('workbench.page.inputs_used_n', {n: count(used)})],[sayIssue('id'),copyId(v.binding_hash)]].filter(Boolean))});
     };
     return html`${refused}${plainRows(sayData('research'),all.length ? html`${save}${under}${rowsOf(all.map(row))}` : plainRow({name:t('No input family published')}),{key:'inputs',ic:'cube',n:all.length>1 ? all.length : null,foot:sayInputs('kept')})}`;
   }
@@ -1189,8 +1189,9 @@ const LiveWorkspace = (() => {
     const kept=bk.generations || [], last=kept[0], attempt=bk.last_automatic_attempt, refused=(bk.refusals || []).map(r=>refusedAt(r,r.generation_hash,r.generation_file));
     const wrong=attempt?.status==='FAILED' ? html`<p class="sheet-warn">${Board.state('watch',sayStorage('backup_failed',{when:when(attempt.at)}))} ${explain(attempt.failure_code) || codeWords(attempt.failure_code || '')}</p>` : attempt?.status==='PENDING' ? html`<p class="sheet-warn">${Board.state('waiting',sayStorage('backup_waits'))}</p>` : '';
     if(!last) return Board.card('backups',{name,ic,tools:make},html`${unread}${refused}${wrong}${refused.length ? '' : Board.none(html`<p>${sayStorage('backup_none')}</p><p>${sayStorage('backup_next')}</p>`)}`);
-    const rows=kept.map(g=>html`<li><span>${when(g.created_at)}</span><span class="still">${t(g.reason==='REQUEST' ? 'On request' : 'After a data update')}</span></li>`);
-    return Board.card('backups',{name,ic,tools:make,value:when(last.created_at),note:sayStorage('backup_kept',{n:count(kept.length),size:sizeOf(bk.bytes)})},
+    const holds=g=>g.record_holds ? ` · ${sayStorage('backup_record')}` : '';
+    const rows=kept.map(g=>html`<li><span>${when(g.created_at)}</span><span class="still">${t(g.reason==='REQUEST' ? 'On request' : 'After a data update')}${holds(g)}</span></li>`);
+    return Board.card('backups',{name,ic,tools:make,value:when(last.created_at),note:sayStorage('backup_kept',{n:count(kept.length),size:sizeOf(bk.bytes)})+holds(last)},
       html`${unread}${refused}${wrong}${kept.length>1 ? html`<ul class="sheet-list">${rows}</ul>` : ''}${goBack(bk,last)}<p class="card-foot">${sayStorage('backup_where')} ${btn(html`${icon('copy')}${sayStorage('backup_copy')}`,'copy-text',bk.backup_root,'text-btn compact')}</p>`);
   }
   /* What can be removed: nothing until it is looked for, then how much, and the way to agree to it. */

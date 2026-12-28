@@ -1,0 +1,69 @@
+{
+ "title": {
+  "en": "Deflated Sharpe ratio after model selection",
+  "zh": "校正择优报告的风险调整绩效"
+ },
+ "names": {
+  "en": [
+   "selection bias in performance ratios",
+   "non-normal returns",
+   "backtest-overfitting adjustment",
+   "effective number of trials"
+  ],
+  "zh": [
+   "折减夏普比率",
+   "赢家偏差",
+   "有效试验数",
+   "回测过拟合校正",
+   "择优偏差",
+   "风险调整绩效",
+   "有效试验次数"
+  ]
+ },
+ "claim": {
+  "en": "Deflate the selected estimate to account for selection bias and non-normal returns after a search across backtests.",
+  "zh": "折减夏普比率用于评价多次回测中经筛选得出的最优风险调整收益，并提高比较基准。",
+  "by": [
+   "bailey14_dsr",
+   "lo02"
+  ]
+ },
+ "ignored": {
+  "en": "The winning estimate reflects selection, and dependence between months also changes its sampling uncertainty.",
+  "zh": "最优估计受筛选过程影响，月度收益的序列相关也会改变估计的不确定性。",
+  "by": [
+   "bailey14_dsr",
+   "lo02"
+  ]
+ },
+ "instead": {
+  "en": "Document comparable trial Sharpe ratios, effective independent trial count and dispersion, and the selected series' length, skewness and kurtosis. No product command implements the published calculation.",
+  "zh": "记录同口径的各试验夏普比率、有效独立试验次数及离散程度，以及入选序列的样本量、偏度与峰度。系统没有实现该论文算法的命令。",
+  "by": [
+   "bailey14_dsr",
+   "lo02"
+  ],
+  "see": [
+   "model/a-sharpe-ratio",
+   "trap/best-of-many"
+  ]
+ },
+ "fails": {
+  "en": "With hidden trials or poorly understood dependence, the adjustment has no reliable search benchmark.",
+  "zh": "若试验记录不完整，或试验间与序列内的相关性无法合理评估，校正基准便缺乏可靠依据。",
+  "by": [
+   "bailey14_dsr",
+   "lo02"
+  ]
+ },
+ "against": {
+  "en": "A high score supports clearing the adjusted threshold under its assumptions. It gives no forecast of net returns.",
+  "zh": "较高的得分表明结果在既定假设下超出校正门槛，不能据此预测未来净收益。",
+  "by": [
+   "bailey14_dsr",
+   "lo02"
+  ]
+ },
+ "use": [],
+ "checked": "2026-12-26"
+}

@@ -34,7 +34,7 @@ const ROUTES = {
   compare: ['Portfolio', 'Compare', 'portfolio'],
   'alpha-compare': ['Research Lab', 'Compare', 'lab'],
   models: ['Research Lab', 'Models', 'lab'],
-  plugins: ['Research Lab', 'plugins.label.title', 'lab'],
+  plugins: ['plugins.label.title', 'plugins.label.title', 'plugins'], // what the product is made of
   'feature-research': ['Research Lab', 'Features', 'lab'],
   features: ['Research Lab', 'Research-local formulas', 'lab'], // the product's Local Feature (2026-09-25): reached from the Lab, a Task or its address
   goals: ['Goals', 'Goals', 'goals'],
@@ -49,6 +49,7 @@ const ROUTES = {
   report: ['Evidence & CRO', 'Report & delivery', 'evidence'],
   handoff: ['Evidence & CRO', 'Review', 'evidence'], // the page's one word
   requests: ['History', 'History', 'history'], // what was asked, one list
+  members: ['Agent', 'workbench.nav.team', 'team'], // who does the research, and by which instructions
   history: ['History', 'workbench.page.history', 'history'], // every saved record
   team: ['Team', 'Conversation', 'team'],
   'team-committee': ['Team', 'Committee', 'team'],

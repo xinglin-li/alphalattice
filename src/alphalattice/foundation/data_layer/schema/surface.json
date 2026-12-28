@@ -15,8 +15,10 @@
    "volume": "The shares traded that day, in today's shares.",
    "dividend": "Cash paid after the previous priced day through this day, in today's shares; 0 without a payment.",
    "total_return": "Return from the previous priced day through this day, with splits and dividends, as a fraction: 0.01 is 1%. Empty on a share's first priced day.",
-   "since": "The share's previous priced day. Compare it with previous_session(symbol, day) to exclude gaps in trading sessions."
+   "since": "The share's previous priced day. Compare it with previous_session(symbol, day) to exclude gaps in trading sessions.",
+   "close_as_traded": "What a share cost at that day's close, before the splits since: NVIDIA on 2018-06-29 reads 236.90 here and 5.92 in `close`. Ask a price level, such as under 5 dollars, with this one. It stands on the splits held here; a missing one would leave it too low."
   },
+  "marks": {"day": "day", "hides": {"sector": ["industry_today"], "open": ["shares_today"], "high": ["shares_today"], "low": ["shares_today"], "close": ["shares_today"], "volume": ["shares_today"], "dividend": ["shares_today"]}},
   "days": ["day", "day"],
   "also": ["prices", "bar", "bars", "raw_bar", "raw_bar_latest", "raw_bar_versions", "raw_bar_asof", "daily_bar", "ohlcv", "stock_price", "stock_prices", "quote", "quotes", "returns", "corporate_action", "corporate_action_asof", "corporate_action_versions", "dividends", "splits"],
   "asks": [
@@ -36,6 +38,7 @@
    "last_day": "The last day with a price here; empty with no price.",
    "known_since": "The day this name and sector were recorded here. On an earlier day the company may have had others."
   },
+  "marks": {"unsaid": ["first_day", "last_day", "former_symbols"], "hides": {"sector": ["industry_today"]}},
   "days": ["first_day", "last_day"],
   "also": ["companies", "listing", "listings", "issuer", "issuers", "ticker", "tickers", "symbols", "security", "sector", "sectors", "sector_asof", "provider_symbol", "provider_symbol_asof", "stock", "stocks", "instrument"],
   "asks": [
@@ -52,6 +55,7 @@
    "since": "The day this copy first saw it in the list, not the day it joined.",
    "until": "The day it was gone from the list; empty while it is in it."
   },
+  "marks": {"day": "since", "unsaid": ["until"]},
   "days": ["since", "since"],
   "also": ["members", "membership", "universe", "universes", "universe_member", "universe_member_asof", "universe_member_versions", "index_member", "constituents", "lists"],
   "asks": [
@@ -59,24 +63,78 @@
    ["How many are in each list?", "SELECT list, count(*) AS companies FROM member WHERE until IS NULL GROUP BY list"],
    ["Which Nasdaq-100 companies are not in the S&P 500?", "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND until IS NULL EXCEPT SELECT symbol FROM member WHERE list = 'SP500' AND until IS NULL"]
   ]
- },
- "filing": {
-  "line": "One row a filing this copy holds, for the companies its reviews have read: not every company, nor every filing.",
+ }
+},
+"sources": {
+ "source_price": {
+  "line": "One row a source, a name and a day: a price as one of your own sources gives it, whichever that is.",
   "columns": {
-   "symbol": "The company, by its symbol today; empty where this copy cannot say which company it is.",
-   "form": "The form, as the SEC names it: 10-K, 10-Q, 8-K.",
-   "public_day": "The day it was public, in New York. Most results come after 16:00, so that day's close had not heard of them.",
-   "known_day": "The first trading day at whose close it was public. Judge a filing from this day's close, never from `public_day`'s; empty until that day is held here.",
-   "period_end": "The last day of the period it reports on; empty when it names none.",
-   "title": "What it is filed as, with its accession number."
+   "symbol": "The name as its source has it.",
+   "market": "The market it trades on, by its calendar's code: XNYS, XSHG, 24/7. One name on two markets is two things.",
+   "day": "The trading day.",
+   "open": "The first price of the day.",
+   "high": "The highest.",
+   "low": "The lowest.",
+   "close": "The last. Read `prices_are` before a level or a return.",
+   "volume": "What was traded, in `volume_unit`.",
+   "volume_unit": "What volume counts: shares, lots, coins or money.",
+   "split": "New shares for one old share on this day; empty with none told.",
+   "dividend": "Cash paid a share on this day; empty with none told.",
+   "currency": "What the prices are in.",
+   "prices_are": "raw as traded, split_adjusted, or adjusted for splits and dividends both.",
+   "source": "The source, by the name it has among your plugins.",
+   "known_day": "The first trading day at whose close this row was known. Judge it from that day's close; empty until that day is held here.",
+   "public_at": "When the value was public: its day's close, or as its source says.",
+   "read_at": "When these figures were first read here.",
+   "corrected": "Whether the source gave other figures for this row before, its split and dividend among them. It is then known only from `read_at`.",
+   "beside": "What else the source holds of this row, as JSON under its own names: `beside->>'vwap'`.",
+   "beside_action": "The same of the day's `split` and `dividend`, each under that name, where the source tells it apart from the price: `beside_action->'dividend'->>'record_date'`."
   },
-  "days": ["public_day", "public_day"],
-  "also": ["filings", "document", "documents", "evidence_doc", "evidence_doc_asof", "sec", "report", "reports"],
+  "marks": {"day": "known_day", "unsaid": ["volume_unit", "split", "dividend", "beside", "beside_action", "corrected", "read_at", "public_at"]},
+  "days": ["day", "day"],
+  "also": ["source_prices", "own_price", "external_price"],
   "asks": [
-   ["Did Hewlett Packard file anything last month?", "SELECT public_day, form, title FROM filing WHERE symbol = 'HPQ' AND public_day >= (SELECT max(public_day) FROM filing) - INTERVAL 1 MONTH ORDER BY public_day"],
-   ["What is the newest 10-Q here of each company?", "SELECT symbol, max(public_day) AS public_day FROM filing WHERE form = '10-Q' GROUP BY symbol ORDER BY public_day DESC"],
-   ["What did each share do in the month after its 8-Ks?", "SELECT f.symbol, f.known_day, count(*) AS days, exp(sum(ln(1 + p.total_return))) - 1 AS month_after FROM (SELECT DISTINCT symbol, known_day FROM filing WHERE form = '8-K') f JOIN price p ON p.symbol = f.symbol AND p.day > f.known_day AND p.day <= f.known_day + INTERVAL 1 MONTH GROUP BY ALL ORDER BY f.known_day, f.symbol"],
-   ["How many filings of each form are here?", "SELECT form, count(*) AS filings FROM filing GROUP BY form ORDER BY filings DESC"]
+   ["What do my own sources hold, and from when to when?", "SELECT source, market, currency, prices_are, count(DISTINCT symbol) AS names, min(day) AS first_day, max(day) AS last_day FROM source_price GROUP BY ALL ORDER BY source"],
+   ["Where do two sources give another close for one day?", "SELECT a.symbol, a.day, a.source, a.close, b.source AS other, b.close AS other_close FROM source_price a JOIN source_price b USING (market, symbol, day, prices_are, currency) WHERE a.source < b.source AND abs(a.close / b.close - 1) > 0.005 ORDER BY day"]
+  ]
+ },
+ "source_value": {
+  "line": "One row a source, a series, a day and a release: rates, prices and jobs as one of your own sources gives them.",
+  "columns": {
+   "symbol": "The series' code as its source has it.",
+   "day": "The day the value is of, or the first day of its month or quarter where its source writes it so.",
+   "value": "The value, in `unit`.",
+   "unit": "What it counts: percent, count, index_points, currency.",
+   "currency": "The currency of a value of money; empty for any other.",
+   "source": "The source, by the name it has among your plugins.",
+   "public_at": "When the value was public: its day's close, or as its source says.",
+   "replaced_at": "When a later release replaced it; empty for the one that stands.",
+   "read_at": "When these figures were first read here.",
+   "corrected": "Whether the source gave other figures for this row before. It is then known only from `read_at`.",
+   "beside": "What else the source holds of this row, as JSON under its own names: `beside->>'vwap'`."
+  },
+  "marks": {"unsaid": ["symbol", "day", "value", "unit", "currency", "source", "public_at", "replaced_at", "read_at", "corrected", "beside"]},
+  "days": ["day", "day"],
+  "also": ["source_values", "macro_release", "own_series"],
+  "asks": [
+   ["What does each series stand at now?", "SELECT symbol, last(value ORDER BY day) AS value, unit, max(day) AS day FROM source_value WHERE replaced_at IS NULL GROUP BY symbol, unit ORDER BY symbol"],
+   ["What was known of each month at the end of 2025?", "SELECT symbol, day, value FROM source_value WHERE public_at <= '2025-12-31' AND (replaced_at IS NULL OR replaced_at > '2025-12-31') ORDER BY symbol, day"]
+  ]
+ },
+ "source_row": {
+  "line": "One row as a source gave it, where no form describes its kind, or where it was kept before sources filled one.",
+  "columns": {
+   "source": "The source, by the name it has among your plugins.",
+   "symbol": "The name as its source has it.",
+   "day": "The day.",
+   "held": "The rest of the row, as JSON: `held->>'value'`.",
+   "read_at": "When it was read here."
+  },
+  "marks": {"unsaid": ["source", "symbol", "day", "held", "read_at"]},
+  "days": ["day", "day"],
+  "also": ["source_rows"],
+  "asks": [
+   ["Which sources stand in their own columns?", "SELECT source, count(*) AS rows, max(day) AS last_day FROM source_row GROUP BY source ORDER BY source"]
   ]
  }
 },

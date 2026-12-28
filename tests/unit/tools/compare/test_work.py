@@ -30,7 +30,7 @@ def _compare(*found: Course, since: str | None = None) -> Any:
     return work.answer(
         names=[one.name for one in found],
         say=lambda key, **filled: f"{key}({', '.join(map(str, filled.values()))})",
-        courses=lambda _names: found,
+        courses=lambda _names, *, every: found if every else (),
         since=since,
     )
 

@@ -214,6 +214,7 @@ def test_a_question_readies_a_new_process_alone_and_commits_the_log_once(
         monkeypatch.setattr(HostLog, "flush", flushed)
         monkeypatch.setattr(spawn.InteractiveSession, "send", sent)
         monkeypatch.setattr(data_question, "admit_companies", tells)
+        monkeypatch.setattr(data_question, "market_store", lambda _: object())  # it has prices
         for asks in (["ready", "statement"], ["statement"]):
             done.clear()
             assert data_question.route(question)["rows"] == [[1]]

@@ -56,6 +56,15 @@ from alphalattice.interface.local_application.portfolio_research import (
 from tests._support.identity_fixtures import fixture_digest
 
 
+def _classes(namespace: dict[str, object]) -> list[type]:
+    """The classes a module defines itself."""
+    return [
+        value
+        for value in namespace.values()
+        if inspect.isclass(value) and value.__module__ == namespace["__name__"]
+    ]
+
+
 def _kinds(source: str, namespace: dict[str, object]) -> set[str]:
     kinds = set()
     for node in ast.walk(ast.parse(source)):
@@ -66,6 +75,11 @@ def _kinds(source: str, namespace: dict[str, object]) -> set[str]:
             value = namespace[expression.id]
         elif isinstance(expression, ast.Constant):
             value = expression.value
+        elif ast.unparse(expression) == "self.task_kind":
+            # An owner whose heirs admit a kind of their own by its one constructor.
+            owners = [one for one in _classes(namespace) if hasattr(one, "task_kind")]
+            kinds.update(one.task_kind for one in owners)
+            continue
         else:
             raise AssertionError(f"Review dynamic admitted kind: {ast.unparse(expression)}")
         assert isinstance(value, str) and value
@@ -84,6 +98,9 @@ def _admitted_kinds(owner: type) -> set[str]:
             factory_module = inspect.getmodule(value)
             assert factory_module is not None
             kinds.update(_kinds(inspect.getsource(value), vars(factory_module)))
+    if not kinds and "admit" not in vars(owner) and "task_kind" in vars(owner):
+        heir_of = [base for base in owner.__mro__[1:] if "admit" in vars(base)]
+        kinds.update({vars(owner)["task_kind"]} if heir_of else ())
     return kinds
 
 

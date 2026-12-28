@@ -31,6 +31,42 @@
     "en": "exceeded one day in twenty",
     "zh": "平均每 20 日超出 1 日"
   },
+  "tail_horizon": {
+    "en": "One session · 95%",
+    "zh": "单个交易日 · 95%"
+  },
+  "tail_normal": {
+    "en": "Normal model",
+    "zh": "正态模型"
+  },
+  "tail_history": {
+    "en": "Past year",
+    "zh": "近一年"
+  },
+  "tail_var": {
+    "en": "Value at risk (VaR)",
+    "zh": "风险价值（VaR）"
+  },
+  "tail_es": {
+    "en": "Expected shortfall (ES)",
+    "zh": "预期尾部损失（ES）"
+  },
+  "tail_sample": {
+    "en": "The historical tail uses {tail} of {n} sessions. It applies the book's dated weights to past returns.",
+    "zh": "历史尾部使用 {n} 个交易日中的 {tail} 个，按组合报告日的权重重算历史收益。",
+    "one": {
+      "by": "n",
+      "en": "The historical tail uses {tail} of {n} session. It applies the book's dated weights to past returns."
+    }
+  },
+  "tail_unavailable": {
+    "en": "There are no usable historical session returns.",
+    "zh": "没有可用的历史单日收益。"
+  },
+  "tail_unpriced": {
+    "en": "Incomplete prices: {names}. Missing returns use the priced holdings’ weighted average.",
+    "zh": "价格不全：{names}。缺失收益按有价格持仓的加权平均收益计算。"
+  },
   "alike": {
     "en": "Effective holdings",
     "zh": "有效持仓数"
@@ -45,15 +81,19 @@
   },
   "alike_note": {
     "en": "of {n} holdings",
-    "zh": "共 {n} 只持仓"
+    "zh": "共 {n} 只持仓",
+    "one": {
+      "by": "n",
+      "en": "of {n} holding"
+    }
   },
   "as_of": {
     "en": "at the close of {date}",
     "zh": "截至 {date} 收盘"
   },
   "uncovered": {
-    "en": "The risk model does not cover {names}, weight {weight}; the beta and the stress tests alone count it.",
-    "zh": "风险模型未覆盖 {names}，权重合计 {weight}，仅计入贝塔与压力测试。"
+    "en": "The risk model does not cover {names}, weight {weight}. The historical figures include them where prices are available.",
+    "zh": "风险模型未覆盖 {names}，权重合计 {weight}。历史指标会纳入有价格的持仓。"
   },
   "share": {
     "en": "Share of risk",
@@ -85,7 +125,11 @@
   },
   "groups_note": {
     "en": "from the largest group: {n} companies, weight {weight}",
-    "zh": "来自最大的一组，共 {n} 家公司，权重合计 {weight}"
+    "zh": "来自最大的一组，共 {n} 家公司，权重合计 {weight}",
+    "one": {
+      "by": "n",
+      "en": "from the largest group: {n} company, weight {weight}"
+    }
   },
   "groups_alike": {
     "en": "Correlation",
@@ -161,7 +205,11 @@
   },
   "record_value": {
     "en": "{n} days",
-    "zh": "{n} 日"
+    "zh": "{n} 日",
+    "one": {
+      "by": "n",
+      "en": "{n} day"
+    }
   },
   "record_came": {
     "en": "Return",
@@ -200,11 +248,127 @@
     "zh": "近一年最差月份"
   },
   "record_span": {
-    "en": "Last {n} days: expected volatility {expected}, realized {came}; {beyond} days beyond the limit, {due} expected",
-    "zh": "近 {n} 日：预期年化波动率 {expected}，实际 {came}；超出下限 {beyond} 日，预期 {due} 日"
+    "en": "Days in view: {n}. Expected volatility {expected}, realized {came}; {beyond} days beyond the limit, {due} expected",
+    "zh": "近 {n} 日：预期年化波动率 {expected}，实际 {came}；超出下限 {beyond} 日，预期 {due} 日",
+    "one": {
+      "by": "beyond",
+      "en": "Days in view: {n}. Expected volatility {expected}, realized {came}; {beyond} day beyond the limit, {due} expected"
+    }
   },
   "falls_more": {
     "en": "{names} and {n} more, weight {weight}",
     "zh": "{names}，另 {n} 家，权重合计 {weight}"
+  },
+  "basis": {
+    "en": "Calculation basis",
+    "zh": "计算依据"
+  },
+  "basis_normal": {
+    "en": "normal returns assumed",
+    "zh": "正态分布假设"
+  },
+  "basis_said": {
+    "en": "There is a 5% chance of losing more than {loss} in a day",
+    "zh": "单日损失超过 {loss} 的概率为 5%"
+  },
+  "basis_beyond": {
+    "en": "The loss itself can be larger.",
+    "zh": "实际损失可能更大。"
+  },
+  "basis_covered": {
+    "en": "Counts only the holdings the risk model covers. The loss itself can be larger.",
+    "zh": "仅计入风险模型覆盖的持仓。实际损失可能更大。"
+  },
+  "basis_gain": {
+    "en": "Gain",
+    "zh": "盈利"
+  },
+  "basis_lost": {
+    "en": "Loss",
+    "zh": "损失"
+  },
+  "basis_tail": {
+    "en": "5% tail",
+    "zh": "右尾 5%"
+  },
+  "basis_now": {
+    "en": "This calculation",
+    "zh": "本次计算"
+  },
+  "basis_methods": {
+    "en": "All methods",
+    "zh": "全部方法"
+  },
+  "basis_day": {
+    "en": "Prices through",
+    "zh": "数据截至"
+  },
+  "basis_session": {
+    "en": "One-day volatility",
+    "zh": "单日波动率"
+  },
+  "basis_quantile": {
+    "en": "95% quantile",
+    "zh": "95% 分位系数"
+  },
+  "basis_loss": {
+    "en": "One-day value at risk",
+    "zh": "单日风险价值"
+  },
+  "basis_uncovered": {
+    "en": "Not covered",
+    "zh": "未覆盖持仓"
+  },
+  "ways": {
+    "en": "Effective directions",
+    "zh": "有效方向数"
+  },
+  "ways_by": {
+    "en": "principal components",
+    "zh": "主成分分析"
+  },
+  "ways_held": {
+    "en": "{n}, from {sessions} shared sessions. The largest carries {share} of the variance.",
+    "zh": "{n}，基于 {sessions} 个共同交易日。最大方向占方差的 {share}。",
+    "one": {
+      "by": "sessions",
+      "en": "{n}, from {sessions} shared session. The largest carries {share} of the variance."
+    }
+  },
+  "ways_too_little_history": {
+    "en": "Only {sessions} sessions have a return for every holding, and at least {needed} are needed. Not calculated.",
+    "zh": "共同有效的收益只有 {sessions} 期，至少需要 {needed} 期。暂不计算。",
+    "one": {
+      "by": "sessions",
+      "en": "Only {sessions} session has a return for every holding, and at least {needed} are needed. Not calculated."
+    }
+  },
+  "ways_one_holding": {
+    "en": "At least two holdings are needed. Not calculated.",
+    "zh": "至少需要两只持仓。暂不计算。"
+  },
+  "ways_no_prices": {
+    "en": "There are no prices for {names}. Not calculated.",
+    "zh": "{names} 无行情数据。暂不计算。"
+  },
+  "ways_too_few_moving_holdings": {
+    "en": "Fewer than two holdings changed in price. Not calculated.",
+    "zh": "价格有变动的持仓不足两只。暂不计算。"
+  },
+  "ways_near_zero_variance": {
+    "en": "The portfolio's return barely varied over these sessions. Not calculated.",
+    "zh": "样本期内组合收益几乎没有波动。暂不计算。"
+  },
+  "ways_not_read": {
+    "en": "The holdings' price history is not available. Not calculated.",
+    "zh": "缺少持仓的历史行情。暂不计算。"
+  },
+  "ways_needs": {
+    "en": "Data needed",
+    "zh": "样本要求"
+  },
+  "ways_needs_said": {
+    "en": "Every holding needs a return on each session counted, and the sessions must be at least twice the holdings. This time {needed} are needed, {short} more than there are. The value at risk comes from the day's risk model and does not depend on this.",
+    "zh": "每期必须有全部持仓的有效收益，期数不少于持仓数的两倍。本次需要 {needed} 期，尚缺 {short} 期。风险价值直接使用当日风险模型，不受此限制。"
   }
 }

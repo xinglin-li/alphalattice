@@ -352,6 +352,8 @@ def test_answer_receipt_preserves_sealed_refs_without_creating_a_scientific_task
     assert (question["code"], question["state"]) == ("network.workspace_access", "ANSWERED")
     assert "decision_hash" not in question["references"]
     assert (page["observer"]["status"], page["observer"]["missing_observations"]) == ("OK", 0)
+    if question_code is None:
+        _assert_calls_of_one_trace(observer, request)
 
 
 @pytest.mark.proves("composition.records_map_to_spans_and_log_records")
@@ -907,6 +909,41 @@ def test_full_external_document_fits_ledger_and_preserves_old_retries(live, char
     assert len(_json(live, "/api/activity/external")["items"]) == 2
 
 
+def _assert_calls_of_one_trace(observer, request) -> None:
+    trace = uuid4().hex
+    cases = (("network show", "workspace"), ("task show", "task_id"))
+    for command, field in cases:
+        span = uuid4().hex[:16]
+        now = int(datetime.now(UTC).timestamp() * 1_000_000)
+        history.call(
+            (trace, span, None),
+            now,
+            {"command": command, "call_inputs": json.dumps({"values": {}, "left_out": [field]})},
+            caller=None,
+            ended=(now + 1, 0),
+        )
+        with history.step(
+            "host.request",
+            {"traceparent": f"00-{trace}-{span}-01"},
+            operation="NETWORK_ACCESS_SET",
+            route="POST /api/workspace/network",
+        ):
+            recorded = observer.entered(request, caller="EXTERNAL_AUTOMATION")
+            observer.returned(recorded, {"status": "OK"})
+    history.flush()
+    page = observer.read(ActivityReadQuery())
+    returned = [
+        row
+        for row in page["items"]
+        if row.get("trace_id") == trace and row["payload"]["phase"] == "RETURNED"
+    ]
+    assert [
+        (call.get("command"), call.get("inputs", {}).get("left_out"))
+        for row in returned
+        for call in [page["calls"].get(row.get("call_key"), {})]
+    ] == [(command, [field]) for command, field in cases]
+
+
 def test_every_operation_in_the_vocabulary_is_classified_once() -> None:
     """A new operation must be placed deliberately: recorded activity or a read."""
 
@@ -1256,13 +1293,14 @@ def test_cursor_reconnect_restart_and_typed_read_refusals(
         assert refused["failure_code"] == "local_web.host_start_in_agent_sandbox"
         assert refused["next_action"] == "SERVE_WITH_THE_MCP_TOOL"
         assert type(original).read(live.workspace) == client.connection
-        # The launch link still needs a native Session on the reuse call.
         monkeypatch.delenv("CODEX_THREAD_ID")
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "reuse-control")
     assert serve_conflict(live.workspace, monkeypatch) == 0
     offered = json.loads(capsys.readouterr().out)
-    assert offered["workbench"]["launch_url"].startswith(client.connection.url)
+    assert "workbench" not in offered
     assert client.connection.token not in json.dumps(offered)
+    link = client.workbench_link()["workbench"]["launch_url"]
+    assert link.startswith(client.connection.url)
 
 
 def test_declared_sessions_are_read_from_their_owner_not_the_feed_tail(
@@ -1548,6 +1586,17 @@ def test_a_sessions_task_listing_reads_each_artifact_from_its_owner_a_page_at_a_
         live, f"/api/tasks?agent_session=c-54&history_cursor={submitted['t-54'][0]}"
     )
     assert json.loads(body)["failure_code"] == "tasks.cursor_moved_reload"
+
+    # A request by hand has no session: the goal it names still holds the Task, and so its tries.
+    spec = tmp_path / "by-hand.yaml"
+    spec.write_text("top_k: 40\n", encoding="utf-8")
+    ran = _cli(live, "--goal", *opened, "strategy-book", "run", "--file", str(spec))[1]["data"]
+    assert ran["disposition"] == "ADMITTED", ran
+    dispatcher = live.dispatcher
+    assert dispatcher is not None
+    dispatcher.drain_for_tests()
+    shown = _cli(live, "task", "show", ran["task_id"])[1]["data"]
+    assert shown["submitted_by"] == {"vendor": None, "session": None, "goal_id": min(opened)}
 
     # An artifact its owner cannot open now is unavailable, with the owner's code.
     def unreadable(_result_hash: str) -> None:

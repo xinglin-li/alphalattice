@@ -1,7 +1,80 @@
 # AlphaLattice release notes
-Last checked: 2026-12-26 against 0.3.1
+Last checked: 2026-12-28 against 0.3.2
 
-Latest released version: [0.3.1](#031). Earlier measurements describe their own versions.
+Latest released version: [0.3.2](#032). Earlier measurements describe their own versions.
+
+## 0.3.2
+
+**AlphaLattice 0.3.2 answers a question about any US share, fund or index in an empty folder, and your agent can put questions of its own to the data.**
+
+No list has to be chosen first and nothing has to be prepared. You ask; after your yes to the network, the prices of what you asked about come in, once.
+
+**Ask first, set up later.**
+- In a new folder, "How has Rocket Lab done this year?" opens a workspace, asks you once whether it may use the network, brings that company's prices and the S&P 500 fund's beside them, and answers. What only a list can give, an industry, a ranking, a strategy at work, says so and names the first use, which you can begin in the same folder at any time.
+- A company or fund in none of your lists is fetched by its symbol as your agent asks about it. The answer says that no list holds it, since when it has prices, and what is not known of it.
+- Ask what a company earned, and the figures come as they were public on the day you ask about: twenty of them, from revenue to shares, a restated value beside the one it replaced.
+
+**Questions of your agent's own.**
+- One command takes a table and gives one back: for one share, a few or the whole list. "Do last month's largest losers come back?" The answer says what came after, how sure that is after every look taken so far, and what in the data would mislead. A signal that only a later day could have known is refused.
+- A table can be kept under a name and read again the next day. It goes after seven days unless you want it to stay.
+- Your agent can write a Python script that uses AlphaLattice's commands together with any library installed here. The research's page shows each run and what it printed, and the versions a script compared are counted among the tries.
+- An answer says which companies are missing, whether it holds in calm and in wild markets, which industry stands behind a top group, and how many directions carry a portfolio's risk. Where a wrong conclusion is likely, it says so.
+- Your agent works all of AlphaLattice from fifteen tools, the same in every app, where it had twenty-nine and typed the rest. Each says what it gives back, and every next step in an answer is a call ready to make.
+
+**Your own data.**
+- A provider's prices or figures become a source of your own with one declaration and one function. AlphaLattice keeps its addresses, its pace, its limits and your key, and each run needs your yes. Where OpenBB, akshare or ccxt reads the provider already, you write no code that asks.
+- `alphalattice source forget my-prices` deletes every row that source brought, from the workspace and from each backup.
+
+**Go on where you stopped, in any app.**
+- Say "go on with yesterday's research" in another app or a new conversation. Your agent finds it, says what is done, what failed, what is left and what may have changed in the data since, and goes on. Nothing you allowed grows by it.
+- Every version of the instructions your agents work under is kept on your computer, and each work names the versions it ran under. The new page **Team** shows them, and what one version changed in another.
+- "Why was this one chosen?" Your agent knows which one you mean: it reads what is open in the Workbench, and can open a record there for you.
+- OpenCode was walked from the first question to the reviewed report with a script in the model's place.
+- In Codex, your agent takes AlphaLattice's own steps without an approval at each, as it runs the same commands in its terminal, so a review goes on while nobody is at the screen. What needs your own yes, such as the network or a strategy put to work, AlphaLattice still asks you.
+
+**What you see.**
+- **Overview** opens on one answer: what your strategy came to beside its benchmark, over its whole line.
+- **Research log** shows each question beside what it taught, in two lines, each answer led by its verdict.
+- **Plugins** shows everything AlphaLattice is made of, your most used tools first, and what each may read, write or reach.
+- Every page shows its own figures at once in a workspace with a long history. The first figure of the strategies' page came after half a second where it had taken five and a half, measured on one computer.
+- Each number's method can be looked up: what it is, when it applies, its formula, the library behind it, and what it has been checked against. The guides, a page for every method and command, and worked examples stand at https://alphalattice.dev/docs/ in English and Chinese.
+
+**A verdict you can check again.**
+- `alphalattice strategy reproduce` works a kept verdict out again, from a backup alone and with no network, and says that it is the same, or names each fact that differs.
+- A judged strategy says how much cash it held on average, and the mean loss of its worst days stands beside value at risk.
+
+**Your disk, and your backup.**
+- What was worked out only to fit a model or for one day goes a week after its use; its recipe and hashes stay. On a list of 510 companies a trained model's second copy of what it was fitted on is gone, 0.7 GB, and a frozen research input takes 637 MB where it took 879.
+- A backup now holds the whole research record: questions, tries, lessons, comments and the days a strategy has run, each with its own id and day.
+- A backup restored into a new folder opens anywhere with every task it held: beside the original, after the original is gone, and on another computer. A folder that 0.3.1 or an earlier version restored without some of them is refused by name where it cannot stand alone, with the command that restores its backup again.
+- A stored array that was let go is told apart from one that is missing or damaged, and a backup no longer stops at it.
+
+**In the app you already use.**
+- A finished research can open in MLflow, or in any tool that takes OpenTelemetry traces: name its address, and each research you end arrives there as one trace. Nothing is sent unless you name one, and what it took and gave only where you say so.
+- Chinese answers are printed as they are where a pipe can take them, so an agent that works in Chinese reads far less for the same answer.
+- A first use that is cut names the command that goes on. A busy workspace says who is writing and offers the same request again.
+- An index list that other work held back is published the same evening. Before, the daily update asked once, and the list then stood a trading day late.
+- A daily update goes on after one of its worker processes ends early, as when the computer runs out of memory: the day is planned again, and the positions already published stay. Before, such a stop could hold a running strategy from that day on. One that is held today goes on with its next daily update after you upgrade.
+- AlphaLattice stops when it is asked to, also while a daily update makes its backup or a request still reads from the SEC.
+
+**How long it takes and what it costs.** One Windows desktop, one run a row, each from an empty folder, by the first sentence a newcomer would type, beside other work on the same computer. The clock runs from that sentence to the committee's report on the first day, and to the reviewed positions on the next.
+
+| | 0.3.2 | 0.3.1 |
+| --- | --- | --- |
+| First use to the reviewed report, Claude Code with Haiku | 9.0 min, $0.49 | 10.6 min, $0.44 |
+| The next day, Claude Code with Haiku | 3.5 min, $0.30 | 4.3 min, $0.27 |
+| First use to the reviewed report, Codex with GPT-6 Luna | 14.5 min, $0.11 | 22.4 min, $0.12 |
+| The next day, Codex with GPT-6 Luna | 5.2 min, $0.06 | 11.0 min, $0.05 |
+| Disk after both days, Claude Code | 0.44 GB | 0.43 GB |
+
+**Known limits.**
+- What a source of your own brings is kept with your workspace and can be asked about. Research, models and strategies do not read it yet.
+- No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&P 500 list.
+- A filing larger than 20 MB is not read. The report names the company.
+
+Before you upgrade, make a backup and follow the [upgrade guide](upgrading.md). 0.3.2 opens a 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root in place. A workspace whose older market tables are not whole is asked to restore them first.
+
+For those who build on it: `strategy reproduce`, `analyze table` with `--save-as`, `script run`, `source forget`, `plugin new --kind data`, the SQL views `source_price` and `source_value`, the tools `read` and `run`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `agent_apps/opencode.json`; the documents' site is built by `docs/generate_reference.py` and `docs/verify_reference.py`.
 
 ## 0.3.1
 

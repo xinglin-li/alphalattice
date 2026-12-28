@@ -2054,6 +2054,19 @@ class StrategyActivation:
             else self.read_review(UUID(str(task))),
         }
 
+    def active_review_book(self, result_hash: str) -> tuple[str, str] | None:
+        """The ACTIVE strategy and exact book Task the review road can take."""
+        for package in self.running():
+            state = self._state(package)
+            task = state.get("book_task_id")
+            if (
+                state["status"] == "ACTIVE"
+                and isinstance(task, str)
+                and self.book_result_hash(UUID(task)) == result_hash
+            ):
+                return package, task
+        return None
+
     def activated_before(self, package_id: str) -> bool:
         """Whether an activation of one of the package's books reached its bind, stopped since or
         not. Its checkpoint is published just before the bind, so one that could not write its
@@ -2091,35 +2104,52 @@ class StrategyActivation:
                 "operation": "STRATEGY_DEACTIVATE",
                 "strategy_package_id": package_id,
             }
-        manifest = self.manifest()
-        if state["status"] != "ACTIVE" and manifest.strategy_installation == "NON_DEFAULT_RESEARCH":
-            newest = self._newest_book(package_id)
-            if newest is not None:
-                try:
-                    book = self._activation_book(newest.task_id, manifest)
-                except ValueError as error:
-                    state["held"] = {
-                        "task_id": str(newest.task_id),
-                        "failure_code": public_failure(error, "strategy_activation.book_refused"),
+        if (start := self._start(package_id, state["status"])) is not None:
+            task_id, book = start
+            if isinstance(book, ValueError):
+                state["held"] = {
+                    "task_id": str(task_id),
+                    "failure_code": public_failure(book, "strategy_activation.book_refused"),
+                }
+            else:
+                if self.read_review is not None:
+                    state["review_standing"] = self.read_review(task_id)
+                state["review_holdings"] = self._review_holdings(book)
+                if self._instead_of(package_id) is not None:
+                    # Another one runs: it takes that one's place by the person's one yes.
+                    requests["deploy"] = {
+                        "operation": "STRATEGY_DEPLOY",
+                        "strategy_name": package_id,
                     }
                 else:
-                    if self.read_review is not None:
-                        state["review_standing"] = self.read_review(newest.task_id)
-                    state["review_holdings"] = self._review_holdings(book)
-                    if self._instead_of(package_id) is not None:
-                        # Another one runs: it takes that one's place by the person's one yes.
-                        requests["deploy"] = {
-                            "operation": "STRATEGY_DEPLOY",
-                            "strategy_name": package_id,
-                        }
-                    else:
-                        requests["activate"] = {
-                            "operation": "STRATEGY_ACTIVATE",
-                            "task_id": str(newest.task_id),
-                        }
+                    requests["activate"] = {
+                        "operation": "STRATEGY_ACTIVATE",
+                        "task_id": str(task_id),
+                    }
         if requests:
             state["next_requests"] = requests
         return state
+
+    def _start(self, package_id: str, status: object) -> tuple[UUID, _Book | ValueError] | None:
+        """The newest completed book of a package in this state, with what `activate` verifies of
+        it or the refusal it would meet; None where there is no book to start."""
+        manifest = self.manifest()
+        if status == "ACTIVE" or manifest.strategy_installation != "NON_DEFAULT_RESEARCH":
+            return None
+        if (newest := self._newest_book(package_id)) is None:
+            return None
+        try:
+            return newest.task_id, self._activation_book(newest.task_id, manifest)
+        except ValueError as error:
+            return newest.task_id, error
+
+    def starts(self, package_id: str) -> bool:
+        """Whether `offer` has the activation of the package's newest book, for a list that shows
+        neither its dates nor its review and holdings, which take most of an offer's time."""
+        if self._instead_of(package_id) is not None:
+            return False
+        start = self._start(package_id, self._state(package_id)["status"])
+        return start is not None and not isinstance(start[1], ValueError)
 
     def _review_holdings(self, book: _Book) -> dict[str, object]:
         """The book's last sealed holdings, read where activation reads them (A2).

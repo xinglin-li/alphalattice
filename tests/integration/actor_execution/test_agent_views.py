@@ -879,6 +879,7 @@ def test_the_cro_bundle_dates_carried_weights_to_the_books_that_hold_them(
             _decision_policy=lambda: SimpleNamespace(binding_hash=fixture_digest("policy")),
             road_refusal=lambda value: None,
             published_review_for_book=lambda value: None,
+            review_offer=lambda chosen, *, book: {},
             _review_submission=lambda value, **context: {
                 "operation": "CRO_REVIEW_SUBMIT",
                 "dossier_hash": value.dossier_hash,

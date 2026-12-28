@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
+import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -20,18 +23,30 @@ from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
     session_work_declaration,
 )
-from alphalattice.foundation.data_layer import directions, earlier_works, history, recall
+from alphalattice.foundation.data_layer import (
+    directions,
+    earlier_works,
+    encoders,
+    history,
+    recall,
+)
 from alphalattice.foundation.data_layer import history_file_tries as tries
+from alphalattice.foundation.data_layer.history_work_facts import unsent
 from alphalattice.interface.local_application import goal_history
-from alphalattice.interface.local_application.cli_contract import RequestProvenance, worded
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_LANGUAGE,
+    RequestProvenance,
+    worded,
+)
 from alphalattice.interface.local_application.goals import Goal, GoalCompletion, GoalSubmission
 from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
-from tests._support.history_fixtures import FILE_ENTRY
+from tests._support.history_fixtures import FILE_ENTRY, instructed
 from tests._support.history_fixtures import recording_history as recording_history
 from tests._support.workspace_reporting import report_workspace
+from tests.alternative_evidence_desk.planted_corpus import review_store
 from tests.portfolio_strategy_lab.goal_support import DECLARATION, NOW, _submission
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/goals.py"
@@ -199,7 +214,10 @@ def _event(goal: str, kind: str) -> tuple[dict[str, Any], str]:
     return json.loads(attrs), text
 
 
-@pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
+@pytest.mark.proves(
+    "composition.a_works_facts_are_kept_as_they_happen",
+    "composition.a_work_names_its_instructions_as_it_begins",
+)
 @pytest.mark.parametrize("who", [CLAUDE, CODEX], ids=["claude-code", "codex"])
 def test_an_opening_keeps_the_persons_sentence_and_who_opened_it(
     goals: GoalApplication, who: RequestProvenance
@@ -225,6 +243,33 @@ def test_an_opening_keeps_the_persons_sentence_and_who_opened_it(
     assert said["asks"] == ["considered", "taught"] == list(opened["end_asks"])
     goal = goals.store.load(opened["goal_hash"])
     assert SENTENCE not in goal.model_dump_json() and SENTENCE not in json.dumps(opened)
+    assert {"AGENTS.md", "alphalattice_cro"} <= instructed("goal", opened["goal_id"])
+
+
+@pytest.mark.proves("composition.only_a_works_own_end_has_it_sent_on")
+@pytest.mark.parametrize("named", [True, False], ids=["a-receiver", "no-receiver"])
+def test_a_work_is_to_be_sent_on_by_the_write_that_ends_it_alone(
+    goals: GoalApplication, monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    """A submit that ends nothing owes nothing; the end that holds owes the work once, in the
+    language it was asked in, and a work that ended with no receiver named is never owed."""
+    monkeypatch.setattr(goal_history, "remote_spans", lambda: object() if named else None)
+    opened = _opened(goals)
+    this = UUID(opened["goal_id"])
+    log = history.opened_log()
+    assert log is not None
+    short = Request(operation="GOAL_SUBMIT", goal_id=this, goal_submission=_submission())
+    refused = goals.operate(short, "EXTERNAL_AUTOMATION", CLAUDE)
+    assert (refused["status"], refused["goal_id"]) == ("INCOMPLETE", opened["goal_id"])
+    assert unsent(*log) == {}
+    spoken = REQUEST_LANGUAGE.set("zh")
+    try:
+        left = Request(operation="GOAL_ABANDON", goal_id=this, change_reason="Too late.")
+        goals.operate(left, "EXTERNAL_AUTOMATION", CLAUDE)
+    finally:
+        REQUEST_LANGUAGE.reset(spoken)
+    assert unsent(*log) == ({opened["goal_id"]: "zh"} if named else {})
+    instructed("goal", opened["goal_id"])  # the look its opening started has ended
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
@@ -576,6 +621,49 @@ def test_reviews_the_search_has_not_brought_in_are_brought_in_behind_an_opening(
 
     assert first["works"] == []
     assert [one["question"] for one in second["works"]] == ["Do calm names lead?"]
+
+
+class _Words:
+    """An encoder that counts the pieces of a text, a word or a digit, as the store's own averages
+    its tokens: an id is many pieces, and a likeness falls with each that says nothing."""
+
+    places: ClassVar[dict[str, int]] = {}
+
+    def __init__(self, _pack: Path) -> None:
+        self.embed_query = self._vector
+
+    def _vector(self, text: str) -> Any:
+        row = np.zeros(encoders.DIMENSION, dtype=np.float32)
+        for word in re.findall(r"[^\W\d_]+|\d", text.lower()):
+            row[self.places.setdefault(word, len(self.places)) % encoders.DIMENSION] += 1
+        return row / np.linalg.norm(row)
+
+    def embed_passages(self, texts: Sequence[str]) -> Any:
+        return np.stack([self._vector(text) for text in texts])
+
+
+@pytest.mark.proves("composition.a_research_opens_on_the_earlier_works_near_it")
+def test_a_work_its_words_found_stands_once_the_search_by_meaning_opens(
+    goals: GoalApplication, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The models open between two questions of the same words. The work the first found is as near
+    the second: a likeness reads what a review says, never the ids that name it. A question unlike
+    it is handed nothing."""
+    monkeypatch.setattr(earlier_works, "make_ready", lambda: None)  # opened below, in its place
+    question = "Do calm names lead now?\nDoes the signal survive costs?"
+    with review_store(tmp_path):
+        monkeypatch.setattr(encoders, "StaticEncoder", _Words)
+        _ended(goals, "Do calm names lead?", {"nothing_new": "It was known."})
+
+        by_words = earlier_works.nearest(question)
+        earlier_works._make_ready()
+        by_meaning = earlier_works.nearest(question)
+        unlike = earlier_works.nearest("Is the parking garage full?")
+
+    assert (by_words.missing, by_meaning.missing) == ("NOT_IN_TIME", None)
+    assert [one.question for one in by_words.works] == ["Do calm names lead?"]
+    assert by_meaning.works == by_words.works
+    assert (unlike.works, unlike.missing) == ((), None)
 
 
 @pytest.mark.proves("composition.a_research_opens_on_the_earlier_works_near_it")

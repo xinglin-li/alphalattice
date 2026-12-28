@@ -719,12 +719,12 @@ class PortfolioOperationsResults(_PortfolioOperationsCore):
             # The book the choice was recorded for, and its review read against it.
             "review_selector": book.request_fields(),
             "next_requests": {
-                **review_requests(
-                    book.request_fields(),
-                    None
-                    if sealed.update_subject is None
-                    else sealed.update_subject.strategy_package_id,
-                ),
+                **{
+                    key: request
+                    for key, request in review_requests(book.request_fields()).items()
+                    if key != "review"
+                },
+                **self.review.review_offer(book, book=sealed),
                 # This choice already names an admitted analysis. Its exact
                 # dossier stays readable independently of further source work.
                 "dossier": {"operation": "CRO_REVIEW_DOSSIER", **book.request_fields()},

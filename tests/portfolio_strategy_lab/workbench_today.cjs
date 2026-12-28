@@ -120,27 +120,25 @@ run('workbench_today',async()=>{
     const failed=reader({record:Error('fixture.unreadable: Not read.')}),text=failed.card(await failed.open(),'agent');assert.ok(text.includes(failed.word('record_not_read'))&&text.includes('Try again'),text);
     assert.equal(partOf(await reader({record:{...RECORD,total:0,entries:[]},done:{status:'DONE',days:[]}}).open(),'agent'),'');
   });
-  await check('under it a card each for the rebalance, its review, the holdings by industry and the ten largest, each with the way to its page',async()=>{
+  await check('the answer stands first and without a frame, and under it one row of cards, the rebalance, its review and the agent\'s work, each with the way to its page; what is held stands on its own page',async()=>{
     const r=reader(),markup=await r.open();
-    assert.ok(r.card(markup,'changes').startsWith('Rebalance Open rebalance 5 New 2 \u00b7 Increased 1 \u00b7 Reduced 1 \u00b7 Exited 1 After 0.0% Before 0.5% Oracle ORCL \u22120.52 Carnival CCL +0.51 '),r.card(markup,'changes'));
+    assert.ok(r.card(markup,'changes').startsWith('Rebalance Open rebalance 5 New 2 \u00b7 Increased 1 \u00b7 Reduced 1 \u00b7 Exited 1 After 0.0% Before 0.5% Oracle ORCL \u22120.52 Carnival CCL +0.51 ')&&!partOf(markup,'changes').includes('pair-scale'),r.card(markup,'changes'));
     assert.ok(r.card(markup,'review').startsWith('Review Open risks Passed, with reservations 1 on watch Analog Devices ADI 1.45% 10-K 11-24 The 10-K says a tax case could materially affect earnings'),r.card(markup,'review'));
     const against=reader({day:{...RAN,reviewed_as:{...RAN.reviewed_as,companies:RAN.reviewed_as.companies.map(one=>({...one,against:1}))}}}),chip=await against.open();
     const row=partOf(chip,'review');assert.ok(row.indexOf('page-source')>row.indexOf('page-share')&&row.indexOf('page-chip')>row.indexOf('</small>'),'the filing stands with the company, and how many are against it alone ends the row');
-    assert.equal(r.card(markup,'holdings'),'Holdings Open holdings Technology 62.1% weighs the most \u00b7 5 held Technology 62.1% Energy 22.0% Industry unknown 15.9% 0% 20% 40% 60% 80%');
-    assert.equal(r.card(markup,'top'),'Top 10 weight 6.4% previous day 5.9% Texas Instruments TXN 2.50% Analog Devices ADI 1.45% Valero Energy VLO 1.40% Carnival CCL 0.51% Walt Disney DIS 0.50% 0% 1% 2% 3%');
-    const to=['strategy','changes','review','holdings'].map(name=>new URLSearchParams(markupNodes(markup).find(n=>n.tag==='a'&&ancestors(n).some(a=>a.attrs['data-part']===name)).attrs.href.slice(1)));
-    const led=markupNodes(markup).filter(n=>['strategy','agent'].includes(n.attrs['data-part'])).map(n=>n.parent);assert.ok(led[0]===led[1]&&hasClass(led[0],'is-beside'),'the agent stands beside the line');
-    assert.deepEqual(to.map(x=>x.get('page')),['strategies','portfolio','evidence','portfolio']);assert.deepEqual([to[1].get('list'),to[3].get('list')],['changes',null]);
+    const to=['strategy','changes','review','agent'].map(name=>new URLSearchParams(markupNodes(markup).find(n=>n.tag==='a'&&ancestors(n).some(a=>a.attrs['data-part']===name)).attrs.href.slice(1)));
+    const cards=markupNodes(markup).filter(n=>hasClass(n,'page-card'));assert.deepEqual(cards.map(n=>[n.attrs['data-part'],hasClass(n,'is-answer'),hasClass(n.parent,'is-row')]),[['strategy',true,false],['changes',false,true],['review',false,true],['agent',false,true]]);
+    assert.deepEqual(to.map(x=>x.get('page')),['strategies','portfolio','evidence','requests']);assert.equal(to[1].get('list'),'changes');
   });
   await check('each page of the day holds its whole list, and one that loses a part says which',async()=>{
     const pages={overview:'#page=overview',holdings:HELD,rebalance:REBALANCE};
     for(const [name,hash] of Object.entries(pages))assert.deepEqual(missing(name,countIn(markupNodes(await reader({hash}).open()))),[],name);
-    const bare=(await reader().open()).replace('data-part="top"','').replace('page-daily','');
-    assert.deepEqual(missing('overview',countIn(markupNodes(bare))),['when the next update runs','the ten largest']);
+    const bare=(await reader().open()).replace('is-answer','').replace('page-daily','');
+    assert.deepEqual(missing('overview',countIn(markupNodes(bare))),['when the next update runs','its one answer, without a frame']);
   });
   await check('each number of the day stands once, and the day itself only in its switcher',async()=>{
     const markup=await reader().open(),said=words(markup.replace(partOf(markup,'agent'),''));
-    for(const one of ['+0.8%','\u22120.6%','6.4%','5.9%','22.0%','Passed, with reservations','New 2'])assert.equal(` ${said} `.split(` ${one} `).length-1,1,one+' in '+said);
+    for(const one of ['+0.8%','\u22120.6%','Passed, with reservations','New 2'])assert.equal(` ${said} `.split(` ${one} `).length-1,1,one+' in '+said);
     assert.ok(!said.includes('2026-12-23')&&!said.includes('12-23'),said);
   });
   await check('where no strategy runs the holdings and the rebalance say so and what to say to the agent; a day it did not run is named',async()=>{
@@ -167,11 +165,11 @@ run('workbench_today',async()=>{
       const r=reader({...state,strategies:two,researches}),markup=await r.open();assert.ok(words(markup).startsWith(said),words(markup).slice(0,200));
       const line=r.card(markup,'strategy');assert.ok(line.startsWith('Trend Rebound ')&&line.includes('+70.0%')&&!line.includes('Not settled'),line);
       assert.equal(rowsOf(markup,'strategies').length,2,said);assert.match(r.card(markup,'agent'),/1 of 2 tests/);assert.notEqual(r.card(markup,'tries'),'',said);
-      for(const part of ['changes','review','holdings','top'])assert.equal(r.card(markup,part),'',part);
+      for(const part of ['changes','review'])assert.equal(r.card(markup,part),'',part);
     }
   });
   /* A company opened over a page of the day, its own read and the day's review answered as given. */
-  const opened=(answers={},{hash='#page=overview&card=top:ADI',day=RAN}={})=>{
+  const opened=(answers={},{hash='#page=overview&card=watch:ADI',day=RAN}={})=>{
     const asked=[],r=reader({hash,day,inspectorDom:true,first:{'/api/workbench/company':COMPANY,'/api/workbench/review':REVIEW,...answers}}),read=r.p.Data.read;r.p.Data.read=async url=>{asked.push(url);return read(url);};
     r.p.Window.redrawInspector=(head,body)=>{r.c.inspector.innerHTML=[head.title,head.lead,head.facts,head.tools,head.under,body].map(String).join('');};
     const at=()=>String(r.c.inspector.innerHTML),heads=()=>[...at().matchAll(/<header class="part-head">([^]*?)<\/header>/g)].map(([,head])=>words(head)),part=name=>words(at().split(`class="panel-section" aria-label="${name}"`)[1]?.split('</header>')[1]?.split('</section>')[0]||'');
@@ -207,7 +205,7 @@ run('workbench_today',async()=>{
   });
   await check('the same company opens the same from the overview, the holdings, the rebalance and a risk; it is read once',async()=>{
     const all=[];
-    for(const hash of ['#page=overview&card=top:ADI','#page=overview&card=watch:ADI',HELD+'&card=held:ADI',REBALANCE+'&card=moved:ADI']) { const r=opened({},{hash});all.push(words(await r.show()).replace(/^.*?Analog Devices/,''));assert.equal(r.asked.filter(one=>one.startsWith('/api/workbench/company')).length,1,hash); }
+    for(const hash of ['#page=overview&card=biggest:ADI','#page=overview&card=watch:ADI',HELD+'&card=held:ADI',REBALANCE+'&card=moved:ADI']) { const r=opened({},{hash});all.push(words(await r.show()).replace(/^.*?Analog Devices/,''));assert.equal(r.asked.filter(one=>one.startsWith('/api/workbench/company')).length,1,hash); }
     assert.equal(new Set(all).size,1);
   });
   await check('a risk of which no more is known than a reviewer\'s own line stands with the reviewers alone',async()=>{
@@ -240,8 +238,8 @@ run('workbench_today',async()=>{
   });
   await check('the first page does not wait for the workspace: it stands in its own form at once, and its day is drawn as soon as that has come',async()=>{
     const early=(options)=>{const r=reader(options);Object.defineProperty(r.p.Data,'workspaceStatus',{value:'loading',configurable:true});return r;};
-    const form=early({day:null,state:{loading:true}}).page();assert.equal(markupNodes(form).filter(n=>hasClass(n,'card-held')).length,6);
-    const r=early(),markup=await r.open();assert.ok(r.card(markup,'strategy').startsWith('Trend Rebound Open strategy +0.8%'),words(markup));for(const part of ['changes','review','holdings','top'])assert.notEqual(r.card(markup,part),'',part);
+    const form=early({day:null,state:{loading:true}}).page();assert.equal(markupNodes(form).filter(n=>hasClass(n,'card-held')).length,4);
+    const r=early(),markup=await r.open();assert.ok(r.card(markup,'strategy').startsWith('Trend Rebound Open strategy +0.8%'),words(markup));for(const part of ['changes','review'])assert.notEqual(r.card(markup,part),'',part);
     assert.deepEqual(r.c.records.requests.filter(url=>/strategies/.test(url)),[],'the strategies are still asked for after it');
   });
   await check('the holdings and the rebalance stand in their own form while their day is read, the table in the height of its rows',()=>{
@@ -257,7 +255,7 @@ run('workbench_today',async()=>{
   });
   await check('while the first day is read the page stands in its own form, each card named over its grey bars, and asks for nothing else',async()=>{
     const r=reader({day:null,state:{loading:true}}),markup=r.page(),parts=[...markup.matchAll(/data-part="([^"]*)"/g)].map(([,part])=>part);
-    assert.deepEqual(parts,['strategy','agent','changes','review','holdings','top']);assert.ok(words(markup).includes(r.word('today_reading')),'and says so to a screen reader');
+    assert.deepEqual(parts,['strategy','changes','review','agent']);assert.ok(words(markup).includes(r.word('today_reading')),'and says so to a screen reader');
     for(const part of parts)assert.ok(/class="ph"/.test(partOf(markup,part))||/work-held/.test(partOf(markup,part)),part);
     await settle();assert.deepEqual(r.c.records.requests.filter(url=>/strategies|record|researches/.test(url)),[]);
     const empty=reader({day:null,state:{loading:true}});empty.p.Data.preparation=()=>({inputs:[]});assert.ok(!/class="ph"|data-part/.test(empty.page()),'a workspace with no research input yet has no day to wait for');
@@ -266,11 +264,11 @@ run('workbench_today',async()=>{
     const r=reader({hash:'#page=overview&date=2026-12-22',state:{loading:true}}),arrows=()=>markupNodes(r.page()).filter(n=>n.attrs['data-action']==='today-day').map(n=>n.attrs['data-value']);
     assert.deepEqual(arrows(),['2026-12-21','2026-12-23']);await r.press('today-day','2026-12-23');assert.equal(q(r.c).get('date'),'2026-12-23');
   });
-  await check('at most five changes by how far each went and at most four companies to watch; one opens in the panel, and its arrows go through its own list',async()=>{
+  await check('at most five changes by how far each went and at most three companies to watch; one opens in the panel, and its arrows go through its own list',async()=>{
     const many=Array.from({length:7},(_,i)=>({...RAN.holdings[3],ticker:'N'+i,name:'New '+i,held:0.1*(i+1),points:0.1*(i+1),now:'0.'+(i+1)+'0%'})),watch=Array.from({length:6},(_,i)=>({...WATCHED,ticker:'WAT'+i,tickers:['WAT'+i],name:'Watched '+i}));
     const r=reader({inspectorDom:true,day:{...RAN,holdings:[...RAN.holdings,...many],reviewed_as:{...RAN.reviewed_as,companies:[WATCHED,...watch]}}}),markup=await r.open();
     const keys=(markup,table)=>markupNodes(markup).filter(n=>n.attrs['data-action']==='card'&&n.attrs['data-value'].startsWith(table+':')).map(n=>n.attrs['data-value'].slice(table.length+1));
-    assert.deepEqual(keys(markup,'biggest'),['N6','N5','ORCL','CCL','TXN']);assert.deepEqual(keys(markup,'watch'),['ADI','WAT0','WAT1','WAT2']);
+    assert.deepEqual(keys(markup,'biggest'),['N6','N5','ORCL','CCL','TXN']);assert.deepEqual(keys(markup,'watch'),['ADI','WAT0','WAT1']);
     assert.equal(partOf(markup,'changes').split('page-road').length-1,5,'a line from the weight before to the weight now');
     r.c.setRoute('#page=overview&card=watch:ADI');r.page();await settle();const said=words(r.c.inspector.innerHTML);
     assert.ok(said.startsWith('Technology Analog Devices ADI Watch Weight 1.45% \u22120.50'),said);
@@ -278,7 +276,6 @@ run('workbench_today',async()=>{
     assert.ok(said.endsWith('Selected on 2026-12-22 Entered on 2026-12-23 Rank by weight 2 / 12'),'the day itself knows them, before any other read: '+said);
     const down=async()=>{r.p.Panel.step('1');r.page();await settle();return q(r.c).get('card');};
     assert.equal(await down(),'watch:WAT0');r.c.setRoute('#page=overview&card=biggest:TXN');r.page();await settle();assert.equal(await down(),'biggest:TXN','the last of a list has none below it');
-    r.c.setRoute('#page=overview&card=top:TXN');r.page();await settle();assert.equal(await down(),'top:ADI');
   });
   await check('a company held in two share classes stands once with both codes and opens from either, each class with what the reviewers said of it',async()=>{
     const both=['ADI','TXN'],said=[{member:'CRO',position:'OBJECT',line:'Too large',on:both},{member:'PM',position:'OBJECT',line:'Too dear',on:['TXN']}],day={...RAN,reviewed_as:{...RAN.reviewed_as,companies:[{...WATCHED,tickers:both,said,against:2}]}};
@@ -299,8 +296,6 @@ run('workbench_today',async()=>{
     assert.ok(r.card(markup,'strategy').startsWith('Trend Rebound Open strategy '+TESTED+' First result after the Dec 24 close'),r.card(markup,'strategy'));assert.ok(r.card(markup,'strategy').endsWith('Not assessed 2024-04-02 to 2026-12-22 Backtest \u00b7 after costs'),'and never without how it was judged');
     const unread=reader({strategies:Error('fixture.unreadable: Not read.'),day:{...RAN,result:null,waits:'First result after the Dec 24 close'}});assert.ok(unread.card(await unread.open(),'strategy').includes('Not settled First result'),'with no line to lead with');
     assert.equal(r.card(markup,'changes'),'');assert.equal(r.card(markup,'review'),'Review Open risks Review incomplete');
-    assert.ok(r.card(markup,'holdings').startsWith('Holdings Open holdings Technology 62.1% weighs the most \u00b7 5 held '));
-    const unknown=reader({day:{...RAN,sectors:RAN.sectors.filter(x=>!x.sector)}});assert.ok(unknown.card(await unknown.open(),'holdings').startsWith('Holdings Open holdings 5 '),'an industry that is not known answers nothing');
     const none=reader({day:{status:'NO_BOOK',date:null}}),line=none.card(await none.open(),'strategy');assert.ok(line.startsWith('Trend Rebound Open strategy '+TESTED),line);
   });
   await check('a first result whose close has passed is brought by an update: the page says so, with the way to it while none runs by itself',async()=>{

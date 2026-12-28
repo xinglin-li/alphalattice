@@ -31,9 +31,11 @@ from alphalattice.control.product_host.research_authoring.factor_inputs import (
 )
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.workspace_runtime.database import (
+    TABLE_LEFT_OUT,
     MarketProjection,
     WorkspaceConnection,
     release_workspace_database,
+    table_columns,
 )
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.control.workspace_runtime.verified_facts import full_content_proof
@@ -2266,7 +2268,7 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
 ) -> None:
     """A sealed selection and a published workspace copied to another data root refuse their
     market reads until carried, then read there as they read on their own root; a transaction
-    that reads no market row does not wait for the carry."""
+    that reads no market row waits for no carry, and a table left out is refused by name."""
     store, _manifest, database = workspace
     with store.database.connect(read_only=False) as connection:
         market_snapshots.install(connection)
@@ -2291,11 +2293,12 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
 
         with monkeypatch.context() as writing:
             writing.setattr(WorkspaceConnection, "sql", source_rows, raising=False)
+            columns = table_columns(connection, "onboarding_raw_stage")
             *_, digest = market_snapshots.write_selection_index(
                 connection,
                 store.path,
                 sealed.path,
-                omit=frozenset(),
+                omit=frozenset({"onboarding_raw_stage"}),
                 scratch=tmp_path,
                 archive=world.universe_archive_tables(store.path, connection),
             )
@@ -2311,6 +2314,18 @@ def test_a_selection_copied_to_another_root_reads_there_once_carried(
     with sealed._connect(read_only=True) as connection:
         (catalog,) = storage.first(connection.execute("SELECT current_database()"))
         assert market_snapshots.content_hash(connection, catalog, scratch=tmp_path) == digest
+        # The table it was made without still tells its columns and is never read as empty.
+        gone = "onboarding_raw_stage"
+        assert table_columns(connection, gone) == columns
+        for asked in (
+            f"SELECT count(*) FROM {gone}",
+            f"SELECT listing_id FROM listing LEFT JOIN {gone} USING (listing_id)",
+            f"SELECT listing_id FROM listing l WHERE NOT EXISTS"
+            f" (SELECT 1 FROM {gone} o WHERE o.listing_id = l.listing_id)",
+        ):
+            for read in (connection.execute, connection.sql):
+                with pytest.raises(ValueError, match=f"^{TABLE_LEFT_OUT}:{gone}$"):
+                    read(asked).fetchall()
         named = connection.execute(
             f"SELECT world_table, version_id FROM {market_snapshots.VERSIONS} ORDER BY ALL"
         ).fetchall()

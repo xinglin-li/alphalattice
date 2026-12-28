@@ -99,7 +99,7 @@ const I18N = (() => {
     [/^The Task has ended \((\w+)\); there is nothing to cancel\.$/, (m) => t('The Task has ended ({state}); there is nothing to cancel.', {state: t(m[1].replaceAll('_', ' '))})],
     [/^This Task only \((\w+)\)\. Verified stages, their artifacts and every published result stay exactly as recorded; nothing is deleted or recomputed\.$/, (m) => t('This Task only ({short}). Verified stages, their artifacts and every published result stay exactly as recorded; nothing is deleted or recomputed.', {short: m[1]})],
     [/^This same queued Task \((\w+)\); no new Task and no new declaration\. Nothing has run; it is handed back to the worker and starts once the workspace's active place is free\.$/, (m) => t("This same queued Task ({short}); no new Task and no new declaration. Nothing has run; it is handed back to the worker and starts once the workspace's active place is free.", {short: m[1]})],
-    [/^This same Task \((\w+)\); no new Task and no new declaration\. Its (\d+) verified stage\(s\) and their artifacts are kept and re-verified from their evidence; only the unverified stage runs again\.$/, (m) => pluralText(m[2], 'This same Task ({short}); no new Task and no new declaration. Its {n} verified stage and its artifacts are kept and re-verified from their evidence; only the unverified stage runs again.', 'This same Task ({short}); no new Task and no new declaration. Its {n} verified stages and their artifacts are kept and re-verified from their evidence; only the unverified stage runs again.', {short: m[1], n: m[2]})],
+    [/^This same Task \((\w+)\); no new Task and no new declaration\. Its (\d+) verified stage\(s\) and their artifacts are kept and re-verified from their evidence; only the unverified stage runs again\.$/, (m) => t('workbench.page.task_verified_stages', {short: m[1], n: m[2]})],
     [/^The Task is (\w+); only an interrupted or parked queued Task can be resumed\.$/, (m) => t('The Task is {state}; only an interrupted or parked queued Task can be resumed.', {state: t(m[1].replaceAll('_', ' '))})],
     [/^This service has no recovery command for (\S+)\.$/, (m) => t('This service has no recovery command for {kind}.', {kind: m[1]})],
     [/^A new preview through (\w+), which records a plan and admits nothing\. This Task stays exactly as recorded: nothing here is changed, cancelled or deleted\.$/, (m) => t('A new preview through {preview}, which records a plan and admits nothing. This Task stays exactly as recorded: nothing here is changed, cancelled or deleted.', {preview: m[1]})],
@@ -133,7 +133,7 @@ const I18N = (() => {
     [/^Response · (.+)$/, (m) => '退回回应 · ' + m[1]],
     [/^(\w+) \/ Northstar Asia-Pacific multi-source (Portfolio evidence comparison|cross-sectional factor development) — observation window and retained input (\d+)$/, (m) => `${m[1]} / Northstar 亚太多源${m[2] === 'Portfolio evidence comparison' ? '组合证据对照' : '截面因子开发'} · 观测区间与保留输入 ${m[3]}`],
   ];
-  let subjects = null, subjectsOf = 0;
+  let subjects = null, subjectsOf = 0, countedTemplates;
   function subjectTemplates() {
     const keys = Object.keys(catalog);
     if (subjects && subjectsOf === keys.length) return subjects;
@@ -191,8 +191,8 @@ const I18N = (() => {
     return Object.hasOwn(catalog, core) ? catalog[core] : templated(core);
   }
 
-  /* Choose between two full sentences without a catalog entry (used for plural forms). */
-  const plural = (count, one, many, vars) => t(count === 1 ? one : many, Object.assign({n: count}, vars));
+  /* The legacy table uses the same locale as the registered message reader.
+   * Locale changes apply when a message is read; they leave authored text alone. */
 
   function set(next) {
     locale = ['zh', 'cn', 'zh-CN'].includes(next) ? 'zh-CN' : 'en';
@@ -222,9 +222,9 @@ const I18N = (() => {
   }
 
   return {
-    t: (key, vars) => validCatalog() ? composed(vars, (v) => message(key, v, t)) : '',
+    t: (key, vars) => validCatalog() ? composed(vars, (v) => message(key, v, t, vars)) : '',
     said: (text) => validCatalog() ? message(text, null, said) : '',
-    plural: (count, one, many, vars) => validCatalog() ? composed(vars, (v) => plural(count, one, many, v)) : '',
+    // Both readers above share this locale and the legacy table's integrity check.
     set,
     ensure, waits,
     get locale() {
@@ -241,12 +241,17 @@ const I18N = (() => {
     return locale !== 'zh-CN' || (typeof window.ALPHA_ZH_CHECK === 'function' &&
       window.ALPHA_ZH_CHECK(catalog));
   }
-  function message(text, vars, legacy) {
+  function isOne(count) {
+    return count === 1 || (typeof count === 'string' && /^(1|one)$/i.test(count.trim()));
+  }
+  function message(text, vars, legacy, counts) {
     const words = typeof MESSAGE_WORDS === 'undefined' ? {} : MESSAGE_WORDS;
     const raw = String(text ?? ''), key = raw.trim().replace(CONTEXT, '');
     if (!Object.hasOwn(words, key)) return legacy(text, vars);
+    const one = typeof MESSAGE_ONE === 'undefined' ? undefined : MESSAGE_ONE[key];
+    const line = (one && isOne(counts?.[one.by]) && one[locale]) || words[key][locale];
     return raw.match(/^\s*/)[0] +
-      interpolate(words[key][locale === 'zh-CN' ? 'zh-CN' : 'en'], vars) + raw.match(/\s*$/)[0];
+      interpolate(line, vars) + raw.match(/\s*$/)[0];
   }
   /* A sentence whose places are filled, each between two marks: what fills one keeps the sentence's space beside it, and two Chinese
    * words that meet there have none. */
@@ -266,7 +271,10 @@ const I18N = (() => {
   }
   function registeredSubjectSentence(s) {
     if (typeof MESSAGE_WORDS === 'undefined') return null;
+    const counted = countedSentence(s);
+    if (counted !== null) return counted;
     for (const id of ['evidence.oversize.known', 'retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
+      'research_update.list_not_published',
       'goal.experience.optional_recording', 'local_application.wait_seconds_invalid.detail',
       'goal.page_token_invalid.detail', 'goal.page_token_scope_mismatch.detail',
       'goal.page_token_stale.detail',
@@ -281,7 +289,7 @@ const I18N = (() => {
       'strategy_deploy.not_judged', 'strategy_deploy.file_did_not_run',
       'strategy_activation.another_runs', 'strategy_activation.book_too_short', 'strategy_activation.update_unfinished',
       'strategy_activation.still_settling', 'portfolio_results.saved_risk_link_missing', 'portfolio_results.saved_risk_link_unverified',
-      'data.issues.decided_by_rule']) {
+      'data.issues.decided_by_rule', 'data_layer.array_collected']) {
       const words = MESSAGE_WORDS[id];
       if (!words) continue;
       // Every slot the sentence names is captured, and each Chinese slot takes its own value, one named twice in its turn.
@@ -310,6 +318,35 @@ const I18N = (() => {
     const tail = end < 0 ? '' : s.slice(end + after.length);
     return end > before.length && (!tail || tail.startsWith(' '))
       ? unitStop['zh-CN'].replace('{subject}', s.slice(before.length, end)) + tail : null;
+  }
+
+  function countedSentence(s) {
+    if (typeof MESSAGE_ONE === 'undefined') return null;
+    if (!countedTemplates) {
+      const templates = new Map();
+      for (const [id, one] of Object.entries(MESSAGE_ONE)) {
+        const words = MESSAGE_WORDS[id];
+        for (const [text, single] of [[one.en, true], [words.en, false]]) {
+          if (templates.has(text)) continue;
+          const parts = text.split(/(\{\w+\})/);
+          const slots = parts.filter((_, i) => i % 2).map((slot) => slot.slice(1, -1));
+          const pattern = parts.map((p, i) => i % 2
+            ? (p === '{' + one.by + '}' ? '([0-9][0-9,.]*|[Oo][Nn][Ee])' : '(.*?)')
+            : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('');
+          templates.set(text, [parts[0], new RegExp('^' + pattern + '$'), slots, one, single, words['zh-CN']]);
+        }
+      }
+      countedTemplates = [...templates.values()];
+    }
+    for (const [prefix, pattern, slots, one, single, chinese] of countedTemplates) {
+      if (!s.startsWith(prefix)) continue;
+      const match = s.match(pattern);
+      if (!match) continue;
+      const vars = Object.fromEntries(slots.map((slot, i) => [slot, lookup(match[i + 1])]));
+      if (single && !Object.hasOwn(vars, one.by)) vars[one.by] = '1';
+      return interpolate(isOne(vars[one.by]) && one['zh-CN'] || chinese, vars);
+    }
+    return null;
   }
 })();
 const t = I18N.t;

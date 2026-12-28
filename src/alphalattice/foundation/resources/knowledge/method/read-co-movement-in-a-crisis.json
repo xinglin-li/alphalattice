@@ -1,0 +1,73 @@
+{
+ "title": {
+  "en": "Read co-movement in market stress",
+  "zh": "检验市场承压时的共同波动"
+ },
+ "names": {
+  "en": [
+   "conditional correlation",
+   "joint drawdown",
+   "stress segment",
+   "downside correlation",
+   "few market crashes",
+   "tail co-movement",
+   "volatility bias"
+  ],
+  "zh": [
+   "条件相关",
+   "同步回撤",
+   "压力期样本",
+   "下行相关",
+   "危机样本不足",
+   "共同回撤",
+   "条件波动率"
+  ]
+ },
+ "claim": {
+  "en": "A predeclared stress slice can show whether holdings tend to lose together in a stressed market.",
+  "zh": "按预先规定的条件划分压力时段，可考察持仓在市场承压时是否容易同时发生亏损。",
+  "by": [
+   "forbes02",
+   "longin01"
+  ]
+ },
+ "ignored": {
+  "en": "Correlation can rise when market volatility rises, even without a change in underlying dependence.",
+  "zh": "即使基础依赖关系未变，市场波动率升高也可能使观测相关系数上升。",
+  "by": [
+   "forbes02",
+   "longin01"
+  ]
+ },
+ "instead": {
+  "en": "Define stress before inspecting results. Report observation counts, joint losses and volatility-aware uncertainty. analyze relate reports a response on the market's worst days. No command runs this general comparison.",
+  "zh": "查阅结果前明确压力情景的划分规则。报告观测数、共同亏损及考虑波动率变化的不确定性。analyze relate 提供市场跌幅最大时段的联动表现。系统没有执行通用压力比较的命令。",
+  "by": [
+   "forbes02",
+   "longin01"
+  ],
+  "see": [
+   "model/covariance"
+  ]
+ },
+ "fails": {
+  "en": "Sparse tail observations or changing volatility make stress and calm correlations difficult to compare.",
+  "zh": "尾部观测稀少或波动率变化较大时，压力期和常态期的相关系数难以直接比较。",
+  "by": [
+   "forbes02",
+   "longin01"
+  ]
+ },
+ "against": {
+  "en": "Joint losses describe vulnerability on the tested dates. Structural change or contagion needs separate identification.",
+  "zh": "共同亏损表明样本期内存在相应风险敞口。判断结构变化或风险传染须另作识别。",
+  "by": [
+   "forbes02",
+   "longin01"
+  ]
+ },
+ "use": [
+  "analyze relate"
+ ],
+ "checked": "2026-12-26"
+}

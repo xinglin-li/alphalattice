@@ -1,0 +1,82 @@
+{
+ "id": "average-traded-value",
+ "version": 1,
+ "name": {
+  "en": "Average daily traded value",
+  "zh": "日均成交额"
+ },
+ "question": {
+  "en": "What is the average value of shares traded each day?",
+  "zh": "这只股票的日均成交额是多少？"
+ },
+ "asks": {
+  "en": [
+   "liquidity",
+   "turnover",
+   "average daily volume",
+   "ADV"
+  ],
+  "zh": [
+   "成交额",
+   "流动性",
+   "日均成交量"
+  ]
+ },
+ "gives": {
+  "en": "The average daily value of shares traded over the period.",
+  "zh": "统计区间内的日均成交额。"
+ },
+ "how": {
+  "en": "Multiply the share price by the number of shares traded each day. Average the results over the last {traded} trading sessions with volume data.",
+  "zh": "将每天的股价乘以当日成交股数，再取最近 {traded} 个有成交量数据的交易日的均值。"
+ },
+ "numbers": {
+  "traded": "alphalattice.tools.look.work:TRADED"
+ },
+ "ours": {
+  "en": "This is an arithmetic mean. No specific paper is cited.",
+  "zh": "采用算术平均值，未引用特定论文。"
+ },
+ "why": {
+  "en": "Average daily traded value helps compare trading activity.",
+  "zh": "日均成交额可用来比较交易活跃程度。"
+ },
+ "aside": {
+  "en": "A split changes the number of shares traded, making share counts harder to compare.",
+  "zh": "拆股会改变成交股数的口径，直接比较股数容易失真。"
+ },
+ "assumes": {
+  "en": "The past month is representative of the next month.",
+  "zh": "最近一个月的成交情况能代表下个月。"
+ },
+ "fails": {
+  "when": {
+   "en": "An earnings announcement or an index change can distort the average.",
+   "zh": "财报发布或指数调整可能影响均值。"
+  },
+  "seen": {
+   "en": "Check whether one day’s traded value was several times the average.",
+   "zh": "查看单日成交额是否达到均值的数倍。"
+  },
+  "then": {
+   "en": "Check the traded value range in the range forecast.",
+   "zh": "同时查看区间预测中的成交额区间。"
+  }
+ },
+ "needs": {
+  "en": "At least one trading session with volume data.",
+  "zh": "至少需要一个有成交量数据的交易日。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The tool’s example cases check this result.",
+    "zh": "通过工具的示例核对结果。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.look.work:_moves"
+ ]
+}

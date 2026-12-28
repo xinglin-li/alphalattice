@@ -2487,6 +2487,11 @@ def awaits_first_data(store: WorkspaceRepository, own: str) -> bool:
     return row is not None and bool(row[0])
 
 
+def market_store(repository: MarketDataRepository) -> MarketDataRepository | None:
+    """The store once a market was written in it; None before."""
+    return repository if holds_market(repository) else None
+
+
 class MarketDataRepository(WorkspaceRepository):
     """A single-process, single-workspace owner of mutable provider observations.
 

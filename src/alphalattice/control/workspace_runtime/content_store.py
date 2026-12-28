@@ -84,6 +84,7 @@ from alphalattice.kernel.identity import (
     tagged_blake3,
 )
 from alphalattice.kernel.resources import worker_width
+from alphalattice.kernel.telemetry import resolved_input
 
 _SHARED_REPLACE_DELAYS = (0.01, 0.02, 0.04, 0.08, 0.16)
 _VERIFIED_MODEL_CACHE_LIMIT = 128
@@ -1286,6 +1287,7 @@ class ContentAddressedStore:
 
         key = (content_hash, model, identity_field, record_seal)
         value: ContractT = run_model(target, key, load, shared=_deeply_immutable_model)
+        resolved_input(None, content_hash, content_hash)
         return value
 
     def _load_model[ContractT: BaseModel](

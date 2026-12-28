@@ -1,0 +1,29 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: earnings_result
+version: '1'
+status: proposed
+schema:
+- name: earnings_result
+  physicalType: table
+  dataGranularityDescription: One reported earnings result for a company's period. 一家公司某期间实际披露的每股收益。
+  properties:
+  - name: eps_actual
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: Reported earnings per share. 实际披露的每股收益。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  quality:
+  - id: earnings_value
+    type: custom
+    engine: alphalattice
+    description: Earnings per share are finite and stated in currency per share. 每股收益须为有限数值，单位为货币/股。
+    implementation: isfinite(eps_actual) AND abs(eps_actual) <= 1000000 AND unit = 'currency_per_share'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: eps_actual

@@ -51,6 +51,7 @@ from alphalattice.control.task_control.registry import (
 from alphalattice.control.task_control.runner import TaskControlRunner, TaskDomainAdapter
 from alphalattice.control.task_control.scratch import own_task_scratch, reclaim_task_scratch
 from alphalattice.control.workspace_runtime.database import (
+    ASKED_NAMES_DATABASE_FILENAME,
     WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
     market_projection_owner,
     release_idle_workspace_databases,
@@ -80,6 +81,7 @@ from alphalattice.evidence.alternative_evidence.runtime.execution import (
     process_priority,
 )
 from alphalattice.evidence.alternative_evidence.storage import world as evidence_world
+from alphalattice.foundation.data_layer import carried_record, history
 from alphalattice.foundation.data_layer.backup import verify_data_root
 from alphalattice.foundation.data_layer.history import open_history
 from alphalattice.foundation.data_layer.history_carried_results import CarriedCheck
@@ -753,15 +755,11 @@ class WorkspaceApplicationSession:
                     )
                 upgrade.run()
             workspace_id = named_workspace_id(root)
-            if workspace_id is not None:  # a Host's open publishes its market data and documents
-                # before it answers: what a stage wrote and committed before a crash, or what was
-                # written outside a Host since its last publish (world.publish_pending)
-                world_backup.admit(root, workspace_id)  # a restored workspace's prices come first
-                world.publish_pending(root / "market-data.duckdb", workspace_id)
-                world.admit_sectors(root / "market-data.duckdb", workspace_id)
-                evidence_world.admit(
-                    runtime / "artifacts", runtime / "evidence-knowledge", workspace_id
-                )
+            if workspace_id is not None:
+                # A restored workspace's prices come first, then its record with its Tasks, as their
+                # registry opens; the record is refused before any of it is written.
+                carried_record.refuse_unfit(root / carried_record.FOLDER, history.data_root())
+                world_backup.admit(root, workspace_id)
             gate = WorkspaceMutationGate()
             registry = DuckDbTaskControlRegistry(
                 resolve_task_control_database(root),
@@ -769,6 +767,18 @@ class WorkspaceApplicationSession:
                 submitted_by=_submitting_agent,
                 workspace_id=workspace_id,
             )
+            if workspace_id is not None:  # a Host's open publishes its market data and documents
+                # before it answers: what a stage wrote and committed before a crash, or what was
+                # written outside a Host since its last publish (world.publish_pending)
+                for store in (
+                    WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
+                    ASKED_NAMES_DATABASE_FILENAME,
+                ):
+                    world.publish_pending(root / store, workspace_id)
+                world.admit_sectors(root / "market-data.duckdb", workspace_id)
+                evidence_world.admit(
+                    runtime / "artifacts", runtime / "evidence-knowledge", workspace_id
+                )
             _reconcile_host_stop(root, registry)
             scratch_epoch = str(uuid4())
             session = cls(
@@ -937,9 +947,10 @@ def _reconcile_host_stop(root: Path, registry: DuckDbTaskControlRegistry) -> Non
 
 
 def _submitting_agent() -> SubmittingAgent | None:
-    """The agent session of the request being admitted, as the Host's boundary read it."""
+    """The agent session of the request being admitted, as the Host's boundary read it, and the
+    goal it works for: a request by hand names a goal and no session."""
     provenance = REQUEST_PROVENANCE.get()
-    if provenance is None or (provenance.vendor is None and provenance.session is None):
+    if provenance is None or not (provenance.vendor or provenance.session or provenance.goal_id):
         return None
     return SubmittingAgent(
         vendor=provenance.vendor, session=provenance.session, goal_id=provenance.goal_id

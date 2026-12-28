@@ -396,7 +396,10 @@ def test_only_a_completion_that_names_a_reviewed_day_ends_the_reply_on_its_repor
     references: list[tuple[str, dict[str, object]]], ends_on_a_report: bool
 ) -> None:
     """A closed Goal's link says that a report opens there only where its page will open one."""
-    web = LocalWebApplication(allowed_hosts=frozenset({"127.0.0.1:4100"}))
+    web = LocalWebApplication(
+        allowed_hosts=frozenset({"127.0.0.1:4100"}),
+        workbench_session=lambda who, goal: who.session == "fixture" and goal == "g",
+    )
     rows = [{"reference": {"request": {"operation": o, **q}}} for o, q in references]
     closed = {"status": "COMPLETE", "goal_id": "g", "goal_hash": "blake3:g"}
     sent = RequestProvenance(vendor="codex", session="fixture")
@@ -407,6 +410,18 @@ def test_only_a_completion_that_names_a_reviewed_day_ends_the_reply_on_its_repor
     assert offer["words"] == (OPEN_THE_REPORT if ends_on_a_report else OPEN_THE_WORKBENCH)
     unread = web._offer_workbench(closed, sent, operation="GOAL_SUBMIT")["workbench"]
     assert unread["words"] == OPEN_THE_WORKBENCH
+    # A bundle key suppresses the offer even when the Session is otherwise eligible.
+    web.route("POST", "/completed", traced=False)(lambda _query, _payload: closed)
+    route = web.routes["POST", "/completed"]
+    operation = {"operation": "GOAL_SUBMIT"}
+    key = "1" * 32
+    for query, payload in (
+        ({}, {**operation, "committee_key": key}),
+        ({"committee_key": [key]}, operation),
+    ):
+        body = json.dumps(payload).encode()
+        admitted = AdmittedRequest(route, None, query, len(body), False, provenance=sent)
+        assert json.loads(web.dispatch(admitted, body).body) == closed
 
 
 def test_browser_session_cookies_are_port_scoped_and_restart_replaces_only_its_own():

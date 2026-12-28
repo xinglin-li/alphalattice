@@ -5,7 +5,7 @@
 const LivePrices = (() => {
   const S = {key: '', value: null, error: null, again: 0, reading: null};
   const say = (key, slots) => t('workbench.page.data_' + key, slots);
-  const many = (n, key, slots = {}) => pluralText(n, 'workbench.page.data_' + key + '_one', 'workbench.page.data_' + key, {n: count(n), ...slots});
+  const many = (n, key, slots = {}) => say(key, {n: count(n), ...slots});
 
   /* ---- the read: again when a Task ends, since an update brings prices and may settle a company ---- */
   function read() {
@@ -42,6 +42,13 @@ const LivePrices = (() => {
     ];
     return Board.card('kinds', {name: say('kinds')}, html`<p class="card-led"><span>${say('kinds_note', {n: list})}</span></p>${DataTable.render('kinds', {label: say('kinds'), rows: v.kinds, key: (x) => x.kind, columns, plain: true})}`);
   }
+  /* What the person's own sources brought: a row for each kind of it, with whose it is and the day it goes to. */
+  function sources() {
+    const rows = S.value?.sources || [];
+    return rows.length ? Board.card('sources', {name: say('sources')}, DataTable.render('sources', {label: say('sources'), rows, key: (x) => x.kind + ':' + x.source, plain: true, columns: [
+      {key: 'source', word: say('source'), say: (x) => x.source}, {key: 'kind', word: say('kind'), say: (x) => say('kind_' + x.kind)},
+      {key: 'whose', word: say('whose'), say: (x) => x.whose}, {key: 'through', word: say('through'), width: 'date', say: (x) => x.through ? aged(x.through) : ''}]})) : '';
+  }
   /* What is missing, and what that changes in a result. */
   function gaps(v, backfilled) {
     const missing = out(v), of = (why) => missing.filter((x) => x.why === why).length, young = of('young'), fresh = of('new'), span = count(Math.round(years(v.sessions)));
@@ -64,7 +71,7 @@ const LivePrices = (() => {
         young && {key: 'years', word: say('years_held'), width: 'number', say: (x) => fmt(x.years, 1), by: (x) => x.years},
         fresh && {key: 'sessions', word: say('sessions_held'), width: 'number', say: (x) => count(x.sessions), by: (x) => x.sessions},
         fresh && {key: 'ranked', word: say('ranked_from'), say: (x) => x.ranked_from, by: (x) => x.ranked_from}].filter(Boolean);
-      return held.length ? Panel.section(html`${word} \u00b7 ${countText(held.length, 'workbench.page.review_companies_one', 'workbench.page.review_companies')}`, DataTable.render('prices-' + why, {label: word, rows: held, key: (x) => x.ticker, columns, order: [young ? 'years' : 'name'], plain: true})) : '';
+      return held.length ? Panel.section(html`${word} \u00b7 ${t('workbench.page.review_companies', {n: count(held.length)})}`, DataTable.render('prices-' + why, {label: word, rows: held, key: (x) => x.ticker, columns, order: [young ? 'years' : 'name'], plain: true})) : '';
     };
     return {name: many(out(v).length, 'out'), body: html`${WHYS.map(group)}`};
   }
@@ -77,7 +84,7 @@ const LivePrices = (() => {
     if (!v) return waiting();
     if (v.status !== 'PREPARED') return '';
     Panel.follow({read: (key) => opened(v, key)});
-    return html`${figures(v, around)}<div class="page-cards">${kinds(v)}${gaps(v, around.backfilled)}</div>`;
+    return html`${figures(v, around)}<div class="page-cards">${kinds(v)}${gaps(v, around.backfilled)}${sources()}</div>`;
   }
   /* How many days with a close have no prices: undefined while it is read, null where it is not known. */
   const late = () => S.value || S.error ? S.value?.late ?? null : undefined;
@@ -93,5 +100,5 @@ const LivePrices = (() => {
         {key: 'name', word: word('rows'), say: (x) => LiveToday.company({name: names?.[x.listing_id] || x.name, ticker: x.symbol})}, {key: 'last_close', word: word('last_close'), width: 'number', say: (x) => fmt(x.last_close, 2)}, move('return_1m'), move('return_12m')]}) : ''}`);
   }
   const nameOf = (ticker) => S.value?.companies?.find((x) => x.ticker === ticker)?.name || '';
-  return {read, report, loaded, late, nameOf, again: () => { S.again++; patchMain(); }};
+  return {read, report, sources, loaded, late, nameOf, again: () => { S.again++; patchMain(); }};
 })();

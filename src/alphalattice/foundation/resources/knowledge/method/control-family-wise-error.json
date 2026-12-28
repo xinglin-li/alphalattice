@@ -1,0 +1,72 @@
+{
+ "title": {
+  "en": "Control the chance of any false rejection",
+  "zh": "控制检验族内至少一次误拒的概率"
+ },
+ "names": {
+  "en": [
+   "Bonferroni",
+   "Holm",
+   "family-wise error",
+   "smallest p-value across variants",
+   "multiple-testing adjustment",
+   "risk of any false positive"
+  ],
+  "zh": [
+   "邦费罗尼校正",
+   "Holm 法",
+   "家族错误率",
+   "多参数检验",
+   "最小 p 值",
+   "多重检验校正",
+   "至少一项假阳性"
+  ]
+ },
+ "claim": {
+  "en": "Use family-wise error control when any false rejection in a group of hypotheses matters to the decision.",
+  "zh": "若一组假设中任一误拒都会影响决策，应控制族错误率。",
+  "by": [
+   "statsmodels_multipletests",
+   "harvey16"
+  ]
+ },
+ "ignored": {
+  "en": "A per-test threshold allows the risk of at least one false rejection to grow across the family.",
+  "zh": "对每项检验单独设定显著性门槛，不能控制整组中至少出现一次误拒的概率。",
+  "by": [
+   "statsmodels_multipletests",
+   "harvey16"
+  ]
+ },
+ "instead": {
+  "en": "Define the family in advance. Apply Bonferroni or Holm to valid p-values. analyze compare adjusts its own named comparisons. No command applies Holm or Bonferroni to a general research family.",
+  "zh": "事先界定检验族，对有效的 p 值采用 Bonferroni 或 Holm 校正。analyze compare 仅对当前请求中的比较作调整。系统没有对任意研究检验族执行上述校正的命令。",
+  "by": [
+   "statsmodels_multipletests",
+   "harvey16"
+  ],
+  "see": [
+   "trap/best-of-many"
+  ]
+ },
+ "fails": {
+  "en": "Correction cannot repair invalid p-values or a family defined after results were selected.",
+  "zh": "若 p 值本身无效，或检验族在筛选结果后才划定，校正无法恢复所声称的错误率控制。",
+  "by": [
+   "statsmodels_multipletests",
+   "harvey16"
+  ]
+ },
+ "against": {
+  "en": "A corrected rejection addresses the statistical null. Economic significance requires a separate effect threshold.",
+  "zh": "校正后的拒绝结论只针对统计原假设。经济意义须按另行设定的效应门槛判断。",
+  "by": [
+   "statsmodels_multipletests",
+   "harvey16"
+  ]
+ },
+ "use": [
+  "analyze compare"
+ ],
+ "checked": "2026-12-26"
+}

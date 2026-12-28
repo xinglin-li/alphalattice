@@ -19,6 +19,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStoreError,
 )
 from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer.array_uses import PORTFOLIO_STUDY, is_let_go
 from alphalattice.foundation.data_layer.arrays import CARRIED
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.investment.portfolio_strategy_lab.contracts import (
@@ -96,7 +97,7 @@ class PortfolioPublicationError(ValueError):
 
 MANIFEST: Final = "research-workspace.json"
 """The file that marks a workspace's folder (the Host's RESEARCH_WORKSPACE_MANIFEST_NAME)."""
-_AUTHORITY: dict[Path, bool] = {}
+_AUTHORITY: dict[history.Place, bool] = {}
 """Per process, per workspace: whether its own lane files are still its lanes' authority."""
 
 
@@ -111,9 +112,9 @@ def _files(root: Path) -> Path | None:
     workspace = next((f for f in (root, *root.parents) if (f / MANIFEST).is_file()), None)
     if workspace is None:
         return None
-    if workspace not in _AUTHORITY:
-        _AUTHORITY[workspace] = _unmoved(workspace)
-    return workspace if _AUTHORITY[workspace] else None
+    if (here := history.place(workspace)) not in _AUTHORITY:
+        _AUTHORITY[here] = _unmoved(workspace)
+    return workspace if _AUTHORITY[here] else None
 
 
 def _unmoved(workspace: Path) -> bool:
@@ -129,7 +130,9 @@ def _unmoved(workspace: Path) -> bool:
 
 def _door_refusal(error: DataError) -> str:
     code = str(error.failure.code)
-    if code in {"data_layer.array_missing", "data_layer.array_collected"}:
+    if is_let_go(error):
+        return code  # neither lost nor changed: its own words say the way on
+    if code == "data_layer.array_missing":
         return "portfolio_strategy_lab.artifact_absent"  # lost work, as a missing lane file was
     if code == "data_layer.history_unavailable":
         return code
@@ -319,7 +322,7 @@ class PortfolioResearchArtifactStore:
         committed with the next document or model this store publishes, which may cite it."""
 
         try:
-            return str(history.keep_array(columns, durable=False))
+            return str(history.keep_array(columns, use=PORTFOLIO_STUDY, durable=False))
         except DataError as error:
             if error.failure.code != "data_layer.array_digest_reused":
                 raise
@@ -1421,7 +1424,14 @@ def lane_upgrade_family(holder: Callable[[Path], str | None]) -> Family:
         for workspace in runner.workspaces:
             held = holder(workspace)
             for path in lane_files(workspace):
-                arrays.keep_file(runner.root, runner.log, path, workspace=held, durable=False)
+                arrays.keep_file(
+                    runner.root,
+                    runner.log,
+                    path,
+                    use=PORTFOLIO_STUDY if held else None,  # a folder no workspace names
+                    workspace=held,
+                    durable=False,
+                )
             runner.log.flush()
         _AUTHORITY.clear()  # each workspace is decided again from its state after the move
 

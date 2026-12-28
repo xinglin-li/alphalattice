@@ -57,6 +57,7 @@ from alphalattice.control.task_control.contracts import (
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, run_background
 from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun, verified_file_scope
+from alphalattice.interface.local_application.cli_contract import waited_for
 from alphalattice.interface.local_application.failure_codes import owner_failure_code
 from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
@@ -256,19 +257,8 @@ class CommandSubmission:
             body["next_requests"] = {
                 "recovery": {"operation": "TASK_RECOVERY", "task_id": str(self.task_id)}
             }
-        code, _, blocked = (self.refusal_detail or "").partition(":")
-        if self.task_id is None and code.endswith(".finish_or_recover_existing_task") and blocked:
-            try:
-                task = str(UUID(blocked))
-            except ValueError:
-                return body
-            body.update(
-                blocking_task_id=task,
-                next_requests={
-                    "read": {"operation": "STATUS", "task_id": task},
-                    "wait": {"operation": "STATUS", "task_id": task, "wait_seconds": 20},
-                },
-            )
+        if self.task_id is None:
+            body |= waited_for(self.refusal_detail or "")
         return body
 
 

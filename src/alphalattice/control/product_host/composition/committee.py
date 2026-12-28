@@ -22,7 +22,7 @@ from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Any, Final, cast, get_args
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -55,6 +55,7 @@ from alphalattice.control.product_host.composition.committee_materials import (
 from alphalattice.control.product_host.composition.committee_words import (
     ALIAS_RULE,
     BELOW_FINDING,
+    BY_ITS_FILE,
     COMPLETE_CRITERIA,
     COMPLETE_DATE,
     COMPLETE_FIRST_USE,
@@ -113,6 +114,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     schema_request,
     shell,
+    tool_name,
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
@@ -120,7 +122,6 @@ from alphalattice.interface.local_application.goals import is_first_use
 from alphalattice.interface.local_application.labels import by_name
 from alphalattice.interface.local_application.labels import label as installed_label
 from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE_CHARACTERS
-from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
@@ -148,6 +149,7 @@ from alphalattice.kernel.identity import blake3_digest, identity_blake3, integri
 from alphalattice.protocols.actor_execution.answers import answer_digest
 from alphalattice.protocols.actor_execution.bundles import (
     COMMITTEE_MEMBER_AGENTS,
+    AgentRole,
     BundleRoute,
     bundle_slot,
     moment_text,
@@ -1026,7 +1028,9 @@ def operate(
         if code == "committee.not_open":
             return refused | _elsewhere(store, request, now)
         judged = error.floor if isinstance(error, _FloorRefused) else found
-        return refused | _corrected(judged, request, code.rpartition(":")[2], now)
+        return _by_its_file(
+            role, refused | _corrected(judged, request, code.rpartition(":")[2], now)
+        )
     with suppress(ValueError, OSError):  # a time box's reveal reaches the Team page on read
         file_floor()
     read = state(found, role, request.committee_seen or 0, now)
@@ -1053,12 +1057,29 @@ def operate(
         read |= step
     elif read["stage"] == "DEBATE" and _passed_turn(found, role):
         read |= {"next_action": "YOUR_TURN_IS_IN", "detail": TURN_IN}
-    return {
-        "status": "COMMITTEE_FLOOR",
-        **floor_status(found, now),
-        **read,
-        "next_requests": offered,
+    answer = {"status": "COMMITTEE_FLOOR", **floor_status(found, now), **read}
+    return _by_its_file(role, answer | {"next_requests": offered})
+
+
+def _by_its_file(role: str | None, answer: dict[str, Any]) -> dict[str, Any]:
+    """The CRO's card runs its route's own commands alone (`MEMBER_COMMANDS`), and the command of a
+    message offered whole is another one, which its app would refuse. So its words hold it."""
+    offers = answer.get("next_requests") or {}
+    whole = {
+        name: {field: said for field, said in message.items() if said not in (None, [], {})}
+        for name, offer in offers.items()
+        if role == "CRO"
+        and (message := offer.get("committee_message") or {}).get("text")
+        and None not in (message.get("lines") or {}).values()
     }
+    if not whole:
+        return answer
+    words = [
+        BY_ITS_FILE.format(name=name, message=json.dumps(message, ensure_ascii=False))
+        for name, message in whole.items()
+    ]
+    left = {name: offer for name, offer in offers.items() if name not in whole}
+    return answer | {"detail": " ".join([answer["detail"], *words]), "next_requests": left}
 
 
 def _turn_offers(
@@ -1837,6 +1858,18 @@ def bundle_agent_type(role: str) -> str:
     if role not in COMMITTEE_MEMBER_AGENTS:
         raise ValueError(f"agent_bundle.role_unknown:{role}")
     return COMMITTEE_MEMBER_AGENTS[role]
+
+
+def reader_of(role: str) -> str:
+    """The native subagent that reads a bundle prepared for this role on no committee's floor."""
+    return REVIEWERS.get(role) or f"alphalattice_{role.lower()}"
+
+
+def reads_bundles(agent: str) -> bool:
+    """Whether bundles are prepared for this native subagent, so that each work it took part in
+    names it."""
+    readers = {reader_of(role) for role in get_args(AgentRole.__value__)}
+    return agent in readers | {*COMMITTEE_MEMBER_AGENTS.values()}
 
 
 def context(floor: Floor, now: datetime) -> dict[str, Any]:

@@ -1,0 +1,141 @@
+{
+ "id": "annualized-volatility",
+ "version": 1,
+ "name": {
+  "en": "Annualized volatility",
+  "zh": "年化波动率"
+ },
+ "question": {
+  "en": "How much do daily returns vary, expressed on an annual basis?",
+  "zh": "按年化口径计算，日收益率的波动有多大？"
+ },
+ "asks": {
+  "en": [
+   "volatility",
+   "standard deviation",
+   "how much it swings"
+  ],
+  "zh": [
+   "波动率",
+   "标准差",
+   "波动有多大"
+  ]
+ },
+ "gives": {
+  "en": "The standard deviation of daily returns, expressed as an annual rate.",
+  "zh": "日收益率的年化标准差。"
+ },
+ "how": {
+  "en": "Use the latest {year} trading sessions, or the full backtest period for a strategy test. Multiply the sample standard deviation of daily returns by the square root of the number of trading sessions in a year. When reported, the standard error reflects the fourth moment of returns. Extreme daily returns increase the estimate’s uncertainty.",
+  "zh": "取最近 {year} 个交易日的日收益率。检验策略时，取整个回测区间。将日收益率的样本标准差乘以全年交易日数的平方根，得到年化波动率。若报告标准误，计算时还要用到收益率的四阶矩。极端涨跌越多，标准误越大。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Annualized volatility",
+    "zh": "年化波动率"
+   },
+   "tex": "\\sigma = \\sqrt{N}\\, s",
+   "where": {
+    "en": "s is the sample standard deviation of daily returns. N is the number of trading sessions in a year.",
+    "zh": "s 为日收益率的样本标准差，N 为全年交易日数。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Standard error of annualized volatility",
+    "zh": "年化波动率的标准误"
+   },
+   "tex": "\\mathrm{se}(\\sigma) = \\frac{\\sigma}{2} \\sqrt{\\frac{\\kappa - 1}{n}}",
+   "where": {
+    "en": "κ is the kurtosis of daily returns, the fourth central moment divided by the squared variance. It equals three for a normal distribution. n is the number of daily returns.",
+    "zh": "κ 为日收益率的峰度。正态分布的峰度为三。n 为日收益率的观测数。"
+   }
+  }
+ ],
+ "numbers": {
+  "year": "alphalattice.tools.look.work:YEAR"
+ },
+ "ours": {
+  "en": "This is the textbook measure with its large-sample standard error. No specific paper is cited.",
+  "zh": "采用教科书中的年化波动率及其大样本标准误，未引用特定论文。"
+ },
+ "library": [
+  "scipy.stats.kurtosis"
+ ],
+ "why": {
+  "en": "Annualized volatility gives readers a familiar scale for comparing variability.",
+  "zh": "年化波动率是比较收益波动的通用指标。"
+ },
+ "aside": {
+  "en": "A standard error based on normally distributed returns understates uncertainty for stocks.",
+  "zh": "假定收益率服从正态分布，会低估股票波动率的标准误。"
+ },
+ "assumes": {
+  "en": "Using the estimate for the coming year assumes that the past year is representative.",
+  "zh": "用这一估计值判断未来一年的波动，前提是过去一年有代表性。"
+ },
+ "fails": {
+  "when": {
+   "en": "A calm year can understate subsequent volatility. For returns drawn from Student’s t distribution with six degrees of freedom, the estimated standard error was about 8% too small in simulations. Heavier tails led to larger underestimates.",
+   "zh": "平稳年份的波动率可能低估随后的波动。模拟中，收益率服从自由度为六的 t 分布时，估计的标准误约偏小 8%。尾部越厚，低估越明显。"
+  },
+  "seen": {
+   "en": "Volatility over the latest month ranks high relative to earlier months.",
+   "zh": "最近一个月的波动率处于历史较高分位。"
+  },
+  "then": {
+   "en": "Check the latest month’s volatility percentile alongside the annual figure.",
+   "zh": "结合近月波动率的历史分位解读年化波动率。"
+  }
+ },
+ "needs": {
+  "en": "The trailing-year estimate requires {year} consecutive trading sessions.",
+  "zh": "计算近一年的波动率需要连续 {year} 个交易日的数据。"
+ },
+ "example": {
+  "given": {
+   "en": "The five daily returns are 1%, -2%, 1.5%, -0.5% and 0.8%.",
+   "zh": "五个交易日的收益率依次为 1%、-2%、1.5%、-0.5% 和 0.8%。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "daily = np.array([1, -2, 1.5, -0.5, 0.8]) / 100",
+   "year = 252",
+   "print(f\"{daily.std(ddof=1):.2%}\")",
+   "print(f\"{daily.std(ddof=1) * np.sqrt(year):.1%}\")"
+  ],
+  "numbers": [
+   "year"
+  ],
+  "prints": [
+   "1.42%",
+   "22.5%"
+  ],
+  "means": {
+   "en": "Daily volatility is 1.42%, or 22.5% annualized. Five days are too few to base a decision on.",
+   "zh": "日波动率为 1.42%，年化后为 22.5%。仅凭五个交易日的数据不足以作出判断。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "In 20,000 simulated years of 252 trading days each, the mean estimated standard error divided by the standard deviation of annual volatility estimates was 0.99 for normal returns and 0.92 for returns drawn from Student’s t distribution with six degrees of freedom.",
+    "zh": "模拟 20,000 年，每年 252 个交易日。将估计标准误的均值除以各年波动率的标准差，正态分布下的比值为 0.99，收益率服从自由度为六的 t 分布时为 0.92。"
+   },
+   "test": "tests/unit/knowledge/test_methods.py::test_the_error_of_a_volatility_is_the_scatter_of_made_up_years"
+  },
+  {
+   "against": {
+    "en": "A constant price gives zero volatility and no estimate of its standard error.",
+    "zh": "价格始终不变时，波动率为零，不报告标准误。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_price_that_never_moved_has_a_swing_of_nothing_and_no_error"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.portfolio_backtesting.metrics:annualized_volatility",
+  "alphalattice.tools.look.work:swings_error"
+ ]
+}

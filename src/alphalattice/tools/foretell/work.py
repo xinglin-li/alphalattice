@@ -13,11 +13,11 @@ from typing import Any, Final
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 from numpy.typing import NDArray
-from scipy.stats import norm
+from scipy.special import ndtri
 
 from alphalattice.capabilities.quant.level_paths import exponential_average
 from alphalattice.investment.risk_research.contracts import DEFAULT_EWMA_DECAY
-from alphalattice.protocols.plugin_contract.readers import Course, Forecast
+from alphalattice.protocols.plugin_contract.readers import Course, Forecast, further
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subject, Told
 
 type Array = NDArray[np.float64]
@@ -26,12 +26,14 @@ SPANS: Final = {"day": 1, "week": 5, "month": 21}
 CHANCE: Final = 0.8
 """How often a range is meant to hold."""
 ENDS: Final = ((1.0 - CHANCE) / 2.0, (1.0 + CHANCE) / 2.0)
-NORMAL: Final = norm.ppf(ENDS)
+NORMAL: Final = ndtri(ENDS)
 """The same two ends of the normal curve, in volatilities."""
 BEGIN: Final = 63
 """The sessions the swing begins from, as the risk model's does."""
 TAIL: Final = 252
 """The sessions the ends of a range are read from."""
+_NEEDS: Final = f"{BEGIN + TAIL} daily returns"
+"""What a range needs of the days before it."""
 USED: Final = 500
 """The most returns a range is worked out from."""
 WINDOW: Final = 2520
@@ -57,7 +59,8 @@ def answer(
     keep: Callable[[Forecast], Forecast | None],
     ahead: str = "day",
 ) -> Told:
-    """Where each thing named will likely end, each from its own last close.
+    """Where each thing named will likely end, all from the last close that those still trading
+    have; one that stopped trading before it, from its own last.
 
     Args:
         names: One to five of them.
@@ -69,13 +72,22 @@ def answer(
             day and span. None where the market has opened since, and none was said before.
         ahead: How far: `day`, `week` or `month`.
     """
-    sessions, own = SPANS[ahead], courses(names)
-    subjects, lacks = [], list[Lack]()
+    sessions, found = SPANS[ahead], courses(names)
+    trade = [
+        one.sessions[-1] for one in found if one.sessions[-1] == (one.market or one.sessions[-1])
+    ]
+    close = min(trade) if trade else max(one.sessions[-1] for one in found)
+    # one whose first close comes after has no day before it to say a range from
+    lacks = [Lack(one.name, "range", _NEEDS, 0) for one in found if one.sessions[0] > close]
+    begins = [one for one in found if one.sessions[0] <= close]
+    own = [one.on(one.sessions[one.sessions <= close]) for one in begins]
+    subjects: list[Subject] = []
     begun: dict[str, list[str]] = {}  # by last close, those the market has opened on since
-    for one in own:
+    for one, whole in zip(own, begins, strict=True):
         day, of = one.sessions[-1].item(), one.listing or one.name
         settles = session_after(day, sessions)
-        known = one.known()
+        priced = whole.known()  # read once: one's own sessions are the first of these
+        known = priced[: len(one.sessions)]
         figures, short = _foretold(one, sessions, known)
         earlier = said_ranges(of)
         facts: dict[str, Any] = {"settles": settles.isoformat()}
@@ -90,11 +102,11 @@ def answer(
             facts["method"] = {"name": (stands or own_range).method, "how": say("method")}
             facts["kept"] = stands is not None
         # by the market's days, so one said at a share's very last price is seen to its end too
-        since = one.market or day
-        rows = np.flatnonzero(known)
-        days = one.sessions[rows]
+        since = whole.market or whole.sessions[-1].item()
+        rows = np.flatnonzero(priced)
+        days = whole.sessions[rows]
         marks = [
-            (said, _marked(said, one, rows, days, session_after))
+            (said, _marked(said, whole, rows, days, session_after))
             for said in earlier
             if said.said < since
         ]
@@ -105,7 +117,9 @@ def answer(
         ]
         if settled:
             share = sum(held for _, held in settled) / len(settled)
-            figures["held_since"] = Figure(share, settled[-1][0], day, len(settled))
+            figures["held_since"] = Figure(
+                share, settled[-1][0], whole.sessions[-1].item(), len(settled)
+            )
         facts["said_before"] = [mark for _, mark in marks[:SAID]]
         lacks += short
         subjects.append(Subject(one.name, one.title, figures, facts))
@@ -118,6 +132,7 @@ def answer(
             say("begun", title=reduce(lambda a, b: say("also", a=a, b=b), titles), day=day)
             for day, titles in begun.items()
         ]
+        + ([say("late", day=str(close), **late)] if (late := further(found, close)) else [])
         + _deceives(own, subjects, say),
         following={
             f"a_{span}_ahead": {
@@ -141,7 +156,7 @@ def _foretold(
     seen = np.isfinite(daily)
     came, needs = np.log1p(daily[seen])[-USED:], BEGIN + TAIL
     if (has := len(came)) < needs:
-        return {}, [Lack(one.name, "range", f"{needs} daily returns", has)]
+        return {}, [Lack(one.name, "range", _NEEDS, has)]
     if (found := _range(came, sessions)) is None:
         return {}, [Lack(one.name, "range", "a price that moves", has)]
     swing, low, high = found

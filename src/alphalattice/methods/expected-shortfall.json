@@ -1,0 +1,114 @@
+{
+ "id": "expected-shortfall",
+ "version": 1,
+ "name": {
+  "en": "One-day expected shortfall (95%)",
+  "zh": "单日预期尾部损失（95% ES）"
+ },
+ "question": {
+  "en": "How much does the portfolio lose on average in the worst one day in twenty?",
+  "zh": "在亏损最大的二十分之一交易日中，组合平均亏损多少？"
+ },
+ "asks": {
+  "en": ["expected shortfall", "tail mean", "CVaR", "historical VaR"],
+  "zh": ["预期尾部损失", "条件风险价值", "尾部平均亏损", "历史风险价值"]
+ },
+ "gives": {
+  "en": "The average loss in the worst twentieth of outcomes, estimated from a normal model and historical returns.",
+  "zh": "最差二十分之一情形下的平均亏损，同时列出正态模型和历史估计结果。"
+ },
+ "how": {
+  "en": "The normal model multiplies daily volatility by {normal:.3f}. The historical estimate applies the weights on the report date to a window of up to {window:.0f} trading sessions. Average the losses in the worst twentieth of returns between consecutive sessions. Include only the fraction of the boundary observation needed to reach that share.",
+  "zh": "正态模型用单日波动率乘以 {normal:.3f}。历史法按报告日的持仓权重回溯，最多取最近 {window:.0f} 个交易日，只用相邻交易日之间的收益率。取收益率最低的二十分之一，计算平均亏损。边界观测只计入所需的比例。"
+ },
+ "formulas": [
+  {
+   "gives": {"en": "Expected shortfall under the normal model", "zh": "正态模型下的预期尾部损失"},
+   "tex": "\\mathrm{ES}=\\sigma\\,\\phi(z)/a",
+   "where": {
+    "en": "σ is daily portfolio volatility and φ is the standard normal density. The probability above the standard normal quantile z is a, equal to one twentieth.",
+    "zh": "σ 为组合单日波动率，φ 为标准正态分布的密度函数。标准正态分位数 z 对应的右尾概率 a 为二十分之一。"
+   }
+  }
+ ],
+ "numbers": {
+  "normal": "alphalattice.tools.book_risk.work:NORMAL_TAIL_MEAN",
+  "window": "alphalattice.tools.book_risk.work:YEAR"
+ },
+ "sources": ["rockafellar_uryasev00", "acerbi_tasche02", "skfolio_cvar"],
+ "library": ["scipy.stats.norm"],
+ "ours": {
+  "en": "Historical losses follow the skfolio cvar convention for equally weighted observations. Cash earns zero. A holding with a missing price receives the weighted average return of the priced holdings that day.",
+  "zh": "历史估计沿用 skfolio cvar 对等权观测的定义。现金收益按零计。持仓缺少价格时，使用当日有价格持仓的加权平均收益率。"
+ },
+ "why": {
+  "en": "Value at risk gives a loss threshold. Expected shortfall measures the average loss beyond it.",
+  "zh": "风险价值给出亏损界限，预期尾部损失衡量超过该界限后的平均亏损。"
+ },
+ "aside": {
+  "en": "When the worst twentieth contains a whole number of observations, the next smaller loss sets the historical threshold.",
+  "zh": "若最差的二十分之一恰好包含整数个观测，历史界限取紧随其后的较小亏损。"
+ },
+ "assumes": {
+  "en": "The normal model assumes normally distributed daily returns with a mean of zero. The historical estimate depends on how closely recent conditions resemble future ones.",
+  "zh": "正态模型假定日收益率服从均值为零的正态分布。历史估计的参考价值取决于近期行情与未来市场环境的相似程度。"
+ },
+ "fails": {
+  "when": {
+   "en": "A short sample, changing market conditions or gaps in price history can affect the estimate.",
+   "zh": "样本期短、市场状态变化或多只持仓缺少历史价格时，估计可能不稳定。"
+  },
+  "seen": {
+   "en": "Check the number of tail observations, holdings with missing prices and the gap between the two estimates.",
+   "zh": "核对尾部样本数、价格不全的持仓名单和两种估计的差异。"
+  },
+  "then": {
+   "en": "Review historical stress tests and compare estimates across market conditions.",
+   "zh": "结合历史压力测试，比较不同市场状态下的估计结果。"
+  }
+ },
+ "needs": {
+  "en": "The normal model needs daily portfolio volatility. The historical method needs usable daily returns.",
+  "zh": "正态法需要风险模型给出的组合单日波动率，历史法需要可用的日收益率。"
+ },
+ "example": {
+  "given": {
+   "en": "A portfolio has daily volatility of 1%. Its losses over twenty trading days range from 0.05% to 1.00%.",
+   "zh": "某组合单日波动率为 1%，二十个交易日的亏损从 0.05% 到 1.00% 不等。"
+  },
+  "run": [
+   "from scipy.stats import norm",
+   "",
+   "print(f\"{0.01 * norm.pdf(norm.isf(0.05)) / 0.05:.2%}\")",
+   "losses = [day / 2000 for day in range(1, 21)]",
+   "print(f\"{losses[-2]:.2%}\")",
+   "print(f\"{losses[-1]:.2%}\")"
+  ],
+  "prints": ["2.06%", "0.95%", "1.00%"],
+  "means": {
+   "en": "The normal model gives an expected shortfall of 2.06%. The historical threshold is 0.95%. Only the worst day enters the historical average, so expected shortfall is 1.00%.",
+   "zh": "正态模型估计的预期尾部损失为 2.06%。历史亏损界限为 0.95%。只有最差的一个交易日计入尾部均值，历史预期尾部损失为 1.00%。"
+  }
+ },
+ "parts": ["value-at-risk"],
+ "checked": [
+  {
+   "against": {
+    "en": "A sample of normal quantiles gives a mean tail loss of about 2.063 times volatility.",
+    "zh": "用正态分位数样本核对，尾部平均亏损约为波动率的 2.063 倍。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it"
+  },
+  {
+   "against": {
+    "en": "Manual checks cover twenty sessions, a fractional boundary observation, cash and an unpriced holding.",
+    "zh": "手工复算二十个交易日的结果，另核对边界观测按比例计入、现金和持仓价格缺失的情形。"
+   },
+   "test": "tests/unit/tools/book_risk/test_work.py::test_historical_tail_loss_includes_cash_and_the_fractional_day"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.book_risk.work:_by_the_model",
+  "alphalattice.tools.book_risk.work:_historical_tail"
+ ]
+}

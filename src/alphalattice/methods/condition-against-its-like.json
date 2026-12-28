@@ -1,0 +1,86 @@
+{
+ "id": "condition-against-its-like",
+ "version": 1,
+ "name": {
+  "en": "Test for a difference in conditional returns",
+  "zh": "条件收益差检验"
+ },
+ "question": {
+  "en": "Do subsequent returns differ when the condition holds?",
+  "zh": "条件成立与不成立时，后续收益率有差异吗？"
+ },
+ "asks": {
+  "en": [
+   "event study",
+   "after an event",
+   "conditional return"
+  ],
+  "zh": [
+   "事件研究",
+   "事件之后的表现",
+   "满足条件后会涨吗"
+  ]
+ },
+ "gives": {
+  "en": "The difference in mean forward returns between the two groups and its significance.",
+  "zh": "两组后续平均收益率之差及其显著性。"
+ },
+ "how": {
+  "en": "Compare stocks that meet the condition with those that do not on the same trading day. For one stock, compare its own days with and without the condition. Test the mean difference using a block standard error and a cutoff adjusted for all comparisons. Report the minimum detectable difference when available.",
+  "zh": "在同一交易日，用满足条件的股票与其余股票比较后续平均收益率。若只有一只股票，就比较条件成立和不成立的交易日。用区块标准误和按全部检验次数调整的临界值检验均值差。能估计最小可识别差异时，同时报告该值。"
+ },
+ "numbers": {
+  "judged": "alphalattice.tools.table.blocks:JUDGED_FROM"
+ },
+ "ours": {
+  "en": "The calculation compares two means and preserves trading-day order.",
+  "zh": "按实际交易日顺序计算两组均值之差。"
+ },
+ "why": {
+  "en": "A same-day comparison helps separate the condition from market-wide moves.",
+  "zh": "同日比较有助于区分条件差异和市场整体涨跌。"
+ },
+ "aside": {
+  "en": "Returns after the event alone include the market’s movement.",
+  "zh": "仅看事件后的收益率，会把市场涨跌也计入。"
+ },
+ "assumes": {
+  "en": "The two groups differ only in whether they meet the condition.",
+  "zh": "两组的差别仅在于是否满足该条件。"
+ },
+ "fails": {
+  "when": {
+   "en": "Few sessions may meet the condition.",
+   "zh": "满足条件的交易日可能很少。"
+  },
+  "seen": {
+   "en": "The minimum detectable difference exceeds a plausible effect.",
+   "zh": "最小可识别差异已超出合理的效应范围。"
+  },
+  "then": {
+   "en": "Report the result as inconclusive.",
+   "zh": "注明现有数据无法判断。"
+  }
+ },
+ "needs": {
+  "en": "A verdict requires at least {judged} sessions.",
+  "zh": "至少需要 {judged} 个交易日才给出判定。"
+ },
+ "parts": [
+  "block-error",
+  "bar-for-tries"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "The check compares both groups and verifies that a short sample receives no verdict.",
+    "zh": "核对条件组和对照组的收益差，确认样本不足时不作判定。"
+   },
+   "test": "tests/unit/tools/table/test_blocks.py::test_a_condition_is_set_beside_its_like_and_a_short_span_gets_no_word"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.table.blocks:test",
+  "alphalattice.tools.table.blocks:apart"
+ ]
+}

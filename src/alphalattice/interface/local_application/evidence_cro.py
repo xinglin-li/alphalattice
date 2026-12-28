@@ -54,7 +54,7 @@ EvidenceCroState = Literal[
 ]
 """What this section can be. Eleven states, and none of them is a guess."""
 
-NextRequests = dict[str, dict[str, str]]
+NextRequests = dict[str, dict[str, Any]]
 """The requests that lead out of a state, keyed by step, each carrying the exact
 book selector, Task or publication identity it is bound to. Composed by the
 Host from what it verified; a page presents them and never derives one."""

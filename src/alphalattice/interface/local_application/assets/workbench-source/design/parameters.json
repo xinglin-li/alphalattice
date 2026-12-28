@@ -871,6 +871,9 @@
     "table-name": {
      "base": "28%"
     },
+    "table-name-wide": {
+     "base": "38%"
+    },
     "table-name-narrow": {
      "base": "36%"
     },
@@ -1655,6 +1658,29 @@
     "try-5": {
      "base": "var(--muted)",
      "about": "the fifth, which is dashed too: no fifth hue is told apart by every eye"
+    }
+   }
+  },
+  "component.glyphs": {
+   "about": "The hue of a glyph by what the thing is for, on the Plugins page: each is the hue a kind of work has already, and none is green, since green is what rose. Its paler tones are the shared opacities.",
+   "tokens": {
+    "glyph-look": {
+     "base": "var(--work-research)",
+     "about": "looking at data"
+    },
+    "glyph-study": {
+     "base": "var(--work-backtest)",
+     "about": "a test, a factor and what filings are read for"
+    },
+    "glyph-strategy": {
+     "base": "var(--work-factor)"
+    },
+    "glyph-lesson": {
+     "base": "var(--work-model)",
+     "about": "what was learned, and risk"
+    },
+    "glyph-model": {
+     "base": "var(--try-4)"
     }
    }
   },

@@ -1411,7 +1411,8 @@ def problems(root: Path) -> list[str]:
 
 
 def _client_required(noun: str, verb: str) -> list[str]:
-    """The required options of one of the client's own commands, as its parser declares them."""
+    """What one of the client's own commands needs, as its parser declares it: each required option
+    with a value, and the instance it is asked about last."""
 
     def child(parser: argparse.ArgumentParser, name: str) -> argparse.ArgumentParser:
         found = next(a for a in parser._actions if isinstance(a, argparse._SubParsersAction))
@@ -1426,7 +1427,8 @@ def _client_required(noun: str, verb: str) -> list[str]:
         for group in command._mutually_exclusive_groups
         if group.required
     ]
-    return sorted(required)
+    asked = [a for a in command._actions if a.required and not a.option_strings]
+    return [*(a for option in sorted(required) for a in (option, "x")), *("x" for _ in asked)]
 
 
 _OFFLINE_CASES: Final[dict[tuple[str, str], list[tuple[str, list[str], int, str]]]] = {
@@ -1466,6 +1468,14 @@ _OFFLINE_CASES: Final[dict[tuple[str, str], list[tuple[str, list[str], int, str]
     ],
     # A plugin's writing and checks are the entry's, as the sandbox is: the walk composes none.
     ("plugin", "new"): [
+        ("no plugin composed", ["absent-plugin"], 2, "REFUSED"),
+        ("a missing field", [], 1, "INVALID_INPUT"),
+    ],
+    ("plugin", "library"): [
+        ("no plugin composed", ["absent-plugin"], 2, "REFUSED"),
+        ("a missing field", [], 1, "INVALID_INPUT"),
+    ],
+    ("plugin", "record"): [
         ("no plugin composed", ["absent-plugin"], 2, "REFUSED"),
         ("a missing field", [], 1, "INVALID_INPUT"),
     ],
@@ -1571,10 +1581,7 @@ def _walk(root: Path, cli: Any) -> list[str]:
     out: list[str] = []
     commands: list[tuple[str, str, list[str]]] = [
         ("request", "", ["--file", "x"]),
-        *(
-            (noun, verb, [a for option in _client_required(noun, verb) for a in (option, "x")])
-            for noun, verb in sorted(cli.CLIENT_COMMANDS)
-        ),
+        *((noun, verb, _client_required(noun, verb)) for noun, verb in sorted(cli.CLIENT_COMMANDS)),
         *(
             (noun, verb, required_arguments(op))
             for (noun, verb), ops in sorted(COMMANDS.items())

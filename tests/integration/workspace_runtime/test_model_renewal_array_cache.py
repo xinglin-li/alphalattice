@@ -28,7 +28,9 @@ from alphalattice.kernel.identity import blake3_digest
 
 def _store_with_arrays(root, payload: bytes) -> tuple[AlphaDevelopmentArtifactStore, str]:
     store = AlphaDevelopmentArtifactStore(root)
-    identity = store._publish_packed_bytes(category="current/lifecycle-arrays", payload=payload)
+    identity = store._publish_packed_bytes(
+        category="current/lifecycle-arrays", payload=payload, use="score"
+    )
     return store, identity
 
 

@@ -124,7 +124,9 @@ def list_prices(
     fund = index_listing(workspace)
     columns = (*listings, *(() if fund is None else (fund,)))
     first = min((days[0], *(one for one in entered if one is not None)))
-    found = listing_prices(workspace, tuple(dict.fromkeys(columns)), first, days[-1])
+    # a book's figures stand on the lists' prices alone, whatever somebody asked about since
+    columns_read = tuple(dict.fromkeys(columns))
+    found = listing_prices(workspace, columns_read, first, days[-1], asked_for=())
     axis = np.array(days, dtype="datetime64[D]")
     close: Floats = np.full((len(days), len(listings) + 1), np.nan, dtype=np.float32)
     opened: Floats = np.full((len(days), len(listings)), np.nan, dtype=np.float32)

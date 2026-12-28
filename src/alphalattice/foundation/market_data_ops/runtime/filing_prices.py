@@ -406,7 +406,9 @@ class FilingPrices:
             )
         # A list never knows a session the workspace does not.
         through = min(through, held[1])
-        sessions = _sessions(min(start, *(filing.report_day for _, filing in filings)), through)
+        sessions = exchange_sessions(
+            min(start, *(filing.report_day for _, filing in filings)), through
+        )
         needs = _by_unit(filing_price_needs(filings, sessions, start, through))
         if not needs:
             raise DataError(
@@ -415,7 +417,7 @@ class FilingPrices:
             )
         first = min(session for session, _ in filings)
         history = _by_unit(filing_price_needs(filings, sessions, first, through))
-        earlier = _sessions(first - _RANKING, through)
+        earlier = exchange_sessions(first - _RANKING, through)
         beside = {unit: _around(earlier, rows) for unit, rows in history.items()}
         holds = self._held(needs, earlier[0], through)
         for unit, held in holds.items():
@@ -550,7 +552,7 @@ class FilingPrices:
         return {bar.session_date: bar for bar in batch.bars}, batch.actions
 
 
-def _sessions(first: date, last: date) -> list[date]:
+def exchange_sessions(first: date, last: date) -> list[date]:
     """The exchange's sessions, from the one a first day in a holiday belongs to."""
     schedule = materialize_calendar_schedule(
         ("XNYS",),

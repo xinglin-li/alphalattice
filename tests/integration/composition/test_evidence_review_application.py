@@ -104,33 +104,32 @@ def test_a_book_its_own_update_replaced_says_so_before_anything_is_read(
         old = c.value.names(name)
         body = read_update(UUID(c.selector["update_task_id"]) if old else task_id, name)
         update = body.get("update", {}) | ({} if old else days)
-        return {**body, "task_id": str(task_id), "update": update}
+        selector = earlier if old else newest
+        return {**body, "task_id": str(task_id), "update": update, "review_selector": selector}
 
     monkeypatch.setattr(review, "read_update", one_update)
-    start: dict[str, Any] = {"operation": "ROAD_RUN", "road": "evidence-review"}
-    start["road_inputs"] = {
-        "update_task_id": newest["update_task_id"],
-        "strategy_package_id": c.n.checkpoint.package.strategy_id,
-    }
     first = asked(earlier)
-    assert first["next_requests"]["review"] == start
     sealed = asked(earlier | {"update_publication_hash": c.value.content_hash})
     assert c.value.content_hash != earlier["update_publication_hash"]
-    assert (sealed["detail"], sealed["next_requests"]["review"]) == (first["detail"], start)
+    assert sealed["detail"] == first["detail"]
     folder = str(tmp_path / "cro")
     bundle = asked(earlier, "AGENT_BUNDLE_PREPARE", agent_role="CRO", bundle_directory=folder)
-    assert bundle["next_requests"]["review"] == start, bundle
     captured = {k: first[k] for k in ("evidence_as_of", "preparation_binding_hash")}
     ran = asked(earlier, "EVIDENCE_PREPARE", **captured)
-    assert ran["next_requests"]["review"] == start and ran["task_id"]
+    assert ran["task_id"]
     c.service.drain()
-    for answer in (first, bundle, ran):
+    for answer in (first, sealed, bundle, ran):
+        assert "review" not in answer.get("next_requests", {})
         assert answer["detail"].index("2026-12-24") < answer["detail"].index("2026-12-28")
 
     refused = asked(newest, "EVIDENCE_PREPARE", **captured)
     assert refused["failure_code"] == "alternative_evidence.preparation_of_a_replaced_day", refused
     assert "2026-12-24" in refused["detail"] and "2026-12-28" in refused["detail"]
-    assert refused["next_requests"] == {"review": start}
+    preview = refused["next_requests"]["preview"]
+    assert refused["next_requests"] == {
+        "preview": {"operation": "EVIDENCE_PREVIEW", **newest},
+    }
+    assert c.service.agent(Request(**preview))["status"] == "EVIDENCE_PREPARATION_READY"
     moved = captured | {"preparation_binding_hash": fixture_digest("another workspace's")}
     other = asked(newest, "EVIDENCE_PREPARE", **moved)
     assert other["failure_code"] == "alternative_evidence.preparation_binding_changed"

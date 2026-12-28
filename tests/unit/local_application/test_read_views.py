@@ -104,6 +104,34 @@ def test_a_summary_keeps_a_readbacks_rows_and_the_most_parts_and_names_the_rest(
 
 
 @pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
+@pytest.mark.parametrize("section", ["", "data"], ids=["answer", "part"])
+@pytest.mark.parametrize("kib", [2, 4, 8, 32])
+def test_a_step_inside_a_long_part_is_whole_or_named_as_left_out(kib: int, section: str) -> None:
+    """A step without its tool's name or one of its fields is one no agent can take: it is drawn
+    whole, or its path says where it is read whole."""
+    fields = {f"field_{i:02d}": "v" * 60 for i in range(9)}
+    tool = {"mcp_tool": {"server": "alphalattice", "name": "run", "arguments": {"fields": fields}}}
+    ways = {"run": tool, "read": {"operation": "GOAL_SHOW", **fields}}
+    goal = {"said": "s" * 200, "steps": {"next_requests": ways}}
+    body = {"status": "GOALS", "goals": [goal] * 8, **{f"note_{i}": "n" * 150 for i in range(12)}}
+
+    shown = compact_display(body, budget=kib * 1024, section=section)
+
+    assert len(json.dumps(shown).encode()) <= kib * 1024
+    goals, whole = shown["data"].get("goals", []), 0
+    drawn_goals = goals.get("preview", []) if isinstance(goals, dict) else goals
+    for number, drawn_goal in enumerate(drawn_goals):
+        steps = drawn_goal.get("steps", {}).get("next_requests", {})
+        for name in ways.keys() & steps.keys():
+            whole += steps[name] == ways[name]
+            path = f"goals.{number}.steps.next_requests.{name}"
+            named = (f"{section}.{path}" if section else path) in shown["omitted_sections"]
+            assert named or steps[name] == ways[name]
+            assert not named or steps[name].keys() == {"_omitted", "item_count"}
+    assert whole or kib < 8
+
+
+@pytest.mark.proves("local_application.a_summary_names_each_part_it_leaves_out")
 def test_naming_what_a_summary_leaves_out_never_costs_the_rows_it_kept() -> None:
     """requirement: when many parts are left out, their names take the room of the smallest
     parts the summary would keep, never the readback's position table, within 32 KiB."""

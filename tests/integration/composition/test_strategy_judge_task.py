@@ -26,7 +26,7 @@ from threading import Barrier
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import ANY
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import numpy as np
 import pytest
@@ -34,7 +34,9 @@ import yaml
 from threadpoolctl import threadpool_limits
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.control.product_host.composition import (
+    data_question,
     strategy_documents,
     strategy_judge_task,
 )
@@ -53,6 +55,7 @@ from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
+from alphalattice.foundation.data_layer import history, scripts, tables
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
@@ -315,6 +318,53 @@ class TestOnOneHost:
         assert (answer["status"], answer["failure_code"]) == ("REFUSED", code)
         assert "task_id" not in answer
 
+    @pytest.mark.proves("composition.a_file_a_script_chose_is_judged_with_the_versions_it_beat")
+    def test_a_file_a_script_chose_is_judged_with_the_versions_it_beat(
+        self, live: LocalPortfolioWebSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without the number nothing is entered, and 0 is one; with it, the file is judged as
+        after so many, its answer says whose word that is, and the next file is not asked for it."""
+        session = str(uuid4())
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+        # this market's list names no source, as no real one does
+        monkeypatch.setattr(data_question, "told", lambda *_: None)
+        answers_here(monkeypatch, equal)
+        client = asking(live, None)
+        written(live, "chosen", f"    # by a script\n{EQUAL}")
+
+        def script_asked_for_prices() -> None:
+            """What a script's run and its one call leave (`test_script_run` runs such a file)."""
+            log, workspace = ledger()
+            run, trace = uuid4().hex[:16], uuid4().hex
+            whose = {"trace": trace, "by": f"claude-code:{session}", "held": False}
+            text = {"name": "search.py", "text": "script.data_ask(...)"}
+            scripts.begin(log, history.data_root(), workspace, run, **whose, **text)
+            call = {"phase": "started", "trace": trace, "parent_span": run, "workspace": workspace}
+            asked = {telemetry.COMMAND: "data ask"}
+            log.record(telemetry.SPAN_CLI_CALL, ("cli", None), asked, **call)
+
+        def judged(**more: object) -> Mapping[str, Any]:
+            asked = {"operation": "STRATEGY_JUDGE", "strategy_file": "chosen"} | ENTRY
+            return client.request(asked | more)
+
+        def tried() -> int:
+            return counted(ledger()[0]).files
+
+        before, owed = tried(), "strategy_judge.script_tries_needed"
+        script_asked_for_prices()
+        assert judged()["failure_code"] == owed and tried() == before
+        # an entry that is wrong for another reason has got past the question
+        wrong = {"strategy_label": "a label\nof two lines"}
+        assert judged(tried_in_scripts=0, **wrong)["failure_code"] != owed
+
+        status = finished(live, judged(tried_in_scripts=500))
+        assert stopped(status) is None
+        card = status["scorecard"]
+        assert card["files_tried"]["when_judged"] == before + 501 == tried()
+        assert card["files_tried"]["in_scripts_as_agent_said"] == 500
+        assert "500" in card["in_words"][-1]
+        assert judged(**wrong)["failure_code"] != owed
+
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_file_is_entered_judged_once_and_read_back(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
@@ -509,6 +559,11 @@ class TestOnOneHost:
             return sent, agent.request({"operation": "STATUS", "task_id": sent["task_id"]})
 
         sent, first = version("base", person_sentence=QUESTION)
+
+        def half_in_cash(day: DayTable, held: Mapping[str, float], asked: int) -> dict[str, float]:
+            return dict.fromkeys(day.names, 0.5 / len(day.names))
+
+        answers_here(monkeypatch, half_in_cash)
         label = {"strategy_label": "the second"}
         copy, second = version("copy", strategy_change="Half the names.", **label)
 
@@ -519,12 +574,39 @@ class TestOnOneHost:
             assert read["next_action"] == "JUDGE_THE_NEXT_VERSION_OR_CLOSE"
             assert f"goal show {goal} --save-declaration" in read["next_commands"]["close"]
         assert copy["not_given"] == ["--considered"], "its change was from the file it came from"
+        assert "warnings" not in first["scorecard"]
+        card = second["scorecard"]
+        assert card["strategy"]["cash"] == pytest.approx(0.5)
+        assert card["warnings"] == [
+            {
+                "code": "strategy_judge.cash_held",
+                "detail": (
+                    f"This version averaged 50.0% in cash over {card['span']['sessions']} trading "
+                    "sessions. The version it was based on averaged 0.0% in cash. The difference "
+                    "in cash exposure contributes to the differences in return and volatility."
+                ),
+            }
+        ]
+        assert "warnings" not in document(live, card["trial"])
         lines = research(live, f"goal_id={goal}")["tries"]
         assert lines[1]["changed_from"] == lines[0]["trial"]
         code, printed = _cli(live, "--goal", goal, "task", "show", copy["task_id"])
         assert (code, printed["next_commands"]) == (0, second["next_commands"]), "at its head"
-        again = agent.request({"operation": "STRATEGY_JUDGE", "strategy_file": "copy"})
+        parent = file_result(ledger()[0], first["scorecard"]["trial"])
+        assert parent is not None
+        read_document = strategy_documents.read
+        read_digests: list[str] = []
+
+        def read_scorecard(path: Path, digest: str) -> dict[str, Any]:
+            read_digests.append(digest)
+            return read_document(path, digest)
+
+        with monkeypatch.context() as scope:
+            scope.setattr(strategy_documents, "read", read_scorecard)
+            again = agent.request({"operation": "STRATEGY_JUDGE", "strategy_file": "copy"})
         assert (again["status"], again["detail"]) == ("JUDGED", second["detail"])
+        assert again["warnings"] == card["warnings"]
+        assert read_digests and parent.scorecard not in read_digests
         assert _cli(live, "goal", "abandon", goal, "--reason", "Superseded")[0] == 0
         ended = asking(live, None).request({"operation": "STATUS", "task_id": copy["task_id"]})
         assert not ended.get("detail") and not ended.get("next_commands")
@@ -760,8 +842,14 @@ class TestOnOneHost:
         )
         assert not any(name.startswith("attach:") for name in nothing["next_requests"])
 
+        log, workspace = history.opened_log()
+        for ahead in (5, 21):
+            tables.look(log, workspace, tried, ahead)
         file = {"operation": "STRATEGY_JUDGE", "strategy_file": "cited"} | ENTRY
         card = finished(live, asking(live, tried).request(file))["scorecard"]
+        tables.look(log, workspace, tried, 5)  # after it: said of none before it
+        (line,) = research(live, f"goal_id={tried}")["tries"]
+        assert line["looked_before"].startswith("Before this file, this goal took 2 looks")
         said = {"statement_id": "next", "kind": "HYPOTHESIS", "disposition": "OPEN"}
         said |= {"attribution": "Agent", "text": "Hold half of them."}
         noted = {"operation": "GOAL_NOTE", "goal_id": tried, "goal_statement": said}

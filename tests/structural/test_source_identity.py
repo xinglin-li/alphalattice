@@ -1564,6 +1564,8 @@ _SCHEMA_DISPLAYS = frozenset(
         ("src/alphalattice/interface/local_application/operations.py", "full_request_document"),
         ("src/alphalattice/interface/local_application/operations.py", "shape"),
         ("src/alphalattice/interface/local_application/portfolio_research.py", "_request_document"),
+        # What a tool says its answer holds, shown to the app that lists it.
+        ("src/alphalattice/interface/local_application/tool_forms.py", "model"),
         ("src/alphalattice/capabilities/domain_contracts/identity.py", "cast"),
         ("src/alphalattice/capabilities/domain_contracts/identity.py", "schema"),
         (

@@ -6,10 +6,10 @@ The Host adds what the declaration says of it, each figure's unit, and turns it 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from math import isfinite
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 type Say = Callable[..., str]
 """A word of the tool's own `words.json` in the language asked, its places filled."""
@@ -45,13 +45,50 @@ class Subject:
 
 @dataclass(frozen=True, slots=True)
 class Lack:
-    """A figure left out for too short a history."""
+    """What an answer leaves out: a figure for too short a history, or a thing it was asked about
+    that nothing stands of here."""
 
     name: str
     figure: str
     needs: str
     """How much of what, as `253 sessions`."""
     has: int
+    why: str | None = None
+    """The code that says why, for anything but a short history."""
+    detail: str | None = None
+    next_step: str | None = None
+    """What to do about it: the command that brings it, where there is one."""
+    nearest: tuple[str, ...] = ()
+    """The companies that fit a name, or the nearest that stand to one nothing has."""
+
+
+def told_lack(one: Lack) -> dict[str, Any]:
+    """A lack as an answer holds it: what it does not say is left out."""
+    return {
+        name: list(value) if isinstance(value, tuple) else value
+        for name, value in asdict(one).items()
+        if value not in (None, ())
+    }
+
+
+class AnswerWarning(TypedDict):
+    """A condition an answer needs a reader to see, with its local words."""
+
+    code: str
+    """The condition's name, one a program can tell apart."""
+    detail: str
+    """What it means for this answer, in the language it was asked in."""
+
+
+type CheckState = Literal["passed", "failed", "not_run", "not_applicable"]
+
+
+class Check(TypedDict):
+    """Which check ran and how it ended, or why it could not say."""
+
+    name: str
+    state: CheckState
+    reason: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,6 +102,18 @@ class Told:
     deceives: Sequence[str] = ()
     following: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
     """What to ask next, by name: an operation and its fields."""
+    warnings: Sequence[AnswerWarning] = ()
+    checks: Sequence[Check] = ()
 
 
-__all__ = ["Figure", "Lack", "Say", "Subject", "Told"]
+__all__ = [
+    "AnswerWarning",
+    "Check",
+    "CheckState",
+    "Figure",
+    "Lack",
+    "Say",
+    "Subject",
+    "Told",
+    "told_lack",
+]

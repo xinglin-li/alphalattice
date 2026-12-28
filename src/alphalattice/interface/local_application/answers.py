@@ -26,8 +26,11 @@ from pydantic import (
     ValidationError,
     create_model,
     model_validator,
+    with_config,
 )
 from pydantic.main import BaseModel as _SchemaModel
+
+from alphalattice.protocols.plugin_contract.tool import AnswerWarning
 
 from .cli_contract import (
     STOPPED_STATES,
@@ -44,6 +47,10 @@ from .cli_contract import (
     task_state,
 )
 from .tool_table import ANSWERS as TOOL_ANSWERS
+
+with_config(ConfigDict(use_attribute_docstrings=True))(
+    AnswerWarning
+)  # its fields say what they mean where they are declared
 
 
 class ErrorInfo(BaseModel):  # type: ignore[misc]
@@ -156,6 +163,11 @@ class TaskStatusAnswer(_Answer):
     scorecard: dict[str, Any] | None = None
     """A strategy file's scorecard once its judging has ended, as `strategy judge` answers with
     it."""
+    reproduced: dict[str, Any] | None = None
+    """What a kept verdict came to when it was worked out again. `reproduced` is `SAME`, with its
+    `word`; `DIFFERENT`, with each fact that `differs`, as it was `kept` and as it is `again`, in
+    how many `places` and where it first does; or `CANNOT`, with what is missing. `not_compared`
+    names each fact left out, and why; `known_at` is the moment its prices are read at."""
     timing: dict[str, Any] | None = None
     """Task Control's recorded queued/running spans and stage timings at this read."""
     preview: dict[str, Any] | None = None
@@ -368,6 +380,9 @@ class PendingDecisionsAnswer(_Answer):
     `conversation`) and `answered_at`."""
     workbench_open: bool | None = None
     """Of one open question, whether the Workbench is open, where the person can answer it."""
+    person_questions: list[dict[str, Any]] | None = None
+    """Of one open question an agent reads without waiting, the question whole, as it was asked:
+    put its words to the person, and relay their answer by its `question_id`."""
 
 
 class RefusalCount(_Answer):
@@ -844,12 +859,32 @@ class ExperienceSqlAnswer(_Answer):
     model_config = ConfigDict(extra="forbid")
     columns: list[str]
     """The statement's column names, in order."""
+    types: list[str] | None = None
+    """Each column's type as DuckDB names it, told to a script alone."""
     rows: list[list[Any]]
     """Its first rows, at most 1,000, each cell in JSON's types."""
     truncated: bool
     """Whether the statement had more rows than were given."""
     notes: list[str]
     """What the answer must be read with, such as from when a list is known."""
+
+
+class AskedPricesAnswer(_Answer):
+    """What is held of each company asked about, and what the price source was asked for now."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: Literal["PRICES_ASKED"]
+    """PRICES_ASKED: each company was looked for and is told by itself."""
+    through: str
+    """The last session that has closed and settled, which the prices are brought up to."""
+    companies: list[dict[str, Any]]
+    """Each as it was asked, with its symbol and name; the first and last day held, how many days
+    between them have a price and how many have none; whether it was fetched now, and whether an
+    index list here holds it. Of one without prices, why and when to ask again. `reports` says
+    what its filings and figures came to, which the views `filing` and `figure` hold, or why none
+    came."""
+    note: str
+    """What the prices of a company in no list are, and are not, part of."""
 
 
 class TakenTableAnswer(_Answer):
@@ -875,6 +910,9 @@ class TakenTableAnswer(_Answer):
     notes: list[str]
     """What the table must be read with: from when a list is known, and which of the companies
     asked have no price here in these days."""
+    lacks: list[dict[str, Any]] | None = None
+    """Each company asked that nothing stands of here, or not its newest days: `why`, its `detail`
+    and the `next_step`, in the form of every tool's `lacks`."""
     open_with: str
     """A line of Python that opens it; a CSV with the standard library alone, a row at a time,
     each cell text."""
@@ -890,6 +928,9 @@ class DataSurfaceAnswer(_Answer):
     """The prices, companies, index lists and filings by the view's name: its line, its columns'
     lines, how many rows it holds, the first and last day they are of, and questions put to it,
     each with its statement."""
+    sources: dict[str, dict[str, Any]]
+    """What the person's own sources brought, in the same form: prices, series, and the rows no form
+    describes."""
     history: dict[str, dict[str, Any]]
     """The history's views by name, each with its line and its columns' names."""
     notes: list[str]
@@ -922,6 +963,8 @@ class FilingSearchAnswer(_Answer):
     """What to do with it."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The request that opens the filings found, or that asks the same question again."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
 
 
 class FilingSentencesAnswer(_Answer):
@@ -950,6 +993,8 @@ class FilingSentencesAnswer(_Answer):
     """What to do with it."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The request that names the sentences, once filings are open."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
 
 
 class StrategyDaysAnswer(_Answer):
@@ -1030,6 +1075,31 @@ class StrategyWatchAnswer(_Answer):
     """Each strategy at work; none where nothing runs."""
 
 
+class StrategyReproduceAnswer(_Answer):
+    """The Task that works a kept verdict out again, whose status says what it came to, or
+    `CANNOT` with what is missing."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`CANNOT`, else how the Task was admitted."""
+    trial: str
+    """The try, by its id."""
+    reproduced: str | None = None
+    """`CANNOT`, where a part of the verdict is missing before it is begun."""
+    failure_code: str | None = None
+    """What is missing, as a code."""
+    detail: str | None = None
+    """What is missing."""
+    next_action: str | None = None
+    """What to do about it; `NONE` where nothing brings it back."""
+    task_id: str | None = None
+    """The Task to follow while it is worked out."""
+    lifecycle: str | None = None
+    """That Task's state."""
+    next_requests: dict[str, Any] | None = None
+    """The read that follows it."""
+
+
 class StrategyJudgeAnswer(_Answer):
     """A judged file's scorecard, or the Task that judges it."""
 
@@ -1068,6 +1138,8 @@ class StrategyJudgeAnswer(_Answer):
     from luck`; `the span is too short to tell`; or `did not run`."""
     in_words: list[str] | None = None
     """The scorecard in a few sentences, for the person who asked."""
+    warnings: list[AnswerWarning] | None = None
+    """Conditions needed to read the result, including average cash over a tenth of the book."""
     only: str | None = None
     """What limits a `better`."""
     word_today: str | None = None
@@ -1363,6 +1435,29 @@ class FilteredOperationListAnswer(_Answer):
         return self
 
 
+class GoalsToTakeAnswer(_Answer):
+    """What a take that names no goal answers: it binds nothing, and names what can be taken."""
+
+    status: Literal["GOALS_TO_TAKE"]
+    """The list; a goal is bound only by a take that names it."""
+    works: list[dict[str, Any]]
+    """The works that can be gone on with, the last worked first: each its short `id`, the person's
+    sentence (`asked`), the day it was last worked, the `app` that worked it (null where none named
+    itself) and its `next_step`."""
+    left_out: int | None = None
+    """How many more open works, or with none open ended ones, have no room."""
+    finished: list[dict[str, Any]] | None = None
+    """With no work open, the newest that ended: each its short `id`, `asked`, the day it `ended`,
+    what it `came_to` and the `open_steps` no later goal took up, each by the name that
+    `goal open --from-step <from_step>` takes; `steps_left_out`, how many of them have no room."""
+    next_requests: dict[str, Any] | None = None
+    """`take:<id>`: the request that takes each work."""
+    next_commands: dict[str, Any] | None = None
+    """`first_use:<id>`: a listed first use's own command, which goes on with it."""
+    detail: str
+    """What the list is and how to choose from it."""
+
+
 class _DeclaredAnswer(_Answer):
     # A declared answer's meanings are its row's (Field descriptions). Built by create_model, it
     # has no class source, so the docstring search would only walk every frame's module, once per
@@ -1440,6 +1535,12 @@ def _declared_answers() -> dict[str, type[BaseModel]]:
         __doc__="The completed activation, or the Task to follow when the request ends first.",
         root=(models["STRATEGY_ACTIVATE"] | models["STRATEGY_ACTIVATE_RUN"], ...),
     )
+    models["GOAL_TAKE"] = create_model(
+        "GoalTakeForms",
+        __base__=RootModel,
+        __doc__="The goal bound and where its work stands, or, named none, the works to take.",
+        root=(models["GOAL_TAKE"] | GoalsToTakeAnswer, ...),
+    )
     return models
 
 
@@ -1490,6 +1591,7 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "EXPERIENCE_SQL": ExperienceSqlAnswer,
     "DATA_SHOW": DataSurfaceAnswer,
     "DATA_ASK": ExperienceSqlAnswer,
+    "DATA_FETCH": AskedPricesAnswer,
     "DATA_TAKE": TakenTableAnswer,
     "EXPERIENCE_RECORD": ExperienceRecordAnswer,
     "EXPERIENCE_ABOUT": ExperienceAboutAnswer,
@@ -1501,6 +1603,7 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "EVIDENCE_SEARCH": FilingSearchAnswer,
     "EVIDENCE_QUOTE": FilingSentencesAnswer,
     "STRATEGY_JUDGE": StrategyJudgeAnswer,
+    "STRATEGY_REPRODUCE": StrategyReproduceAnswer,
     "STRATEGY_WATCH": StrategyWatchAnswer,
     "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
     **_declared_answers(),

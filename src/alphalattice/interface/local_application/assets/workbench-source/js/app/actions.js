@@ -60,6 +60,12 @@ const PRODUCT_ACTIONS = {
     'panel-step':by=>Panel.step(by),
     'panel-part':key=>Panel.choose(key),
     'record-side':value=>LiveRecord.side(value),
+    'member-kind':value=>LiveMembers.kind(value),
+    'member-view':value=>LiveMembers.view(value),
+    'member-version':value=>LiveMembers.version(value),
+    'member-against':value=>LiveMembers.against(value),
+    'member-part':value=>LiveMembers.text(value),
+    'member-ask':value=>LiveMembers.ask(value),
     'step-open':key=>LiveSteps.open(key),
     'step-fold':key=>LiveSteps.fold(key),
     'step-shut':word=>LiveSteps.shut(word),
@@ -79,6 +85,7 @@ const PRODUCT_ACTIONS = {
     'day-report-review':()=>DayReport.review(),
     'day-report-parts':()=>DayReport.parts(),
     'day-report-ready':()=>LiveActivity.openReport(),
+    'shown-offer':()=>Shown.press(), // what the person's agent asked to show while they were busy
     'today-again':()=>Data.todayAgain(),
     'today-day':date=>LiveToday.go(date),
     'today-kind':kind=>LiveToday.kind(kind),
@@ -148,8 +155,10 @@ const PRODUCT_ACTIONS = {
     'models-page':way=>LiveModels.turn(way),
     'model-confirm':value=>LiveModels.confirm(value), // a person's activation or deactivation, as the Host offers it
     'model-commit':()=>LiveModels.commit(),
-    'plugin-open':id=>LivePlugins.open(id), // a capability and its run form
-    'plugins-list':()=>LivePlugins.list(),
+    'plugin-kind':kind=>LiveShelf.kind(kind),
+    'plugin-state':state=>LiveShelf.state(state),
+    'plugin-turn':key=>LiveShelf.turn(key), // asks first
+    'plugin-turned':()=>LiveShelf.turned(),
     'plugins-refresh':()=>LivePlugins.refresh(),
     'plugin-run':()=>LivePlugins.run(),
     'plugin-answer':value=>LivePlugins.answer(value),
@@ -441,6 +450,7 @@ const Events = (() => {
   }
   function onInput(e) {
     if(e.target.id==='storageCap')return Settings.editStorageCap(e.target.value);
+    if(e.target.dataset.tableLook==='plugins')return LiveShelf.look(e.target.value);
     if(e.target.dataset.tableLook!==undefined)return DataTable.look(e.target.dataset.tableLook,e.target.value);
     if(e.target.dataset.featureField)return LiveFeatures.edit(e.target.dataset.featureField,e.target.value);
     if (e.target.matches?.('[data-picker-search-input]')) return Picker.filter(e.target);

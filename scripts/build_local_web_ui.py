@@ -60,6 +60,7 @@ APP_FILES = [
     "js/app/html.js",
     "js/app/i18n.js",
     "js/app/icons.js",
+    "js/app/glyphs.js",
     "js/app/tools.js",
     "js/app/data.js",
     "js/app/status.js",
@@ -96,6 +97,9 @@ APP_FILES = [
     "js/app/live-history.js",
     "js/app/live-steps.js",
     "js/app/live-record.js",
+    "js/app/live-members.js",
+    "js/app/pictures.js",
+    "js/app/live-shelf.js",
     "js/app/live-views.js",
     "js/app/live-workarea.js",
     "js/app/live-workspace.js",
@@ -107,6 +111,7 @@ APP_FILES = [
     "js/app/live-feature-research.js",
     "js/app/live-activation.js",
     "js/app/live-activity.js",
+    "js/app/shown.js",
     "js/app/team-members.js",
     "js/app/live-committee.js",
     "js/app/live-team.js",
@@ -259,7 +264,11 @@ def labels_js() -> str:
 def messages_js() -> str:
     """Project the id catalog; legacy English-keyed catalogs remain immutable."""
     words = catalog_words()
-    return f"const MESSAGE_WORDS = Object.freeze({json.dumps(words, ensure_ascii=False)});\n"
+    one = catalog_words("one")
+    return (
+        f"const MESSAGE_WORDS = Object.freeze({json.dumps(words, ensure_ascii=False)});\n"
+        f"const MESSAGE_ONE = Object.freeze({json.dumps(one, ensure_ascii=False)});\n"
+    )
 
 
 def hashed(name: str, data: bytes) -> str:

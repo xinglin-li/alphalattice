@@ -34,9 +34,8 @@ import shutil
 import sqlite3
 import threading
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, ExitStack, contextmanager
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
 from datetime import date, datetime, timedelta
-from importlib import resources
 from itertools import chain
 from pathlib import Path
 from typing import Any, Final, NamedTuple
@@ -48,7 +47,7 @@ from alphalattice.control.workspace_runtime.storage.capacity import (
     free_floor_shortfall,
 )
 from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical
-from alphalattice.foundation.data_layer.log import HostLog, drop, envelope, hold, uuid7
+from alphalattice.foundation.data_layer.log import HostLog, define_in, drop, envelope, hold, uuid7
 from alphalattice.foundation.data_layer.panel_catalog import (
     PanelAdmission,
     publish_panel_part,
@@ -74,9 +73,19 @@ from alphalattice.foundation.data_layer.root import (
     sql_path,
     statements,
     view_statements,
-    world_table_ids,
 )
 from alphalattice.foundation.data_layer.telemetry import usage
+from alphalattice.foundation.data_layer.world_tables import (
+    ADMISSION_RULES,
+    WORLD,
+    Declared,
+    WorldTable,
+    added,
+    creation,
+    raised,
+    registered,
+    views,
+)
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import current as process_config
@@ -88,35 +97,6 @@ KINDS: Final = {"staging": "staging", "blobs": "blob", "data": "file"}
 """The deletion queue's kind for each top folder a deleted file may live in."""
 
 
-def _admission_rules() -> dict[str, list[dict[str, Any]]]:
-    """Load each family's table registrations in the existing admission order."""
-    groups: dict[str, list[dict[str, Any]]] = {"world": [], "results": [], "derived": []}
-    schema = resources.files(__package__).joinpath("schema")
-    for path in sorted(schema.iterdir(), key=lambda item: item.name):
-        if path.name.startswith("admission-") and path.name.endswith(".json"):
-            try:
-                for group, entries in json.loads(path.read_text(encoding="utf-8")).items():
-                    groups[group].extend(entries)
-            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-                raise DataError(
-                    f"cannot read StorePort admission registrations in {path.name}",
-                    code="data_layer.schema_mismatch",
-                ) from error
-    for group, entries in groups.items():
-        entries.sort(key=lambda entry: (entry["order"], entry["table"]))
-        if len({entry["table"] for entry in entries}) != len(entries):
-            raise DataError(
-                f"duplicate StorePort admission registration in {group}",
-                code="data_layer.schema_mismatch",
-            )
-    return groups
-
-
-_ADMISSION_RULES: Final = _admission_rules()
-
-WORLD_KEYS: Final = {rule["table"]: tuple(rule["key"]) for rule in _ADMISSION_RULES["world"]}
-"""Each world table catalog.sql defines, with its key. An observed row is known from its
-admission's moment: known_at and known_asof are both the log's clock."""
 ADMITTED: Final = (
     "version_id",
     "known_at",
@@ -137,15 +117,15 @@ LINEAGES: Final = {
     "universe_id": "universe",
 }
 """The world columns that name a lineage, with its family: a row names a registered one."""
-RESULTS_KEYS: Final = {rule["table"]: tuple(rule["key"]) for rule in _ADMISSION_RULES["results"]}
+RESULTS_KEYS: Final = {rule["table"]: tuple(rule["key"]) for rule in ADMISSION_RULES["results"]}
 """The results tables StorePort admits, with their keys. A results row is an artifact's body,
 written once: a key already in the catalog is refused. Its lineage is its artifact_id, not an
 outside provider: its admission names no provider and lists the artifacts it holds."""
-DERIVED_KEYS: Final = {rule["table"]: tuple(rule["key"]) for rule in _ADMISSION_RULES["derived"]}
+DERIVED_KEYS: Final = {rule["table"]: tuple(rule["key"]) for rule in ADMISSION_RULES["derived"]}
 """The derived caches StorePort admits, with their keys: a feature set's table by its prefix
 (feature_table). A cache is rebuildable and no row references it, so its key may hold a digest;
 its rows are written only by `StorePort.derive`, and the log's cache_entry says which are valid."""
-DERIVED_PARTS: Final = {rule["table"]: rule["part"] for rule in _ADMISSION_RULES["derived"]}
+DERIVED_PARTS: Final = {rule["table"]: rule["part"] for rule in ADMISSION_RULES["derived"]}
 """Each derived table's partition of a row, as cache_entry's `part` names it: a year, a month and
 listing (a feature set's: a build's batch writes whole listings, and a day's append moves one
 month of each), or an as-of date."""
@@ -183,26 +163,7 @@ UNMERGED: Final = frozenset({("results", "panel_part")})
 and proved by their trusted digests (panel_catalog), which a merged file would end."""
 REWRITE_BYTES_PER_PASS: Final = 33_554_432  # 32 MiB
 """Compressed input and delete-file bytes one idle pass admits for delete-threshold rewrites."""
-LEGACY_VALID: Final = {
-    "listing": ("last_session", "first_session"),
-    "provider_symbol": ("valid_to", "valid_from"),
-    "universe_member": ("valid_to", "valid_from"),
-    "sector": ("valid_to", "valid_from"),
-    "raw_bar": ("session_date",),
-    "corporate_action": ("effective_date",),
-    "evidence_doc": ("available_at",),
-}
-"""The world tables a legacy batch may fill, each with the date a row's lag rule counts from: the
-first of these the row has, so an interval's closing version is known only from its end."""
-UNMARKETED: Final = frozenset({"evidence_doc"})
-"""The legacy tables whose rows name no market: a row is known from its LEGACY_VALID time itself
-plus its lag, never a session's close, and its publication time never dates it. A filing's
-availability is its acceptance, later than its filing date's midnight."""
 OBSERVED: Final = SOURCE[0]
-TIMED: Final = frozenset({"raw_bar", "corporate_action"})
-"""The world tables whose rows carry their source's own last write of the value (OBSERVED): a held
-key is superseded only by a row its source wrote after the newest version's value was last
-written. The time is SOURCE, never content."""
 PUBLISHED: Final = "published_batch"
 """The name a published batch is registered under on the catalog session while it is judged."""
 KNOWN: Final = "_known_us"
@@ -210,16 +171,13 @@ KNOWN: Final = "_known_us"
 integer microseconds: when its writer observed it, which dates the row in place of the commit's
 clock. Never written to the catalog."""
 REWRITTEN: Final = "rewritten"
-"""A row of a TIMED table whose source wrote its key's newest value again, later: world.rewritten
+"""A row of a timed table whose source wrote its key's newest value again, later: world.rewritten
 records the write against that version, which adds no version and moves its ordering time."""
 DROPPED: Final = ("older", "equal_time")
 """Why a changed row did not win: its source wrote it before the newest version or at
 the same time with another value. Its distinct observation is still retained."""
 NEVER_CURRENT: Final = "TIMESTAMPTZ '-infinity'"
 """An explicit version has no interval in the canonical World view."""
-PARTITION: Final = {"raw_bar": "session_date"}
-"""The date column whose year partitions a table, as catalog.sql sets it; any other table is one
-part, `all`. An admission's event names the knowledge times it brought to each part."""
 METADATA: Final = "__ducklake_metadata_lake"
 """The DuckLake catalog's own tables, as the Host's session names them."""
 
@@ -303,6 +261,7 @@ class _Block:
         self.writing = False
         self.lookups: set[str] = set()
         self.made: set[str] = set()
+        self.standing: set[str] = set()  # the declared tables made in its transaction
 
 
 def fresh_rows(target: str, part: str, rows: str, digests: int) -> str:
@@ -327,7 +286,11 @@ class StorePort:
         self.catalog_identity = FileDigestTrust.identity(root / "machine" / "catalog.sqlite")
         self.receipt_frontier = ResultReceiptFrontier()
         with log.reading() as con:
-            self.table_ids = world_table_ids(con)
+            self.known = registered(con)
+        self._standing: set[str] = set()  # the declared tables this session made or found whole
+        self.bound: Callable[[], None] = lambda: None
+        """Told when a declared table was made or widened, after this process's sessions are bound
+        to it; the Host has its reading processes open theirs again."""
         self._writer = threading.RLock()
         self.started: dict[str, list[str]] = {}
         self._repaired = 0  # every admission snapshot up to this one has its event in the log
@@ -348,22 +311,29 @@ class StorePort:
         owner: Any,
         owner_lifetime: bool = False,
         wal_held: bool = False,
+        bound: Callable[[], None] = lambda: None,
     ) -> StorePort:
-        """Attach the catalog and the reading surface's world macros, then run `start`. The log
+        """Attach the catalog and the reading surface's world macros, then run `start`, and make
+        or widen what a stop or a newer file left to do, of which `bound` is told. The log
         is never attached: this process writes it through Python's sqlite3, and a second SQLite
         library closing its descriptor would release the writer's locks on the file."""
         lake = storage.cursor(owner, owner_lifetime=owner_lifetime)
-        held = None
+        wal = None
         try:
             configure_read_cache(lake)
-            held = open_writer_catalog(root, lake, wal_held=wal_held)
+            wal = open_writer_catalog(root, lake, wal_held=wal_held)
             lake.execute("SET TimeZone = 'UTC'").complete()
-            catalog_matches(lake)  # validate the writer's attachment before using its views
+            held = catalog_matches(lake)  # the writer's attachment, before using its views
             port = cls(root, log, lake)
-            for sql in view_statements(port.table_ids):
+            port.bound = bound
+            ids = {name: at.identity for name, at in port.known.items()}
+            for sql in chain(view_statements(ids), views(port.known, held, market=False)):
                 if "log." not in sql:
                     lake.execute(sql).complete()
             port.started = start(root, log, lake)
+            for table in WORLD.values():
+                if table.declared is not None and table.name in port.known:
+                    port._stand(table)()  # no other thread holds this port yet
             for sql in statements(schema_text("telemetry.sql")):
                 lake.execute(sql).complete()
             lake.execute(
@@ -379,15 +349,15 @@ class StorePort:
                 " THEN 'gen_ai.agent.completed' ELSE name END AS event_name"
                 " FROM lake.telemetry.event"
             ).complete()
-            port._held_catalog = held
+            port._held_catalog = wal
         except BaseException as error:
             try:
                 lake.close()
             except Exception as cleanup:
                 error.add_note(f"Closing the failed lake session: {cleanup}")
-            if held is not None:
+            if wal is not None:
                 try:
-                    held.close()
+                    wal.close()
                 except Exception as cleanup:
                     error.add_note(f"Closing the failed catalog connection: {cleanup}")
             raise
@@ -580,7 +550,7 @@ class StorePort:
         a snapshot it does not keep, is refused by name.
         """
         schemas = {
-            **dict.fromkeys(WORLD_KEYS, "world"),
+            **dict.fromkeys(WORLD, "world"),
             **dict.fromkeys(RESULTS_KEYS, "results"),
             **{table: "derived" for table in tables if _family(table) in DERIVED_KEYS},
         }
@@ -771,6 +741,7 @@ class StorePort:
                 count = self._catalog_results(staged, tables, self.log.clock())
                 dropped, rewritten = {}, 0
             else:
+                self.after_commit(self._stand(WORLD[staged.table]))
                 source = _staged_rows(self.root, staged)
                 columns = self._registered(staged, source)
                 lag = None if staged.lag is None else self._lag(*staged.lag)
@@ -860,6 +831,7 @@ class StorePort:
         `admissible` and `commit` refuse."""
         with self._writer, self._published_rows(table, provider_id, rows, lag is not None) as count:
             staged = Staged(uuid7(), table, provider_id, count, lag)
+            self.after_commit(self._stand(WORLD[table]))
             columns = self._registered(staged, PUBLISHED)
             rule = None if lag is None else self._lag(*lag)
             count, dropped, rewritten, retained = self._catalog_commit(
@@ -965,7 +937,7 @@ class StorePort:
                     plans.append(
                         (
                             table,
-                            f"SELECT c.* FROM ({rows}) c ANTI JOIN"
+                            f"SELECT c.*, NULL::VARCHAR AS admission_id FROM ({rows}) c ANTI JOIN"
                             f" lake.world.{table} h USING (version_id)",
                         )
                     )
@@ -978,16 +950,18 @@ class StorePort:
     def carry_known(self, table: str, rows: str, superseded: str, rewritten: str) -> int:
         """Carry the versions of one world table kept outside a catalog (`world_backup`) into this
         one as they were known: each with its version id and its knowledge times. `rows` is a
-        relation of the table's columns but the admission, `superseded` and `rewritten` of the
-        version ids that were, each with when. A key of which a version the rows lack stood here is
-        this catalog's own from the first moment one did: a carried version is what was known
-        before that moment, and never current after. A version held already is not written again;
-        one held as an observation that never stood takes the time the rows know it by, where this
-        catalog knew no other. A carry cut short is finished by the next. One snapshot, owing its
-        admission event. Refused by name, with nothing carried: a version this catalog holds with
-        other content (data_layer.carried_version_conflict). Returns the versions written."""
-        run, key = self.lake.execute, ", ".join(WORLD_KEYS[table])
-        noted = f"table_id = world_table_id('{table}')"
+        relation of the table's columns, `superseded` of the version ids that were, each with when
+        and by which admission, and `rewritten` with when. An admission named there is in this log
+        (`world_backup` tells it), so what this catalog held at a past moment is what the other
+        one held then. A key of which a version the rows lack stood here is this catalog's own
+        from the first moment one did: a carried version is what was known before that moment, and
+        never current after. A version held already is not written again; one held as an
+        observation that never stood takes the time the rows know it by, where this catalog knew
+        no other. A carry cut short is finished by the next. One snapshot, owing its admission
+        event. Refused by name, with nothing carried: a version this catalog holds with other
+        content (data_layer.carried_version_conflict). Returns the versions written."""
+        run, key = self.lake.execute, ", ".join(WORLD[table].key)
+        noted = f"table_id = {self._id(table)}"
         never = f"ended = {NEVER_CURRENT} AND (until IS NULL OR until > known_asof)"
         with self._writer:
             try:
@@ -996,7 +970,7 @@ class StorePort:
                 refuse_conflict(self.lake, {table: ("SELECT * FROM temp.known", columns)})
                 run(
                     f"CREATE OR REPLACE TEMP TABLE known_here AS SELECT {key}, version_id,"
-                    " known_asof, superseded_asof,"
+                    " known_asof, superseded_asof, admission_id,"
                     " superseded_asof IS NULL OR superseded_asof > known_asof AS stood"
                     f" FROM lake.world.{table} LEFT JOIN (SELECT version_id, superseded_asof"
                     f" FROM lake.world.superseded WHERE {noted}) USING (version_id)"
@@ -1005,10 +979,12 @@ class StorePort:
                 run(
                     f"CREATE OR REPLACE TEMP TABLE known_line AS SELECT k.version_id, k.known_asof,"
                     " o.since, h.version_id IS NULL AS fresh, h.stood, h.superseded_asof AS ended,"
+                    " e.moment AS their_end, e.by_admission_id, o.since_by,"
                     " CASE WHEN o.since IS NULL THEN e.moment WHEN k.known_asof < o.since"
                     f" THEN least(e.moment, o.since) ELSE {NEVER_CURRENT} END AS until"
-                    f" FROM temp.known k LEFT JOIN (SELECT {key}, min(known_asof) AS since"
-                    " FROM temp.known_here WHERE stood GROUP BY ALL HAVING NOT bool_and("
+                    f" FROM temp.known k LEFT JOIN (SELECT {key}, min(known_asof) AS since,"
+                    " arg_min(admission_id, known_asof) AS since_by FROM temp.known_here"
+                    " WHERE stood GROUP BY ALL HAVING NOT bool_and("
                     f"version_id IN (SELECT version_id FROM temp.known))) o USING ({key})"
                     f" LEFT JOIN ({superseded}) e ON e.version_id = k.version_id"
                     " LEFT JOIN temp.known_here h ON h.version_id = k.version_id"
@@ -1016,9 +992,11 @@ class StorePort:
                 line = "FROM temp.known_line WHERE"
                 return self._carried(
                     table,
-                    "SELECT * FROM temp.known WHERE version_id IN"
-                    f" (SELECT version_id {line} fresh)",
-                    ends=f"SELECT version_id, until {line} until IS NOT NULL AND"
+                    "SELECT k.* REPLACE (CASE WHEN l.until IS DISTINCT FROM"
+                    f" {NEVER_CURRENT} THEN k.admission_id END AS admission_id)"
+                    " FROM temp.known k JOIN temp.known_line l USING (version_id) WHERE l.fresh",
+                    ends="SELECT version_id, until, CASE until WHEN their_end THEN by_admission_id"
+                    f" WHEN since THEN since_by END AS by_admission_id {line} until IS NOT NULL AND"
                     f" (fresh OR {never} OR stood AND ended IS NULL AND since IS NULL)",
                     again="SELECT version_id, moment FROM"
                     f" ({rewritten}) JOIN temp.known_line USING (version_id)"
@@ -1042,7 +1020,8 @@ class StorePort:
         stand: str = "SELECT NULL::UUID AS version_id WHERE false",
     ) -> int:
         """Write one table's carried versions in a snapshot owing its event: never current, or,
-        with `ends` and `again`, ended and written again as those relations say. The held versions
+        with `ends` and `again`, ended and written again as those relations say. A row or an end
+        that names no admission is this snapshot's own. The held versions
         that `stand` names stop being never current, and end where `ends` says."""
         run = self.lake.execute
         run(f"CREATE OR REPLACE TEMP TABLE carrying AS {rows}").complete()
@@ -1051,7 +1030,8 @@ class StorePort:
                 "CREATE OR REPLACE TEMP TABLE carrying_ends AS "
                 + (
                     ends
-                    or f"SELECT version_id, {NEVER_CURRENT} AS superseded_asof FROM temp.carrying"
+                    or f"SELECT version_id, {NEVER_CURRENT} AS superseded_asof,"
+                    " NULL::VARCHAR AS by_admission_id FROM temp.carrying"
                 )
             ).complete()
             run(
@@ -1083,19 +1063,26 @@ class StorePort:
                 ).complete()
                 run(
                     f"INSERT INTO lake.world.{table} BY NAME"
-                    f" SELECT *, '{admission}' AS admission_id"
-                    f" FROM temp.carrying ORDER BY {', '.join(WORLD_KEYS[table])}"
+                    f" SELECT * REPLACE (coalesce(admission_id, '{admission}') AS admission_id)"
+                    f" FROM temp.carrying ORDER BY {', '.join(WORLD[table].key)}"
                 ).complete()
                 if standing:
                     run(
                         "DELETE FROM lake.world.superseded WHERE table_id ="
-                        f" world_table_id('{table}') AND superseded_asof = {NEVER_CURRENT}"
+                        f" {self._id(table)} AND superseded_asof = {NEVER_CURRENT}"
                         " AND version_id IN (SELECT version_id FROM temp.carrying_stand)"
                     ).complete()
-                for target, source in (("superseded", "ends"), ("rewritten", "again")):
+                for target, source, by in (
+                    (
+                        "superseded",
+                        "ends",
+                        f"* REPLACE (coalesce(by_admission_id, '{admission}') AS by_admission_id)",
+                    ),
+                    ("rewritten", "again", f"*, '{admission}'"),
+                ):
                     run(
-                        f"INSERT INTO lake.world.{target} SELECT world_table_id('{table}'), *,"
-                        f" '{admission}' FROM temp.carrying_{source} ORDER BY ALL"
+                        f"INSERT INTO lake.world.{target} SELECT {self._id(table)}, {by}"
+                        f" FROM temp.carrying_{source} ORDER BY ALL"
                     ).complete()
         finally:
             for made in ("", "_ends", "_again", "_stand"):
@@ -1595,12 +1582,110 @@ class StorePort:
                 if self._held_catalog is not None:
                     self._held_catalog.close()
 
+    def _id(self, table: str) -> str:
+        """A world table's lineage id as a statement writes it: by the session's macro for one of
+        catalog.sql, and whole for a declared one, which a block may make after its session was
+        bound."""
+        declared = WORLD[table].declared is not None
+        return f"'{self.known[table].identity}'" if declared else f"world_table_id('{table}')"
+
+    def _stand(self, table: WorldTable) -> Callable[[], None]:
+        """See that a declared table stands in the catalog as its file says, once a session: its
+        version registered, durably, before the table is made or widened, so that no row is ever
+        without an id to be replaced under. What a stop between the two left is finished by the
+        next admission or start. In a block the table is made in the block's own transaction, and
+        a block rolled back leaves only the registration.
+
+        Returns what is owed once that has committed: this process's sessions bound to the table.
+
+        Refused by name when the file changed what the held table is (`world_tables.raised`,
+        `added`)."""
+        declared, block = table.declared, self._block
+        if declared is None or table.name in self._standing:
+            return lambda: None
+        if block is not None and table.name in block.standing:
+            return lambda: None
+        name, before = table.name, self.known.get(table.name)
+        shape = declared.shape(table.key)
+        with self.log.unit(durable=True) as con:
+            versions = con.execute(
+                "SELECT version, spec FROM definition WHERE family = 'world_table' AND name = ?"
+                " ORDER BY version DESC LIMIT 1",
+                (name,),
+            ).fetchone()
+            newest, spec = (0, None) if versions is None else (versions[0], json.loads(versions[1]))
+            if spec is None or raised(table, spec):
+                define_in(
+                    self.log, con, "world_table", name, declared.line, shape,
+                    workspace=None, version=newest + 1,
+                )  # fmt: skip
+            self.known = registered(con)
+        held = catalog_matches(self.lake).get(name)
+        run, target = self.lake.execute, f"lake.world.{name}"
+        if held is None:
+            changes = [creation(table)]
+        else:
+            lacking = added(table, held, self.known[name].version)
+            changes = [f"ALTER TABLE {target} ADD COLUMN {c} {kind}" for c, kind in lacking.items()]
+            if before is None:  # a catalog copied a moment after its log: its rows' id is new
+                changes.append(
+                    f"INSERT INTO lake.world.superseded SELECT {self._id(name)}, s.version_id,"
+                    " s.superseded_asof, s.by_admission_id FROM lake.world.superseded s"
+                    f" SEMI JOIN {target} t ON t.version_id = s.version_id"
+                )
+        self._columns.clear()  # this session's DDL
+        if block is None:
+            with storage.transaction(self.lake, begin="BEGIN") if changes else nullcontext():
+                for change in changes:
+                    run(change).complete()
+        else:
+            block.writing = True
+            for change in changes:
+                run(change).complete()
+            block.writing = False
+            block.standing.add(name)
+
+        def stands() -> None:
+            self._standing.add(name)
+            if changes:
+                self._bind()
+
+        return stands
+
+    def _bind(self) -> None:
+        """Bind every world table, by the ids the log holds now, in each session this process
+        reads the catalog through, the writer's and the Host's reader's, then tell `bound`."""
+        held = catalog_matches(self.lake)
+        ids = next(iter(view_statements({name: at.identity for name, at in self.known.items()})))
+        with closing(storage.cursor(self.lake)) as session:
+            (open_now,) = storage.first(
+                session.execute("SELECT list(database_name) FROM duckdb_databases()")
+            )
+            bound = ";\n".join((ids, *views(self.known, held, market=False)))
+            session.execute(
+                ";\n".join(
+                    f"USE {views_in};\n" + bound.replace("lake.", f"{catalog}.")
+                    for views_in, catalog in (("memory", "lake"), ("read_views", "read_lake"))
+                    if views_in in open_now and catalog in open_now
+                )
+            ).complete()
+        self.bound()
+
     def _registered(self, staged: Staged, source: str) -> set[str]:
         """Read the staging relation's columns and refuse any unregistered lineage."""
         columns = {
             row[0] for row in self.lake.execute(f"DESCRIBE SELECT * FROM {source}").fetchall()
         }
         named = set() if staged.provider_id is None else {("provider", staged.provider_id)}
+        declared = WORLD[staged.table].declared if staged.table in WORLD else None
+        if declared is not None and staged.provider_id != self.log.require_lineage(
+            "provider", declared.source
+        ):
+            raise DataError(
+                f"{staged.table} is declared to come from {declared.source}; stage its rows with"
+                " that provider's lineage",
+                code="data_layer.admission_lineage_invalid",
+            )
         staged_lineages = [
             (column, family)
             for column, family in LINEAGES.items()
@@ -1671,26 +1756,33 @@ class StorePort:
         nonwinning observation. A batch with no new version or rewrite takes no snapshot. Its
         rows are read from `source`, a relation; a KNOWN column dates each one (`_known`)."""
         table, admission = staged.table, staged.admission_id
-        key = WORLD_KEYS[table]
+        key = WORLD[table].key
         same = " AND ".join(f"t.{k} = n.{k}" for k in key)
         columns = source_columns - {KNOWN}
         carried = KNOWN if KNOWN in source_columns else ""
         target = f"lake.world.{table}"
         run = self.lake.execute
         rule = None if staged.lag is None or lag is None else (*staged.lag, *lag)
-        known_rows = self._known(table, source, columns, known, rule, carried)
+        declared = WORLD[table].declared
+        known_rows = (
+            self._known(table, source, columns, known, rule, carried)
+            if declared is None
+            else self._declared_rows(WORLD[table], declared, source, columns, known)
+        )
         run(f"CREATE OR REPLACE TEMP TABLE admitting AS {known_rows}").complete()
         dropped: dict[str, int] = {}
         try:
             fates = dict(run("SELECT fate, count(*) FROM temp.admitting GROUP BY ALL").fetchall())
-            dropped = {fate: int(count) for fate, count in fates.items() if fate in DROPPED}
+            left_out = DROPPED if declared is None else (*DROPPED, *declared.words())
+            dropped = {fate: int(count) for fate, count in fates.items() if fate in left_out}
             rewritten = int(fates.get(REWRITTEN, 0))
             excluded = ", ".join(("fate", "_held", *([carried] if carried else [])))
             rows = f"SELECT * EXCLUDE ({excluded}) FROM temp.admitting WHERE fate = 'admit'"
             parts, count = self._parts(table, rows) if "admit" in fates else ([], 0)
             if count or staged.lag is not None:
                 self._in_order(table, target, same, staged.lag)
-            retained = self._retain_observations(table, excluded) if dropped else False
+            retained = declared is None and bool(dropped)
+            retained = retained and self._retain_observations(table, excluded)
             if not count and not rewritten and not retained:
                 if dropped:
                     self._judged(staged, known, dropped)
@@ -1709,7 +1801,7 @@ class StorePort:
     def _admitted_versions(self, table: str, *, dropped: bool) -> Any:
         """Resolve winning, shared and retained bodies to immutable catalog version IDs."""
         # A symbol's key names no listing; its listing places the version in a workspace.
-        named = (*WORLD_KEYS[table], *(("listing_id",) if table == "provider_symbol" else ()))
+        named = (*WORLD[table].key, *(("listing_id",) if table == "provider_symbol" else ()))
         key = ", ".join(f"n.{name}" for name in named)
         older = "NULL"
         if dropped:
@@ -1832,7 +1924,7 @@ class StorePort:
         transaction."""
         run = self.lake.execute
         for table, rows in writes:
-            if table in WORLD_KEYS:
+            if table in WORLD:
                 target = f"lake.world.{table}"
                 self._supersede(table, rows, admission)
                 rows = f"SELECT * EXCLUDE (_opening), '{admission}' AS admission_id FROM ({rows})"
@@ -1852,7 +1944,7 @@ class StorePort:
                         " admitted once",
                         code="data_layer.result_key_present",
                     )
-            order = ", ".join(WORLD_KEYS.get(table) or RESULTS_KEYS[table])
+            order = ", ".join(WORLD[table].key if table in WORLD else RESULTS_KEYS[table])
             ordering = "" if ordered_artifacts is not None else f" ORDER BY {order}"
             run(f"INSERT INTO {target} BY NAME {rows}{ordering}").complete()
             if self._block is not None:  # a lookup this table feeds is read again when next used
@@ -1863,7 +1955,7 @@ class StorePort:
                     f" FROM temp.retaining_observations ORDER BY {order}"
                 ).complete()
                 run(
-                    f"INSERT INTO lake.world.superseded SELECT world_table_id('{table}'),"
+                    f"INSERT INTO lake.world.superseded SELECT {self._id(table)},"
                     f" version_id, {NEVER_CURRENT}, '{admission}' FROM temp.retaining_observations"
                 ).complete()
 
@@ -1872,7 +1964,7 @@ class StorePort:
         it replaces is its key's newest, which the judging joined as `_held` (`_known`): world
         holds one unreplaced version per key, and nothing replaced it since in this transaction."""
         run = self.lake.execute
-        table_id, key = f"world_table_id('{table}')", WORLD_KEYS[table]
+        table_id, key = self._id(table), WORLD[table].key
         pair = " AND ".join(f"o.{k} = c.{k}" for k in key)
         run(  # once, by its earliest replacement: an interval's pair replaces it once
             f"INSERT INTO lake.world.superseded SELECT {table_id}, _held, min(known_asof),"
@@ -1884,7 +1976,7 @@ class StorePort:
             f" c.known_asof, '{admission}' FROM ({rows}) o, ({rows}) c"
             f" WHERE {pair} AND o._opening AND NOT c._opening"
         ).complete()
-        if table in TIMED:
+        if WORLD[table].timed:
             run(
                 f"INSERT INTO lake.world.rewritten SELECT {table_id}, _held,"
                 f" {OBSERVED}, '{admission}' FROM temp.admitting"
@@ -1915,7 +2007,7 @@ class StorePort:
             late, other = storage.first(
                 self.lake.execute(
                     f"{counted} AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s"
-                    f" WHERE s.table_id = world_table_id('{table}')"
+                    f" WHERE s.table_id = {self._id(table)}"
                     f" AND s.superseded_asof = {NEVER_CURRENT} AND s.version_id = t.version_id)"
                 )
             )
@@ -1986,19 +2078,19 @@ class StorePort:
         under a rule that counts from it, the date its source recorded it observed as of, and no
         later than this admission; the market is the row's own listing's, known only while that
         listing has had one market.
-        An UNMARKETED row (a document) is known its lag after its
+        A row of a table no market closes for (a document) is known its lag after its
         own valid time, its availability. A legacy row of a key world already holds is a change
         observed now: known no earlier than its admission or the version it replaces, so no read
         before then sees it; but a legacy document over a legacy version (its known_at empty) is
         another 0.2.7 fact with its own availability, known then, never before the version it
         replaces. A legacy interval with an end, for a key world does not hold yet, is
         written as its two versions: the open one known from its start, the closing one from its
-        end; a delisted provider mapping's opening state is ACTIVE. In a TIMED table, a held
+        end; a delisted provider mapping's opening state is ACTIVE. In a timed table, a held
         key is superseded only by a row its source wrote after the newest version's value was
         last written (its ordering time, `newest`), and a later write
         of that same value is REWRITTEN."""
         at = f"make_timestamptz({f'n.{carry}' if carry == KNOWN else known}::BIGINT)"
-        key = WORLD_KEYS[table]
+        key = WORLD[table].key
         declared = self._declared(table, columns)
         conformed = ", ".join(
             f"CAST({name} AS {kind}) AS {name}"
@@ -2008,7 +2100,7 @@ class StorePort:
         )
         carried = f", {carry}" if carry else ""
         rows = f"SELECT {conformed}{carried}, false AS _opening FROM {source}"
-        interval = LEGACY_VALID[table] if rule is not None else ()
+        interval = WORLD[table].valid if rule is not None else ()
         if len(interval) == 2 and interval[0] in columns:  # an interval's open version, beside
             end = interval[0]  # its closing one
             opening = f"NULL::{declared[end]} AS {end}, true AS _opening"
@@ -2022,7 +2114,7 @@ class StorePort:
                 f" FROM ({rows}) WHERE {end} IS NOT NULL"
             )
         held = f" LEFT JOIN {newest(table)} p ON " + " AND ".join(f"p.{k} = n.{k}" for k in key)
-        timed = table in TIMED
+        timed = WORLD[table].timed
         written = f"n.{OBSERVED}"
         value = " AND ".join(
             f"p.{name} IS NOT DISTINCT FROM n.{name}"
@@ -2055,11 +2147,11 @@ class StorePort:
                     f" ELSE {observed} END AS known_asof, {fate} FROM ({rows}) n{held}"
                 )
             return f"SELECT n.*, {at} AS known_at, {at} AS known_asof, {fate} FROM ({rows}) n{held}"
-        valid = ", ".join(f"n.{c}" for c in LEGACY_VALID[table] if c in columns)
+        valid = ", ".join(f"n.{c}" for c in WORLD[table].valid if c in columns)
         name, version, lag, start = rule
         quoted = name.replace("'", "''")
         named = f"'{quoted}' AS lag_rule, {version}::INTEGER AS lag_rule_version"
-        if table in UNMARKETED:
+        if not WORLD[table].marketed:
             derived = f"coalesce({valid}) + to_seconds({lag})"
             asof = (  # over a legacy version, a 0.2.7 fact with its own availability as well
                 f"CASE WHEN p.version_id IS NULL THEN {derived}"
@@ -2091,6 +2183,89 @@ class StorePort:
             f" {named} FROM ({rows}) n{joined} ASOF LEFT JOIN {self._lookup('session_current')} a"
             f" ON a.market_id = {market} AND coalesce({valid}) <= a.session_date{held}"
         )
+
+    def _declared_rows(
+        self, table: WorldTable, declared: Declared, source: str, columns: set[str], known: int
+    ) -> str:
+        """`_known` for a declared table, which may bring several values of a key at once: each
+        row in its key's declared order, judged against the version before it, held or brought.
+
+        A row its file's checks refuse has the check's word as its fate. One the held versions
+        say already in its place is `same`, one older than the version held is `older`, and one
+        as old with another value `equal_time`; none of these is written. The first version of a
+        key, and each later one whose own day is later than its predecessor's, is known from that
+        day and its lag. A value that changes with no later day of its own was not known before
+        this admission, and is known from it."""
+        name, order = table.name, declared.judged_by
+        if self.known[name].version > declared.version:
+            raise DataError(
+                f"{name} was widened by a newer version of the product, which alone may add rows"
+                " to it; its rows stay readable here. Admit them with that version",
+                code="data_layer.table_of_newer_version",
+            )
+        at = f"make_timestamptz({known}::BIGINT)"
+        kinds = self._declared(name, columns)
+        conformed = ", ".join(
+            f"CAST({column} AS {kind}) AS {column}"
+            if column in columns
+            else f"{'false' if column == 'retracted' else 'NULL'}::{kind} AS {column}"
+            for column, kind in kinds.items()
+        )
+        refused = "".join(
+            f" WHEN ({check}) IS NOT TRUE THEN '{word}'" for word, check in declared.words().items()
+        )
+        facts = [
+            column
+            for column in kinds
+            if column not in table.key
+            and (column == "retracted" or declared.columns[column].compared)
+        ]
+        said = ", ".join(facts)
+        keys = ", ".join(table.key)
+        same_key = " AND ".join(f"n.{column} = h.{column}" for column in table.key)
+        current = newest(name, self._id(name))
+        return f"""
+            WITH brought AS (
+                SELECT *, row({said}) AS _said,
+                       CAST({declared.known} AS TIMESTAMPTZ) + to_seconds({declared.lag_seconds})
+                       AS _from, CASE{refused} END AS _refused
+                FROM (SELECT {conformed} FROM {source})
+            ), placed AS (
+                SELECT n.*, h._said IS NOT DISTINCT FROM n._said AND h.version_id IS NOT NULL
+                       AS _held_there
+                FROM brought n ASOF LEFT JOIN (
+                    SELECT {keys}, {order}, version_id, row({said}) AS _said
+                    FROM lake.world.{name} SEMI JOIN brought USING ({keys})
+                ) h ON {same_key} AND n.{order} >= h.{order}
+            ), judged AS (
+                SELECT n.*, h.version_id AS _newest, h.known_asof AS _since,
+                       CASE WHEN n._refused IS NOT NULL THEN n._refused
+                            WHEN h.version_id IS NULL OR n.{order} > h.{order} THEN 'admit'
+                            WHEN n._held_there THEN 'same'
+                            WHEN n.{order} = h.{order} THEN 'equal_time' ELSE 'older' END AS _fate,
+                       row({", ".join(f"h.{column}" for column in facts)}) AS _newest_said
+                FROM placed n LEFT JOIN {current} h ON {same_key}
+            ), told AS (
+                SELECT *, CASE WHEN _fate = 'admit' AND _said IS NOT DISTINCT FROM CASE
+                    WHEN row_number() OVER line > 1 THEN lag(_said) OVER line
+                    WHEN _newest IS NOT NULL THEN _newest_said END THEN 'same' ELSE _fate END
+                    AS fate, uuidv7() AS version_id
+                FROM judged WINDOW line AS (PARTITION BY {keys}, _fate ORDER BY {order})
+            ), dated AS MATERIALIZED (
+                SELECT *, _from > coalesce(greatest(_since, max(_from) OVER (
+                    PARTITION BY {keys}, fate ORDER BY {order}
+                    ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+                )), '-infinity'::TIMESTAMPTZ) AS _later
+                FROM told
+            )
+            SELECT {", ".join(kinds)}, version_id, {at} AS known_at,
+                   CASE WHEN bool_and(_later) OVER so_far THEN _from
+                        ELSE greatest({at}, _since, max(_from) OVER so_far) END AS known_asof,
+                   coalesce(lag(version_id) OVER line, _newest) AS _held, fate, false AS _opening
+            FROM dated WINDOW line AS (PARTITION BY {keys}, fate ORDER BY {order}),
+                 so_far AS (PARTITION BY {keys}, fate ORDER BY {order}
+                            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+        """
 
     def _lookup(self, name: str) -> str:
         """A world lookup the legacy judging reads (`LOOKUPS`), as a relation: inside an admitting
@@ -2135,7 +2310,7 @@ class StorePort:
     def _parts(self, table: str, rows: str) -> tuple[list[dict[str, Any]], int]:
         """Each part the rows fall in, with the range of their known_asof there, and how many rows
         there are; refused by name when a legacy row found no session to count its lag from."""
-        column = PARTITION.get(table)
+        column = WORLD[table].part
         part = f"CAST(year(CAST({column} AS DATE)) AS VARCHAR)" if column else "'all'"
         clock = "epoch_us(known_asof)"
         if table == "session":
@@ -2365,18 +2540,19 @@ def refuse_conflict(lake: Any, carried: Mapping[str, tuple[str, Iterable[str]]])
         )
 
 
-def newest(table: str) -> str:
-    """Each key's newest version in a world table, every column, as a subquery. A TIMED table's
+def newest(table: str, table_id: str | None = None) -> str:
+    """Each key's newest version in a world table, every column, as a subquery, the table named by
+    the session's macro or by its own quoted id. A timed table's
     also carries `ordered_at`: its value's last write by its source, the later of the version's own
     and each world.rewritten write of it, -infinity when there is none, so a row with a source time
     orders after a version without one."""
-    table_id = f"world_table_id('{table}')"
+    table_id = table_id or f"world_table_id('{table}')"
     current = (
         f"SELECT x.* FROM lake.world.{table} x WHERE NOT EXISTS (SELECT 1 FROM"
         f" lake.world.superseded s WHERE s.table_id = {table_id}"
         " AND s.version_id = x.version_id)"
     )
-    if table not in TIMED:
+    if not WORLD[table].timed:
         return f"({current})"
     return (
         f"(SELECT c.*, coalesce(greatest(c.{OBSERVED}, w.latest), '-infinity'::TIMESTAMPTZ)"
@@ -2397,7 +2573,7 @@ def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool =
     a renamed provider moves no version.
 
     Refused by name: a table StorePort does not admit, a legacy batch for a table with no valid
-    date to count a lag from, a TIMED row with no source time (OBSERVED), which could not be
+    date to count a lag from, a timed row with no source time (OBSERVED), which could not be
     ordered against a held value, and two rows of one key, since DuckLake keeps no keys.
     """
     key = _admission_key(table, provider_id, legacy)
@@ -2407,21 +2583,22 @@ def admissible(table: str, provider_id: str | None, rows: Any, *, legacy: bool =
 
 
 def _admission_key(table: str, provider_id: str | None, legacy: bool) -> tuple[str, ...]:
-    key = WORLD_KEYS.get(table) or RESULTS_KEYS.get(table)
+    world = WORLD.get(table)
+    key = RESULTS_KEYS.get(table) if world is None else world.key
     if key is None:
         raise DataError(
             f"{table} is not a table StorePort admits; it admits"
-            f" {', '.join([*WORLD_KEYS, *RESULTS_KEYS])}",
+            f" {', '.join([*WORLD, *RESULTS_KEYS])}",
             code="data_layer.world_table_not_admitted",
         )
-    if (provider_id is None) is (table in WORLD_KEYS):
+    if (provider_id is None) is (world is not None):
         raise DataError(
             f"a {table} admission names a provider lineage for a world table and none for a results"
             " table, whose rows' artifact_id is their lineage; stage it with"
-            f" {'its provider' if table in WORLD_KEYS else 'no provider'}",
+            f" {'its provider' if world is not None else 'no provider'}",
             code="data_layer.admission_lineage_invalid",
         )
-    if legacy and table not in LEGACY_VALID:
+    if legacy and (world is None or not world.valid):
         raise DataError(
             f"{table} rows have no valid date a lag rule counts from; admit them as observed",
             code="data_layer.legacy_table_unanchored",
@@ -2432,7 +2609,11 @@ def _admission_key(table: str, provider_id: str | None, legacy: bool) -> tuple[s
 def _admission_batch(table: str, provider_id: str | None, data: Any, key: tuple[str, ...]) -> Any:
     import pyarrow as pa  # lazy: the optional data extra, as DuckDB
 
-    if table in TIMED and (OBSERVED not in data.column_names or data.column(OBSERVED).null_count):
+    if (
+        table in WORLD
+        and WORLD[table].timed
+        and (OBSERVED not in data.column_names or data.column(OBSERVED).null_count)
+    ):
         raise DataError(
             f"{table} rows need {OBSERVED}, the source's own last write of the value: without"
             " it a row could supersede a value its source wrote later; send it in every row",
@@ -2456,6 +2637,8 @@ def _varying_key(key: tuple[str, ...]) -> tuple[str, ...]:
 
 def _check_repeated(table: str, data: Any, key: tuple[str, ...], provider_id: str | None) -> None:
     varying = _varying_key(key)
+    if table in WORLD and (declared := WORLD[table].declared) is not None:
+        key = varying = (*key, declared.judged_by)  # several versions of a key, in their order
     repeated = _repeated(data, varying)
     if repeated is not None:
         values = (provider_id, *repeated) if varying is not key else repeated
@@ -2744,8 +2927,8 @@ def collect_unheld(
     by default, holding `governance.COPYING` and then `writer`. Its
     `artifact.collected` and its body's place in the deletion queue are decided in one log unit,
     so no hold slips between the read and the event, and committed before the body goes, so a
-    crash over-retains and the next start finishes it; an inline body goes with the event. The
-    artifacts collected."""
+    crash over-retains and the next start finishes it; an inline body goes with the event. An
+    agent's tables go sooner where together they pass their cap. The artifacts collected."""
     with governance.COPYING, writer:
         governance.withdraw_deletions(log)
         days = process_config().settings.retention_days
@@ -2754,6 +2937,7 @@ def collect_unheld(
         before = max(0, log.clock() - age)
         with log.unit():
             found = governance.unheld(log.read, before)
+            found += [one for one in governance.past_their_cap(log.read) if one not in found]
             log.record_set(
                 [("artifact.collected", ("artifact", artifact), {}, None) for artifact, _ in found]
             )

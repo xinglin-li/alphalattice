@@ -1,5 +1,5 @@
 # Add your agent app
-Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
+Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
 
 AlphaLattice runs inside the agent app a person already uses. Each app is one file that says how
 that app works. Adding one is writing its file: no Python, and no list of names to extend. This
@@ -15,8 +15,8 @@ has 83 and [Codex's](../../src/alphalattice/control/product_host/plugins/agent_a
 because setup also writes into their settings and reads their token use.
 
 Write a new app's file in a [source checkout](getting-started.md#first-run-from-a-source-checkout).
-Codex, Claude Code, VS Code, Cursor and DeepSeek Harness have theirs, and any app with a shell
-can use the general one, `--host agent`.
+Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any app with a
+shell can use the general one, `--host agent`.
 
 ## What the app must do
 
@@ -64,9 +64,13 @@ Leave out what the app does not do. Each field adds one thing:
 | Field | Add it when |
 |---|---|
 | `start_member` | The app starts helpers. Write its own call, with `{role}` where the helper's name goes. Each specialist's part then gets a helper of its own. |
+| `serve` | Its shell holds the commands it runs, so a Host started with `--detach` is refused there, and the app can keep a command of its own running. Say how, in one sentence: the refusal's `terminal_command` is that command, without `--detach`. |
 | `roles`, `role_suffix`, `role_model`, `role_effort` | The app reads its helpers' cards from another folder than `.claude/agents`, or in another form. |
 | `role_tools` | The app has its own names for a helper's tools, or reads Markdown cards from another folder than `.claude/agents`. Give each of `Read`, `Write`, `Edit`, `Grep`, `Glob` and `Bash` the app's name for it, one name each, the same one where nothing differs: letters, digits, `_`, `.`, `/` and `-`. Setup then writes the helpers' cards into `roles`, as Markdown with those names. It never writes over a card of yours. |
+| `role_form` as `permissions` | The app reads a helper's tools as rows of permissions (`action`, `resource`, `effect`), the last that fits deciding, and tells a helper by `mode: subagent`. The names in `role_tools` are the rows' actions. Our rows refuse the tools a card does not name, every MCP server's among them. Where a card names its commands, they refuse every other command and allow those, even where the person's own rule refuses them. The person's own rules for the rest, such as a folder or a file an agent may not open, decide for a helper as for any agent. |
+| `role_withheld` | With that form: what else the app gives an agent that no card of ours names, by its actions, `*` for any letters. Give all of them, so that a helper has its card's tools and no more. |
 | `role_model`, `role_effort` as `null` | The app does not read that line of a card: its helpers run on the model the person chose. |
+| `server` | The app keeps its MCP servers in `configuration`, a JSON file. `place` holds the names that lead to the servers there, and `entry` what an entry says beside its `command`. Setup adds ours, with the program and its arguments in one list, and leaves every setting of the person's as it is. Where another entry already stands under `alphalattice`, setup names it and leaves that settings file as it is. |
 | `skill`, `guide` | The app reads its Skill or its guide from another place than `.agents/skills` and `AGENTS.md`. |
 | `shell` | Its commands run in PowerShell; the default is `posix`. |
 | `continuation` | A helper's card is read only when a session starts: the command that opens a new session in the folder. |
@@ -85,8 +89,35 @@ Every field and its type is in
 |---|---|
 | Codex | Its card cannot limit a helper's shell to one command. The card's words say which command to run, and the bundle's key admits only that bundle's answer. |
 | VS Code | The same is true of its cards. Choose the Copilot agent: the older Local agent names no session, and VS Code removes it in February 2027. A command goes on when its wait ends, and its end starts the agent's next turn. A page the agent opens in the integrated browser shares no sign-in with the person's own tab, so the agent opens the full launch link there and never prints it in the chat. Its shell stops what it started unless the call sets `mode` to `async` and `detach` to `true`: AlphaLattice's own server starts there only that way. |
-| Cursor | The same is true of its cards. It moves a command to the background after 30 seconds unless the agent asks for longer with `block_until_ms`. Read from Cursor 3.29.15's own program: we have not yet run a first use there. We found no way to give it a model address without an account, so we did not walk it. |
+| DeepSeek Harness | On Windows its sandbox cannot start the Host: approve the command it shows you, or run that command in your own terminal. It leaves a Low integrity label on a folder it has opened, and a Python inside that folder, such as a source checkout's own `.venv`, then cannot write your research records, outside the app too: install AlphaLattice outside the folder you open, or start it from there. |
+| Cursor | Its app declaration tells the agent to use `block_until_ms` for a long command and how to resume if it moves to the background. Cursor 3.29.15 moves commands to the background after 30 seconds unless the agent asks for longer. The command behavior was inspected in that version. A first-use run remains unverified. |
+| OpenCode | Three specialists may run only [AlphaLattice's own commands](#what-opencodes-cards-allow). Your own permission rules for folders and files hold for what a specialist reads and writes with its own tools; OpenCode does not hold what a shell command writes to them. Its shell ends what a finished command left running, so AlphaLattice's own server runs there as a command that OpenCode keeps going: it ends when OpenCode does, and the next session starts it again. A command that goes on beside comes back by itself and starts the agent's next turn, one of eleven minutes too. Setup lists AlphaLattice's tools in `.opencode/opencode.json`, beside the app's own. On 2026-12-27, with OpenCode 2.6.7 on Windows, a script in the model's place took a first use on the Nasdaq-100 there, from the sentence to the reviewed report, with each specialist in a session of its own. OpenCode was then closed, and the same conversation went on after it was opened again. Not run yet: a first use there with a real model, and OpenCode on macOS or Linux. |
 | Orca | It needs no file: it runs Claude Code and Codex in its own terminals, and each is set up as itself. On 2026-12-26, with Orca 1.4.323 on Windows, Claude Code ran a first use on the Nasdaq-100 in its terminal, from the sentence to the reviewed report, and the Workbench opened in Orca's browser by the launch link. The Host went on after the tab and Orca itself were closed. The same day we walked both agents there without a model: each kept its shell, its session's name and its helpers, and Orca's hooks went into their user settings and left the project's settings as setup wrote them. The first use ran without those hooks. A task on a plain folder works in that same folder. A task on a Git project gets a worktree of its own, and deleting the task deletes what was kept in it: setup and the opening question say so and name a lasting folder. Leave Orca's one server for all sessions off: AlphaLattice's finds its workspace by the folder it starts in, and refuses there by name. Not run yet: a first use with Codex there, Orca on macOS or Linux, and Orca's own window, since we drove it by its command line. |
+
+### What OpenCode's cards allow
+
+Three specialists review what others wrote. In OpenCode their cards refuse every command but these:
+
+| Specialist | Commands of `alphalattice` |
+|---|---|
+| Evidence Analyst, CRO | `bundle submit`, `session bind`, `session unbind` |
+| Committee CRO | `committee submit`, `committee wait` |
+
+A line that adds a second command is refused whole. PowerShell's call sign `&` before a command, and
+quotes around the program's path, make no difference. A command may send its own output to a file, and
+OpenCode does not hold that file to your rules for folders.
+
+These commands run even where a permission rule of yours denies the shell, because OpenCode reads a
+card's rules after yours. To refuse them too, add a policy to your own OpenCode settings, the
+`opencode.json` that holds for all your projects. A card cannot lift it:
+
+```json
+{"policies": [{"action": "tool.use", "resource": "shell:*", "effect": "deny"}]}
+```
+
+With it no specialist runs any command. With `shell:*alphalattice*submit*` in place of `shell:*`, only
+the commands that hand in an answer are refused. A specialist that cannot hand in its answer cannot
+finish its review. Tried on 2026-12-27 with OpenCode 2.6.7 on Windows.
 
 ## Check it, then try it
 

@@ -8,12 +8,13 @@
   if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (app.theme === 'follow') { applyTheme(); Window.renderSide(); } }); // following the host, live
   const lang = initial.get('lang') || readPreference('lang') || 'en';
   I18N.set(lang);
+  if (Data.example) replaceHash({lang: I18N.locale}); // what the pages write into the address from here on is this language's
 
   Window.bind(() => render()); // the page's repaint, for a setting changed on the Settings page
   Geometry.bind();
   Events.bind();
   LiveViews.bind(); LiveTasks.bind(); LiveWorkspace.bind();
-  Data.hear(document);
+  Data.hear(document); Shown.hear(document);
   document.addEventListener('visibilitychange', () => Data.seen(!document.hidden));
 
   if (!initial.has('page')) app.page = Data.entryPage(initial) || Window.leftAt(); // no address: the row last left, and what the workspace waits for still decides
@@ -21,7 +22,7 @@
   // A zh reader's first paint waits for the dictionary the prelude asked for; an
   // English reader's does not wait for anything.
   const dictionary = I18N.ensure(lang);
-  const start = () => { render(); Data.connect(); };
+  const start = () => { render(); Data.connect(); void LiveActivity.refresh(); }; // the feed after what the page stands on
   if (dictionary) dictionary.then(start); else start();
   // An error nobody caught: the card when the page is blank, the toast when it is drawn.
   const uncaught = (error) => {

@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import yaml
 from packaging.version import Version
 
 from devtools.architecture.operation_registry import (
@@ -338,6 +339,8 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
         registry.parent.mkdir(parents=True)
         table = json.loads((root / interface_registry.COMMAND_TABLE).read_text(encoding="utf-8"))
         registry.write_text(json.dumps(table), encoding="utf-8")
+        for name in (interface_registry.REQUESTS_RESOURCE, interface_registry.COMMAND_EXAMPLES):
+            (tmp_path / name).write_bytes((root / name).read_bytes())
         page = tmp_path / interface_registry.COMMAND_REFERENCE
         page.parent.mkdir(parents=True)
         published = (root / interface_registry.COMMAND_REFERENCE).read_text(encoding="utf-8")
@@ -347,6 +350,12 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
 
         cancel = entry("task cancel")
         assert "- Required `<task>`." in cancel and "`--task`" not in cancel
+        judge = entry("strategy judge")
+        option_line = next(line for line in judge.splitlines() if line.startswith("- Optional "))
+        assert all(flag not in option_line for flag in ("--idea", "--label", "--chance"))
+        assert "Supply all three to enter a new judgement" in judge
+        assert "alphalattice strategy new example --like hold-the-list" in entry("strategy new")
+        assert "alphalattice strategy check example" in entry("strategy check")
         for command in ("declaration convert", "study plan", "handoff preview"):
             assert entry(command).count("`--file`") == 1
         page.write_text(published + "\nStale.\n", encoding="utf-8", newline="\n")
@@ -772,10 +781,12 @@ def test_every_documented_command_line_parses(
             "risk-kind": "risk-covariance-development",
             "tickers": "AAPL",
             "names": "AAPL",
+            "companies": "AAPL",
             "unit": "u01",
             "cro-folder": "cro",
             "session": "2026-12-03-documentation",
             "road": "documentation-road",
+            "file.py": "study.py",
             "n": "1",
         }
     )
@@ -1105,3 +1116,27 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     monkeypatch.delenv(structural.SCAN_CACHE_ENV)
     assert kept == identity_closures.closure_sites(tree)  # the tree's own answer, with extra.py
     assert "src/alphalattice/foundation/feature_engine/extra.py" in kept[0].tracked_paths
+
+
+@pytest.mark.proves("testing.the_telemetry_page_says_what_its_source_says")
+def test_the_telemetry_page_says_what_its_source_says() -> None:
+    """The page is generated, and only a tool of CI's own generates it again: a sentence changed on
+    one side alone is told here. Upstream's spans are no sentence of ours."""
+    root = SCRIPT.parents[1]
+    source = yaml.safe_load((root / "config/telemetry/signals.yaml").read_text(encoding="utf-8"))
+    page = (root / "docs/public-source/telemetry.md").read_text(encoding="utf-8")
+    said = re.findall(r"^\| `([^`]+)` \| [^|]+ \| (.+) \|$", page, re.MULTILINE)
+
+    ours = {one["key"]: one["brief"] for one in source["attributes"]}
+    ours |= {one["type"]: " ".join(one["brief"].split()) for one in source["spans"]}
+    assert {name: words for name, words in said if not name.startswith("gen_ai.")} == ours
+
+
+@pytest.mark.proves("testing.the_chinese_guides_are_written_in_the_font_they_ship")
+def test_the_chinese_guides_are_written_in_the_font_they_ship() -> None:
+    """Only the public documentation build compares the two: a character that came with a sentence
+    is told here. `docs/site/README.md` says how the font is made again."""
+    site = SCRIPT.parents[1] / "docs/site"
+    kept = (site / "theme/assets/noto-docs-glyphs.txt").read_text(encoding="utf-8")
+    written = "".join(one.read_text(encoding="utf-8") for one in (site / "prose/zh").rglob("*.md"))
+    assert {one for one in written if ord(one) >= 0x3000} <= set(kept)

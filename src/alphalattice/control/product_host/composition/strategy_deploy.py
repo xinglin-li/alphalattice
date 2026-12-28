@@ -42,13 +42,14 @@ from alphalattice.control.task_control.strategy_authoring import EXAMPLE, exampl
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import located_failure
-from alphalattice.interface.local_application.message_catalog import catalog_words
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.questions import (
     DEPLOY_QUESTION,
     REPLACES,
     person_question,
 )
 from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.kernel.telemetry import resolved_input
 
 if TYPE_CHECKING:
     from .operation_route_families import WorkspaceOperationCall
@@ -164,7 +165,7 @@ def deploy_terms(
         else file_opening(host, file, asked=asked)
     )
     own = name if file is None else file.runs_as
-    said, filled = opening.past
+    said, slots = opening.past
     settings = host.automation.settings() if host.automation is not None else None
     return DeployTerms(
         strategy=name,
@@ -180,7 +181,8 @@ def deploy_terms(
         replaces=tuple(each for each in activations.running() if each != own),
         schedule=settings.content_hash if settings is not None and settings.enabled else None,
         past={
-            language: words.format(**filled) for language, words in catalog_words()[said].items()
+            "en": filled(said, slots, locale="en"),
+            "zh-CN": catalog_words()[said]["zh-CN"].format(**slots),
         },
         file=None
         if file is None
@@ -261,7 +263,12 @@ def deploy_question(terms: DeployTerms, minutes: int | None = None) -> dict[str,
         return between.join(
             (
                 asked,
-                *(catalog[part][language].format(**said) for part in parts),
+                *(
+                    filled(part, said, locale="en")
+                    if language == "en"
+                    else catalog[part][language].format(**said)
+                    for part in parts
+                ),
                 terms.past[language],
                 catalog["strategy_deploy.nothing_else"][language],
             )
@@ -318,6 +325,7 @@ def _started_by_first_use(host: _Host, request: Any, delegation: str) -> dict[st
     idea and its chance are entered in the workspace's history first."""
     enter_example(host.workspace_session.workspace, example())
     terms = deploy_terms(host, EXAMPLE, first_use=True)
+    resolved_input("strategy_name", EXAMPLE, terms.strategy)
     return host.admit_activation(
         None,
         request.bundle_directory,
@@ -348,6 +356,7 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
         if begins:
             return _started_by_first_use(host, request, str(delegation))
         terms = deploy_terms(host, name)
+        resolved_input("strategy_name", name, terms.strategy)
     except StrategyRefused as error:
         return file_refused(error, name)
     except (DataError, ValueError, OSError, KeyError) as error:
@@ -368,6 +377,8 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, Any]:
     goes = terms.replaces if chosen is None else (chosen,)
     if len(goes) > 1 or not set(goes) <= set(terms.replaces):
         return refused("strategy_deploy.which_goes")
+    if chosen is not None:
+        resolved_input("strategy_replaced", chosen, chosen)
     at, words = host.dispatcher.clock().isoformat(), request.person_confirmation
     relayed = (
         None

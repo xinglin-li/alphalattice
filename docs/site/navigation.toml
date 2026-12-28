@@ -1,0 +1,324 @@
+[tabs.guide]
+en = "Guides"
+zh = "使用指南"
+
+[tabs.command]
+en = "Command reference"
+zh = "命令参考"
+
+[tabs.example]
+en = "Examples"
+zh = "案例"
+
+[tabs.method]
+en = "Methods"
+zh = "研究方法"
+
+[groups.start]
+tab = "guide"
+en = "Start here"
+zh = "入门"
+
+[groups.strategy]
+tab = "guide"
+en = "Strategy research"
+zh = "策略研究"
+
+[groups.commands]
+tab = "command"
+en = "Command index"
+zh = "命令索引"
+
+[groups.ask-data]
+tab = "command"
+en = "Query and export data"
+zh = "查询与导出数据"
+ids = [
+  "workspace show", "data show", "data ask", "data take",
+  "analyze table",
+]
+
+[groups.look-at-shares]
+tab = "command"
+en = "Analyze and compare stocks"
+zh = "个股分析与比较"
+ids = [
+  "analyze look", "analyze compare", "analyze relate", "analyze foretell",
+]
+
+[groups.judge-a-strategy]
+tab = "command"
+en = "Test a strategy"
+zh = "策略检验"
+ids = [
+  "strategy new", "strategy check", "strategy judge", "strategy watch",
+]
+
+[groups.read-book-risk]
+tab = "command"
+en = "Portfolio risk"
+zh = "组合风险"
+ids = [
+  "portfolio risk",
+]
+
+[groups.read-records]
+tab = "command"
+en = "Research records"
+zh = "研究记录"
+ids = [
+  "record list", "record show",
+]
+
+[groups.methods]
+tab = "method"
+en = "Method index"
+zh = "方法索引"
+
+[groups.more-than-luck]
+tab = "method"
+en = "Statistical tests and validation"
+zh = "统计检验与验证"
+ids = [
+  "strategy-lead", "block-error", "bar-for-tries", "added-to-earlier-files",
+  "lead-between-two", "mean-over-overlapping-days", "false-discovery-rate", "walk-forward",
+]
+
+[groups.factor-ranks]
+tab = "method"
+en = "Factor analysis"
+zh = "因子分析"
+ids = [
+  "rank-correlation", "sorted-groups", "decile-spread", "beyond-known-factors",
+  "cross-section-residual", "regime-difference",
+]
+
+[groups.performance]
+tab = "method"
+en = "Returns, volatility and liquidity"
+zh = "收益、波动与流动性"
+ids = [
+  "total-return", "sharpe-ratio", "annualized-volatility", "usual-volatility",
+  "place-among-its-days", "average-traded-value",
+]
+
+[groups.possible-loss]
+tab = "method"
+en = "Drawdowns and portfolio risk"
+zh = "回撤与组合风险"
+ids = [
+  "maximum-drawdown", "value-at-risk", "expected-shortfall", "worst-days-and-months",
+  "sector-factor-risk", "past-falls", "risk-model-check", "diversification-ratio",
+]
+
+[groups.what-moves-it]
+tab = "method"
+en = "Correlations and risk drivers"
+zh = "相关性与风险来源"
+ids = [
+  "daily-correlation", "market-beta", "slopes-over-time", "factor-tilts",
+  "principal-directions", "correlation-groups", "when-the-market-falls", "lead-and-lag",
+]
+
+[groups.what-may-come]
+tab = "method"
+en = "Forecasts and historical ranges"
+zh = "预测与历史区间"
+ids = [
+  "own-past-range", "range-over-a-longer-span", "ewma-volatility", "coverage-of-past-ranges",
+  "traded-value-range", "chance-score", "condition-against-its-like",
+]
+
+[groups.cases]
+tab = "example"
+en = "Worked examples"
+zh = "案例与复现"
+
+[[pages]]
+path = "index.md"
+group = "start"
+kind = "prose"
+
+[[pages]]
+path = "guide/strategy-lead.md"
+group = "strategy"
+kind = "prose"
+
+[[pages]]
+path = "guide/spanning.md"
+group = "strategy"
+kind = "prose"
+
+[[pages]]
+path = "examples/momentum-trials.md"
+group = "cases"
+kind = "prose"
+
+[groups.handbook]
+tab = "guide"
+en = "Setup and usage"
+zh = "安装与使用"
+
+[groups.data]
+tab = "guide"
+en = "Data and workspace"
+zh = "数据与工作区"
+
+[groups.extension]
+tab = "guide"
+en = "Extend AlphaLattice"
+zh = "扩展 AlphaLattice"
+
+[groups.practice]
+tab = "guide"
+en = "Research practice"
+zh = "研究实践"
+
+[[pages]]
+path = "guide/handbook/README.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "README.md"}
+
+[[pages]]
+path = "guide/handbook/agents.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "agents.md"}
+
+[[pages]]
+path = "guide/handbook/cli.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "cli.md"}
+
+[[pages]]
+path = "guide/handbook/getting-started.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "getting-started.md"}
+
+[[pages]]
+path = "guide/handbook/install.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "install.md"}
+
+[[pages]]
+path = "guide/handbook/upgrading.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "upgrading.md"}
+
+[[pages]]
+path = "guide/handbook/release-notes.md"
+group = "handbook"
+kind = "prose"
+legacy = {en = "release-notes.md"}
+
+[[pages]]
+path = "guide/handbook/data-and-care.md"
+group = "data"
+kind = "prose"
+legacy = {en = "data-and-care.md"}
+
+[[pages]]
+path = "guide/handbook/privacy.md"
+group = "data"
+kind = "prose"
+legacy = {en = "privacy.md"}
+
+[[pages]]
+path = "guide/handbook/telemetry.md"
+group = "data"
+kind = "prose"
+legacy = {en = "telemetry.md"}
+
+[[pages]]
+path = "guide/handbook/temporal-statements.md"
+group = "data"
+kind = "prose"
+legacy = {en = "temporal-statements.md"}
+
+[[pages]]
+path = "guide/handbook/data-sources.md"
+group = "data"
+kind = "data-sources"
+
+[[pages]]
+path = "guide/handbook/third-party-and-data.md"
+group = "data"
+kind = "prose"
+legacy = {en = "third-party-and-data.md"}
+
+[[pages]]
+path = "guide/handbook/agent-apps.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "agent-apps.md"}
+
+[[pages]]
+path = "guide/handbook/extending.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "extending.md"}
+
+[[pages]]
+path = "guide/handbook/formula-factors.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "formula-factors.md"}
+
+[[pages]]
+path = "guide/handbook/plugins.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "plugins.md"}
+
+[[pages]]
+path = "guide/handbook/where-a-change-goes.md"
+group = "extension"
+kind = "prose"
+legacy = {en = "where-a-change-goes.md"}
+
+[[pages]]
+path = "guide/handbook/architecture.md"
+group = "practice"
+kind = "prose"
+legacy = {en = "architecture.md"}
+
+[[pages]]
+path = "guide/handbook/design-principles.md"
+group = "practice"
+kind = "prose"
+legacy = {en = "design-principles.md"}
+
+[[pages]]
+path = "guide/handbook/research-flows.md"
+group = "practice"
+kind = "prose"
+legacy = {en = "research-flows.md"}
+
+[[pages]]
+path = "guide/handbook/commands.md"
+group = "commands"
+kind = "prose"
+legacy = {en = "commands.md"}
+
+[[pages]]
+path = "guide/handbook/methods.md"
+group = "methods"
+kind = "prose"
+legacy = {en = "methods.md", zh = "methods.zh-CN.md"}
+
+[[pages]]
+path = "examples/0.2.13/index.md"
+group = "cases"
+kind = "prose"
+legacy = {en = "examples/0.2.13/README.md"}
+
+[[pages]]
+path = "examples/0.2.13/positions-2026-12-08.md"
+group = "cases"
+kind = "prose"
+legacy = {zh = "examples/0.2.13/codex-luna/positions-2026-12-08.md"}

@@ -26,8 +26,9 @@ import re
 import sqlite3
 import threading
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Final, cast
+from uuid import UUID, uuid5
 
 from opentelemetry import baggage
 from opentelemetry.baggage.propagation import W3CBaggagePropagator
@@ -61,8 +62,8 @@ from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapProp
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
-from alphalattice.capabilities.domain_contracts.environment import offline
-from alphalattice.foundation.data_layer.admit import NUMERIC, secrets_in
+from alphalattice.capabilities.domain_contracts.environment import offline, package_versions
+from alphalattice.foundation.data_layer.admit import NUMERIC, secrets_in, without_places
 from alphalattice.foundation.data_layer.log import HostLog, envelope
 
 if TYPE_CHECKING:
@@ -98,6 +99,22 @@ _LOG = logging.getLogger(__name__)
 _CONTENT = re.compile(
     r"(?i)(?:^|[._-])(prompt|completion|content|messages?|result|response|input|output|body|text|stacktrace|system_instructions)(?:$|[._-])"
 )
+
+_SPAN_KINDS: Final = dict.fromkeys(("study", "strategy", "backtest", "positions"), "TOOL") | dict(
+    work="AGENT", data="RETRIEVER", filing="RETRIEVER", review="EVALUATOR"
+)
+"""OpenInference's kind for the kind of thing a work's step is; any other is a `CHAIN`."""
+MOST_BYTES: Final = 20_000_000
+"""The most a finished work may weigh: an OpenTelemetry collector takes 20 MiB in one request."""
+STOP_SECONDS: Final = 0.5
+"""How long a stop waits for a receiver to take the last spans, and as long for the last points."""
+
+
+def _unwaited(name: str, call: Callable[[], None]) -> threading.Thread:
+    """Start a call to a receiver that may never answer, on a thread the process ends without."""
+    thread = threading.Thread(target=call, name=name, daemon=True)
+    thread.start()
+    return thread
 
 
 def _envelope(attributes: Mapping[str, Any] | None, scope: Any) -> dict[str, Any]:
@@ -290,10 +307,36 @@ class RowsExporter(SpanExporter):
         return SpanExportResult.SUCCESS
 
 
+def _exported_input_names(value: object) -> str:
+    """Names only, even when the exporter is configured to include content."""
+    if not isinstance(value, str):
+        return "[]"
+    try:
+        inputs = json.loads(value)
+    except (ValueError, RecursionError):
+        return "[]"
+    if not isinstance(inputs, dict):
+        return "[]"
+    kept, omitted = inputs.get("values"), inputs.get("left_out")
+    if not isinstance(kept, dict) or not isinstance(omitted, list):
+        return "[]"
+    return json.dumps(
+        sorted(
+            {
+                field
+                for field in (*kept, *omitted)
+                if isinstance(field, str) and re.fullmatch(r"[a-z][a-z0-9_]{0,79}", field)
+            }
+        )
+    )
+
+
 def _scrub(
     value: Any, name: str = "", *, include_content: bool = False, for_log: bool = False
 ) -> Any:
     """Apply the log admission's credential scan to values sent outside the machine."""
+    if name == telemetry.CALL_INPUTS and not for_log:
+        return _exported_input_names(value)
     if isinstance(value, Mapping):
         return {
             str(_scrub(str(key), for_log=for_log)): _scrub(
@@ -311,6 +354,24 @@ def _scrub(
     return value
 
 
+def _placeless(value: Any) -> Any:
+    """A step's name or one of its parts with no file or folder of this machine in its words."""
+    if isinstance(value, Mapping):
+        return {key: _placeless(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_placeless(item) for item in value]
+    return without_places(value) if isinstance(value, str) else value
+
+
+def _value(parts: Sequence[Mapping[str, Any]]) -> str:
+    """What a step took or gave as one value, with no place on this machine and no credential in
+    it: a lone text as it is, any other parts as JSON."""
+    said = _scrub(_placeless(parts), include_content=True)
+    if len(said) == 1 and "text" in said[0]:
+        return str(said[0]["text"])
+    return json.dumps(said, ensure_ascii=False) if said else ""
+
+
 def _without_trace_state(context: SpanContext) -> SpanContext:
     """Keep trace identity and flags; vendor trace-state values are not admitted content."""
     return SpanContext(context.trace_id, context.span_id, context.is_remote, context.trace_flags)
@@ -324,7 +385,7 @@ class ExternalSpanProcessor(SpanProcessor):
     ) -> None:
         """Send scrubbed spans to the supplied exporter, omitting content unless selected; a
         `loopback` receiver is on this machine, no egress, so it receives them offline too."""
-        self._batch = BatchSpanProcessor(exporter)
+        self._exporter, self._batch = exporter, BatchSpanProcessor(exporter)
         self._include_content = include_content
         self._loopback = loopback
 
@@ -379,9 +440,82 @@ class ExternalSpanProcessor(SpanProcessor):
         except Exception as error:
             _LOG.warning("external span was not exported: %s", type(error).__name__)
 
+    def finished_work(
+        self, work: Any, steps: Sequence[tuple[Any, str | None]], came: Callable[[str | None], None]
+    ) -> None:
+        """Send a finished work (`process_page.Work`), each step with its parent's key, in one
+        request on a thread that nothing waits for. `came` is told what came of it: `sent`,
+        `too_large` for one left out whole, None for one that did not arrive."""
+
+        def send() -> None:
+            found = None
+            try:
+                found = self._sent([*self._trace_of(work, steps)])
+            except Exception as error:
+                _LOG.warning("a finished work was not sent: %s", type(error).__name__)
+            came(found)
+
+        _unwaited("finished-work", send)
+
+    def _sent(self, spans: Sequence[ReadableSpan]) -> str | None:
+        from opentelemetry.exporter.otlp.proto.common.trace_encoder import (  # lazy: opt-in export
+            encode_spans,
+        )
+
+        if offline() and not self._loopback:
+            return None
+        if (weight := encode_spans(spans).ByteSize()) > MOST_BYTES:
+            _LOG.warning("a finished work was left out: it is %d bytes, over one request", weight)
+            return "too_large"
+        return "sent" if self._exporter.export(spans) is SpanExportResult.SUCCESS else None
+
+    def _trace_of(
+        self, work: Any, steps: Iterable[tuple[Any, str | None]]
+    ) -> Iterator[ReadableSpan]:
+        """The work as one trace in OpenInference's names, its first step the root. Its ids are
+        drawn from the work's own and each step's key, so a work sent again is the same trace. A
+        step the work left open claims no end: its span closes where it began and is marked; the
+        root says whether the work was submitted, and one that was abandoned is not OK."""
+        own, ((_, version),) = UUID(work.id), package_versions(("alphalattice",))
+        resource = Resource({"service.name": "alphalattice", "service.version": version})
+
+        def at(key: str) -> SpanContext:
+            span = int.from_bytes(uuid5(own, key).bytes[:8])
+            return SpanContext(own.int, span, False, TraceFlags(1))
+
+        for step, parent in steps:
+            state = work.state if parent is None else None
+            said = {
+                "openinference.span.kind": _SPAN_KINDS.get(step.kind, "CHAIN"),
+                "session.id": work.session,
+                "input.value": _value(step.takes),
+                "output.value": _value(step.gives),
+                "alphalattice.goal.state": state,
+                "alphalattice.left_open": step.ended is None,
+            }
+            unsure = step.ended is None or state == "ABANDONED"
+            code = StatusCode.UNSET if unsure else StatusCode.OK
+            yield self.scrub_span(
+                ReadableSpan(
+                    _placeless(step.name),
+                    context=at(step.key),
+                    parent=None if parent is None else at(parent),
+                    resource=resource,
+                    attributes={name: value for name, value in said.items() if value},
+                    instrumentation_scope=InstrumentationScope("alphalattice"),
+                    status=Status(StatusCode.ERROR if step.state == "failed" else code),
+                    start_time=step.began * 1000,
+                    end_time=max(step.began, step.ended or 0) * 1000,
+                )
+            )
+
     def shutdown(self) -> None:
-        """Flush and stop the SDK's batch processor."""
-        self._batch.shutdown()
+        """Flush and stop the SDK's batch processor, which itself waits 30 seconds for a receiver
+        that gives no answer; the stop leaves it to that after `STOP_SECONDS`."""
+        ending = _unwaited("spans-stop", self._batch.shutdown)
+        ending.join(STOP_SECONDS)
+        if ending.is_alive():
+            _LOG.warning("the last spans were not waited for: their receiver gave no answer")
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Ask the SDK to send its queued spans within the supplied bound."""
@@ -496,8 +630,8 @@ class LatencyHistograms(SpanProcessor):
         )
 
     def shutdown(self) -> None:
-        """Send the last points and stop the meters' reader."""
-        self._meters.shutdown()
+        """Send the last points and stop the meters' reader, waiting `STOP_SECONDS` at most."""
+        self._meters.shutdown(timeout_millis=STOP_SECONDS * 1000)
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Send the recorded points within the supplied bound."""

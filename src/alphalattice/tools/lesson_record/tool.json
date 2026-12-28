@@ -1,0 +1,27 @@
+{
+  "name": {
+    "en": "Lesson record",
+    "zh": "经验记录"
+  },
+  "commands": [
+    "experience record"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Keeps a study's conclusion and its lessons for the next one.",
+      "zh": "记录研究的结论与经验，供后续研究使用。"
+    },
+    "unfit": {
+      "en": "It does not judge the conclusion. A result is judged by its own test.",
+      "zh": "不评判结论本身，结论由相应的检验判定。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "record",
+    "reads": [
+      "RESULTS"
+    ],
+    "writes": [
+      "EXPERIENCE"
+    ]
+  }
+}

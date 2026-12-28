@@ -47,6 +47,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.quant.sector_history import SectorReclassification
 from alphalattice.control.workspace_runtime.database import (
+    ASKED_NAMES_DATABASE_FILENAME,
     bind_each_connection,
     catalog_answer,
     hand_off,
@@ -88,6 +89,10 @@ from alphalattice.kernel import storage
 from . import market_snapshots
 
 DATASET: Final = "market"
+ASKED_NAMES: Final = "asked-names"
+"""A publish of the companies no list holds, from the store they have of their own."""
+_ASKED: Final = "asked/"
+"""What an asked name's listing id begins with in world."""
 UNIVERSE_STAGE_TABLES: Final = ("universe_bootstrap", "universe_membership_event")
 _MANIFEST_TABLES: Final = ("universe_manifest", "universe_manifest_listing")
 _UNIVERSE_HOME: Final = "alphalattice.world-universe:"
@@ -121,6 +126,9 @@ LATEST: Final = 253_402_300_799_999_999
 """A read's own moment as a cutoff, the end of year 9999: all that is known when it runs, since
 no knowledge time is later than the read."""
 DISPLAY_ALIAS: Final = "display"
+ASKED_ALIAS: Final = "asked-name"
+"""What names an asked company by its symbol: world keeps one listing a symbol of a provider, and a
+list's own company keeps its."""
 CALENDARS: Final = "exchange-calendars"
 """The provider of the sessions: the exchange_calendars package the market profile names."""
 PROVIDERS: Final = {
@@ -414,6 +422,12 @@ def merge_membership_events(
 def world_listing(listing_id: str) -> str:
     """A 0.2.7 listing's world id."""
     return str(uuid.uuid5(LISTINGS, listing_id))
+
+
+def asked_listing(listing_id: str) -> str:
+    """The world listing of a company as its asked name's prices are kept, apart from the one the
+    same company has in a list."""
+    return world_listing(_ASKED + listing_id)
 
 
 def universe_name(workspace_id: str, profile_id: str) -> str:
@@ -1627,7 +1641,7 @@ def publish_pending(database: Path, workspace_id: str) -> dict[str, Any] | None:
         if not moving and not (
             held and storage.first(connection.execute(f"SELECT 1 FROM {JOURNAL} LIMIT 1"))
         ):
-            if published(workspace_id):
+            if published(workspace_id, dataset_of(database)):
                 return None
             return publish(database, connection, workspace_id, whole=True, emptying=False)
     with closing(open_workspace_database(database, read_only=False)) as connection:
@@ -1654,15 +1668,22 @@ def _bodies_unselected(connection: Any) -> bool:
     )
 
 
-def published(workspace_id: str) -> bool:
-    """Whether this machine's log records a market publish of the workspace."""
+def published(workspace_id: str, dataset: str = DATASET) -> bool:
+    """Whether this machine's log records a market publish of the workspace, of its lists' store
+    or of its asked names' (`dataset_of`)."""
     return bool(
         _log_rows(
             "SELECT 1 FROM event WHERE type = 'admission' AND subject_id = ?"
             " AND json_extract(attrs, '$.dataset') = ? LIMIT 1",
-            (workspace_id, DATASET),
+            (workspace_id, dataset),
         )
     )
+
+
+def dataset_of(database: Path) -> str:
+    """What a publish of a workspace's market store is recorded as. Each of its two stores has a
+    journal and a first publish of its own."""
+    return ASKED_NAMES if database.name == ASKED_NAMES_DATABASE_FILENAME else DATASET
 
 
 JOURNAL: Final = "market_delta"
@@ -1698,8 +1719,12 @@ def publish(
     The rows each world table took,
     those StorePort dropped and the later writes of held values it recorded; None when nothing
     was published: no Host history, no market tables, or no journal row. Refused by name: a
-    market whose calendars disagree, and as StorePort refuses."""
-    port = history.store()
+    market whose calendars disagree, and as StorePort refuses.
+
+    The asked names' store (`dataset_of`) publishes its companies, bars and actions alone, each
+    company under a world listing of its own (`asked_listing`): a list that holds the company too
+    reads its own rows, never a day or a correction that a question brought."""
+    port, dataset = history.store(), dataset_of(database)
     if port is None:
         return None
     held = set(
@@ -1718,7 +1743,7 @@ def publish(
         if JOURNAL in held
         else None
     )
-    whole = whole or not published(workspace_id)
+    whole = whole or not published(workspace_id, dataset)
     if through is None and not whole:
         return None
     snapshots = emptying and market_snapshots.VERSIONS in held
@@ -1737,7 +1762,18 @@ def publish(
         run = lake.execute
         try:
             kinds, scopes, observed, days = _delta(lake, connection, None if whole else through)
+            if dataset == ASKED_NAMES:
+                run(f"DELETE FROM {WORKSPACE}.provider_symbol_mapping").complete()
+                for table in ("listing", *DELTA_TABLES):
+                    run(
+                        f"UPDATE {WORKSPACE}.{table} SET listing_id = '{_ASKED}' || listing_id"
+                    ).complete()
+                observed = {_ASKED + listing: at for listing, at in observed.items()}
             providers = _register(run)
+            if dataset == ASKED_NAMES:
+                history.define(
+                    "provider", ASKED_ALIAS, "The symbol of a company that was asked about."
+                )
             with port.admitting():  # one catalog snapshot holds every batch this publish makes
                 admitted = (
                     _admit(
@@ -1747,15 +1783,16 @@ def publish(
                         observed,
                         days,
                         capture_versions=remember if snapshots else None,
+                        display=ASKED_ALIAS if dataset == ASKED_NAMES else DISPLAY_ALIAS,
                     )
                     if kinds & MARKET_KINDS
                     else {"rows": {}}
                 )
-                if kinds & {"reference", "universe"}:
+                if dataset == DATASET and kinds & {"reference", "universe"}:
                     universe_manifests, universe_stage = _admit_universe_contents(
                         database, workspace_id, connection, scopes
                     )
-                if kinds & {"bars", "actions"}:
+                if dataset == DATASET and kinds & {"bars", "actions"}:
                     _revisions(port, lake, workspace_id)
         finally:
             for drop in DROPS:
@@ -1764,7 +1801,7 @@ def publish(
     _record_admission_summary(
         workspace_id,
         sorted(providers),
-        {"dataset": DATASET, "journal": through} | admitted,
+        {"dataset": dataset, "journal": through} | admitted,
         started,
     )
     history.flush()
@@ -1803,7 +1840,13 @@ def _place_selection(
     )
     with storage.transaction(connection):
         market_snapshots.place_versions(
-            connection, database, versions, names, world_listing, snapshot, port.log.clock()
+            connection,
+            database,
+            versions,
+            names,
+            asked_listing if dataset_of(database) == ASKED_NAMES else world_listing,
+            snapshot,
+            port.log.clock(),
         )
         for table in DELTA_TABLES:
             kind, date_column = DELTA[table]
@@ -2253,6 +2296,7 @@ def _admit(
     days: Mapping[date, int] | None,
     *,
     capture_versions: Callable[[str, Any], None] | None = None,
+    display: str = DISPLAY_ALIAS,
 ) -> dict[str, Any]:
     """Every table's batches in world's order, from the rows `_delta` read; the rows each world
     table took, those StorePort dropped by reason, and the later writes of held values it
@@ -2284,7 +2328,7 @@ def _admit(
     latest = max(observed.values(), default=None)
     provider_ids = {
         name: port.log.require_lineage("provider", name)
-        for name in sorted(providers | PROVIDERS.keys())
+        for name in sorted(providers | PROVIDERS.keys() | {display})
     }
     run("CREATE OR REPLACE TEMP TABLE market_providers (name VARCHAR, id VARCHAR)").complete()
     names = sorted(providers)
@@ -2297,7 +2341,7 @@ def _admit(
         if not batch.num_rows:
             return
         selected = table in {"raw_bar", "corporate_action"} or (
-            table == "provider_symbol" and provider not in {LISTING_ALIAS, DISPLAY_ALIAS}
+            table == "provider_symbol" and provider not in {LISTING_ALIAS, display}
         )
         receive = partial(capture_versions, table) if capture_versions and selected else None
         if receive is None:
@@ -2334,7 +2378,7 @@ def _admit(
         for row in dated
     ).items():
         commit("listing", provider, _arrow(batch), MARKET_OBSERVED)
-    for provider, batch in _symbols(run, dated, ids, provider_ids, observed).items():
+    for provider, batch in _symbols(run, dated, ids, provider_ids, observed, display).items():
         commit("provider_symbol", provider, _arrow(batch), MARKET_OBSERVED)
     for provider, batch in _bars(lake):
         commit("raw_bar", provider, batch, MARKET_CLOSE)
@@ -2468,6 +2512,7 @@ def _symbols(
     ids: Mapping[str, str],
     providers: Mapping[str, str],
     observed: Mapping[str, int],
+    display: str,
 ) -> dict[str, list[dict[str, Any]]]:
     """Each provider's symbol rows, an interval with an end as one row, which StorePort writes as
     its two versions, carrying the source's lifecycle state; an alias keeps the valid_from it
@@ -2491,9 +2536,9 @@ def _symbols(
             row |= {"valid_to": end, "lifecycle_state": state}
             at = observed.get(listing, latest) if known is None else known
             out.setdefault(provider, []).append(row | _known(at))
-    display = dict(run(f"SELECT listing_id, display_symbol FROM {WORKSPACE}.listing").fetchall())
+    shown = dict(run(f"SELECT listing_id, display_symbol FROM {WORKSPACE}.listing").fetchall())
     for listing, _, _, _, _, first, _ in dated:
-        for alias, symbol in ((LISTING_ALIAS, listing), (DISPLAY_ALIAS, display[listing])):
+        for alias, symbol in ((LISTING_ALIAS, listing), (display, shown[listing])):
             valid = aliases.get((providers[alias], ids[listing]), first)
             row = {"listing_id": ids[listing], "symbol": symbol, "valid_from": valid}
             row |= {"valid_to": None}

@@ -1,38 +1,26 @@
-site_name: AlphaLattice API Reference
-site_description: Generated local reference for the AlphaLattice research product.
-site_url: http://localhost:8000/
-docs_dir: docs
-site_dir: site
-exclude_docs: |
-  /public-source/
-  *.py
+site_name: AlphaLattice Docs
+site_url: https://alphalattice.dev/docs/
+repo_url: https://github.com/xinglin-li/alphalattice
+use_directory_urls: true
+strict: true
 theme:
-  name: material
-  features:
-    - content.action.view
-    - content.code.copy
+  name: null
+  custom_dir: docs/site/theme
+  search_index_only: true
 plugins:
   - search
-  - mkdocstrings:
-      handlers:
-        python:
-          paths: [src]
-          options:
-            docstring_style: google
-            show_source: false
-            show_if_no_docstring: true
-            show_root_heading: true
-            members_order: source
-            filters:
-              - "!^_"
-  - llmstxt:
-      full_output: llms-full.txt
-      sections:
-        Documentation:
-          - index.md
-          - reference/**/*.md
 hooks:
   - docs/reference_hooks.py
+validation:
+  links:
+    anchors: warn
+    not_found: warn
 markdown_extensions:
-  - admonition
+  - attr_list
+  - md_in_html
+  - tables
   - pymdownx.superfences
+  - pymdownx.highlight
+  - toc:
+      permalink: "#"
+      toc_depth: 2-3

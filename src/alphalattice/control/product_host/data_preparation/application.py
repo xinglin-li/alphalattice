@@ -69,6 +69,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
     update_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import admission_waits_for
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
 from alphalattice.control.product_host.maintenance.data_update import (
     DATA_UPDATE_TASK_KIND,
@@ -130,7 +131,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import UniverseMan
 from alphalattice.foundation.market_data_ops.sources.providers import (
     DEFERRED_PROVIDER_CODES,
     MarketDataProvider,
-    YFinanceMarketDataProvider,
+    fetches_locally,
 )
 from alphalattice.foundation.market_data_ops.sources.universe import (
     NASDAQ_100_STANDARD,
@@ -147,6 +148,7 @@ from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.goals import NASDAQ_100
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import EVENTS, ExecutionStopped
+from alphalattice.kernel.files import read_replaced
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 TASK_KIND = "workspace_preparation"
@@ -624,9 +626,7 @@ class WorkspacePreparationApplication:
 
     def _sources_allowed(self) -> None:
         if not network_access(self.session.workspace, now=self.clock()).allowed and (
-            self.provider is None
-            or isinstance(self.provider, YFinanceMarketDataProvider)
-            or self.source_loader is None
+            self.source_loader is None or not fetches_locally(self.provider)
         ):
             raise ValueError("workspace_preparation.source_access_not_admitted")
 
@@ -1578,7 +1578,7 @@ class WorkspacePreparationApplication:
 
             for t in self.session.task_control_registry.tasks():
                 if (
-                    t.lifecycle not in {TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED}
+                    admission_waits_for(t, stopped=True)
                     and t.task_id != plan.predecessor_task_id
                     and (anchor is None or not pinned_to_unready_anchor(t, anchor))
                     and str(t.task_id)
@@ -1760,7 +1760,7 @@ class WorkspacePreparationApplication:
         path = self._path(task_id, name)
         if not path.exists() and optional:
             return None
-        data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+        data: dict[str, Any] = json.loads(read_replaced(path))
         if not isinstance(data, dict):
             raise ValueError("workspace_preparation.stage_tampered")
         content_hash = data["content_hash"]

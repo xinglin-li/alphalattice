@@ -4,6 +4,7 @@ from typing import Final
 
 ALPHALATTICE_ATTRIBUTE_PREFIX: Final = "alphalattice."
 
+AGENT_APP: Final = "agent_app"
 ALPHALATTICE_ACTOR_ID: Final = "alphalattice.actor_id"
 ALPHALATTICE_ACTOR_KIND: Final = "alphalattice.actor_kind"
 ALPHALATTICE_CALL_PARENT: Final = "alphalattice.call_parent"
@@ -17,6 +18,7 @@ ALPHALATTICE_SUBJECT_KIND: Final = "alphalattice.subject_kind"
 ALPHALATTICE_TRIAL_ID: Final = "alphalattice.trial_id"
 ALPHALATTICE_WORKSPACE_ID: Final = "alphalattice.workspace_id"
 CALL: Final = "call"
+CALL_INPUTS: Final = "call_inputs"
 CALLER: Final = "caller"
 CHANNEL: Final = "channel"
 CODE: Final = "code"

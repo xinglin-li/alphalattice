@@ -60,13 +60,19 @@ body[data-page] .page-daily { margin-right: var(--space-3); display: inline-flex
 .page-daily:hover, .page-daily:hover > b { color: var(--accent); }
 /* A figure's card: its name with the choices and the way beside it, what it came to with a grey line beside that, and its picture. Cards stand two in a row and share their edges; the last of an odd number takes the whole row. */
 .page-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--page-gap); }
-/* The large picture with the agent's work beside it, two parts to one. */
-@container reading-lane (width >= 900px) { .page-cards.is-beside:has(> :nth-child(2)) { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
 .page-cards > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+/* The cards under a page's answer: as many side by side as there are, of one height, or one under another. */
+.page-cards.is-row { grid-template-columns: minmax(0, 1fr); }
+@container reading-lane (width >= 900px) { .page-cards.is-row { grid-template-columns: none; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; } .is-row > :last-child:nth-child(odd) { grid-column: auto; } }
 .page-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); }
 .card-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--control-md); }
 html body[data-page] :is(#main, #inspector) .card-head > h2 { display: flex; align-items: center; gap: var(--space-1); min-width: 0; margin: 0; font-size: var(--style-part-size); line-height: var(--style-part-leading); }
 .card-head > h2 > .icon { flex: none; width: var(--icon-size); height: var(--icon-size); color: var(--muted); }
+/* A page's one answer: no frame, its name in the quiet ink, and its figure the largest type there is. */
+.page-card.is-answer { padding: 0; border: 0; border-radius: 0; }
+html body[data-page] #main .is-answer > .card-head > h2 { color: var(--muted); font-weight: var(--weight-body); }
+html body[data-page] #main .is-answer > .card-led { max-width: none; row-gap: var(--stack-text); }
+.is-answer > .card-led > .num { font-size: var(--style-page-size); line-height: var(--style-page-leading); }
 /* One that is folded stands on one line, and any place of it unfolds it. */
 .page-card.is-folded { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); padding-block: var(--space-2); }
 :is(.is-folded, .is-lined) > .card-head { display: contents; }
@@ -135,9 +141,16 @@ html body[data-page] #main .is-thing .part-holds > p { max-width: none; }
 /* While it is read, its figure's bar and four rows, in a card's own height; with nothing to show, one sentence in the middle. */
 .card-held { display: grid; grid-template-rows: var(--style-figure-leading) repeat(4, var(--space-3)); align-content: space-between; min-height: calc(var(--plot-high) + var(--space-16) + var(--space-1)); }
 .card-held.is-long { min-height: calc(var(--plot-tall) + var(--space-16) + var(--space-1)); }
+/* A page's answer is held in the height it will have, before its words are known and once they are. */
+.is-answer > .card-held.is-long { min-height: calc(var(--plot-tall) + 2 * var(--space-16)); }
+.is-answer > .card-led + .card-held.is-long { min-height: calc(var(--plot-tall) + var(--space-16) + var(--space-8) + var(--space-1)); }
+@container reading-lane (width < 640px) {
+  .is-answer > .card-held.is-long { min-height: calc(var(--plot-high) + 2 * var(--space-16)); }
+  .is-answer > .card-led + .card-held.is-long { min-height: calc(var(--plot-high) + var(--space-16) + var(--space-8)); }
+}
 .card-held > .ph { height: 100%; }
 .card-held > .ph:first-child { width: var(--lane-names); }
-.card-none { display: grid; place-content: center; justify-items: center; gap: var(--space-2); min-height: calc(var(--plot-high) + var(--space-16) + var(--space-1)); color: var(--muted); text-align: center; }
+.card-none { display: grid; place-content: center; justify-items: center; gap: var(--stack-control); min-height: calc(var(--plot-high) + var(--space-16) + var(--space-1)); color: var(--muted); text-align: center; }
 .card-none.is-failed { color: var(--warning); }
 .card-none > p { margin: 0; }
 /* As high as the industries beside it, while it is read and once it is drawn. */

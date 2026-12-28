@@ -52,6 +52,16 @@ def test_a_reader_sees_now_then_and_the_difference_and_the_files_only_of_a_failu
         "last": "0.3.0",
         "then": 21 * MB,
         "seconds": 5,
+        "old_homes": {
+            "duckdb_tables": {"count": 63, "bytes": 7 * MB},
+            "decision_tables": {"count": 1, "bytes": MB},
+            "paths": {"count": 18, "bytes": 5 * MB},
+        },
+        "old_homes_then": {
+            "duckdb_tables": {"count": None, "bytes": 10 * MB},
+            "decision_tables": {"count": None, "bytes": None},
+            "paths": {"count": None, "bytes": None},
+        },
         "uses": [
             row | {"use": name, "bytes": now * MB, "then": then * MB, "more": (now - then) * MB}
             for name, (now, then) in given.items()
@@ -66,5 +76,14 @@ def test_a_reader_sees_now_then_and_the_difference_and_the_files_only_of_a_failu
         name: re.findall(r"[-+]?\d+\.\d", shown[name]) for name in ("fits", "gone") if name in shown
     }
     assert numbers == {"fits": ["30.0", "10.0", "+20.0"], "gone": ["0.0", "10.0", "-10.0"]}
+    assert shown["Workspace DuckDB tables"] == (
+        "| Workspace DuckDB tables | 63 | 7.0 MB | unmeasured | 10.0 MB |"
+    )
+    assert shown["Workspace decision tables"] == (
+        "| Workspace decision tables | 1 | 1.0 MB | unmeasured | unmeasured |"
+    )
+    assert shown["Registered file patterns"] == (
+        "| Registered file patterns | 18 | 5.0 MB | unmeasured | unmeasured |"
+    )
     assert "small" not in shown  # counted with the others too small to read
     assert any("data-root/odd" in line for line in lines) is failed

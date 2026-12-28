@@ -133,12 +133,11 @@ const LiveToday = (() => {
       {key: 'road', word: say('road'), face: Chart.shiftScale(top), say: (row) => row.move === 'put_off' ? '' : Chart.shift(lined(row), top), width: 'road', least: 1}, {key: 'weight', word: say('weight'), say: Board.weights, by: (row) => row.held, width: 'figures'}, change((row) => Math.abs(row.points))], 'change', html`${lead}${letGo(v)}`, v);
   }
   /* ---- the short lists of the first page, each row of which opens in the panel ---- */
-  /* The few the day moved the most, either way; the first to watch; the ten largest. */
-  const watchKey = keyOf('watch'), FEW = {biggest: 5, risks: 4, largest: 10};
+  /* The few the day moved the most, either way; the first to watch. */
+  const watchKey = keyOf('watch'), FEW = {biggest: 5, risks: 3};
   const LISTS = {
     biggest: (v) => v.compared ? moves(v).sort((a, b) => Math.abs(b.points) - Math.abs(a.points)).slice(0, FEW.biggest) : [],
     watch: (v) => v.reviewed_as?.companies || [],
-    top: (v) => [...held(v)].sort((a, b) => b.held - a.held).slice(0, FEW.largest),
   };
   const lined = (row) => ({was: row.was, held: row.held, tone: Board.toneFor(row.move)});
   const SIDES = () => [say('was'), say('now')];
@@ -148,18 +147,11 @@ const LiveToday = (() => {
   }
   const watchRows = (rows) => html`<ul class="page-rows">${rows.map((x) => Board.watched(x, watchKey(x), false))}</ul>`;
   const risks = (v) => LISTS.watch(v).length ? watchRows(LISTS.watch(v).slice(0, FEW.risks)) : '';
-  /* What each industry holds, and the ten largest. On the holdings' own page each industry stands as far as it is from its part of
+  /* What each industry holds: it stands as far as it is from its part of
    * the list the strategy picks from, the furthest over first and the two the card names in colour, and is pressed to show its
    * companies. */
-  const inSectors = (v) => v.sectors.filter((x) => x.held);
-  function heaviest(v) {
-    const first = (v.sectors || []).filter((x) => x.sector && x.held).reduce((one, x) => !one || x.held > one.held ? x : one, null);
-    return first && {name: sectorName(first), share: first.share};
-  }
-  const bySector = (v) => v.sectors?.length ? Chart.pairs({label: say('by_sector'), rows: inSectors(v).map((x) => ({name: sectorName(x), now: x.held, said: x.share}))}) : '';
   const besideList = (v) => Chart.pairs({label: say('by_sector'), act: 'today-sector',
     rows: v.sectors.filter((x) => x.held || (x.sector && x.of_list)).sort((a, b) => !a.sector - !b.sector || b.gap - a.gap).map((x) => ({key: x.held ? x.sector : '', name: sectorName(x), now: x.held, was: x.of_list, tone: x.sector && [v.apart?.most, v.apart?.least].includes(x.sector) ? 'one' : '', said: x.over, tip: `${t('workbench.page.holdings_listed')} ${x.listed} \u00b7 ${say('holdings')} ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
-  const largest = (v) => Chart.pairs({label: say('top'), rows: LISTS.top(v).map((row) => ({key: keyOf('top')(row), name: company(row), now: row.held, said: row.now}))});
   /* The industries the day moved, the furthest gone first: what each held before and holds now. */
   const sectorsMoved = (v) => Chart.pairs({label: say('by_sector'), act: 'today-sector', rows: v.sectors.filter((x) => x.share !== x.before).sort((a, b) => Math.abs(b.held - b.was) - Math.abs(a.held - a.was))
     .map((x) => ({key: x.sector, name: sectorName(x), was: x.was, now: x.held, tone: Board.toneOf(x.change), said: x.change, tip: `${x.before} \u2192 ${x.share}`, on: x.sector && x.sector === sectorOf(v)}))});
@@ -202,5 +194,5 @@ const LiveToday = (() => {
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };
-  return {whose, names, movedOf, kindWords, positions, changed, biggest, risks, bySector, heaviest, besideList, largest, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, wholeDay, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
+  return {whose, names, movedOf, kindWords, positions, changed, biggest, risks, besideList, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, wholeDay, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
 })();

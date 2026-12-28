@@ -1,7 +1,11 @@
 {
   "over": {
     "en": "{first} to {last}, {days} sessions: {came}. {led}.",
-    "zh": "{first} 至 {last}，共 {days} 个交易日：{came}。{led}。"
+    "zh": "{first} 至 {last}，共 {days} 个交易日：{came}。{led}。",
+    "one": {
+      "by": "days",
+      "en": "{first} to {last}, {days} session: {came}. {led}."
+    }
   },
   "then": {
     "en": "{a}; {b}",
@@ -12,20 +16,36 @@
     "zh": "标普 500 指数"
   },
   "ahead_a_year": {
-    "en": "{title} was ahead of {beside} by {lead} points a year, give or take {error} points: {word}",
-    "zh": "{title}年化领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"
+    "en": "{title} was ahead of {beside} by {lead} points a year, margin in points: ±{error}: {word}",
+    "zh": "{title}年化领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "one": {
+      "by": "lead",
+      "en": "{title} was ahead of {beside} by {lead} point a year, margin in points: ±{error}: {word}"
+    }
   },
   "behind_a_year": {
-    "en": "{title} was behind {beside} by {lead} points a year, give or take {error} points: {word}",
-    "zh": "{title}年化落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"
+    "en": "{title} was behind {beside} by {lead} points a year, margin in points: ±{error}: {word}",
+    "zh": "{title}年化落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "one": {
+      "by": "lead",
+      "en": "{title} was behind {beside} by {lead} point a year, margin in points: ±{error}: {word}"
+    }
   },
   "ahead_over_the_days": {
-    "en": "{title} was ahead of {beside} by {lead} points over these days, give or take {error} points: {word}",
-    "zh": "{title}区间内领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"
+    "en": "{title} was ahead of {beside} by {lead} points over these days, margin in points: ±{error}: {word}",
+    "zh": "{title}区间内领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "one": {
+      "by": "lead",
+      "en": "{title} was ahead of {beside} by {lead} point over these days, margin in points: ±{error}: {word}"
+    }
   },
   "behind_over_the_days": {
-    "en": "{title} was behind {beside} by {lead} points over these days, give or take {error} points: {word}",
-    "zh": "{title}区间内落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}"
+    "en": "{title} was behind {beside} by {lead} points over these days, margin in points: ±{error}: {word}",
+    "zh": "{title}区间内落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "one": {
+      "by": "lead",
+      "en": "{title} was behind {beside} by {lead} point over these days, margin in points: ±{error}: {word}"
+    }
   },
   "better": {
     "en": "better, by more than luck does",
@@ -41,11 +61,12 @@
   },
   "later": {
     "en": "not told apart from luck; at this lead it would take {years} years more to tell",
-    "zh": "差异不显著，按当前差距约需再积累 {years} 年数据"
-  },
-  "later_one": {
-    "en": "not told apart from luck; at this lead it would take a year more to tell",
-    "zh": "差异不显著，按当前差距约需再积累一年数据"
+    "zh": "差异不显著，按当前差距约需再积累 {years} 年数据",
+    "one": {
+      "by": "years",
+      "en": "not told apart from luck; at this lead it would take a year more to tell",
+      "zh-CN": "差异不显著，按当前差距约需再积累一年数据"
+    }
   },
   "never": {
     "en": "not told apart from luck; at this lead it would take over 50 years more to tell",
@@ -64,8 +85,8 @@
     "zh": "要求自 {asked} 起算，实际自 {day} 起算：并非每一项都有更早的行情。"
   },
   "late": {
-    "en": "The figures end on {day}, the last day all of them have.",
-    "zh": "数据截至 {day}，即各项都有行情的最后一日。"
+    "en": "The figures end on {day}, the last day all of them have; later prices stand for {further}.",
+    "zh": "数据截至 {day}，即各项都有行情的最后一日；行情更新的有：{further}。"
   },
   "left_out": {
     "en": "Sessions left out because one of them has no price: {days}.",
@@ -77,11 +98,19 @@
   },
   "replayed": {
     "en": "All of {title}'s days are a backtest, after costs of {bps} basis points a side; none was held for real.",
-    "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。"
+    "zh": "{title}的全部数据来自回测（已扣单边 {bps} 个基点的成本），并非实际持有。",
+    "one": {
+      "by": "bps",
+      "en": "All of {title}'s days are a backtest, after costs of {bps} basis point a side; none was held for real."
+    }
   },
   "over_all": {
     "en": "Over all {days} sessions they share, from {first}: {said}",
-    "zh": "按各项共有的全部 {days} 个交易日（自 {first} 起）：{said}"
+    "zh": "按各项共有的全部 {days} 个交易日（自 {first} 起）：{said}",
+    "one": {
+      "by": "days",
+      "en": "Over the {days} session they share, from {first}: {said}"
+    }
   },
   "came": {
     "en": "{title} returned {came}",
@@ -89,6 +118,10 @@
   },
   "lived": {
     "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.",
-    "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"
+    "zh": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。",
+    "one": {
+      "by": "bps",
+      "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis point a side."
+    }
   }
 }

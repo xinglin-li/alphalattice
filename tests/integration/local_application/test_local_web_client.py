@@ -12,7 +12,7 @@ import subprocess
 import sys
 import time
 from argparse import Namespace
-from contextlib import suppress
+from contextlib import redirect_stdout, suppress
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,7 +30,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
 from alphalattice.foundation.data_layer import history
-from alphalattice.interface.local_application import client, web
+from alphalattice.interface.local_application import cli_invocation, client, thin_cli, web
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
     LANGUAGE_HEADER,
@@ -1200,7 +1200,7 @@ def test_cli_attaches_to_the_existing_host_and_reopens_exact_results(
         assert answer["status"] == status and answer.get("failure_code") == failure, name
         if failure is None:
             assert "error_info" not in answer and "failure_code" not in answer
-            assert answer["detail"] == "The first workspace preparation sets up data updates."
+            assert answer["detail"].startswith("No list is chosen here, so nothing is updated")
             assert answer["inputs"] is None and answer["next_action"] is None
             assert answer == _json(live, "/api/data-update")
     assert context["actions"][0]["configured"] is (
@@ -1313,6 +1313,7 @@ _INFLIGHT_HOST_CASES = {
                 "incomplete_body",
                 "timeout_body",
                 "timeout_open",
+                "timeout_gone",
                 "body_deadline",
                 "reply",
                 "abort",
@@ -1339,7 +1340,9 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     if fault in _DETACHED_START_CASES:
         _check_detached_start(*_DETACHED_START_CASES[fault], tmp_path, monkeypatch, capsys)
         return
+    from alphalattice.interface.local_application.call_span import CALL_PATH
     from alphalattice.interface.local_application.cli import main
+    from alphalattice.interface.local_application.thin_cli import OPERATIONS_PATH
 
     if fault == "body_deadline":
         _check_loopback_body_deadline(monkeypatch)
@@ -1361,29 +1364,32 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
                 raise TimeoutError("private transport detail must not be printed")
             raise http.client.IncompleteRead(b"", 100)
 
-    timeouts, closed = ([], [])
+    requests, closed, connections = ([], [], [])
 
     class Connection:
         def __init__(self, host, port, *, timeout):
             assert host == "127.0.0.1"
             self.timeout = timeout
-            self.sent = False
+            self.path = None
 
         def connect(self):
-            pass  # The attachment probe opens the socket before a request is sent.
+            connections.append(self.timeout)
+            if fault == "timeout_gone" and self.timeout == 3.0:
+                raise ConnectionRefusedError("fixture listener has gone")
 
-        def request(self, *args, **kwargs):
-            self.sent = True
-            timeouts.append(self.timeout)
-            if fault == "timeout_open":
+        def request(self, method, path, **kwargs):
+            self.path = path
+            requests.append((path, self.timeout))
+            if fault in {"timeout_open", "timeout_gone"}:
                 raise TimeoutError("private transport detail must not be printed")
 
         def getresponse(self):
             return InterruptedResponse()
 
         def close(self):
-            if self.sent:
-                closed.append(True)
+            if self.path is not None:
+                closed.append(self.path)
+                self.path = None
 
     monkeypatch.setattr(http.client, "HTTPConnection", Connection)
     timeout_arguments = [] if fault == "timeout_body" else ["--request-timeout", "120"]
@@ -1393,8 +1399,16 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     )
     body = json.loads(capsys.readouterr().out)
     # A late answer asks once whether the Host is still up, and sends the work no second time.
-    assert code == 4 and closed == [True] * (2 if fault.startswith("timeout") else 1)
+    late = fault in {"timeout_body", "timeout_open"}
+    assert code == (5 if late else 4)
+    expected_requests = [(OPERATIONS_PATH, 120.0)]
+    if late:
+        expected_requests.append((CALL_PATH, 2.0))  # finish the invocation's span, never the work
+    assert requests == expected_requests
+    assert closed == [path for path, _ in expected_requests]
+    assert connections.count(3.0) == int(fault.startswith("timeout"))
     assert body["failure_code"] == "local_client.connection_lost_task_may_still_run"
+    assert body["outcome"] == ("NO_ANSWER" if late else "NO_HOST")
     assert body["transport_reason"] == (
         "HTTP_WAIT_EXPIRED" if fault.startswith("timeout") else "CONNECTION_INTERRUPTED"
     )
@@ -1433,8 +1447,9 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     )
     assert keyless.next_action == "RECONNECT_AND_INSPECT_SAME_TASK"
     assert "private transport detail" not in json.dumps(body)
-    assert timeouts == ([120.0, 1] if fault.startswith("timeout") else [120.0])  # the probe's
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
+    if fault == "timeout_gone":
+        return
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (
         AlternativeEvidenceArtifactStore,
     )
@@ -1480,9 +1495,56 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     )
     output = capsys.readouterr().out
     result = json.loads(output)
-    assert code == 4 and result["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION"
+    assert code == (5 if late else 4), result
+    assert result["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION"
     assert result["operation_outcome"] == "UNKNOWN" and member["committee_key"] not in output
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
+
+
+@pytest.mark.proves("local_application.a_commands_language_reaches_the_host")
+@pytest.mark.parametrize(
+    ("language_words", "encoding"),
+    [
+        pytest.param(["--lang=en"], "utf-16-le", id="english-preserves-caller-codec"),
+        pytest.param(["--lang", "zh"], "utf-8", id="chinese-uses-utf8-pipe"),
+    ],
+)
+def test_a_forwarded_pipe_uses_the_selected_language(
+    language_words: list[str], encoding: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Host's captured stream bytes reach the caller through the thin CLI."""
+    monkeypatch.setattr(thin_cli, "pipe_answer_encoding", lambda: "utf-8")
+    record = {"workspace": str(tmp_path), "token": "fixture", "instance": "fixture"}
+    replies: list[dict[str, object]] = []
+
+    def dispatch(_argv: list[str]) -> int:
+        cli_invocation.cli_print("answer")
+        return 0
+
+    def receive(_method: str, _path: str, *, body: bytes, headers: dict[str, str]) -> None:
+        del headers
+        request = json.loads(body)
+        if encoding == "utf-16-le":
+            assert request["streams"][0] == ["utf-16-le", "strict"]
+        replies.append(cli_invocation.invoke(request, tmp_path, dispatch, lambda: tmp_path))
+
+    exchange = SimpleNamespace(
+        request=receive,
+        getresponse=lambda: SimpleNamespace(
+            status=200, read=lambda: json.dumps(replies[0]).encode()
+        ),
+        close=lambda: None,
+    )
+    monkeypatch.setattr(
+        thin_cli,
+        "connect_current_host",
+        lambda _workspace, _timeout, *, mode: thin_cli.HostContact("SERVING", record, exchange),
+    )
+    with TextIOWrapper(BytesIO(), encoding="utf-16-le", errors="strict", newline="\n") as pipe:
+        with redirect_stdout(pipe):
+            code = thin_cli.invoke(["--workspace", str(tmp_path), *language_words, "task", "list"])
+        assert code == 0
+        assert pipe.buffer.getvalue().decode(encoding).splitlines() == ["answer"]
 
 
 def _check_inflight_host_loss(tmp_path, monkeypatch, end, state, code):

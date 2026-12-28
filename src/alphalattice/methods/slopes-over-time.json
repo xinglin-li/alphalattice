@@ -1,0 +1,99 @@
+{
+ "id": "slopes-over-time",
+ "version": 1,
+ "name": {
+  "en": "Return regression with Newey–West standard errors",
+  "zh": "采用 Newey–West 稳健标准误的收益率回归"
+ },
+ "question": {
+  "en": "Which returns move together, and by how much?",
+  "zh": "哪些收益率与研究对象联动？联动幅度有多大？"
+ },
+ "asks": {
+  "en": [
+   "regression",
+   "beta",
+   "Newey-West",
+   "HAC",
+   "R squared",
+   "factor exposure"
+  ],
+  "zh": [
+   "回归",
+   "贝塔",
+   "拟合优度",
+   "随什么波动"
+  ]
+ },
+ "gives": {
+  "en": "Regression coefficients and the share of return variation the model explains.",
+  "zh": "各项回归系数及模型可解释的收益率波动比例。"
+ },
+ "how": {
+  "en": "Fit daily returns by least squares. Add the market, the sector excluding the stock itself, then the other assets in order. Compute Newey–West standard errors with the authors’ lag rule. Estimate the slope separately for the latest {lately} sessions and the preceding {year} sessions.",
+  "zh": "用最小二乘法拟合日收益率，依次纳入大盘、剔除该股后的行业和其他标的的收益率。按 Newey–West 规则确定滞后阶数，估计稳健标准误。另将最近 {lately} 个交易日与此前 {year} 个交易日分开估计斜率。"
+ },
+ "numbers": {
+  "lately": "alphalattice.tools.relate.work:LATELY",
+  "year": "alphalattice.tools.relate.work:YEAR",
+  "least": "alphalattice.protocols.plugin_contract.readers:LEAST"
+ },
+ "sources": [
+  "newey87",
+  "newey94"
+ ],
+ "library": [
+  "statsmodels.regression.linear_model.OLS",
+  "statsmodels.stats.sandwich_covariance.cov_hac"
+ ],
+ "why": {
+  "en": "Volatility clustering can make conventional standard errors too small.",
+  "zh": "日收益率的波动常集中在某些时段，普通标准误可能偏小。"
+ },
+ "aside": {
+  "en": "Conventional least-squares standard errors.",
+  "zh": "普通最小二乘法的标准误。"
+ },
+ "assumes": {
+  "en": "The same linear relationship holds on rising and falling days.",
+  "zh": "上涨日和下跌日适用同一线性关系。"
+ },
+ "fails": {
+  "when": {
+   "en": "Returns can track the market more closely on down days.",
+   "zh": "下跌时的联动可能强于上涨时。"
+  },
+  "seen": {
+   "en": "The average return on the market’s worst days differs markedly from the regression estimate.",
+   "zh": "大盘表现最差时，实际平均收益率明显偏离回归估计值。"
+  },
+  "then": {
+   "en": "Examine the market’s worst days separately.",
+   "zh": "单独查看大盘大跌日的表现。"
+  }
+ },
+ "needs": {
+  "en": "At least {least} common sessions are required. Comparing slopes requires the latest {lately} sessions and the preceding {year}.",
+  "zh": "至少需要 {least} 个共同交易日。比较斜率变化时，需要最近 {lately} 个交易日和此前 {year} 个交易日。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "A manual calculation follows the published formula.",
+    "zh": "按论文公式手工复算。"
+   },
+   "test": "tests/unit/validation/test_slopes.py::test_a_slope_and_its_error_are_what_the_formula_gives_by_hand"
+  },
+  {
+   "against": {
+    "en": "The check uses a known change in slope.",
+    "zh": "用预先设定的斜率变化核对结果。"
+   },
+   "test": "tests/unit/tools/relate/test_work.py::test_a_slope_of_the_last_quarter_is_set_against_the_year_before_it"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.slopes:slopes_over_time",
+  "alphalattice.capabilities.validation.screening_statistics:newey_west_lag"
+ ]
+}

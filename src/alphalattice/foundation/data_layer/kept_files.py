@@ -12,11 +12,12 @@ once its upgrade family has moved them; the files it wrote before stay where the
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
 import alphalattice.foundation.data_layer.arrays as arrays
+from alphalattice.foundation.data_layer.array_uses import DOCUMENT
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
 
@@ -74,6 +75,19 @@ def held(query: Read, workspace_id: str) -> dict[str, str]:
     return _newest(query, workspace_id, "")
 
 
+def bodies(
+    root: Path, query: Read, workspace_id: str, folder: str
+) -> tuple[tuple[str, str, str], ...]:
+    """Each file kept under `folder`, however deep: its name, the digest of its newest bytes and
+    the artifact that holds them, for a process that reads them where they lie."""
+    found = []
+    for name, digest in _newest(query, workspace_id, f"{folder}/").items():
+        known = arrays.profile(query, digest)
+        if known is not None and arrays.in_place(root, query, known["artifact_id"], digest):
+            found.append((name, digest, str(known["artifact_id"])))
+    return tuple(found)
+
+
 def known(query: Read, workspace_id: str) -> set[str]:
     """The names the log has any event for under the workspace, removed ones included."""
     prefix = subject(workspace_id, "")
@@ -115,9 +129,25 @@ def keep(
     event already names these bytes. Returns the digest. Not `durable`, the caller flushes;
     `rewrite` records the event even then, so this write is the file's newest (a move that
     keeps a store's write order)."""
-    digest: str = arrays.keep_packed(root, log, data, workspace=workspace_id, durable=durable)
+    digest: str = arrays.keep_packed(
+        root, log, data, use=DOCUMENT, workspace=workspace_id, durable=durable
+    )
     index(log, workspace_id, name, digest, rewrite=rewrite)
     return digest
+
+
+def keep_set(
+    root: Path, log: HostLog, workspace_id: str, files: Mapping[str, bytes | memoryview]
+) -> None:
+    """Keep several files as one change: every body first, then all their names in one unit of the
+    log, so a reader finds each of them or none."""
+    digests = {
+        name: arrays.keep_packed(root, log, data, use=DOCUMENT, workspace=workspace_id)
+        for name, data in files.items()
+    }
+    with log.unit():
+        for name, digest in digests.items():
+            index(log, workspace_id, name, digest)
 
 
 def index(
@@ -152,6 +182,86 @@ def remove(log: HostLog, workspace_id: str, name: str) -> None:
             workspace=workspace_id,
             node="host",
         )
+
+
+class Alone(NamedTuple):
+    """What a folder of kept files holds that nothing else does."""
+
+    names: tuple[str, ...]
+    """The files kept there now."""
+    bodies: dict[str, tuple[str, int]]
+    """Each stored body one of its files has or had, and nothing outside the folder holds: its
+    digest and its bytes, by artifact."""
+
+
+def alone(query: Read, workspace_id: str, inside: str) -> Alone:
+    """What forgetting the workspace's kept files under `inside` would take. A workspace holds a
+    kept file's body while one of its files still is that body, so one that forgot the file since
+    holds it no more; every other root holds as `live_ref` says."""
+    prefix = subject(workspace_id, "")
+    folder = f"{inside.rstrip('/')}/"
+    newest: dict[str, str | None] = {}
+    had: dict[str, None] = {}
+    for found, attrs in query(
+        "SELECT subject_id, attrs FROM event WHERE type = ? AND subject_id >= ?"
+        " AND subject_id < ? ORDER BY seq",
+        (EVENT, prefix + folder, prefix + folder + "\uffff"),
+    ):
+        digest = json.loads(attrs)["digest"]
+        newest[str(found).removeprefix(prefix)] = digest
+        if digest is not None:
+            had[digest] = None
+    standing: dict[str, set[str]] = {}
+
+    def holds(root: str, digest: str) -> bool:
+        if root not in standing:
+            files = held(query, root).items()
+            standing[root] = {
+                one for name, one in files if root != workspace_id or not name.startswith(folder)
+            }
+        return digest in standing[root] or not _named(query, root, digest)
+
+    bodies = {}
+    for digest in had:
+        for artifact, size in query(
+            "SELECT artifact_id, size_bytes FROM artifact WHERE content_digest = ?"
+            " AND body_state = 'present' AND json_extract(shape, '$.kind') = ?",
+            (digest, arrays.PACKED),
+        ):
+            roots = query(
+                "SELECT root_kind, root_id FROM live_ref WHERE artifact_id = ?", (artifact,)
+            )
+            if not any(kind != "workspace" or holds(str(root), digest) for kind, root in roots):
+                bodies[str(artifact)] = digest, int(size)
+    return Alone(tuple(name for name, one in newest.items() if one is not None), bodies)
+
+
+def _named(query: Read, workspace_id: str, digest: str) -> bool:
+    """Whether one of the workspace's kept files ever was this body: a hold on one that never was
+    is another owner's."""
+    prefix = subject(workspace_id, "")
+    return bool(
+        query(
+            "SELECT 1 FROM event WHERE type = ? AND subject_id >= ? AND subject_id < ?"
+            " AND json_extract(attrs, '$.digest') = ? LIMIT 1",
+            (EVENT, prefix, prefix + "\uffff", digest),
+        )
+    )
+
+
+def forget(log: HostLog, workspace_id: str, inside: str) -> tuple[str, ...]:
+    """Remove every kept file under `inside` and collect what `alone` finds, in one unit, each
+    body queued for its deletion. Returns the bodies' artifacts; a second time finds none."""
+    with log.unit():
+        found = alone(log.read, workspace_id, inside)
+        for name in found.names:
+            remove(log, workspace_id, name)
+        log.record_set(
+            [("artifact.collected", ("artifact", one), {}, None) for one in found.bodies]
+        )
+        log.queue_deletions([(f"blobs/{one}", "blob") for one in found.bodies], "forgotten")
+    log.flush()
+    return tuple(found.bodies)
 
 
 def _register(log: HostLog) -> None:

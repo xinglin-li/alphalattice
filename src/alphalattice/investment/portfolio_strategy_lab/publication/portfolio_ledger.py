@@ -25,6 +25,7 @@ from alphalattice.control.workspace_runtime.content_store import (
 )
 from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
 from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer.array_uses import PORTFOLIO_STUDY
 from alphalattice.foundation.data_layer.root import link_body
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     PortfolioBenchmarkComparison,
@@ -116,7 +117,7 @@ def _door_body(content_digest: str) -> Path | None:
 def _retain_door_columns(columns: Mapping[str, npt.NDArray[Any]]) -> str | None:
     """Keep a workspace citation only if the array owner admits this exact layout."""
     try:
-        return str(history.keep_array(columns, require_workspace=True))
+        return str(history.keep_array(columns, use=PORTFOLIO_STUDY, require_workspace=True))
     except DataError as error:
         if error.failure.code != "data_layer.array_digest_reused":
             raise

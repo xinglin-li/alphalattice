@@ -1,0 +1,86 @@
+{
+ "id": "worst-days-and-months",
+ "version": 1,
+ "name": {
+  "en": "Worst days and months",
+  "zh": "单日大跌与最差月份"
+ },
+ "question": {
+  "en": "How frequent were large daily losses, and how severe were the worst months?",
+  "zh": "单日大跌有多频繁？表现最差的月份跌了多少？"
+ },
+ "asks": {
+  "en": [
+   "expected shortfall",
+   "ES",
+   "CVaR",
+   "tail loss",
+   "worst month",
+   "how bad does it get"
+  ],
+  "zh": [
+   "预期损失",
+   "尾部亏损",
+   "最差的月份",
+   "最坏会亏多少"
+  ]
+ },
+ "gives": {
+  "en": "The frequency of large daily losses and the returns in the worst months.",
+  "zh": "单日大跌的频率和表现最差月份的收益率。"
+ },
+ "how": {
+  "en": "Count daily returns at or below {fall:.0%}. Rank complete months by return. Report the lowest monthly return and the average of the worst months, taking one in {months} and rounding the count up.",
+  "zh": "统计日收益率不高于 {fall:.0%} 的天数。将完整月份按收益率从低到高排序，报告最低月收益率和最差一组月份的平均收益率。入选月数按每 {months} 个月取一个计算，向上取整。"
+ },
+ "numbers": {
+  "fall": "alphalattice.tools.look.work:FALL",
+  "months": "alphalattice.tools.look.work:MONTHS"
+ },
+ "ours": {
+  "en": "These figures describe observed losses. They do not predict losses beyond a threshold.",
+  "zh": "这些统计量描述历史损失，不能用来预测超过某一界限后的亏损。"
+ },
+ "why": {
+  "en": "The average describes a typical bad month. The minimum describes a single extreme.",
+  "zh": "均值反映较差月份通常的损失，最低值只反映最差的一个月。"
+ },
+ "aside": {
+  "en": "A loss estimate based on a normal distribution.",
+  "zh": "按正态分布估计的损失。"
+ },
+ "assumes": {
+  "en": "Future declines resemble those in the sample.",
+  "zh": "假定未来的下跌与历史相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "Even ten years of data contain few extreme months.",
+   "zh": "即使有十年数据，极端月份也很少。"
+  },
+  "seen": {
+   "en": "Check how many months enter the average.",
+   "zh": "查看计算均值所用的月份数。"
+  },
+  "then": {
+   "en": "Review the portfolio’s historical decline scenarios in the risk analysis.",
+   "zh": "查看组合风险分析中的历史下跌情景。"
+  }
+ },
+ "needs": {
+  "en": "The monthly figures require at least {months} complete months.",
+  "zh": "月度指标至少需要 {months} 个完整月份。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The check compares the results with a manual count on simulated monthly data.",
+    "zh": "用模拟月度数据手工复算。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_young_share_has_no_swing_of_a_year_and_no_return_before_its_first_price"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.look.work:_moves"
+ ]
+}

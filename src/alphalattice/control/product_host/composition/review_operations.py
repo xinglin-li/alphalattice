@@ -39,6 +39,7 @@ from alphalattice.control.product_host.composition.roads import ROAD_STEP
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.project_instructions import Work, look_behind
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
     BookSelector,
     PortfolioEvidenceReviewError,
@@ -128,17 +129,13 @@ def execute(
             if isinstance(selector, TryoutSelector):
                 if request.task_id is None:
                     return refused("agent_bundle.analyst_task_required")
-                offered = selector.analyst_request(
+                directory = selector.analyst_directory(
                     operations.workspace_session.workspace, request.task_id
                 )
-                directory = offered["bundle_directory"]
                 if bundle_directory_key(request.bundle_directory) != bundle_directory_key(
-                    directory
+                    str(directory)
                 ):
-                    return {
-                        **refused("tryout.analyst_directory_not_offered"),
-                        "next_requests": {"analyst_bundle": offered},
-                    }
+                    return refused("tryout.analyst_directory_not_offered")
             # A role's view of the date's positions, its floor or review route.
             dated = None
             if request.task_id is not None:
@@ -230,12 +227,20 @@ def execute(
             result = committee.issued(store, _review_outcome_body(prepared), now, file)
             if dated is not None and route and result.get("status") == "AGENT_BUNDLE_READY":
                 result["agent_type"] = committee.bundle_agent_type(result["agent_role"])
+            goal = getattr(REQUEST_PROVENANCE.get(), "goal_id", None)
+            task = request.task_id or getattr(selector, "update_task_id", None)
+            member = result.get("agent_type") or committee.reader_of(request.agent_role)
+            read: list[Work] = []
             for bundle in result.get("parts", (result,)):
                 if bundle is not result:
                     committee.issued(store, bundle, now, file)
                 reference = bundle.get("bundle_reference")
                 if bundle.get("status") == "AGENT_BUNDLE_READY" and isinstance(reference, str):
                     operations.dispatcher.admit_reader(reference, seconds=_BUNDLE_READER_SECONDS)
+                    of = (None if one is None else str(one) for one in (goal, task))
+                    read.append(Work("bundle", reference, member, *of))
+            if read:
+                look_behind(workspace, *read)
             return _of_its_day(operations, book, result)
         case "AGENT_ANSWER_SUBMIT":
             result = submit_agent_answer(operations, request, caller, _selector)
@@ -324,7 +329,7 @@ def execute(
                 if holder is not None:
                     return {
                         **refused("road.update_held"),
-                        "next_requests": {"holding_road": holder.run_request()},
+                        "next_requests": operations.review.review_offer(selector),
                     }
             outcome = operations.review.refresh_evidence(
                 dispatcher=operations.dispatcher,
@@ -354,12 +359,14 @@ def execute(
                 body["next_requests"] = {
                     **(outcome.next_requests or {}),
                     **(packets or carried),
+                    **operations.review.review_offer(chosen),
                 }
             return _of_its_day(operations, book, body)
         case "EVIDENCE_PREVIEW":
             try:
-                preview = operations.review.preview_evidence(selector, caller=caller)
-                return _of_its_day(operations, book, preview)
+                return operations.review.preview_evidence(
+                    selector, caller=caller, name_day=ROAD_STEP.get() is None
+                )
             except DataError as error:
                 if error.failure.code != "data_layer.knowledge_snapshot_missing":
                     raise

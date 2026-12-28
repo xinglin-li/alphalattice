@@ -92,16 +92,16 @@ class Session:
         client = params.get("clientInfo") or meta.get(META + "clientInfo") or {}
         if client:
             self.codex = str(client.get("name")).lower().startswith("codex")
-        serves = self.codex and os.name == "nt"  # the server's own rule, `tools_for`
-        tools = [dict(tool) for tool in self.tools if serves or tool["name"] != "serve_workspace"]
-        for tool in tools:
-            if tool["name"] == "bundle_submit" and not self.codex:
+        tools = [dict(tool) for tool in self.tools]
+        for tool in tools:  # the server's own rule, `tools_for`
+            if tool["name"] in ("bundle_submit", "committee_submit") and not self.codex:
                 tool.pop("annotations", None)
-            if tool["name"] == "wait_task" and not self.codex:  # a first use's steps are Codex's
-                given = dict(tool["inputSchema"])
-                given["properties"] = {k: v for k, v in given["properties"].items() if k != "step"}
-                given["required"] = ["task_id", "deadline_seconds"]
-                tool |= {"inputSchema": given, "annotations": {"readOnlyHint": True}}
+            elif tool["name"] == "run" and self.codex:
+                tool["annotations"] = {
+                    **tool["annotations"],
+                    "destructiveHint": False,
+                    "openWorldHint": False,
+                }
         version = meta.get(META + "protocolVersion")
         if version is None and method == "initialize":
             asked = params.get("protocolVersion")
@@ -512,7 +512,7 @@ def main(python: str, index: str, packed: str) -> None:
     release += ["--python", python, "--from", selector or f"./{names[0]}"]
     release += ["--with-requirements", requirements, "--constraints", requirements]
     release += ["--overrides", overrides, "python", "-I", "-c"]
-    tools = json.loads(bz2.decompress(base64.b64decode(packed)))
+    tools = json.loads(bz2.decompress(base64.urlsafe_b64decode(packed)))
     session = Session(sys.stdout.buffer, version, tools)
     start = Start(session, uv, project, tempfile.mkdtemp(prefix="alphalattice-boot-"))
     files = list(zip(names, pinned[::2], pinned[1::2], strict=True))

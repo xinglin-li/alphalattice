@@ -32,6 +32,8 @@ from alphalattice.foundation.feature_engine.runtime.past_rows import (
     SectorsAt,
     Written,
     builds,
+    built_by,
+    holds_rows,
     past_rows,
     sectors_at,
     written_since,
@@ -241,17 +243,20 @@ def _read(
     # The market's own tables stay unbound: this reads the features and the sector journal alone.
     with market.database.read_transaction(bind_relations=False) as connection:
         sectors = sectors_at(connection, listings, moments)
+        held_rows = holds_rows(connection)
     ready = (
         _Ready.of(run, at, sectors[run.known_us], manifest, listings)
         for run, at in zip(runs, held, strict=True)
     )
     made, refused = _until_refused(ready)
-    for stretch in _stretches([(day, run) for run in made for day in run.run.days]):
+    asked = [(day, run) for run in made for day in run.run.days]
+    # Where no row is held a stretch works each listing out from its whole history, so one does.
+    for stretch in _stretches(asked, _BATCH if held_rows else len(asked)):
         # Closed before a day is handed out: a writer waits for every reader, and whoever asked
         # for the days may be long over each.
         with market.database.read_transaction(bind_relations=False) as connection:
             values, unread = _factor_values(
-                feature, manifest, connection, stretch, listings, now_us
+                feature, manifest, connection, stretch, listings, now_us, held=held_rows
             )
         for (day, run), factors in zip(stretch, values, strict=False):
             yield run.day(day, factors, feature, listings, lived=known[day][1])
@@ -336,15 +341,15 @@ class _Ready:
 type _Stretch = list[tuple[date, _Ready]]
 
 
-def _stretches(days: _Stretch) -> Iterator[_Stretch]:
+def _stretches(days: _Stretch, batch: int) -> Iterator[_Stretch]:
     """The days in stretches one read of factor rows takes: rising, and none longer than
-    `_BATCH` sessions with the sessions between its days."""
+    `batch` sessions with the sessions between its days."""
     stretch: _Stretch = []
     for day, run in days:
         if stretch and not (
             stretch[-1][0] < day
-            and len(stretch) < _BATCH
-            and day - stretch[0][0] < timedelta(days=_BATCH * 3 // 2)
+            and len(stretch) < batch
+            and day - stretch[0][0] < timedelta(days=batch * 3 // 2)
         ):
             yield stretch
             stretch = []
@@ -583,23 +588,29 @@ def _factor_values(
     stretch: _Stretch,
     listings: Sequence[str],
     now_us: int,
+    *,
+    held: bool,
 ) -> tuple[FloatArray, DataError | None]:
     """The stretch's factor values, by day, listing and factor, each day as the workspace held
-    it at its moment; the days before the first refused one, and its refusal, if any."""
+    it at its moment; the days before the first refused one, and its refusal, if any. `held` is
+    whether the workspace has any factor row (`holds_rows`)."""
     catalog = feature._resolve_installed_catalog()
     factor_ids = tuple(catalog.factor_ids)
     values = np.full((len(stretch), len(listings), len(factor_ids)), np.nan)
     axis = np.asarray([day for day, _ in stretch], dtype="datetime64[D]")
-    stored = feature.feature_rows(
-        catalog_hash=catalog.binding.catalog_hash,
-        factor_ids=factor_ids,
-        include_lineage=False,
-        listing_ids=listings,
-        start=stretch[0][0],
-        end=stretch[-1][0],
-        _connection=connection,
-    )
-    if stored.num_rows:
+    made = builds(connection, now_us)
+    if not held and not made.began.size:
+        return values[:0], _not_prepared()
+    if held:
+        stored = feature.feature_rows(
+            catalog_hash=catalog.binding.catalog_hash,
+            factor_ids=factor_ids,
+            include_lineage=False,
+            listing_ids=listings,
+            start=stretch[0][0],
+            end=stretch[-1][0],
+            _connection=connection,
+        )
         sessions = stored.column("session_date").to_numpy().astype("datetime64[D]")
         rows = np.searchsorted(axis, sessions)
         asked = axis[rows] == sessions
@@ -607,9 +618,20 @@ def _factor_values(
         columns = np.searchsorted(np.asarray(listings, dtype=object), names)
         for lane, factor in enumerate(factor_ids):
             values[rows[asked], columns, lane] = stored.column(factor).to_numpy()[asked]
-    made = builds(connection, now_us)
     known = {day: run.run.known_us for day, run in stretch}
-    since = written_since(connection, listing_ids=listings, known=known, made=made, now_us=now_us)
+    try:
+        since = (
+            written_since(connection, listing_ids=listings, known=known, made=made, now_us=now_us)
+            if held
+            else built_by(
+                connection,
+                listing_ids=listings,
+                parts=feature._resolve_catalog_layer().part_hashes,
+                known=known,
+            )
+        )
+    except DataError as error:
+        return values[:0], error
     for run in dict.fromkeys(run.run for _, run in stretch):
         written = {
             part: sessions
@@ -673,7 +695,7 @@ def _give_back(
 
 def _not_prepared() -> DataError:
     return DataError(
-        "the workspace holds no list of names yet", code="strategy_days.workspace_not_prepared"
+        "the workspace is not prepared yet", code="strategy_days.workspace_not_prepared"
     )
 
 

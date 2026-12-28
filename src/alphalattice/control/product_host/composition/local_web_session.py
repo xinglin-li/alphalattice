@@ -139,8 +139,6 @@ from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
 from alphalattice.interface.local_application import native_setup
 from alphalattice.interface.local_application.activity import (
     READ_OPERATIONS,
-    ActivityReadQuery,
-    ExternalActivityReadQuery,
     refusal_code,
     returned_status,
 )
@@ -700,13 +698,17 @@ class LocalPortfolioWebSession:
 
     def _release_review_runtime(self) -> None:
         """Release the workspace's own Evidence runtime until the next review uses it."""
-        authority = self.review_authority
-        if self._workspace_review_authority and authority is not None:
-            assert self.operations is not None
-            self.operations.release_idle_review()
-            self.review_authority = None
-            if authority.evidence_runtime is not None:
-                authority.evidence_runtime.close()
+        if not self._workspace_review_authority or self.review_authority is None:
+            return
+        assert self.operations is not None
+
+        def beside() -> EvidenceReviewAuthority | None:
+            authority, self.review_authority = self.review_authority, None
+            return authority
+
+        authority = self.operations.release_idle_review(beside)
+        if authority is not None and authority.evidence_runtime is not None:
+            authority.evidence_runtime.close()
 
     def _suspend_workspace(self) -> None:
         kept, self._kept = self._kept, None
@@ -1055,6 +1057,7 @@ class LocalPortfolioWebSession:
         self.operations.day_shown = self.forward_prewarm.wake
         attach_native_usage(self, self.operations, activity)
         web_application = build_local_web_application(operations=self.operations, activity=activity)
+        web_application.workbench_session = self.operations.goals.workbench_session
         web_application.admission = self.dispatcher.admit_request
         # The HTTP scope holds off trimming. Its workspace admission reopens the writer.
         web_application.request_scope = partial(
@@ -1087,6 +1090,7 @@ class LocalPortfolioWebSession:
             self._publish_connection(web_application, url, activity.serving_host)
         self.resumed_task_ids = self.resume()
         self.operations.hand_backup_on()  # what an update left to copy, behind the resumed Tasks
+        self.operations.settle_interrupted_ends()
         # A Codex lead's wake whose Task ended, stopped or deferred while no Host ran (WAKE), and
         # each road due walked on: what finished is reused, a resumed Task joined.
         activity.replay_wakes()
@@ -1423,8 +1427,8 @@ class LocalPortfolioWebSession:
             quiet = self.operations.stop_first_use_packs(remaining()) and quiet
             quiet = self.operations.goal_ends.close(remaining()) and quiet
             quiet = self.operations.work_notes.close(remaining()) and quiet
-            if (behind := self.operations._years_behind) is not None:
-                quiet = behind.close(remaining()) and quiet
+            for behind in (self.operations._years_behind, self.operations._reported_figures):
+                quiet = (behind is None or behind.close(remaining())) and quiet
             self.operations.stop_statements()
         if self.operations is not None and (automation := self.operations._automation) is not None:
             quiet = automation.close(timeout=remaining()) and quiet
@@ -1772,6 +1776,7 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/strategy/days", "STRATEGY_DAYS"),
     ("POST", "/api/data/take", "DATA_TAKE"),
     ("POST", "/api/strategy/judge", "STRATEGY_JUDGE"),
+    ("POST", "/api/strategy/reproduce", "STRATEGY_REPRODUCE"),
     ("GET", "/api/strategy/watch", "STRATEGY_WATCH"),
     ("GET", "/api/feature-research", "FEATURE_EXTENSIONS"),
     ("GET", "/api/feature-research/review", "FEATURE_REVIEW"),
@@ -1957,7 +1962,12 @@ def build_local_web_application(
     if activity is not None:
         web.wake_delivery = activity.wake_delivery
         web.session_asking, web.session_told = activity.session_asking, activity.session_told
-        _activity_routes(web, activity)
+        from ..workbench.shown import serve_shown_pages  # lazy: a served Host alone
+
+        serve_shown_pages(web, activity, operations)
+    from ..scripts.runs import serve_script_runs  # lazy: a served Host alone
+
+    serve_script_runs(web, operations)
     _native_session_routes(web, operations)
     session = operations.workspace_session
     mount_sector_development_publish(web, session.workspace, session.mutation_gate)
@@ -2083,6 +2093,18 @@ def build_local_web_application(
         from .record_operations import read_workbench_record  # lazy: the entries' records, on use
 
         return operations.work_notes.shown(read_workbench_record(operations, query))
+
+    @web.route("GET", "/api/workbench/team")
+    def _workbench_team(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_team import read_workbench_team  # lazy: the kept versions, on use
+
+        return read_workbench_team(query)
+
+    @web.route("GET", "/api/workbench/plugins")
+    def _workbench_plugins(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
+        from .workbench_plugins import read_workbench_plugins  # lazy: every owner's list, on use
+
+        return read_workbench_plugins(operations, query)
 
     @web.route("GET", "/api/workbench/process")
     def _workbench_process(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
@@ -2860,22 +2882,6 @@ def _native_session_event(
         return native_setup.files_unavailable(
             error, project=project or workspace, workspace=workspace
         )
-
-
-def _activity_routes(web: LocalWebApplication, activity: WorkspaceActivity) -> None:
-    """The browser's bounded activity feed and the declared sessions' readback. Reads never
-    record; a client reads the feed and declares its events as operations."""
-
-    def _read(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
-        return activity.read(ActivityReadQuery.from_query(query))
-
-    web.route("GET", "/api/activity")(_read)
-
-    # The declared sessions' own readback (the Team page's owner read): one kind, walked back.
-    def _read_external(query: Mapping[str, list[str]], _payload: dict[str, Any]) -> object:
-        return activity.read_external(ExternalActivityReadQuery.from_query(query))
-
-    web.route("GET", "/api/activity/external")(_read_external)
 
 
 _REVIEW_SELECTOR_FIELDS = (

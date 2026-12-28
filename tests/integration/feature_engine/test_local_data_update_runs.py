@@ -36,7 +36,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
     read_workspace_inputs,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.data_layer.history import held
+from alphalattice.foundation.data_layer.history import data_root, held
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildStatus,
@@ -60,6 +60,7 @@ from alphalattice.kernel.identity import blake3_filename
 from tests._support import development_universe, sufficient_universe
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import BOOK
+from tests._support.storage_place_checks import assert_storage_places_known
 from tests.portfolio_strategy_lab.host_requests import _json, _request
 from tests.portfolio_strategy_lab.local_web_support import (
     InstalledAgent,
@@ -1082,7 +1083,7 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
             en = (
                 "Data issues decided by the shipped default rule: 1 decided within 10 cases and 2% "
                 f"of names, {held} held from an earlier decision; full-history audits: {audits}. "
-                f"{names} names remain in the research population."
+                f"Remaining research population (names): {names}."
             )
             zh = (
                 "由内置默认规则决定的数据问题：1 个在 10 个案例与 2% 名称的上限内决定，"  # noqa: RUF001
@@ -2334,15 +2335,19 @@ def _research_update_task(service, data_task: UUID, root: Path) -> tuple[object,
 def _cancelled_cycle(tmp_path_factory, qualified, root: Path) -> dict[str, object]:
     """Run one maintenance cycle to its first listing and cancel it at the safe checkpoint."""
     from alphalattice.control.product_host.maintenance import data_update
+    from alphalattice.control.workspace_runtime.network_access import set_network_access
+    from alphalattice.kernel.config import Change, override
 
     workspace = tmp_path_factory.mktemp("cancelled-cycle") / "workspace"
     shutil.copytree(qualified, workspace)
     manifest = bind_existing_data_workspace(workspace)
     admit_market_fixture(workspace, manifest.workspace_id)
     provider = recording_provider()
-    # A network provider's cycles stop between chunks, where the cancel lands.
+    # A network provider's cycles stop between chunks, where the cancel lands; it needs the yes.
     provider.fetches_locally = False
-    with pytest.MonkeyPatch.context() as monkeypatch:
+    online = Change("a-remote-sources-yes", {"ALPHALATTICE_NETWORK_DISABLED": "0"})
+    with pytest.MonkeyPatch.context() as monkeypatch, override(online):
+        set_network_access(workspace, enabled=True, now=datetime.now(UTC))
         monkeypatch.setattr(data_update, "_MAINTENANCE_CYCLE_LISTINGS", 1)
         service = data_update_session(workspace, manifest, provider=provider)
         service.start()
@@ -2435,6 +2440,7 @@ def test_an_honoured_cancel_marks_its_cycle_at_the_safe_checkpoint(cancelled_cyc
     assert cycle.failure_code == "workspace_maintenance.cancelled_at_safe_checkpoint"
     assert cycle.phase.value == "market_data" and cycle.retry_after_at is None
     assert cancelled["fetched"]
+    assert_storage_places_known(tmp_path / "workspace", data_root())
 
 
 @pytest.mark.proves("data_platform.recording_a_cancellation_twice_adds_nothing")

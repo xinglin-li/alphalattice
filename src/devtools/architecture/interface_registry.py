@@ -14,9 +14,17 @@ from typing import Any, cast
 from griffe import Alias, find_breaking_changes, visit
 from pydantic import BaseModel, TypeAdapter
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import REQUESTS_RESOURCE
 from alphalattice.interface.local_application.answers import ANSWERS
 from alphalattice.interface.local_application.cli_contract import SAID_FIELDS
 from alphalattice.interface.local_application.cli_invocation import ForwardedCli
+from alphalattice.interface.local_application.cli_profile import (
+    COMMAND_EXAMPLES,
+    STRATEGY_FILE_ARGUMENTS,
+    option_conditions,
+    reference_words,
+    registered_commands,
+)
 from alphalattice.interface.local_application.operations import GRAMMAR, OPERATIONS, fields
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
@@ -271,7 +279,9 @@ def inventory_text(root: Path) -> str:
     return json.dumps(interface_inventory(root), indent=2, sort_keys=True) + "\n"
 
 
-def _command_arguments(table: dict[str, Any], operation: str) -> list[str]:
+def _command_arguments(
+    table: dict[str, Any], operation: str, command: str, guide: dict[str, Any] | None
+) -> list[str]:
     """Render the registered position, flags and required alternatives for one command form."""
     shape = table["fields"][operation]
     flags = table["flags"]
@@ -279,6 +289,8 @@ def _command_arguments(table: dict[str, Any], operation: str) -> list[str]:
     required = set(shape["required"])
     alternatives = table["alternatives"].get(operation, [])
     choices = {field for option in alternatives for field in option}
+    conditions = option_conditions(command, table, "en", guide)
+    conditional = {name for fields in conditions for name in fields}
 
     def argument(field: str) -> str:
         label = flags[field]
@@ -289,7 +301,11 @@ def _command_arguments(table: dict[str, Any], operation: str) -> list[str]:
         ("Required", required),
         ("Optional", set(shape["allowed"]) - required - choices - SAID_FIELDS),
     ):
-        fields = dict.fromkeys(argument(field) for field in shape["allowed"] if field in selected)
+        fields = dict.fromkeys(
+            argument(field)
+            for field in shape["allowed"]
+            if field in selected and argument(field).strip("`") not in conditional
+        )
         if fields:
             lines.append(f"- {label} {', '.join(fields)}.")
     forms = list(
@@ -300,6 +316,24 @@ def _command_arguments(table: dict[str, Any], operation: str) -> list[str]:
     elif forms:
         picked = " or ".join(f"({form})" for form in forms)
         lines.append(f"- Supply one set of arguments {picked}.")
+    lines.extend(
+        f"- {', '.join(f'`{name}`' for name in group)}. {words}"
+        for group, words in conditions.items()
+    )
+    if guide is not None:
+        notes = {
+            argument(name): " ".join(
+                part
+                for part in (
+                    table["descriptions"].get(name),
+                    table["limits"].get(name),
+                )
+                if part
+            )
+            for name in shape["allowed"]
+            if name not in SAID_FIELDS
+        }
+        lines.extend(f"  - {name} — {note}" for name, note in notes.items() if note)
     return lines or ["This command has no command-specific arguments."]
 
 
@@ -308,15 +342,43 @@ def command_reference_text(root: Path) -> str:
     table = json.loads((root / COMMAND_TABLE).read_text(encoding="utf-8"))
     sections: dict[str, list[str]] = {group: [] for group, _ in table["help_groups"]}
     group_of = {noun: group for group, nouns in table["help_groups"] for noun, _ in nouns}
-    for command, operations in sorted(table["commands"].items()):
+    requested = json.loads((root / REQUESTS_RESOURCE).read_text(encoding="utf-8"))
+    captures = json.loads((root / COMMAND_EXAMPLES).read_text(encoding="utf-8"))
+    guides = {
+        name: row["reference"] for name, row in requested["commands"].items() if "reference" in row
+    }
+    local = {
+        " ".join(words): row
+        for words, row in registered_commands().local.items()
+        if " ".join(words) in guides
+    }
+    if set(guides) != set(captures):
+        raise ValueError("generated examples differ from the command declarations")
+    declared_commands = table["commands"] | dict.fromkeys(local, ())
+    for command, operations in sorted(declared_commands.items()):
+        guide = guides.get(command)
         lines = [f"### {command}", ""]
+        if command in local:
+            registered = local[command]
+            local_arguments = STRATEGY_FILE_ARGUMENTS[registered.words]
+            lines.extend(
+                (
+                    registered.purpose,
+                    "",
+                    *(f"- `{flag}` — {words}" for flag, words in local_arguments.items()),
+                    "",
+                )
+            )
         for operation in operations:
             description = table["purposes"].get(operation)
             if not isinstance(description, str) or not description.strip():
                 raise ValueError(
                     f"interface_registry.command_description_missing: {command} ({operation})"
                 )
-            lines.extend((description.strip(), "", *_command_arguments(table, operation), ""))
+            arguments = _command_arguments(table, operation, command, guide)
+            lines.extend((description.strip(), "", *arguments, ""))
+        if guide is not None:
+            lines.extend(_reference_example(command, guide, captures[command], table))
         noun = command.split()[0]
         if noun not in group_of:
             raise ValueError(f"interface_registry.command_help_group_missing: {command}")
@@ -330,18 +392,60 @@ def command_reference_text(root: Path) -> str:
         "[CLI guide](cli.md) covers common options and saved answers. Run the command",
         "with `--help` for argument types and limits.",
         "",
+        "Example answers show selected fields from one offline workspace with synthetic inputs.",
+        "",
     ]
+    page.extend(("## Find a command", ""))
+    for path in requested["reference_paths"]:
+        target = " → ".join(f"[{name}](#{name.replace(' ', '-')})" for name in path["commands"])
+        page.append(f"- {path['asks']['en']} / {path['asks']['zh']} — {target}")
+    page.extend(("", "## All commands", ""))
     for group, commands in sections.items():
         if commands:
             page.extend((f"## {group}", "", *commands))
     return "\n".join(page).rstrip() + "\n"
 
 
+def _reference_example(
+    command: str, guide: dict[str, Any], answer: dict[str, Any], table: dict[str, Any]
+) -> list[str]:
+    en = reference_words(guide, "en")
+    zh = reference_words(guide, "zh")
+    conditions_zh = [
+        f"- {', '.join(f'`{name}`' for name in group)}. {words}"
+        for group, words in option_conditions(command, table, "zh", guide).items()
+    ]
+    return [
+        *[f"- {part}" for part in en],
+        "",
+        "<details>",
+        "<summary>中文说明</summary>",
+        "",
+        *[f"- {part}" for part in zh],
+        *conditions_zh,
+        "",
+        "</details>",
+        "",
+        "**Example / 示例**",
+        "",
+        "```sh",
+        guide["example"]["line"],
+        "```",
+        "",
+        "**Answer excerpt / 结果节选**",
+        "",
+        "```json",
+        json.dumps(answer, ensure_ascii=False, indent=2),
+        "```",
+        "",
+    ]
+
+
 def command_reference_problems(root: Path) -> list[str]:
     """Refuse missing descriptions and any change to the generated page's bytes."""
     try:
         generated = command_reference_text(root).encode("utf-8")
-    except ValueError as error:
+    except (ValueError, FileNotFoundError) as error:
         return [str(error)]
     path = root / COMMAND_REFERENCE
     if path.is_file() and path.read_bytes() == generated:

@@ -46,7 +46,7 @@ def answer(
         courses: What a dollar in each came to, and in SPY and its Sector beside them.
         since: The day to count from, at its close; the last 252 sessions where left out.
     """
-    asked, *found = {one.name: one for one in courses(names, beside=True)}.values()
+    asked, *found = {one.name: one for one in courses(names, every=True, beside=True)}.values()
     ours = {INDEX: 0, f"sector:{asked.sector}": 1}
     found.sort(key=lambda one: ours.get(one.name, len(ours)))  # the others keep their order
     given = [one.name for one in found if one.name not in ours]

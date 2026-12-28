@@ -1,0 +1,138 @@
+{
+ "id": "false-discovery-rate",
+ "version": 1,
+ "name": {
+  "en": "False discovery rate control (Benjamini–Yekutieli)",
+  "zh": "错误发现率控制（Benjamini–Yekutieli）"
+ },
+ "question": {
+  "en": "Which factors remain significant after testing many together?",
+  "zh": "同时检验多个因子，哪些在校正后仍然显著？"
+ },
+ "asks": {
+  "en": [
+   "false discovery rate",
+   "FDR",
+   "q-value",
+   "multiple testing",
+   "many factors"
+  ],
+  "zh": [
+   "错误发现率",
+   "多重检验",
+   "很多因子哪些可信",
+   "q 值"
+  ]
+ },
+ "gives": {
+  "en": "The factors that pass after adjusting for multiple tests.",
+  "zh": "经多重检验校正后通过的因子。"
+ },
+ "how": {
+  "en": "Sort all factors by the p-value of their rank correlation. Exclude the group return spread from this calculation. For rank k, multiply {alpha:.0%} by k divided by the number of factors, then divide by the sum of the reciprocal ranks. The rule allows arbitrary dependence among tests.",
+  "zh": "按秩相关的 p 值从小到大排列研究中的全部因子。分组收益差不参与计算。第 k 位的临界值等于 {alpha:.0%} 乘以 k 与因子总数之比，再除以所有名次的倒数之和。检验之间可以存在任意相关结构。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Cutoff condition at rank k",
+    "zh": "第 k 位的临界值条件"
+   },
+   "tex": "p_{(k)} \\le \\frac{k}{m \\sum_{i=1}^{m} 1/i}\\, \\alpha",
+   "where": {
+    "en": "Sort the p-values in ascending order. Here m is the number of factors and α = {alpha:.0%}. Find the largest k that satisfies the inequality. All factors through rank k pass.",
+    "zh": "p 值按升序排列，m 为因子总数，α = {alpha:.0%}。找出满足条件的最大 k，排名从首位到第 k 位的因子均通过。"
+   }
+  }
+ ],
+ "numbers": {
+  "alpha": "alphalattice.foundation.factor_research.evaluation.oos_evidence:FactorEvidencePolicy.fdr_alpha"
+ },
+ "sources": [
+  "benjamini01"
+ ],
+ "library": [
+  "statsmodels.stats.multitest.multipletests"
+ ],
+ "guide": {
+  "distribution": "statsmodels",
+  "revision": "278ff9950636cdd4939b4055e339a8e681d79cab",
+  "path": "docs/source/stats.rst",
+  "section": "Multiple Tests and Multiple Comparison Procedures",
+  "address": "https://www.statsmodels.org/stable/stats.html#multiple-tests-and-multiple-comparison-procedures"
+ },
+ "why": {
+  "en": "Factors often overlap. The method imposes no particular dependence structure.",
+  "zh": "不同因子往往相关，这种校正无需指定相关结构。"
+ },
+ "aside": {
+  "en": "Benjamini and Hochberg's correction, which holds when the tests are independent or lean the same way.",
+  "zh": "Benjamini–Hochberg 校正适用于各项检验相互独立或正相关的情形。"
+ },
+ "assumes": {
+  "en": "The calculation includes every factor tested in the study.",
+  "zh": "研究中检验过的因子全部计入。"
+ },
+ "fails": {
+  "when": {
+   "en": "The conservative cutoff can exclude weak but genuine signals.",
+   "zh": "临界值较严格，较弱的真实信号可能未通过检验。"
+  },
+  "seen": {
+   "en": "A factor can have a positive rank correlation and still fail the test.",
+   "zh": "秩相关为正，校正后仍可能未通过检验。"
+  },
+  "then": {
+   "en": "Specify a smaller set of factors before examining results.",
+   "zh": "查看结果前，先选定较少的因子再检验。"
+  }
+ },
+ "needs": {
+  "en": "At least one factor.",
+  "zh": "至少需要一个因子。"
+ },
+ "example": {
+  "given": {
+   "en": "The four factors have p-values of 0.001, 0.020, 0.030 and 0.500.",
+   "zh": "四个因子的 p 值分别为 0.001、0.020、0.030 和 0.500。"
+  },
+  "run": [
+   "from statsmodels.stats.multitest import multipletests",
+   "",
+   "alpha = 0.05",
+   "passed, adjusted, *_ = multipletests([0.001, 0.020, 0.030, 0.500], alpha, \"fdr_by\")",
+   "print(passed.tolist())",
+   "print([round(float(one), 3) for one in adjusted])"
+  ],
+  "numbers": [
+   "alpha"
+  ],
+  "prints": [
+   "[True, False, False, False]",
+   "[0.008, 0.083, 0.083, 1.0]"
+  ],
+  "means": {
+   "en": "Only the first factor passes, with an adjusted p-value of 0.008. The factor with a p-value of 0.020 would pass alone. Its adjusted p-value rises to 0.083 when all four are tested together.",
+   "zh": "仅第一个因子通过，校正后的 p 值为 0.008。原始 p 值为 0.020 的因子单独检验时能通过，四个因子同时检验时，校正后的 p 值升至 0.083。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "Adjusted p-values agree with statsmodels up to rounding.",
+    "zh": "校正后的 p 值与 statsmodels 的结果在舍入误差范围内一致。"
+   },
+   "test": "tests/unit/knowledge/test_methods.py::test_our_own_workings_are_the_libraries_own"
+  },
+  {
+   "against": {
+    "en": "The cutoff rule and adjusted p-values identify the same factors.",
+    "zh": "按临界值和按校正后的 p 值判定，通过的因子相同。"
+   },
+   "test": "tests/unit/validation/test_screening_statistics.py::test_the_mark_of_many_tests_lets_through_those_their_adjusted_values_do"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.validation.screening_statistics:benjamini_yekutieli"
+ ]
+}

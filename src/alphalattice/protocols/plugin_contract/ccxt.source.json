@@ -1,0 +1,32 @@
+{
+  "name": [
+    "CCXT",
+    "CCXT"
+  ],
+  "brings": [
+    "Daily open, high, low, close and volume from a selected exchange.",
+    "所选交易所的日开盘价、最高价、最低价、收盘价和成交量。"
+  ],
+  "markets": [
+    "Crypto pairs on the selected exchange",
+    "所选交易所的加密资产交易对"
+  ],
+  "first_day": [
+    "Varies by exchange and pair",
+    "因交易所和交易对而异"
+  ],
+  "key": [
+    "No key for the public candles used here",
+    "此处使用的公开行情无需密钥"
+  ],
+  "cost": [
+    "Depends on the exchange's data terms",
+    "视交易所数据条款而定"
+  ],
+  "terms": "https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints",
+  "start": "alphalattice plugin new my-prices --kind data",
+  "setup": [
+    "Declare CCXT and select the exchange in the plugin.",
+    "在插件中声明 CCXT 并指定交易所。"
+  ]
+}

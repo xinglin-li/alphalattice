@@ -1,0 +1,16 @@
+[
+  {
+    "source": "yahoo-finance",
+    "day": "2026-12-27",
+    "status": "passed",
+    "seconds": 5.32,
+    "rows": 5
+  },
+  {
+    "source": "sec-edgar",
+    "day": "2026-12-27",
+    "status": "passed",
+    "seconds": 0.38,
+    "rows": 1
+  }
+]

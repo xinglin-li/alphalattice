@@ -166,7 +166,7 @@ const Kit = (() => {
         {handle: 'kit-span-1', document: 'DOC-AAPL-011', type: '10-Q', excerpt: SAMPLE, issuer: 'AAPL', day: 'Aug 1', state: stateLine('verified', {next: ''}), action: NOOP, value: 'kit-span-1', selected: true},
         {handle: 'kit-span-2', document: 'DOC-AMZN-016', type: '10-Q', excerpt: SAMPLE, issuer: 'AMZN', day: 'Aug 2', state: stateLine('verified', {next: ''}), action: NOOP, value: 'kit-span-2', selected: false}])), {wide: true, measure: 'rows', stackCaption: true}),
       specimen('activity feed', activityFeed({title: t('Activity'), list: runs, shown: 2, render: (rs) => html`<div class="card-list lines slotted">${rs.map((r) => runRow(r, {to: {action: NOOP, value: r.id}}))}</div>`, more: NOOP}), {wide: true, measure: 'rows', stackCaption: true}),
-      specimen('pager', pager({total: 45, one: '{n} entry', many: '{n} entries', page: 1, pages: 3, prev: [NOOP, 'prev'], next: [NOOP, 'next']}), {wide: true}),
+      specimen('pager', pager({total: 45, words: 'workbench.page.count_entries', page: 1, pages: 3, prev: [NOOP, 'prev'], next: [NOOP, 'next']}), {wide: true}),
       specimen('search bar', searchBar('kitSearch', t('Find an issuer'), t('Find an issuer…'), '')),
     ]);
   }

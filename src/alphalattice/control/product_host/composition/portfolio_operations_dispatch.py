@@ -46,6 +46,9 @@ from alphalattice.control.product_host.composition.portfolio_operations_core imp
     _selector,
     edge_proof,
 )
+from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
+    PortfolioOperationsRecovery,
+)
 from alphalattice.control.product_host.composition.research_read_scopes import (
     trial_reads_once,
     verified_study_evidence,
@@ -106,7 +109,6 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     disclosed,
-    refusal_words,
     worded,
     worded_refusal,
 )
@@ -177,7 +179,61 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         caller: OperationCaller = "HUMAN",
         agent_execution: AgentExecutionBinding | None = None,
     ) -> dict[str, object]:
-        """Run one operation; a keyed answer's one deadline bounds every gate wait it meets."""
+        """Run one submitted operation and return any writer refusal against that request."""
+        try:
+            answer = self._serve(request, caller=caller, agent_execution=agent_execution)
+        except GateBusy as error:
+            holder = error.holder or {}
+            answer = {
+                **refused(error.code),
+                "blocking_operation": holder.get("operation"),
+                "blocking_task_id": holder.get("task_id"),
+            }
+        if refusal_code(answer) == GateBusy.code:
+            return self._writer_busy(request, answer)
+        return answer
+
+    def _writer_busy(
+        self, request: PortfolioResearchOperationRequest, answer: dict[str, object]
+    ) -> dict[str, object]:
+        """Offer a bounded Task read, then the client's own operation in its JSON form."""
+        if "blocking_operation" in answer:
+            operation = answer.pop("blocking_operation")
+            task_id = answer.pop("blocking_task_id", None)
+        else:
+            holder = self.workspace_session.mutation_gate.holder() or {}
+            operation, task_id = holder.get("operation"), holder.get("task_id")
+        next_requests: dict[str, object] = {}
+        if isinstance(task_id, str):
+            with suppress(ValueError):
+                task = str(UUID(task_id))
+                next_requests["wait"] = {"operation": "STATUS", "task_id": task, "wait_seconds": 20}
+                answer["blocking_task_id"] = task
+        if isinstance(operation, str):
+            answer["blocking_operation"] = operation
+        again = PortfolioOperationsRecovery._normalized_operation_request(request)
+        if request.recovery_task_id is not None:
+            again["recovery_task_id"] = str(request.recovery_task_id)
+            again["recovery_task_hash"] = request.recovery_task_hash
+        next_requests["again"] = again
+        return {
+            **answer,
+            "detail": worded("workspace_context.writer_busy_detail"),
+            "message_id": "workspace_context.writer_busy_detail",
+            "next_action": "WAIT_FOR_TASK"
+            if "wait" in next_requests
+            else "ASK_THE_SAME_QUESTION_AGAIN",
+            "next_requests": next_requests,
+        }
+
+    def _serve(
+        self,
+        request: PortfolioResearchOperationRequest,
+        *,
+        caller: OperationCaller,
+        agent_execution: AgentExecutionBinding | None,
+    ) -> dict[str, object]:
+        """A keyed answer's one deadline bounds every gate wait it meets."""
         if self.workspace_manifest.purpose == "TRYOUT" and request.operation in {
             "PORTFOLIO_READBACK",
             "REPORT",
@@ -249,6 +305,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         caller: OperationCaller,
     ) -> dict[str, object]:
         """Queue the catalog's actual questions and keep the existing answer projection."""
+        if request.operation == "PENDING_DECISIONS":
+            return answer  # a question read again, which its asking queued
         proposed = answer.get("person_questions")
         if not proposed:
             return answer
@@ -299,7 +357,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if not attended:
                 return refused("door.person_unavailable")
             if provenance is None or not provenance.vendor or not provenance.session:
-                return refused("person_confirmation.session_required")
+                return worded_refusal(refused("person_confirmation.session_required"))
             ((_, question, _),) = queued
             issued_id = self.goals.ask_daily(question, provenance.session)
             asked = offered_question(question, issued_id, on_the_page=self.page_open())
@@ -352,11 +410,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         self, request: PortfolioResearchOperationRequest, current: EvidenceSourceConsent
     ) -> dict[str, object] | None:
         """Read back only the person's budget whose requested fields still match."""
-        if (
-            current.actor != "HUMAN"
-            or request.evidence_documents_per_issuer != current.documents_per_issuer
-            or request.evidence_total_documents not in (None, current.total_documents)
-            or request.evidence_total_bytes not in (None, current.total_bytes)
+        if not current.matches_person_budget(
+            request.evidence_documents_per_issuer,
+            request.evidence_total_documents,
+            request.evidence_total_bytes,
         ):
             return None
         return {
@@ -591,11 +648,13 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
             if request.operation == "RUN":
                 self.goals.offer_first_use_recovery(answered, goal=completed)
-            elif request.operation == "STATUS" and "submitted_by" in answered:
-                submitter = answered["submitted_by"]
+            elif request.operation == "STATUS":
+                submitter = answered.get("submitted_by")
                 goal_id = submitter.get("goal_id") if isinstance(submitter, Mapping) else None
                 if goal_id is None or isinstance(goal_id, str):
-                    self.goals.offer_first_use_recovery(answered, goal_id=goal_id)
+                    self.goals.offer_first_use_recovery(
+                        answered, goal_id=goal_id, task_id=request.task_id
+                    )
             if request.operation.startswith("GOAL_"):
                 # After a goal's own operation, so the bound fact is filed under it.
                 held = None
@@ -705,8 +764,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             )
             body = {**body, "attributed_goal_id": str(goal.goal_id)}
         answer = worded_refusal(_carried(body, request) | missing, **self._network())
-        if request.operation == "RUN":
-            self.goals.offer_first_use_recovery(answer, goal=goal or completed)
+        if request.operation in {"RUN", "STATUS"}:
+            self.goals.offer_first_use_recovery(
+                answer, goal=goal or completed, task_id=request.task_id
+            )
         return answer
 
     def _execute_observed(
@@ -787,23 +848,14 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                         else self._recovery_admission_answer(source, normalized, body)
                     )
         except BaseException as error:
-            if isinstance(error, GateBusy) and request.operation in {
-                "EVIDENCE_PREPARE",
-                "EVIDENCE_REFRESH",
-                "RESEARCH_UPDATE_PLAN",
-            }:
+            if isinstance(error, GateBusy):
+                name_gate_holder(error.holder)
+                holder = error.holder or {}
                 body = {
-                    "status": "REFUSED",
-                    "failure_code": error.code,
-                    **refusal_words(error.code),
+                    **refused(error.code),
+                    "blocking_operation": holder.get("operation"),
+                    "blocking_task_id": holder.get("task_id"),
                 }
-                if (holder := error.holder) is not None:
-                    name_gate_holder(holder)
-                    writer = ", ".join(
-                        str(holder[key]) for key in ("operation", "task_id") if holder[key]
-                    )
-                    if writer:
-                        body["detail"] = f"{body['detail']} ({writer})"
             elif isinstance(error, TaskRecordAuthorityError):
                 body = {
                     **refused("task_control.database_authority_unreadable"),
@@ -1085,6 +1137,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 review = resume_first_use_review(self)
                 answer = {**answer, **({"first_use_review": review} if review else {})}
             if request.operation in {"GOAL_SUBMIT", "GOAL_ABANDON"}:
+                self.work_notes.owe()  # an end the log holds may be one to send on
                 first = self.goals.first_use()
                 self._settle_first_use(first or self.goals.store.tryout())
                 if (
@@ -1252,19 +1305,23 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             total_documents = current.total_documents if documents is None else documents
             byte_budget = request.evidence_total_bytes
             total_bytes = current.total_bytes if byte_budget is None else byte_budget
-            if caller != "HUMAN":
+            confirmation = request.person_confirmation
+            if caller != "HUMAN" or (
+                confirmation is not None and confirmation.question_code == "network.daily_updates"
+            ):
                 standing = self._standing_consent(request, current)
-                if standing is None:
-                    return refused("evidence_review.consent_human_only")
-                review = self.review
-                if review is not None and (installs := review.offered_installs()):
-                    standing["next_requests"] = {
-                        "install": {
-                            "operation": "EVIDENCE_INSTALL",
-                            "evidence_setup": shlex.join(installs[0]),
+                if standing is not None:
+                    review = self.review
+                    if review is not None and (installs := review.offered_installs()):
+                        standing["next_requests"] = {
+                            "install": {
+                                "operation": "EVIDENCE_INSTALL",
+                                "evidence_setup": shlex.join(installs[0]),
+                            }
                         }
-                    }
-                return standing
+                    return standing
+                if caller != "HUMAN":
+                    return refused("evidence_review.consent_human_only")
             delegated = self._delegating_goal()
             assert per_issuer is not None
             try:

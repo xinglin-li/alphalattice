@@ -21,7 +21,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     SCORECARDS,
     SESSIONS,
 )
-from alphalattice.foundation.data_layer.history_file_tries import FIRST_STARTS, METHOD
+from alphalattice.foundation.data_layer.history_file_tries import METHOD, STARTS
 from alphalattice.foundation.data_layer.history_work_facts import CONCLUDED
 from alphalattice.foundation.data_layer.log import HostLog
 
@@ -66,7 +66,8 @@ _ENTRIES: Final = (
     " g.goal_id AS subject_id, g.workspace_id, json_extract(s.attrs, '$.title') AS title,"
     " json_extract(c.attrs, '$.state') AS state,"
     " g.set_seq AS opened_seq, c.seq AS ended_seq, s.seq AS asked_seq, g.experience_id,"
-    " max(g.set_seq, ifnull(w.moved_seq, 0), ifnull(u.moved_seq, 0)) AS moved_seq"
+    " max(g.set_seq, ifnull(c.seq, 0), ifnull(w.moved_seq, 0), ifnull(u.moved_seq, 0))"
+    " AS moved_seq"
     " FROM goal g JOIN event s ON s.seq = (SELECT max(e.seq) FROM event e"
     " WHERE e.type = 'goal.set' AND e.subject_id = g.goal_id)"
     " LEFT JOIN event c ON c.seq = (SELECT max(e.seq) FROM event e"
@@ -157,12 +158,13 @@ _DAY: Final = (
 """The update an entry's day is: its own Task, or the one of its goal that finished last, one of the
 strategies before a saved book's."""
 _PAGE: Final = (
-    f"WITH begun AS MATERIALIZED ({FIRST_STARTS.replace('= ?', f'= {_METHOD}')}),"
+    f"WITH begun AS MATERIALIZED ({STARTS.replace('?1', _METHOD)}),"
     f" {_ENTRIES}, {_PAGED}, {_TRIED}"
     " SELECT json_object("
     "'counts', (SELECT json_group_object(kind, held) FROM"
     " (SELECT kind, count(*) AS held FROM held GROUP BY kind)),"
-    " 'total', (SELECT count(*) FROM wanted), 'files_now', (SELECT count(*) FROM begun),"
+    " 'total', (SELECT count(*) FROM wanted), 'files_now',"
+    " (SELECT coalesce(sum(files), 0) FROM begun),"
     " 'reviews', (SELECT json_group_object(session, concluded) FROM (SELECT"
     " json_extract(b.target, '$.formation_session') AS session, max(json_extract(e.attrs,"
     " '$.publication') IN (SELECT json_extract(d.attrs, '$.review') FROM event d"
@@ -234,6 +236,12 @@ _DONE: Final = (
 research its agent finished, a day's positions, a judged file or a book's own backtest, a factor
 study and a trained model. A goal that is held only for what was done under it counts by that
 alone."""
+_TRIED_FOR: Final = (
+    "SELECT ifnull(w.goal_id, t.trial_id), json_extract(t.context, '$.label')"
+    " FROM trial t JOIN trial_scope w ON w.trial_id = t.trial_id"
+    f" JOIN recipe r ON r.recipe_key = t.recipe_key AND r.method_id = {_METHOD}"
+    " WHERE t.trial_id = ?2 AND w.workspace_id = ?3"
+)
 _READ_ON: Final = (
     "SELECT u.name, min(iif(t.task_id IN (SELECT value FROM json_each(?2)), s.valid_from, NULL)),"
     " max(iif(t.task_id IN (SELECT value FROM json_each(?2)), s.valid_to, NULL))"
@@ -241,6 +249,16 @@ _READ_ON: Final = (
     " JOIN definition_lineage u ON u.definition_id = s.universe_id"
     " WHERE t.trial_id IN (SELECT value FROM json_each(?1))"
     " OR t.task_id IN (SELECT value FROM json_each(?2)) GROUP BY 1 ORDER BY 1"
+)
+
+
+_BEGAN_ON: Final = (
+    "SELECT u.name, (SELECT max(v.version) FROM definition_version v"
+    " WHERE v.definition_id = s.universe_id AND v.registered_seq <= s.made_seq),"
+    " s.valid_from, s.valid_to, s.cutoff_us FROM trial_scope w"
+    " JOIN trial t ON t.trial_id = w.trial_id JOIN selection s ON s.selection_id = t.selection_id"
+    " LEFT JOIN definition_lineage u ON u.definition_id = s.universe_id"
+    " WHERE w.goal_id = ? ORDER BY t.registered_seq LIMIT 1"
 )
 
 
@@ -414,6 +432,13 @@ def _answered(log: HostLog, asks: str, values: tuple[object, ...], holds: Holds)
         return json.loads(con.execute(asks, values).fetchone()[0])
 
 
+def tried_for(log: HostLog, workspace: str, trial: str) -> tuple[str, str | None] | None:
+    """The entry a file's try was entered for, itself where that was no goal, and the try's label;
+    None for no try of this workspace. It reads that one try."""
+    found = log.read(_TRIED_FOR, (METHOD, trial, workspace))
+    return None if not found else (str(found[0][0]), found[0][1])
+
+
 def studies(log: HostLog, goal: str) -> tuple[EntryStudy, ...]:
     """The studies a goal finished, in the order they were asked for."""
     found = log.read(_STUDIES, (goal,))
@@ -433,6 +458,25 @@ def read_on(
     first and the last day the studies read on it; a file's days are its scorecard's to say."""
     found = log.read(_READ_ON, (json.dumps(trials), json.dumps(tasks)))
     return [(str(name), first, last) for name, first, last in found]
+
+
+class BeganOn(NamedTuple):
+    """The data a goal's first try read, as its selection recorded them."""
+
+    universe: str | None
+    version: int | None
+    """The list's version when the selection was made."""
+    valid_from: str | None
+    valid_to: str | None
+    """The span of market dates it read, both ends in it."""
+    cutoff_us: int
+    """The moment they were read at: nothing known later is in them."""
+
+
+def began_on(log: HostLog, goal: str) -> BeganOn | None:
+    """What the first try entered for a goal read; None before one was."""
+    found = log.read(_BEGAN_ON, (goal,))
+    return BeganOn(*found[0]) if found else None
 
 
 def _moved(entry: Entry) -> tuple[int, int]:
@@ -456,4 +500,14 @@ def _entry(row: Mapping[str, Any]) -> Entry:
 
 
 __all__ = ["KINDS", "Entry", "EntryKind", "EntryPage", "EntrySource", "EntryStudy", "EntryTask"]
-__all__ += ["Done", "EntryTry", "done", "entries", "kind_of", "read_on", "studies"]
+__all__ += [
+    "BeganOn",
+    "Done",
+    "EntryTry",
+    "began_on",
+    "done",
+    "entries",
+    "kind_of",
+    "read_on",
+    "studies",
+]

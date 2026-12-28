@@ -5032,6 +5032,25 @@
         "alphalattice.tools.book_risk.work"
       ],
       "folds_in": []
+    },
+    "method": {
+      "description": "A method's record says what one result by one recipe gives, how it is worked out, which paper or library it comes from or why it is ours, when it fails and how it is checked.",
+      "covers": "the packaged records, one file a method, their form, how one is told in either language with the code's own numbers, and the names a tool's declaration joins its answer to",
+      "owner": "alphalattice.methods",
+      "defined_by": [
+        "alphalattice.capabilities.knowledge.methods"
+      ],
+      "folds_in": []
+    },
+    "script": {
+      "description": "Owns the commands as functions for a file of an agent's own.",
+      "covers": "the function each command has, what one call sends and gives back, and the refusal a file can catch; the run of a file is the local application's and its record the data layer's",
+      "owner": "alphalattice.script",
+      "defined_by": [
+        "alphalattice.script"
+      ],
+      "folds_in": [],
+      "note": "A name of the package's own root, since an agent's file imports it: from alphalattice import script."
     }
   }
 }

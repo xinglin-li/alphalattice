@@ -26,7 +26,7 @@ const TeamMembers = (() => {
   const activities = (pt, all, aliases = {}, kinds = {}) => {
     const mine = all.filter((e) => e.kind === 'message' && e.actor === pt.id && (!pt.displayRole || (aliases[e.role] || e.role) === pt.displayRole)), by = new Map();
     for (const e of mine) by.set(e.messageKind || '', (by.get(e.messageKind || '') || 0) + 1);
-    return {mine, latest: mine.at(-1), made: [...by].map(([k, n]) => kinds[k] ? `${t(kinds[k][0])} × ${count(n)}` : countText(n, '{n} message', '{n} messages')).join(' · ')};
+    return {mine, latest: mine.at(-1), made: [...by].map(([k, n]) => kinds[k] ? `${t(kinds[k][0])} × ${count(n)}` : t('workbench.page.count_messages', {n: count(n)})).join(' · ')};
   };
   /* A member's own Session -- its own participant, never a child, holds a committee or review role
    * and sent that thread's message or answer -- reads as its part in that day's committee or
@@ -72,7 +72,7 @@ const TeamMembers = (() => {
     const o = s.others || {};
     if (!o.count) return '';
     const words = [t('{n} in', {n: count(o.input)}), t('{n} out', {n: count(o.output)})].join(' · ');
-    return noteLine(countText(o.count, '{n} other thread of this native session', '{n} other threads of this native session'), words, 'neutral');
+    return noteLine(t('workbench.page.count_other_threads_of_this_native_session', {n: count(o.count)}), words, 'neutral');
   };
   return {unique, rows, unverifiedRows, countOf, activities, memberTitle, externalItems, prune, othersLine};
 })();

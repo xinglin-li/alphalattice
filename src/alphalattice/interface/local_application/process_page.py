@@ -13,10 +13,12 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from operator import itemgetter
 from typing import Any, Final, NamedTuple
 
 from alphalattice.interface.local_application.cli_contract import EXIT_CODES
 from alphalattice.interface.local_application.labels import by_name
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.record_report import step_word, why_said
 from alphalattice.interface.local_application.strategy_page import model_name, worded
@@ -105,6 +107,7 @@ _DOES: Final[Mapping[str, str]] = {
         ("goal submit", "goal abandon", "goal export", "book export", "result export"), "deliver"
     ),
     "experience record": "lesson",
+    "script run": "script",
 }
 """What a call does, by its command: the name of the step it belongs to."""
 _LOOKS: Final = frozenset(
@@ -169,6 +172,7 @@ _TILE: Final[Mapping[str, str]] = {
     "finding": "note",
     "deliver": "work",
     "lesson": "note",
+    "script": "script",
     "other": "other",
 }
 """What kind of thing a step is: the tile its row carries."""
@@ -176,12 +180,14 @@ _TASK_TILE: Final[Mapping[str, str]] = {
     "workspace_preparation": "data",
     "workspace_data_update": "data",
     "years_behind": "data",
+    "reported_figures": "filing",
     "model_training_input_preparation": "data",
     "research_feature_materialization": "data",
     "research_input_capture": "data",
     "research_experiment": "study",
     "research_strategy_preparation": "strategy",
     "strategy_activation": "strategy",
+    "strategy_reproduce": "backtest",
     "portfolio_public_development_replay": "backtest",
     "portfolio_public_watermark_advancement": "positions",
     "portfolio_decision_update": "positions",
@@ -202,6 +208,8 @@ _ENDED: Final[Mapping[str, str]] = {"SUCCEEDED": "done", "CANCELLED": "failed", 
 _CRO: Final = "alphalattice_cro"
 _HANDS_OUT: Final = frozenset({"road run", "review continue", "bundle prepare"})
 """The calls that bring a reader what it has to read."""
+_PAUSE_US: Final = 30 * 60 * 1_000_000
+"""The longest stretch with no record in it that is still work."""
 _RULINGS: Final = frozenset({"ADOPT", "REJECT", "FOR_THE_PERSON", "PERSON_ANSWER"})
 _WAYS: Final[Mapping[str, str]] = {"ADVERSE": "bad", "MIXED": "mid", "MITIGATING": "good"}
 
@@ -217,6 +225,10 @@ class Work(NamedTuple):
     ended_us: int | None
     tries: Sequence[Mapping[str, Any]]
     """Each file tried by its own name, with what it came to (`tries_list`)."""
+    session: str | None = None
+    """The agent's conversation it was asked in."""
+    state: str = "OPEN"
+    """Its own: OPEN, COMPLETE or ABANDONED."""
 
 
 class Told(NamedTuple):
@@ -255,6 +267,8 @@ def lost_steps(calls: Iterable[Mapping[str, Any]]) -> list[Lost]:
     found = []
     for call in calls:
         if call["conversation"] is None or call["ended_us"] is None:
+            continue
+        if call["name"] == "script run":  # one that failed is a file being written, not refused
             continue
         refused = runs[call["conversation"], _operation(call)]
         if call["exit_code"] in _REFUSED:
@@ -326,15 +340,59 @@ class ProcessPage:
             language: The language of the words; an author's stay as written.
         """
         self.work, self.kept, self.told, self.language = work, kept, told, language
-        self.calls: Sequence[Mapping[str, Any]] = () if trace is None else trace["calls"]
+        calls: Sequence[Mapping[str, Any]] = () if trace is None else trace["calls"]
+        self.calls = _scripts_as_one(calls, {one["run"]: one for one in kept["scripts"]})
         self.lost = lost_steps(self.calls)
         self.at: dict[str, _Step] = {}
+        self.tried = self._tried()
+        self.judges: dict[str, list[Mapping[str, Any]]] = {one["trial"]: [] for one in self.tried}
+        self.own_tasks: list[Mapping[str, Any]] = []
+        for task in kept["tasks"]:
+            self.judges.get(task["trial"], self.own_tasks).append(task)
+        self.pauses = self._paused()
         self.root = self._whole()
+
+    # ---- its time ----
+
+    def _paused(self) -> list[tuple[int, int]]:
+        """When it stood still: each stretch of more than half an hour with no record in it while
+        no call, no Task and no file ran, as when its agent's app had used up its allowance. What
+        has no end on record may be running still, so none is found after it began."""
+        kept, ended = self.kept, self.work.ended_us
+        ran = [(one["started_us"], one["ended_us"]) for one in self.calls]
+        ran += [
+            (one["began_us"] or one["asked_us"], one["ended_us"])
+            for one in (*kept["tasks"], *kept["tries"])
+        ]
+        said = [one["at_us"] for name in ("handed", "asked", "notes") for one in kept[name]]
+        said += [_said_at(line) for line in self.told.said]
+        records = [*ran, *((at, at) for at in said)]
+        if ended is not None:
+            records.append((ended, ended))
+        pauses, until = [], self.work.opened_us
+        for at, end in sorted(records, key=itemgetter(0)):
+            if at - until > _PAUSE_US:
+                pauses.append((until, at))
+            if end is None:
+                break
+            until = max(until, end)
+        return pauses
+
+    def _seconds(self, began: int, ended: int) -> tuple[float, float]:
+        """The seconds worked from one time to another, and those of the pauses between them."""
+        paused = sum(max(0, min(ended, end) - max(began, at)) for at, end in self.pauses)
+        return (ended - began - paused) / 1e6, paused / 1e6
+
+    def paused_seconds(self) -> float:
+        """The seconds of its pauses, which no figure of its time holds."""
+        return sum(end - at for at, end in self.pauses) / 1e6
 
     # ---- the steps ----
 
     def _word(self, key: str, **slots: object) -> str:
-        return worded(f"report.process.{key}", self.language).format(**slots)
+        return filled(
+            f"report.process.{key}", slots, locale="zh-CN" if self.language == "zh" else "en"
+        )
 
     def _whole(self) -> _Step:
         work = self.work
@@ -389,7 +447,7 @@ class ProcessPage:
             for call in self.calls
         ]
         named = [(call, step) for call, step in does if step is not None]
-        tasks, tries = self._homes(named, self.kept["tasks"]), self._homes(named, self._tried())
+        tasks, tries = self._homes(named, self.own_tasks), self._homes(named, self.tried)
         groups: list[tuple[str, list[Mapping[str, Any]]]] = []
         for call, step in named:
             if step in _BARE and not tasks[call["span_id"]] and call["span_id"] not in again:
@@ -465,6 +523,7 @@ class ProcessPage:
             "questions": self._questions,
             "deliver": self._deliver,
             "lesson": self._lesson,
+            "script": self._scripts,
         }
         if (told := tells.get(does)) is not None:
             told(step, calls)
@@ -511,15 +570,23 @@ class ProcessPage:
         return step
 
     def _try(self, one: Mapping[str, Any]) -> _Step:
-        """A strategy file judged: what was changed and how sure its agent was, and its result."""
-        began = one["began_us"] or one["asked_us"]
-        step = _Step(one["trial"], one["name"], "backtest", began, one["ended_us"])
+        """A strategy file judged: what was changed and how sure its agent was, and its result. The
+        Task that judged it stands in it and gives it its time."""
+        began, ended = one["began_us"] or one["asked_us"], one["ended_us"]
+        ran = [self._task(task) for task in self.judges[one["trial"]]]
+        if ran:
+            began, ended = ran[0].began, ran[-1].ended
+        step = _Step(one["trial"], one["name"], "backtest", began, ended)
+        step.under = ran
         facts = []
         if one["change"]:
             step.takes.append(self._said(one["change"], self._word("agent")))
         if one["chance"] is not None:
             chance = {"label": self._word("fact.chance"), "value": f"{100 * one['chance']:.0f}%"}
             facts.append(chance)
+        if one["scripts"] is not None:
+            tried = {"label": self._word("fact.scripts"), "value": _figure(one["scripts"])}
+            facts.append(tried)
         if facts:
             step.takes.append({"facts": facts})
         if one["lead"] is not None:
@@ -529,7 +596,7 @@ class ProcessPage:
             step.gives.append({"facts": [result]})
         if one["left"]:
             step.gives.append(self._said(one["left"], None))
-        if one["state"] == "failed":
+        if one["state"] == "failed" or (ran and ran[-1].state == "failed"):
             step.state = "failed"
         return step
 
@@ -720,6 +787,31 @@ class ProcessPage:
                 lines = [str(one["lesson"] if isinstance(one, dict) else one) for one in held]
                 step.gives.append(self._said("\n".join(lines), self._word("agent")))
 
+    def _scripts(self, step: _Step, calls: Sequence[Mapping[str, Any]]) -> None:
+        """Each run of a file of the agent's own: how it ended, how many calls it made and what it
+        printed. Its code stands on no page: `record show` gives it to an agent."""
+        gone = None if self.work.ended_us is None else 0  # nothing runs on past its work
+        ran = {call["span_id"]: call["ended_us"] or gone for call in calls}
+        for run in self.kept["scripts"]:
+            if run["run"] not in ran:
+                continue
+            ended = run["ended_us"] or ran[run["run"]]
+            ended = None if ended is None else max(ended, run["began_us"])
+            name = str(run["name"]).removesuffix(".py")
+            one = _Step(f"{run['run']}-run", name, "script", run["began_us"], ended)
+            one.more = self._word("more.calls", n=run["calls"])
+            how = {None: "stopped", 0: "whole"}.get(run["exit_code"], "error")
+            if ended is not None and how != "whole":
+                one.state = "failed"
+            facts = {"calls": _figure(run["calls"]), "end": self._word(f"script.{how}")}
+            told = [{"label": self._word(f"fact.{k}"), "value": v} for k, v in facts.items()]
+            one.gives.append({"facts": told})
+            if run["printed"]:
+                one.gives.append({"printed": True, "text": run["printed"]})
+            elif run["exit_code"] is not None and run["printed"] is None:
+                one.gives.append(self._said(self._word("not_kept"), None))
+            step.under.append(one)
+
     def _said(self, words: str, who: str | None, *, person: bool = False) -> dict[str, Any]:
         return {"text": by_name(words), "who": who, "person": person}
 
@@ -743,10 +835,15 @@ class ProcessPage:
         return taken if taken >= FEWEST else None
 
     def tally(self) -> dict[str, Any]:
-        """How many steps it took, and how many operations were refused before they were taken,
-        with the seconds that went by until they were."""
+        """How many steps it took, the seconds of its pauses, and how many operations were refused
+        before they were taken, with the seconds that went by until they were."""
         lost = sum(one.seconds for one in self.lost)
-        return {"steps": self.count(), "lost": len(self.lost), "lost_seconds": lost}
+        return {
+            "steps": self.count(),
+            "lost": len(self.lost),
+            "lost_seconds": lost,
+            "paused_seconds": self.paused_seconds(),
+        }
 
     def answer(self) -> dict[str, Any]:
         """The steps, the first of them the whole, what was lost and what the next work should
@@ -759,7 +856,7 @@ class ProcessPage:
             "total": self.count(),
             "more": len(every) - len(shown),
             "busy": self._busy(),
-            "steps": [_shown(step, parent) for step, parent in shown],
+            "steps": [self._shown(step, parent) for step, parent in shown],
             "lost": [
                 {
                     "step": self.at[one.refused[0]["span_id"]].key,
@@ -768,22 +865,41 @@ class ProcessPage:
                 }
                 for one in self.lost
             ],
-            "next": self._next(),
+            "next": self.later(),
         }
 
     def _busy(self) -> float:
         """The seconds in which any of its steps ran, those side by side counted once."""
-        spent, until = 0, 0
+        spent, until = 0.0, 0
         for step in self.root.under:  # in the order they began
             ended = step.ended or step.began
-            spent += max(0, ended - max(until, step.began))
-            until = max(until, ended)
-        return spent / 1e6
+            if ended > until:
+                spent += self._seconds(max(until, step.began), ended)[0]
+                until = ended
+        return spent
 
     def whole(self, key: str) -> dict[str, Any] | None:
         """One step by its key, its texts whole; None where the work has no such step."""
         found = next(((one, parent) for one, parent in self.steps() if one.key == key), None)
-        return None if found is None else _shown(*found, cut=False)
+        return None if found is None else self._shown(*found, cut=False)
+
+    def _shown(self, step: _Step, parent: str | None, *, cut: bool = True) -> dict[str, Any]:
+        ended = step.ended
+        worked, paused = (None, 0.0) if ended is None else self._seconds(step.began, ended)
+        return {
+            "key": step.key,
+            "parent": parent,
+            "kind": step.kind,
+            "name": step.name,
+            "began": _moment(step.began),
+            "ended": None if ended is None else _moment(ended),
+            "seconds": worked,
+            "paused": paused,
+            "state": step.state,
+            "more": step.more,
+            "takes": [_part(one, cut) for one in step.takes],
+            "gives": [_part(one, cut) for one in step.gives],
+        }
 
     def _lost(self, lost: Lost) -> str:
         step, n = self.at[lost.refused[0]["span_id"]], len(lost.refused)
@@ -792,7 +908,7 @@ class ProcessPage:
         key = why.pop() if len(why) == 1 else "plain"
         return self._word(f"lost.{key}", step=step.name, nth=n + 1)
 
-    def _next(self) -> list[dict[str, str]]:
+    def later(self) -> list[dict[str, str]]:
         """At most three lines the next agent reads before it begins: what was refused more than
         once, what this computer keeps by now, and what a ruling took up or the tries came to."""
         lines = []
@@ -816,6 +932,30 @@ class ProcessPage:
             step = next(one for one in every if one.key.endswith(f"-{adopted[0]}"))
             lines.append((step, self._word("next.adopted", n=len(adopted))))
         return [{"step": step.key, "said": said} for step, said in lines[:_NEXT]]
+
+
+def _scripts_as_one(
+    calls: Sequence[Mapping[str, Any]], runs: Mapping[str, Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """The calls with each script's own in its one. A script that was stopped never says so: it had
+    ended once its agent went on to another call, at the last thing it is known to have done."""
+    inner: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    outer: list[Mapping[str, Any]] = []
+    for call in calls:
+        (inner[call["parent_span_id"]] if call["parent_span_id"] in runs else outer).append(call)
+    last = {call["conversation"]: call["started_us"] for call in outer}
+    found: list[Mapping[str, Any]] = []
+    for call in outer:
+        began = call["started_us"]
+        if (
+            call["span_id"] in runs
+            and call["ended_us"] is None
+            and last[call["conversation"]] > began
+        ):
+            did = [one["ended_us"] or one["started_us"] for one in inner[call["span_id"]]]
+            call = {**call, "ended_us": max([began, *did])}
+        found.append(call)
+    return found
 
 
 def _lasted(step: _Step) -> int:
@@ -854,23 +994,6 @@ def _cut(text: str, at: int) -> tuple[str, bool]:
     if len(text) <= at:
         return text, False
     return text[:at].rsplit(" ", 1)[0].rstrip(" ,.;:\uff0c\u3002\uff1b") + "\u2026", True
-
-
-def _shown(step: _Step, parent: str | None, *, cut: bool = True) -> dict[str, Any]:
-    ended = step.ended
-    return {
-        "key": step.key,
-        "parent": parent,
-        "kind": step.kind,
-        "name": step.name,
-        "began": _moment(step.began),
-        "ended": None if ended is None else _moment(ended),
-        "seconds": None if ended is None else (ended - step.began) / 1e6,
-        "state": step.state,
-        "more": step.more,
-        "takes": [_part(one, cut) for one in step.takes],
-        "gives": [_part(one, cut) for one in step.gives],
-    }
 
 
 def _part(part: Mapping[str, Any], cut: bool) -> dict[str, Any]:

@@ -1,0 +1,100 @@
+{
+ "id": "place-among-its-days",
+ "version": 1,
+ "name": {
+  "en": "Historical percentile of a daily return",
+  "zh": "单日收益的历史分位"
+ },
+ "question": {
+  "en": "How unusual was today’s return?",
+  "zh": "今天的涨跌幅在历史上有多罕见？"
+ },
+ "asks": {
+  "en": [
+   "percentile",
+   "how rare is this move",
+   "unusual day"
+  ],
+  "zh": [
+   "历史分位",
+   "这种涨跌罕见吗"
+  ]
+ },
+ "gives": {
+  "en": "The share of daily returns below today’s return plus half the share equal to it.",
+  "zh": "收益率低于当日的交易日占比，加上收益率与当日相同的交易日占比的一半。"
+ },
+ "how": {
+  "en": "Count the days with a lower return and add half the days with the same return. Divide by the number of days with a return.",
+  "zh": "统计收益率低于当日的天数，加上收益率与当日相同的天数的一半，再除以有收益率记录的总天数。"
+ },
+ "numbers": {},
+ "ours": {
+  "en": "This is a rank statistic. No specific paper is cited.",
+  "zh": "采用秩统计量，未引用特定论文。"
+ },
+ "library": [
+  "scipy.stats.percentileofscore"
+ ],
+ "why": {
+  "en": "The percentile compares the move with this stock’s own history.",
+  "zh": "用这只股票自身的历史判断当日涨跌是否罕见。"
+ },
+ "aside": {
+  "en": "Interpreting a move in standard deviations can be misleading if you assume normal returns.",
+  "zh": "按标准差倍数判断涨跌是否罕见时，正态分布假设可能导致误判。"
+ },
+ "assumes": {
+  "en": "Returns across the sample are comparable.",
+  "zh": "样本期内各交易日的收益率具有可比性。"
+ },
+ "fails": {
+  "when": {
+   "en": "A recently listed stock has little history for comparison.",
+   "zh": "新上市的股票可供比较的历史较短。"
+  },
+  "seen": {
+   "en": "Check the number of trading days behind the percentile.",
+   "zh": "查看计算分位时纳入的交易日数。"
+  },
+  "then": {
+   "en": "Compare the stock’s return with its sector’s return that day.",
+   "zh": "将当日收益率与所属行业的当日收益率比较。"
+  }
+ },
+ "needs": {
+  "en": "Prices must be available for the last two trading sessions.",
+  "zh": "最近两个交易日都要有价格记录。"
+ },
+ "example": {
+  "given": {
+   "en": "A stock fell 3% today. Compare its return with the last eight trading days, including today.",
+   "zh": "某只股票今天下跌 3%。比较含今天在内的最近八个交易日的收益率。"
+  },
+  "run": [
+   "from scipy.stats import percentileofscore",
+   "",
+   "days = [1, -1, 0.5, -4, 2, -0.5, 1.5, -3]",
+   "print(percentileofscore(days, -3, \"mean\"))"
+  ],
+  "prints": [
+   "18.75"
+  ],
+  "means": {
+   "en": "The return ranks at 18.75 out of 100. One day had a lower return, and today counts as half a day.",
+   "zh": "今天的收益率处于第 18.75 百分位（以 100 为上限）。只有一天的收益率更低，今天按半天计。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "SciPy computes the percentile directly.",
+    "zh": "直接调用 SciPy 计算分位。"
+   },
+   "test": "tests/unit/tools/look/test_work.py::test_a_look_counts_the_last_252_sessions_and_the_year_so_far_beside_them"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.look.work:_moves"
+ ]
+}

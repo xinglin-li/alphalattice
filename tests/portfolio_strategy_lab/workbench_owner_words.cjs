@@ -2,8 +2,20 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 assert.equal(process.env.TZ,'UTC');
 const library=require('./workbench_library.cjs'),finish=library.guard('workbench_owner_words');
-const appDir=process.argv[2],[groups,details]=JSON.parse(fs.readFileSync(0,'utf8')),w=library.words(appDir);
+const appDir=process.argv[2],[groups,details,counts,kept]=JSON.parse(fs.readFileSync(0,'utf8')),w=library.words(appDir);
+for(const [id,slots,en,zh] of counts){
+  w.I18N.set('en');
+  assert.equal(w.t(id,slots),en,id);
+  w.I18N.set('zh-CN');
+  assert.equal(w.t(id,slots),zh,id);
+  assert.equal(w.said(en),zh,id+' from the filled English sentence');
+}
+w.I18N.set('en');
+assert.equal(w.said(kept),kept,'kept words stay as recorded');
 assert.ok(Object.isFrozen(w.I18N.catalog));
+w.I18N.set('zh-CN');
+assert.equal(w.t('The question: “{asked}”',{asked:'只看现金'}),'问题：“只看现金”');
+w.I18N.set('en');
 for(const [id,forms] of Object.entries(w.MESSAGE_WORDS))for(const [locale,word] of Object.entries(forms)){
   w.I18N.set(locale);assert.equal(w.t(id),word,'registered message '+id+'/'+locale);
 }

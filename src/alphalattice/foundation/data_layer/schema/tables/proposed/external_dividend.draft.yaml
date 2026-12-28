@@ -1,0 +1,31 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: external_dividend
+version: '1'
+status: proposed
+schema:
+- name: external_dividend
+  physicalType: table
+  dataGranularityDescription: One announced cash dividend on its ex-dividend date. 除息日的一项已公告现金股息。
+  properties:
+  - name: amount
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: Gross cash amount per share in the announced currency. 按公告币种记录的每股税前现金股息。
+    customProperties:
+    - property: unit
+      value: currency_per_share
+  quality:
+  - id: dividend_amount
+    type: custom
+    engine: alphalattice
+    description: A cash dividend is a nonnegative amount per share. 现金股息为非负的每股金额。
+    implementation: amount BETWEEN 0 AND 1000000 AND unit = 'currency_per_share'
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: amount
+  - property: sessionDate
+    value: date

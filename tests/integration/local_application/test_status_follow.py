@@ -79,6 +79,7 @@ from alphalattice.interface.local_application.questions import (
 )
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
 from alphalattice.interface.local_application.thin_cli import HostContact
+from alphalattice.interface.local_application.tool_lines import Door, turned
 from alphalattice.kernel.config import AGENT_HOSTS, AgentHost
 from alphalattice.protocols.actor_execution.bundles import (
     AgentBundleRecord,
@@ -1566,13 +1567,11 @@ class _ScriptedHost:
                 prior = {}
                 if self.prepared_request:
                     prior = {
-                        f"analyst_bundle_{unit}": {
-                            "operation": "AGENT_BUNDLE_PREPARE",
-                            "agent_role": "ANALYST",
+                        f"packet_{unit}": {
+                            "operation": "EVIDENCE_PACKET",
                             "evidence_unit_id": unit,
                             "task_id": "t-evidence",
-                            "bundle_directory": None,
-                            **book,
+                            **{k: v for k, v in document.items() if k != "operation"},
                         }
                         for unit in (() if self.empty else ("u1", "u2"))
                     }
@@ -1616,14 +1615,16 @@ class _ScriptedHost:
                 if document["operation"] == "EVIDENCE_PREPARE":
                     assert document == self.prepared_request
                 # The same preparation asked again: reused, its own units offered.
-                subject = {k: v for k, v in self.prepared_request.items() if k != "operation"}
+                subject = {
+                    k: v
+                    for k, v in self.prepared_request.items()
+                    if k not in {"operation", "evidence_as_of", "preparation_binding_hash"}
+                }
                 units = {
-                    f"analyst_bundle_{unit}": {
-                        "operation": "AGENT_BUNDLE_PREPARE",
-                        "agent_role": "ANALYST",
+                    f"packet_{unit}": {
+                        "operation": "EVIDENCE_PACKET",
                         "evidence_unit_id": unit,
                         "task_id": "t-evidence",
-                        "bundle_directory": None,
                         **subject,
                     }
                     for unit in (() if self.empty else ("u1", "u2"))
@@ -2081,13 +2082,9 @@ class _ReviewHost:
                 return {
                     "status": "CRO_DOSSIER_READY",
                     "coverage_words": "Every holding was read.",
-                    "next_requests": {
-                        "cro_bundle": {
-                            "operation": "AGENT_BUNDLE_PREPARE",
-                            "agent_role": "CRO",
-                            "bundle_directory": None,
-                            **self.BOOK,
-                        }
+                    "submission_template": {
+                        "operation": "CRO_REVIEW_SUBMIT",
+                        **self.BOOK,
                     },
                 }
             case "AGENT_BUNDLE_PREPARE" if document["bundle_directory"] in self.held:
@@ -2201,9 +2198,9 @@ def test_review_continue_submits_the_analysts_and_writes_the_cros_bundle(
                     ]
                 },
                 "next_requests": {
-                    "analyst_bundle_u2": {
-                        "operation": "AGENT_BUNDLE_PREPARE",
-                        "agent_role": "ANALYST",
+                    "packet_u2": {
+                        "operation": "EVIDENCE_PACKET",
+                        "task_id": "t-evidence",
                         "evidence_unit_id": "u2",
                         **host.BOOK,
                     }
@@ -2351,7 +2348,12 @@ def _assert_review_continue_host_loss(tmp_path, monkeypatch, capsys, accepted):
     assert len(admitted) == accepted
     if accepted:
         assert answer["next_action"] == "RECONNECT_AND_INSPECT_SAME_TASK"
-        assert answer["next_requests"] == {"read": {"operation": "STATUS", "task_id": task}}
+        assert list(answer["next_requests"]) == ["serve", "read"]
+        assert answer["next_requests"]["read"] == {"operation": "STATUS", "task_id": task}
+        commands = answer["next_commands"]
+        assert list(commands) == ["serve", "read"]
+        assert shlex.split(commands["serve"])[-3:] == ["serve", "--no-browser", "--detach"]
+        assert shlex.split(commands["read"])[-3:] == ["task", "show", task]
     else:
         assert answer["next_requests"]["retry"]["prefix"]
 
@@ -2617,7 +2619,7 @@ def _assert_first_use_continues_on_the_same_task(
     saved_path = tmp_path / "answer.json"
     if not saved:
         saved_path.write_text("an earlier answer", encoding="utf-8")
-    prefix = ["--workspace", str(tmp_path)]
+    prefix = ["--workspace", str(tmp_path), "--request-timeout", "37"]
     argv = [
         *prefix,
         *(["--view", "summary"] if summary else []),
@@ -2686,6 +2688,7 @@ def _assert_first_use_continues_on_the_same_task(
     else:
         words = shlex.split(printed)
     assert words[words.index("--sentence") + 1] == sentence
+    assert words[words.index("--request-timeout") + 1] == "37"
     goal = host.goal
     assert words[words.index("--goal") + 1] == goal
     resumed = Path(words[words.index("--output") + 1])
@@ -3499,6 +3502,15 @@ def _take_the_road(
     said = answer["first_use"]["ask_now"]
     assert [item["kind"] for item in said] == codes, case
     assert all("512" in item["relay"][0][1] for item in said)
+    # As the server gives it, its next step and each reply to its question are calls, and no line.
+    told = turned(answer, Door())
+    ways, replies = (part.get("next_requests") or {} for part in (told, told["first_use"]))
+    if answer.get("next_command"):
+        assert told["next_command"] is None and "mcp_tool" in ways["next"], (case, told)
+    assert not any("relay" in item for item in told["first_use"]["ask_now"]), case
+    assert not said or {"relay_yes", "relay_no"} <= replies.keys(), (case, replies)
+    if case == "several-intents":  # the end of a preparation goes on by the wait, unasked
+        assert ways["next"]["mcp_tool"]["name"] == "wait_task", ways["next"]
 
 
 @pytest.mark.proves("local_application.delegated_preparation_takes_offered_evidence_steps")

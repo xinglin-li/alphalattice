@@ -11,6 +11,7 @@ from typing import (
 from pydantic import ValidationError
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.data_question import without_a_list
 from alphalattice.control.product_host.composition.plain_refusals import (
     SELECTOR_CODES,
     explain,
@@ -602,6 +603,9 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
         if request.operation == "WORKSPACE_SHOW":
             body["intents"] = list(self._intents())
             body["committee_daily"] = committee.daily_answer(self.workspace_session.workspace)
+            context = cast(dict[str, Any], body.get("research_context") or {})
+            if (context.get("preparation") or {}).get("status") == "INITIALIZATION_REQUIRED":
+                body["without_a_list"] = without_a_list(self.workspace_session.workspace)
             return body
         body.update(operation_schema=schema, operation_fields=contracts)
         if request.strategy_package_id is not None:

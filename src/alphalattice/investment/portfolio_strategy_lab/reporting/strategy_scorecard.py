@@ -211,10 +211,13 @@ def _learned(learned: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def line_of(scorecard: Mapping[str, Any]) -> dict[str, Any]:
-    """What `read_try` reads of a scorecard, without the returns of its days."""
-    fall = scorecard["strategy"]["deepest_fall"]
+    """A try's past fall, cash when kept, and what it adds, without the returns of its days."""
+    book = scorecard["strategy"]
+    strategy = {"deepest_fall": book["deepest_fall"]}
+    if "cash" in book:
+        strategy["cash"] = book["cash"]
     adds = {"before_it": scorecard["before_it"]} if "before_it" in scorecard else {}
-    return {"span": scorecard["span"], "strategy": {"deepest_fall": fall}, **adds}
+    return {"span": scorecard["span"], "strategy": strategy, **adds}
 
 
 def read_try(

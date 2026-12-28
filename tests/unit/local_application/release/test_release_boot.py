@@ -259,33 +259,11 @@ def test_an_early_call_is_told_how_far_the_install_is(monkeypatch: pytest.Monkey
     )
 
 
-@pytest.mark.parametrize(
-    ("client", "nt", "names"),
-    [
-        ("claude-code", True, ["workspace_show", "wait_task"]),
-        ("codex-mcp-client", True, ["workspace_show", "wait_task", "serve_workspace"]),
-        ("codex-mcp-client", False, ["workspace_show", "wait_task"]),
-    ],
-    ids=["claude", "codex-on-windows", "codex-elsewhere"],
-)
-@pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")
-def test_the_first_tool_list_is_whole_for_its_client(
-    client: str, nt: bool, names: list[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Every client is given every tool, `serve_workspace` for Codex on Windows alone."""
-    monkeypatch.setattr(release_boot, "os", SimpleNamespace(name="nt" if nt else "posix"))
-    session = _session()
-    session.take(_line("initialize", 0, clientInfo={"name": client}))
-    session.take(_line("tools/list", 1))
-    listed = [[tool["name"] for tool in said["result"]["tools"]] for said in _said(session)[1:]]
-    assert listed == [names]
-
-
 @pytest.mark.parametrize("client", ["claude-code", "codex-mcp-client"])
 @pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")
-def test_only_codex_is_told_which_calls_need_no_approval(client: str) -> None:
-    """The start lists what its server will. The hint that admits a review's answer unasked and
-    the steps of a first use are Codex's alone: Claude Code reads both tools as it always has."""
+def test_only_codex_is_told_that_an_answer_needs_no_approval(client: str) -> None:
+    """The start lists what its server will, the same tools for every app. The hint that admits a
+    review's answer unasked is Codex's alone."""
     session = release_boot.Session(
         io.BytesIO(), "9.8.7", json.loads(install_smoke.release_tools().decode())
     )
@@ -298,21 +276,11 @@ def test_only_codex_is_told_which_calls_need_no_approval(client: str) -> None:
     ]
     assert tools == served
     hinted = {tool["name"] for tool in tools if "annotations" in tool}
-    assert ("bundle_submit" in hinted) is (client == "codex-mcp-client")
-    (wait,) = (tool for tool in tools if tool["name"] == "wait_task")
-    given = wait["inputSchema"]
-    if client == "claude-code":
-        assert wait["annotations"] == {"readOnlyHint": True}
-        assert given["required"] == ["task_id", "deadline_seconds"]
-        assert set(given["properties"]) == {"task_id", "deadline_seconds", "workspace"}
-    else:
-        assert wait["annotations"]["readOnlyHint"] is False
-        assert given["properties"]["step"]["properties"]["command"]["enum"] == [
-            "first-use prepare",
-            "strategy-book controls",
-            "strategy-book review",
-            "review continue",
-        ]
+    unasked = client == "codex-mcp-client"
+    assert [name in hinted for name in mcp_stdio.ANSWERS] == [unasked, unasked]
+    (run,) = (tool["annotations"] for tool in tools if tool["name"] == "run")
+    assert run["destructiveHint"] is run["openWorldHint"] is not unasked
+    assert run["readOnlyHint"] is False
 
 
 @pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")

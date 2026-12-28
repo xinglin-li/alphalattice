@@ -1,0 +1,30 @@
+{
+  "name": {
+    "en": "New data source",
+    "zh": "新建数据源"
+  },
+  "commands": [
+    "plugin record"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Connects a data provider of your choice, and keeps a sample of what it really answers.",
+      "zh": "接入自选的数据提供方，并保存其真实返回的样本。"
+    },
+    "unfit": {
+      "en": "Research does not read what it brings yet. The prices research reads come from Yahoo Finance.",
+      "zh": "取得的数据暂不用于研究。研究所用行情来自 Yahoo Finance。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "new-source",
+    "reads": [
+      "FILES"
+    ],
+    "writes": [
+      "FILES"
+    ],
+    "reaches": [
+      "NETWORK"
+    ]
+  }
+}

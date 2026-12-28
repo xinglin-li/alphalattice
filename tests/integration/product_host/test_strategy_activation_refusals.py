@@ -70,7 +70,7 @@ def test_history_retains_readable_cro_metadata_beside_a_corrupt_peer(tmp_path, m
             if row["entry_id"] == f"review:{view.publication.publication_hash}"
         )
         assert healthy["book_summary"]["state"] == "NOT_READ"
-        assert healthy["book_summary"]["next_requests"]["review"] == {
+        assert healthy["book_summary"]["next_requests"]["evidence_state"] == {
             "operation": "EVIDENCE_CRO",
             "result_hash": book.result_hash,
         }

@@ -48,6 +48,14 @@
         "type": "number",
         "description": "The loss a session passes on one day in twenty, if returns are normal: 1.645 of its volatilities, the 95% value at risk."
       },
+      "expected_shortfall_one_day_in_twenty": {
+        "type": "number",
+        "description": "The average loss in the worst twentieth of a zero-mean normal return model, as a fraction of the book: 2.063 daily volatilities."
+      },
+      "historical_tail_loss": {
+        "type": "object",
+        "description": "One-session 95% value at risk and expected shortfall for the book's dated weights replayed over the last 252 exchange sessions or the shorter available history. A return must join consecutive exchange sessions. The distribution of past returns may differ from future returns. Reports usable sessions, tail sessions, and holdings with incomplete prices by name and weight. Missing holding returns use the weighted mean of the priced holdings, with cash unchanged. With no usable returns, status is NOT_HELD, with the reason and any known incomplete prices."
+      },
       "shared_share": {
         "type": "number",
         "description": "The part of the book's risk its Sectors carry together; the rest is each company's own."
@@ -94,11 +102,11 @@
       },
       "covered_weight": {
         "type": "number",
-        "description": "The part of the book's weight the model covers. The rest is in the beta and the past falls alone."
+        "description": "The part of the book's weight the model covers. The rest is included in the price-based analysis where prices are available."
       },
       "uncovered": {
         "type": "array",
-        "description": "Each holding the model does not cover, with its weight: it has no Sector there, or no return for a session up to this day. It is in the beta and the past falls alone."
+        "description": "Each holding the model does not cover, with its weight: it has no Sector there, or no return for a session up to this day. The price-based analysis includes it where prices are available."
       },
       "not_held": {
         "type": "array",
@@ -111,6 +119,10 @@
       "claim": {
         "type": "string",
         "description": "`REPORT_ONLY_NEVER_USED_FOR_WEIGHTS`: nothing here decides a holding."
+      },
+      "directions": {
+        "type": "object",
+        "description": "The effective number of directions, largest share and daily variance under the current weights, with both halves when supported. Eigenvalues within 1% of each group's largest are grouped. If any weighted holding has no prices, the answer names it and withholds the result."
       }
     }
   },
@@ -123,12 +135,12 @@
       "en": [
         "How much could I lose with these positions?",
         "What would a crash like 2020 do to this book?",
-        "Which holdings carry most of the risk?"
+        "How many different risks am I really taking in this book?"
       ],
       "zh": [
         "这个组合的持仓最多可能亏多少？",
         "要是再来一次 2020 年那样的大跌，会怎样？",
-        "风险主要集中在哪几只股票上？"
+        "现在的持仓风险集中在几个方向？"
       ]
     }
   },
@@ -144,5 +156,140 @@
     "id": "risk-analysis",
     "after": "evidence",
     "icon": "speed"
+  },
+  "shelf": {
+    "does": {
+      "en": "How much a portfolio could lose, and which holdings carry the risk.",
+      "zh": "测算组合可能的亏损，以及风险集中在哪些持仓。"
+    },
+    "unfit": {
+      "en": "It does not review the companies themselves. For the risks their filings disclose, use Filing review.",
+      "zh": "不审查公司本身。想了解公告披露的风险，请使用公告审查。"
+    },
+    "methods": [
+      {
+        "id": "sector-factor-risk",
+        "of": [
+          "volatility_annualized",
+          "volatility_per_session",
+          "shared_share",
+          "sectors",
+          "holdings"
+        ]
+      },
+      {
+        "id": "value-at-risk",
+        "of": [
+          "loss_one_day_in_twenty"
+        ]
+      },
+      {
+        "id": "expected-shortfall",
+        "of": [
+          "expected_shortfall_one_day_in_twenty",
+          "historical_tail_loss"
+        ]
+      },
+      {
+        "id": "diversification-ratio",
+        "of": [
+          "as_many_as"
+        ]
+      },
+      {
+        "id": "principal-directions",
+        "of": [
+          "directions"
+        ],
+        "when": {
+          "en": "Once every holding has prices on enough sessions together.",
+          "zh": "全部持仓的共同交易日足够时。"
+        }
+      },
+      {
+        "id": "market-beta",
+        "of": [
+          "beside_index"
+        ],
+        "when": {
+          "en": "Where the holdings' prices are held.",
+          "zh": "已有持仓价格时。"
+        }
+      },
+      {
+        "id": "annualized-volatility",
+        "of": [
+          "beside_index"
+        ],
+        "when": {
+          "en": "The index's own.",
+          "zh": "指数自身的波动率。"
+        }
+      },
+      {
+        "id": "correlation-groups",
+        "of": [
+          "groups"
+        ],
+        "when": {
+          "en": "Where the holdings' prices are held.",
+          "zh": "已有持仓价格时。"
+        }
+      },
+      {
+        "id": "daily-correlation",
+        "of": [
+          "closest",
+          "groups"
+        ],
+        "when": {
+          "en": "Where the holdings' prices are held.",
+          "zh": "已有持仓价格时。"
+        }
+      },
+      {
+        "id": "past-falls",
+        "of": [
+          "past_falls"
+        ],
+        "when": {
+          "en": "Where the holdings' prices are held.",
+          "zh": "已有持仓价格时。"
+        }
+      },
+      {
+        "id": "factor-tilts",
+        "of": [
+          "tilts"
+        ],
+        "when": {
+          "en": "Where the day's factors are held.",
+          "zh": "已有当日因子数据时。"
+        }
+      },
+      {
+        "id": "risk-model-check",
+        "of": [
+          "model_record"
+        ],
+        "when": {
+          "en": "Where the book goes on from a study.",
+          "zh": "持仓承接自某项研究时。"
+        }
+      }
+    ],
+    "as_held": [
+      "companies",
+      "covered_weight",
+      "uncovered",
+      "not_held",
+      "beside"
+    ],
+    "glyph": "risk",
+    "picture": "loss",
+    "reads": [
+      "BOOK",
+      "PRICES"
+    ]
   }
 }

@@ -47,6 +47,16 @@ const Researches = (() => {
   const factors = (study = '') => ask('/api/workbench/factors' + (study ? '?' + new URLSearchParams({study}) : ''));
   /* A page of every work, by what is asked of it, the empty left out; one whole; and the days of the updates named. */
   const record = (asked = {}) => { const said = new URLSearchParams(Object.entries(asked).filter(([, value]) => value)).toString(); return ask('/api/workbench/record' + (said && '?' + said), `${moment()} ${Math.floor(Date.now() / QUIET)}`); };
+  /* Everyone who does the research; and one of them, with the text of a version and what moved since another. Of these the one asked
+   * for last is kept alone, so that the page holds the texts it shows and no more. */
+  const TEAM = '/api/workbench/team', team = () => ask(TEAM);
+  function member(asked) {
+    const path = TEAM + '?' + new URLSearchParams(Object.entries(asked).filter(([, value]) => value));
+    for (const key of kept.keys()) if (key.startsWith(TEAM + '?') && key !== path) kept.delete(key);
+    return ask(path);
+  }
+  /* What AlphaLattice is made of; whether a part is in use and how often it was used move with the work. */
+  const plugins = () => ask('/api/workbench/plugins?' + new URLSearchParams({language: I18N.zh ? 'zh' : 'en'}));
   const directions = () => ask('/api/tools/directions'); // what the person said of how research should go
   /* The last move of a work under way that has been still for so long: the Host may call it finished by now, with nothing in the feed. */
   const stilled = new Map(), still = (id) => {
@@ -103,7 +113,7 @@ const Researches = (() => {
   const plain = (part, places = 1) => part == null ? '' : fmt(100 * part, places) + '%';
   /* The excess over holding the whole list: a yearly one, or over the span itself where that is less than a year. */
   const excessOf = (x) => x.lead?.yearly === undefined ? x.lead?.over_the_span === undefined ? null : {part: x.lead.over_the_span, whole: true} : {part: x.lead.yearly, whole: false};
-  function excess(x) { const own = excessOf(x); return own && html`<span class="${Board.toneOf(share(own.part))}">${share(own.part)}</span>${own.whole ? html` <small>${say('whole')}</small>` : ''}`; }
+  function excess(x, toned = true) { const own = excessOf(x); return own && html`<span class="${toned ? Board.toneOf(share(own.part)) : ''}">${share(own.part)}</span>${own.whole ? html` <small>${say('whole')}</small>` : ''}`; }
   const years = (from, to) => `${String(from).slice(0, 4)}\u2013${String(to).slice(0, 4)}`; // where a figure has little room
   const month = (day) => String(day).slice(0, 7), months = (from, to) => `${month(from)} \u2013 ${month(to)}`;
   /* The months a try was measured over, and beside them what makes its figures look better than they were: a list of today's
@@ -122,11 +132,11 @@ const Researches = (() => {
     if (since) {
       const {lead, ranking, needed} = since, n = count(since.judged), rank = (value) => fmt(value, 3);
       const note = lead ? say('since_excess', {n, ...far(lead, share(lead.over_the_span), plain)}) : ranking ? say('since_ic', {n, ...far(ranking, rank(ranking.mean), rank)}) : since.sessions < needed ? say('since_waits', {n: count(needed)}) : say('since_tested', {n});
-      rows.push([say('since'), html`<span class="num" data-tip="${say('since_tip', {day: since.written})}" tabindex="0">${pluralText(since.sessions, 'workbench.page.tries_since_day', 'workbench.page.tries_since_days', {n: count(since.sessions)})}</span><small>${note}</small>`]);
+      rows.push([say('since'), html`<span class="num" data-tip="${say('since_tip', {day: since.written})}" tabindex="0">${t('workbench.page.tries_since_days', {n: count(since.sessions)})}</span><small>${note}</small>`]);
     }
     return {title: say('robust'), rows};
   }
   /* How many were tried and how many of them pass, on every page in the same words. */
-  const tally = (n, passed) => say(n === 1 ? 'row_one' : 'row', {n: count(n), passed: count(passed)});
-  return {QUIET, held, tally, all, one, tried, beside, models, factor, factors, record, directions, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
+  const tally = (n, passed) => say('row', {n: count(n), passed: count(passed)});
+  return {QUIET, held, tally, all, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
 })();

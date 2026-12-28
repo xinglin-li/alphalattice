@@ -52,7 +52,8 @@ CHECK_IN = re.compile(r"CHECK \((\w+) IN \(([^)]*)\)\)")
 
 
 def _texts() -> dict[str, str]:
-    return {name: (SCHEMA / f"{name}.sql").read_text(encoding="utf-8") for name in FILES}
+    texts = {name: (SCHEMA / f"{name}.sql").read_text(encoding="utf-8") for name in FILES}
+    return texts | {"catalog": texts["catalog"] + _declared()[0]}
 
 
 def _registry() -> dict[str, Any]:
@@ -65,7 +66,42 @@ def _registry() -> dict[str, Any]:
             if overlap := contract[section].keys() & entries.keys():
                 raise ValueError(f"{path.name} repeats {section}: {sorted(overlap)}")
             contract[section].update(entries)
+    contract["tables"].update(_declared()[1])
     return contract
+
+
+@cache
+def _declared() -> tuple[str, dict[str, Any]]:
+    """The tables one file each declares: as StorePort makes them, and what their files say in the
+    registry's own words. A day is a market's and a moment is UTC's, by the column's type."""
+    from alphalattice.foundation.data_layer.world_tables import TYPES, WORLD, creation
+    from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
+
+    made, entries = [], {}
+    for path in sorted((SCHEMA / "tables").glob("*.yaml")):
+        table = WORLD[path.stem]
+        document = load_safe_yaml_document(path.read_text(encoding="utf-8"))
+        says = document["schema"][0]["properties"]
+        own = {
+            one["name"]: {p["property"]: p["value"] for p in one.get("customProperties", ())}
+            for one in says
+        }
+        key = [*table.key, "version_id"]
+        columns = {name: said.kind for name, said in table.declared.columns.items()}
+        moments = {TYPES["DATE"]: "market_date", TYPES["TIMESTAMPTZ"]: "utc_timestamp"}
+        entries[f"catalog.world.{table.name}"] = {
+            "home": "world",
+            "key": key,
+            "id": {name: own[name].get("identity", "") for name in table.key}
+            | {"version_id": "uuid7"},
+            "permanence": {
+                n: said["permanence"] for n, said in own.items() if "permanence" in said
+            },
+            "times": {name: moments[kind] for name, kind in columns.items() if kind in moments}
+            | dict.fromkeys(("known_at", "known_asof"), "utc_timestamp"),
+        }
+        made.append(f"-- key: ({', '.join(key)})\n{creation(table).replace('lake.', '')};\n")
+    return "".join(made), entries
 
 
 def _statements(text: str) -> list[str]:
@@ -434,10 +470,62 @@ def known(registry: dict[str, Any]) -> set[str]:
     return {problem for handle in registry["known"].values() for problem in handle["problems"]}
 
 
+def _check_proposed_observation_forms() -> None:
+    """Read every packaged form and check its common fields without registering it."""
+    from alphalattice.capabilities.data.errors import DataError
+    from alphalattice.foundation.data_layer import world_tables
+
+    folder = SCHEMA / "tables" / "proposed"
+    expected = {
+        "analyst_estimate",
+        "earnings_calendar",
+        "earnings_result",
+        "external_dividend",
+        "external_price",
+        "external_split",
+        "insider_transaction",
+        "institutional_holding",
+        "linked_news",
+        "macro_release",
+        "option_quote",
+        "prediction_price",
+    }
+    found = {}
+    for file in folder.iterdir():
+        if file.name.endswith(".draft.yaml"):
+            name = file.name.removesuffix(".draft.yaml")
+            found[name] = world_tables.proposed(name)
+    assert found.keys() == expected
+    for name, table in found.items():
+        form = table.declared
+        assert form is not None
+        assert {
+            "subject_id",
+            "source_id",
+            "date",
+            "unit",
+            "currency",
+            "public_at",
+            "public_basis",
+            "provider",
+            "fetched_at",
+            "revision",
+        } <= form.columns.keys()
+        assert form.value_column in form.columns and form.view is None
+        assert form.known == "public_at" and form.judged_by == "fetched_at"
+        assert form.shape(table.key)["keep"] == "source_terms"
+        assert name not in world_tables.WORLD and name not in world_tables.SURFACE["market"]
+        assert all(column.line and not column.line.isascii() for column in form.columns.values())
+        file = folder.joinpath(f"{name}.draft.yaml")
+        with pytest.raises(DataError, match="proposed form and has no admitted source"):
+            world_tables.declare(file.name, file.read_text(encoding="utf-8"))
+
+
 @pytest.mark.proves("data_layer.the_schema_meets_its_contract")
 def test_the_schema_meets_its_registry_with_only_its_known_breaks() -> None:
     """Every table is registered, and the DDL breaks exactly the rules the registry names as known;
     a known break whose rule now holds is named, so its handle leaves with the change mending it."""
+    _check_proposed_observation_forms()
     tables, registry = map(json.loads, _real())
     found, expected = problems(tables, registry), known(registry)
     action = registry["tables"]["catalog.world.corporate_action"]["id"]["action_id"]

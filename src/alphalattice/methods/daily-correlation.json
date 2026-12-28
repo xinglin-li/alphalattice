@@ -1,0 +1,105 @@
+{
+ "id": "daily-correlation",
+ "version": 1,
+ "name": {
+  "en": "Correlation of daily returns",
+  "zh": "日收益率相关系数"
+ },
+ "question": {
+  "en": "How closely do the two daily return series move together?",
+  "zh": "两组日收益率的走势有多一致？"
+ },
+ "asks": {
+  "en": [
+   "Pearson correlation",
+   "how alike",
+   "moves with"
+  ],
+  "zh": [
+   "相关系数",
+   "走势是否一致",
+   "皮尔逊"
+  ]
+ },
+ "gives": {
+  "en": "A correlation from -1 to 1 that measures how closely the returns move together.",
+  "zh": "日收益率的相关程度，取值范围为 -1 至 1。"
+ },
+ "how": {
+  "en": "Compute the Pearson correlation using daily returns for sessions shared by both series.",
+  "zh": "取两组数据共有的交易日，用对应的日收益率计算皮尔逊相关系数。"
+ },
+ "numbers": {
+  "least": "alphalattice.protocols.plugin_contract.readers:LEAST"
+ },
+ "ours": {
+  "en": "This is a standard statistic. No specific paper is cited.",
+  "zh": "采用通用统计量，未引用特定论文。"
+ },
+ "library": [
+  "numpy.corrcoef"
+ ],
+ "why": {
+  "en": "The measure is independent of the scale of each series.",
+  "zh": "两组收益率的波动幅度不同也能比较。"
+ },
+ "aside": {
+  "en": "A regression slope also depends on the scale of the moves.",
+  "zh": "回归斜率还受涨跌幅度影响。"
+ },
+ "assumes": {
+  "en": "The relationship is approximately linear.",
+  "zh": "两组收益率近似线性相关。"
+ },
+ "fails": {
+  "when": {
+   "en": "A single extreme return can dominate the estimate.",
+   "zh": "个别交易日的极端收益可能左右估计结果。"
+  },
+  "seen": {
+   "en": "Check whether removing that day changes the correlation materially.",
+   "zh": "剔除该日后，相关系数明显变化。"
+  },
+  "then": {
+   "en": "Recalculate over a longer period.",
+   "zh": "延长样本期后重新计算。"
+  }
+ },
+ "needs": {
+  "en": "Both series need returns for at least {least} common sessions.",
+  "zh": "两组收益率至少要有 {least} 个共同交易日。"
+ },
+ "example": {
+  "given": {
+   "en": "Over five sessions, the second stock moves roughly half as much as the first, with small deviations.",
+   "zh": "在五个交易日中，第二只股票的涨跌幅约为第一只的一半，个别交易日略有偏离。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "first = np.array([1.0, -2.0, 1.5, -0.5, 0.8])",
+   "second = first / 2 + np.array([0.2, 0.1, -0.2, 0.1, -0.2])",
+   "print(f\"{np.corrcoef(first, second)[0, 1]:.2f}\")"
+  ],
+  "prints": [
+   "0.97"
+  ],
+  "means": {
+   "en": "A correlation of 0.97 indicates close co-movement. It does not tell you that the second stock moved about half as much.",
+   "zh": "相关系数为 0.97，说明走势接近。仅凭相关系数看不出第二只股票的涨跌幅约为第一只的一半。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "NumPy computes the correlation directly.",
+    "zh": "直接调用 NumPy 计算相关系数。"
+   },
+   "test": "tests/unit/tools/relate/test_work.py::test_a_share_is_set_on_the_market_then_on_its_sector_without_itself"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.relate.work:_related",
+  "alphalattice.tools.book_risk.work:_ties"
+ ]
+}

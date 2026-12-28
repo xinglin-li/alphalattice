@@ -12,9 +12,8 @@ from mcp import MCPError
 
 from alphalattice.capabilities.domain_contracts.project_layout import record_research_workspace
 from alphalattice.interface.local_application import mcp_stdio
-from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.cli_contract import command_table, tool_name
 from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
-from alphalattice.interface.local_application.operations import tool_name
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
@@ -184,10 +183,10 @@ less `bundle prepare`, whose client writes the folder it names."""
 
 
 @pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
-def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
+def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Each journey operation the registry names is one tool, named by its command."""
+    """Each operation the registry lists, or named a tool before, is one named by its command."""
     table = command_table()
     named = {op: tool_name(line) for line, ops in table["commands"].items() for op in ops}
     composed = {
@@ -195,9 +194,12 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
         "resolve_data_issue": "DATA_ISSUE_CONFIRM",
         "serve_workspace": "SERVE",
         "lookup": "LOOKUP",
+        "workbench_show": "WORKBENCH_SHOW",
+        "read": "READ",
+        "run": "RUN_COMMAND",
     }
     served = {name: operation for name, (operation, _, _) in TOOLS.items()}
-    assert served == {named[op]: op for op in table["journey"]} | composed
+    assert served == {named[op]: op for op in {*table["journey"], *table["listed"]}} | composed
     assert set(table["journey"]) >= _FIRST_USE, _FIRST_USE - set(table["journey"])
     road = tool_request("road_run", {"road_id": str(UUID(int=9)), "wait_seconds": 20})
     assert road == {"operation": "ROAD_RUN", "road_id": str(UUID(int=9)), "wait_seconds": 20}
@@ -218,8 +220,8 @@ def test_the_tools_are_the_registrys_journey_each_named_by_its_command(
     assert tool_request("book_export", whole)["operation"] == "EXPERIMENT_DELIVERY_EXPORT"
 
     # The start and a review's answer declare themselves additive and local, so Codex admits
-    # each with no approval of its own. The start is offered to a Windows Codex client alone.
-    for name in ("serve_workspace", "bundle_submit"):
+    # each with no approval of its own. It starts a Host for a Windows Codex client alone.
+    for name in ("serve_workspace", *mcp_stdio.ANSWERS):
         hint = mcp_stdio._ANNOTATIONS[name]
         assert (hint.destructive_hint, hint.open_world_hint) == (False, False)
     windows = os.name == "nt"

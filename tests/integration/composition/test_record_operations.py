@@ -77,6 +77,7 @@ from alphalattice.interface.local_application.goals import (
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import Language
+from alphalattice.interface.local_application.process_page import ProcessPage
 from alphalattice.interface.local_application.record_report import (
     STAYS,
     entry_word,
@@ -285,9 +286,10 @@ def bench(recording_history: str, tmp_path: Path) -> Iterator[Bench]:
         goals=SimpleNamespace(store=store, read=read, exported=exported, record=recorded),
         goal_ends=GoalEnds(store),
         judge_task=SimpleNamespace(
+            under_way=lambda *_: None,  # no Task judges a try here
             answer=lambda _trial, standing: (
                 SCORECARD | ({"failed": FAULT} if standing.lead is None else {})
-            )
+            ),
         ),
         review_page=lambda _publication, _language: {"filings": {}},
         today=lambda _day, _language, update: (
@@ -1171,15 +1173,15 @@ def test_a_goals_words_and_its_end_reach_the_list_as_they_are_saved(
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
 def test_the_work_last_acted_on_stands_first(worked: Bench) -> None:
     """An operation on a goal moves it up, though it left nothing else of the goal on the log."""
-    assert next(iter(listed(worked))) != "Dropped"
-    subject = {"goal_id": worked.keys["Dropped"]}
-    acted = {"operation": "GOAL_CLOSE", "caller": "HUMAN", "subject": subject}
+    assert next(iter(listed(worked))) != "Damaged"
+    subject = {"goal_id": worked.keys["Damaged"]}
+    acted = {"operation": "GOAL_NOTE", "caller": "HUMAN", "subject": subject}
     step = history.begin(SPAN_PRODUCT_OPERATION, acted, None, workspace=worked.workspace)
     history.finish(
         step, SPAN_PRODUCT_OPERATION, acted, None, failed=False, workspace=worked.workspace
     )
 
-    assert next(iter(listed(worked))) == "Dropped"
+    assert next(iter(listed(worked))) == "Damaged"
 
 
 @pytest.mark.proves("composition.an_id_finds_its_work_whole")
@@ -1307,7 +1309,10 @@ def test_an_entry_says_who_asked_it_and_which_step_was_taken_up(bench: Bench) ->
     for one in (first, later):
         shared: Any = record.show(bench.host, one, export=True)
         assert set(found) - set(shared) == STAYS
-        said = json.dumps(shared, ensure_ascii=False)
+        told: Any = record.steps_of(bench.host, one)
+        assert told.root.gives and told.work.state == "COMPLETE"  # as another tool is told it
+        steps = [[step.name, step.takes, step.gives] for step, _ in told.steps()]
+        said = json.dumps([shared, steps], ensure_ascii=False)
         assert not [one for one in ("少碰大盘股", "多往小公司找", "没有小公司") if one in said]
     assert "a-model" in shared["html"] and f"{first[-8:]}-b" in shared["html"]
 
@@ -1724,6 +1729,12 @@ def test_a_work_opens_on_the_steps_it_took(worked: Bench, monkeypatch: pytest.Mo
 
     asked: Any = record.read_workbench_record(worked.host, {"id": [calm]})
     assert (answer["status"], answer["total"], asked["process"]) == ("PROCESS", 5, 5)
+    assert (asked["later"], asked["paused_seconds"], steps[0]["paused"]) == ([], 0, 0)
+    with monkeypatch.context() as patch:
+        kept = [{"step": "calm", "said": "Kept: read it, do not run it again."}]
+        patch.setattr(ProcessPage, "later", lambda _: kept)
+        taught: Any = record.read_workbench_record(worked.host, {"id": [calm]})
+        assert taught["later"] == [kept[0]["said"]]
     named = [(step["name"], step["more"], step["state"]) for step in steps]
     assert named == [
         ("Full process", "", "done"),
@@ -1750,7 +1761,7 @@ def test_a_work_opens_on_the_steps_it_took(worked: Bench, monkeypatch: pytest.Mo
     assert short["process"] is None
     dropped, day = worked.keys["Dropped"], worked.keys["day"]
     several = record.read_workbench_process(worked.host, {"of": [calm, dropped, day]})
-    none_lost = {"lost": 0, "lost_seconds": 0}
+    none_lost = {"lost": 0, "lost_seconds": 0, "paused_seconds": 0}
     assert several["works"] == {
         calm: {"steps": 5} | none_lost,
         dropped: {"steps": None} | none_lost,

@@ -16,6 +16,7 @@ from alphalattice.capabilities.domain_contracts.source_identity import source_ru
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
+from alphalattice.control.product_host.composition.task_kinds import admission_waits_for
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     factor_input_paths,
     read_factor_bundle,
@@ -383,11 +384,7 @@ class ResearchFeatureBuildApplication:
             require_no_pending_cleanup(self.session.workspace)
             registry = self.session.task_control_registry
             for t in registry.tasks():
-                if t.lifecycle not in {
-                    TaskLifecycle.SUCCEEDED,
-                    TaskLifecycle.CANCELLED,
-                    TaskLifecycle.BLOCKED,
-                }:
+                if admission_waits_for(t):
                     raise ValueError(
                         f"feature_research.finish_or_recover_existing_task:{t.task_id}"
                     )

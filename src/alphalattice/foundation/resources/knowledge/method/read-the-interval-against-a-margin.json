@@ -1,0 +1,74 @@
+{
+ "title": {
+  "en": "Read a confidence interval against an equivalence margin",
+  "zh": "依据等效界值解读置信区间"
+ },
+ "names": {
+  "en": [
+   "equivalence bounds",
+   "practical significance",
+   "uncertain result",
+   "minimum meaningful effect",
+   "nonsignificant result",
+   "inconclusive interval",
+   "two one-sided tests"
+  ],
+  "zh": [
+   "等效性检验",
+   "效应区间",
+   "实际意义",
+   "最小有实际意义的差异",
+   "差异不显著",
+   "区间过宽",
+   "双单侧检验",
+   "区间涵盖有意义的获利与亏损"
+  ]
+ },
+ "claim": {
+  "en": "Prespecify the smallest effect that would matter to the decision, then read uncertainty against those bounds.",
+  "zh": "事先确定会影响决策的最小效应，再依据相应界值解读估计的不确定性。",
+  "by": [
+   "lakens17",
+   "wasserstein16"
+  ]
+ },
+ "ignored": {
+  "en": "A nonsignificant difference may still be compatible with a meaningful gain or loss.",
+  "zh": "差异未达到统计显著，仍可能与有实际意义的收益或损失相容。",
+  "by": [
+   "lakens17",
+   "wasserstein16"
+  ]
+ },
+ "instead": {
+  "en": "Report benefit, equivalence or an unresolved result using the appropriate one-sided tests and interval. analyze compare supplies a paired estimate and error. No product command runs an equivalence test.",
+  "zh": "采用适当的单侧检验与对应区间，区分有实际收益、等效和证据不足。analyze compare 提供配对差值及误差。系统没有执行等效性检验的命令。",
+  "by": [
+   "lakens17",
+   "wasserstein16"
+  ],
+  "see": [
+   "trap/too-short-a-span"
+  ]
+ },
+ "fails": {
+  "en": "Under two one-sided tests, both equivalence bounds must be cleared at the chosen error level.",
+  "zh": "采用双单侧检验时，须在设定错误率下同时排除低于下界及高于上界的效应。",
+  "by": [
+   "lakens17",
+   "wasserstein16"
+  ]
+ },
+ "against": {
+  "en": "Equivalence supports a bound for the declared effect and margin. Exact equality is a different claim.",
+  "zh": "等效结论表明所研究的效应落在规定范围内，不能据此认定两者完全相同。",
+  "by": [
+   "lakens17",
+   "wasserstein16"
+  ]
+ },
+ "use": [
+  "analyze compare"
+ ],
+ "checked": "2026-12-26"
+}

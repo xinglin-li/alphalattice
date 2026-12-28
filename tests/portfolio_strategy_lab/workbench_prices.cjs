@@ -35,6 +35,11 @@ run('workbench_prices',async()=>{
   await check('while it is read each figure and each card stands in its place, grey, and how late the prices are is not known yet',()=>{
     const r=reader(),markup=r.draw();assert.deepEqual(figuresOf(markup).map(([name,value])=>[name,value]),['Prices through','Usable companies','History','Price issues','Filings'].map(name=>[name,'']));assert.equal(markup.split('class="card-held"').length-1,2);assert.equal(r.p.LivePrices.late(),undefined);
   });
+  await check('what the person brought by sources of their own has a row a kind, with whose it is and the day it goes to, before the first prices too',async()=>{
+    const own=[{source:'mine',kind:'prices',whose:'prices.csv',through:'2026-12-23'},{source:'rates',kind:'series',whose:'fred (OpenBB)',through:null}],rows=[['mine','Prices','prices.csv','yesterday'],['rates','Economic series','fred (OpenBB)','–']];
+    assert.deepEqual(rowsOf(await reader({value:{...HELD,sources:own}}).open(),'sources'),rows);assert.ok(!(await reader().open()).includes('data-part="sources"'));
+    const early=reader({value:{status:'NOT_PREPARED',sources:own}});assert.equal(await early.open(),'');assert.deepEqual(rowsOf(String(early.p.LivePrices.sources()),'sources'),rows);
+  });
   await check('each gap stands beside what it changes, and with none there is no such card',async()=>{
     assert.equal(cardOf(await reader().open(),'gaps'),'Impact of data gaps No prices from Dec 17 Rebalances from Dec 18 pending 3 companies excluded, 2 with under 10 years of prices Not used in research or holdings Past index members are not in the history Backtest returns are overstated');
     const whole={...HELD,late:0,missing:null,companies:HELD.companies.slice(0,2)},r=reader({value:whole,around:{...AROUND,backfilled:false}}),markup=await r.open();assert.ok(!markup.includes('data-part="gaps"'));assert.equal(r.p.LivePrices.late(),0);

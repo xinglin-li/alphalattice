@@ -1,0 +1,39 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: macro_release
+version: '1'
+status: proposed
+schema:
+- name: macro_release
+  physicalType: table
+  dataGranularityDescription: One release of an economic series for its reference period. 某经济指标对应期间发布的一条数值。
+  properties:
+  - name: actual
+    logicalType: number
+    physicalType: DOUBLE
+    required: true
+    description: The published observation in its reported unit. 按发布单位记录的实际数值。
+    customProperties:
+    - property: unit
+      value: the row's unit
+  - name: event
+    logicalType: string
+    physicalType: VARCHAR
+    description: The release name used by the source. 来源使用的发布名称。
+  - name: country
+    logicalType: string
+    physicalType: VARCHAR
+    description: The country or region covered by the series. 指标涵盖的国家或地区。
+  quality:
+  - id: macro_value
+    type: custom
+    engine: alphalattice
+    description: A release uses a named economic unit and a finite value. 发布值须为有限数，并注明经济指标单位。
+    implementation: isfinite(actual) AND abs(actual) <= 1e18 AND unit IN ('count', 'people', 'thousand_people',
+      'hours', 'percent', 'percentage_points', 'basis_points', 'ratio', 'index_points', 'currency',
+      'currency_thousands', 'currency_millions', 'currency_billions')
+  customProperties:
+  - property: rowForm
+    value: observation
+  - property: valueColumn
+    value: actual

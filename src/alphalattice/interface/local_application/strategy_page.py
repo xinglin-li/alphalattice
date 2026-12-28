@@ -129,7 +129,7 @@ def score_word(score: str, language: Language) -> str:
 
 
 def _word(key: str, language: Language, **slots: object) -> str:
-    return filled(worded(f"report.strategy.{key}", language), slots)
+    return filled(f"report.strategy.{key}", slots, locale="zh-CN" if language == "zh" else "en")
 
 
 def _card(one: Strategy, language: Language) -> dict[str, Any]:

@@ -41,6 +41,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     RESEARCH_EXPERIMENT_TASK_KIND,
     STRATEGY_ACTIVATION_TASK_KIND,
     STRATEGY_JUDGE_TASK_KIND,
+    STRATEGY_REPRODUCE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
     TaskAttentionFact,
@@ -79,6 +80,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
 from alphalattice.kernel.execution import EVENTS, EventDeadline
+from alphalattice.kernel.telemetry import resolved_input
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.published_day import PublishedDay
@@ -355,6 +357,8 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                     }
         if projection.task_kind == STRATEGY_JUDGE_TASK_KIND:
             body |= self.judge_task.status(record, projection, self.goals)
+        if projection.task_kind == STRATEGY_REPRODUCE_TASK_KIND:
+            body |= self.reproduce_task.reproduced(record, projection)
         if not body.get("next_requests"):
             body.update(self._onward(record))
         return body
@@ -910,6 +914,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             raise LocalApplicationError(
                 f"local_application.strategy_package_not_installed:{strategy_package_id}"
             )
+        resolved_input("strategy_package_id", strategy_package_id, package.strategy_id)
         return package
 
     def _package_controls(

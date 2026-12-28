@@ -818,7 +818,13 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "The answer's status: `GOAL_TAKEN`."
+    "meaning": "`GOAL_TAKEN` once this session is bound; `REFUSED` for a goal that ended, an ending two goals share, a request that names two goals, or an app that names no session."
+   },
+   {
+    "name": "finished",
+    "kind": "array",
+    "required": false,
+    "meaning": "In the refusal of an ended goal, that goal: its short `id`, `asked`, the day it `ended`, what it `came_to` and the `open_steps` no later goal took up, each by the name `goal open --from-step <from_step>` takes. `steps_left_out` counts those with no room."
    },
    {
     "name": "goal_id",
@@ -855,6 +861,30 @@
     "kind": "object",
     "required": false,
     "meaning": "What the person said of how research should go: the `standing` ones its opening was handed, which its end answers for, the newest first, each its `id`, their words (`said`) and the day (`said_on`); `more`, how many others stand; `detail`, what they are and are not. Absent where there is none."
+   },
+   {
+    "name": "stands",
+    "kind": "object",
+    "required": false,
+    "meaning": "Where the work stands, read from its records now: `asked`, the person's sentence; `worked_by`, the last app and session at work on it; `tries`, how many it entered and the count of files its bar rises with; `data`, the list and its version, the days its first try read and when, whether those days were written again since (`moved`) and the last later one (`later_to`); `allowed`, the person's words, their day and their end; `left`, what is `running`, what `waits` and what comes `next`; `failed`, each with the reason; `done`, each with its result; `left_out`, how many lines of each part had no room."
+   },
+   {
+    "name": "end_asks",
+    "kind": "object",
+    "required": false,
+    "meaning": "What the goal's end will ask beyond its declaration, by the submission's field."
+   },
+   {
+    "name": "next_requests",
+    "kind": "object",
+    "required": false,
+    "meaning": "The requests that go on, each beside the line it acts on: a waiting question's whole read (`question:`), a review road's run (`road:`), a stopped Task's recovery (`recover:`); and the goal's own read."
+   },
+   {
+    "name": "next_command",
+    "kind": "string",
+    "required": false,
+    "meaning": "The command that follows the goal's running Tasks, or a first use's own."
    },
    {
     "name": "claim",
@@ -3779,6 +3809,12 @@
     "meaning": "Current operator capacity over measured managed data and free disk, with automatic sizing limits; no sealed policy identity."
    },
    {
+    "name": "kept_arrays",
+    "kind": "array",
+    "required": true,
+    "meaning": "This computer's kept arrays by what each is for, shared by its workspaces: the `use`, `what` such an array is, how many stand (`bodies`) and their `bytes`, and how many were let go to keep the disk small (`let_go`) and the bytes they took (`let_go_bytes`). An array that was let go keeps its recipe, axes and hashes; `unknown` is one kept by an earlier version that no document names."
+   },
+   {
     "name": "references_hash",
     "kind": "string",
     "required": true,
@@ -3816,7 +3852,7 @@
     "name": "status",
     "kind": "string",
     "required": true,
-    "meaning": "`CONFIRMATION_REQUIRED`: the plan waits for a person to confirm it."
+    "meaning": "`CONFIRMATION_REQUIRED`: the plan waits for a person to confirm it; `NOTHING_TO_CLEAN`: the source named has brought nothing that is still kept."
    },
    {
     "name": "plan_hash",
@@ -3863,7 +3899,7 @@
    {
     "name": "missing_workspaces",
     "kind": "array",
-    "required": true,
+    "required": false,
     "meaning": "The workspaces whose folder has been missing for over thirty days, each a plan of its own, asked on its own: its `workspace_id`, `name`, `missing_since`, `last_folder`, how many results it holds (`results`), the bytes of those only it holds (`results_bytes`) and of its backups (`backup_bytes`, null while they cannot be read), with its `plan_hash`, `ask_now` and confirmation in `next_requests`. Unconfirmed, all of it stays; empty when none."
    },
    {
@@ -3883,6 +3919,30 @@
     "kind": "string",
     "required": false,
     "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
+   },
+   {
+    "name": "source",
+    "kind": "string",
+    "required": false,
+    "meaning": "The data source to forget; only when the request named one, and the plan is then of its rows, and of the library installed for it alone."
+   },
+   {
+    "name": "files",
+    "kind": "integer",
+    "required": false,
+    "meaning": "How many files that source brought to this workspace; only for a source."
+   },
+   {
+    "name": "backups",
+    "kind": "integer",
+    "required": false,
+    "meaning": "How many backups, the workspace's and the machine's, hold a row of that source and would be written again without it; only for a source."
+   },
+   {
+    "name": "library_bytes",
+    "kind": "integer",
+    "required": false,
+    "meaning": "The bytes of the library installed for that source, which goes with it because no other source uses it; 0 where there is none; only for a source."
    }
   ]
  },
@@ -3923,6 +3983,30 @@
     "kind": "string",
     "required": false,
     "meaning": "The goal the Host counted this request toward, by its id; only when the request named a goal or its agent session holds one."
+   },
+   {
+    "name": "source",
+    "kind": "string",
+    "required": false,
+    "meaning": "The data source that was forgotten; only when the plan was of one."
+   },
+   {
+    "name": "backups",
+    "kind": "integer",
+    "required": false,
+    "meaning": "How many backups were written again without that source's rows; only for a source."
+   },
+   {
+    "name": "waiting_bodies",
+    "kind": "integer",
+    "required": false,
+    "meaning": "How many of its files are deleted once the program reading them now is done; only for a source, and only when there is one."
+   },
+   {
+    "name": "library_in_use",
+    "kind": "boolean",
+    "required": false,
+    "meaning": "True when a program of the source's library still ran, so the library stays until the same plan is confirmed again; absent otherwise."
    }
   ]
  },
@@ -5002,6 +5086,12 @@
     "kind": "string|null",
     "required": false,
     "meaning": "The code that refuses a run under that method; none when this build admits it, as a verify requires."
+   },
+   {
+    "name": "training_sets_proved_by_their_fit",
+    "kind": "integer",
+    "required": false,
+    "meaning": "How many of the study's training sets were let go once their models were fitted, each proved by the sealed fit in its place; absent when none was."
    },
    {
     "name": "realization",
@@ -7801,7 +7891,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "`review`, the start of the update's own review, where a later day of the update replaced this book, or where the preparation given was made for a day the update replaced. For an update held by an open review road, the refusal offers `holding_road` with that road's `ROAD_RUN` request. When preparation returns packets, the answer offers `packet` and `analyst_bundle`, or `packet_<unit>` and `analyst_bundle_<unit>` for each coverage unit."
+    "meaning": "`review` starts or resumes the road where the current publication is eligible for review. A refused preparation for a replaced day offers the road for the eligible replacement or a fresh `preview` for the named book. For an update held by an open review road, `review` can resume that road. When preparation returns packets, the answer offers `packet` or `packet_<unit>` reads."
    },
    {
     "name": "review_key",
@@ -8003,7 +8093,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The requests this preview offers, each ready to send: `review`, the start of the update's own review, where a later day of the update replaced this book; `prepare` for this cutoff, `resume` to read a still-bound Task of this book, and for prepared units `packet_<unit>` and `analyst_bundle_<unit>`; with no Evidence installed, `install`, its issuers named by the Host's rule."
+    "meaning": "The requests this preview offers, each ready to send: `review` to start or resume the road for an eligible current book; `prepare` for this cutoff, `resume` to read a still-bound Task of this book, and `packet_<unit>` reads for prepared units. A replaced publication has no review offer. With no Evidence installed, `install` names the issuers under the Host's rule."
    },
    {
     "name": "claim",
@@ -8289,7 +8379,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The requests that read the continuation's packet, each ready to send: `packet`, `analyst_bundle` and `packet_session_windows` (only the windows this session read)."
+    "meaning": "The requests that read the continuation's packet, each ready to send: `packet` and `packet_session_windows` (only the windows this session read)."
    },
    {
     "name": "attributed_goal_id",
@@ -10603,7 +10693,7 @@
     "name": "refused_days",
     "kind": "object",
     "required": true,
-    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again."
+    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again. `research_update.list_not_published` says the day ran and the index's list it read could not be published, with what refused it (`cause`)."
    },
    {
     "name": "source_or_fit_authority_granted",
@@ -10673,7 +10763,7 @@
     "name": "refused_days",
     "kind": "object",
     "required": true,
-    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again."
+    "meaning": "Each strategy whose day the schedule could not run, to when it was last asked (`observed_at`) and its refusal (`outcome`), until its day runs or the next session begins; empty when none, and after the service starts until the day is asked again. `research_update.list_not_published` says the day ran and the index's list it read could not be published, with what refused it (`cause`)."
    },
    {
     "name": "source_or_fit_authority_granted",
@@ -10780,6 +10870,12 @@
     "kind": "object",
     "required": true,
     "meaning": "The person's daily committee setting, as `committee daily` answers it: `ON`, `OFF` or `UNANSWERED` (off), its meaning and the request that turns it."
+   },
+   {
+    "name": "without_a_list",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only while no list of companies is chosen: what that means, how many companies were asked about, `asked_about` with each one's first and last day, and the two ways on in `next_commands`: another question, and the first use, which chooses a list."
    }
   ]
  },
@@ -11693,7 +11789,7 @@
     "name": "generations",
     "kind": "array",
     "required": true,
-    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, and absent items."
+    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), and how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record)."
    },
    {
     "name": "machine_backups",
@@ -11751,7 +11847,7 @@
     "name": "generations",
     "kind": "array",
     "required": true,
-    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, and absent items."
+    "meaning": "Every kept generation, newest first: its hash, time, reason, file, table and listed counts, absent items, by use how many arrays its records name whose bodies were let go before it (`let_go`), and how many of each thing of the research record it holds (`record_holds`: tries, lessons, forward days and the rest; none in one that holds no record)."
    },
    {
     "name": "machine_backups",
@@ -12411,6 +12507,12 @@
     "kind": "array",
     "required": true,
     "meaning": "Each installed or enabled capability, by name: its `plugin`, `effect_mode` (`READ_ONLY`, `STAGING_WRITE` or `LEDGER_COMMIT`), whether it is a `workspace` plugin, its `state` (`DISCOVERED`, `VERIFIED`, `ACTIVE` or `EVICTED`) and its `input_schema`, read from its static manifest; no plugin code is read and no worker started."
+   },
+   {
+    "name": "refused",
+    "kind": "array",
+    "required": false,
+    "meaning": "Each name that plugins.toml enables and the Host cannot run, as `capability`, with its `failure_code`. Only where there is one; a built-in capability whose name a workspace plugin took is refused with it."
    }
   ]
  },

@@ -23,6 +23,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     manifest_fields_hash,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.task_kinds import admission_waits_for
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     publish_prepared_factor_inputs,
     read_factor_bundle,
@@ -462,11 +463,7 @@ class ResearchInputCaptureApplication:
             if same is not None:
                 return CommandAdmission(task_id=same.task_id, lifecycle=same.lifecycle.value)
             for t in registry.tasks():
-                if t.lifecycle not in {
-                    TaskLifecycle.SUCCEEDED,
-                    TaskLifecycle.BLOCKED,
-                    TaskLifecycle.CANCELLED,
-                }:
+                if admission_waits_for(t):
                     raise ValueError(f"research_input.finish_or_recover_existing_task:{t.task_id}")
             task = registry.admit(
                 input_envelope=envelope, goal=goal, plan=workflow, observed_at=self.clock()

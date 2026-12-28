@@ -22,12 +22,12 @@ const Board = (() => {
    * that is its answer (`value`), with a grey sentence beside it (`note`); and under them its picture. */
   const led = (value, note = '') => html`<p class="card-led"><b class="num">${value}</b>${note ? html`<span>${note}</span>` : ''}</p>`;
   /* The icon before its name (`ic`), by its part of the page where the page names none. */
-  const ICONS = {strategy: 'layers', strategies: 'layers', line: 'rise', books: 'rise', rolling: 'rise', trend: 'rise', months: 'bars', ic: 'bars', by_month: 'bars', excess: 'bars', tenths: 'bars', agent: 'agent', changes: 'swap', review: 'approve', holdings: 'pie', top: 'list', sectors: 'grid', risk: 'activity', topics: 'warning', tries: 'lab', t: 'nodes', kinds: 'data', gaps: 'info', loaded: 'download'};
-  /* One that can `fold`, {open, action}, stands on one line until it is pressed; one that is `lined` says its name and its figure on
+  const ICONS = {strategy: 'layers', strategies: 'layers', line: 'rise', books: 'rise', rolling: 'rise', trend: 'rise', months: 'bars', ic: 'bars', by_month: 'bars', excess: 'bars', tenths: 'bars', agent: 'agent', changes: 'swap', review: 'approve', sectors: 'grid', risk: 'activity', topics: 'warning', tries: 'lab', t: 'nodes', kinds: 'data', sources: 'data', gaps: 'info', loaded: 'download'};
+  /* The one `answer` of a page has no frame, and its figure is the page's largest. One that can `fold`, {open, action}, stands on one line until it is pressed; one that is `lined` says its name and its figure on
    * one line, over a picture of as many rows as there are industries. */
-  function card(key, {name, ic = ICONS[key], value = '', note = '', tools = '', fold = null, lined = false}, body = '') {
+  function card(key, {name, ic = ICONS[key], value = '', note = '', tools = '', fold = null, lined = false, answer = false}, body = '') {
     const shut = fold && !fold.open, more = fold ? btnAttrs(icon('chevron'), fold.action, '', 'icon-btn compact card-fold', html`aria-expanded="${fold.open}" aria-label="${t('workbench.page.review_' + (shut ? 'unfold' : 'fold'))}"`) : '';
-    return html`<section class="page-card${shut ? ' is-folded' : ''}${lined ? ' is-lined' : ''}" data-part="${key}" aria-label="${name}"><header class="card-head"><h2>${ic ? icon(ic) : ''}${name}</h2>${tools || more ? html`<span class="page-tools">${tools}${more}</span>` : ''}</header>${value ? led(value, note) : ''}${shut ? '' : body}</section>`;
+    return html`<section class="page-card${shut ? ' is-folded' : ''}${lined ? ' is-lined' : ''}${answer ? ' is-answer' : ''}" data-part="${key}" aria-label="${name}"><header class="card-head"><h2>${ic ? icon(ic) : ''}${name}</h2>${tools || more ? html`<span class="page-tools">${tools}${more}</span>` : ''}</header>${value ? led(value, note) : ''}${shut ? '' : body}</section>`;
   }
   /* What stands in a card while it is read: its figure's bar and four rows, in the height of a picture or, with `long`, of one
    * of many days. And the one sentence of a card with nothing to show, which says what to do next, or of one that was not read
@@ -35,7 +35,7 @@ const Board = (() => {
   const held = (long = false) => html`<div class="card-held${long ? ' is-long' : ''}" aria-busy="true" aria-label="${t('Reading')}">${Array.from({length: 5}, () => html`<span class="ph"></span>`)}</div>`;
   const none = (words, failed = false) => html`<div class="card-none${failed ? ' is-failed' : ''}">${words}</div>`;
   /* The records a list could not read, under what it could: which they are, by the last of their IDs, and why the first was not. */
-  const NAMED = 5, lost = (all) => all?.length ? notRead(say('lost', {n: count(all.length), ids: [...all.slice(0, NAMED).map((one) => (one.task_id || one.trial).slice(-8)), ...(all.length > NAMED ? ['\u2026'] : [])].join(', ')}), {body: all[0]}) : '';
+  const NAMED = 5, lost = (all) => all?.length ? notRead(say('lost', {n: count(all.length), ids: [...all.slice(0, NAMED).map((one) => one.capability || (one.task_id || one.trial || one.feature_plan_hash).slice(-8)), ...(all.length > NAMED ? ['\u2026'] : [])].join(', ')}), {body: all[0]}) : '';
   const unread = (words, action) => none(html`<p>${words}</p>${btn(t('Try again'), action)}`, true);
   /* The pages of one place, their names in a list at its left and over it on a narrow page: each with its icon, a grey word
    * (`note`), or how many things in it wait for the person (`waits`). */
@@ -83,19 +83,24 @@ const Board = (() => {
       liquidity: ['stream', 'teal'], volume: ['dollar', 'teal'], technical: ['measure', 'pink'], own: ['user', 'grey']},
     sector: {words: 'workbench.sector.', technology: ['chip', 'blue'], communication_services: ['speech', 'blue'], financial_services: ['dollar', 'teal'], real_estate: ['office', 'teal'], healthcare: ['plusbox', 'pink'], consumer_defensive: ['shop', 'pink'], consumer_cyclical: ['credit', 'violet'],
       energy: ['data', 'amber'], utilities: ['lightning', 'amber'], industrials: ['wrench', 'grey'], basic_materials: ['cube', 'grey']},
-    step: {words: 'workbench.page.step_kind_', work: ['note', 'grey'], person: ['user', 'blue'], agent: ['agent', 'violet'], review: ['approve', 'violet'], data: ['data', 'teal'], filing: ['text', 'teal'], backtest: ['rise', 'teal'], study: ['nodes', 'blue'], strategy: ['layers', 'blue'], positions: ['pie', 'pink'], note: ['edit', 'grey'], other: ['wrench', 'grey']},
+    step: {words: 'workbench.page.step_kind_', work: ['note', 'grey'], person: ['user', 'blue'], agent: ['agent', 'violet'], review: ['approve', 'violet'], data: ['data', 'teal'], filing: ['text', 'teal'], backtest: ['rise', 'teal'], study: ['nodes', 'blue'], strategy: ['layers', 'blue'], script: ['code', 'blue'], positions: ['pie', 'pink'], note: ['edit', 'grey'], other: ['wrench', 'grey']},
     move: {words: 'workbench.page.today_', opened: ['plus', 'blue'], increased: ['above', 'teal'], reduced: ['below', 'pink'], exited: ['minus', 'grey'], put_off: ['clock', 'amber']},
     risk: {words: 'workbench.page.review_topic_', legal_regulatory: ['gavel', 'violet'], governance_controls: ['office', 'blue'], capital_dilution: ['pie', 'pink'], commercial_counterparty: ['connect', 'teal'], liquidity_going_concern: ['dollar', 'amber'], operations_supply: ['wrench', 'teal'],
       product_safety_cyber: ['exposed', 'violet'], corporate_action_listing: ['branch', 'blue'], objected: ['speech', 'amber'], none: ['info', 'grey']},
+    member: {words: 'workbench.page.team_name_', lead: ['team', 'blue'], analyst: ['text', 'teal'], reviewer: ['approve', 'violet'], committee: ['gavel', 'violet'], signal: ['rise', 'blue'], risk: ['speed', 'amber'], factor: ['bars', 'teal'], portfolio: ['pie', 'pink'], data: ['data', 'teal'], keeper: ['edit', 'grey'],
+      research: ['lab', 'blue'], upkeep: ['wrench', 'grey'], own: ['user', 'grey']},
     seat: {words: 'workbench.page.review_seat_', alpha: ['nodes', 'blue'], risk: ['review', 'violet'], cro: ['approve', 'teal'], pm: ['portfolio', 'grey']},
   };
+  /* Things one can open, two to a line where there is room: each its mark in a tile, its name with a word for what is out of the
+   * ordinary, one sentence, and at its end one figure or a switch. */
+  const shelf = (label, page, rows) => html`<ul class="shelf" aria-label="${label}">${rows.map(({mark: [sort, key] = [], glyph: drawn, name, tags = [], says = '', end = '', turn = '', to}) => { const [ic, ground] = drawn ? [] : KINDS[sort][key]; return html`<li>${link(html`<span class="shelf-tile" aria-hidden="true">${drawn ? glyph(drawn) : html`<span class="kind is-${ground}">${icon(ic)}</span>`}</span><span class="shelf-words"><b><span>${name}</span>${tags.map((tag) => html`<span class="kind is-blue">${tag}</span>`)}</b><small data-tip="@overflow">${says}</small></span>${end ? html`<span class="shelf-end num">${end}</span>` : ''}`, page, 'shelf-row', to)}${turn}</li>`; })}</ul>`;
   /* With `n`, how many there are of it: a chip that is pressed to show them. */
   const kind = (sort, key, n = null) => { const {words, [key]: [ic, ground]} = KINDS[sort]; return html`<span class="kind is-${ground}"${untold(key)}>${icon(ic)}<span>${t(words + key)}</span>${n === null ? '' : html`<b class="num">${count(n)}</b>`}</span>`; };
   /* The same as a mark alone, before the name of a thing that has a page of its own; its word is under the pointer. */
   const tile = (sort, key) => { const {words, [key]: [ic, ground]} = KINDS[sort]; return html`<span class="kind is-tile is-${ground}" role="img" aria-label="${t(words + key)}" data-tip="${t(words + key)}">${icon(ic)}</span>`; };
   /* What stands beside any return of a strategy or a try: whether it passed, among how many tries, over which days. `kind`
    * is `passed`, `failed`, `short` (too few days to say), `untold` (a list that cannot tell), `repeats` (the lead of earlier files), `stopped`, `waiting`, or `none` where it never was judged. */
-  const judged = ({word = '', kind = Researches.endedAs(word), tries = null, from = '', to = ''}) => html`<span class="page-judged">${state(kind, t('workbench.page.judged_' + kind))}${tries ? html`<span class="num">${countText(tries, 'workbench.page.judged_tries_one', 'workbench.page.judged_tries')}</span>` : ''}${from ? html`<span class="num">${t('workbench.page.judged_span', {from, to})}</span>` : ''}</span>`;
+  const judged = ({word = '', kind = Researches.endedAs(word), tries = null, from = '', to = ''}) => html`<span class="page-judged">${state(kind, t('workbench.page.judged_' + kind))}${tries ? html`<span class="num">${t('workbench.page.judged_tries', {n: count(tries)})}</span>` : ''}${from ? html`<span class="num">${t('workbench.page.judged_span', {from, to})}</span>` : ''}</span>`;
 
   /* How a holding stands in its review, in one mark and one word on every page; amber is for the ones to watch alone. */
   const LEVELS = {watch: 'watch', minor: 'none', calm: 'passed', quiet: 'none', missed: 'short'};
@@ -128,5 +133,5 @@ const Board = (() => {
   // only a passage its place cuts, or one whose unmarked paragraphs wait (`is-apart`), is unfolded
   function markCut() { for (const text of $$('.verdict-quote > blockquote')) text.parentElement.toggleAttribute('data-cut', text.scrollHeight > text.clientHeight + 1 || Boolean(text.querySelector('.is-apart'))); }
   function unfold(button) { button.setAttribute('aria-expanded', String(button.parentElement.classList.toggle('is-whole'))); }
-  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, card, led, bar, held, none, unread, lost, strip, title, head, section, choose, days, name, weights, weighed, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
+  return {opened, press, toneOf, SHAPES, rooms, KINDS, kind, tile, shelf, card, led, bar, held, none, unread, lost, strip, title, head, section, choose, days, name, weights, weighed, points, toneFor, state, heavy, heavyWord, level, levelWord, judged, against, reason, watched, fold, markCut, unfold};
 })();

@@ -101,6 +101,7 @@ class AlphaEvidenceVerifier:
     def __init__(
         self, *, methodology_verifier: AlphaMethodologyEvidenceVerifier | None = None
     ) -> None:
+        """Verify with the methodology's own verifier where the caller has one."""
         self._methodology_verifier = methodology_verifier
         self.verified_graph: AlphaDevelopmentVerifiedGraph | None = None
         """The graph the most recent ``verify`` walked and proved, for the caller
@@ -113,6 +114,9 @@ class AlphaEvidenceVerifier:
         readback reports it. None when the graph carries no such receipt."""
         self.method_refusal: str | None = None
         """The refusal a run would get for that method, or None when it is admitted."""
+        self.sets_proved_by_their_fit = 0
+        """How many training sets of the last walked study were let go since its fits, whose sealed
+        fits stood for them in the proof."""
 
     def verify(
         self,
@@ -159,10 +163,11 @@ class AlphaEvidenceVerifier:
         self.verified_graph = None
         self.method_standing = None
         self.method_refusal = None
+        self.sets_proved_by_their_fit = 0
         if evidence.kind != self.kind or program.kind != self.kind:
             raise AuthoringError("alpha_research.evidence_kind_mismatch")
         if any(LIFECYCLE_CATEGORY in uri for uri in evidence.artifact_uris):
-            scheme = verify_lifecycle_research(
+            scheme, self.sets_proved_by_their_fit = verify_lifecycle_research(
                 program=program, evidence=evidence, output_workspace=output_workspace
             )
             # A Program sealed before P bound the implementation as well: every child still

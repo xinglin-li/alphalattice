@@ -47,7 +47,7 @@ const watched=(url,all)=>{const named=new URLSearchParams(url.split('?')[1]||'')
 /* What the Host says of them: the list, how many a day, or the days a page names. */
 const recorded=(url,record=RECORD,days=DAYS,done=DONE)=>url.startsWith('/api/strategy/watch')?watched(url,[IN_LINE]):url.startsWith('/api/workbench/record?done=')?done:url.startsWith('/api/workbench/record')?record:url.startsWith('/api/workbench/history?')?{status:'DAYS',days:Object.fromEntries(new URLSearchParams(url.split('?')[1]).getAll('day').map(one=>[one,days[one]]))}:url.startsWith('/api/workbench/companies')?COMPANIES:null;
 /* A page's words, without its pictures and what a template holds for the frame. */
-const words=markup=>String(markup).replace(/<template[^]*?<\/template>|<svg[^]*?<\/svg>/g,' ').replace(/<[^>]*>/g,' ').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
+const words=markup=>String(markup).replace(/<template[^]*?<\/template>|<svg[^]*?<\/svg>/g,' ').replace(/<[^>]*>/g,' ').replace(/&#39;/g,"'").replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').replace(/ (?=[,\uff0c])/g,'').trim();
 /* The rows of one table (`DataTable`), each its cells' words as a wide page has them. */
 function rowsOf(markup,table) {
   const one=(String(markup).split(`data-table="${table}"`)[1]?.split('</section>')[0]||'').replace(/<span class="table-under is-narrow[^>]*>[^]*?<\/span>/g,'');

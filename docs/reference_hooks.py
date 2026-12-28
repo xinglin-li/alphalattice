@@ -1,56 +1,106 @@
-"""Build package llms.txt indexes from MkDocs' Markdown twins."""
+"""Render the site theme from the Markdown the generator prepared."""
 
 from __future__ import annotations
 
-from pathlib import Path
+import re
+from html import escape
+
+from latex2mathml.converter import convert
+
+ICONS = {
+    "test": "M4 19h16M7 19V9m5 10V4m5 15v-7",
+    "data": (
+        "M4 6.5C4 4.600 7.600 3 12 3s8 1.600 8 3.500S16.400 10 12 10 4 8.400 4 6.500"
+        "Zm0 0v5.500C4 13.900 7.600 15.500 12 15.500s8-1.600 8-3.500V6.500M4 12v5.50"
+        "0C4 19.400 7.600 21 12 21s8-1.600 8-3.500V12"
+    ),
+    "risk": (
+        "M12 3 4.500 6v5.500c0 4.500 3.100 7.900 7.500 9.500 4.400-1.600 7.500-5 7.5"
+        "00-9.500V6L12 3Zm-3 9 2.200 2.200L15.200 10"
+    ),
+    "record": "M6 3.500h12v17H6zM9.500 8h5M9.500 12h5M9.500 16h3",
+    "daily": "M12 7v5.200l3.300 2M20.500 12a8.500 8.500 0 1 1-3-6.500M20.500 3.500v4h-4",
+    "code": "m8.500 7-5 5 5 5m7-10 5 5-5 5M13.500 4.500l-3 15",
+}
 
 
-def on_post_build(config: dict) -> None:
-    """Replace the root index with section indexes after llmstxt builds twins."""
+def github_slug(value: str, separator: str) -> str:
+    """Keep the Unicode heading and the spaces around punctuation in GitHub links."""
+    return re.sub(r"[^\w\- ]", "", value.lower()).replace(" ", separator)
 
-    site = Path(config["site_dir"])
-    base = config["site_url"].rstrip("/")
-    pages = sorted(
-        path for path in site.rglob("*.md") if path.is_file() and path.name != "llms-full.md"
-    )
-    sections: dict[str, list[Path]] = {}
-    for page in pages:
-        relative = page.relative_to(site)
-        if relative.parts[0] == "reference" and len(relative.parts) > 2:
-            section = relative.parts[1]
+
+def on_config(config):
+    """Give retained handbook anchors the same IDs as their GitHub projections."""
+    config["mdx_configs"].setdefault("toc", {})["slugify"] = github_slug
+    return config
+
+
+def on_page_markdown(markdown: str, page, config, files) -> str:
+    """Render display formulas outside fenced examples, and refuse an unmatched delimiter."""
+    lines, rendered = markdown.splitlines(), []
+    math: list[str] | None = None
+    fence: str | None = None
+    for line in lines:
+        if line.lstrip().startswith(("~~~", "\x60\x60\x60")) and math is None:
+            mark = line.lstrip()[:3]
+            fence = mark if fence is None else None if fence == mark else fence
+        if fence is None and line.strip() == "$$":
+            if math is None:
+                math = []
+            else:
+                formula = "\n".join(math).strip()
+                if not formula:
+                    raise ValueError(f"{page.file.src_uri}: an empty formula")
+                rendered.append(f'<div class="math">{convert(formula, display="block")}</div>')
+                math = None
+        elif math is not None:
+            math.append(line)
         else:
-            section = "overview"
-        sections.setdefault(section, []).append(page)
+            rendered.append(line)
+    if math is not None:
+        raise ValueError(f"{page.file.src_uri}: an unterminated display formula")
+    return "\n".join(rendered)
 
-    root_lines = [
-        "# AlphaLattice documentation",
-        "",
-        "> Local Markdown reference.",
-        "",
-        "## Section indexes",
-        "",
-    ]
-    for section, entries in sorted(sections.items()):
-        target = (
-            site / "overview/llms.txt"
-            if section == "overview"
-            else site / "reference" / section / "llms.txt"
+
+def on_page_content(html: str, page, config, files) -> str:
+    said = page.meta.get("description")
+    if "</h1>" not in html:
+        raise ValueError(f"{page.file.src_uri}: a first-level heading is required")
+    head, rest = html.split("</h1>", 1)
+    rest = (
+        f'\n<p class="lede">{escape(said)}</p>{rest}'
+        if said
+        else re.sub(r"<p>", '<p class="lede">', rest, count=1)
+    )
+    html = f"{head}</h1>{rest}"
+
+    def icon(found: re.Match[str]) -> str:
+        return (
+            '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" '
+            'stroke="currentColor" stroke-width="1.5" stroke-linecap="round" '
+            f'stroke-linejoin="round"><path d="{ICONS[found.group(1)]}"/></svg>'
         )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        lines = [f"# {section} reference", "", f"> {len(entries)} Markdown pages.", ""]
-        for page in entries:
-            relative = page.relative_to(site).as_posix()
-            text = page.read_text(encoding="utf-8")
-            title = next(
-                (
-                    line.removeprefix("# ").strip()
-                    for line in text.splitlines()
-                    if line.startswith("# ")
-                ),
-                relative,
+
+    html = re.sub(r'<img alt="" src="icon:(\w+)" ?/?>', icon, html)
+    html = re.sub(
+        r"(</svg>\s*<strong>.*?</strong>)\s*(.*?)\s*(<a )",
+        r'\1<span class="say">\2</span>\3',
+        html,
+        flags=re.S,
+    )
+
+    def shot(found: re.Match[str]) -> str:
+        alt, src = found.group(1), found.group(2)
+        dark = f'<img class="dk" alt="{alt}" src="{src}" loading="lazy">'
+        film = re.sub(r"cover-(\w\w)-dark\.webp$", r"replay-\1.mp4", src)
+        if film != src:
+            dark = (
+                f'<video class="dk" muted loop playsinline preload="none" poster="{src}"'
+                f' aria-label="{alt}"><source data-src="{film}" type="video/mp4"></video>'
             )
-            lines.append(f"- [{title}]({base}/{relative})")
-        target.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-        index = target.relative_to(site).as_posix()
-        root_lines.append(f"- [{section}]({base}/{index}) ({len(entries)} pages)")
-    (site / "llms.txt").write_text("\n".join(root_lines) + "\n", encoding="utf-8", newline="\n")
+        light = (
+            f'<img class="lt" alt="{alt}" src="{src.replace("-dark", "-light")}" loading="lazy">'
+        )
+        return f'<figure class="shotbox">{dark}{light}<figcaption>{alt}</figcaption></figure>'
+
+    return re.sub(r'<p><img alt="([^"]*)" class="shot"[^>]*? src="([^"]*)" ?/?></p>', shot, html)

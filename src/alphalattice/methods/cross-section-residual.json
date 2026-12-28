@@ -1,0 +1,82 @@
+{
+ "id": "cross-section-residual",
+ "version": 1,
+ "name": {
+  "en": "Cross-sectional residuals",
+  "zh": "截面中性化"
+ },
+ "question": {
+  "en": "How much of the score remains after accounting for industry?",
+  "zh": "剔除行业影响后，得分还剩多少？"
+ },
+ "asks": {
+  "en": [
+   "neutralize",
+   "industry neutral",
+   "residual"
+  ],
+  "zh": [
+   "中性化",
+   "行业中性",
+   "剔除行业影响"
+  ]
+ },
+ "gives": {
+  "en": "The part of each score that the specified variables do not explain.",
+  "zh": "各项得分中无法由指定变量解释的部分。"
+ },
+ "how": {
+  "en": "Fit a separate least-squares regression across stocks each day. Use the specified groups and numerical variables as predictors and keep the residuals.",
+  "zh": "每天在股票截面上单独做最小二乘回归。用指定的分组和数值变量解释得分，保留残差。"
+ },
+ "numbers": {},
+ "ours": {
+  "en": "AlphaLattice fits one regression per day without testing significance. No specific paper is cited.",
+  "zh": "逐日回归，不做显著性检验，未引用特定论文。"
+ },
+ "library": [
+  "numpy.linalg.lstsq"
+ ],
+ "why": {
+  "en": "The residual isolates variation outside the fitted effects.",
+  "zh": "残差保留模型无法解释的差异。"
+ },
+ "aside": {
+  "en": "A single regression pooling all sessions.",
+  "zh": "合并全部交易日做一次回归。"
+ },
+ "assumes": {
+  "en": "The specified effects enter linearly within each day.",
+  "zh": "假定当日得分与各解释变量之间为线性关系。"
+ },
+ "fails": {
+  "when": {
+   "en": "Some groups contain few stocks.",
+   "zh": "部分分组的股票较少。"
+  },
+  "seen": {
+   "en": "Some dates have no residuals.",
+   "zh": "部分交易日没有残差结果。"
+  },
+  "then": {
+   "en": "Try sorting stocks within each industry.",
+   "zh": "改在各行业内分别对股票分组。"
+  }
+ },
+ "needs": {
+  "en": "Each session needs at least twice as many stocks as columns in the regression design matrix.",
+  "zh": "每个交易日的有效股票数至少为回归设计矩阵列数的两倍。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The check verifies that the fitted component has been removed.",
+    "zh": "核对拟合部分是否已从得分中剔除。"
+   },
+   "test": "tests/unit/tools/table/test_blocks.py::test_what_is_left_of_a_signal_holds_none_of_what_was_taken_out"
+  }
+ ],
+ "code": [
+  "alphalattice.tools.table.blocks:left"
+ ]
+}

@@ -40,7 +40,7 @@ from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
@@ -51,6 +51,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     held_serve_data_root,
     recorded_data_root,
     resolve_playpen_root,
+    restore_awaits_its_open,
     runtime_json,
     workspace_in_project,
 )
@@ -66,6 +67,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     refusal_words,
     shell,
+    terminal_restore_command,
     terminal_serve_command,
     worded,
     worded_refusal,
@@ -92,7 +94,14 @@ from alphalattice.interface.local_application.web import (
     DEFAULT_IDLE_TIMEOUT_SECONDS,
     LAUNCH_KEY_VARIABLE,
 )
-from alphalattice.kernel.config import DATA_ROOT_ENV, Change, consume_secret, data_root, declare
+from alphalattice.kernel.config import (
+    AGENT_HOSTS,
+    DATA_ROOT_ENV,
+    Change,
+    consume_secret,
+    data_root,
+    declare,
+)
 from alphalattice.kernel.config import current as process_config
 from alphalattice.kernel.execution import Loop
 from alphalattice.kernel.resources import (
@@ -441,15 +450,19 @@ def _detach(
             f"{panel_host}.product-host.terminal-panel", {}
         )
         panel = os.name == "nt" and capability.get("availability") == "probed"
-        message_id = "host.start.breakaway_denied" + (".panel" if panel else "")
+        session = agent_session(process_config().public)
+        own = AGENT_HOSTS[session[0]].serve if session is not None else None
+        by_app = own is not None and not panel
+        message_id = "host.start.breakaway_denied" + (
+            ".app" if by_app else ".panel" if panel else ""
+        )
         win32_error = error.winerror if sys.platform == "win32" else None
-        routes = runtime_json("config/registries/refusals.json")["entries"][
-            DETACHED_BREAKAWAY_DENIED
-        ]
+        known = runtime_json("config/registries/refusals.json")["entries"]
+        routes = known[DETACHED_BREAKAWAY_DENIED]["app_routes" if by_app else "terminal_routes"]
         return _refusal(
             DETACHED_BREAKAWAY_DENIED,
-            str(worded(message_id)),
-            "SERVE_FROM_THE_HOST_TERMINAL_PANEL" if panel else "SERVE_FROM_A_PERSON_OWNED_TERMINAL",
+            str(worded(message_id)).format(way=own),
+            routes[0 if by_app or panel else 1]["next_action"],
             message_id=message_id,
             launch_context={
                 "win32_error": win32_error,
@@ -457,9 +470,12 @@ def _detach(
                 if sys.platform == "win32"
                 else None,
             },
-            terminal_routes=routes["terminal_routes"],
+            terminal_routes=routes,
             terminal_command=terminal_serve_command(
-                arguments.workspace, port=arguments.port, new_research=new_research
+                arguments.workspace,
+                port=arguments.port,
+                new_research=new_research,
+                detach=not by_app,
             ),
             terminal_environment=_terminal_environment(arguments.workspace),
         )
@@ -639,6 +655,12 @@ def workbench_step(environ: Mapping[str, str]) -> str | None:
     return str(worded("host.open_the_workbench")) if agent_session(environ) is not None else None
 
 
+def _utf8(stream: TextIO) -> None:
+    """Keep lifecycle text legible on a terminal or redirected pipe."""
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8")
+
+
 def _served(
     arguments: argparse.Namespace,
     launch: str,
@@ -651,16 +673,13 @@ def _served(
     Workbench (the Host's bare address opens no session); say how it lives, and name the next
     step."""
     workspace = arguments.workspace.resolve()
-    stream = sys.stdout  # noqa: TID251  # bootstrap/lifecycle stream ownership
-    if hasattr(stream, "reconfigure"):
-        # Lifecycle text is UTF-8 even when Python chose a locale encoding for the pipe.
-        stream.reconfigure(encoding="utf-8")
+    _utf8(sys.stdout)  # noqa: TID251  # bootstrap/lifecycle stream ownership
     print(
         f"STARTED: a Host now serves {workspace}; the Workbench opens from the launch link below."
     )
     print(launch)
     idle = (
-        "\n" + str(worded("host.idle")).format(seconds=DEFAULT_IDLE_TIMEOUT_SECONDS)
+        "\n" + str(worded("host.idle", slots={"seconds": DEFAULT_IDLE_TIMEOUT_SECONDS}))
         if not getattr(arguments, "resident", False)
         else ""
     )
@@ -1035,6 +1054,19 @@ def serve_profile(
         return _refusal(error.failure_code, error.detail, error.next_action)
 
     install_storage_driver()
+    if manifest is not None and restore_awaits_its_open(selected.workspace):
+        from .storage.backup import lost_generation  # lazy: a restored workspace's first start
+
+        lost = lost_generation(selected.workspace, manifest.workspace_id)
+        if lost is not None:
+            code = "data_layer.restored_tasks_missing"
+            words = refusal_words(code)
+            return _refusal(
+                code,
+                words["detail"],
+                words["next_action"],
+                terminal_command=terminal_restore_command(selected.workspace, lost),
+            )
 
     from alphalattice.interface.local_application.retrieval_environment import (  # lazy: serve
         LOCKED_SETUP_DISCLOSURE,
@@ -1224,6 +1256,8 @@ def main(
 
 def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
     """Run one Host and drain its work before releasing the service."""
+    _utf8(sys.stdout)  # noqa: TID251  # Host lifecycle stream ownership
+    _utf8(sys.stderr)  # noqa: TID251  # Host lifecycle stream ownership
     handed = process_config().secret(LAUNCH_KEY_VARIABLE) is not None
     trims_idle = arguments.resident or (not handed and not arguments.no_resident)
     # A detached launch's ready pipe, taken before this Host starts any child of its own.
@@ -1344,7 +1378,7 @@ def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
             )
             + ("" if warnings_log is None else f" Log: {warnings_log}")
             + (
-                "\n" + str(worded("host.idle")).format(seconds=session.idle_timeout_seconds)
+                "\n" + str(worded("host.idle", slots={"seconds": session.idle_timeout_seconds}))
                 if handed and not trims_idle
                 else ""
             ),

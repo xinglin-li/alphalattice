@@ -1,0 +1,120 @@
+{
+ "id": "ewma-volatility",
+ "version": 1,
+ "name": {
+  "en": "Exponentially weighted volatility (EWMA)",
+  "zh": "指数加权波动率（EWMA）"
+ },
+ "question": {
+  "en": "What is the current estimate of daily volatility?",
+  "zh": "当前的日波动率是多少？"
+ },
+ "asks": {
+  "en": [
+   "EWMA",
+   "RiskMetrics",
+   "conditional volatility",
+   "volatility forecast",
+   "GARCH"
+  ],
+  "zh": [
+   "指数加权",
+   "条件波动率",
+   "波动率预测"
+  ]
+ },
+ "gives": {
+  "en": "An estimate of current daily volatility.",
+  "zh": "当前日波动率的估计值。"
+ },
+ "how": {
+  "en": "Update the variance by exponentially weighting squared daily log returns with decay {decay}. Start with the sample variance of the first {begin} sessions. Take the square root to obtain volatility.",
+  "zh": "用每日对数收益率的平方更新指数加权方差，衰减系数为 {decay}。以最初 {begin} 个交易日的样本方差为初值，对更新后的方差开平方得到波动率。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Next-session variance",
+    "zh": "下一交易日的方差"
+   },
+   "tex": "\\sigma_{t+1}^2 = \\lambda \\sigma_t^2 + (1 - \\lambda) r_t^2",
+   "where": {
+    "en": "λ = {decay} is the decay factor and rₜ is the log return on day t.",
+    "zh": "λ = {decay} 为衰减系数，rₜ 为第 t 日的对数收益率。"
+   }
+  }
+ ],
+ "numbers": {
+  "decay": "alphalattice.investment.risk_research.contracts:DEFAULT_EWMA_DECAY",
+  "begin": "alphalattice.tools.foretell.work:BEGIN"
+ },
+ "sources": [
+  "riskmetrics"
+ ],
+ "why": {
+  "en": "The estimate responds to changes within weeks without fitting parameters.",
+  "zh": "无需拟合参数，数周内即可反映波动水平的变化。"
+ },
+ "aside": {
+  "en": "A GARCH model requires more parameters for each stock.",
+  "zh": "GARCH 模型需要为每只股票拟合更多参数。"
+ },
+ "assumes": {
+  "en": "Volatility clusters over time and the mean daily return is close to zero.",
+  "zh": "波动具有聚集性，日均收益率接近零。"
+ },
+ "fails": {
+  "when": {
+   "en": "The first sharp move after a long calm period can catch the estimate too low.",
+   "zh": "长期平稳后首次出现剧烈涨跌时，估计值可能偏低。"
+  },
+  "seen": {
+   "en": "Closing prices fall outside the forecast range for several consecutive sessions.",
+   "zh": "连续多个交易日的收盘价落在预测区间之外。"
+  },
+  "then": {
+   "en": "Check the historical coverage of forecast ranges.",
+   "zh": "查看预测区间的历史命中率。"
+  }
+ },
+ "needs": {
+  "en": "Initialization requires {begin} trading sessions.",
+  "zh": "初始化需要 {begin} 个交易日的数据。"
+ },
+ "example": {
+  "given": {
+   "en": "Daily volatility starts at 1.00%. The next session’s log return is −4%.",
+   "zh": "初始日波动率为 1.00%，随后一个交易日的对数收益率为 -4%。"
+  },
+  "run": [
+   "import math",
+   "",
+   "decay, before, fall = 0.94, 0.0100, -0.04",
+   "variance = decay * before**2 + (1 - decay) * fall**2",
+   "print(f\"{math.sqrt(variance):.2%}\")"
+  ],
+  "numbers": [
+   "decay"
+  ],
+  "prints": [
+   "1.38%"
+  ],
+  "means": {
+   "en": "The updated daily volatility is 1.38%.",
+   "zh": "更新后的日波动率为 1.38%。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "An independent implementation reproduces the risk model’s volatility calculation.",
+    "zh": "用独立实现复算风险模型中的波动率。"
+   },
+   "test": "tests/unit/risk_research/test_risk_decomposition.py::test_the_promoted_risk_producer_matches_an_independent_reference"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.quant.level_paths:exponential_average",
+  "alphalattice.investment.risk_research.surfaces.producer:_ewma_clock"
+ ]
+}

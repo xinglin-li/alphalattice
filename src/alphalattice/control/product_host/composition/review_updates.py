@@ -170,4 +170,15 @@ def read_review_update(
     committee.contextualize(
         body, read(str(task_id), value.review_name), operations.dispatcher.clock()
     )
+    days = body.get("update")
+    if publication_hash is None and isinstance(days, dict) and days.get("replaced"):
+        body["review_selector"] = {
+            "update_task_id": str(task_id),
+            "update_publication_hash": value.review_name,
+            "position_basis": (
+                "CONDITIONAL_ESTIMATE"
+                if value.pending_proposal is not None
+                else "OBSERVED_RESEARCH_ENTRY"
+            ),
+        }
     return body

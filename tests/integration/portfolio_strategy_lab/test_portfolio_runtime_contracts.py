@@ -389,6 +389,7 @@ def test_current_readback_requires_complete_dossier_rfc_and_review(tmp_path: Pat
         store.read_current()
 
 
+@pytest.mark.usefixtures("recording_history")
 @pytest.mark.parametrize(
     "reader",
     ["model", "columns", "packed", "document"],

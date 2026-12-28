@@ -585,6 +585,8 @@ def _withdraw_deletion(con: Con, e: Row) -> None:
         " FROM event h JOIN artifact a ON a.artifact_id = h.subject_id AND a.body_state = 'present'"
         " WHERE h.workspace_id = ? AND (h.type IN ('artifact.held', 'artifact.restored')"
         " OR h.type = 'artifact.produced' AND json_extract(h.attrs, '$.held'))"
+        " AND NOT EXISTS (SELECT 1 FROM event r WHERE r.type = 'artifact.released'"
+        " AND r.subject_id = h.subject_id AND r.workspace_id = h.workspace_id AND r.seq > h.seq)"
         " GROUP BY h.subject_id",
         (e["subject_id"],),
     )
@@ -1498,6 +1500,16 @@ def _held(con: Con, e: Row, a: Attrs, text: str | None) -> None:
     """A workspace keeps an artifact's body: one live_ref per workspace, however often it holds."""
     _holdable(con, e)
     _hold(con, e)
+
+
+@on("artifact.released")
+def _released(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """The work a workspace kept the body for has ended: its live_ref goes, and the age rule
+    counts from here (data_layer.governance)."""
+    con.execute(
+        "DELETE FROM live_ref WHERE artifact_id = ? AND root_kind = 'workspace' AND root_id = ?",
+        (e["subject_id"], e["workspace_id"]),
+    )
 
 
 @on("artifact.pinned")

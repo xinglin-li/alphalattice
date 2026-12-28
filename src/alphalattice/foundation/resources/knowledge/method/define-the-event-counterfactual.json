@@ -1,0 +1,70 @@
+{
+ "title": {
+  "en": "Define the counterfactual for an event study",
+  "zh": "设定事件研究的正常收益基准"
+ },
+ "names": {
+  "en": [
+   "event window",
+   "abnormal return",
+   "matched controls",
+   "abnormal price move around a disclosure",
+   "normal market return",
+   "public announcement time"
+  ],
+  "zh": [
+   "事件窗",
+   "异常收益",
+   "匹配对照",
+   "公告事件",
+   "正常收益",
+   "事件窗口",
+   "累计异常收益"
+  ]
+ },
+ "claim": {
+  "en": "An event study compares realized returns around a dated public event with expected returns in its absence.",
+  "zh": "事件研究将公开事件前后的实际收益与假定事件未发生时的正常收益相比较。",
+  "by": [
+   "mackinlay97",
+   "brown85"
+  ]
+ },
+ "ignored": {
+  "en": "An estimation window polluted by the event, or concurrent news, can distort the abnormal return.",
+  "zh": "估计窗口若包含事件影响，或同期存在其他消息，异常收益的估计和解释都可能受到影响。",
+  "by": [
+   "mackinlay97",
+   "brown85"
+  ]
+ },
+ "instead": {
+  "en": "Fix the public timestamp, event window and separate estimation window. Report cumulative abnormal return with uncertainty that respects clustered events. Evidence search and evidence quote can locate source material. No command runs the event study.",
+  "zh": "确定事件公开时间、事件窗口及独立的估计窗口。报告累计异常收益，估计误差时考虑事件聚集。可用 evidence search 和 evidence quote 查找原始材料。系统没有执行事件研究的命令。",
+  "by": [
+   "mackinlay97",
+   "brown85"
+  ]
+ },
+ "fails": {
+  "en": "The chosen expected-return model and overlapping events affect the comparison.",
+  "zh": "正常收益模型的选取及事件窗口重叠都会影响比较结果。",
+  "by": [
+   "mackinlay97",
+   "brown85"
+  ]
+ },
+ "against": {
+  "en": "An abnormal return is relative to that counterfactual. Attributing it to the event requires ruling out credible competing explanations.",
+  "zh": "异常收益以所设反事实为基准。将波动归因于该事件，还须有依据排除其他合理解释。",
+  "by": [
+   "mackinlay97",
+   "brown85"
+  ]
+ },
+ "use": [
+  "evidence search",
+  "evidence quote"
+ ],
+ "checked": "2026-12-26"
+}

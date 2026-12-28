@@ -12,7 +12,15 @@ import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.foundation.data_layer import history, history_alpha_arrays
+from alphalattice.foundation.data_layer import history, history_alpha_arrays, history_arrays
+from alphalattice.foundation.data_layer.array_uses import (
+    FROZEN_OBSERVATION,
+    OBSERVATION_WINDOW,
+    held_uses,
+)
+from alphalattice.investment.alpha_research.inputs.frozen_price_volume import (
+    FrozenPriceVolumeInputs,
+)
 from alphalattice.investment.alpha_research.publication import workspace_history
 from alphalattice.investment.alpha_research.publication.artifacts import (
     AlphaCurrentArtifactReadbackError,
@@ -383,7 +391,7 @@ def test_part_schema_is_verified_even_when_packed_value_digest_matches(
         store.load_workspace_observation_history(canonical_hash("slot"))
 
 
-@pytest.mark.parametrize("invalid", ("dtype", "shape", "capacity"))
+@pytest.mark.parametrize("invalid", ("dtype", "shape", "capacity", "no-capacity-named"))
 def test_invalid_publication_is_refused_before_any_files_are_created(tmp_path, invalid):
     store = AlphaCurrentArtifactStore(tmp_path)
     columns = _columns(2)
@@ -391,24 +399,94 @@ def test_invalid_publication_is_refused_before_any_files_are_created(tmp_path, i
         columns["open"] = columns["open"].astype(np.float32)
     elif invalid == "shape":
         columns["open"] = columns["open"].reshape(1, 4)
+    elif invalid == "no-capacity-named":  # the public writer has no default for it
+        publish = store.publish_workspace_observation_history
+        store.publish_workspace_observation_history = lambda capacity, **asked: publish(**asked)
+        with pytest.raises(TypeError, match="capacity"):
+            _publish(store, columns, stable=1)
+        assert not _files(store)
+        return
     with pytest.raises(AlphaCurrentArtifactReadbackError, match="history_invalid"):
         _publish(store, columns, stable=1, capacity=False if invalid == "capacity" else None)
     assert not _files(store)
 
 
-def test_public_history_writer_requires_explicit_capacity_admission(tmp_path):
+@pytest.mark.proves("alpha_research.a_window_is_held_by_the_heads_that_need_it")
+def test_a_window_is_held_by_the_newest_two_heads_of_a_slot_and_by_one_named_elsewhere(
+    tmp_path, recording_history, monkeypatch
+):
+    """An older head's part goes with the marker that ends its need, or with the same day's retry
+    where that publish was cut short; another slot's parts, and a head named elsewhere, stay."""
     store = AlphaCurrentArtifactStore(tmp_path)
-    with pytest.raises(TypeError, match="capacity"):
-        store.publish_workspace_observation_history(
-            scope_hash=canonical_hash("slot"),
-            selection_hash=canonical_hash("selection"),
-            dependency_prefix_hash=canonical_hash("source"),
-            formation_sessions=_sessions(2),
-            ordered_listing_ids=("A", "B"),
-            stable_session_count=1,
-            columns=_columns(2),
+
+    def day(count, *, scope="slot", named=()):
+        columns = {name: values + count for name, values in _columns(count).items()}
+        return store.publish_workspace_observation_history(
+            scope_hash=canonical_hash(scope), selection_hash=canonical_hash("selection"),
+            dependency_prefix_hash=canonical_hash(count), formation_sessions=_sessions(count),
+            ordered_listing_ids=("A", "B"), stable_session_count=1, columns=columns,
+            capacity=lambda _bytes: None, named_elsewhere=lambda: named,
+        )  # fmt: skip
+
+    def held(head):
+        bodies = (
+            history.alpha_part_body_digest(p.content_hash, _part_layout(head, p))
+            for p in head.parts
         )
-    assert not _files(store)
+        return {history.array_held_by(body, recording_history) for body in bodies}
+
+    other, first = day(9, scope="other"), day(3)
+    second = day(4)
+    assert held(first) == held(second) == {True}
+    third = day(5, named=(first.head_hash, "a name of something else"))
+    assert held(first) == {True}
+    fourth = day(6)
+    assert held(first) == held(second) == {False}
+    assert held(third) == held(fourth) == held(other) == {True}
+    with monkeypatch.context() as stopped:  # after the marker is written, before its window goes
+        stopped.setattr(history_arrays, "release_arrays", lambda *_: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            day(7)
+    assert held(third) == {True}
+    fifth = day(7)  # the same day again: its head stands, and what it owed is written
+    assert held(third) == {False}
+    assert held(fourth) == held(fifth) == {True}
+    kept = store.workspace_observation_history_retention()
+    assert kept  # an older head whose parts were let go stands in nobody's way
+
+    values = _columns(21)["open"] + 5.0  # and a window that stands in a result's frozen block
+    result = FrozenPriceVolumeInputs(
+        formation_sessions=_sessions(21), ordered_listing_ids=("A", "B"),
+        sector_by_listing_id={"A": "Technology", "B": "Technology"},
+        open=values, high=values, low=values, close=values, volume=values, formula_values={},
+        market_context_values=np.ones((21, 3)), sector_trend_values=np.ones((21, 1)),
+        source_binding_hash=canonical_hash("frozen"),
+    )  # fmt: skip
+    (block,) = store.publish_frozen_observations(
+        result, disposition="SYNTHETIC_INPUT_QA"
+    ).array_blocks
+    block_body = history.alpha_part_body_digest(block, workspace_history.FROZEN_BLOCKS)
+
+    def window(moved):
+        columns = {"ohlcv::open": values + moved}
+        return _publish(store, columns, stable=21, scope="named").parts[0].block_hash
+
+    log = history.holding()
+    uses = (
+        "SELECT t.value FROM artifact a JOIN tag t ON t.subject_id = a.artifact_id"
+        " WHERE a.content_digest = ? ORDER BY t.value"
+    )
+    assert window(0) == block  # the head's own name stands beside the result's
+    assert [*map(tuple, log.read(uses, (block_body,)))] == [
+        (FROZEN_OBSERVATION,),
+        (OBSERVATION_WINDOW,),
+    ]
+    assert history_arrays.release_arrays(FROZEN_OBSERVATION, {block_body}, "result ended") == 0
+    assert history.array_held_by(block_body, recording_history)  # the head needs it yet
+    carried = held_uses(log.read, recording_history)
+    assert carried[block_body] == FROZEN_OBSERVATION  # what a backup says, so a restore keeps it
+    assert window(1) is window(2) is None  # no head needs it; the result does
+    assert history.array_held_by(block_body, recording_history)
 
 
 def test_a_split_keeps_every_part_and_lists_its_rebase_for_the_reader(tmp_path):

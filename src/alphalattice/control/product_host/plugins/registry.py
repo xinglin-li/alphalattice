@@ -6,6 +6,7 @@ The workspace setting is read when the Host composes. Restart after changing it.
 
 from __future__ import annotations
 
+import json
 import re
 import sys
 import time
@@ -22,7 +23,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from tempfile import TemporaryDirectory
 from threading import Lock
 from types import MappingProxyType, ModuleType
-from typing import TYPE_CHECKING, Annotated, Final, Protocol
+from typing import TYPE_CHECKING, Annotated, Final, Literal, Protocol
 from uuid import uuid4, uuid7
 
 from pydantic import JsonValue, StringConstraints, ValidationError
@@ -34,6 +35,7 @@ from alphalattice.interface.local_application.native_usage import (
     NativeHostProfileReader,
     install_native_hosts,
 )
+from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.door import DECISIONS_DATABASE, Decision, Decisions
 from alphalattice.kernel.identity import integrity_blake3_canonical, is_blake3
@@ -49,6 +51,12 @@ from alphalattice.protocols.plugin_contract import (
 )
 from alphalattice.protocols.plugin_contract.agent_host import HostProfile, HostReply, HostRequest
 from alphalattice.protocols.plugin_contract.contracts import JsonObject
+from alphalattice.protocols.plugin_contract.data_source import (
+    INPUT_SCHEMA,
+    KIND,
+    OUTPUT_SCHEMA,
+    DataSource,
+)
 
 if TYPE_CHECKING:
     from datetime import date
@@ -59,6 +67,10 @@ if TYPE_CHECKING:
 
 _GROUP: Final = "alphalattice.capabilities"
 _EVIDENCE_GROUP: Final = "alphalattice.evidence_sources"
+_HOST_SOURCES: Final = {
+    "evidence.sec_figures": "alphalattice.evidence.alternative_evidence.sources.figure_points:read"
+}
+"""The Host's own guarded readers, by entry: they serve no review, so no group lists them."""
 _AGENT_HOST_GROUP: Final = "alphalattice.agent_hosts"
 _PACKAGE: Final = Path(__file__).resolve().parents[3]
 _AGENT_APP: Final = "alphalattice.control.product_host.plugins.agent_app:project"
@@ -75,6 +87,14 @@ class PluginState(StrEnum):
     VERIFIED = "VERIFIED"
     ACTIVE = "ACTIVE"
     EVICTED = "EVICTED"
+
+
+class Admission(StrEnum):
+    """What the person has said of a workspace plugin's fingerprint, for all a run of it does."""
+
+    CONFIRMED = "CONFIRMED"
+    DECLINED = "DECLINED"
+    UNANSWERED = "UNANSWERED"
 
 
 class PluginRefused(ValueError):
@@ -111,6 +131,45 @@ class _Manifest(DomainModel):
     host_profile: HostProfile | None = None
 
 
+class _DataManifest(DomainModel):
+    """What the author of a data source writes; the kind gives the rest of the manifest."""
+
+    kind: Literal["data"]
+    entry: str
+    files: tuple[_SourcePath, ...]
+    source: DataSource
+
+
+def _data(body: bytes) -> tuple[_Manifest, DataSource]:
+    written = _DataManifest.model_validate_json(body)
+    manifest = _Manifest(
+        effect_mode=EffectMode.READ_ONLY,
+        lease=Lease(
+            memory_bytes=1 << 30, threads=1, timeout_ms=written.source.limits.seconds * 1000
+        ),
+        input_schema=INPUT_SCHEMA,
+        output_schema=OUTPUT_SCHEMA,
+        entry=written.entry,
+        files=written.files,
+    )
+    return manifest, written.source
+
+
+_KINDS: Final[Mapping[str, Callable[[bytes], tuple[_Manifest, DataSource]]]] = {KIND: _data}
+"""What each `kind` makes of a manifest that names one, with what its author declared; the lease and
+the schemas are the Host's. One without a kind is written whole, and declares no source."""
+
+
+def _manifest(body: bytes) -> tuple[_Manifest, DataSource | None]:
+    declared = json.loads(body) if b'"kind"' in body else None
+    if isinstance(declared, dict) and "kind" in declared:
+        kind = _KINDS.get(str(declared["kind"]))
+        if kind is None:
+            raise ValueError("a kind this release does not have")
+        return kind(body)
+    return _Manifest.model_validate_json(body), None
+
+
 class PluginWorker(Protocol):
     """A runtime returns this handle after loading, and owns the process and its stop."""
 
@@ -126,6 +185,8 @@ class VerifiedPlugin:
     spec: ActionSpec
     entry: str
     sources: Mapping[str, bytes]
+    source: DataSource | None = None
+    """What a data source declares; None for every other plugin."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,9 +196,17 @@ class PluginListing:
     capability: str
     plugin: str
     effect_mode: EffectMode
+    network: bool
     workspace: bool
     state: PluginState
     input_schema: Mapping[str, object]
+    inputs: tuple[str, ...] = ()
+    """The kept data it is handed beside its parameters, by name."""
+    source: DataSource | None = None
+    """What a data source declares; None for every other plugin."""
+    admission: Admission | None = None
+    """The person's answer to a data source, which no run of it goes without; None for every other
+    plugin."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +219,8 @@ class _Registration:
     manifest_bytes: bytes
     expected_hash: str | None
     source_package: str | None
+    source: DataSource | None = None
+    """What a manifest of kind data declares."""
 
     def verify(self) -> VerifiedPlugin:
         """Bind the same bytes the worker gets to the manifest checked at discovery."""
@@ -201,6 +272,7 @@ class _Registration:
             spec,
             self.entry,
             MappingProxyType({prefix + path: body for path, (body, _) in sources.items()}),
+            self.source,
         )
 
 
@@ -218,6 +290,11 @@ class _Activation:
             self.worker = None
             self.state = PluginState.EVICTED
         return self.worker
+
+    def observed(self) -> PluginState:
+        with self.lock:
+            self.live_worker()
+            return self.state
 
 
 class PluginRegistry:
@@ -277,28 +354,38 @@ class PluginRegistry:
 
     def state(self, capability: str) -> PluginState:
         """Observe the process owner before reporting whether a loaded plugin is active."""
-        action = self._action(capability)
-        with action.lock:
-            action.live_worker()
-            return action.state
+        return self._action(capability).observed()
 
     def verify(self, capability: str) -> VerifiedPlugin:
         """Read the verified closure without seeking a workspace decision or loading a worker."""
         return self._action(capability).registration.verify()
 
+    @property
+    def refusals(self) -> tuple[PluginRefused, ...]:
+        """Why each name that plugins.toml enables and this Host cannot run was refused."""
+        return tuple(self._refusals[name] for name in sorted(self._refusals))
+
     def listing(self) -> tuple[PluginListing, ...]:
-        """Each capability as its static manifest declares it, with its state; no plugin code is
-        read or imported and no worker started."""
+        """Each capability that may run as its static manifest declares it, with its state; no
+        plugin code is read or imported and no worker started. A refused name stands in `refusals`
+        alone, a built-in whose name a workspace plugin took with it."""
+        sources = any(one.registration.source for one in self._actions.values())
+        answers = self._decisions.plugin_answers() if sources else {}
         return tuple(
             PluginListing(
                 capability=name,
                 plugin=name,
                 effect_mode=action.registration.manifest.effect_mode,
+                network=action.registration.manifest.lease.network,
                 workspace=action.registration.expected_hash is not None,
-                state=self.state(name),
+                state=action.observed(),
                 input_schema=action.registration.manifest.input_schema,
+                inputs=action.registration.manifest.inputs,
+                source=action.registration.source,
+                admission=_admission(action.registration, answers),
             )
             for name, action in sorted(self._actions.items())
+            if name not in self._refusals
         )
 
     def invoke(
@@ -326,6 +413,8 @@ class PluginRegistry:
         action = self._action(capability)
         if action.registration.manifest.effect_mode is EffectMode.LEDGER_COMMIT:
             raise PluginRefused("plugin_registry.ledger_commit_unavailable", capability)
+        if action.registration.source is not None:
+            return self._run_source(capability, params, attended=attended)
         self.admit_workspace(capability, attended=attended)
         spec = self.trusted_spec(capability)
         invocation = spec.invoke(params, catalog(spec.inputs), as_of=as_of)
@@ -341,6 +430,67 @@ class PluginRegistry:
         output = self.run_trusted(invocation)
         assert isinstance(output, dict)
         return invocation.answered(output, wall_ms=round((time.perf_counter() - began) * 1000))
+
+    def _run_source(
+        self, capability: str, params: Mapping[str, JsonValue], *, attended: bool
+    ) -> ActionReceipt:
+        """Ask a data source once under both of the person's yeses: theirs to this fingerprint, and
+        the workspace's network, which is read again as each request leaves."""
+        from alphalattice.control.task_control.source_rows import (  # lazy: a source's run
+            asking,
+            run_source,
+        )
+        from alphalattice.control.workspace_runtime.network_access import (  # lazy: as above
+            network_access,
+        )
+
+        verified = self.guarded(capability, attended=attended, records_result=True)
+        held = self._kept_files()
+        if held is None:
+            raise PluginRefused("plugin_registry.catalog_unavailable", capability)
+        invocation = asking(verified, params)
+        began = time.perf_counter()
+        output = run_source(
+            self._root,
+            held,
+            verified,
+            invocation,
+            allowed=lambda: network_access(self._root, now=utc_now()).allowed,
+        )
+        return invocation.answered(output, wall_ms=round((time.perf_counter() - began) * 1000))
+
+    def _kept_files(self) -> str | None:
+        """The id the workspace's kept files are under; None before a Host has served it."""
+        from alphalattice.foundation.data_layer import history  # lazy: a source's kept rows
+
+        found: str | None = history.kept_file_workspace(self._root)
+        return found
+
+    def brought(self) -> list[dict[str, object]]:
+        """What the workspace's data sources have brought, and which of it is still kept up."""
+        from alphalattice.control.task_control.source_rows import (  # lazy: a listing
+            kept_rows,
+        )
+
+        if (held := self._kept_files()) is None:
+            return []
+        current = {
+            name: found.spec.code_role_hash
+            for name, found in self.workspace_plugins().items()
+            if isinstance(found, VerifiedPlugin)
+        }
+        lapsed = self._decisions.plugin_lapses()
+        found: list[dict[str, object]] = kept_rows(held, current, lapsed)
+        return found
+
+    def kept_tables(self) -> list[dict[str, str | None]]:
+        """Each kind of rows the workspace's own sources hold, with whose they are."""
+        from alphalattice.control.task_control.source_rows import (  # lazy: a listing
+            kept_tables,
+        )
+
+        held = self._kept_files()
+        return [] if held is None else list(kept_tables(held))
 
     def admit_workspace(self, capability: str, *, attended: bool) -> None:
         """Refuse a workspace plugin by name: unconfirmed, its fingerprint's confirmation is
@@ -368,7 +518,12 @@ class PluginRegistry:
             raise PluginRefused("plugin_registry.dispatch_unverified", capability)
         with action.lock:
             verified = self._verify(action)
-            self._confirm(verified.spec, attended=attended, records_result=records_result)
+            self._confirm(
+                verified.spec,
+                attended=attended,
+                records_result=records_result,
+                asks_the_network=verified.source is not None and verified.source.file is None,
+            )
         return verified
 
     def run_evidence_source(
@@ -388,7 +543,9 @@ class PluginRegistry:
 
         with span("read", "evidence_source_discovery"), self._source_lock:
             if self._sources is None:
-                self._sources = _packaged_actions(_EVIDENCE_GROUP, self._root)
+                self._sources = _packaged_actions(_EVIDENCE_GROUP, self._root) | {
+                    own: _Activation(_builtin(own, entry)) for own, entry in _HOST_SOURCES.items()
+                }
             action = self._sources.get(name)
         if action is None:
             raise PluginRefused("plugin_registry.capability_unlisted", name)
@@ -611,16 +768,15 @@ class PluginRegistry:
                 self._decisions.lapse_plugin_confirmation(action.registration.name, pinned)
             raise
 
-    def _confirm(self, spec: ActionSpec, *, attended: bool, records_result: bool = False) -> None:
-        effects = tuple(
-            name
-            for name, declared in (
-                ("result", records_result or spec.effect_mode is EffectMode.STAGING_WRITE),
-                ("network", spec.lease.network),
-                ("data_layer", spec.effect_mode is EffectMode.LEDGER_COMMIT),
-            )
-            if declared
-        )
+    def _confirm(
+        self,
+        spec: ActionSpec,
+        *,
+        attended: bool,
+        records_result: bool = False,
+        asks_the_network: bool = False,
+    ) -> None:
+        effects = _effects(spec, records_result=records_result, asks_the_network=asks_the_network)
         allowed, decision = self._decisions.plugin_confirmation(
             spec.plugin_id, spec.code_role_hash, effects, attended=attended
         )
@@ -632,6 +788,33 @@ class PluginRegistry:
                 effects=effects,
                 decision=decision,
             )
+
+
+def _effects(
+    declared: ActionSpec | _Manifest, *, records_result: bool, asks_the_network: bool
+) -> tuple[str, ...]:
+    """What the person is asked to say yes to before a run."""
+    asked = {
+        "result": records_result or declared.effect_mode is EffectMode.STAGING_WRITE,
+        "network": declared.lease.network or asks_the_network,
+        "data_layer": declared.effect_mode is EffectMode.LEDGER_COMMIT,
+    }
+    return tuple(name for name, one in asked.items() if one)
+
+
+def _admission(
+    registration: _Registration,
+    answers: Mapping[tuple[str, str], tuple[str | None, frozenset[str]]],
+) -> Admission | None:
+    """The kept answer to a data source, by the fingerprint plugins.toml pins; one given for less
+    than a run does answers nothing."""
+    if registration.source is None or registration.expected_hash is None:
+        return None
+    answer, given = answers.get((registration.name, registration.expected_hash), (None, ()))
+    asked = _effects(registration.manifest, records_result=True, asks_the_network=True)
+    if answer is None or not {*asked} <= {*given}:
+        return Admission.UNANSWERED
+    return Admission(answer)
 
 
 def plugin_name_valid(name: str) -> bool:
@@ -655,7 +838,7 @@ def workspace_plugin(workspace: Path, name: str) -> VerifiedPlugin:
     sandboxed = verified.spec.model_copy(
         update={"execution_mode": ExecutionMode.SANDBOX_SUBPROCESS}
     )
-    return VerifiedPlugin(sandboxed, verified.entry, verified.sources)
+    return VerifiedPlugin(sandboxed, verified.entry, verified.sources, verified.source)
 
 
 def _source_path(module: str) -> str:
@@ -766,19 +949,24 @@ def _packaged_actions(group: str, workspace: Path | None) -> dict[str, _Activati
     sources: dict[str, _Activation] = {}
     for entry in entries:
         if entry in builtin and (entry.dist is None or _product_entry(entry)):
-            registration = _registration(
-                entry.name,
-                _PACKAGE,
-                Path("control/product_host/plugins") / f"{entry.name}.json",
-                entry=entry.value,
-                source_package="alphalattice",
-            )
+            registration = _builtin(entry.name, entry.value)
         elif entry.name in enabled:
             registration = _installed_action(entry, enabled[entry.name])
         else:
             continue
         sources[entry.name] = _Activation(registration)
     return sources
+
+
+def _builtin(name: str, entry: str) -> _Registration:
+    """A guarded entry of this package, by the manifest beside this module."""
+    return _registration(
+        name,
+        _PACKAGE,
+        Path("control/product_host/plugins") / f"{name}.json",
+        entry=entry,
+        source_package="alphalattice",
+    )
 
 
 def _product_entry(entry: metadata.EntryPoint) -> bool:
@@ -984,7 +1172,7 @@ def _registration(
             raise ValueError
         body = confined_file(root, path).read_bytes()
         try:
-            manifest = _Manifest.model_validate_json(body)
+            manifest, declared = _manifest(body)
         except ValidationError as error:
             if any(
                 item["loc"] == ("effect_mode",) and item["type"] == "enum"
@@ -1022,7 +1210,15 @@ def _registration(
         ):
             raise ValueError
         return _Registration(
-            name, target, folder, manifest_path, manifest, body, expected_hash, source_package
+            name,
+            target,
+            folder,
+            manifest_path,
+            manifest,
+            body,
+            expected_hash,
+            source_package,
+            declared,
         )
     except PluginRefused:
         raise

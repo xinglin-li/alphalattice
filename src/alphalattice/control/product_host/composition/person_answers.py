@@ -43,6 +43,7 @@ from alphalattice.interface.local_application.questions import (
     HOST_WORDED,
     AnalystReadLimit,
     network_question,
+    offered_question,
     runs_as,
 )
 from alphalattice.interface.local_application.task_folder import goes_with_its_task
@@ -125,11 +126,13 @@ def parts_owed(workspace: Path, asked: AskedQuestion) -> bool:
 
     consent, scope = evidence_source_consent(workspace), daily_reading_limit(asked.goal).review
     reading = analyst_consent_for(analyst_reading_record(workspace), scope)
-    given = datetime.fromisoformat(asked.request["answered_at"])
+    requested = DAILY_REQUESTS[0][1]
     return not (
-        consent.actor == "HUMAN"
-        and consent.granted_at is not None
-        and datetime.fromisoformat(consent.granted_at) >= given
+        consent.matches_person_budget(
+            requested["evidence_documents_per_issuer"],
+            requested.get("evidence_total_documents"),
+            requested.get("evidence_total_bytes"),
+        )
         and reading is not None
         and analyst_answer_scoped(reading, str(scope))
     )
@@ -165,7 +168,7 @@ def live(host: _Host, asked: AskedQuestion, heads: dict[str, Goal | None]) -> bo
     if asked.code == DEPLOY_QUESTION:  # its strategy was put to work by another yes
         owner = host.activations
         return owner is None or runs_as(asked.request["terms"]) not in owner.running()
-    if asked.code == "network.workspace_access":
+    if asked.code in {"network.workspace_access", "network.asked_prices"}:
         return bool(network_question(host.workspace_session.workspace, host.dispatcher.clock()))
     return True
 
@@ -202,6 +205,15 @@ def waiting(host: _Host, caller: str) -> list[dict[str, Any]]:
     return list(rows.values())
 
 
+def waiting_by_goal(host: _Host) -> dict[str, list[tuple[str, str]]]:
+    """The questions that still wait for the person, by the goal each was asked in: its id and its
+    words. A read of one gives it whole (`question_read`)."""
+    found: dict[str, list[tuple[str, str]]] = {}
+    for asked in _open(host):
+        found.setdefault(str(asked.goal), []).append((asked.id, str(asked.request["words"])))
+    return found
+
+
 def _opens_a_first_use(asked: AskedQuestion) -> bool:
     """Whether it is the one question a first use opens with."""
     return bool(
@@ -235,9 +247,10 @@ def question_read(
     """One question the reading agent's own session asked, with its answer once it has one by
     either road; to any other reader it is no question that waits.
 
-    With `wait_seconds` an open question's read waits for the answer that long, only while the
-    Workbench is open: without it the answer can come in the conversation alone, which the
-    waiting agent would hold up.
+    An open one is given whole, as it was asked, so a session that took its goal since can put it
+    to the person again. With `wait_seconds` an open question's read waits for the answer that
+    long, only while the Workbench is open: without it the answer can come in the conversation
+    alone, which the waiting agent would hold up.
     """
     asked_id = str(request.decision_id)
     decisions, reader = host.goals.store.decisions, REQUEST_PROVENANCE.get()
@@ -286,6 +299,11 @@ def question_read(
         "decisions": [{**_row(asked, caller), "waits_on": PERSON}],
         "counts": {"PERSON_QUESTION": 1},
         "workbench_open": shown,
+        **(
+            {"person_questions": [offered_question(asked.request, asked.id, on_the_page=shown)]}
+            if caller != "HUMAN" and not request.wait_seconds
+            else {}
+        ),
         "detail": worded("person_answer.waits" if shown else "person_answer.workbench_closed"),
     }
 
@@ -408,7 +426,7 @@ def network_set(host: _Host, *, enabled: bool | None) -> None:
     decisions = host.goals.store.decisions
     about = SETTING_QUESTIONS["network.workspace_access"]
     decisions.end_standing(about, but=provenance.answers if provenance else None)
-    answers = about[:1] if enabled else about
+    answers = tuple(one for one in about if one != "network.daily_updates") if enabled else about
     if (provenance is None or not provenance.relayed) and any(
         asked.code in answers for asked in decisions.asked()
     ):

@@ -1459,8 +1459,7 @@ def test_a_member_speaks_only_with_its_own_key(tmp_path: Path, readback: dict[st
 def test_the_pm_starts_and_waits_for_its_members_as_its_app_does(
     tmp_path: Path, readback: dict[str, Any]
 ) -> None:
-    """Claude Code and Codex keep the words that name them; any other app's PM reads the call and
-    the wait its own file declares, and one whose app starts no helpers holds every seat."""
+    """Each app uses its own start and wait; an app without helpers holds every seat."""
     store, _now = _floor(tmp_path, readback)
     opened = committee.floor_of(store, TASK)
     assert opened is not None
@@ -1468,15 +1467,17 @@ def test_the_pm_starts_and_waits_for_its_members_as_its_app_does(
         floor = replace(opened, opened={**opened.opened, "session": [host, "s-1"]})
         route, opens = " ".join(committee.pm_route(floor)), committee_words.opens_with(host)
         named = host in {"claude-code", "codex"}
-        assert (committee_words.MEMBER_START in route) is named
-        assert (committee_words.MEMBER_START in opens) is named
         assert (committee_words.HOLD_EVERY_SEAT in route) is (app.start_member is None)
         assert (committee_words.HOLD_EVERY_SEAT in opens) is (app.start_member is None)
         assert named or app.follow[1:] in route
         assert f"--max-wait {longest_wait(host, 540)}" in route
-        if not named and app.start_member is not None:
-            call = app.start_member.partition("{role}")[0] + "<agent_type>"
-            assert call in route and call in opens
+        if app.start_member is not None:
+            for text in (route, opens):
+                assert app.start_member.partition("(")[0] + "(" in text, host
+                assert "<bundle path>" in text, host
+                assert "answer file" not in text and "Read Analyst bundle" not in text, host
+                if "description=" in app.start_member:
+                    assert 'description="<seat title>"' in text, host
 
 
 @pytest.mark.parametrize("sender", ["s-1", "child-alpha"])
@@ -2121,7 +2122,10 @@ def test_a_floor_in_chinese_meets_no_refusal_an_english_one_would_not(
         file_floor=lambda: None,
     )
     assert refused["failure_code"] == "committee.message_refused:NUMBER"
-    fixed = refused["next_requests"]["corrected"]["committee_message"]
+    # What the floor corrected for the CRO stands in its words too, whole: it sends by its file.
+    assert "corrected" not in refused["next_requests"]
+    fixed = json.loads(re.search(r"write (\{.*\}) to your message file", refused["detail"])[1])
+    assert fixed["kind"] == aimed["kind"] and tuple(fixed["targets"]) == aimed["targets"]
     assert re.fullmatch(r"把H\d+减持一半、H\d+不动。", fixed["text"]), fixed
     challenge = _say(store, now, "CRO", "CHALLENGE", targets=("T1",), text=fixed["text"])
     _say(store, now, "RISK", "REPLY", reply_to=challenge, text="同意减持三分之一、其余一致。")
@@ -2218,7 +2222,16 @@ def test_the_floor_settles_once_every_member_has_spoken_or_passed_its_turn(
     assert {r["next_action"] for r in turns.values()} == {"TAKE_YOUR_DISCUSSION_TURN"}
     with pytest.raises(ValueError, match=r"message_refused:TURN"):  # a pass names nothing
         _say(store, now, "CRO", "PASS", text="Nothing to add.", targets=("T1",))
-    offered = (turns[role]["next_requests"]["pass"] for role in ("ALPHA", "CRO"))
+    # The CRO's card runs its route's submit alone, so its words hold the message, and no offer.
+    assert "pass" not in turns["CRO"]["next_requests"]
+    said = json.dumps(turns["ALPHA"]["next_requests"]["pass"]["committee_message"])
+    assert (
+        f"write {said} to your message file, then run your route's submit" in turns["CRO"]["detail"]
+    )
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None and "message file" not in turns["ALPHA"]["detail"]
+    by_file = {"committee_role": "CRO", "committee_key": floor.key("CRO")}
+    offered = [turns["ALPHA"]["next_requests"]["pass"] | own for own in ({}, by_file)]
     done = [_follow(store, now, offer) for offer in offered]
     assert {d["next_action"] for d in done} == {"YOUR_TURN_IS_IN"}  # it returns: no second wait
     assert committee.addressed(_ask(store, now, "ALPHA"))
@@ -2721,7 +2734,9 @@ def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
     opened = cro_read()  # a wait leads with where the floor stands and whom it waits on (#5)
     assert (opened["floor_status"], opened["waiting_on"]) == ("OPEN", ["CRO", "PM"]), opened
     turn = opened["next_requests"]  # its turn, inside the window: speak or pass, alike
-    assert "pass" in turn and turn["challenge"]["committee_message"]["targets"] == ["H1"], turn
+    assert turn["challenge"]["committee_message"]["targets"] == ["H1"], turn
+    a_pass = turn["challenge"] | {"committee_message": {"kind": "PASS", "text": "Nothing to add."}}
+    assert json.dumps(a_pass["committee_message"]) in opened["detail"]
     # regression (the first daily, #12): the turn says when its window closes, and reads as a turn
     assert (
         opened["discussion_closes_at"] in opened["detail"]
@@ -2730,7 +2745,7 @@ def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
     )
     floor = committee.floor_of(store, TASK)
     assert floor is not None
-    pm = {**turn["pass"], "committee_role": "PM", "committee_key": floor.key("PM")}
+    pm = {**a_pass, "committee_role": "PM", "committee_key": floor.key("PM")}
     opener = RequestProvenance(session=floor.opened["session"][1])
     passed = committee.operate(
         store, Request(**pm), now[0], provenance=opener, dated=lambda: None, file_floor=lambda: None
@@ -2756,7 +2771,7 @@ def test_the_pm_keeps_its_stance_and_its_verdict_when_a_member_falls_silent(
     assert "next_action" not in expired and "pass" not in expired["next_requests"], expired
     with pytest.raises(ValueError, match=r"message_refused:LATE"):  # its silence passed its turn
         _say(store, now, "CRO", "CHALLENGE", targets=("T1",))
-    late = Request(**turn["pass"])  # a late turn is refused in its own words, with its way on
+    late = Request(**a_pass)  # a late turn is refused in its own words, with its way on
     session = RequestProvenance(session="child-cro")
     refused = committee.operate(
         store, late, now[0], provenance=session, dated=lambda: None, file_floor=lambda: None
@@ -3059,6 +3074,7 @@ def _assert_update_road_answer(
                 selector = {key: requests["evidence_preview"][key] for key in selector}
             app.review = SimpleNamespace(
                 refresh_evidence=lambda **_: ReviewOutcome("ADMITTED", "The source was admitted."),
+                review_offer=lambda chosen: {"review": run},
                 said_of_its_day=_newest_day,
             )
             result = review_operations.execute(
@@ -3074,7 +3090,7 @@ def _assert_update_road_answer(
         if road_state == "OPEN" and not inside:
             assert result.get("status") == "REFUSED", result
             assert result["failure_code"] == "road.update_held"
-            assert result["next_requests"] == {"holding_road": run}
+            assert result["next_requests"] == {"review": run}
         else:
             assert result["disposition"] == "ADMITTED"
         return

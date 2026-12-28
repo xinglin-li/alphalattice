@@ -71,6 +71,24 @@ def _spans(rows: Iterable[Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     return spans
 
 
+def whole_calls(
+    goal_id: str, found: Iterable[Mapping[str, Any]], rows: Iterable[Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """Every row of the calls one of whose rows was `found`, out of the `rows` of their traces: a
+    call's start names its goal and its end does not. One that names another goal is that goal's."""
+    whole: dict[str, list[Mapping[str, Any]]] = {row["span_id"]: [] for row in found}
+    for row in rows:
+        if row["span_id"] in whole:
+            whole[row["span_id"]].append(row)
+    mine = {goal_id, None}
+    return [
+        row
+        for call in whole.values()
+        if {_attrs(row).get(telemetry.GOAL_ID) for row in call} <= mine
+        for row in call
+    ]
+
+
 def _covered(intervals: Iterable[tuple[int, int]], lo: int, hi: int) -> int:
     """Microseconds of [lo, hi] the intervals cover, overlaps counted once."""
     end, total = lo, 0
@@ -95,9 +113,14 @@ def goal_trace(
 ) -> dict[str, Any]:
     """The goal's waterfall and breakdown from its call rows, its calls' step rows and its
     conversations' native records (`conversation`, `name`, `at_us`, `duration_ms`, `source`,
-    `agent_id`), if any."""
+    `agent_id`), if any. A script's calls run inside its own, so their time is not told twice."""
     called = sorted(_spans(calls).values(), key=lambda span: span["started_us"])
     stepped = _spans(steps)
+    own = {call["span_id"] for call in called}
+    outer = [call for call in called if call["parent_span_id"] not in own]
+    inner: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for call in called:
+        inner[call["parent_span_id"]].append(call)
     children: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for span in sorted(stepped.values(), key=lambda span: span["started_us"]):
         children[span["parent_span_id"]].append(span)
@@ -125,6 +148,7 @@ def goal_trace(
             "type": telemetry.SPAN_CLI_CALL,
             "span_id": call["span_id"],
             "trace_id": call["trace_id"],
+            "parent_span_id": call["parent_span_id"],
             "name": _name(call),
             "conversation": attrs.get(telemetry.GEN_AI_CONVERSATION_ID),
             "unattributed": bool(attrs.get("unattributed")),
@@ -136,7 +160,7 @@ def goal_trace(
         if hi is not None and hi > lo:
             direct = [
                 (child["started_us"], child["ended_us"] or hi)
-                for child in children.get(call["span_id"], ())
+                for child in (*children.get(call["span_id"], ()), *inner[call["span_id"]])
             ]
             gap = hi - lo - _covered(direct, lo, hi)
             untraced_us += gap
@@ -145,7 +169,7 @@ def goal_trace(
                 flagged.append(call["span_id"])
                 row["untraced_flagged"] = True
         waterfall.append(row)
-    agents = _agent_gaps(called, native)
+    agents = _agent_gaps(outer, native)
     ended = [call["ended_us"] for call in called if call["ended_us"] is not None]
     return {
         "schema": SCHEMA,
@@ -155,7 +179,7 @@ def goal_trace(
         },
         "calls": waterfall,
         "agent": agents,
-        "breakdown": _breakdown(called, agents, waterfall, stages, untraced_us, untraced_bound)
+        "breakdown": _breakdown(outer, agents, waterfall, stages, untraced_us, untraced_bound)
         | {"untraced_flagged_calls": len(flagged)},
     }
 

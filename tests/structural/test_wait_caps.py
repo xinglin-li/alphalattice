@@ -194,6 +194,15 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             ("interface/local_application/mcp_stdio.py", "_server"),
             ("interface/local_application/mcp_stdio.py", "call_tool"),
             ("interface/local_application/mcp_stdio.py", "_request"),
+            # A command run for a server's call: its deadline and arrival are handed to the line,
+            # which `within` turns into when its waits and its last request end. The client's
+            # `_deadline` and `_exchange` ask what is left; none of these waits.
+            ("interface/local_application/mcp_stdio.py", "_command_call"),
+            ("interface/local_application/tool_lines.py", "run_line"),
+            ("interface/local_application/lead_steps.py", "take"),
+            ("interface/local_application/cli_invocation.py", "within"),
+            # Prints a step's command for the person, with its call's seconds as its --max-wait.
+            ("interface/local_application/lead_steps.py", "_command"),
             ("interface/local_application/mcp_stdio.py", "_wait_task"),
             # The launcher sets one deadline, then spends its remainder on drain and teardown.
             ("control/product_host/serving.py", "begin_stop"),

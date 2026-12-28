@@ -1,0 +1,25 @@
+{
+  "name": {
+    "en": "New model",
+    "zh": "新建模型"
+  },
+  "commands": [
+    "model new"
+  ],
+  "shelf": {
+    "does": {
+      "en": "Creates a model file that scores every stock each day.",
+      "zh": "生成每日为股票评分的模型文件。"
+    },
+    "unfit": {
+      "en": "It does not say whether a model works. For that, use Factor test.",
+      "zh": "不判断模型是否有效。想检验模型，请使用因子检验。"
+    },
+    "methods": "NOTHING_WORKED_OUT",
+    "glyph": "new-model",
+    "reads": [],
+    "writes": [
+      "FILES"
+    ]
+  }
+}

@@ -237,13 +237,38 @@ def checked_graph(
 
 
 INSTALLED_METADATA = """\
-import importlib.metadata as metadata
+from contextlib import redirect_stdout
+from importlib import import_module, metadata
 import json
+from pathlib import Path
+import sys
 import sysconfig
+
+site = sysconfig.get_path("purelib")
+sys.path.insert(0, site)
+libraries = json.loads((Path(site) / sys.argv[1]).read_bytes())
+with redirect_stdout(sys.stderr):
+    for name, entry in libraries.items():
+        module = entry["module"]
+        try:
+            imported = import_module(module)
+            distribution = metadata.distribution(name)
+        except ImportError as error:
+            raise SystemExit(
+                f"install_smoke.script_library_unavailable: {name}: {error}"
+            ) from error
+        origin = Path(imported.__spec__.origin or "").resolve()
+        location = Path(distribution.locate_file("")).resolve()
+        if (
+            not origin.is_relative_to(location)
+            or metadata.PackagePath(origin.relative_to(location).as_posix())
+            not in (distribution.files or ())
+        ):
+            raise SystemExit(f"install_smoke.script_library_wrong_owner: {name}: {module}")
 
 print(json.dumps([
     dict(name=dist.metadata['Name'], version=dist.version, requires=dist.requires or [])
-    for dist in metadata.distributions(path=[sysconfig.get_path('purelib')])
+    for dist in metadata.distributions(path=[site])
 ]))
 """
 
@@ -321,7 +346,14 @@ def check_packaging(wheel: Path, folder: Path) -> dict[str, object]:
         env=env,
     )
     inventory = run(
-        [str(tools / "alphalattice/Scripts/python.exe"), "-I", "-S", "-c", INSTALLED_METADATA],
+        [
+            str(tools / "alphalattice/Scripts/python.exe"),
+            "-I",
+            "-S",
+            "-c",
+            INSTALLED_METADATA,
+            wheel_build.SCRIPT_LIBRARIES,
+        ],
         folder,
     )
     result = {
@@ -423,10 +455,6 @@ NATIVE_TOOL_SECONDS = 540
 """Codex's wait for one call, the project configuration's own: a wait on a Task, or a first use's
 step, says how much of it to use. Codex ends a call after 60 s where none is named."""
 
-CODEX_TOOLS = ("wait_task", "serve_workspace", "bundle_submit")
-"""The tools Codex enables of the server: its shell runs the other commands. A specialist whose
-session may only read hands its review answer to `bundle_submit`."""
-
 RELEASE_BOOT = re.sub(
     r'(?<!\(Exception\):\n)^ *""".*?"""\n',
     "",
@@ -468,8 +496,9 @@ the folder runs."""
 def boot_script(python: str) -> str:
     """The release boot the hosts run, as the cut writes it and parity reads it: RELEASE_BOOT
     started with the wheel's Python series, PyPI's index and the release's tools. bzip2 packs
-    them, since its output is one on every platform; zlib's is not."""
-    packed = base64.b64encode(bz2.compress(release_tools(), 9)).decode()
+    them, since its output is one on every platform; zlib's is not. The URL-safe letters hold no
+    `+` or `/`, between which a few packed bytes would read as an internal label by chance."""
+    packed = base64.urlsafe_b64encode(bz2.compress(release_tools(), 9)).decode()
     given = ", ".join(map(repr, (python, PYPI, packed)))
     return f"{RELEASE_BOOT}\n\nmain({given})\n"
 
@@ -539,7 +568,6 @@ def write_plugin(folder: Path, server: dict[str, object], version: str | None = 
     codex = {
         "startup_timeout_sec": NATIVE_STARTUP_SECONDS,
         "tool_timeout_sec": NATIVE_TOOL_SECONDS,
-        "enabled_tools": [*CODEX_TOOLS],
         "env_vars": [*CODEX_VARIABLES],
     }
     manifest["mcpServers"]["alphalattice"] = {**server, **codex}
@@ -554,7 +582,8 @@ def write_plugin(folder: Path, server: dict[str, object], version: str | None = 
 
 
 def write_codex(folder: Path, server: dict[str, object]) -> None:
-    """Set the project's Codex server to the boot, keeping its tool policy and timeouts.
+    """Set the project's Codex server to the boot, keeping its timeouts and variables. It names no
+    tools to enable: every app is offered the server's one list.
 
     Codex starts a project's servers once, at session start, so the server must start before
     any install; it runs with the person's token from a folder a turn can write, so it runs
@@ -567,7 +596,7 @@ def write_codex(folder: Path, server: dict[str, object]) -> None:
         raise ValueError("install_smoke.codex_server_missing: name the release's .codex folder")
     head, rest = text.split(header)
     body, after, tail = rest.partition("\n[")
-    started = ("command = ", "args = ", "startup_timeout_sec = ")
+    started = ("command = ", "args = ", "startup_timeout_sec = ", "enabled_tools = ")
     kept = [line for line in body.split("\n") if not line.startswith(started)]
     lines = [
         f"command = {json.dumps(server['command'])}",

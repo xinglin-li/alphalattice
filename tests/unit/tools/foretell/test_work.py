@@ -271,7 +271,8 @@ def test_the_same_ask_gives_the_range_that_was_kept_whatever_a_price_says_since(
 @pytest.mark.proves("tools.a_range_is_told_from_the_days_before_it_alone")
 def test_a_range_whose_days_have_begun_is_said_so_for_each_thing_and_not_kept():
     """The first ends with the market and is kept; the second stopped five sessions before."""
-    today, old = _course(), _course("OLD", count=COUNT - 5)
+    today = _course()
+    old = _course("OLD", count=COUNT - 5, market=today.sessions[-1].item())
     following = _after(today.sessions[-1].item(), 1)
     told = _foretell(today, old, ahead="week", opened=lambda day: day < following)
     assert [one.facts["kept"] for one in told.subjects] == [True, False]
@@ -280,3 +281,28 @@ def test_a_range_whose_days_have_begun_is_said_so_for_each_thing_and_not_kept():
     assert [one for one in told.deceives if one.startswith("begun")] == [
         f"begun(Coca-Cola, {old.sessions[-1]})"
     ]
+
+
+@pytest.mark.proves("tools.a_range_is_told_from_the_days_before_it_alone")
+def test_ranges_side_by_side_count_from_the_last_close_all_still_trading_have() -> None:
+    """One whose prices go further waits for the others and is named; one that stopped trading
+    counts from its own last close and holds nobody back; an earlier range is marked to today."""
+    newest, listed = WEEKDAYS[COUNT - 1].item(), WEEKDAYS[COUNT - 2].item()
+    fetched = _course("VTI", title="VTI", market=newest)
+    coke = _course(count=COUNT - 1, market=listed)
+    gone = _course("OLD", title="OLD", count=COUNT - 40, market=listed)
+    before = Forecast("VTI", "VTI", _after(newest, -1), newest, 1, -0.5, 0.5, 0.8, "an_old_way")
+    told = _foretell(fetched, coke, gone, said=(before,))
+    closes = [one.figures["low_price"].last for one in told.subjects]
+    assert closes == [listed, listed, WEEKDAYS[COUNT - 41].item()]
+    assert f"late({listed}, VTI ({newest}))" in told.deceives
+    assert [one["state"] for one in told.subjects[0].facts["said_before"]] == ["SETTLED"]
+    new = _course("NEW", title="NEW", market=newest)
+    new = new.on(new.sessions[-1:])  # its first close comes after the others' last
+    beside = _foretell(new, coke)
+    assert [one.name for one in beside.subjects] == [coke.name]
+    assert [(one.name, one.figure, one.has) for one in beside.lacks] == [("NEW", "range", 0)]
+    assert f"late({listed}, NEW ({newest}))" in beside.deceives
+    alone = _foretell(fetched)
+    assert alone.subjects[0].figures["low_price"].last == newest
+    assert not any(one.startswith("late(") for one in alone.deceives)

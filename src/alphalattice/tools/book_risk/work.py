@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from datetime import date
-from math import sqrt
+from math import ceil, sqrt
 from typing import Any, Final, NamedTuple
 from uuid import UUID
 
@@ -29,6 +29,9 @@ type Array = NDArray[np.float64]
 
 ONE_IN_TWENTY: Final = 1.6448536269514722
 """How many of its volatilities a normal return falls below on one day in twenty."""
+NORMAL_TAIL_MEAN: Final = 2.0627128075074257
+"""Mean loss in a standard normal tail, scipy.stats.norm.pdf(ONE_IN_TWENTY) / 0.05."""
+TAIL_SESSIONS_DIVISOR: Final = 20
 TILTS: Final = {
     "momentum": "mom_252_21",
     "reversal": "rev_21",
@@ -41,10 +44,13 @@ FALL: Final = -0.10
 ALIKE: Final = 0.4
 """The mean correlation from which two groups of holdings are told as one. Half of all pairs of
 a book lie below 0.1 and one in twenty above 0.5."""
+SAME_ROOT: Final = 0.99
+"""The part of the largest eigenvalue of its group from which another belongs to it."""
 PRICED: Final = ("beside_index", "groups", "past_falls")
 """The parts told from the prices."""
 YEAR: Final = int(TRADING_SESSIONS_PER_YEAR)
 MONTH: Final = 21
+HISTORY: Final = 2520
 
 
 def answer(
@@ -82,12 +88,19 @@ def answer(
         prices = price_history((*held.listings, *book.uncovered), book.formation)
     except NotHeld as error:
         not_held = [{"part": part, "reason": str(error)} for part in PRICED]
+        said["directions"] = {"status": "NOT_HELD", "reason": str(error)}
+        said["historical_tail_loss"] = {"status": "NOT_HELD", "reason": str(error)}
     else:
+        daily, known = _daily(prices.worth[-(YEAR + 1) :], weights)
         parts = {
-            "beside_index": lambda: {"beside_index": beside_index(prices, weights)},
+            "beside_index": lambda: {"beside_index": beside_index(prices, daily)},
             "groups": lambda: _together(prices, held, whole.shares[at]),
             "past_falls": lambda: {"past_falls": past_falls(prices, weights, names)},
+            "directions": lambda: {"directions": directions(prices, weights, names)},
         } | parts
+        pairs = _session_pairs(prices)
+        complete = known.all(axis=0, where=pairs[:, None])
+        said["historical_tail_loss"] = _historical_tail(daily[pairs], complete, weights, names)
     for part, told in parts.items():
         try:
             said |= told()
@@ -140,6 +153,7 @@ def _by_the_model(
         "volatility_per_session": session,
         "volatility_annualized": sqrt(whole.variance * TRADING_SESSIONS_PER_YEAR),
         "loss_one_day_in_twenty": ONE_IN_TWENTY * session,
+        "expected_shortfall_one_day_in_twenty": NORMAL_TAIL_MEAN * session,
         "shared_share": whole.systematic / whole.variance,
         "companies": len(held),
         "as_many_as": (float(np.abs(book.weights[held]) @ alone) / session) ** 2,
@@ -171,12 +185,94 @@ def _last_year(prices: PriceHistory) -> slice:
     return slice(-(YEAR + 1), None)
 
 
-def beside_index(prices: PriceHistory, weights: Array) -> dict[str, object]:
+def directions(prices: PriceHistory, weights: Array, names: Sequence[str]) -> dict[str, Any]:
+    """Shares of today's weighted variance over one aligned history and its two halves."""
+    wanted = weights != 0
+    weights = weights[wanted]
+    if prices.calendar is None:
+        worth = prices.worth[-(HISTORY + 1) :, wanted]
+    else:
+        sessions = prices.calendar[-(HISTORY + 1) :]
+        worth = np.full((len(sessions), len(weights)), np.nan)
+        _, destination, source = np.intersect1d(
+            sessions, np.asarray(prices.sessions, dtype="datetime64[D]"), return_indices=True
+        )
+        worth[destination] = prices.worth[np.ix_(source, wanted)]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        daily = worth[1:] / worth[:-1] - 1.0
+    available = np.isfinite(daily)
+    missing = [
+        {"name": name, "weight": float(weight)}
+        for name, weight, has in zip(
+            (name for name, used in zip(names, wanted, strict=True) if used),
+            weights,
+            np.isfinite(worth).any(axis=0),
+            strict=True,
+        )
+        if not has
+    ]
+    cash = 1.0 - float(weights.sum())
+    if missing:
+        return {
+            "status": "NOT_HELD",
+            "reason": "NO_PRICES",
+            "missing": missing,
+            "cash_weight": cash,
+        }
+    complete = available.all(axis=1)
+    needs, have = max(YEAR, 2 * len(weights)), int(complete.sum())
+    details: dict[str, Any] = {"sessions": have, "needed": needs, "cash_weight": cash}
+    if len(weights) < 2 or have < needs:
+        return details | {"status": "NOT_HELD", "reason": "TOO_LITTLE_HISTORY"}
+    sample = daily[complete]
+    if np.count_nonzero(np.ptp(sample, axis=0)) < 2:
+        return details | {"status": "NOT_HELD", "reason": "TOO_FEW_MOVING_HOLDINGS"}
+    full = _direction_shares(sample, weights)
+    if full is None:
+        return details | {"status": "NOT_HELD", "reason": "NEAR_ZERO_VARIANCE"}
+    middle = len(daily) // 2
+    halves = (
+        daily[:middle][complete[:middle]],
+        daily[middle:][complete[middle:]],
+    )
+    return details | {
+        "status": "HELD",
+        **full,
+        "before": _direction_shares(halves[0], weights) if len(halves[0]) >= needs else None,
+        "after": _direction_shares(halves[1], weights) if len(halves[1]) >= needs else None,
+    }
+
+
+def _direction_shares(daily: Array, weights: Array) -> dict[str, float | int] | None:
+    """Merge eigenvalues within 1% of a group's largest before adding its variance shares."""
+    from sklearn.decomposition import PCA  # lazy: only the directions calculation
+
+    if not np.any(np.ptp(daily, axis=0)):
+        return None
+    fitted = PCA(n_components=None, svd_solver="full", whiten=False, copy=True).fit(daily)
+    roots = fitted.explained_variance_
+    variance = roots * np.square(fitted.components_ @ weights)
+    total = float(variance.sum())
+    if total <= np.finfo(np.float64).eps * float(roots[0]) * float(weights @ weights):
+        return None
+    starts = [0]
+    for index in range(1, len(roots)):
+        if roots[index] < SAME_ROOT * roots[starts[-1]]:
+            starts.append(index)
+    shares = np.add.reduceat(variance, starts) / total
+    return {
+        "effective_directions": float(1.0 / (shares @ shares)),
+        "largest_share": float(shares.max()),
+        "weighted_daily_variance": total,
+        "sessions": len(daily),
+    }
+
+
+def beside_index(prices: PriceHistory, ours: Array) -> dict[str, object]:
     """How the holdings moved beside the index over the last year, on each session one of them has
     a price for."""
     year = _last_year(prices)
     index = prices.index[year][1:] / prices.index[year][:-1] - 1.0
-    ours = _daily(prices.worth[year], weights)
     both = np.isfinite(ours)
     moved = beta(ours[both], index[both]) if both.sum() > MONTH else None
     if moved is None:
@@ -267,14 +363,62 @@ def groups(known: NDArray[np.intp], tie: Array, held: Held, shares: Array) -> li
     return sorted(told, key=lambda one: -one["share"])
 
 
-def _daily(worth: Array, weights: Array) -> Array:
+def _daily(worth: Array, weights: Array) -> tuple[Array, NDArray[np.bool_]]:
     """Each session's return of these weights, the rest in cash. A name without a price at both
     ends came to what the others did on average; NaN on a session none has."""
     came = worth[1:] / worth[:-1] - 1.0
     known = np.isfinite(came)
     priced = known @ weights
     ours = np.where(known, came, 0.0) @ weights * weights.sum()
-    return np.divide(ours, priced, out=np.full(len(came), np.nan), where=priced > 0)
+    daily = np.divide(ours, priced, out=np.full(len(came), np.nan), where=priced > 0)
+    return daily, known
+
+
+def _session_pairs(prices: PriceHistory) -> NDArray[np.bool_]:
+    """Select adjacent exchange sessions within the last year's calendar window."""
+    sessions = prices.sessions[-(YEAR + 1) :]
+    if prices.calendar is None or not len(prices.calendar):
+        return np.zeros(max(0, len(sessions) - 1), dtype=np.bool_)
+    calendar = prices.calendar[-(YEAR + 1) :]
+    days = np.asarray(sessions, dtype="datetime64[D]")
+    at = np.searchsorted(calendar, days)
+    on_calendar = (at < len(calendar)) & (calendar[np.minimum(at, len(calendar) - 1)] == days)
+    return on_calendar[:-1] & on_calendar[1:] & (np.diff(at) == 1)
+
+
+def _historical_tail(
+    daily: Array, complete: NDArray[np.bool_], weights: Array, names: Sequence[str]
+) -> dict[str, object]:
+    """Losses from the current holdings replayed over the available past sessions."""
+    unpriced = [
+        {"name": name, "weight": float(weight)}
+        for name, weight, known in zip(names, weights, complete, strict=True)
+        if not known and weight
+    ]
+    returns = daily[np.isfinite(daily)]
+    if not len(returns):
+        return {
+            "status": "NOT_HELD",
+            "reason": "book_risk.prices_too_few",
+            "without_a_price": unpriced,
+        }
+
+    # At an exact boundary, VaR is the next smaller loss. ES takes only the
+    # worst twentieth of the sample, including any fractional boundary day.
+    mass = len(returns) / TAIL_SESSIONS_DIVISOR
+    whole = int(mass)
+    returns.partition(whole)
+    edge = returns[whole]
+    mean_loss = -(returns[:whole].sum() + (mass - whole) * edge) / mass
+    return {
+        "status": "ESTIMATED",
+        "basis": "CURRENT_WEIGHTS_ON_PAST_RETURNS",
+        "sessions": len(returns),
+        "tail_sessions": ceil(mass),
+        "loss_one_day_in_twenty": -float(edge),
+        "expected_shortfall_one_day_in_twenty": float(mean_loss),
+        "without_a_price": unpriced,
+    }
 
 
 def past_falls(

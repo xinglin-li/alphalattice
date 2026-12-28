@@ -1,0 +1,29 @@
+{
+  "name": "reported-figures",
+  "version": 1,
+  "text": "What a company reports under one of these tags is the figure; the first tag a report has for a period is the one read.",
+  "tags_from": "edgartools 6.8.0 (MIT), edgar/xbrl/standardization/gaap_mappings.json; the choice and the order are ours",
+  "forms": ["10-Q", "10-K", "10-Q/A", "10-K/A", "10-QT", "10-KT"],
+  "figures": {
+    "revenue": {"adds_up": true, "tags": ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet", "RevenueFromContractWithCustomerIncludingAssessedTax", "RevenuesNetOfInterestExpense", "RegulatedAndUnregulatedOperatingRevenue"]},
+    "cost_of_sales": {"adds_up": true, "tags": ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold"]},
+    "operating_income": {"adds_up": true, "tags": ["OperatingIncomeLoss"]},
+    "research": {"adds_up": true, "tags": ["ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"]},
+    "interest": {"adds_up": true, "tags": ["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt"]},
+    "tax": {"adds_up": true, "tags": ["IncomeTaxExpenseBenefit"]},
+    "net_income": {"adds_up": true, "tags": ["NetIncomeLoss", "ProfitLoss"]},
+    "earnings_per_share": {"adds_up": false, "tags": ["EarningsPerShareDiluted", "EarningsPerShareBasicAndDiluted"]},
+    "diluted_shares": {"adds_up": false, "tags": ["WeightedAverageNumberOfDilutedSharesOutstanding"]},
+    "cash": {"adds_up": false, "tags": ["CashAndCashEquivalentsAtCarryingValue"]},
+    "receivables": {"adds_up": false, "tags": ["ReceivablesNetCurrent", "AccountsReceivableNetCurrent"]},
+    "inventory": {"adds_up": false, "tags": ["InventoryNet"]},
+    "assets": {"adds_up": false, "tags": ["Assets"]},
+    "long_term_debt": {"adds_up": false, "tags": ["LongTermDebtNoncurrent", "LongTermDebt", "LongTermDebtAndCapitalLeaseObligations"]},
+    "equity": {"adds_up": false, "tags": ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"]},
+    "operating_cash_flow": {"adds_up": true, "tags": ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"]},
+    "capital_spending": {"adds_up": true, "tags": ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"]},
+    "dividends": {"adds_up": true, "tags": ["PaymentsOfDividends", "PaymentsOfDividendsCommonStock"]},
+    "buybacks": {"adds_up": true, "tags": ["PaymentsForRepurchaseOfCommonStock"]},
+    "shares_outstanding": {"adds_up": false, "tags": ["dei:EntityCommonStockSharesOutstanding", "CommonStockSharesOutstanding"]}
+  }
+}

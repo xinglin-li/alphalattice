@@ -39,7 +39,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.task_control.runner import (
     MEMORY_ALLOCATION_REFUSED,
 )
-from alphalattice.control.workspace_runtime.mutation_gate import current_deadline
+from alphalattice.control.workspace_runtime.mutation_gate import GateBusy, current_deadline
 from alphalattice.interface.local_application.activity import (
     ExternalActivityEventDocument,
 )
@@ -315,6 +315,8 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         if request.operation == "STRATEGY_DEACTIVATE":
             try:
                 return self.activations.deactivate(request.strategy_package_id)
+            except GateBusy:
+                raise  # The dispatcher keeps the holder and offers the submitted request.
             except MemoryError:
                 return refused(MEMORY_ALLOCATION_REFUSED)
             except Exception as error:
@@ -411,6 +413,9 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 break
             if code in {"TASK_EXECUTION_INTERRUPTED", "host.resource_left_open"}:
                 raise RuntimeError("strategy activation worker did not return a verified result")
+            if code == GateBusy.code:
+                # The ended Task kept the code, not the writer it was waiting for.
+                raise GateBusy()
             answer = refused(code)
             if code == "storage.managed_capacity_exceeded":
                 answer["next_requests"] = body["next_requests"]

@@ -21,6 +21,8 @@ const LiveStrategies = (() => {
 
   /* ---- the strategy in view ---- */
   const chosen = (all) => all.find((x) => x.key === hashParams().get('strategy')) || all.find((x) => x.forward) || all[0];
+  /* Its key, for what the page says of itself: an address that names none shows one all the same. */
+  const standing = () => S.value?.strategies.length ? chosen(S.value.strategies).key : '';
   /* The day this strategy runs on, where it is the one that runs. */
   function running(x) {
     const v = x.forward ? Data.today().value : null;
@@ -165,6 +167,6 @@ const LiveStrategies = (() => {
   const below = () => S.value || S.error ? LiveWatch.below(S.value?.strategies || []) : []; // once the strategies are read, by whose names they are told, or cannot be
   /* All of them, as the comparison reads them. */
   const all = () => { read(); return S; };
-  return {shows, page, first, below, all, failed, drawn, table, observe: () => { if (shows()) read(); }, again: () => { S.again++; patchMain(); }, span: set('span'), by: set('by'),
+  return {shows, page, standing, first, below, all, failed, drawn, table, observe: () => { if (shows()) read(); }, again: () => { S.again++; patchMain(); }, span: set('span'), by: set('by'),
     choose: (key) => { S.span = ''; replaceHash({strategy: key}); patchMain(); }};
 })();

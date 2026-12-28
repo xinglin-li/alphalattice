@@ -1,6 +1,6 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
+  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'members', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
@@ -53,9 +53,9 @@ const LiveViews = (() => {
       parts.push(declared.component_recipe_id,model,declared.target_recipe_id);
       words.push(declared.component_recipe_id ? codeWords(declared.component_recipe_id) : '',methodWords(model),methodWords(declared.target_recipe_id));
       brief.push(declared.component_recipe_id || model);
-      if (declared.factor_ids?.length) { const n = countText(declared.factor_ids.length, '{n} feature', '{n} features'); parts.push(n); brief.push(n); words.push(n); }
+      if (declared.factor_ids?.length) { const n = t('workbench.page.count_features', {n: count(declared.factor_ids.length)}); parts.push(n); brief.push(n); words.push(n); }
     } else if (kind === 'factor.screening-development') {
-      if (declared.factor_ids?.length) { const n = countText(declared.factor_ids.length, '{n} factor', '{n} factors'); parts.push(n); brief.push(n); words.push(n + ' · ' + named(declared.factor_ids)); wordsMarkup = html`${n} · <span class="mono">${named(declared.factor_ids)}</span>`; }
+      if (declared.factor_ids?.length) { const n = t('workbench.page.count_factors', {n: count(declared.factor_ids.length)}); parts.push(n); brief.push(n); words.push(n + ' · ' + named(declared.factor_ids)); wordsMarkup = html`${n} · <span class="mono">${named(declared.factor_ids)}</span>`; }
     } else if (kind === 'risk.covariance-development') { parts.push(declared.risk_capability_handle); brief.push(declared.risk_capability_handle); words.push(methodWords(declared.risk_capability_handle)); }
     else if (kind === 'portfolio.policy-development') { parts.push(declared.candidate_id ? t('candidate') + ' ' + declared.candidate_id : ''); words.push(declared.portfolio_policy ? bookWords(declared.portfolio_policy) : declared.candidate_id ? t('from Alpha candidate {id}', {id: short(String(declared.candidate_id).replace(/^alpha-candidate-/, ''), SHORT.id)}) : ''); }
     else if (kind === 'INSTALLED_RESULT' || (['CRO_REVIEW', 'CONTINUOUS_UPDATE'].includes(kind) && entry?.strategy_package_id)) {
@@ -114,7 +114,7 @@ const LiveViews = (() => {
     if (typeof LiveTeam === 'undefined' || !LiveTeam.sessionsNaming) return [];
     const named = LiveTeam.sessionsNaming(...refs);
     if (!named.length) return [{icon: 'team', label: t('Team session'), value: t('none names this object')}];
-    return named.map((s) => ({icon: 'team', label: t(s.committee ? 'Committee' : 'Team session'), value: html`<span><span class="mono">${LiveTeam.sessionLabel(s.id)}</span>${(s.roles || []).length ? html` · ${s.roles.map(LiveTeam.roleName).join(', ')}` : ''}${s.committee ? html` · ${codeWords(s.committee.verdict?.outcome || s.committee.stage)}` : html` · ${countText(s.entries, '{n} exchange', '{n} exchanges')}`}</span>`, ...(s.committee ? {to: {page: 'team-committee', extra: {team: s.id, committee: s.committee.update_task_id}}} : {action: {name: 'team-open', value: s.id}}), note: s.name ? html`<span class="owner-text line-cut" data-tip="@overflow">${s.name}</span>` : ''}));
+    return named.map((s) => ({icon: 'team', label: t(s.committee ? 'Committee' : 'Team session'), value: html`<span><span class="mono">${LiveTeam.sessionLabel(s.id)}</span>${(s.roles || []).length ? html` · ${s.roles.map(LiveTeam.roleName).join(', ')}` : ''}${s.committee ? html` · ${codeWords(s.committee.verdict?.outcome || s.committee.stage)}` : html` · ${t('workbench.page.count_exchanges', {n: count(s.entries)})}`}</span>`, ...(s.committee ? {to: {page: 'team-committee', extra: {team: s.id, committee: s.committee.update_task_id}}} : {action: {name: 'team-open', value: s.id}}), note: s.name ? html`<span class="owner-text line-cut" data-tip="@overflow">${s.name}</span>` : ''}));
   }
   /* Another workspace is the agent's to make or to open, on a service of its own: what comes of it, and the sentence that has it done. What
    * is copied holds the command too, which a person has no use for. */
@@ -216,7 +216,7 @@ const LiveViews = (() => {
     if (!r) return '';
     if (!r.recorded) return t('Where and how it was computed was not recorded when it ran.');
     const where = [r.platform?.system, r.platform?.release].filter(Boolean).join(' ');
-    return html`${[r.started_at ? when(r.started_at) : '', where, r.cores ? t('{cores} of {processors} processors', {cores: count(r.cores), processors: count(r.processors)}) : '', r.lightgbm_threads ? countText(r.lightgbm_threads, '{n} LightGBM thread', '{n} LightGBM threads') : ''].filter(Boolean).join(' · ')}${infoMark(t('A record, not an identity: the same numbers come from any setting.'))}`;
+    return html`${[r.started_at ? when(r.started_at) : '', where, r.cores ? t('{cores} of {processors} processors', {cores: count(r.cores), processors: count(r.processors)}) : '', r.lightgbm_threads ? t('workbench.page.count_lightgbm_threads', {n: count(r.lightgbm_threads)}) : ''].filter(Boolean).join(' · ')}${infoMark(t('A record, not an identity: the same numbers come from any setting.'))}`;
   }
   const KIND_OPENERS = {'portfolio.policy-development': 'Open the book', 'alpha.model-development': 'Open the study', 'factor.screening-development': 'Open the study', 'risk.covariance-development': 'Read the diagnostic', CRO_REVIEW: 'Read the review'};
   const latestCutoff = () => Data.inputs().map((v) => v.cutoff).filter(Boolean).sort().at(-1) || null;
@@ -259,7 +259,7 @@ const LiveViews = (() => {
       case 'DATA_ISSUE': { // the first case stands for them all
         if (list.find((x) => x.kind === 'DATA_ISSUE') !== d) return null;
         const n = list.filter((x) => x.kind === 'DATA_ISSUE').length;
-        return {cases: n, lead: 'data', place: 'data', name: countText(n, '{n} data issue waits for a choice', '{n} data issues wait for a choice'), why: t('A person confirms, or your agent relays a yes; preview what it would change'), to: {page: 'issues'}};
+        return {cases: n, lead: 'data', place: 'data', name: t('workbench.page.count_data_issues_wait_for_a_choice', {n: count(n)}), why: t('A person confirms, or your agent relays a yes; preview what it would change'), to: {page: 'issues'}};
       }
       case 'UPGRADE':
         return {lead: 'refresh', name: t('Read what the upgrade changed'), why: t('The installed code changed since this workspace last acknowledged it'), to: {page: 'upgrade'}}; // the row's name says what the overview does (LS2, WD4: 2026-09-30, Home at 182 words with it)
@@ -275,7 +275,7 @@ const LiveViews = (() => {
         return {lead: 'review', name: t('A review sealed under an earlier binding'), why: t('It reads back as recorded; its book can be reviewed again'), to: reviewWay(d.review_publication_hash), key: 'changed:' + d.review_publication_hash};
       case 'CRO_RECOMMENDATION': {
         const pa = d.person_action || {}, n = (pa.actions || []).length;
-        return {lead: 'review', name: t('The CRO asks a person to act'), why: html`${pa.route ? codeWords(pa.route) : ''}${pa.route && n ? ' · ' : ''}${n ? countText(n, '{n} action', '{n} actions') : ''}`, to: reviewWay(d.review_publication_hash), key: 'cro:' + d.review_publication_hash};
+        return {lead: 'review', name: t('The CRO asks a person to act'), why: html`${pa.route ? codeWords(pa.route) : ''}${pa.route && n ? ' · ' : ''}${n ? t('workbench.page.count_actions', {n: count(n)}) : ''}`, to: reviewWay(d.review_publication_hash), key: 'cro:' + d.review_publication_hash};
       }
       default:
         return {lead: 'info', name: codeWords(d.kind), key: 'decision:' + d.kind};
@@ -361,7 +361,7 @@ const LiveViews = (() => {
   const needs = () => { try { return Data.workspaceStatus === 'ready' ? choices() : 0; } catch { return 0; } };
   const group = (title, rows, cls = 'card-list lines slotted', total = rows.length, more = '', note = '', shown = rows.length) => {
     const rest = rows.slice(shown);
-    const reveal = rest.length ? html`<details class="reveal-details home-more"><summary>${countText(rest.length, 'Show {n} more', 'Show {n} more')}</summary><div class="${cls}">${rest}</div></details>` : '';
+    const reveal = rest.length ? html`<details class="reveal-details home-more"><summary>${t('Show {n} more', {n: count(rest.length)})}</summary><div class="${cls}">${rest}</div></details>` : '';
     return rows.length ? html`${groupHead(title, total)}${note}<div class="${cls}">${rows.slice(0, shown)}</div>${more}${reveal}` : ''; // law 81: an empty group is not drawn
   };
   const runningGroup=()=>{
@@ -391,13 +391,14 @@ const LiveViews = (() => {
     if (LiveGoals.pages.has(app.page)) return LiveGoals.page() || '';
     if (LiveRanking.shows()) return LiveRanking.page();
     if (LiveModels.pages.has(app.page)) return LiveModels.page() || '';
-    if (LivePlugins.pages.has(app.page)) return LivePlugins.page() || '';
     if (LiveFeatureResearch.pages.has(app.page)) return LiveFeatureResearch.page() || '';
     if (LiveTeam.pages.has(app.page)) return html`${LiveTeam.section()}`;
     if(LiveWorkspace.pages.has(app.page))return LiveWorkspace.page();
     if(typeof DayReport!=='undefined'&&DayReport.on())return DayReport.page();
     if (LiveVerdict.shows()) return LiveVerdict.page();
     if (LiveRecord.shows()) return LiveRecord.page();
+    if (LiveMembers.shows()) return LiveMembers.page();
+    if (LiveShelf.shows()) return LiveShelf.page();
     if (LiveStrategies.shows()) return LiveStrategies.page();
     if (LiveTries.shows()) return LiveTries.page();
     if (LiveBeside.shows()) return LiveBeside.page();
@@ -640,7 +641,7 @@ const LiveViews = (() => {
     // Pages that show no book describe the workspace they are in, never the last book opened.
     if(key === 'context' && !DATA_PAGES.has(app.page)) {
       const w = Data.workspaceFacts() || {}, clocks = Data.clocks();
-      return html`<p class="proof-intro">${t('The workspace this page belongs to; nothing on this page is a saved book.')}</p>${kv([[t('Workspace'), Data.workspace()], [t('Manifest'), w.workspace_manifest_hash ? html`<span class="mono">${w.workspace_manifest_hash}</span>` : ''], [t('Execution mode'), coded(w.execution_mode)], [t('Market data through'), clocks.data], [t('Features through'), clocks.feature], [t('Published inputs'), countText(Data.inputs().length, '{n} input version', '{n} input versions')]])}<p class="proof-footnote">${t('Read-only · no authority or review is inferred.')}</p>`;
+      return html`<p class="proof-intro">${t('The workspace this page belongs to; nothing on this page is a saved book.')}</p>${kv([[t('Workspace'), Data.workspace()], [t('Manifest'), w.workspace_manifest_hash ? html`<span class="mono">${w.workspace_manifest_hash}</span>` : ''], [t('Execution mode'), coded(w.execution_mode)], [t('Market data through'), clocks.data], [t('Features through'), clocks.feature], [t('Published inputs'), t('workbench.page.count_input_versions', {n: count(Data.inputs().length)})]])}<p class="proof-footnote">${t('Read-only · no authority or review is inferred.')}</p>`;
     }
     const provenance=Data.raw()?.metricProvenance || {};
     const provenanceRows=[['Status',provenance.status],['Report',provenance.report_hash],['Execution ledger',provenance.execution_ledger_hash],['Economic ledger',provenance.economic_ledger_hash],['Window proof',provenance.window_hash],['Selected window',provenance.selected_start || provenance.selected_end ? `${provenance.selected_start || ''} — ${provenance.selected_end || ''}` : null],['Observations',provenance.observation_count],['Return unit',provenance.return_unit],['Annualization sessions',provenance.annualization_sessions_per_year],['Volatility degrees of freedom',provenance.volatility_degrees_of_freedom],['Sharpe cash return per session',provenance.sharpe_cash_return_per_session],['Sortino downside threshold',provenance.sortino_downside_threshold]].filter(([,v])=>v!==undefined && v!==null && v!=='').map(([k,v])=>[t(k),/Report|ledger|proof/.test(k) ? hashCell(v) : v]);

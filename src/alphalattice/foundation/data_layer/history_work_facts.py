@@ -15,6 +15,8 @@ CONCLUDED: Final = "day.concluded"
 """The event of the word a day's update came to; its subject is the update's Task."""
 OPENED: Final = "workbench.opened"
 """The event of a work's first opening in the Workbench; its subject is the entry."""
+SENT_ON: Final = "work.sent_on"
+"""The event of what came of sending a finished work to the person's own receiver."""
 _DEFINITIONS: Final = {
     CONCLUDED: (
         "A day's update came to its one word: its review was published, and its committee, if one"
@@ -31,7 +33,17 @@ _DEFINITIONS: Final = {
         "A finished work was opened in the Workbench for the first time.",
         {"work": False, "subject": "entry", "required": [], "text": "none", "durable": False},
     ),
+    SENT_ON: (
+        "A finished work arrived at the person's own receiver, or was too large for it.",
+        {"work": False, "subject": "goal", "required": ["came"], "text": "none", "durable": False},
+    ),
 }
+_UNSENT: Final = (
+    "SELECT e.subject_id, json_extract(e.attrs, '$.tell') AS tell FROM event e"
+    " WHERE e.type = 'goal.closed' AND e.workspace_id = ? AND tell IS NOT NULL AND NOT EXISTS"
+    f" (SELECT 1 FROM event s WHERE s.type = '{SENT_ON}' AND s.subject_id = e.subject_id)"
+    " ORDER BY e.seq"
+)
 _UNCONCLUDED: Final = (
     "SELECT json_extract(e.attrs, '$.publication') AS review FROM event e"
     " WHERE e.type = 'review.published' AND e.workspace_id = ? AND review NOT IN"
@@ -133,6 +145,18 @@ def unconcluded(log: HostLog, workspace: str) -> tuple[str, ...]:
     return tuple(row[0] for row in log.read(_UNCONCLUDED, (workspace,)))
 
 
+def unsent(log: HostLog, workspace: str) -> dict[str, str]:
+    """The works whose end says they are to be sent on (`tell`, the language to tell them in) and
+    of which nothing says that they were, the first ended first."""
+    return {row[0]: row[1] for row in log.read(_UNSENT, (workspace,))}
+
+
+def sent_on(log: HostLog, workspace: str, work: str, came: str) -> None:
+    """Record what came of sending a finished work, so that it is not sent again."""
+    with log.unit() as con:
+        _record(log, con, workspace, SENT_ON, ("goal", work), {"came": came})
+
+
 def open_work(log: HostLog, workspace: str, work: str) -> bool:
     """Record that the entry `work` is, or that a day's Task belongs to, was opened in the
     Workbench, once for ever; whether it stands. It is never waited for: while another writer
@@ -184,10 +208,13 @@ __all__ = [
     "CONCLUDED",
     "OPENED",
     "SENTENCE",
+    "SENT_ON",
     "TryFacts",
     "WorkFacts",
     "conclude",
     "open_work",
+    "sent_on",
     "unconcluded",
+    "unsent",
     "work_facts",
 ]

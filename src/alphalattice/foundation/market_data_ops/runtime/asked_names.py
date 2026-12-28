@@ -1,0 +1,328 @@
+"""The prices of companies no list holds, fetched when one is asked about.
+
+They stand in a market store of their own beside the lists' (`ASKED_NAMES_DATABASE_FILENAME`): the
+same tables, sanitizing and audit, and the id a list would give each. No list, seal or daily update
+reads that store, and nothing here writes the lists'.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from threading import Event, Lock
+from time import perf_counter
+from types import MappingProxyType
+from typing import Final
+
+from alphalattice.control.workspace_runtime.database import (
+    ASKED_NAMES_DATABASE_FILENAME,
+    WorkspaceDatabase,
+)
+from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.sources.manifest import (
+    UniverseManifest,
+    asked_name_manifest,
+)
+from alphalattice.foundation.market_data_ops.sources.price_integrity import BAR_SESSION_NOT_TRADING
+from alphalattice.foundation.market_data_ops.sources.providers import (
+    HistoricalHydrationProvider,
+    HydrationEvidence,
+    ProviderFetchError,
+    names_no_symbol,
+)
+from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
+from alphalattice.foundation.market_data_ops.storage import market_snapshots
+from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
+from alphalattice.foundation.market_data_ops.storage.duckdb import (
+    MarketDataRepository,
+    market_store,
+)
+from alphalattice.foundation.market_data_ops.storage.world_companies import name_asked
+from alphalattice.kernel.execution import execution_port
+
+from .filing_prices import exchange_sessions
+from .hydration import acquire_hydration
+from .universe_onboarding import history_floor
+
+AT_ONCE: Final = 4
+"""How many companies are asked of the price source at one time."""
+NO_PRICES: Final = "asked_names.no_prices"
+"""The source has no such symbol, or no price under it."""
+PRICES_UNUSABLE: Final = "asked_names.prices_unusable"
+"""What the source gave of a company did not pass the lists' own sanitizing or audit."""
+
+_turns: dict[Path, Lock] = {}
+"""One fetch at a time in a workspace: another ask waits, then finds what the first brought."""
+_asked: dict[tuple[history.Place, str], tuple[date, str | None]] = {}
+"""The session a company was last asked of the source for, and why it brought none: until another
+session closes the source has nothing new to say of it."""
+_late: dict[tuple[history.Place, str], tuple[float, str]] = {}
+"""When the last ask for a company that its source did not answer ended, and why: one that waited
+for that ask is told the same."""
+
+
+@dataclass(frozen=True)
+class AskedName:
+    """What is held of one company that was asked about, or why nothing is."""
+
+    symbol: str
+    listing_id: str
+    first: date | None = None
+    last: date | None = None
+    sessions: int = 0
+    missing: int = 0
+    """How many of the exchange's sessions between the two have no price."""
+    fetched: bool = False
+    failure_code: str | None = None
+    again: bool = False
+    """Whether the same ask may succeed a little later: the source was busy or did not answer."""
+
+
+class AskedNames:
+    """One workspace's prices of the companies no list of it holds."""
+
+    def __init__(
+        self,
+        workspace: Path,
+        profile_path: Path,
+        named: Mapping[str, UniverseManifest] = MappingProxyType({}),
+    ) -> None:
+        """Bind the workspace's second market store and the profile its lists are of. `named` are
+        the declarations, by symbol, of those that stand under another id than a list's own."""
+        self._profile = profile_path
+        self._store = MarketDataRepository(
+            WorkspaceDatabase(workspace, filename=ASKED_NAMES_DATABASE_FILENAME)
+        )
+        self.path = self._store.path
+        self._place = history.place(self.path)
+        self._manifests: dict[str, UniverseManifest] = {**named}
+
+    def held(self, symbols: Iterable[str]) -> dict[str, AskedName]:
+        """What is held now of these companies, by symbol; one that is not held is left out."""
+        listings = {symbol: self.listing_id(symbol) for symbol in symbols}
+        if not listings or (store := self.store()) is None:
+            return {}
+        days = store.raw_bar_sessions_by_listing(tuple(listings.values()))
+        found = {symbol: days[listing] for symbol, listing in listings.items() if days[listing]}
+        if not found:
+            return {}
+        sessions = exchange_sessions(
+            min(each[0] for each in found.values()), max(each[-1] for each in found.values())
+        )
+        return {
+            symbol: AskedName(
+                symbol,
+                listings[symbol],
+                each[0],
+                each[-1],
+                len(each),
+                sum(each[0] <= day <= each[-1] for day in sessions) - len(each),
+            )
+            for symbol, each in found.items()
+        }
+
+    def store(self) -> MarketDataRepository | None:
+        """The store of their prices; None before the first."""
+        return market_store(self._store)
+
+    def owed(self, symbols: Sequence[str], through: date) -> list[str]:
+        """Those the source must be asked for: not held up to `through`, and not asked for it."""
+        return self._owed(symbols, self.held(symbols), through)
+
+    def _owed(
+        self, symbols: Sequence[str], held: Mapping[str, AskedName], through: date
+    ) -> list[str]:
+        return [
+            symbol
+            for symbol in symbols
+            if (symbol not in held or held[symbol].last != through)
+            and _asked.get((self._place, symbol), (None, None))[0] != through
+        ]
+
+    def fetch(
+        self,
+        symbols: Sequence[str],
+        provider: HistoricalHydrationProvider,
+        *,
+        through: date,
+        observed_at: datetime,
+        names: Mapping[str, str] = MappingProxyType({}),
+    ) -> dict[str, AskedName]:
+        """Bring each company's prices up to `through`, asking the source for what is missing.
+
+        Each is written with its audit in one transaction, so a fetch that stops keeps those it
+        finished and nothing of another; what was written is published once, at the end. `names`
+        are the companies' own, by symbol, for those that are known.
+        """
+        came = perf_counter()
+        with _turns.setdefault(self.path, Lock()):
+            before = held = self.held(symbols)
+            refused = {
+                one: (late[1], True)
+                for one in symbols
+                if (late := _late.get((self._place, one))) is not None and late[0] > came
+            }
+            owed = [one for one in self._owed(symbols, held, through) if one not in refused]
+            if owed:
+                profile = self._manifest(owed[0]).profile
+                name_asked(profile, {})  # a statement reads no price whose basis is not said
+                refused |= self._bring(owed, held, provider, through, observed_at)
+                held = self.held(symbols)
+                name_asked(
+                    profile, {held[one].listing_id: names[one] for one in held if one in names}
+                )
+        return {
+            one: replace(
+                each,
+                fetched=each.last is not None
+                and (one not in before or each.last != before[one].last),
+                failure_code=refused[one][0] if one in refused else each.failure_code,
+                again=one in refused and refused[one][1],
+            )
+            for one, each in self._told(symbols, held).items()
+        }
+
+    def told(self, symbols: Sequence[str]) -> dict[str, AskedName]:
+        """Each of these companies as it is held, or with why the last ask of it brought none."""
+        return self._told(symbols, self.held(symbols))
+
+    def _told(self, symbols: Sequence[str], held: Mapping[str, AskedName]) -> dict[str, AskedName]:
+        return {
+            one: replace(
+                held.get(one) or AskedName(one, self.listing_id(one)),
+                failure_code=_asked.get((self._place, one), (None, None))[1],
+            )
+            for one in symbols
+        }
+
+    def _bring(
+        self,
+        symbols: Sequence[str],
+        held: Mapping[str, AskedName],
+        provider: HistoricalHydrationProvider,
+        through: date,
+        observed_at: datetime,
+    ) -> dict[str, tuple[str, bool]]:
+        """Ask the source for these companies and write what it gives. Why each that brought
+        nothing did not, and whether asking again a little later may."""
+        refused: dict[str, tuple[str, bool]] = {}
+        busy, floor = Event(), history_floor(through)
+
+        def read(symbol: str) -> tuple[HydrationEvidence, date]:
+            listing, known = self._manifest(symbol).listings[0], held.get(symbol)
+
+            def ask(start: date) -> HydrationEvidence:
+                if busy.is_set():  # the source has turned one away: the others are not sent
+                    raise ProviderFetchError("data.rate_limited", symbol, retryable=True)
+                try:
+                    return acquire_hydration(
+                        provider,
+                        listing_id=listing.listing_id,
+                        provider_symbol=listing.provider_symbol,
+                        start=start,
+                        end=through,
+                    )
+                except ProviderFetchError as error:
+                    if error.code == "data.rate_limited":
+                        busy.set()  # here, before this thread takes the next company
+                    raise
+
+            if known is None or known.first is None or known.last is None:
+                return ask(floor), floor
+            start = known.last + timedelta(days=1)
+            found = ask(start)
+            # A split or a payment since puts every earlier price on another basis, and what the
+            # source's library repaired it guessed from these few days.
+            if found.actions or found.repaired_sessions:
+                try:
+                    return ask(known.first), known.first
+                except ProviderFetchError as error:
+                    if not names_no_symbol(error):
+                        raise
+                    # It has just given this company's last days: the old rows stand, and the
+                    # history they need is asked for again, in this session too.
+                    failed = "data.provider_fetch_failed"
+                    raise ProviderFetchError(failed, symbol, retryable=True) from error
+            return found, start
+
+        threads = execution_port().held_threads("asked-names", workers=AT_ONCE)
+        with self._store.database.retain(read_only=False), self._store.writing():
+            waiting = {threads.submit(read, symbol): symbol for symbol in symbols}
+            try:
+                while waiting:
+                    for done in threads.wait_next(waiting):
+                        symbol = waiting.pop(done)
+                        try:
+                            evidence, start = done.result(timeout=0)
+                            self._write(
+                                symbol, evidence, start, through, provider.name, observed_at
+                            )
+                        except ProviderFetchError as error:
+                            if names_no_symbol(error):
+                                if symbol not in held:  # else it has no price since, as in a halt
+                                    refused[symbol] = NO_PRICES, False
+                            elif error.retryable or error.code == "data.provider_fetch_failed":
+                                refused[symbol] = error.code, True
+                            else:
+                                refused[symbol] = PRICES_UNUSABLE, False
+                        except ValueError:  # the lists' own sanitizing or audit refused them
+                            refused[symbol] = PRICES_UNUSABLE, False
+                        code, again = refused.get(symbol, (None, False))
+                        if code is not None and again:
+                            _late[self._place, symbol] = perf_counter(), code
+                        else:
+                            _asked[self._place, symbol] = through, code
+            finally:
+                threads.cancel_batch(waiting)
+        return refused
+
+    def _write(
+        self,
+        symbol: str,
+        evidence: HydrationEvidence,
+        start: date,
+        through: date,
+        provider: str,
+        observed_at: datetime,
+    ) -> None:
+        """Keep one company's prices and actions with the audit of them, or nothing of it."""
+        manifest = self._manifest(symbol)
+        listing = manifest.listings[0].listing_id
+        batch = sanitize_payload(manifest, provider, {symbol: evidence.daily_rows}, (symbol,))
+        days = [bar.session_date for bar in batch.bars]
+        if not {*days} <= {*exchange_sessions(min(days), max(days))}:
+            raise ValueError(BAR_SESSION_NOT_TRADING)
+        self._store.bootstrap(manifest)
+        with market_snapshots.transaction(self._store.database, (listing,)) as connection:
+            self._store.apply_validated_batch(
+                manifest,
+                batch,
+                ingestion_id=f"asked:{symbol}:{through}:{observed_at.isoformat()}",
+                observed_at=observed_at,
+                _connection=connection,
+            )
+            self._store.complete_action_audit(
+                manifest,
+                ActionAuditObservation(
+                    listing_id=listing,
+                    provider=provider,
+                    actions=evidence.actions,
+                    adjusted_closes=evidence.adjusted_closes,
+                    history_start=start,
+                    history_end=through,
+                    observed_at=observed_at,
+                ),
+                _connection=connection,
+            )
+
+    def listing_id(self, symbol: str) -> str:
+        """The id of a company in a workspace, the one a list gives it too."""
+        return str(self._manifest(symbol).listings[0].listing_id)
+
+    def _manifest(self, symbol: str) -> UniverseManifest:
+        """A company's one declaration, which its reads and its write share."""
+        if (found := self._manifests.get(symbol)) is None:
+            found = self._manifests[symbol] = asked_name_manifest(self._profile, symbol)
+        return found

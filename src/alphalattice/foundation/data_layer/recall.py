@@ -22,7 +22,7 @@ from typing import Any, Final, Literal
 import alphalattice.foundation.data_layer.knowledge as knowledge
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.chain import digest
-from alphalattice.foundation.data_layer.experiences import recalled
+from alphalattice.foundation.data_layer.experiences import recalled, without_ids
 from alphalattice.foundation.data_layer.knowledge import (
     Chunk,
     HybridSearch,
@@ -483,6 +483,18 @@ def recall(
     return ordered(
         found.hits, known, verdicts, trials, stale, cutoff_us=cutoff_us, limit=limit
     ), missing
+
+
+def likeness(log: HostLog, query: str, passages: Sequence[str]) -> list[float] | None:
+    """How like `query` in meaning each recalled passage is, a cosine, by what its review says: the
+    ids that name a review are many tokens of no meaning, and beside a short review they halve its
+    likeness, by another amount for each. None when the models are gone since."""
+    with _guard:
+        encoder = _hold(log)["encoder"]
+        if encoder is None or not passages:
+            return None if encoder is None else []
+        vectors = encoder.embed_passages([without_ids(passage) for passage in passages])
+        return [float(one) for one in vectors @ encoder.embed_query(query)]
 
 
 def behind(log: HostLog, *, embedded: bool) -> int:

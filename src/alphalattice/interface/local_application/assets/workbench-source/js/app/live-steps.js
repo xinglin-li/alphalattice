@@ -25,7 +25,9 @@ const LiveSteps = (() => {
     for (const x of by.values()) if (x.up) x.on = [...x.up.on, x !== x.up.under.at(-1)];
     return by;
   }
-  const opened = (x, all) => S.folds.get(x.key) ?? (x.deep === 0 || all.size <= OPEN);
+  /* A step that is one command and nothing else, as a try is, stands closed over it, and the command's own time is not said again. */
+  const alone = (x) => x.under.length === 1 && x.under[0].began === x.began && x.under[0].ended === x.ended;
+  const opened = (x, all) => S.folds.get(x.key) ?? (x.deep === 0 || all.size <= OPEN && !alone(x));
   function rows(all, chosen) {
     const above = new Set(); // what the chosen one stands under is open, however it was left
     for (let up = chosen.up; up; up = up.up) above.add(up.key);
@@ -33,7 +35,7 @@ const LiveSteps = (() => {
     return seen([...all.values()][0]);
   }
   const mark = (x) => x.state === 'failed' ? html`<span class="step-mark" role="img" aria-label="${say('state_failed')}" data-tip="${say('state_failed')}">${icon('warning')}</span>` : '';
-  const more = (x, headed = false) => [headed && x.state === 'running' ? '' : timed(x), x.more].filter(Boolean).map((one) => html`<span class="num">${one}</span>`);
+  const more = (x, headed = false) => [headed && x.state === 'running' || !headed && x.up && x.deep > 1 && alone(x.up) ? '' : timed(x), x.more].filter(Boolean).map((one) => html`<span class="num">${one}</span>`);
   function row(x, {chosen, shown, whole}) {
     const open = x.under.some((one) => shown.has(one.key)), lines = x.on.map((on, i) => html`<i class="step-line${on ? ' is-on' : ''}${i === x.on.length - 1 ? ' is-last' : ''}"></i>`);
     const from = 100 * (Date.parse(x.began) - whole.from) / whole.lasts, part = 100 * (Date.parse(x.ended || whole.until) - Date.parse(x.began)) / whole.lasts;
@@ -56,6 +58,7 @@ const LiveSteps = (() => {
   function part(one, key) {
     if (one.facts) return html`<dl class="step-given">${one.facts.map((fact) => html`<div><dt>${fact.label}</dt><dd>${fact.value}</dd></div>`)}</dl>`;
     if (one.findings) return html`${one.findings.map((x) => found(x, key))}`;
+    if (one.printed) return html`<div class="step-said"><pre class="step-printed" tabindex="0" aria-label="${say('printed')}">${one.text}</pre>${one.cut ? btn(say('whole_text'), 'step-whole', key, 'text-btn') : ''}</div>`;
     if (one.attempts) return html`<ol class="step-attempts">${one.attempts.map(attempt)}</ol>`;
     return told(one, key);
   }
@@ -69,7 +72,7 @@ const LiveSteps = (() => {
     const all = (parts) => html`${parts.map((one) => part(one, x.key))}`;
     return html`${section('given', all(whole.takes))}${section('came', all(whole.gives))}${section('inside', inside(x), x.under.length)}`;
   }
-  const facts = (x, busy) => kv([[say('began'), clock(x.began)], [say('ended'), clock(x.ended)], [say('took'), timed(x)], [say('state'), say('state_' + x.state)], ...x.parent ? [] : [[say('busy'), lasted(busy)], [say('between'), x.seconds === null ? '' : lasted(Math.max(0, x.seconds - busy))]]].filter(([, value]) => value));
+  const facts = (x, busy) => kv([[say('began'), clock(x.began)], [say('ended'), clock(x.ended)], [say('took'), x.paused ? LiveRecord.unpaused(timed(x), x.paused) : timed(x)], [say('state'), say('state_' + x.state)], ...x.parent ? [] : [[say('busy'), lasted(busy)], [say('between'), x.seconds === null ? '' : lasted(Math.max(0, x.seconds - busy))]]].filter(([, value]) => value));
   function one(x, work, {busy}) {
     const whole = S.whole.has(x.key) && Researches.step(work, x.key).value?.step || x, body = went(x, whole), held = !isBlank(body), side = held ? S.side : 'facts';
     const tabs = tabStrip(say('views'), [...held ? ['went'] : [], 'facts'].map((key) => ({word: say('view_' + key), action: 'step-side', value: key, on: key === side})));

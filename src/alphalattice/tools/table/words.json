@@ -1,0 +1,42 @@
+{
+  "overlapping_forward_returns": {
+    "en": "Forward returns from nearby sessions can share days. The number of rows is not a count of independent returns.",
+    "zh": "邻近交易日的前瞻收益区间可能重叠。行数不代表独立收益样本数。"
+  },
+  "external_trials_not_counted": {
+    "en": "The look count covers this Host only. It cannot count trials used to choose columns or rows in an imported file.",
+    "zh": "尝试次数只统计本 Host 中的检验，无法计入外部文件选取列或行时做过的尝试。"
+  },
+  "top_group_industry_failed": {
+    "en": "Across formation dates, every row in the highest group comes from one industry. The group's result can reflect that industry.",
+    "zh": "汇总各形成日后，最高组的记录全部来自同一行业，组收益可能反映该行业的表现。"
+  },
+  "top_group_industry_passed": {
+    "en": "Across formation dates, the highest group includes more than one industry. This pooled check does not test concentration on individual dates.",
+    "zh": "汇总各形成日后，最高组包含多个行业。这项汇总检验未检查单个形成日的行业集中度。"
+  },
+  "top_group_industry_not_run": {
+    "en": "The highest group or some of its industry labels are missing, so industry concentration could not be checked.",
+    "zh": "最高组或部分行业标签缺失，无法判断行业集中度。"
+  },
+  "top_group_industry_not_applicable": {
+    "en": "This industry check applies to single-signal sorts of a list.",
+    "zh": "此行业检验适用于名单内的单一信号分组。"
+  },
+  "factor_adjustment_not_run": {
+    "en": "The factor adjustment was omitted or there were no comparable months. The result does not establish an effect beyond those factors.",
+    "zh": "本次未做因子调整，或没有可比月份。结果无法证明存在超出这些因子的效应。"
+  },
+  "factor_adjustment_passed": {
+    "en": "The factor adjustment ran on comparable months.",
+    "zh": "已在可比月份内完成因子调整。"
+  },
+  "factor_adjustment_not_applicable": {
+    "en": "This comparison does not support the list's single-signal factor adjustment.",
+    "zh": "这种比较不适用针对名单内单一信号的因子调整。"
+  },
+  "kept_table_predates_market_data": {
+    "en": "Market data were admitted after some of these rows were first saved. Run its source and steps again to see whether its rows changed.",
+    "zh": "此表部分记录首次保存后又有市场数据入库。请重新运行来源查询和处理步骤，确认表中数据是否改变。"
+  }
+}

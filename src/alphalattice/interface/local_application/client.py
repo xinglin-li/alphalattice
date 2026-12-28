@@ -35,7 +35,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.capabilities.domain_contracts.waits import CEILING as WAIT_CEILING
 from alphalattice.capabilities.domain_contracts.waits import pause, spaced
-from alphalattice.interface.local_application import answer_heads, cli_invocation
+from alphalattice.interface.local_application import answer_heads, cli_contract, cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
     AGENT_SESSION_HEADER,
     AGENT_VENDOR_HEADER,
@@ -59,6 +59,8 @@ from alphalattice.interface.local_application.cli_contract import (
     WAIT_EXITS,
     WORKBENCH_LINK_PATH,
     WORKBENCH_OFFER,
+    WORKBENCH_OPEN_PATH,
+    WORKBENCH_SHOW_PATH,
     WORKSPACE_FROM,
     WORKSPACE_HEADER,
     WORKSPACE_PURPOSE_HEADER,
@@ -81,8 +83,11 @@ from alphalattice.interface.local_application.cli_contract import (
     offered_requests,
     outcome_of,
     output_retry,
+    printed_json,
+    printed_size,
     reads_stdin,
     refused,
+    replace_line_option,
     shell,
     task_state,
     wait_event,
@@ -114,9 +119,11 @@ from alphalattice.interface.local_application.review_evidence import (
     analyst_bundle_actions,
     analyst_bundle_requests,
     read_resumed,
+    review_bundle_request,
     review_prepared,
     select_preparation,
 )
+from alphalattice.interface.local_application.shown_pages import told_pages
 from alphalattice.interface.local_application.thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS as DEFAULT_HTTP_WAIT_SECONDS,
 )
@@ -297,7 +304,9 @@ class LocalResearchClient:
         `require_current_build` to verify discovery without changing the serving Host."""
         self.workspace = workspace.resolve()
         if answering:
-            contact = connect_current_host(self.workspace, timeout, mode="start")
+            contact = connect_current_host(
+                self.workspace, cli_invocation.time_left(timeout), mode="start"
+            )
             self.connection = LocalResearchConnection._contact_descriptor(contact)
         elif require_current_build:
             self.connection = LocalResearchConnection.read(
@@ -380,9 +389,24 @@ class LocalResearchClient:
         """
         return self.request({"operation": "EVENT_DECLARE", "event": document})
 
+    def request_at(self, path: str, document: dict[str, Any]) -> dict[str, Any]:
+        """Send what a local command tells the Host at a route of its own."""
+        return self._exchange(path, document)[0]
+
     def workbench_link(self) -> dict[str, Any]:
         """Read the serving Host's fresh Workbench offer."""
         return self._exchange(WORKBENCH_LINK_PATH, {})[0]
+
+    def workbench_show(self) -> dict[str, Any]:
+        """What the person has open in the Workbench, in words and by id. Nothing keeps it."""
+        body = self._exchange(WORKBENCH_SHOW_PATH, {})[0]
+        return body if refused(body) else told_pages(body, _entry_of(self))
+
+    def workbench_open(self, record: str, company: str | None = None) -> dict[str, Any]:
+        """Ask the page the person touched last to show a record, and say what the page did."""
+        body = self._exchange(WORKBENCH_OPEN_PATH, {"record": record, "company": company})[0]
+        words = worded("workbench.shown." + str(body.get("status", "")).lower())
+        return body if refused(body) else {**body, "detail": (words or "").format(**body)}
 
     def bind_native_session(self, project: Path, *, usage: str = "read") -> dict[str, Any]:
         """Ask this workspace's Host to write its exact configured project's binding."""
@@ -475,8 +499,11 @@ class LocalResearchClient:
             "GOAL_OPEN",
             "ROAD_RUN",
             "AGENT_BUNDLE_PREPARE",
+            "DATA_FETCH",
+            "DATA_TAKE",
+            *FIGURES,
         }:
-            from alphalattice.interface.local_application.plain_agents import (  # lazy: a review
+            from alphalattice.interface.local_application.plain_agents import (  # lazy: a few
                 session_reads_only,
             )
 
@@ -486,6 +513,7 @@ class LocalResearchClient:
         # is an answer, never followed.
         port = urlsplit(connection.url).port
         wait = self.timeout if timeout is None else max(0.0, min(self.timeout, timeout))
+        wait = cli_invocation.time_left(wait)
         deadline = time.monotonic() + wait
         exchange = loopback_connection(port, wait, deadline)
         named = document or {}
@@ -1143,7 +1171,7 @@ def _request_fields(
         if key in result and result[key] is not None:
             if isinstance(result[key], dict) and isinstance(value, dict):
                 result[key] = _request_fields(result[key], value, field)
-            elif _one_reference(str(key), result[key], value):
+            elif one_reference(str(key), result[key], value):
                 result[key] = max(result[key], value, key=len)  # the whole spelling
             elif result[key] != value:
                 raise LocalResearchClientError("local_client.bound_reference_override:" + field)
@@ -1152,7 +1180,7 @@ def _request_fields(
     return result
 
 
-def _one_reference(key: str, bound: object, given: object) -> bool:
+def one_reference(key: str, bound: object, given: object) -> bool:
     """Whether two spellings name one reference: a whole value and the beginning the compact
     view shows of it, in a field the contract types as a hash or an id."""
     if key not in command_table()["references"] or not (
@@ -1800,8 +1828,38 @@ def _shortened(
     return path in references or (not request and path not in fields and reference_field(name))
 
 
-def short_references(value: Any, key: str | None = None) -> Any:
-    """The compact display with the first twelve characters of each typed digest or UUID.
+def _reference_ledger(workspace: Path) -> str:
+    try:
+        return (workspace / "runtime" / REFERENCE_LEDGER_NAME).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def _unique_prefixes(workspace: Path) -> Callable[[str, str], bool]:
+    """Check the display against one snapshot of the ledger, only if it has references."""
+    ledger: str | None = None
+
+    def unique(full: str, prefix: str) -> bool:
+        nonlocal ledger
+        if ledger is None:
+            ledger = "\n" + _reference_ledger(workspace)
+        start = 0
+        while (at := ledger.find("\n" + prefix, start)) >= 0:
+            if not ledger.startswith(full, at + 1):
+                return False
+            start = at + len(full) + 1
+        return True
+
+    return unique
+
+
+def short_references(
+    value: Any,
+    key: str | None = None,
+    *,
+    unique: Callable[[str, str], bool] | None = None,
+) -> Any:
+    """Keep the first twelve characters of a typed digest or UUID if its prefix is unique.
     BLAKE3 references keep their tag before those twelve characters.
 
     The client reads such a beginning back as the whole value (`whole_references`), so what is
@@ -1813,6 +1871,7 @@ def short_references(value: Any, key: str | None = None) -> Any:
     Args:
         value: The display, or a part of it.
         key: The part's key, when it is a mapping's value or a list's under one.
+        unique: A check against other values recorded for the served workspace.
 
     Returns:
         The display with the references' whole hashes and UUIDs shortened.
@@ -1825,7 +1884,8 @@ def short_references(value: Any, key: str | None = None) -> Any:
 
     def shorten(match: re.Match[str]) -> str:
         full = match.group(0)
-        return full[: 12 + (len(BLAKE3_TAG) if full.startswith(BLAKE3_TAG) else 0)]
+        prefix = full[: 12 + (len(BLAKE3_TAG) if full.startswith(BLAKE3_TAG) else 0)]
+        return prefix if unique is None or unique(full, prefix) else full
 
     def shown(part: Any, path: str, name: str | None, request: bool) -> Any:
         if isinstance(part, str):
@@ -1887,12 +1947,7 @@ def whole_references(document: dict[str, Any] | list[dict[str, Any]], workspace:
 
     def wholes(short: str, path: str) -> list[str]:
         if not ledger:
-            try:
-                ledger.append(
-                    (workspace / "runtime" / REFERENCE_LEDGER_NAME).read_text(encoding="utf-8")
-                )
-            except OSError:
-                ledger.append("")
+            ledger.append(_reference_ledger(workspace))
         lines = re.findall(rf"^({short}[0-9a-f-]+)(?: (\w+))?$", ledger[0], flags=re.MULTILINE)
         kind = reference_kind(next(one for one in path.split(".")[::-1] if not one.isdigit()))
         own = {value for value, named in lines if named and named == kind}
@@ -2169,6 +2224,8 @@ def _headed(
     args: argparse.Namespace,
     messages: tuple[list[dict[str, Any]], list[str]] | None = None,
     sizes: Mapping[str, int] | None = None,
+    *,
+    short: Callable[[Any], Any] = short_references,
 ) -> dict[str, Any]:
     """The answer as its head (`answer_heads.draw`), within what the command's lines left of its
     print; its words for the person in the language of their own sentence, where it was given."""
@@ -2180,18 +2237,25 @@ def _headed(
     # A first use's long sentence may make its command too long for the print: its template instead.
     line = answer.get("next_command")
     template = stand_in(line, str(said), "sentence", shell()) if line and said else None
+    language = language_of(str(said)) if said else ANSWER_LANGUAGE.get()
     shown = answer_heads.draw(
         answer,
         head,
         room=answer_budget() - _size(way) - 1,
-        language=language_of(str(said)) if said else ANSWER_LANGUAGE.get(),
+        language=language,
         messages=messages,
         asked_already=(allowance := _PRINT.get()) is not None and allowance.asked,
         template={"first_use": template} if template else None,
         sizes=sizes,
+        measure=_size,
     )
     if getattr(args, "view", None) != "summary":
-        shown = short_references(shown)
+        shown = short(shown)
+    if cli_invocation.whole_answer() is not None and "ask_now" not in shown:
+        # A call is given this answer alone: neither the line that asked nor the room it lacked
+        # may cost it the question, whose replies it is offered.
+        _path, words = answer_heads.asked(answer.get("data") or {}, language)
+        shown |= {"ask_now": words} if words else {}
     return {**shown, **way} if shown["omitted_sections"] else shown
 
 
@@ -2222,8 +2286,8 @@ _FULL_RESPONSE = (
 
 
 def _size(value: Any) -> int:
-    """The bytes ``value`` prints as in the CLI's JSON (ASCII escapes, default separators)."""
-    return len(json.dumps(value, default=_json_value))
+    """The bytes the CLI prints for this value, before the line ending."""
+    return printed_size(value, default=_json_value)
 
 
 COMPACT_NEXT_BYTES = COMPACT_ANSWER_BYTES // 4
@@ -2405,6 +2469,11 @@ _IMPORTANT: Final = frozenset(
         "limitations",
         "limits",
         "claim_limit",
+        "checks",
+        "deceives",
+        "lacks",
+        "looks",
+        "warnings",
         "coverage",
         "required_actions",
         "missing",
@@ -2618,6 +2687,12 @@ def _table(body: Mapping[str, Any], room: int) -> tuple[dict[str, Any], list[str
     return (table, marks) if _size(table) + _size(marks) <= room else ({}, [])
 
 
+def _is_step(value: dict[str, Any], path: str) -> bool:
+    """Whether a part is one next step, which is taken as it stands: a view shows it whole or
+    names it, never without its tool's name or one of its fields."""
+    return "mcp_tool" in value or path.rpartition(".")[0].endswith("next_requests")
+
+
 def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict[str, Any]:
     """One drawing of ``compact_display`` within ``budget`` bytes by its own tally."""
     remaining = 300
@@ -2686,6 +2761,11 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
                 )
                 tail = mark(rest, {"_omitted": "list_tail"})
                 return {**tail, "item_count": len(value), "preview": leading}
+        if depth and isinstance(value, dict) and _is_step(value, path):
+            if (size := _size(value)) > room():
+                return mark(path, {"_omitted": "collection", "item_count": len(value)})
+            spent += size
+            return value
         # Each part shown keeps a mark's room until it is drawn; one more for this one's own.
         fits = max(0, room() // _MARK_BYTES - 1)
         if (not (available and fits) and value) or depth > 6:
@@ -2746,8 +2826,14 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
         else {}
     )
     if isinstance(body, dict) and not section:
-        payload, marks = step_payload(body, budget - spent)
-        table, left = _table(body, budget - spent - _size(payload) - _size(marks))
+        # Preserve the tool owner's compact signals before drawing its larger evidence.
+        signals = {key: body[key] for key in ("warnings", "checks") if key in body}
+        available = budget - spent
+        if signals and (size := _size(signals)) <= budget // 4:
+            kept.update(signals)
+            available -= size
+        payload, marks = step_payload(body, available)
+        table, left = _table(body, available - _size(payload) - _size(marks))
         kept.update(payload | table)
         omissions.extend(mark for mark in (*marks, *left) if mark not in omissions)
         spent += _size(marks) + _size(left)
@@ -3014,7 +3100,7 @@ waits on, since the Task it waits for runs on under Task Control (WK)."""
 
 def _deadline(max_wait: float | None) -> float:
     """A waiter's deadline; one that is reached ends MAX_WAIT_REACHED, its work continuing."""
-    return time.monotonic() + _max_wait(max_wait)
+    return time.monotonic() + cli_invocation.time_left(_max_wait(max_wait), waiting=True)
 
 
 def _max_wait(given: float | None) -> float:
@@ -3855,6 +3941,35 @@ def _rerun(
     elif save_answer:
         line += ["--output", str(cli_invocation.unused_answer())]
     return join([*prefix, *line], shell(), native=args.command == "first-use")
+
+
+def _first_use_resume(
+    client: LocalResearchClient,
+    args: argparse.Namespace,
+    *,
+    package: str | None = None,
+    save_answer: bool = False,
+) -> str:
+    """Keep the caller's line, advancing its package or output only when needed."""
+    output = getattr(args, "output", None)
+    if package is None and not (output or save_answer) and (line := LINE_AGAIN.get()()):
+        return line
+    if replay := getattr(args, "replay_line", None):
+        words = list(replay)
+        if goal := getattr(client, "goal", None):
+            replace_line_option(words, "--goal", goal, add_missing=True)
+        if package is not None:
+            replace_line_option(words, "--package", package, add_missing=True)
+        if output or save_answer:
+            path = _next_output(output) if output else cli_invocation.unused_answer()
+            replace_line_option(words, "--output", str(path), add_missing=True)
+        return join([*cli_contract.command_prefix(), *words], shell(), native=True)
+    continuation = {"strategy_package_id": package} if package is not None else None
+    prefix = _entry_of(client)
+    timeout = getattr(args, "request_timeout", DEFAULT_HTTP_WAIT_SECONDS)
+    if timeout != DEFAULT_HTTP_WAIT_SECONDS:
+        prefix = (*prefix, "--request-timeout", str(timeout))
+    return _rerun(prefix, args, continuation=continuation, save_answer=save_answer)
 
 
 def _next_output(output: str | Path) -> Path:
@@ -4701,12 +4816,12 @@ def review_read(
                 }
         return chain.stop("evidence", {**evidence, "remaining_bundles": remaining})
     dossier = chain.send("dossier", dossier_request)
-    cro_request = offered_requests(dossier).get("cro_bundle")
-    if not isinstance(cro_request, dict):
+    template = dossier.get("submission_template")
+    if not template:
         return chain.stop("dossier", {**dossier, "remaining_bundles": remaining})
     if cro_root is None:
         raise LocalResearchClientError("local_client.cro_directory_required")
-    written = _cro_bundle(chain, cro_request, cro_root)
+    written = _cro_bundle(chain, review_bundle_request("CRO", template), cro_root)
     if "answer_file" not in written:
         # A carried-forward review has nothing to answer; its own words say so.
         return chain.stop("cro_bundle", {**written, "remaining_bundles": remaining})
@@ -4974,7 +5089,6 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
         if not _at_wait_cap(answer) or outcome_of(answer) != "PENDING":
             return answer
         package = (answer.get(chain.name) or {}).get("strategy_package_id")
-        continuation = {"strategy_package_id": package} if package is not None else {}
         if chain.ended_to_ask:
             answer["detail"] = first_use_ask(FIRST_USE_ON_HOME_NOW, vendor)
             if asks["ask_now"]:  # one step at a time: an agent told to do both did one of them
@@ -4982,8 +5096,8 @@ def _first_use_steps(client: LocalResearchClient, args: argparse.Namespace) -> d
                     "next_action": "ASK_THE_PERSON_THEN_RUN_THE_CONTINUATION",
                     "detail": first_use_ask(FIRST_USE_ASK_FIRST, vendor),
                 }
-        answer["first_use"]["continuation"] = _rerun(
-            _entry_of(chain.client), args, continuation=continuation, save_answer=True
+        answer["first_use"]["continuation"] = _first_use_resume(
+            chain.client, args, package=package, save_answer=True
         )
         return answer
 
@@ -5988,19 +6102,22 @@ def _member_wait(
         return None
     member = [str(value) for value in given]
     asked = int(document.get("committee_seen") or getattr(args, "committee_seen", 0) or 0)
-    seen = int(body.get("seen") or asked)
-    if delivered is not None:
-        held = [
-            int(name[1:])
-            for name in body.get("for_you") or ()
-            if name not in delivered and int(name[1:]) > asked
-        ]
-        seen = max(asked, min(held) - 1) if held else seen
+    seen = member_cursor(asked, body, delivered)
     flags = ("--update", "--role", "--key")
     named = [part for flag, value in zip(flags, member, strict=True) for part in (flag, value)]
     session = agent_session(cli_invocation.environment())
     seconds = longest_wait(session[0] if session else None, MEMBER_MAX_WAIT)
     return (*named, "--seen", str(seen), "--max-wait", str(seconds))
+
+
+def member_cursor(asked: int, body: Mapping[str, Any], delivered: frozenset[str] | None) -> int:
+    """Where a member's next wait goes on: the floor's own cursor, or, given the messages its
+    answer shows whole, before the first addressed one it does not."""
+    held = [int(name[1:]) for name in body.get("for_you") or () if name not in (delivered or ())]
+    left = [at for at in held if at > asked]
+    if delivered is None or not left:
+        return int(body.get("seen") or asked)
+    return max(asked, min(left) - 1)
 
 
 def _shown_question(body: Mapping[str, Any], operation: str | None) -> str | None:
@@ -6013,7 +6130,22 @@ def _shown_question(body: Mapping[str, Any], operation: str | None) -> str | Non
     return next((str(q["question_id"]) for q in shown if q.get("on_the_page") is True), None)
 
 
-def _delivered(shown: Any, body: Mapping[str, Any]) -> frozenset[str]:
+def own_wait(
+    document: Mapping[str, Any], outcome: str, body: dict[str, Any], args: argparse.Namespace
+) -> tuple[str, ...]:
+    """The wait the sender of a request goes on by, as its command's words: for the answer's
+    Task, a committee member's next message, or the question the open Workbench shows."""
+    member = _member_wait(args, document, body)
+    operation = document.get("operation")
+    if offers_task_wait(operation, outcome, body, args, member=bool(member)):
+        return ("activity", "wait", "--task", str(body["task_id"]))
+    if member:
+        return ("committee", "wait", *member)
+    question = _shown_question(body, operation)
+    return ("decision", "wait", "--decision", question) if question else ()
+
+
+def delivered_messages(shown: Any, body: Mapping[str, Any]) -> frozenset[str]:
     """The floor messages a printed answer's data shows whole: one whose text the compact
     display cut (`_omitted`), or one past the list it kept, is not delivered. A `--section` that
     read one message's words has delivered that one."""
@@ -6097,16 +6229,20 @@ AGENT_STEPS: Final[dict[str, AgentStep]] = {
 
 
 def reclaim_storage(
-    client: LocalResearchClient, confirmation: tuple[str, str, str] | None
+    client: LocalResearchClient,
+    confirmation: tuple[str, str, str] | None,
+    source: str | None = None,
 ) -> dict[str, Any]:
-    """Present the Host's exact plan, then each missing workspace's own, and relay consent only for
-    the request each one offered."""
+    """Present the Host's exact plan, or the one that forgets `source`, then each missing
+    workspace's own, and relay consent only for the request each one offered."""
     from alphalattice.interface.local_application.portfolio_research import (  # lazy: consent
         decision_hash,
     )
 
+    asked_for = {} if source is None else {"source_name": source}
+
     def confirm(plan_hash: str, question: str, words: str) -> dict[str, Any]:
-        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash}
+        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash, **asked_for}
         return client.request(
             {
                 **offer,
@@ -6126,7 +6262,7 @@ def reclaim_storage(
     def ask(offered: dict[str, Any]) -> dict[str, Any] | None:
         """One offered plan, asked in the terminal; None when it offers no exact confirmation."""
         plan_hash, question = offered.get("plan_hash"), offered.get("ask_now")
-        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash}
+        offer = {"operation": "STORAGE_CONFIRM", "storage_plan_hash": plan_hash, **asked_for}
         if offered_requests(offered).get("confirm") != offer or not isinstance(question, str):
             return None
         stderr = cli_invocation.stream(error=True)
@@ -6143,7 +6279,7 @@ def reclaim_storage(
             return {"status": "DECLINED", "plan_hash": plan_hash, "deleted_paths": 0}
         return confirm(str(plan_hash), question, words)
 
-    plan: dict[str, Any] = client.request({"operation": "STORAGE_PLAN"})
+    plan: dict[str, Any] = client.request({"operation": "STORAGE_PLAN", **asked_for})
     missing, status = plan.get("missing_workspaces") or [], plan.get("status")
     # Nothing to delete, so nothing to ask.
     clean = {"status": status, "plan_hash": plan.get("plan_hash"), "deleted_paths": 0}
@@ -6172,6 +6308,7 @@ _RECLAIM_FIELDS: Final = (
     *("plan_hash", "targets", "relinks", "reclaimable_bytes", "retained_bytes"),
     *("workspace_id", "name", "missing_since", "last_folder"),
     *("results", "results_bytes", "backup_bytes"),
+    *("source", "files", "backups"),
 )
 """What the terminal shows of a plan before its question."""
 
@@ -6228,6 +6365,7 @@ def run(
         """Print the owner's answer in its envelope, ``extra`` beside it; return its exit code."""
 
         assert body is not None
+        short = partial(short_references, unique=_unique_prefixes(client.workspace))
         head = None if _is_profile(body) else command_head
         closed_goal = body.get("failure_code") == "goal.closed_open_a_follow_up"
         options = _kept_options(client, display_view, keep_goal=not closed_goal)
@@ -6242,16 +6380,8 @@ def run(
             commands["complete"] = join([*entry(client.workspace, options), *sent], shell())
         task_id = body.get("task_id")
         member_wait = _member_wait(args, document, body)
-        if isinstance(task_id, str) and offers_task_wait(
-            document.get("operation"), outcome, body, args, member=bool(member_wait)
-        ):
-            wait = (*entry(client.workspace, options), "activity", "wait", "--task", task_id)
-            commands = {"wait": join(list(wait), shell()), **(commands or {})}
-        if member_wait:
-            wait = (*entry(client.workspace, options), "committee", "wait", *member_wait)
-            commands = {"wait": join(list(wait), shell()), **(commands or {})}
-        if question := _shown_question(body, document.get("operation")):
-            wait = (*entry(client.workspace, options), "decision", "wait", "--decision", question)
+        if onward := own_wait(document, outcome, body, args):
+            wait = (*entry(client.workspace, options), *onward)
             commands = {"wait": join(list(wait), shell()), **(commands or {})}
         next_command = body.get("next_command")
         if body.get("next_action") == _STILL_RUNNING["next_action"]:
@@ -6289,7 +6419,7 @@ def run(
         first_use, asked = args.command == "first-use", document.get("operation")
         detail = None
         if first_use and _host_may_hold_work(recovery, sent_work):
-            next_command = _rerun(_entry_of(client), args)
+            next_command = _first_use_resume(client, args)
             prior = body.get("detail") or client_refusal(str(recovery)).detail
             detail = f"{worded(prior)} {worded('local_client.first_use_resume_safe')}"
         elif recovery == "goal.directions_first":  # nothing ran, and the caller's own line does now
@@ -6300,7 +6430,9 @@ def run(
             and not templates
         ):  # the same line goes on once the file is let go; a read would only read the stop again
             prefix = _entry_of(client)
-            next_command = _rerun(prefix, args) if first_use else command(document, prefix=prefix)
+            next_command = (
+                _first_use_resume(client, args) if first_use else command(document, prefix=prefix)
+            )
         repair = body.get("next_templates")  # the owner's own whole request, sent as printed
         repair = repair if isinstance(repair, dict) else {}
         told = {k: v for k, v in body.items() if k != "next_templates"} if repair else body
@@ -6349,7 +6481,7 @@ def run(
                 answer["next_templates"] = offers
             _hold_next(answer, next_share(budget))
             if repair and not listed:  # whole beside the refusal's words, or named as left out
-                around = _size(short_references({**answer, "data": None}))
+                around = _size(short({**answer, "data": None}))
                 room = budget - around - len(_FULL_RESPONSE) - 160 - _size(told)
                 fits = _listing_page({"next_templates": repair}, 0, room)[0]["next_templates"] or {}
                 answer["next_templates"] = {**(answer["next_templates"] or {}), **fits} or None
@@ -6357,22 +6489,18 @@ def run(
             # Envelope and body that fit together print whole (compact_display's test); only a
             # refusal that does not fit holds the envelope's error_info to its share.
             if isinstance(answer.get("error_info"), dict):
-                around = _size(short_references({**answer, "data": None}))
+                around = _size(short({**answer, "data": None}))
                 if around + _size(body) + len(_FULL_RESPONSE) + 160 > budget:
                     answer["error_info"] = bounded_error_info(
                         answer["error_info"], min(ERROR_INFO_BYTES, budget // 4)
                     )
         if compact and listing is not None and not selected:
-            room = max(
-                _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
-            )
+            room = max(_DATA_FLOOR_BYTES, budget - _size(short({**answer, "data": None})))
             answer["data"], answer["next_left"], omitted = _listing_page(listing, next_from, room)
             if omitted:
                 answer.update(omitted_sections=omitted, full_response=_FULL_RESPONSE)
         if compact and (selected or not viewed):
-            room = max(
-                _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
-            )
+            room = max(_DATA_FLOOR_BYTES, budget - _size(short({**answer, "data": None})))
             if not viewed:
                 answer.update(
                     compact_display(
@@ -6387,7 +6515,7 @@ def run(
                 cut = compact_display(selected["value"], budget=room, section=selected["section"])
                 answer.update({**cut, "data": {**selected, "value": cut["data"]}})
         messages = (
-            answer_heads.addressed(body)
+            answer_heads.addressed(body, measure=_size)
             if head is not None and args.command == "committee-wait"
             else None
         )
@@ -6399,7 +6527,7 @@ def run(
                 shown = {"messages": messages[0]}
             elif display_view == "summary" and render is not None:
                 shown = render(answer, default=_json_value)["data"]
-            if printed := _member_wait(args, document, body, _delivered(shown, body)):
+            if printed := _member_wait(args, document, body, delivered_messages(shown, body)):
                 wait = (*entry(client.workspace, options), "committee", "wait", *printed)
                 # The words left of a message that alone is too long are what the next wait reads.
                 left = messages[1] if messages is not None else []
@@ -6411,11 +6539,16 @@ def run(
                 by_server,
             )
 
-            answer = by_server(answer, first_use=args.command == "first-use")
+            answer = by_server(
+                answer,
+                first_use=args.command == "first-use",
+                workspace=client.workspace,
+                goal=client.goal,
+            )
         if head is not None:
             held = answer["data"] if isinstance(answer.get("data"), Mapping) else {}
-            sizes = answer_heads.weigh(held, head)  # once, for both layouts below
-            shown = _headed(answer, head, args, messages, sizes)
+            sizes = answer_heads.weigh(held, head, measure=_size)  # once for both layouts
+            shown = _headed(answer, head, args, messages, sizes, short=short)
             if (
                 head.kept_by
                 and shown["omitted_sections"]
@@ -6430,12 +6563,10 @@ def run(
                 _save_output(path, owned, "json", replace=True)
                 saved_output[0] = path
                 answer.update(output_fields(path))
-                shown = _headed(answer, head, args, messages, sizes)
-            print(json.dumps(shown, default=_json_value))
+                shown = _headed(answer, head, args, messages, sizes, short=short)
+            print(printed_json(shown, default=_json_value))
             return EXIT_CODES[answer["outcome"]]
-        shown = display_answer(
-            (short_references if compact else _same)(answer), default=_json_value
-        )
+        shown = display_answer((short if compact else _same)(answer), default=_json_value)
         if (
             display_view == "summary"
             and document.get("operation") == "ANALYST_READS_SET"
@@ -6452,7 +6583,7 @@ def run(
             saved_output[0] = path
             answer.update(output_fields(path))
             shown = display_answer(answer, default=_json_value)
-        print(json.dumps(_within_print(shown, args), default=_json_value))
+        print(printed_json(_within_print(shown, args), default=_json_value))
         return EXIT_CODES[answer["outcome"]]
 
     sent_work = _SentWork()
@@ -6505,7 +6636,7 @@ def run(
         if args.command == "activity-wait":
             body = _wait(client, args)
         elif args.command == "storage-reclaim":
-            body = reclaim_storage(client, args.storage_reclaim_confirmation)
+            body = reclaim_storage(client, args.storage_reclaim_confirmation, args.source_name)
         elif args.command == "tryout":
             body = _tryout(client, args)
         elif args.command in AGENT_STEPS:
@@ -6668,11 +6799,17 @@ def run(
             )
         if code == ROAD_WAIT_EXPIRED and client is not None:
             prefix = _entry_of(client)
-            continuation = (
-                _rerun(prefix, args, save_answer=args.command == "first-use")
-                if args.command in AGENT_STEPS
-                else command(document, prefix=prefix)
-            )
+            if args.command == "first-use":
+                # The server's next call returns the whole answer itself.
+                continuation = (
+                    _first_use_resume(client, args, save_answer=True)
+                    if LEAD_STEP.get() is None
+                    else None
+                )
+            elif args.command in AGENT_STEPS:
+                continuation = _rerun(prefix, args)
+            else:
+                continuation = command(document, prefix=prefix)
             body = {
                 "status": "MAX_WAIT_REACHED",
                 "failure_code": code,
@@ -6696,7 +6833,11 @@ def run(
                 else cast(dict[str, Any], transport["next_requests"]["read"])
             )
             transport["next_command"] = (
-                _rerun(prefix, args) if flow else command(read, prefix=prefix)
+                _first_use_resume(client, args)
+                if args.command == "first-use"
+                else _rerun(prefix, args)
+                if flow
+                else command(read, prefix=prefix)
             )
             if flow or (again and operation not in READ_OPERATIONS):
                 transport["next_requests"] = {"retry" if again else "read": read}
@@ -6713,9 +6854,9 @@ def run(
             _host_may_hold_work(code, sent_work)
             and client is not None
             and args.command == "first-use"
-            and "next_requests" in transport
+            and "read" in transport.get("next_requests", {})
         ):
-            transport["next_command"] = _rerun(_entry_of(client), args)
+            transport["next_command"] = _first_use_resume(client, args)
             refusal = refusal._replace(
                 detail=f"{refusal.detail} {worded('local_client.first_use_resume_safe')}"
             )
@@ -6740,7 +6881,8 @@ def run(
             **transport,
         )
         if command_head is not None and _size(failed_answer) >= answer_budget():
-            failed_answer = _headed(failed_answer, command_head, args)
+            short = partial(short_references, unique=_unique_prefixes(Path(args.workspace)))
+            failed_answer = _headed(failed_answer, command_head, args, short=short)
         print(answer_json(_within_print(failed_answer, args), default=_json_value))
         return EXIT_CODES[refusal.outcome]
     except WorkspaceDataRootRefusal:

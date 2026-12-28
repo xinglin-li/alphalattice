@@ -2,6 +2,38 @@
   "schema": "alphalattice.playpen.registry.caches",
   "note": "Source-declared cache keys, bounds and rebuild conditions. Unbounded is literal; per-context limits are not aggregate quotas. Drop safety is conditional documentation, not deletion authority. Fixed successors name their own commits when this base predates them.",
   "entries": {
+    "src/alphalattice/protocols/plugin_contract/source_reference.py::declarations": {
+      "owner": "alphalattice.protocols.plugin_contract",
+      "defined_by": [
+        "src/alphalattice/protocols/plugin_contract/source_reference.py::declarations"
+      ],
+      "definition_line": 44,
+      "key": "Installed package root or explicit fixture root",
+      "dependency_coverage": "The seven fixed adapter declarations in that package",
+      "invalidation_rule": "A new process reads the installed declarations again",
+      "size_bound": "4 entries",
+      "bound_scope": "Process",
+      "eviction": "LRU",
+      "safe_to_drop": "Yes. The next read validates the declarations again.",
+      "location": {"scope": "Process", "path_expression": "In-memory declarations in source_reference"},
+      "description": "Holds the validated bilingual source facts for the installed package."
+    },
+    "src/alphalattice/protocols/plugin_contract/source_reference.py::latest_checks": {
+      "owner": "alphalattice.protocols.plugin_contract",
+      "defined_by": [
+        "src/alphalattice/protocols/plugin_contract/source_reference.py::latest_checks"
+      ],
+      "definition_line": 75,
+      "key": "Installed receipt file or explicit fixture file",
+      "dependency_coverage": "The dated aggregate checks shipped in that receipt file",
+      "invalidation_rule": "A new process reads the installed receipts again",
+      "size_bound": "4 entries",
+      "bound_scope": "Process",
+      "eviction": "LRU",
+      "safe_to_drop": "Yes. The next read projects the latest receipt again.",
+      "location": {"scope": "Process", "path_expression": "In-memory latest_checks in source_reference"},
+      "description": "Holds the latest aggregate check per source without retaining its display age."
+    },
     "src/alphalattice/kernel/execution/loops.py::<module>._FAILING::failing-loops": {
       "owner": "alphalattice.kernel.execution",
       "defined_by": [
@@ -4098,8 +4130,8 @@
       "key": "unit key; installed messages.json",
       "dependency_coverage": "Installed messages.json; fixed-install/process assumption",
       "invalidation_rule": "none; process end",
-      "size_bound": "1 entry",
-      "bound_scope": "1 entry",
+      "size_bound": "2 entries",
+      "bound_scope": "2 entries",
       "eviction": "none; process/closure end",
       "safe_to_drop": "Yes: recompute from identical retained inputs",
       "location": {
@@ -4706,12 +4738,31 @@
       "source_commit": "23a571a18",
       "description": "Keeps the search over what the product offers after the first question, and builds it anew once the encoder is there."
     },
+    "src/alphalattice/capabilities/knowledge/methods.py::methods::method-records": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/methods.py::methods"
+      ],
+      "definition_line": 150,
+      "key": "No argument: the package's own method records",
+      "dependency_coverage": "The JSON files of methods, read from the installed package",
+      "invalidation_rule": "A new process reads the files again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the package's files again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory methods in its module"
+      },
+      "description": "Holds each method's record by its id, as the package ships them."
+    },
     "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._capture.way_out::one-backups-ways-out": {
       "owner": "alphalattice.control.product_host.storage",
       "defined_by": [
         "src/alphalattice/control/product_host/storage/backup.py::WorkspaceBackups._capture.way_out"
       ],
-      "definition_line": 1027,
+      "definition_line": 1169,
       "key": "A folder or file of the workspace that one backup meets",
       "dependency_coverage": "Whether the path, or a folder above it, leads out of the workspace",
       "invalidation_rule": "A new backup asks again",
@@ -4724,6 +4775,44 @@
         "path_expression": "In-memory way_out in the backup's own call"
       },
       "description": "Answers once a backup whether a folder leads out of the workspace, for every file under it."
+    },
+    "src/alphalattice/interface/local_application/thin_cli.py::pipe_answer_encoding::pipe-answer-encoding": {
+      "owner": "alphalattice.interface.local_application",
+      "defined_by": [
+        "src/alphalattice/interface/local_application/thin_cli.py::pipe_answer_encoding"
+      ],
+      "definition_line": 677,
+      "key": "No argument: this process's own console and shell",
+      "dependency_coverage": "MSYSTEM as the process started, and the console's output code page",
+      "invalidation_rule": "A new process asks again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process end",
+      "safe_to_drop": "Yes. The next answer asks the console again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory pipe_answer_encoding in thin_cli"
+      },
+      "description": "Holds whether a Chinese answer goes into a pipe as UTF-8 letters or as escapes."
+    },
+    "src/alphalattice/interface/local_application/tool_shelf.py::method_uses::each-methods-uses": {
+      "owner": "alphalattice.interface.local_application",
+      "defined_by": [
+        "src/alphalattice/interface/local_application/tool_shelf.py::method_uses"
+      ],
+      "definition_line": 73,
+      "key": "No argument: the product's own tools",
+      "dependency_coverage": "The methods each shipped tool declares on its shelf",
+      "invalidation_rule": "A new process reads the declarations again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the declarations again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory method_uses in tool_shelf"
+      },
+      "description": "Holds, for each method, the commands and the fields of their answers that rest on it."
     }
   }
 }

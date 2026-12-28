@@ -1,0 +1,53 @@
+{
+ "title": {
+  "en": "What a share cost then",
+  "zh": "当时的股价"
+ },
+ "names": {
+  "en": [
+   "penny stock",
+   "price level",
+   "under 5 dollars",
+   "price at the time"
+  ],
+  "zh": [
+   "低价股",
+   "股价高低",
+   "低于 5 美元",
+   "当时价格"
+  ]
+ },
+ "claim": {
+  "en": "A price in today's shares knows of every split since, so its level on an earlier day is one nobody paid: NVIDIA closed at 236.90 dollars on 29 June 2018, and reads 5.92 in today's shares.",
+  "zh": "以今日股本计的价格包含此后的所有拆股，因此过去某日的价格高低并非当时的成交水平：英伟达 2018 年 6 月 29 日收于 236.90 美元，按今日股本计为 5.92 美元。",
+  "by": [
+   "measured"
+  ]
+ },
+ "ignored": {
+  "en": "A search for cheap shares finds those that rose most afterwards, since they are the ones that split. The rule looks brilliant and read the future.",
+  "zh": "筛选低价股时，会选中此后涨幅最大的公司，因为拆股的正是它们。规则看似出色，实则读取了未来。"
+ },
+ "instead": {
+  "en": "Ask a price level with `close_as_traded`, and returns with `total_return`. Keep `close` for a chart in one unit.",
+  "zh": "判断价格高低用 `close_as_traded`，计算收益用 `total_return`；`close` 适合绘制口径统一的走势图。"
+ },
+ "fails": {
+  "en": "The price put back stands on the splits on record: one that is missing leaves it too low.",
+  "zh": "还原价格依赖已记录的拆股：若有遗漏，还原后的价格会偏低。"
+ },
+ "against": {
+  "en": "Money traded, not the price of one share, says whether a company is small or hard to trade; a split changes the price and nothing else.",
+  "zh": "公司大小与交易难易应看成交额，而非单股价格；拆股只改变价格。"
+ },
+ "measured": {
+  "en": "Of some 470 US-listed shares on 29 June 2018, 30 read under 20 dollars in today's shares and 15 cost that. The prices put back agree to the cent with those printed in three proxy statements: Apple's for 28 September 2018, Chipotle's for 22 May 2018 and 21 May 2019.",
+  "zh": "2018 年 6 月 29 日，约 470 只美股中按今日股本计低于 20 美元的有 30 只，当时实际低于 20 美元的有 15 只。还原价格与三份股东会文件所载分毫不差：苹果 2018 年 9 月 28 日、奇波雷 2018 年 5 月 22 日与 2019 年 5 月 21 日。",
+  "when": "2026-12-25"
+ },
+ "use": [
+  "data ask",
+  "analyze table"
+ ],
+ "checked": "2026-12-25"
+}

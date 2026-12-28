@@ -290,7 +290,9 @@ def test_a_body_its_capacity_refuses_leaves_nothing_staged(tmp_path: Path) -> No
             raise AssertionError("a refused body records no profile")
 
     with pytest.raises(DataError, match="over budget"):
-        arrays.keep_packed(tmp_path, cast(Any, Log()), payload, workspace=None, capacity=refuse)
+        arrays.keep_packed(
+            tmp_path, cast(Any, Log()), payload, workspace=None, capacity=refuse, use="score"
+        )
     assert admitted == [(len(arrays.describe_packed(payload).body()), [])]
     assert list((tmp_path / "blobs").iterdir()) == []
 
@@ -600,11 +602,12 @@ def test_published_array_keeps_its_writer_proof_until_the_body_changes(
             self.row = (subject[1], "present", json.dumps(attrs["shape"]))
             committed(True)
 
+    monkeypatch.setattr(arrays, "registered", lambda *_named: None)
     log = Log()
     counted = _counted_proofs(monkeypatch)
     with facts.verified_file_scope():
         digest = arrays.keep_packed(
-            tmp_path, cast(Any, log), payload, workspace=None, durable=False
+            tmp_path, cast(Any, log), payload, workspace=None, durable=False, use="score"
         )
         assert arrays.read_packed(tmp_path, log.read, digest) == payload
         assert len(counted) == 1

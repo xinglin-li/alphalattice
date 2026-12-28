@@ -1,7 +1,7 @@
 {
   "name": {
-    "en": "Relate",
-    "zh": "关联"
+    "en": "Correlation",
+    "zh": "相关性分析"
   },
   "question": {
     "en": "What does it move with, and has that changed?",
@@ -91,5 +91,56 @@
   },
   "readers": [
     "courses"
-  ]
+  ],
+  "listed": "Use when asked what a company or book moves with, and whether that has changed.",
+  "shelf": {
+    "does": {
+      "en": "How closely it follows the market or a sector, and how it behaves when the market falls hard.",
+      "zh": "衡量跟随大盘或行业的程度，以及大跌时的表现。"
+    },
+    "unfit": {
+      "en": "Moving together is not a cause. To test whether one thing predicts another, use Factor test.",
+      "zh": "同步变动不代表因果。想检验预测能力，请使用因子检验。"
+    },
+    "methods": [
+      {
+        "id": "daily-correlation",
+        "of": [
+          "correlation"
+        ]
+      },
+      {
+        "id": "slopes-over-time",
+        "of": [
+          "explained",
+          "adds",
+          "slope_alone",
+          "slope",
+          "slope_before",
+          "slope_lately",
+          "slope_change"
+        ]
+      },
+      {
+        "id": "when-the-market-falls",
+        "of": [
+          "on_its_worst_days",
+          "its_worst_days"
+        ],
+        "when": {
+          "en": "Beside SPY.",
+          "zh": "与 SPY 对照时。"
+        }
+      }
+    ],
+    "as_held": [
+      "companies"
+    ],
+    "glyph": "relate",
+    "picture": "dots",
+    "reads": [
+      "PRICES",
+      "BOOK"
+    ]
+  }
 }

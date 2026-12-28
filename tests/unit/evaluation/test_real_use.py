@@ -91,7 +91,6 @@ def test_the_folder_holds_the_release_files_and_the_named_wheel_without_local_se
         "args": boot(folder / wheel.name),
         "startup_timeout_sec": install_smoke.NATIVE_STARTUP_SECONDS,
         "tool_timeout_sec": install_smoke.NATIVE_TOOL_SECONDS,
-        "enabled_tools": [*install_smoke.CODEX_TOOLS],
         "env_vars": [*install_smoke.CODEX_VARIABLES],
     }
     assert json.loads((source / manifest).read_bytes()) == installed

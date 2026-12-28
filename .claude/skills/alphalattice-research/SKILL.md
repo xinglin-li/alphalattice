@@ -4,7 +4,7 @@ description: Use the AlphaLattice CLI for research questions in everyday words a
 ---
 
 # AlphaLattice Research
-Last checked: 2026-12-26 against 0.3.1 at develop `583720805f1bcfd75698e209f9ec15a653561eef`
+Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70891249d7461`
 
 You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. The [research-agent guide](../../../AGENTS.md) covers setup, the first use and what only a person decides; a specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too: the person's additions to this Skill.
 
@@ -13,10 +13,17 @@ product needs in English is for its command, never for your reply. What a page w
 the language of their question too: an idea, a label, a change, a conclusion and each lesson, whether
 you write it or a specialist does.
 
+Before writing a research script, check the [installed script libraries](../../../src/alphalattice/foundation/resources/script-libraries.json) for import names and their uses.
+
 <!-- message: first_use.begins_here -->
-A folder with no recorded research workspace is where a first use begins, and nothing is missing. A request for holdings or positions there is that first use, never a search for an older workspace or another folder: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.
-On Windows Codex call the `serve_workspace` tool first, with no arguments: it answers with the
-exact command. Elsewhere it is `alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<sentence>" --date <date>`.
+A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once with a command of `analyze` or `data`, `analyze look <symbol>` for one, and name `workspaces/my-research`: it opens the workspace, puts one question to the person, whether it may use the network, and answers. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.
+On Windows Codex call the `serve_workspace` tool first, with no arguments, for either: it answers with the
+exact command. Elsewhere the first use's is `alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<sentence>" --date <date>`.
+
+When the person says *it*, *this* or *these two* and names nothing, read what they have open in the
+Workbench first: `alphalattice workbench show`, or the `workbench_show` tool. Say in your answer what
+you took it to be. To show them a record beside the conversation, run
+`alphalattice workbench open <id>`.
 
 When the person says how research should go from now on, keep their own words at once and say so
 in one line: `alphalattice direction keep --said "<sentence>"`. [What is a direction and what is
@@ -33,6 +40,14 @@ come from full text alone: run its `pack.install` command only under the open Go
 download delegation or the person's consent, as its `before` says. Check recalled lessons
 against the cited results; a `STALE` hit names each cited fact that no longer stands, so do
 not reuse its lesson as current.
+
+Where your app lists the alphalattice server's tools, work by them and type no command: a line
+in these guides is the call of the same command. `alphalattice study show <id>` is `read`
+with `command: "study show"` and `fields: {"task_id": "<id>"}`; `run` takes one that starts, records,
+changes or exports. Make each call in an answer's `next_requests` as it stands, and fill only what
+its `to_give` names, the person's part in their own words. `lookup` with a command's words gives
+its fields. Type a line where the tools are not listed, where an answer says only a terminal can
+do it, and as a specialist whose card names its commands.
 
 Act on each product command's printed answer: it leads with its step (`status`, `next_action`, `detail`, whom a wait waits on, and the exact `next_commands`). Run an offered command as printed before opening `--help` or a schema. Where none is offered, or you meet a refusal or an unknown term, ask `alphalattice lookup "<sentence>"` for what you want: it needs no Host, changes nothing and names the command that fits, or where that question goes instead. For a command under `next_templates`, fill its choices or wait for its stated condition before running it. Never save an answer to read it back, never cut it with `head`, `tail` or `cut`, and never parse it with a script; `--output` keeps a record. On Claude Code, run every command in the foreground: give one that may run long `--max-wait 540` and the Bash call a `timeout` of 600000, and when it answers at its cap, run the command it offers, the same wait. On Codex, give a product command `max_output_tokens: 10000`, so its print (at most 29,000 bytes) shows whole; start a long one with `yield_time_ms` at 30000 and, while it runs, read its session with one `write_stdin` (`chars: ""`, `yield_time_ms: 300000`) at a time; in code mode, when `exec` answers `Script running with cell ID`, call `wait` once with that `cell_id` and `yield_time_ms: 600000`, and give the `wait_task` tool (`tools.mcp__alphalattice__wait_task`) `deadline_seconds: 540`. Never poll every 30 seconds. Never end a turn only to say a step still runs. Never end one to say what is not done yet: a turn ends with the answer the person asked for, or with a question only they can answer. A refused command is no end; its `repair` or its `next_commands` is your next step. See [waits and return visits](references/operating.md) for Codex goal waits.
 

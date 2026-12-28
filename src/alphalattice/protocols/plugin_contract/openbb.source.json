@@ -1,0 +1,32 @@
+{
+  "name": [
+    "OpenBB",
+    "OpenBB"
+  ],
+  "brings": [
+    "Prices, splits, dividends and series from the selected provider.",
+    "所选供应商的价格、拆股、分红及时间序列。"
+  ],
+  "markets": [
+    "Depends on the provider and model",
+    "取决于供应商和数据模型"
+  ],
+  "first_day": [
+    "Varies by provider and series",
+    "因供应商和序列而异"
+  ],
+  "key": [
+    "Depends on the provider",
+    "视供应商而定"
+  ],
+  "cost": [
+    "Depends on the provider and plan",
+    "取决于供应商和订阅方案"
+  ],
+  "terms": "https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints",
+  "start": "alphalattice plugin new my-prices --kind data",
+  "setup": [
+    "Declare the OpenBB provider, model and required packages in the plugin.",
+    "在插件中声明 OpenBB 供应商、数据模型和所需软件包。"
+  ]
+}

@@ -98,7 +98,9 @@ AGENT_SESSION_VARIABLES: Final = tuple(
     (host.host_id, host.session_variable) for host in AGENT_HOSTS.values()
 )
 """The native environment variable naming each vendor's session."""
+CALL_TERMINAL: Final = "ALPHALATTICE_CALL_TERMINAL"
 CLI_ENVIRONMENT: Final = (
+    CALL_TERMINAL,
     "ALPHALATTICE_SHELL",
     "MSYSTEM",
     "TRACEPARENT",
@@ -190,6 +192,8 @@ class Invocation(NamedTuple):
     """How long the exchange may take: the request's own wait, and a waiting form's --max-wait."""
     starts: bool
     """Whether no answer starts the Host: a named workspace's command, never `--help`."""
+    chinese: bool
+    """Whether the line asks for a Chinese answer."""
 
 
 class DeliveryLost(ValueError):
@@ -607,7 +611,12 @@ def select(argv: list[str], cwd: Path) -> Invocation | None:
         return None
     if not 0 < timeout <= 600:
         return None
-    return Invocation(workspace, timeout, starts=workspace is not None and not help_only)
+    return Invocation(
+        workspace,
+        timeout,
+        starts=workspace is not None and not help_only,
+        chinese=options.get("--lang") == "zh",
+    )
 
 
 def agent_session_values(environ: Mapping[str, str]) -> dict[str, str]:
@@ -657,15 +666,35 @@ def caller_settings() -> dict[str, str]:
     """The settings a command carries to where it runs, its own launch among them."""
     values = process_config().public
     named = {key: values[key] for key in CLI_ENVIRONMENT if key in values}
+    named[CALL_TERMINAL] = "1" if sys.stdin.isatty() else "0"
     named["TMPDIR"] = os.path.abspath(tempfile.gettempdir())  # "." too, in the caller
     named[INSTALLATION_SETTING] = installation()
     launch = own_launch()
     return {**named, **({LAUNCH_SETTING: json.dumps(list(launch))} if launch else {})}
 
 
-def _styles() -> list[list[str | None]]:
+@lru_cache(maxsize=1)
+def pipe_answer_encoding() -> Literal["ascii", "utf-8"]:
+    """Use UTF-8 for POSIX pipes and Windows readers using Git Bash or console page 65001."""
+    if sys.platform != "win32" or process_config().public.get("MSYSTEM"):
+        return "utf-8"
+    import ctypes  # lazy: the console code page is Windows-only
+
+    try:
+        return "utf-8" if ctypes.windll.kernel32.GetConsoleOutputCP() == 65001 else "ascii"
+    except (AttributeError, OSError):
+        return "ascii"
+
+
+def _styles(*, chinese: bool) -> list[list[str | None]]:
     streams = (sys.stdout, sys.stderr)  # noqa: TID251  # match the console encoding
-    return [[stream.encoding, stream.errors] for stream in streams]
+    stdout, stderr = streams
+    output: list[str | None] = (
+        ["ascii" if stdout.isatty() else pipe_answer_encoding(), "backslashreplace"]
+        if chinese
+        else [stdout.encoding, stdout.errors]
+    )
+    return [output, [stderr.encoding, stderr.errors]]
 
 
 def read_host_endpoint(path: Path, *, workspace: Path | None = None) -> dict[str, str] | None:
@@ -797,6 +826,19 @@ _ATTEMPTS: ContextVar[set[tuple[Path, Path]] | None] = ContextVar("host_starts",
 """The (data root, workspace) pairs the running console command has started a Host for."""
 
 
+@dataclass(slots=True)
+class Opening:
+    """A folder that a question may make a research workspace."""
+
+    workspace: Path
+    made: bool = False
+    """Whether this command's own start made it one."""
+
+
+OPENING: ContextVar[Opening | None] = ContextVar("workspace_opening", default=None)
+"""Set by `cli.main` for a question whose workspace is a new folder (`host_lookup.may_open`)."""
+
+
 @contextmanager
 def one_command() -> Iterator[None]:
     """One console command's scope, which the entry holds: it makes one Host start attempt per
@@ -859,11 +901,17 @@ def start_host(workspace: Path) -> HostStartOutcome:
     It runs the CLI's own `serve --detach` as a child, so this process loads no product module;
     that start returns when the Host serves (its ready signal) or refuses, the root's lock
     deciding whether this workspace may have it. Only an initialized workspace starts a Host
-    from a command, once in a console command's scope (`one_command`).
+    from a command, or the new folder a question opens (`OPENING`), once in a console command's
+    scope (`one_command`).
     """
     root = data_root().resolve()
     attempts, attempt = _ATTEMPTS.get(), (root, workspace)
-    if not (workspace / MANIFEST_NAME).is_file() or configured_residency() is None:
+    opening = OPENING.get()
+    if opening is not None and opening.workspace != workspace:
+        opening = None
+    if not (workspace / MANIFEST_NAME).is_file() and opening is None:
+        return HostStartOutcome.REFUSED
+    if configured_residency() is None:
         return HostStartOutcome.REFUSED
     if attempts is not None:
         if attempt in attempts:
@@ -902,6 +950,8 @@ def start_host(workspace: Path) -> HostStartOutcome:
     if report_refusal and started.returncode == HostStartOutcome.REFUSED and started.stderr:
         _read_host_start_refusal(started.stderr, workspace, root)
     if started.returncode == HostStartOutcome.READY:
+        if opening is not None:
+            opening.made = True
         return HostStartOutcome.READY
     if started.returncode == HostStartOutcome.REUSED:
         return HostStartOutcome.REUSED
@@ -1265,7 +1315,7 @@ def connect_current_host(
     workspace: Path | None,
     timeout: float,
     *,
-    mode: Literal["describe", "discover", "observe", "retire", "start", "held"] = "observe",
+    mode: Literal["describe", "discover", "late", "observe", "retire", "start", "held"] = "observe",
     root: Path | None = None,
     current_only: bool = False,
 ) -> HostContact:
@@ -1277,7 +1327,7 @@ def connect_current_host(
     """
     try:
         workspace = None if workspace is None else workspace.resolve()
-        if mode == "discover" and workspace is not None and root is None:
+        if mode in {"discover", "late"} and workspace is not None and root is None:
             root, _ = resolve_workspace_data_root(recorded_data_root(workspace))
         root = (data_root() if root is None else root).resolve()
         if workspace is None or mode == "held":
@@ -1293,6 +1343,14 @@ def connect_current_host(
         found = named.serving
         if mode == "discover":
             return named if found is None else _discover_host(*found)
+        if mode == "late":
+            if found is None:
+                return named
+            record, exchange = found
+            exchange.close()
+            if host_ended(workspace, instance=record["instance"]) is not None:
+                return HostContact("ABSENT", record)
+            return HostContact("SERVING", record)
         may_retire = mode in {"retire", "start"} and configured_residency() is not None
         pending = named.record
         if found is None and may_retire:
@@ -1483,7 +1541,9 @@ def invoke(
         return None
     if serving is None:
         return None
-    return send(*serving, argv, cwd, Path(serving[0]["workspace"]).resolve())
+    return send(
+        *serving, argv, cwd, Path(serving[0]["workspace"]).resolve(), chinese=selected.chinese
+    )
 
 
 def _agent() -> bool:
@@ -1496,6 +1556,8 @@ def send(
     argv: list[str],
     cwd: Path,
     workspace: Path,
+    *,
+    chinese: bool = False,
 ) -> int | None:
     """Send one command to the Host `record` names over `exchange`, print its bytes and return
     its exit code; None when the Host refused it before dispatch (the full CLI answers)."""
@@ -1505,7 +1567,7 @@ def send(
             "argv": argv,
             "cwd": str(cwd),
             "stdin": None,  # Admitted one-response forms consume no input.
-            "streams": _styles(),
+            "streams": _styles(chinese=chinese),
             "environment": caller_settings(),
         }
     )

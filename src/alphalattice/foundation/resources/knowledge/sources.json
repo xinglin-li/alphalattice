@@ -115,6 +115,31 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "barone": {
+  "authors": [
+   "Barone-Adesi",
+   "Giannopoulos",
+   "Vosper"
+  ],
+  "year": 1999,
+  "title": "VaR without correlations for portfolios of derivative securities",
+  "journal": "Journal of Futures Markets",
+  "doi": "10.1002/(sici)1096-9934(199908)19:5<583::aid-fut5>3.0.co;2-s",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
+ "benjamini01": {
+  "authors": [
+   "Benjamini",
+   "Yekutieli"
+  ],
+  "year": 2001,
+  "title": "The Control of the False Discovery Rate in Multiple Testing Under Dependency",
+  "journal": "The Annals of Statistics",
+  "doi": "10.1214/aos/1013699998",
+  "read": "summary and dependence conditions",
+  "on": "2026-12-26"
+ },
  "blitz11": {
   "authors": [
    "Blitz",
@@ -167,6 +192,17 @@
   "doi": "10.1093/rfs/hhp041",
   "read": "abstract",
   "on": "2026-12-25"
+ },
+ "brier": {
+  "authors": [
+   "Brier"
+  ],
+  "year": 1950,
+  "title": "Verification of Forecasts Expressed in Terms of Probability",
+  "journal": "Monthly Weather Review",
+  "doi": "10.1175/1520-0493(1950)078<0001:vofeit>2.0.co;2",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
  },
  "britten": {
   "authors": [
@@ -280,6 +316,18 @@
   "doi": "10.1111/jofi.13036",
   "read": "abstract",
   "on": "2026-12-25"
+ },
+ "choueifaty": {
+  "authors": [
+   "Choueifaty",
+   "Coignard"
+  ],
+  "year": 2008,
+  "title": "Toward Maximum Diversification",
+  "journal": "The Journal of Portfolio Management",
+  "doi": "10.3905/jpm.2008.35.1.40",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
  },
  "corsi": {
   "authors": [
@@ -490,6 +538,30 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "huberman87": {
+  "authors": [
+   "Huberman",
+   "Kandel"
+  ],
+  "year": 1987,
+  "title": "Mean-Variance Spanning",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/j.1540-6261.1987.tb03917.x",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
+ "harvey21": {
+  "authors": [
+   "Harvey",
+   "Liu"
+  ],
+  "year": 2021,
+  "title": "Lucky factors",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/j.jfineco.2021.04.014",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
  "harvey16": {
   "authors": [
    "Harvey",
@@ -660,6 +732,17 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "kunsch": {
+  "authors": [
+   "Künsch"
+  ],
+  "year": 1989,
+  "title": "The Jackknife and the Bootstrap for General Stationary Observations",
+  "journal": "The Annals of Statistics",
+  "doi": "10.1214/aos/1176347265",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
  "ledoit04": {
   "authors": [
    "Ledoit",
@@ -746,6 +829,17 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "mantegna": {
+  "authors": [
+   "Mantegna"
+  ],
+  "year": 1999,
+  "title": "Hierarchical structure in financial markets",
+  "journal": "The European Physical Journal B",
+  "doi": "10.1007/s100510050929",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
  "mclean": {
   "authors": [
    "McLean",
@@ -781,6 +875,30 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "newey87": {
+  "authors": [
+   "Newey",
+   "West"
+  ],
+  "year": 1987,
+  "title": "A Simple, Positive Semi-Definite, Heteroskedasticity and Autocorrelation Consistent Covariance Matrix",
+  "journal": "Econometrica",
+  "doi": "10.2307/1913610",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
+ "newey94": {
+  "authors": [
+   "Newey",
+   "West"
+  ],
+  "year": 1994,
+  "title": "Automatic Lag Selection in Covariance Matrix Estimation",
+  "journal": "The Review of Economic Studies",
+  "doi": "10.2307/2297912",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
  "novy16": {
   "authors": [
    "Novy-Marx",
@@ -811,6 +929,25 @@
   "doi": "10.1086/296071",
   "read": "abstract",
   "on": "2026-12-25"
+ },
+ "pearson01": {
+  "authors": [
+   "Pearson"
+  ],
+  "year": 1901,
+  "title": "On lines and planes of closest fit to systems of points in space",
+  "journal": "The London, Edinburgh, and Dublin Philosophical Magazine",
+  "doi": "10.1080/14786440109462720",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
+ "riskmetrics": {
+  "publisher": "J.P. Morgan and Reuters",
+  "year": 1996,
+  "title": "RiskMetrics Technical Document, fourth edition",
+  "url": "https://www.msci.com/research-and-insights/paper/1996-riskmetrics-technical-document",
+  "read": "its title in the publisher's list",
+  "on": "2026-12-26"
  },
  "rogers": {
   "authors": [
@@ -870,6 +1007,17 @@
   "read": "its record in the public register",
   "on": "2026-12-25"
  },
+ "sharpe94": {
+  "authors": [
+   "Sharpe"
+  ],
+  "year": 1994,
+  "title": "The Sharpe Ratio",
+  "journal": "The Journal of Portfolio Management",
+  "doi": "10.3905/jpm.1994.409501",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
  "shumway97": {
   "authors": [
    "Shumway"
@@ -893,6 +1041,28 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "sidak": {
+  "authors": [
+   "Šidák"
+  ],
+  "year": 1967,
+  "title": "Rectangular Confidence Regions for the Means of Multivariate Normal Distributions",
+  "journal": "Journal of the American Statistical Association",
+  "doi": "10.1080/01621459.1967.10482935",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
+ "spearman": {
+  "authors": [
+   "Spearman"
+  ],
+  "year": 1904,
+  "title": "The Proof and Measurement of Association between Two Things",
+  "journal": "The American Journal of Psychology",
+  "doi": "10.2307/1412159",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
  "sullivan": {
   "authors": [
    "Sullivan",
@@ -906,6 +1076,17 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "white80": {
+  "authors": [
+   "White"
+  ],
+  "year": 1980,
+  "title": "A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity",
+  "journal": "Econometrica",
+  "doi": "10.2307/1912934",
+  "read": "its record in the public register",
+  "on": "2026-12-26"
+ },
  "yang": {
   "authors": [
    "Yang",
@@ -917,5 +1098,342 @@
   "doi": "10.1086/209650",
   "read": "abstract",
   "on": "2026-12-25"
+ },
+ "almgren01": {
+  "authors": [
+   "Almgren",
+   "Chriss"
+  ],
+  "year": 2001,
+  "title": "Optimal execution of portfolio transactions",
+  "journal": "Journal of Risk",
+  "doi": "10.21314/JOR.2001.041",
+  "read": "abstract on execution risk and temporary and permanent impact",
+  "on": "2026-12-26"
+ },
+ "bailey14_dsr": {
+  "authors": [
+   "Bailey",
+   "López de Prado"
+  ],
+  "year": 2014,
+  "title": "The Deflated Sharpe Ratio: Correcting for Selection Bias, Backtest Overfitting, and Non-Normality",
+  "journal": "The Journal of Portfolio Management",
+  "doi": "10.3905/jpm.2014.40.5.094",
+  "read": "construction and worked example",
+  "on": "2026-12-26"
+ },
+ "benjamini01": {
+  "authors": [
+   "Benjamini",
+   "Yekutieli"
+  ],
+  "year": 2001,
+  "title": "The Control of the False Discovery Rate in Multiple Testing Under Dependency",
+  "journal": "The Annals of Statistics",
+  "doi": "10.1214/aos/1013699998",
+  "read": "summary and dependence conditions",
+  "on": "2026-12-26"
+ },
+ "benjamini95": {
+  "authors": [
+   "Benjamini",
+   "Hochberg"
+  ],
+  "year": 1995,
+  "title": "Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing",
+  "journal": "Journal of the Royal Statistical Society: Series B",
+  "doi": "10.1111/j.2517-6161.1995.tb02031.x",
+  "read": "summary, definition and independent tests",
+  "on": "2026-12-26"
+ },
+ "bertrand04": {
+  "authors": [
+   "Bertrand",
+   "Duflo",
+   "Mullainathan"
+  ],
+  "year": 2004,
+  "title": "How Much Should We Trust Differences-in-Differences Estimates?",
+  "journal": "Quarterly Journal of Economics",
+  "doi": "10.1162/003355304772839588",
+  "read": "working-paper discussion of placebo laws and serial dependence",
+  "on": "2026-12-26"
+ },
+ "brown85": {
+  "authors": [
+   "Brown",
+   "Warner"
+  ],
+  "year": 1985,
+  "title": "Using Daily Stock Returns: The Case of Event Studies",
+  "journal": "Journal of Financial Economics",
+  "doi": "10.1016/0304-405X(85)90042-X",
+  "read": "event-day clustering and cross-sectional dependence",
+  "on": "2026-12-26"
+ },
+ "cfa_performance": {
+  "publisher": "CFA Institute",
+  "year": 2026,
+  "title": "Portfolio Performance Evaluation",
+  "url": "https://www.cfainstitute.org/insights/professional-learning/refresher-readings/2026/portfolio-performance-evaluation",
+  "read": "introduction and performance evaluation learning outcomes",
+  "on": "2026-12-26"
+ },
+ "christoffersen98": {
+  "authors": [
+   "Christoffersen"
+  ],
+  "year": 1998,
+  "title": "Evaluating Interval Forecasts",
+  "journal": "International Economic Review",
+  "doi": "10.2307/2527341",
+  "read": "unconditional and conditional coverage, and miss independence",
+  "on": "2026-12-26"
+ },
+ "engle87": {
+  "authors": [
+   "Engle",
+   "Granger"
+  ],
+  "year": 1987,
+  "title": "Co-Integration and Error Correction: Representation, Estimation, and Testing",
+  "journal": "Econometrica",
+  "doi": "10.2307/1913236",
+  "read": "definition, residual test and critical values",
+  "on": "2026-12-26"
+ },
+ "forbes02": {
+  "authors": [
+   "Forbes",
+   "Rigobon"
+  ],
+  "year": 2002,
+  "title": "No Contagion, Only Interdependence: Measuring Stock Market Comovements",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/0022-1082.00494",
+  "read": "abstract on conditional volatility and correlation",
+  "on": "2026-12-26"
+ },
+ "french_sorts": {
+  "publisher": "Kenneth R. French Data Library",
+  "year": 2026,
+  "title": "25 Portfolios Formed on Size and Book-to-Market (5 x 5) for Developed Markets",
+  "url": "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/Data_Library/tw_5_ports_developed.html",
+  "read": "dated sorts, breakpoints and value-weighted returns",
+  "on": "2026-12-26"
+ },
+ "gips_firms": {
+  "publisher": "CFA Institute",
+  "year": 2020,
+  "title": "GIPS Standards Handbook for Firms",
+  "url": "https://www.gipsstandards.org/standards/gips-standards-for-firms/gips-standards-handbook-for-firms/",
+  "read": "geometric linking of periodic returns and external cash flows",
+  "on": "2026-12-26"
+ },
+ "gneiting07": {
+  "authors": [
+   "Gneiting",
+   "Raftery"
+  ],
+  "year": 2007,
+  "title": "Strictly Proper Scoring Rules, Prediction, and Estimation",
+  "journal": "Journal of the American Statistical Association",
+  "doi": "10.1198/016214506000001437",
+  "read": "section 6.2 on interval scores",
+  "on": "2026-12-26"
+ },
+ "lakens17": {
+  "authors": [
+   "Lakens"
+  ],
+  "year": 2017,
+  "title": "Equivalence Tests: A Practical Primer for t Tests, Correlations, and Meta-Analyses",
+  "journal": "Social Psychological and Personality Science",
+  "doi": "10.1177/1948550617697177",
+  "read": "equivalence bounds, TOST and decision outcomes",
+  "on": "2026-12-26"
+ },
+ "lipsitch10": {
+  "authors": [
+   "Lipsitch",
+   "Tchetgen Tchetgen",
+   "Cohen"
+  ],
+  "year": 2010,
+  "title": "Negative Controls: A Tool for Detecting Confounding and Bias in Observational Studies",
+  "journal": "Epidemiology",
+  "doi": "10.1097/EDE.0b013e3181d61eeb",
+  "read": "negative control outcomes and exposures, and their limits",
+  "on": "2026-12-26"
+ },
+ "longin01": {
+  "authors": [
+   "Longin",
+   "Solnik"
+  ],
+  "year": 2001,
+  "title": "Extreme Correlation of International Equity Markets",
+  "journal": "The Journal of Finance",
+  "doi": "10.1111/0022-1082.00340",
+  "read": "definition, measurement and results for extreme correlations",
+  "on": "2026-12-26"
+ },
+ "mackinlay97": {
+  "publisher": "A. Craig MacKinlay",
+  "year": 1997,
+  "title": "Event Studies in Economics and Finance",
+  "url": "https://www.bu.edu/econ/files/2011/01/MacKinlay-1996-Event-Studies-in-Economics-and-Finance.pdf",
+  "read": "Journal of Economic Literature, event and estimation windows and abnormal returns",
+  "on": "2026-12-26"
+ },
+ "mlflow_tracking": {
+  "publisher": "MLflow",
+  "year": 2026,
+  "title": "ML Experiment Tracking",
+  "url": "https://mlflow.org/docs/latest/ml/tracking",
+  "read": "runs, code versions, parameters, metrics and artifacts",
+  "on": "2026-12-26"
+ },
+ "nist_two_sample": {
+  "publisher": "NIST/SEMATECH",
+  "year": 2003,
+  "title": "Two-Sample t-Test for Equal Means",
+  "url": "https://www.itl.nist.gov/div898/handbook/eda/section3/eda353.htm",
+  "read": "paired and unpaired designs",
+  "on": "2026-12-26"
+ },
+ "politis94": {
+  "authors": [
+   "Politis",
+   "Romano"
+  ],
+  "year": 1994,
+  "title": "The Stationary Bootstrap",
+  "journal": "Journal of the American Statistical Association",
+  "doi": "10.1080/01621459.1994.10476870",
+  "read": "introduction and construction",
+  "on": "2026-12-26"
+ },
+ "sandve13": {
+  "authors": [
+   "Sandve",
+   "Nekrutenko",
+   "Taylor",
+   "Hovig"
+  ],
+  "year": 2013,
+  "title": "Ten Simple Rules for Reproducible Computational Research",
+  "journal": "PLOS Computational Biology",
+  "doi": "10.1371/journal.pcbi.1003285",
+  "read": "rules on provenance, versions, seeds and records",
+  "on": "2026-12-26"
+ },
+ "simmons11": {
+  "authors": [
+   "Simmons",
+   "Nelson",
+   "Simonsohn"
+  ],
+  "year": 2011,
+  "title": "False-Positive Psychology: Undisclosed Flexibility in Data Collection and Analysis Allows Presenting Anything as Significant",
+  "journal": "Psychological Science",
+  "doi": "10.1177/0956797611417632",
+  "read": "abstract, simulations and requirements for authors",
+  "on": "2026-12-26"
+ },
+ "rockafellar_uryasev00": {
+  "authors": ["Rockafellar", "Uryasev"],
+  "year": 2000,
+  "title": "Optimization of Conditional Value-at-Risk",
+  "journal": "The Journal of Risk",
+  "doi": "10.21314/JOR.2000.038",
+  "read": "definition of conditional value at risk",
+  "on": "2026-12-26"
+ },
+ "acerbi_tasche02": {
+  "authors": ["Acerbi", "Tasche"],
+  "year": 2002,
+  "title": "On the Coherence of Expected Shortfall",
+  "journal": "Journal of Banking & Finance",
+  "doi": "10.1016/S0378-4266(02)00283-2",
+  "read": "tail mean for discrete loss distributions",
+  "on": "2026-12-26"
+ },
+ "skfolio_cvar": {
+  "publisher": "skfolio",
+  "year": 2026,
+  "title": "skfolio.measures.cvar",
+  "url": "https://skfolio.org/generated/skfolio.measures.cvar.html",
+  "read": "averaging the worst probability mass and the empirical quantile at a boundary",
+  "on": "2026-12-26"
+ },
+ "skfolio_purging": {
+  "publisher": "skfolio",
+  "year": 2026,
+  "title": "CombinatorialPurgedCV",
+  "url": "https://skfolio.org/generated/skfolio.model_selection.CombinatorialPurgedCV.html",
+  "read": "definitions of purging and embargo",
+  "on": "2026-12-26"
+ },
+ "sklearn_time_split": {
+  "publisher": "scikit-learn",
+  "year": 2026,
+  "title": "TimeSeriesSplit",
+  "url": "https://scikit-learn.org/stable/modules/generated/sklearn.model_selection.TimeSeriesSplit.html",
+  "read": "time ordering, spacing and gap",
+  "on": "2026-12-26"
+ },
+ "statsmodels_coint": {
+  "publisher": "statsmodels",
+  "year": 2026,
+  "title": "statsmodels.tsa.stattools.coint",
+  "url": "https://www.statsmodels.org/stable/generated/statsmodels.tsa.stattools.coint.html",
+  "read": "null, integration order, deterministic terms and lag selection",
+  "on": "2026-12-26"
+ },
+ "statsmodels_multipletests": {
+  "publisher": "statsmodels",
+  "year": 2026,
+  "title": "statsmodels.stats.multitest.multipletests",
+  "url": "https://www.statsmodels.org/stable/generated/statsmodels.stats.multitest.multipletests.html",
+  "read": "Bonferroni and Holm method descriptions",
+  "on": "2026-12-26"
+ },
+ "wasserstein16": {
+  "authors": [
+   "Wasserstein",
+   "Lazar"
+  ],
+  "year": 2016,
+  "title": "The ASA Statement on p-Values: Context, Process, and Purpose",
+  "journal": "The American Statistician",
+  "doi": "10.1080/00031305.2016.1154108",
+  "read": "principles 4 through 6 and discussion",
+  "on": "2026-12-26"
+ },
+ "white00": {
+  "authors": [
+   "White"
+  ],
+  "year": 2000,
+  "title": "A Reality Check for Data Snooping",
+  "journal": "Econometrica",
+  "doi": "10.1111/1468-0262.00152",
+  "read": "abstract on repeated comparison with a benchmark",
+  "on": "2026-12-26"
+ },
+ "frazzini12": {
+  "authors": [
+   "Frazzini",
+   "Israel",
+   "Moskowitz"
+  ],
+  "publisher": "AQR Capital Management",
+  "year": 2012,
+  "title": "Trading Costs of Asset Pricing Anomalies",
+  "url": "https://www.aqr.com/insights/research/working-paper/trading-costs-of-asset-pricing-anomalies",
+  "read": "working paper on order size, price impact, implementation shortfall and break-even capacity",
+  "on": "2026-12-26"
  }
 }

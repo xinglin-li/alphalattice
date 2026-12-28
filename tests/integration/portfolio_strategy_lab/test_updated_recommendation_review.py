@@ -437,7 +437,9 @@ def test_updated_book_uses_exact_source_not_the_default_result(updated, monkeypa
     _held_by_a_road(service, task, subject["strategy_package_id"], c.path / "road")
     bundle = service.agent(
         Request(
-            **reading["next_requests"]["cro_bundle"],
+            operation="AGENT_BUNDLE_PREPARE",
+            agent_role="CRO",
+            **c.selector,
             bundle_directory=str(c.path / "cro-bundle"),
         )
     )

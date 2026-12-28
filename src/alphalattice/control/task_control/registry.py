@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -28,6 +28,7 @@ from alphalattice.foundation.data_layer.history import held, workspace_on_log
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import execution_port, preferred_task
+from alphalattice.kernel.telemetry import resolved_input
 
 from .contracts import (
     ResearchGoal,
@@ -64,6 +65,8 @@ from .upgrade import (
 _TERMINAL_TASKS = frozenset(
     {TaskLifecycle.SUCCEEDED, TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED}
 )
+ENDED_TASKS = frozenset({TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED})
+"""The Tasks nothing resumes: a blocked one may still be reopened (`retry_blocked`)."""
 _RECOVERY_LINK_EVENT = "task.recovery_link"
 _ADMISSION_SUBJECT_EVENT = "task.admission_subject"
 _RECOVERY_LINK_STOPPED = frozenset(
@@ -409,6 +412,9 @@ class DuckDbTaskControlRegistry:
             self.overlapping(first) and self.overlapping(second)
         )
         self.started: Callable[[], None] = lambda: None
+        # Asked, before the log is held, what Tasks that end for good let go (`_ending`).
+        self.ending: Callable[[Collection[UUID]], Callable[[], None]] = lambda _ids: lambda: None
+        self._ends: ContextVar[Callable[[UUID], None] | None] = ContextVar("task_ends")
         if self.database_path.name != TASK_CONTROL_DATABASE_FILENAME:
             # A Task authority beside the real one is refused by name: none is read or written.
             raise TaskControlDatabaseAuthorityError("task_control.registry_database_not_canonical")
@@ -472,9 +478,8 @@ class DuckDbTaskControlRegistry:
         # Admission, execution and artifact-reference mutations retain the
         # workspace fence. Cancellation requests and derived projections add
         # no Data reference/work and may proceed while the Data writer is busy.
-        if control_only:
-            return unit()
-        return self.gate.run(unit)
+        with self._ending() if self._ends.get(None) is None else nullcontext():
+            return unit() if control_only else self.gate.run(unit)
 
     def _stamp(self) -> tuple[object, ...]:
         """The log connection's count of changes: any write since a read changes it."""
@@ -639,9 +644,35 @@ class DuckDbTaskControlRegistry:
         identity["version"] = current.version + 1
         return WorkItemState.from_identity(**identity)
 
-    def _save_task(self, connection, task: TaskRecord) -> None:
+    def _save_task(self, connection, task: TaskRecord, *, moved: bool = False) -> None:
         attrs = {"lifecycle": task.lifecycle.value, "updated_at": self._db_time(task.updated_at)}
-        self._record("task.saved", task.task_id, attrs, text=self._json(task))
+        at = {"occurred_us": self._us(task.updated_at)} if moved else {}
+        self._record("task.saved", task.task_id, attrs, text=self._json(task), **at)
+        if task.lifecycle in ENDED_TASKS and (ends := self._ends.get(None)) is not None:
+            ends(task.task_id)
+
+    @contextmanager
+    def _ending(self, *foreseen: UUID) -> Iterator[None]:
+        """The one way a Task ends, which every write takes (`_write`): what its end lets go is
+        written with it. Where exactly the Tasks `foreseen` end it is in the unit that ends them,
+        since it is found before the log is held; where others do, in a unit of its own right
+        after, and a Host that dies between the two finds it at its next start."""
+        let_go = self.ending(foreseen) if foreseen else None
+        ended: list[UUID] = []
+
+        def ends(task_id: UUID) -> None:
+            ended.append(task_id)
+            if let_go is not None and set(ended) == set(foreseen):
+                let_go()
+                ended.clear()
+
+        token = self._ends.set(ends)
+        try:
+            yield
+        finally:
+            self._ends.reset(token)
+        if ended:
+            self.ending(ended)()
 
     def _save_work_item(self, connection, item: WorkItemState, ordinal: int | None = None) -> None:
         attrs = {
@@ -734,9 +765,11 @@ class DuckDbTaskControlRegistry:
         admission_sequence: int | None,
         submitted_by: SubmittingAgent | None,
         frozen: str | None,
+        imported: bool = False,
     ) -> None:
         """Record a Task's admission: its sealed record and work items, and as its text the
-        frozen request it was admitted to do. Its parent is the goal its submitting agent
+        frozen request it was admitted to do. One `imported` from an earlier store keeps the days
+        it had there. Its parent is the goal its submitting agent
         declared when the log holds that goal in this workspace, else this workspace."""
         ((_, version),) = package_versions(("alphalattice",))
         goal = None if submitted_by is None else submitted_by.goal_id
@@ -754,12 +787,11 @@ class DuckDbTaskControlRegistry:
             "admission_sequence": admission_sequence,
             "submitted_by": None if submitted_by is None else submitted_by.model_dump(mode="json"),
         }
-        if (
-            record.lifecycle is not TaskLifecycle.QUEUED
-        ):  # a 0.2.7 Task enters at its stored lifecycle
-            attrs["lifecycle"] = record.lifecycle.value
-        self._record("task.requested", record.task_id, attrs, text=frozen, version=2)
-        self._save_task(None, record)
+        if record.lifecycle is not TaskLifecycle.QUEUED:
+            attrs["lifecycle"] = record.lifecycle.value  # an imported one's, as it was stored
+        at = {"occurred_us": self._us(record.admitted_at)} if imported else {}
+        self._record("task.requested", record.task_id, attrs, text=frozen, version=2, **at)
+        self._save_task(None, record, moved=imported)
         for ordinal, item in enumerate(items):
             self._save_work_item(None, item, ordinal)
 
@@ -1545,7 +1577,8 @@ class DuckDbTaskControlRegistry:
             return task
 
         ended: list[TaskRecord] = []
-        verified = self._write(operation)
+        with nullcontext() if last is None else self._ending(receipt.task_id, *done):
+            verified = self._write(operation)
         if ended:
             self._refresh_projections([stopped.task_id for stopped in ended])
         return verified
@@ -1760,7 +1793,7 @@ class DuckDbTaskControlRegistry:
 
         # Keep the log guard from the durable commit through the live stop. Publication
         # acquires this same guard before checking the execution signal.
-        with held().reading():
+        with self._ending(task_id), held().reading():
             task, command = self._write(operation, control_only=True)
             if task.lifecycle is TaskLifecycle.CANCEL_REQUESTED:
                 execution_port().cancel(task.latest_execution_id)
@@ -1794,7 +1827,8 @@ class DuckDbTaskControlRegistry:
                 connection, current, observed_at=observed_at, boundary="WRITER_STOPPED"
             )
 
-        return self._write(operation, control_only=True)
+        with self._ending(task_id):
+            return self._write(operation, control_only=True)
 
     def apply_cancel(self, *, task_id: UUID, observed_at: datetime) -> TaskRecord:
         """Enact the pending cancellation under the task mutation owner.
@@ -1816,7 +1850,8 @@ class DuckDbTaskControlRegistry:
                 raise TaskTransitionRejected("task has no pending cancellation")
             return self._cancel_task(connection, current, observed_at=observed_at)
 
-        return self._write(operation)
+        with self._ending(task_id):
+            return self._write(operation)
 
     def _cancel_task(
         self,
@@ -1919,16 +1954,17 @@ class DuckDbTaskControlRegistry:
             TaskTransitionRejected: A writer holds it, or it has succeeded.
         """
         self._db_time(observed_at)
-        (ended,) = self._write(
-            lambda connection: self._supersede(
-                connection,
-                {task.task_id: task.record_hash},
-                successor_task_id,
-                observed_at,
-                code=failure_code,
-                request=next_request,
+        with self._ending(task.task_id):
+            (ended,) = self._write(
+                lambda connection: self._supersede(
+                    connection,
+                    {task.task_id: task.record_hash},
+                    successor_task_id,
+                    observed_at,
+                    code=failure_code,
+                    request=next_request,
+                )
             )
-        )
         self._refresh_projections([task.task_id])
         return ended
 
@@ -2262,9 +2298,13 @@ class DuckDbTaskControlRegistry:
         Raises:
             TaskNotFoundError: The task row is absent.
         """
-        return self._answered(
+        record = self._answered(
             ("task", task_id), lambda: self._read(lambda c: self._task_row(c, task_id))
         )
+        identity = str(record.task_id)
+        resolved_input(None, identity, identity)
+        resolved_input(None, record.record_hash, record.record_hash)
+        return record
 
     def _wakes_from(
         self, connection: sqlite3.Connection, task_id: UUID | None = None
@@ -2978,7 +3018,11 @@ class DuckDbTaskControlRegistry:
         Returns:
             The projection bound to the same task-record version as its read inputs.
         """
-        return self._answered(("projection", task_id), lambda: self._safe_projection(task_id))
+        projection = self._answered(("projection", task_id), lambda: self._safe_projection(task_id))
+        identity = str(projection.task_id)
+        resolved_input(None, identity, identity)
+        resolved_input(None, projection.task_record_hash, projection.task_record_hash)
+        return projection
 
     def board(self, task_id: UUID) -> TaskBoardSnapshot:
         """Read the task board and projection as one state of the log.

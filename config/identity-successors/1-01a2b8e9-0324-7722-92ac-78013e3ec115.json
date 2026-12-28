@@ -1,0 +1,188 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:6da77e37805828a9a0a1b181e0a658cdd120563ae1eda9b7d00efe48de332b32",
+   "successor": "blake3:b3cc1e8fbbed7d21ab1c08186b30d716621f77468ea5b299db695a8c0c09a434",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:f25d4722f342a1bc3d1dfc3b6e225ae826536a4a123f5b7b8560a778ab8239bf",
+   "successor": "blake3:be017aa50aa7e27f1bc3509b51af57bd52e8aa89715de56e9078676863c2057b",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "alpha_research.return_unit_capability",
+   "predecessor": "blake3:ef97193b2944d6b0e52af7d78f76b81c70f5455552c3eca023546870c27ffb07",
+   "successor": "blake3:f67e2f7da5a0d8a69ea1e9f03df70ed5da1a794b6507b5cc748b9fd9df84fcb9",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:f50b036f32d7ca788e23b68f5dce5133602491f651c07ff9058c6691d7705905",
+   "successor": "blake3:97f4756dfb75e5f500d6ef38e5bad0b7d4724a189e8b37def65afcc6a734936c",
+   "change": "A source of data is one declaration and one function, and its addresses, pace and key are the Host's",
+   "reason": "The development replay of the card's head and its target reads ALL EQUAL, and no stored row moves since; the four sources send the same requests at the same rate."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:eec3740e9d3282b5d2ad3d28d61d0c0f73034e169c8d2b777a7fa8f2df51efa7",
+   "successor": "blake3:b8733374b56efb361a24617a28c25646010397e3bceb7b9222a75999aa5cd7e9",
+   "change": "Find the library guidance behind a method",
+   "reason": "The factor evidence default moved to its lightweight owner with the same value. Development replay matched 47,380 records across 11 listings against the release base."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:18f26a5c70ab0cec9ca834b25a49a9c4768eec4a44fbef586cc2f8061968fae4",
+   "successor": "blake3:3817156828066f8e7aedafe3fc180e7e068c30dea5305309133ba4eee61338d3",
+   "change": "A source of data is one declaration and one function, and its addresses, pace and key are the Host's",
+   "reason": "The development replay of the card's head and its target reads ALL EQUAL, and no stored row moves since; the four sources send the same requests at the same rate."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:9e492eeaabfb300b868555b500ba94122f3b1677f47c7a7eb8eace551e6d5dfb",
+   "successor": "blake3:33aa0313715f60ec8ab13579131753ce41353a0e6ea6ff3a3ca7c16d32d38aae",
+   "change": "a restored workspace asks whether a market stands, and the pages and stops of the second landing",
+   "reason": "each role moves by its sources alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:3f3dea6fb8dc972f13c31af7c49c928409f8a174366b8cdb332643727a66098c",
+   "successor": "blake3:e1e6c160374bf712e5a1ab40455d53b2f715d103008aff233bb9b178336b522a",
+   "change": "Two changes of one role stand together: a share no list holds is fetched, and a lead on today's companies is never called better",
+   "reason": "Both sources moved these roles, each on its own branch; joined they give one value more. The joined source computes what either computed for its own inputs; the replay that proves it whole is the landing's."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:e6e378c5ec99672f9d4db87ef47ba8d6d5aafeda68abddde7355776b5aa369b0",
+   "successor": "blake3:b9dda56890966358120f8a7b527b4c4f1670dbe705cf04c28a31310a2150407f",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:6c349a38c734f2c67fecf9a17e0a06a590abb62e377504d0645f3d32efb6628f",
+   "successor": "blake3:129aadd9b2a1b5518fdd9f935f76ca731692d597428c0e902a774f5233fd96ae",
+   "change": "a command keeps what it was asked, in its own words and under its own declared options",
+   "reason": "what a command was asked is kept beside it; no number and no kept answer moves"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:0e91629045a5a1771fbf1c32da89fdd6d9c17fe8c802d3861d9451233bb59d47",
+   "successor": "blake3:161fca34f55be8146b0751542b949154c527d55f2ad3484dfbfd37e717922a48",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:231677d4f9f04344485a1b697930940aebef1bf41bd3a7dc405767324d1a1f2b",
+   "successor": "blake3:cac4f7f684350fd3ae6faa2b71ebea325c38eada538e3b726149d91d12c890d2",
+   "change": "A restored workspace's prices come in beside a share no list holds",
+   "reason": "The market store's module moved in both: its declarations stand apart so that a restore makes the store by them, and a share that no list holds is fetched into a store of its own. Each branch moved these roles by source text alone; joined they compute what either did for its own inputs, and the replay that proves it whole is the landing's."
+  },
+  {
+   "role": "product_host.research_input_capture",
+   "predecessor": "blake3:807ebacec8c3134e76fcae075b49ca878bc2ddaad62bc2060d66b5542bc0516d",
+   "successor": "blake3:dd7d06ab74840d0c170f3b162551ac1e85e545aa497af9ab6273c4e9ead55998",
+   "change": "a person's yes and a preparation are admitted at once while the Host reads the companies' reports or a list's earlier prices behind them",
+   "reason": "which Tasks an admission waits for is one rule beside the kinds; what is prepared, its inputs and its values are unchanged. The development replay reads ALL EQUAL over 47,380 records"
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:c17ccbdd2c5befb79fbc68b7bcd1544047b0667fb0d019e95c9803402bf36716",
+   "successor": "blake3:a2f4dd189df4aecce7389961f0b44b876e2376cd7153bda3ccc5957b5f115e44",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:6ab045a85b591f0ef109d73fd7ef9d1ae673feb02e1d0a9661b619b95c949899",
+   "successor": "blake3:16347de0dc1ec4c4ecd400a201810f35489cb912e61e6deab5ef88ab0f80dad2",
+   "change": "a restored workspace asks whether a market stands, and the pages and stops of the second landing",
+   "reason": "each role moves by its sources alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:7f66a866aa7f6fe57d4709b33f0cb5079c33a7d708a36debe5b3221c06cf10b7",
+   "successor": "blake3:f92d3bf1746e5be7505cb0f512bfaad6cc8302727661d5427ae5ca6dcf409811",
+   "change": "A restored workspace's prices come in beside a share no list holds",
+   "reason": "The market store's module moved in both: its declarations stand apart so that a restore makes the store by them, and a share that no list holds is fetched into a store of its own. Each branch moved these roles by source text alone; joined they compute what either did for its own inputs, and the replay that proves it whole is the landing's."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:078fd253237ac42c784f109915b582452533b5572f89cedc953fdd1d9e376121",
+   "successor": "blake3:9a5907830b6e9d9110d9093f3f9198b1a7d8a4f50311de6a95e63e15aa468581",
+   "change": "Two changes of one role stand together: a share no list holds is fetched, and a lead on today's companies is never called better",
+   "reason": "Both sources moved these roles, each on its own branch; joined they give one value more. The joined source computes what either computed for its own inputs; the replay that proves it whole is the landing's."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:9734968a43dbf0fc42c3376d1a1deffccac4535c6f4990a680604c56f964ad16",
+   "successor": "blake3:eccb28afcc131040d04af037803d5db7a1eded68ff057b34502d942b079addd7",
+   "change": "a restored workspace asks whether a market stands, and the pages and stops of the second landing",
+   "reason": "each role moves by its sources alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:3d961e8354c20e419a87dcf07bf30b498f25a3f385531e6c757514fda9be952d",
+   "successor": "blake3:1d1e11cde5fd89a007d511eb6c4ea199a0bfa3cc8a5ff22fadc90e8e3a3cb6ac",
+   "change": "a restored workspace asks whether a market stands, and the pages and stops of the second landing",
+   "reason": "each role moves by its sources alone; the development replay reads every kept value equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:bcdd17bfe5450b6f9ac38f22a71aa6214a8fa1d16b8014722497ccc36bbac2f9",
+   "successor": "blake3:00ac7d30224af690baf68dab4fc8b95eda730fc42823f6b0164c768d81ab8de4",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:bcdd17bfe5450b6f9ac38f22a71aa6214a8fa1d16b8014722497ccc36bbac2f9",
+   "successor": "blake3:00ac7d30224af690baf68dab4fc8b95eda730fc42823f6b0164c768d81ab8de4",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:5eca30115c2009e482e02195063f9134069545774ff621d1801f7ec3741f2d6d",
+   "successor": "blake3:01125e5bb32eb9204b0eb6cbd4a3be34c4447a39567d488a782c61598a4db8af",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:1e92d3efe2cafbc03108ed99cafe787ee6931e0cdb225dde74a4762e0f9a4d1e",
+   "successor": "blake3:ebdd4c062f1d89801d26e6fecf3c4c07197f355a66e93f99ee9506a6a8db338a",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:7c96f27cbb35ae92fd33f07e3f4726f1ad305b13ad28bf496189087acb7486e2",
+   "successor": "blake3:d64fbbd55df1b52b6071e38c3dfde3614ce7132db6b0f4a8d81872760c287946",
+   "change": "Every stored array says what it is for, and one that was removed to save space is told apart from a missing or damaged one",
+   "reason": "the moved roles' sources write a use beside each array and pass on the refusal of one that was let go; the bodies, their digests and every record of the development replay are equal"
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:ca1c98da9b71b2338be3cb70533d444572757ce82881dfb6130c5bf5631a46df",
+   "successor": "blake3:f80e11b3e18ec98c7c547b623bb153b8923f6eafb54549c47160f4be566471af",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:3737ff6c63b860e0b06ed1f3cb9d68a67a8ed452e5c4b2dbe35656e7cb54ee81",
+   "successor": "blake3:00b5a3924af8369f00281a57e42e757b41d7f246ea135f3f4a9f09fbe3b20e65",
+   "change": "0.3.1's second part joined into 0.3.2",
+   "reason": "each role moves by its sources alone; the replay of each part reads its kept values equal but where a card says so"
+  }
+ ]
+}

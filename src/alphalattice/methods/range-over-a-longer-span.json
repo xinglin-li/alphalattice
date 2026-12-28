@@ -1,0 +1,98 @@
+{
+ "id": "range-over-a-longer-span",
+ "version": 1,
+ "name": {
+  "en": "Return ranges over longer horizons",
+  "zh": "多日收益率区间"
+ },
+ "question": {
+  "en": "How far might the price move over a week or a month?",
+  "zh": "一周或一个月内，价格可能变动多少？"
+ },
+ "asks": {
+  "en": [
+   "weekly range",
+   "monthly range",
+   "square root of time"
+  ],
+  "zh": [
+   "一周区间",
+   "一个月会波动多少",
+   "时间平方根"
+  ]
+ },
+ "gives": {
+  "en": "An estimated return range for a week or a month.",
+  "zh": "一周或一个月的收益率估计区间。"
+ },
+ "how": {
+  "en": "Scale volatility by the square root of the number of sessions. Weight each historical quantile by the reciprocal of that square root and assign the remaining weight to the corresponding normal quantile.",
+  "zh": "将波动率乘以交易日数的平方根。历史分位数的权重为该平方根的倒数，剩余权重分配给对应的正态分位数。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Range endpoint over h sessions",
+    "zh": "h 个交易日的区间端点"
+   },
+   "tex": "q_h = \\frac{1}{\\sqrt{h}}\\, q_{\\mathrm{own}} + \\left(1 - \\frac{1}{\\sqrt{h}}\\right) q_{\\mathrm{normal}}",
+   "where": {
+    "en": "Each q is a quantile in units of volatility, drawn from historical returns or the normal distribution.",
+    "zh": "各 q 分别表示历史分位数和正态分位数，均以波动率为单位。"
+   }
+  }
+ ],
+ "numbers": {},
+ "ours": {
+  "en": "Sums of daily returns tend toward a normal distribution. AlphaLattice specifies the weighting rule.",
+  "zh": "多日收益率之和趋近正态分布。两种分位数的权重由 AlphaLattice 设定。"
+ },
+ "library": [
+  "scipy.stats.norm"
+ ],
+ "why": {
+  "en": "There are too few nonoverlapping months to estimate the quantiles directly.",
+  "zh": "互不重叠的月度样本太少，难以直接估计分位数。"
+ },
+ "aside": {
+  "en": "Estimating quantiles from overlapping monthly windows.",
+  "zh": "用重叠的月度窗口估计分位数。"
+ },
+ "assumes": {
+  "en": "Daily returns are approximately independent after adjusting for volatility.",
+  "zh": "按波动率调整后，各日收益率近似独立。"
+ },
+ "fails": {
+  "when": {
+   "en": "A trend or decline can persist for weeks.",
+   "zh": "趋势行情或下跌可能持续数周。"
+  },
+  "seen": {
+   "en": "Observed coverage falls well below the target.",
+   "zh": "实际命中率明显低于目标水平。"
+  },
+  "then": {
+   "en": "Use a one-day range and update it daily.",
+   "zh": "改用单日区间，逐日更新。"
+  }
+ },
+ "needs": {
+  "en": "The data requirements match those for the one-day range.",
+  "zh": "所需数据与单日区间相同。"
+ },
+ "parts": [
+  "own-past-range"
+ ],
+ "checked": [
+  {
+   "against": {
+    "en": "Over ten years and 470 companies, coverage was 79% at each horizon tested (one day, one week and one month).",
+    "zh": "用 470 家公司十年数据核对，单日、一周和一个月区间的命中率均为 79%。"
+   },
+   "test": null
+  }
+ ],
+ "code": [
+  "alphalattice.tools.foretell.work:_ends"
+ ]
+}

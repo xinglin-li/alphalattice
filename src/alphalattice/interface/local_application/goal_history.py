@@ -13,6 +13,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import admit, directions, experiences, history, lessons
 from alphalattice.foundation.data_layer.directions import Direction
 from alphalattice.foundation.data_layer.history_file_tries import nothing_weighed
+from alphalattice.foundation.data_layer.history_runtime import remote_spans
 from alphalattice.foundation.data_layer.history_work_facts import SENTENCE
 from alphalattice.foundation.data_layer.log import uuid7
 from alphalattice.interface.local_application.goals import (
@@ -23,6 +24,7 @@ from alphalattice.interface.local_application.goals import (
     GoalSubmission,
     is_first_use,
 )
+from alphalattice.interface.local_application.record_report import spoken
 
 _ADOPTED = {"SUPPORTS": True, "DOES_NOT_SUPPORT": False, "REJECTED": False}
 """A person's response to a conclusion, as feedback: adopted when it supports it."""
@@ -412,12 +414,15 @@ def prepare_end(goal: Goal, ending: Ending, *, prior: Goal | None = None) -> Non
 
 
 def closed(goal: Goal) -> None:
-    """Record a goal's end, lessons and private direction answers in the same unit."""
+    """Record a goal's end, lessons and private direction answers in the same unit. Where the
+    person named a receiver, an end this release prepared says there that its work is sent on."""
     held = history.opened_log()
     if held is None:
         return
     with held[0].unit() as con:
         closing = directions.take_end(con, held[1], str(goal.goal_id), goal.goal_hash)
+        if closing is not None and remote_spans() is not None:
+            closing["tell"] = spoken()
         if _close(goal, closing or {}) is not None:
             _teach(goal)
             directions.finish_end(

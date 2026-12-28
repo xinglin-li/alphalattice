@@ -21,11 +21,13 @@ from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceRe
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.store import KNOWN, newest
+from alphalattice.foundation.market_data_ops.sources.manifest import MarketProfile
 from alphalattice.kernel import storage
 
 from .world import (
     MARKET_OBSERVED,
     _record_admission_summary,
+    asked_listing,
     world_listing,
 )
 
@@ -131,6 +133,19 @@ def admit_companies(
                 )
             )
     return {"rows": rows}
+
+
+def name_asked(profile: MarketProfile, names: Mapping[str, str]) -> None:
+    """Write to world what a statement needs of companies no list holds: the basis the prices of
+    `profile`'s provider come in, and each company's name, by its listing."""
+    if (port := history.store()) is None:
+        return
+    with port.writing() as lake:
+        _define_basis(profile.provider, profile.daily_price_basis)
+        lineage = port.log.require_lineage("provider", profile.provider)
+        with port.admitting():
+            known = f'{port.log.clock()} AS "{KNOWN}"'
+            _name(port, lake, lineage, {asked_listing(one): names[one] for one in names}, known)
 
 
 def _utc_stamp(value: str) -> datetime:

@@ -56,7 +56,8 @@ def read_workbench_data(
         the day it goes to; how many filings are held; and every company of the list, with why
         it is not used where it is not and the years of prices of one that has too few, or on a
         list that takes young companies the sessions it has traded and the first day it can be
-        ranked. Nothing but its status before the first prices are in.
+        ranked. Before the first prices are in, its status alone. Beside either, what the person's
+        own sources hold (`source_rows.kept_tables`).
     """
     if set(query) - {"language"}:
         raise LocalWebError("workbench.query_field_unknown")
@@ -73,7 +74,8 @@ def read_workbench_data(
     if (held := operations.todays.get(key)) is None:
         held = operations.readbacks.read(key, lambda: _composed(operations, now, language))
         operations.todays[key] = held
-    return held
+    plugins = operations.plugins  # what the person's own sources hold moves none of the above
+    return held | {"sources": [] if plugins is None else plugins.kept_tables()}
 
 
 def _composed(operations: _PortfolioOperationsCore, now: datetime, language: str) -> dict[str, Any]:

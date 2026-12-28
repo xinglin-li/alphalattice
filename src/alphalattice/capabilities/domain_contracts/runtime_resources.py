@@ -9,7 +9,10 @@ from pathlib import Path
 from typing import Any, Final
 
 REFUSAL_WORDS_RESOURCE: Final = "src/alphalattice/interface/local_application/refusal_words.json"
+REQUESTS_RESOURCE: Final = "src/alphalattice/interface/local_application/requests.json"
+"""What a person says for each command, what each family does not answer and the requests table."""
 RUNTIME_MANIFEST: Final = "config/release/runtime-resources.json"
+SCRIPT_LIBRARIES_RESOURCE: Final = "src/alphalattice/foundation/resources/script-libraries.json"
 
 
 _RESOURCES_HELD = 64

@@ -17,7 +17,7 @@ from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
-from functools import partial
+from functools import cache, partial
 from pathlib import Path
 from typing import Any, Final, Literal, Self, cast
 from uuid import UUID
@@ -185,6 +185,9 @@ from alphalattice.interface.local_application.evidence_cro import (
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.interface.local_application.report_lines import short_line
+from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
+    ADVANCEMENT_TASK_KIND,
+)
 from alphalattice.investment.portfolio_strategy_lab.application.finalization import (
     ValidatedPortfolioHandoff,
 )
@@ -503,53 +506,11 @@ _NO_BOOK_NAMED = (
     "result). A book is named by "
     "`experiment_task_id` with `experiment_receipt_hash` and `portfolio_session`, by "
     "`update_task_id`, by `handoff_hash` or by `result_hash`; a preparation's `packet_<unit>` "
-    "request writes the whole selector, its `task_id` and `evidence_unit_id` beside the book, "
-    "and its `analyst_bundle_<unit>` the Analyst's bundle request; an experiment's readback "
-    "offers its `cro_bundle`. The `history` request lists the workspace's books."
+    "request names the whole selector, its `task_id` and `evidence_unit_id`. "
+    "The `history` request lists the workspace's books."
 )
 _DOCUMENTS_PAGE = 50
 """Retained documents a page of `EVIDENCE_DOCUMENTS` lists (A6): the Local Web's table page."""
-
-_BUNDLE_FIELDS = frozenset(
-    {
-        "result_hash",
-        "handoff_hash",
-        "update_task_id",
-        "update_publication_hash",
-        "position_basis",
-        "experiment_task_id",
-        "experiment_receipt_hash",
-        "portfolio_session",
-        "task_id",
-        "evidence_unit_id",
-    }
-)
-
-
-def with_analyst_bundles(requests: dict[str, dict[str, str]]) -> dict[str, dict[str, str]]:
-    """Each packet request with the Analyst's bundle request beside it.
-
-    `packet` and `packet_<unit>` gain `analyst_bundle` and `analyst_bundle_<unit>`: the same
-    book, Task and unit as `AGENT_BUNDLE_PREPARE` for the Analyst, the bundle's directory left
-    to choose, so a lead never assembles the selector itself.
-
-    Args:
-        requests: The next requests an answer offers.
-
-    Returns:
-        The same requests with a bundle request beside each packet request.
-    """
-    found = dict(requests)
-    for name, request in requests.items():
-        if request.get("operation") == "EVIDENCE_PACKET" and (
-            name == "packet" or name.startswith("packet_")
-        ):
-            found["analyst_bundle" + name.removeprefix("packet")] = {
-                "operation": "AGENT_BUNDLE_PREPARE",
-                "agent_role": "ANALYST",
-                **{key: value for key, value in request.items() if key in _BUNDLE_FIELDS},
-            }
-    return found
 
 
 @dataclass(frozen=True, slots=True)
@@ -571,13 +532,6 @@ def _of_two_days(key: str, asked: str, newest: str) -> str:
     return cast(str, worded(f"evidence_review.{key}")).format(asked=asked, newest=newest)
 
 
-def _review_start(update: Mapping[str, object]) -> dict[str, Any]:
-    """The start of the review an update's newest book gets."""
-    from .research_experiment_plan import review_road_start  # lazy: the offers' owner
-
-    return review_road_start(str(update["task_id"]), str(update["strategy_package_id"]))
-
-
 @dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     """What asking for a refresh or a review produced, without waiting for any of it."""
@@ -590,7 +544,7 @@ class ReviewOutcome:
     evidence_as_of: datetime | None = None
     """The cutoff the preparation answers as of -- the original one on a reuse."""
     failure_code: str | None = None
-    next_requests: dict[str, dict[str, str]] | None = None
+    next_requests: dict[str, dict[str, Any]] | None = None
     evidence_unit_id: str | None = None
     """The coverage unit a submitted answer was for, when it was for one."""
     answer: dict[str, object] | None = None
@@ -1283,6 +1237,10 @@ class EvidenceReviewApplication:
     """The delegation an offered install's setup is admitted under now for this caller, by the
     install's own admission (its owner supplies it); None where that install would be refused."""
     update_held: Callable[[str], bool] = lambda _task: False
+    active_review_book: Callable[[str], tuple[str, str] | None] = lambda _result: None
+    open_review_road: Callable[[str, str | None, str | None], str | None] = (
+        lambda _package, _update, _book: None
+    )
     """Whether an open review road holds this update Task now, read fresh from the Host's road
     ledger (its owner supplies it); unsupplied, no road holds one, so its review is refused."""
     _unit_obligation_cache: dict[
@@ -2378,11 +2336,74 @@ class EvidenceReviewApplication:
             ),
         )
 
+    def review_offer(
+        self,
+        selector: BookSelector | None,
+        *,
+        book: SealedBook | None = None,
+        read_newest: Callable[[UUID], dict[str, object]] | None = None,
+    ) -> dict[str, dict[str, Any]]:
+        """Read the one way onto an available review road for this sealed subject."""
+        chosen = self.default_selector(selector)
+        if chosen is None or not self.has_evidence_authority:
+            return {}
+        if chosen.update_task_id is None and chosen.result_hash is None:
+            return {}
+        update, book_task = None, None
+        if chosen.update_task_id is not None:
+            book = book if book is not None else self.opened(chosen)
+            subject = None if book is None else book.update_subject
+            if (
+                subject is None
+                or subject.update_task_id != chosen.update_task_id
+                or subject.position_basis != chosen.position_basis
+            ):
+                return {}
+            task = self.session.task_control_registry.task(subject.update_task_id)
+            if task.task_kind != ADVANCEMENT_TASK_KIND:
+                return {}
+            newest = (read_newest or self._newest_book)(subject.update_task_id)
+            raw = newest.get("publication")
+            if not isinstance(raw, dict) or newest.get("publication_is_previous") is not False:
+                return {}
+            # Both the exact book read and the road derive basis from this publication.
+            if (
+                raw.get("publication_hash") or raw.get("content_hash")
+            ) != subject.update_publication_hash:
+                return {}
+            package, update = subject.strategy_package_id, str(subject.update_task_id)
+        else:
+            assert chosen.result_hash is not None
+            active = self.active_review_book(chosen.result_hash)
+            if active is None:
+                return {}
+            package, book_task = active
+            book = book if book is not None else self.opened(chosen)
+        if book is None:
+            return {}
+        days = self._review_days(None)
+        if any(
+            self._book_publications(book, group) for group in ((None,) if days is None else days)
+        ):
+            return {}
+        if (road_id := self.open_review_road(package, update, book_task)) is not None:
+            return {"review": {"operation": "ROAD_RUN", "road_id": road_id}}
+        from .research_experiment_plan import review_road_start  # lazy: the road's input shape
+
+        return {"review": review_road_start(update, package, book_task_id=book_task)}
+
     def preview_evidence(
-        self, selector: BookSelector | None = None, *, caller: str = "HUMAN"
+        self, selector: BookSelector | None = None, *, caller: str = "HUMAN", name_day: bool = True
     ) -> dict[str, object]:
         """Explain source preparation independently of optional managed inference."""
         from .retrieval_recipe import retrieval_recipe_view  # lazy: not at start
+
+        read_newest = cache(self._newest_book)
+
+        def said(body: dict[str, object]) -> dict[str, object]:
+            return (
+                self.said_of_its_day(selector, body, read_newest=read_newest) if name_day else body
+            )
 
         self.refresh_source()
         chosen = self._review_selector(selector)
@@ -2399,22 +2420,30 @@ class EvidenceReviewApplication:
                 listings=None if opened is None else book_listing_count(opened),
                 scope=self._acquisition_scope,
             )
-            return self._delegated_install(missing, caller)
+            return said(self._delegated_install(missing, caller))
         adapter = self.evidence_task_adapter
         if adapter is None or self.evidence_publications is None:
-            absent = adapter_absent(self.workspace, chosen, self.opened(chosen))
-            return self._delegated_install(absent, caller)
-        if matter_selection_retired(self.evidence_policy.matter_selection):
-            return {
-                "status": "EVIDENCE_PREREQUISITES_MISSING",
-                "failure_code": "alternative_evidence.matter_selection_policy_retired",
-                "explanation": RETIRED_SELECTION_EXPLANATION,
-                "next_action": "REINSTALL_THE_AUTHORITY_UNDER_THE_INTEGRATED_SELECTION",
-                "next_requests": {"workspace": {"operation": "WORKSPACE_SHOW"}},
-                "setup": evidence_setup(self.workspace, rebind=True),
-                "matter_selection": self.evidence_policy.matter_selection_view(),
-                "claim": "No Task, acquisition or model work performed.",
+            sealed = self.opened(chosen)
+            absent = adapter_absent(self.workspace, chosen, sealed)
+            offered = cast(dict[str, object], absent.get("next_requests") or {})
+            absent["next_requests"] = {
+                **offered,
+                **self.review_offer(chosen, book=sealed, read_newest=read_newest),
             }
+            return said(self._delegated_install(absent, caller))
+        if matter_selection_retired(self.evidence_policy.matter_selection):
+            return said(
+                {
+                    "status": "EVIDENCE_PREREQUISITES_MISSING",
+                    "failure_code": "alternative_evidence.matter_selection_policy_retired",
+                    "explanation": RETIRED_SELECTION_EXPLANATION,
+                    "next_action": "REINSTALL_THE_AUTHORITY_UNDER_THE_INTEGRATED_SELECTION",
+                    "next_requests": {"workspace": {"operation": "WORKSPACE_SHOW"}},
+                    "setup": evidence_setup(self.workspace, rebind=True),
+                    "matter_selection": self.evidence_policy.matter_selection_view(),
+                    "claim": "No Task, acquisition or model work performed.",
+                }
+            )
         now = self.clock()
         coverage = self.resolve_coverage(chosen, evidence_as_of=now, prepare_only=True, resume=True)
         resolved, run = coverage.resolved, coverage.run
@@ -2523,7 +2552,7 @@ class EvidenceReviewApplication:
                 "preparation_binding_hash": intent,
             }
         units_word = "unit" if len(run.units) == 1 else "units"
-        return {
+        body: dict[str, object] = {
             "status": "EVIDENCE_PREPARATION_READY"
             if source_ready
             else "EVIDENCE_PREREQUISITES_MISSING",
@@ -2587,7 +2616,10 @@ class EvidenceReviewApplication:
                     if unit["prepared_task_id"] is not None
                 ]
             ),
-            "next_requests": with_analyst_bundles(unanswered(next_requests, coverage.answered)),
+            "next_requests": {
+                **unanswered(next_requests, coverage.answered),
+                **self.review_offer(chosen, book=resolved.book, read_newest=read_newest),
+            },
             "claim": (
                 "Preview performs no acquisition and grants no source/network permission. "
                 "Preparation revalidates current authority and dates at submission; the "
@@ -2595,6 +2627,7 @@ class EvidenceReviewApplication:
                 "it prepares as of the moment it is submitted."
             ),
         }
+        return said(body)
 
     def _acquisition_scope(self, issuers: int) -> dict[str, object]:
         """What official acquisition of a book's issuers takes under the workspace's consent."""
@@ -2673,19 +2706,9 @@ class EvidenceReviewApplication:
             return ReviewOutcome(
                 disposition="REFUSED_MODEL_AUTHORITY_NOT_ADMITTED",
                 failure_code="evidence_review.model_authority_not_admitted",
-                detail=(
-                    "The product runs no model of its own: an agent answers the Analyst's "
-                    "packet through its bundle (bundle prepare). Saved evidence and "
-                    "reviews remain readable."
-                ),
-                # The request the words name, the book filled.
-                next_requests={
-                    "analyst_bundle": {
-                        "operation": "AGENT_BUNDLE_PREPARE",
-                        "agent_role": "ANALYST",
-                        **chosen.request_fields(),
-                    }
-                },
+                detail=cast(str, worded("evidence_review.model_authority_analyst.detail")),
+                next_requests=self.review_offer(chosen)
+                or {"evidence_state": {"operation": "EVIDENCE_CRO", **chosen.request_fields()}},
             )
         if self.evidence_task_adapter is None or self.evidence_publications is None:
             return ReviewOutcome(
@@ -3166,30 +3189,30 @@ class EvidenceReviewApplication:
         run = None if adapter is None else adapter.run_of(task)
         if run is None:
             packet = {"operation": "EVIDENCE_PACKET", **fields, "task_id": str(task_id)}
-            return with_analyst_bundles({"packet": packet})
+            return {"packet": packet}
         answered = answered_units(self, run)
-        return with_analyst_bundles(
-            {
-                f"packet_{unit.unit_id}": {
-                    "operation": "EVIDENCE_PACKET",
-                    **fields,
-                    "task_id": str(task_id),
-                    "evidence_unit_id": unit.unit_id,
-                }
-                for unit in run.units
-                if unit.unit_id not in answered
+        return {
+            f"packet_{unit.unit_id}": {
+                "operation": "EVIDENCE_PACKET",
+                **fields,
+                "task_id": str(task_id),
+                "evidence_unit_id": unit.unit_id,
             }
-        )
+            for unit in run.units
+            if unit.unit_id not in answered
+        }
 
     def said_of_its_day(
-        self, selector: BookSelector | None, body: dict[str, object]
+        self,
+        selector: BookSelector | None,
+        body: dict[str, object],
+        *,
+        read_newest: Callable[[UUID], dict[str, object]] | None = None,
     ) -> dict[str, object]:
-        """An answer about a book, which says first, where a later day of the book's own update
-        replaced it, that no review will take it, and offers the update's review beside what it
-        offered; any other answer as it is."""
+        """Name the later day that replaced this book beside its own readbacks."""
         if selector is None or selector.update_task_id is None:
             return body
-        newest = self._newest_book(selector.update_task_id)
+        newest = (read_newest or self._newest_book)(selector.update_task_id)
         said = cast(dict[str, Any], newest.get("update") or {})
         replaced = {
             day["review_selector"]["update_publication_hash"]: day["entry_session"]
@@ -3203,11 +3226,9 @@ class EvidenceReviewApplication:
         if (asked := replaced.get(named)) is None:
             return body
         words = _of_two_days("day_was_replaced", asked, said["entry_session"])
-        offered = cast(dict[str, object], body.get("next_requests") or {})
         return {
             **body,
             "detail": " ".join(filter(None, (words, cast("str | None", body.get("detail"))))),
-            "next_requests": {"review": _review_start(newest), **offered},
         }
 
     def _newest_book(self, update_task_id: UUID) -> dict[str, object]:
@@ -3243,7 +3264,7 @@ class EvidenceReviewApplication:
                     ),
                     evidence_as_of=run.evidence_as_of,
                     failure_code=REPLACED_DAY,
-                    next_requests={"review": _review_start(newest)},
+                    next_requests=self._replacement_review_offer(newest) or {"preview": preview},
                 )
         moved = adapter.binding_changes(claimed, run, policy=self.evidence_policy)
         detail = (
@@ -3258,6 +3279,22 @@ class EvidenceReviewApplication:
             failure_code="alternative_evidence.preparation_binding_changed",
             next_requests={"preview": preview},
         )
+
+    def _replacement_review_offer(self, newest: dict[str, object]) -> dict[str, dict[str, Any]]:
+        """Offer the road for the exact replacement under the usual current-book rules."""
+        selector = newest.get("review_selector")
+        if not isinstance(selector, dict) or newest.get("publication_is_previous") is not False:
+            return {}
+        chosen = BookSelector(
+            **(selector | {"update_task_id": UUID(str(selector["update_task_id"]))})
+        )
+        try:
+            book = self._open_book(
+                replace(self.inputs(), read_update=lambda _task, _name: newest), chosen
+            )
+        except (PortfolioEvidenceReviewError, TaskNotFoundError):
+            return {}
+        return self.review_offer(chosen, book=book, read_newest=lambda _: newest)
 
     def _completed_task(self, input_hash: str, plan_hash: str) -> TaskRecord | None:
         """The SUCCEEDED Task admitted for exactly this input and plan, if any."""
@@ -3472,19 +3509,9 @@ class EvidenceReviewApplication:
             return ReviewOutcome(
                 disposition="REFUSED_MODEL_AUTHORITY_NOT_ADMITTED",
                 failure_code="evidence_review.model_authority_not_admitted",
-                detail=(
-                    "The product runs no model of its own: an agent answers the CRO's "
-                    "dossier through its bundle (bundle prepare). Saved reviews "
-                    "remain readable."
-                ),
-                # The request the words name, the book filled.
-                next_requests={
-                    "cro_bundle": {
-                        "operation": "AGENT_BUNDLE_PREPARE",
-                        "agent_role": "CRO",
-                        **chosen.request_fields(),
-                    }
-                },
+                detail=cast(str, worded("evidence_review.model_authority_cro.detail")),
+                next_requests=self.review_offer(chosen)
+                or {"evidence_state": {"operation": "EVIDENCE_CRO", **chosen.request_fields()}},
             )
         reviewer = actor or self.review_actor
         if reviewer is None:
@@ -3515,8 +3542,6 @@ class EvidenceReviewApplication:
         subject = dossier.update_subject
         if subject is None:
             return None
-        from .research_experiment_plan import review_road_start  # lazy: the offers' owner
-
         task = str(subject.update_task_id)
         if self.update_held(task):
             return None
@@ -3525,11 +3550,7 @@ class EvidenceReviewApplication:
             disposition="REFUSED_REVIEW_NEEDS_ITS_ROAD",
             failure_code=code,
             detail=str(refusal_words(code)["detail"]),
-            # The road's start nests its inputs one level, as every ROAD_RUN request does.
-            next_requests=cast(
-                "dict[str, dict[str, str]]",
-                {"review": review_road_start(task, subject.strategy_package_id)},
-            ),
+            next_requests=self.review_offer(self._selector_for_dossier(dossier)),
         )
 
     def _carry_forward(

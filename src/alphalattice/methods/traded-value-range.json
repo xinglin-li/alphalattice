@@ -1,0 +1,82 @@
+{
+ "id": "traded-value-range",
+ "version": 1,
+ "name": {
+  "en": "Forecast range for daily traded value",
+  "zh": "日均成交额预测区间"
+ },
+ "question": {
+  "en": "How much might trade in the next session?",
+  "zh": "下一个交易日的成交额可能是多少？"
+ },
+ "asks": {
+  "en": [
+   "volume forecast",
+   "liquidity tomorrow"
+  ],
+  "zh": [
+   "成交额预测",
+   "明天成交量"
+  ]
+ },
+ "gives": {
+  "en": "An estimated range for average daily traded value over the forecast period.",
+  "zh": "预测期内日均成交额的估计区间。"
+ },
+ "how": {
+  "en": "Compute an exponentially weighted mean of log daily traded value with decay {decay}. For the last {tail} periods, subtract the prior log estimate from the log of each period’s daily average. Add the {low:.0%} quantile, median and {high:.0%} quantile of these errors to the current log estimate and convert back to monetary units.",
+  "zh": "对每日成交额取对数，按衰减系数 {decay} 计算指数加权均值。取最近 {tail} 个区间，计算各区间日均成交额的对数与期初估计值之差。将差值的 {low:.0%} 分位数、中位数和 {high:.0%} 分位数分别加到当前估计值上，再换算为成交额。"
+ },
+ "numbers": {
+  "decay": "alphalattice.investment.risk_research.contracts:DEFAULT_EWMA_DECAY",
+  "tail": "alphalattice.tools.foretell.work:TAIL",
+  "low": "alphalattice.tools.foretell.work:ENDS.0",
+  "high": "alphalattice.tools.foretell.work:ENDS.1"
+ },
+ "ours": {
+  "en": "A method like the return range’s is applied to the log of traded value.",
+  "zh": "用与收益率区间相似的方法估计成交额的对数区间。"
+ },
+ "why": {
+  "en": "Taking logs reduces the skew in traded values.",
+  "zh": "成交额分布偏斜，取对数后较为对称。"
+ },
+ "aside": {
+  "en": "Last month’s average alone gives no range.",
+  "zh": "近月均值无法给出区间。"
+ },
+ "assumes": {
+  "en": "The distribution of traded value is stable after adjusting for changes in its level.",
+  "zh": "假定扣除水平变化后，成交额的分布相近。"
+ },
+ "fails": {
+  "when": {
+   "en": "Earnings announcements, index changes and holidays can affect volume.",
+   "zh": "财报发布、指数调整和节假日前后，成交额可能出现异常。"
+  },
+  "seen": {
+   "en": "Actual traded value falls well outside the range.",
+   "zh": "实际成交额远超预测区间。"
+  },
+  "then": {
+   "en": "Check the event calendar for the same dates.",
+   "zh": "核对同期事件日历。"
+  }
+ },
+ "needs": {
+  "en": "The data requirements match those for the one-day range.",
+  "zh": "所需数据与单日区间相同。"
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The forecast has yet to be checked against realized values.",
+    "zh": "尚未用实际成交额核对预测区间。"
+   },
+   "test": null
+  }
+ ],
+ "code": [
+  "alphalattice.tools.foretell.work:_traded"
+ ]
+}

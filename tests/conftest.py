@@ -44,6 +44,7 @@ from devtools.evaluation.round_trip import (
 from devtools.evaluation.round_trip import (
     plan_admission_problem as observed_plan_admission_problem,
 )
+from devtools.pipeline import run_below_the_person
 from devtools.testing import isolation, lock_order
 from devtools.testing.collection import CONTRACT as LAYER_CONTRACT
 from devtools.testing.collection import LANE_CONTRACT
@@ -58,6 +59,8 @@ except ModuleNotFoundError as missing:  # a test's own small checkout, built wit
     def declare_github(items: Iterable[Any], lane_contract: Callable[[Any], str | None]) -> None:
         """A checkout without the export's rules publishes nothing, so no test in it is GitHub's."""
 
+
+run_below_the_person()  # before a run starts its workers, which take this process's class
 
 # Initial conftests import shared fixtures before pytest_sessionstart makes this process's roots in
 # its basetemp. Until then they are named, never made, so a run stopped before its session starts
@@ -116,6 +119,22 @@ def _interpreter_leak(item: pytest.Item) -> str:
     before = item.stash.get(_INTERPRETER, None)
     restored = item.stash.get(_RESTORED, set())
     return "" if before is None else isolation.interpreter_leak(item.nodeid, before, restored)
+
+
+def _host_leak(item: pytest.Item, nextitem: pytest.Item | None) -> str:
+    """What a finished test left of a Host in its process, every fixture's teardown done; "" when
+    it left nothing. A history still recording is a wider fixture's until its module's last test;
+    with none, no Host is open and none of its workers runs. Either is ended here, so the test
+    that left it fails and never a later one."""
+    history = sys.modules.get("alphalattice.foundation.data_layer.history_runtime")
+    if history is not None and history.recording():
+        if nextitem is not None and nextitem.path == item.path:
+            return ""
+        root = Path(history._open["root"]).name
+        history.close_history()
+        leaks = [isolation.history_leak(f"a wider fixture of {item.path.name}", root, True)]
+        return "; ".join(filter(None, [*leaks, isolation.workers_leak(item.nodeid)]))
+    return isolation.workers_leak(item.nodeid)
 
 
 def _unit_contract(request: pytest.FixtureRequest) -> bool:
@@ -179,7 +198,12 @@ def _one_machine_per_test(request: pytest.FixtureRequest) -> Iterator[None]:
     from alphalattice.foundation.data_layer import history_runtime as history
 
     if history.recording():
+        held = {name: history._open.get(name) for name in ("workspace", "provider_series")}
         yield
+        # A Host the test opened beside the wider fixture's bound the history to its own
+        # workspace; the fixture's Host reads its own again.
+        if history.recording():
+            history._open.update(held)
         return
     history.close_history()
     assert environment.DATA_ROOT is not None
@@ -1117,9 +1141,11 @@ def pytest_runtest_teardown(item: pytest.Item, nextitem: pytest.Item | None) -> 
         yield
     except BaseException:
         _interpreter_leak(item)  # put back; a fixture teardown failure keeps its diagnostics
+        _host_leak(item, nextitem)
         raise
     else:
-        if leak := _interpreter_leak(item):  # the test that leaked fails, never a later one
+        # The test that leaked fails, never a later one.
+        if leak := "; ".join(filter(None, [_interpreter_leak(item), _host_leak(item, nextitem)])):
             raise AssertionError(leak)
         factory = item.config._tmp_path_factory  # type: ignore[attr-defined]
         if not passed or factory._retention_policy != "failed":
@@ -1149,6 +1175,8 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
 
 def _remove_process_root(root: Path) -> None:
     """Remove a clean session's process root, or fail its cleanup naming what stayed."""
+    if log := sys.modules.get("alphalattice.foundation.data_layer.log"):
+        log.release_committed_log()  # the process keeps its last reader of a log in this root
     if left := evaluation.golden_workspaces.remove_tree(root, root.parent):
         raise RuntimeError(f"process root not removed: {'; '.join(left)[:2000]}")
 

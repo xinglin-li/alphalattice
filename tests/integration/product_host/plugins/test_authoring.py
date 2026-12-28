@@ -186,7 +186,7 @@ def test_verify_names_each_fault_with_what_to_change(
     unproved = {"memory_cap": UNPROVED["memory_cap"]} if case == "memory-unproved" else {}
     assert tuple(answer["passed"]) == tuple(c for c in CHECKS[:passed] if c not in unproved)
     assert answer.get("unproved", {}) == unproved
-    guide = PLUGIN_GUIDE.read_text(encoding="utf-8")
+    guide = PLUGIN_GUIDE.read_text(encoding="utf-8").partition("## Verify failures")[2]
     if code is None:
         assert set(
             re.findall(r"(?m)^\| `((?:plugin_verify|task_control)\.[a-z_]+)` \|", guide)

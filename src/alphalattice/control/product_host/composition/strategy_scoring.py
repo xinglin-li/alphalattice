@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -320,6 +320,9 @@ class StrategyScoringApplication:
         ]
         | None
     ) = None
+    named_elsewhere: Callable[[], Collection[str]] = tuple
+    """What the workspace's manifest or a person's input pin names, heads of windows too: the
+    Host's storage answers it, so a window one of them names is held."""
 
     @property
     def manifest(self) -> ResearchWorkspaceManifest:
@@ -913,6 +916,7 @@ class StrategyScoringApplication:
         columns = workspace_observation_history_columns(prepared)
         with self.session.mutation_gate.hold():
             self.store.publish_workspace_observation_history(
+                named_elsewhere=self.named_elsewhere,
                 scope_hash=scope_hash,
                 selection_hash=selection_hash,
                 dependency_prefix_hash=prepared.dependency_prefix_hash,
