@@ -2687,6 +2687,12 @@ def _table(body: Mapping[str, Any], room: int) -> tuple[dict[str, Any], list[str
     return (table, marks) if _size(table) + _size(marks) <= room else ({}, [])
 
 
+def _is_step(value: dict[str, Any], path: str) -> bool:
+    """Whether a part is one next step, which is taken as it stands: a view shows it whole or
+    names it, never without its tool's name or one of its fields."""
+    return "mcp_tool" in value or path.rpartition(".")[0].endswith("next_requests")
+
+
 def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict[str, Any]:
     """One drawing of ``compact_display`` within ``budget`` bytes by its own tally."""
     remaining = 300
@@ -2755,6 +2761,11 @@ def _compact(body: Any, budget: int, section: str, omissions: list[str]) -> dict
                 )
                 tail = mark(rest, {"_omitted": "list_tail"})
                 return {**tail, "item_count": len(value), "preview": leading}
+        if depth and isinstance(value, dict) and _is_step(value, path):
+            if (size := _size(value)) > room():
+                return mark(path, {"_omitted": "collection", "item_count": len(value)})
+            spent += size
+            return value
         # Each part shown keeps a mark's room until it is drawn; one more for this one's own.
         fits = max(0, room() // _MARK_BYTES - 1)
         if (not (available and fits) and value) or depth > 6:
