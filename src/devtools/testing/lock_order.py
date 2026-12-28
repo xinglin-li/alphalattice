@@ -101,6 +101,7 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.company_days._READING",
         "control.product_host.composition.native_usage_reader.NativeUsageReader._reading",
         "control.product_host.composition.strategy_day_operations._ONE_EXPORT",
+        "control.product_host.strategies.kept_tables._making",
         "evidence.alternative_evidence.storage.filing_notices._BINDING",
         "evidence.alternative_evidence.storage.world._ADMITTING",
         "foundation.data_layer.asking.StatementReader._turn",  # its `waits` publishes first

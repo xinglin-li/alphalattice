@@ -41,6 +41,7 @@ from alphalattice.control.product_host.composition.strategy_judge_task import (
     example_has_years,
     few,
 )
+from alphalattice.control.product_host.composition.strategy_scorecards import rule_said
 from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_JUDGE_TASK_KIND,
     YEARS_BEHIND_TASK_KIND,
@@ -307,7 +308,7 @@ def _judged_file(scorecard: Mapping[str, Any], result: StandingResult) -> Strate
     if (traded := ours.get("traded_a_year")) is not None:  # said only of a year or more
         figures["turnover"] = traded / TRADING_SESSIONS_PER_YEAR
     figures["excess"] = result.lead
-    days = judged["days"]
+    days, rule = judged["days"], scorecard.get("rule")
     came = zip(days, *(judged["came_to"][book] for book in ("strategy", "list")), strict=True)
     return Strategy(
         key="",
@@ -323,8 +324,8 @@ def _judged_file(scorecard: Mapping[str, Any], result: StandingResult) -> Strate
         last=days[-1],
         sessions=len(days),
         held=len(judged["last_book"]["names"]),
-        picks=None,
-        leaves=None,
+        picks=None if rule is None else rule["names"],
+        leaves=None if rule is None else rule["keep"],
         weights=None,
         parts=len(scorecard["last_book"]["parts"]),
         scores=(),
@@ -334,6 +335,8 @@ def _judged_file(scorecard: Mapping[str, Any], result: StandingResult) -> Strate
         against="list",
         priced=scorecard.get("priced"),
         shut=scorecard["span"].get("prices_through", ""),
+        rule=None if rule is None else {**rule, "in_words": rule_said(rule)},
+        tables=tuple(scorecard.get("tables", ())),
     )
 
 

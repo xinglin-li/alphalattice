@@ -66,6 +66,9 @@ class Strategy:
         waits: What the judgement of a file waits for, by the key of its words; empty for none.
         robust: What stands beside that word and never moves it: its lead had trading cost more,
             and the days since its bytes were first recorded.
+        rule: Of a file that is a rule over a table's column, what it declares, with its sentence
+            `in_words` by language; None of any other.
+        tables: The kept tables a file reads, by name.
     """
 
     key: str
@@ -93,6 +96,8 @@ class Strategy:
     shut: str = ""
     waits: str = ""
     robust: Mapping[str, Any] = field(default_factory=dict)
+    rule: Mapping[str, Any] | None = None
+    tables: Sequence[str] = ()
 
 
 def strategy_page(strategies: Sequence[Strategy], language: Language) -> dict[str, Any]:
@@ -349,7 +354,11 @@ def _known(kind: str, names: Sequence[str | None], language: Language) -> list[s
 def _said(one: Strategy, language: Language) -> str:
     """What it does, in one sentence: what it picks and by what measure, how it weighs them, how
     often it changes and when one leaves. A rule its record does not hold is a clause left out. A
-    strategy file not judged yet says that its rules are its own to read."""
+    strategy file not judged yet says that its rules are its own to read, and one that is a rule
+    over a table's column says that rule."""
+    if one.rule is not None:
+        said: str = one.rule["in_words"]["zh-CN" if language == "zh" else "en"]
+        return said.replace("`", "")  # an agent's mark for a name, which no page shows
     if one.held is None:
         return _word("said.file", language)
     measures = _known("score", one.scores, language)
@@ -385,10 +394,13 @@ def _built(one: Strategy, language: Language) -> list[dict[str, Any]]:
     traded, paid = one.figures.get("turnover"), one.cost
     said = {
         "signals": " + ".join(_known("score", one.scores, language)),
+        "tables": ", ".join(one.tables),
         "picks": "" if one.picks is None else _word("picked", language, n=one.picks),
         "leaves": "" if one.leaves is None else _word("left", language, n=one.leaves),
         "weighs": "".join(_known("weights", [one.weights], language)),
-        "trades": ""
+        "trades": _word(f"trades.{one.rule['days']}", language)
+        if one.rule is not None
+        else ""
         if not one.parts
         else _word("daily", language)
         if one.parts == 1

@@ -15,7 +15,7 @@ import pytest
 
 from alphalattice.control.product_host.composition import agent_tables
 from alphalattice.foundation.data_layer import history, table_rows, tables
-from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.log import HostLog, hold
 from alphalattice.foundation.data_layer.root import create_data_root
 from alphalattice.foundation.market_data_ops.storage.duckdb import RawMarket
 from alphalattice.interface.local_application.cli_contract import (
@@ -103,6 +103,21 @@ def test_a_kept_table_comes_back_as_it_was_made(host, monkeypatch):
     assert turned.moved is False
     other = dict(rows.columns)
     assert agent_tables.keep_table(host, "mine", other, rows.steps, rows.through).moved is True
+    assert not list((host.root / "staging").iterdir())
+
+
+@pytest.mark.proves("product_host.a_table_goes_through_the_host_and_comes_back")
+def test_a_table_being_made_is_held_from_a_hosts_start(host, monkeypatch):
+    """A start clears the staging nobody holds, and may run beside the first question."""
+    read, held = history.read_table, []
+
+    def read_table(*, to: Any, **how: Any) -> dict[str, Any]:
+        held.append(hold(to.parent.with_suffix(".lock")) is None)
+        return read(to=to, **how)
+
+    monkeypatch.setattr(history, "read_table", read_table)
+    agent_tables.rows_of(host, "SELECT * FROM price")
+    assert held == [True]
     assert not list((host.root / "staging").iterdir())
 
 

@@ -42,6 +42,8 @@ UNHELD: Final = timedelta(days=7)
 """How long a body no live reference holds is kept after its production, or after the end of its
 last reference where that is later: log.sql's rule, so a result a caller has not yet rooted
 survives its producer's next steps, and one just let go its last reader."""
+JUDGED: Final = timedelta(days=30)
+"""How long a try's own hold on the tables it was judged on outlasts its verdict."""
 TABLE: Final = "block_table"
 """The type of a table an agent's blocks made (data_layer.tables)."""
 SCRIPT: Final = "script_text"
@@ -201,6 +203,24 @@ def unheld(read: Read, before_us: int) -> list[tuple[str, str]]:
         (before_us, before_us),
     )
     return [(str(row[0]), str(row[1])) for row in rows]
+
+
+def let_go_judged(log: HostLog, before_us: int) -> None:
+    """End every try's own hold on the tables it was judged on, once it ended before a moment. What
+    passed or was put to work is held for good besides (`pin`)."""
+    held_by = (
+        "SELECT r.artifact_id, r.root_id, s.workspace_id FROM live_ref r"
+        " JOIN trial t ON t.trial_id = r.root_id"
+        " JOIN selection s ON s.selection_id = t.selection_id"
+        " JOIN event e ON e.seq = t.ended_seq WHERE r.root_kind = 'pin' AND e.recorded_us < ?"
+    )
+    with log.unit():
+        log.record_set(
+            [
+                ("artifact.unpinned", ("artifact", artifact), {"pin_id": trial}, workspace)
+                for artifact, trial, workspace in log.read(held_by, (before_us,))
+            ]
+        )
 
 
 def past_their_cap(read: Read) -> list[tuple[str, str]]:

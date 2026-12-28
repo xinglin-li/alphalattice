@@ -199,6 +199,15 @@ _RECOVERABLE_BLOCKS = {
     "task_control.strategy_no_room",
     "task_control.strategy_memory_unheld",
     "strategy_file.not_checked",
+    # A table a strategy file reads could not be made for its day, or was made with another past.
+    # That strategy waits; its day is asked once the table is right.
+    "strategy.table_not_built",
+    "strategy.table_not_of_the_day",
+    "strategy.table_changed_its_past",
+    "strategy.table_has_no_recipe",
+    "strategy.table_let_go",
+    "strategy.table_rows_twice",
+    "strategy.table_column_unknown",
 }
 """The stops a rerun of the same plan resumes, once a person has cleared their cause."""
 

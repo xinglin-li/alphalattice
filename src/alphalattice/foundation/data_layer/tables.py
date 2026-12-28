@@ -4,7 +4,8 @@ A table is an artifact of the store: its Parquet body under blobs/, collected as
 holds is, sooner where together they pass their cap (`governance.past_their_cap`). What it was made
 by stands on the log under its name, whole, back to the statement or the file it began from, so a
 table whose body is gone, or that came with a copied workspace, can be made again. `pin` holds a
-body for good.
+body for good, or for a try that was judged on it, until
+`governance.let_go_judged`.
 
 A look at a return ahead is one event, by the goal it was taken in, or else the session: neither
 another name for a table nor another span makes a second count of it.
@@ -13,17 +14,28 @@ another name for a table nor another span makes a second count of it.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping, Sequence
+import re
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
+
+import numpy as np
+from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.workspace_runtime.verified_facts import verified_file_digest
-from alphalattice.foundation.data_layer import inputs
+from alphalattice.foundation.data_layer import inputs, table_rows
 from alphalattice.foundation.data_layer.governance import TABLE
 from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
+from alphalattice.protocols.plugin_contract.readers import TableColumn
 
+if TYPE_CHECKING:
+    import pyarrow as pa
+
+STATEMENT: Final = re.compile(r"\s*(?:--[^\n]*\n\s*)*(?:select|with|from)\b", re.IGNORECASE)
+"""How a table's first step begins where it is a statement over the market's views, and neither
+another table's name nor a file."""
 MADE: Final = "table.made"
 LOOKED: Final = "outcome.looked"
 PAIR_LOOKED: Final = "pair.looked"
@@ -65,11 +77,15 @@ _NEWEST: Final = (
     " json_extract(e.attrs, '$.through') AS through, json_extract(e.attrs, '$.rows') AS rows,"
     " json_extract(e.attrs, '$.content') AS content, t.text,"
     " COALESCE(json_extract(e.attrs, '$.market_from_seq'),"
-    " CASE WHEN json_extract(e.attrs, '$.through') IS NOT NULL THEN e.seq END) AS market_from_seq"
+    " CASE WHEN json_extract(e.attrs, '$.through') IS NOT NULL THEN e.seq END) AS market_from_seq,"
+    " COALESCE(json_extract(e.attrs, '$.known_us'), e.recorded_us) AS named_us"
     " FROM event e JOIN event_text t ON t.seq = e.seq"
     " WHERE e.type = 'table.made' AND e.workspace_id = ? AND e.subject_id = ?"
+    " AND (? IS NULL OR json_extract(e.attrs, '$.content') = ?)"
+    " AND (? IS NULL OR json_extract(e.attrs, '$.day') = ?"
+    " AND json_extract(e.attrs, '$.known_us') = ?)"
     " ORDER BY e.seq DESC LIMIT 1)"
-    " SELECT artifact, through, rows, content, text, market_from_seq, EXISTS ("
+    " SELECT artifact, through, rows, content, text, market_from_seq, named_us, EXISTS ("
     " SELECT 1 FROM event market WHERE market.seq > newest.market_from_seq"
     " AND market.type = 'admission' AND market.phase = 'completed'"
     " AND json_extract(market.attrs, '$.dataset') IN ('market', 'asked-names')) FROM newest"
@@ -85,7 +101,7 @@ _PAIR_LOOKS: Final = (
     " FROM event WHERE type = 'pair.looked' AND workspace_id = ?"
     " AND json_extract(attrs, '$.by') = ?"
 )
-type Read = Callable[..., list[Any]]
+type Read = Callable[..., Iterable[Any]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,16 +126,36 @@ class Made:
     """Whether a market observation was admitted after these rows were first saved."""
     market_from_seq: int | None = None
     """The earliest save of any market rows reused in this table."""
+    blocks: str | None = None
+    """The version of the blocks that made it; None of one kept before it was written down."""
+    named_us: int = 0
+    """The moment the market it was made from was read at: an update's own, or when it was kept."""
 
 
 def held(log: HostLog, root: Path, workspace: str, name: str) -> Made | None:
     """The newest table of a name, with its body where one is still kept."""
-    found = log.read(_NEWEST, (workspace, _key(name)))
-    if not found:
+    return found(log.read, root, workspace, name)
+
+
+def found(
+    read: Read,
+    root: Path,
+    workspace: str,
+    name: str,
+    *,
+    content: str | None = None,
+    sealed: tuple[str, int] | None = None,
+) -> Made | None:
+    """The newest table of a name on the log `read` reads: of any rows, or of those that hash to
+    `content`, or made for the update of a day from what was known at the moment it `sealed`."""
+    day, known_us = sealed or (None, None)
+    asked = (workspace, _key(name), content, content, day, day, known_us)
+    newest = next(iter(read(_NEWEST, asked)), None)
+    if newest is None:
         return None
-    artifact, through, rows, content, text, market_from_seq, market_advanced = found[0]
+    artifact, through, rows, content, text, market_from_seq, named_us, market_advanced = newest
     told = json.loads(text)
-    ((state,),) = log.read("SELECT body_state FROM artifact WHERE artifact_id = ?", (artifact,))
+    ((state,),) = read("SELECT body_state FROM artifact WHERE artifact_id = ?", (artifact,))
     body = root / "blobs" / artifact
     lies = body if state == "present" and body.is_file() else None
     return Made(
@@ -133,6 +169,8 @@ def held(log: HostLog, root: Path, workspace: str, name: str) -> Made | None:
         lies,
         market_advanced,
         None if market_from_seq is None else int(market_from_seq),
+        told.get("blocks"),
+        int(named_us),
     )
 
 
@@ -149,10 +187,14 @@ def keep(
     rows: int,
     through: str | None,
     market_from_seq: int | None = None,
+    blocks: str | None = None,
+    sealed: tuple[str, int] | None = None,
 ) -> Made:
-    """Keep a table's Parquet at `source` under a name, and take it from there. Refused as
-    `table.name_taken` where the name stands for other steps. The body lies in place before the log
-    names it, so a stop between the two leaves a body no name has, which is collected."""
+    """Keep a table's Parquet at `source` under a name, and take it from there, with the version
+    of the `blocks` that made it and, where it was made for an update, its day and the moment it
+    `sealed` its inputs at. Refused as `table.name_taken` where the name stands for other steps. The
+    body lies in place before the log names it, so a stop between the two leaves a body no name has,
+    which is collected."""
     require_name(log, root, workspace, name, steps)
     digest = verified_file_digest(source)
     inputs.keep_file(root, log, TABLE, source, digest)
@@ -171,14 +213,46 @@ def keep(
                 "through": through,
                 "rows": rows,
                 **({} if market_from_seq is None else {"market_from_seq": market_from_seq}),
+                **({} if sealed is None else {"day": sealed[0], "known_us": sealed[1]}),
             },
-            text=json.dumps({"steps": steps, "card": card}, sort_keys=True),
+            text=json.dumps(
+                {"steps": steps, "card": card, **({} if blocks is None else {"blocks": blocks})},
+                sort_keys=True,
+            ),
             workspace=workspace,
         )
     log.flush()
     found = held(log, root, workspace, name)
     assert found is not None
     return found
+
+
+def read_rows(path: Path, card: Sequence[Mapping[str, Any]]) -> dict[str, TableColumn]:
+    """A kept table's columns by name, each with what its card says of it."""
+    held = table_rows.read(path)
+    return {
+        one["name"]: TableColumn(
+            values_of(held.column(at)), one["known"], one.get("spans", 0), tuple(one["hides"])
+        )
+        for at, one in enumerate(card)
+    }
+
+
+def values_of(column: pa.ChunkedArray) -> NDArray[Any]:
+    """A column as numpy holds it: numbers as they are or, with one missing or to an exact
+    decimal, as floats; days as days; anything else as words, one object for each word."""
+    import pyarrow as pa  # lazy: read only where a table is
+
+    kind = column.type
+    if pa.types.is_date(kind) or pa.types.is_timestamp(kind):
+        return np.asarray(column.cast(pa.date32()).to_numpy(), dtype="datetime64[D]")
+    if pa.types.is_boolean(kind) or pa.types.is_decimal(kind):
+        return np.asarray(column.cast(pa.float64()).to_numpy(), dtype=np.float64)
+    if pa.types.is_integer(kind) or pa.types.is_floating(kind):
+        return np.asarray(column.to_numpy())
+    words = column.cast(pa.string()).combine_chunks().dictionary_encode()
+    codes = words.indices.fill_null(-1).to_numpy(zero_copy_only=False)
+    return np.append(words.dictionary.to_numpy(zero_copy_only=False), None)[codes]
 
 
 def require_name(
@@ -200,19 +274,23 @@ def names(log: HostLog, workspace: str) -> list[str]:
     return [str(name) for (name,) in rows]
 
 
-def pin(log: HostLog, workspace: str, artifact: str) -> None:
-    """Hold a table's body for good, once."""
+def pin(log: HostLog, workspace: str, artifact: str, *, trial: str | None = None) -> None:
+    """Hold a table's body, once: for good, or for the `trial` judged on it, whose hold ends with
+    `governance.let_go_judged`."""
     with log.unit():
-        if not pinned(log.read, artifact):
-            log.record(
-                "artifact.pinned", ("artifact", artifact), {"pin_id": uuid7()}, workspace=workspace
-            )
+        if trial is None and pinned(log.read, artifact):
+            return
+        attrs = {"pin_id": uuid7() if trial is None else trial}
+        log.record("artifact.pinned", ("artifact", artifact), attrs, workspace=workspace)
 
 
 def pinned(read: Read, artifact: str) -> bool:
-    """Whether a table's body is held for good."""
-    held_by = "SELECT 1 FROM live_ref WHERE artifact_id = ? AND root_kind = 'pin'"
-    return bool(read(held_by, (artifact,)))
+    """Whether a table's body is held for good, whatever tries hold it too."""
+    held_by = (
+        "SELECT 1 FROM live_ref WHERE artifact_id = ? AND root_kind = 'pin'"
+        " AND root_id NOT IN (SELECT trial_id FROM trial)"
+    )
+    return any(True for _ in read(held_by, (artifact,)))
 
 
 def look(log: HostLog, workspace: str, by: str, spans: int) -> int:
@@ -227,7 +305,8 @@ def look(log: HostLog, workspace: str, by: str, spans: int) -> int:
 def looks(read: Read, workspace: str, by: str, *, before_us: int | None = None) -> int:
     """How many looks at a return ahead were taken in a goal or a session, all of them or those
     before a moment."""
-    return int(read(_LOOKS, (workspace, by, before_us, before_us))[0][0])
+    ((count,),) = read(_LOOKS, (workspace, by, before_us, before_us))
+    return int(count)
 
 
 def pair_look(log: HostLog, workspace: str, by: str, pair: tuple[str, str]) -> int:
@@ -256,6 +335,7 @@ def _whole(steps: Mapping[str, Any]) -> str:
 
 __all__ = [
     "Made",
+    "found",
     "held",
     "keep",
     "look",

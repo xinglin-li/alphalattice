@@ -22,6 +22,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, NamedTuple, TypeGuard
 from uuid import uuid4
 
@@ -133,8 +134,9 @@ class Kind[F: AuthoredFile]:
     """What to change for the refusals that are its own."""
     read: Callable[[bytes], F]
     """Reads what a file says of itself, without running it."""
-    may_say: frozenset[str] = frozenset()
-    """What its top may say besides."""
+    may_say: Mapping[str, str | None] = MappingProxyType({})
+    """What its top may say besides. One that names what `day` then has is read only of a file
+    that asks `day` for it, so a name of a file's own keeps its meaning."""
 
     @property
     def absent(self) -> str:
@@ -196,10 +198,12 @@ def read_top(source: bytes, kind: Kind[Any]) -> Top:
     except (ValueError, RecursionError, MemoryError) as error:
         raise StrategyRefused(INVALID, f"it is not Python: {error}") from error
     needed = {**_COMMON, **kind.says}
+    asked_of = {None, *(node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute))}
+    may_say = {name for name, asks in kind.may_say.items() if asks in asked_of}
     said: dict[str, object] = {}
     for node in tree.body:
         for target, value in _assigned(node):
-            if target in needed or target == "fit_every" or target in kind.may_say:
+            if target in needed or target == "fit_every" or target in may_say:
                 if target in said:
                     raise StrategyRefused(INVALID, f"`{target}` is set twice", node.lineno)
                 said[target] = _plain(target, value, node.lineno, needed)
@@ -282,16 +286,30 @@ def wrong(name: str, what: str, shown: str) -> StrategyRefused:
 def keep(folder: Path, file: AuthoredFile) -> Path:
     """Keep the bytes a check passed in `folder`, under their hash: written whole or not at
     all."""
-    path = _kept_path(folder, file.hash)
-    if not path.is_file() or path.read_bytes() != file.source:
+    return _written(_kept_path(folder, file.hash), file.source)
+
+
+def _written(path: Path, body: bytes) -> Path:
+    if not path.is_file() or path.read_bytes() != body:
         path.parent.mkdir(parents=True, exist_ok=True)
         staged = path.with_name(f"{uuid4()}.partial")
         try:
-            staged.write_bytes(file.source)
+            staged.write_bytes(body)
             replace_with_retry(staged, path)
         finally:
             staged.unlink(missing_ok=True)
     return path
+
+
+def keep_beside(folder: Path, file: AuthoredFile, body: bytes) -> None:
+    """Keep what the last check of a file bound beside the bytes it passed."""
+    _written(_kept_path(folder, file.hash).with_suffix(".bound.json"), body)
+
+
+def kept_beside(folder: Path, file: AuthoredFile) -> bytes | None:
+    """What the last check of these bytes bound; None where it bound nothing."""
+    path = _kept_path(folder, file.hash).with_suffix(".bound.json")
+    return path.read_bytes() if path.is_file() else None
 
 
 def kept[F: AuthoredFile](folder: Path, file_hash: str, kind: Kind[F]) -> F:
@@ -348,7 +366,9 @@ __all__ = [
     "Top",
     "identity",
     "keep",
+    "keep_beside",
     "kept",
+    "kept_beside",
     "read_learns",
     "read_top",
     "refusal_words",

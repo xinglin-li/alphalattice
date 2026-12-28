@@ -1055,6 +1055,13 @@ class LocalPortfolioWebSession:
         )
         self.forward_prewarm.attach(self.dispatcher)
         self.operations.day_shown = self.forward_prewarm.wake
+
+        def remake_table(*asked: Any, **how: Any) -> None:
+            from . import tool_calls  # lazy: only for the day of a file that names tables
+
+            tool_calls.remake_table(self.operations, *asked, **how)
+
+        self.operations.remake_table = remake_table
         attach_native_usage(self, self.operations, activity)
         web_application = build_local_web_application(operations=self.operations, activity=activity)
         web_application.workbench_session = self.operations.goals.workbench_session

@@ -60,6 +60,7 @@ from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.data_layer import history, scripts, tables
 from alphalattice.foundation.data_layer.history_file_results import (
     StrategyEntry,
@@ -233,6 +234,29 @@ BEST = (
     "    score = (day.ranks.fillna(0.5) - 0.5) @ day.model\n"
     "    return dict.fromkeys(score.nlargest(3, keep='all').index[:3], 0.2)\n"
 )
+
+
+RISE = (
+    "SELECT day, symbol, round(sum(total_return) OVER twenty, 12) AS rise FROM price"
+    " WINDOW twenty AS (PARTITION BY symbol ORDER BY day ROWS 19 PRECEDING)"
+    " QUALIFY count(total_return) OVER twenty = 20"
+)
+"""What each name rose over twenty sessions, once it has traded for as many."""
+BY_HAND = """name = "The same by hand"
+universe = "us-current-index-research"
+parts = 1
+largest_name = 1.0
+
+
+def positions(day):
+    before, now = day.returns.index[-2:]
+    if before.isocalendar()[:2] == now.isocalendar()[:2]:
+        return day.held
+    rise = day.returns.tail(20).sum(min_count=20).dropna().round(12)
+    order = list(rise.sort_values(ascending=False, kind="stable").index)
+    stay = [name for name in order[:5] if name in day.held]
+    return dict.fromkeys((stay + [n for n in order if n not in stay])[:3], 0.25)
+"""
 
 
 class InThisProcess(Exchange):
@@ -516,6 +540,43 @@ class TestOnOneHost:
         assert judge(live, "equal")["since_written"] == since
         assert _json(live, f"/api/workbench/try?trial={card['trial']}")["since_written"] == since
         assert not (live.session.workspace / "strategies/.judging" / card["trial"]).exists()
+
+    @pytest.mark.proves("composition.a_tables_column_is_a_strategy_by_one_command")
+    def test_a_column_is_the_same_strategy_as_the_rule_written_by_hand(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every day of the two books is one, though one read a kept table and the other the day's
+        own returns, and the scorecard says the rule in both languages."""
+        for child in ("FileRun", "StrategyChild"):
+            here = partial(FileRun, child=InThisProcess) if child == "FileRun" else InThisProcess
+            monkeypatch.setattr(strategy_trial, child, here)
+        folder = live.session.workspace
+        ask = {"operation": "ANALYZE_TABLE", "rows_from": RISE, "steps": [], "save_as": "Ranks"}
+        with monkeypatch.context() as listless:  # the fixture's lists name no day they are of
+            listless.setattr(WorkspaceReadinessRepository, "load", lambda *_: None)
+            made = LocalResearchClient(folder).request(ask)
+        assert made["status"] == "ANALYZE_TABLE", made
+        rule = ("--names", "3", "--keep", "5", "--largest", "0.25")
+        new = ("strategy", "new", "best", "--from-table", "Ranks", "--score", "rise", *rule)
+        assert _cli(live, *new)[1]["data"]["status"] == "WRITTEN"
+        assert _cli(live, "strategy", "check", "best")[1]["data"]["status"] == "PASSED"
+        keep(folder / STRATEGY.checked, read_strategy(BY_HAND.encode()))
+        (folder / "strategies" / "by-hand.py").write_bytes(BY_HAND.encode())
+
+        ours, theirs = sealed(live, "best"), sealed(live, "by-hand")
+
+        assert ours["daily"]["strategy"] == pytest.approx(theirs["daily"]["strategy"], abs=1e-12)
+        assert ours["last_book"]["parts"] == theirs["last_book"]["parts"]
+        assert ours["tables"]["Ranks"]["days_without_a_row"] == 0
+        log, workspace = ledger()
+        kept_rows = tables.held(log, history.data_root(), workspace, "Ranks")
+        assert kept_rows is not None and ours["tables"]["Ranks"]["content"] == kept_rows.content
+        assert (ours["rule"]["names"], ours["rule"]["keep"], ours["rule"]["score"]) == (
+            3,
+            5,
+            "rise",
+        )
+        assert "rule" not in theirs
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_file_made_of_two_earlier_ones_is_told_whose_lead_it_has(

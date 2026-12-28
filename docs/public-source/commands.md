@@ -1153,15 +1153,22 @@ Write a strategy's file that runs as it stands into the workspace's strategies f
 
 - `<name>` — The strategy: its file's name in the workspace's strategies/, without .py.
 - `--like` — The working file to start from: a strategy of this workspace by its name, to change one thing in it, or one that ships: every name of the list held alike (hold-the-list), the 20 that rose most over a year in equal parts, the example a first use starts with (strongest-twenty), the 35, half in cash in rough times (momentum), or a ridge over every factor that learns each quarter (slow-ridge).
+- `--from-table` — Write the file from a rule instead: hold the names a kept table's column puts first. This names the table, and --score its column.
+- `--score` — With --from-table, the column to rank by, the highest first.
+- `--names` — With --from-table, how many names it holds; 20 when omitted.
+- `--keep` — With --from-table, a held name stays while it ranks within this many; half as many again as --names when omitted.
+- `--days` — With --from-table, when it trades: at every close, or at the first of each week or month; weekly when omitted.
+- `--largest` — With --from-table, the most of the money one name gets when it trades, as 0.05; what is above it stays cash. No limit when omitted.
+- `--cash` — With --from-table, the share of the money kept in cash; 0 when omitted.
 
-- Use it — Create a strategy file to edit, optionally from a working starter.
+- Use it — Create a strategy file to edit, from a working starter or from a kept table's column.
 - Other cases — Use strategy check if the file already exists.
 - Next — Run strategy check after editing the file.
 
 <details>
 <summary>中文说明</summary>
 
-- 适用情形 — 新建可编辑的策略文件，也可从现有模板开始。
+- 适用情形 — 新建可编辑的策略文件，可从现有模板开始，也可按已保存表格的一列打分生成。
 - 其他情形 — 若策略文件已存在，请用 strategy check 检查。
 - 后续步骤 — 编辑后用 strategy check 检查文件。
 

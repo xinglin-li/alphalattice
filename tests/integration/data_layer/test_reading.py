@@ -44,6 +44,7 @@ from alphalattice.foundation.data_layer.project import lineage, recipe_key
 from alphalattice.foundation.data_layer.reading import compare, reading_session
 from alphalattice.foundation.data_layer.store import as_columns, stage
 from alphalattice.interface.local_application.answers import ResearchHistoryAnswer
+from alphalattice.kernel.clock import wall_time_ns
 from tests._support.history_fixtures import open_store_fixture
 from tests.integration.data_layer import test_project as project_fixture
 from tests.integration.data_layer.analytics_view_values import EXPECTED
@@ -1186,7 +1187,8 @@ def test_a_statement_is_written_whole_with_when_each_column_was_known(agent_read
 
 @pytest.mark.proves("data_layer.a_table_begins_from_every_row_of_a_statement")
 def test_a_price_its_provider_adjusted_is_put_back_to_what_a_share_cost(tmp_path):
-    """Its splits are in the prices already, so its close stands and the day's price is made."""
+    """Its splits are in the prices already, so its close stands and the day's price is made. One it
+    corrected since is, in a table made as of a moment before, the one that was known then."""
     create_data_root(tmp_path)
     _market(tmp_path, basis="split_adjusted")
     asked = "SELECT close, close_as_traded, round(total_return, 4) FROM price"
@@ -1198,6 +1200,24 @@ def test_a_price_its_provider_adjusted_is_put_back_to_what_a_share_cost(tmp_path
         (26.0, 26.0, -0.74),
         (27.0, 27.0, 0.0385),
     ]
+
+    then = wall_time_ns() // 1000
+    corrected = {"listing_id": str(uuid.UUID(int=MARKET.index("LATE") + 1)), "volume": 100.0}
+    corrected |= {"session_date": "2026-12-03", "source_observed_at": "2026-12-05"}
+    corrected |= dict.fromkeys(("open", "high", "low", "close"), 8.0)
+    with HostLog.open(tmp_path) as log, closing(open_store_fixture(tmp_path, log)) as port:
+        raw = log.require_lineage("provider", "raw")
+        with stage(tmp_path, "raw_bar", raw, pa.table(as_columns([corrected]))) as staged:
+            port.commit(staged)
+    to = tmp_path / "staging" / "rows.parquet"
+    late = "SELECT close FROM price WHERE symbol = 'LATE'"
+    closes = []
+    with closing(asking.statement_reader(tmp_path)) as reader:
+        for known in ({}, {"cutoff_us": then}, {}):
+            reader.read("table", statement=late, file=to, at_most=10**6, **known)
+            closes += pq.read_table(to).column("close").to_pylist()
+            to.unlink()
+    assert closes == [8.0, 7.0, 8.0]
 
 
 @pytest.mark.proves("data_layer.a_table_begins_from_every_row_of_a_statement")

@@ -34,6 +34,7 @@ from alphalattice.control.product_host.composition.strategy_documents import CAT
 from alphalattice.control.product_host.composition.strategy_scorecards import (
     kept_file,
     kept_line,
+    rule_said,
     version_names,
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_JUDGE_TASK_KIND
@@ -444,6 +445,7 @@ class StrategyJudgeCommand:
         running = start(log, held, trial, file, judge=judge.version, costs=judge.costs, actor=_HOST)
         folder = make_confined_parents(workspace, f"{kind.folder}/{KEPT_IN}/{trial}/any").parent
         try:
+            tables = tables_of(workspace, checked, running.tables)
             scorecard = judge.judge(
                 workspace,
                 workspace_feature_catalog(workspace),
@@ -453,6 +455,7 @@ class StrategyJudgeCommand:
                 now_us=world_reads.cutoff(utc_now()),
                 lived=lived_days(history.read_forward_record()),
                 keep=self._publish,
+                **tables,
             )
             opened: dict[str, LedDays | None] = {}
             if kind is STRATEGY:
@@ -462,6 +465,8 @@ class StrategyJudgeCommand:
                     scorecard = scorecard | self._before(log, trial, scorecard, opened)
                 digest = self._publish(scorecard)
                 record_result(log, held, trial, judge.result(scorecard, digest), actor=_HOST)
+                if running.tables and _passed(judge, scorecard, file_result(log, trial)):
+                    _tables().keep_for_good(running.tables)
         except DataError as error:
             if error.failure.code in (YEARS_NOT_IN, REFERENCE_NOT_IN):
                 shutil.rmtree(folder)  # it asked nothing: it reads another moment, once they are in
@@ -555,19 +560,27 @@ class StrategyJudgeCommand:
         judged = strategy_documents.read(workspace, scorecard)
         last = LastBook.read(judged["last_book"])
         log, held = ledger()
+        now_us = world_reads.cutoff(utc_now())
+        strategy = kept(resolve_confined(workspace, STRATEGY.checked), judged["file"], STRATEGY)
+        tables = (
+            _tables().of_the_day(self.host, strategy, trial, through, now_us)
+            if strategy.tables
+            else None
+        )
         open_year(log, held, trial, after=last.session, through=through, actor=_HOST)
         before = judged.get("learned")
         gone = strategy_trial.go_on_to_now(
             workspace,
             workspace_feature_catalog(workspace),
-            kept(resolve_confined(workspace, STRATEGY.checked), judged["file"], STRATEGY),
+            strategy,
             last,
             folder,
-            now_us=world_reads.cutoff(utc_now()),
+            now_us=now_us,
             lived=lived_days(history.read_forward_record()),
             learned=None
             if before is None
             else Learned.read(strategy_documents.read(workspace, before["in_use"])),
+            tables=tables,
         )
         if gone is None:
             raise ValueError("portfolio_update.file_run_ended_earlier")
@@ -621,6 +634,8 @@ class StrategyJudgeCommand:
         judge = judge_of(scorecard)
         if "before_it" in scorecard:
             scorecard |= {"before_it": _as_judged(self.session.workspace, scorecard["before_it"])}
+        if "rule" in scorecard:
+            scorecard["rule"] |= {"in_words": rule_said(scorecard["rule"])}
         since = days_since(scorecard["file"])
         read = judge.read_scorecard(scorecard, standing, shut, since)
         if judge.kind is STRATEGY and (
@@ -651,6 +666,26 @@ class StrategyJudgeCommand:
         if projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
             return refused(projection.latest_failure_code)
         return {}
+
+
+def _tables() -> Any:
+    from alphalattice.control.product_host.strategies import (  # lazy: a file that names tables
+        kept_tables,
+    )
+
+    return kept_tables
+
+
+def tables_of(workspace: Path, file: AuthoredFile, held: Mapping[str, str]) -> dict[str, Any]:
+    """What a judge is given besides: the tables its try is entered on, by what the rows `held`
+    hash to; nothing without one."""
+    return {"tables": _tables().of_a_try(workspace, file, held)} if held else {}
+
+
+def _passed(judge: Judge, scorecard: Mapping[str, Any], standing: StandingResult | None) -> bool:
+    assert standing is not None  # its result was just kept
+    files = {"files_then": standing.files_then, "files_now": standing.files_now}
+    return bool(judge.read_try(scorecard, standing, **files)["word"] == Word.BETTER.value)
 
 
 def _cash_warning(
@@ -749,8 +784,12 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             }
         if isinstance(file, StrategyFile):
             require_past_days(file)
+        tables = _tables().entered(workspace, file) if getattr(file, "tables", None) else {}
+        rows = tables_of(workspace, file, {name: one.content for name, one in tables.items()})
         ahead = file.ahead if isinstance(file, ModelFile) else 0
-        span = strategy_trial.judged_span(workspace, file.learns, now_us=now_us, ahead=ahead)
+        span = strategy_trial.judged_span(
+            workspace, file.learns, now_us=now_us, ahead=ahead, **rows
+        )
         explicit_parent = request.changed_from
         if kind is STRATEGY and explicit_parent:
             sources = strategy_sources(log, held)
@@ -772,6 +811,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             if weighed is None
             else tuple(Considered(one.idea, one.why) for one in weighed),
             model=operations.goals.session_model(provenance),
+            tables=tables,
         )
         made = enter(log, held, entry, actor=actor)
         standing = file_result(log, made.trial_id)
@@ -1197,6 +1237,8 @@ def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str
             if "before_it" in scorecard
             else {}
         ),
+        **{part: scorecard[part] for part in ("tables",) if part in scorecard},
+        **({"rule": rule_said(scorecard["rule"])} if "rule" in scorecard else {}),
         "says": _told(workspace, file),
         "said_before": _told(workspace, parent),
         "at_work": file in _at_work(workspace),
@@ -1356,4 +1398,5 @@ __all__ = [
     "read_researches",
     "reproduce",
     "route",
+    "tables_of",
 ]

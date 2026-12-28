@@ -26,6 +26,7 @@ from alphalattice.control.product_host.composition.strategy_judge_task import (
     StrategyJudgeCommand,
     judge_of,
     sent_to_its_task,
+    tables_of,
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_REPRODUCE_TASK_KIND
 from alphalattice.control.product_host.research_authoring.feature_activations import (
@@ -147,15 +148,18 @@ class StrategyReproduceCommand(StrategyJudgeCommand):
         moment = scorecard["read_from"]["known_us"]
         known = {"known_at": datetime.fromtimestamp(moment / 1e6, UTC).isoformat()}
         try:
+            file = kept(resolve_confined(workspace, kind.checked), scorecard["file"], kind)
+            entered = ended(log, held, trial)
             again = judge.judge(
                 workspace,
                 catalog,
-                kept(resolve_confined(workspace, kind.checked), scorecard["file"], kind),
-                ended(log, held, trial),
+                file,
+                entered,
                 folder,
                 now_us=moment,
                 lived=lived_days(history.read_forward_record()),
                 keep=strategy_documents.name_of,
+                **tables_of(workspace, file, entered.tables),
             )
         except DataError as error:
             shutil.rmtree(folder)

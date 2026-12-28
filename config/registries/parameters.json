@@ -4942,6 +4942,16 @@
 "count": 1,
 "description": "A strategy's day holds the last 252 scheduled sessions' returns, about one year."
 },
+"src/alphalattice/foundation/feature_engine/runtime/strategy_tables.py::atol::1e-12": {
+"class": "METHOD",
+"count": 1,
+"description": "How far from zero a value made again may lie and still be the zero it was judged as."
+},
+"src/alphalattice/foundation/feature_engine/runtime/strategy_tables.py::rtol::1e-09": {
+"class": "METHOD",
+"count": 1,
+"description": "A sum's last digits differ between two makings of one table; nine digits alike are the same value."
+},
 "src/alphalattice/foundation/feature_engine/runtime/strategy_training.py::later::2": {
 "class": "METHOD",
 "count": 1,
@@ -5359,6 +5369,11 @@
 "class": "EXECUTION",
 "count": 1,
 "description": "The sessions priced after a company's last day on a list, past the few in which every book has sold it."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::MOST_MISSED::0.1": {
+"class": "LIMIT",
+"count": 1,
+"description": "The largest share of a list's member days a kept table may have no row of for its strategy to be judged: above it the strategy would pick among the companies the table happens to know."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/dated_trial.py::LEAST_PRICED::0.85": {
 "class": "LIMIT",
@@ -13753,8 +13768,8 @@
 },
 "src/alphalattice/foundation/data_layer/governance.py::days::30": {
 "class": "METHOD",
-"count": 1,
-"description": "A missing workspace keeps its live references and backups; after thirty days the person is asked whether it may go."
+"count": 2,
+"description": "A missing workspace keeps its live references and backups; after thirty days the person is asked whether it may go, and a try lets go of the tables it was judged on thirty days after it ends."
 },
 "src/alphalattice/foundation/data_layer/governance.py::days::7": {
 "class": "METHOD",

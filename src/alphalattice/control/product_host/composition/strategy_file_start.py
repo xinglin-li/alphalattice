@@ -32,6 +32,7 @@ from alphalattice.control.task_control.strategy_authoring import (
     runs_as,
 )
 from alphalattice.control.task_control.strategy_file import STRATEGY, StrategyFile
+from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
 from alphalattice.foundation.data_layer.history_file_results import (
@@ -39,7 +40,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     file_result,
     newest_try,
 )
-from alphalattice.foundation.data_layer.history_file_tries import ledger
+from alphalattice.foundation.data_layer.history_file_tries import entry_of, ledger
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.goals import target_sessions
@@ -141,6 +142,15 @@ def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Ope
     if file.runs_as in activations.running():
         raise ValueError("strategy_activation.already_active")
     trial, standing = _judged(file)
+    if file.strategy.tables:
+        from alphalattice.control.product_host.strategies import (  # lazy: a file that names tables
+            kept_tables,
+        )
+
+        try:
+            kept_tables.require_recipes(file.strategy)
+        except StrategyRefused as error:
+            raise ValueError(f"{error.code}:{file.asked}") from error
     card = host.judge_task.answer(trial, standing)
     shut = card["kept_shut"]
     closing = {
@@ -148,7 +158,7 @@ def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Ope
         for row in activations.manifest().decision_updates or ()
         if row.closes_after is not None
     }
-    back = activations.continues(file.strategy.hash)
+    back = _goes_on(host, file, trial)
     if not asked:
         activations.between_updates(None if back else file.runs_as)
     year = None
@@ -313,13 +323,19 @@ def start_file(
 
     activations = host.activations
     assert activations is not None
-    if activations.continues(file.strategy.hash) is not None:
-        return activations.resume(file.runs_as, takeover)
     trial, standing = _judged(file)
+    if _goes_on(host, file, trial) is not None:
+        return activations.resume(file.runs_as, takeover)
     # Nothing is opened for terms that have moved, or while an update needs what runs.
     activations.between_updates(file.runs_as)
     takeover(None)
     digest, later = host.judge_task.open_the_year(trial, standing.scorecard, list_revision)
+    if file.strategy.tables:
+        from alphalattice.control.product_host.strategies import (  # lazy: a file that names tables
+            kept_tables,
+        )
+
+        kept_tables.keep_for_good(entry_of(ledger()[0], trial).params["tables"])
     learned = later.get("learned")
     answer = activations.start_file(
         file.runs_as,
@@ -383,6 +399,14 @@ def _what_the_year_showed(later: dict[str, Any]) -> dict[str, Any]:
         for language, words in catalog_words()["strategy_deploy.what_the_year_showed"].items()
     }
     return {"kept_shut": shown | {"in_words": said}}
+
+
+def _goes_on(host: FileHost, file: NamedFile, trial: str) -> tuple[str, date] | None:
+    """The closing run of these bytes, and its last session: of this very try where they read kept
+    tables, since the same bytes judged on other rows are another strategy."""
+    activations = host.activations
+    assert activations is not None
+    return activations.continues(file.strategy.hash, trial=trial if file.strategy.tables else None)
 
 
 def _judged(file: NamedFile) -> tuple[str, StandingResult]:

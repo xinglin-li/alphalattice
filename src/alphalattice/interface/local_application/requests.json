@@ -2817,17 +2817,17 @@
    "en": [
     "Write me a new strategy file I can edit.",
     "I have a trading idea; turn it into a strategy I can test.",
-    "Create a strategy file that runs as it is, then I'll fill in the rule."
+    "Hold the 20 names my table scores highest and change them every week."
    ],
    "zh": [
     "给我写一个新策略文件，我再填规则。",
     "我有个选股的想法，帮我做成能测的策略。",
-    "先建一个能跑的策略文件，每天怎么选我自己写。"
+    "用我那张表的打分，每周买前 20 名，做成策略。"
    ],
    "reference": {
     "when": {
-     "en": "Create a strategy file to edit, optionally from a working starter.",
-     "zh": "新建可编辑的策略文件，也可从现有模板开始。"
+     "en": "Create a strategy file to edit, from a working starter or from a kept table's column.",
+     "zh": "新建可编辑的策略文件，可从现有模板开始，也可按已保存表格的一列打分生成。"
     },
     "instead": {
      "en": "Use strategy check if the file already exists.",

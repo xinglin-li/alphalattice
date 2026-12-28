@@ -3,7 +3,8 @@
 A day is one line of JSON, which names its rows and columns, followed by one block of numbers:
 factor values, their ranks, the returns and the models' scores, each a little-endian float64
 matrix in row order. The Host writes it (`DayTable.message`); the strategy's guarded child reads
-it (`Day`) as tables over the same numbers. A missing value is NaN.
+it (`Day`) as tables over the same numbers. A missing value is NaN. The kept tables a file names
+come after them, each its own matrix (`DayRows`); a day of a file that names none is as it was.
 
 What the file's last `fit` returned follows the numbers as bytes, on the first day that has it. A
 day that `fit` is asked for names a file of past days beside it (`FitDay.learn`).
@@ -13,7 +14,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
 from typing import TYPE_CHECKING, Any, Final
@@ -25,9 +26,30 @@ if TYPE_CHECKING:
     import pandas as pd
 
 type FloatArray = npt.NDArray[np.float64]
+type BoolArray = npt.NDArray[np.bool_]
 
 FEWEST: Final = 5
 """The fewest names a sector has for one to be measured against it, as for every factor."""
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class DayRows:
+    """What a kept table says of a day's names: for each its newest row known by that close."""
+
+    name: str
+    """The table, as the file calls it."""
+    columns: tuple[str, ...]
+    names: tuple[str, ...]
+    """The day's names in the order of the companies' own ids, a row each."""
+    values: FloatArray
+    stands: BoolArray
+    """Which of the names have a row; the others' values are missing."""
+
+    def of(self, names: Collection[str]) -> DayRows:
+        """The rows of these names alone."""
+        own = [at for at, name in enumerate(self.names) if name in names]
+        kept = tuple(self.names[at] for at in own)
+        return replace(self, names=kept, values=self.values[own], stands=self.stands[own])
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -50,6 +72,8 @@ class DayTable:
     score_ids: tuple[str, ...]
     scores: FloatArray
     """Each name's scores, one column for each installed model in `score_ids`."""
+    tables: tuple[DayRows, ...] = ()
+    """What the kept tables a file names say that day."""
 
     def __post_init__(self) -> None:
         """Refuse a table whose blocks do not match its own rows and columns."""
@@ -82,6 +106,7 @@ class DayTable:
             ranks=self.ranks[own],
             returns=self.returns[:, own],
             scores=self.scores[own],
+            tables=tuple(one.of({self.names[place] for place in own}) for one in self.tables),
         )
 
     def message(
@@ -97,7 +122,10 @@ class DayTable:
         for a fit its `past`."""
         blocks = [
             np.ascontiguousarray(block, dtype="<f8")
-            for block in (self.factors, self.ranks, self.returns, self.scores)
+            for block in (
+                *(self.factors, self.ranks, self.returns, self.scores),
+                *(one.values for one in self.tables),
+            )
         ]
         header = {
             "id": asked,
@@ -109,6 +137,11 @@ class DayTable:
             "score_ids": self.score_ids,
             "bytes": sum(block.nbytes for block in blocks),
         }
+        if self.tables:
+            header["tables"] = [
+                {"name": one.name, "columns": one.columns, "names": one.names}
+                for one in self.tables
+            ]
         if held is not None:
             header["held"] = dict(held)
         if model is not None:
@@ -165,6 +198,13 @@ class Day:
         if len(scores):
             self.scores = table(names, scores)
             """The installed models' scores: a row for a name, a column for a model."""
+        if "tables" in header:
+            self.tables = {
+                one["name"]: table(pd.Index(one["names"]), pd.Index(one["columns"]))
+                for one in header["tables"]
+            }
+            """The kept tables the file names: of each a row for a name, its newest known by the
+            close, in the order of the companies' own ids; a name with no row is missing there."""
         if any(sectors):
             self.sector = pd.Series(sectors, index=names, dtype="str")
             """Each name's sector, missing where none is known."""
@@ -179,6 +219,8 @@ class Day:
         words = f"{type(self).__name__!r} object has no attribute {name!r}"
         if name == "model":
             words = "day has no model: this file has no fit"
+        elif name == "tables":
+            words = 'day has no tables: name them at the file\'s top, tables = {"T": ["score"]}'
         elif name in ("ranks", "sector"):
             words = (
                 f"the sectors of {self.date} are not known, so the day has no {name}; rank the"
@@ -244,4 +286,4 @@ class FitDay(Day):
         return table, pd.Series(followed, index=index, name="followed")
 
 
-__all__ = ["FEWEST", "Day", "DayTable", "FitDay", "measured_sectors"]
+__all__ = ["FEWEST", "Day", "DayRows", "DayTable", "FitDay", "measured_sectors"]

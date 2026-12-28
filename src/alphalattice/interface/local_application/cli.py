@@ -106,6 +106,7 @@ from alphalattice.interface.local_application.cli_profile import (
     LOCAL_COMMANDS,
     ROOT_COMMANDS,
     ROOT_NEEDS,
+    RULE_OPTIONS,
     SENTENCE_CHARACTERS,
     STRATEGY_FILE_ARGUMENTS,
     LocalCommand,
@@ -114,6 +115,7 @@ from alphalattice.interface.local_application.cli_profile import (
     note_loaded,
     option_conditions,
     registered_commands,
+    rule_asked,
     selected_command,
 )
 from alphalattice.interface.local_application.failure_codes import (
@@ -869,6 +871,8 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
         child.add_argument("plugin_name", metavar="NAME", help=arguments["<name>"])
         if "--like" in arguments:
             child.add_argument("--like", dest="start", metavar="FILE", help=arguments["--like"])
+            for option, how in RULE_OPTIONS.items():
+                child.add_argument(option, help=arguments[option], **how)
     elif (noun, verb) == ("model", "sandbox"):
         child.add_argument("model_id", metavar="ID", help="The model, as its declaration names it.")
         child.add_argument(
@@ -1884,7 +1888,11 @@ def _plugin(
     try:
         chosen: dict[str, Any] = {}
         if verb == "new" and noun != "model":
-            chosen = {"start": args.start} if noun == "strategy" else {"kind": args.kind}
+            chosen = (
+                {"start": args.start, "rule": rule_asked(args)}
+                if noun == "strategy"
+                else {"kind": args.kind}
+            )
         elif verb == "record":  # its addresses, before the first is asked
             chosen = {"say": partial(print, file=sys.stderr, flush=True)}  # noqa: TID251
         elif verb == "library":

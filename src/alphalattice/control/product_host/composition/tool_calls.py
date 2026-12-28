@@ -20,6 +20,8 @@ from types import MappingProxyType
 from typing import Any, Final
 from uuid import UUID
 
+import numpy as np
+
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.foundation.data_layer import history
@@ -42,7 +44,13 @@ from alphalattice.interface.local_application.tool_table import (
     WORK,
 )
 from alphalattice.kernel.identity import change_xxh3_128_hex
-from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, TableBars
+from alphalattice.protocols.plugin_contract.readers import (
+    Course,
+    NotHeld,
+    TableBars,
+    TableColumn,
+    TableRows,
+)
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Told, told_lack
 
 from .agent_tables import (
@@ -157,6 +165,11 @@ def keep_day(operations: Any, task: UUID) -> None:
         route(WorkspaceOperationCall(operations, request, "SERVICE_AUTOMATION"))
 
 
+def _work_of(tool: str) -> Any:
+    """What a tool's requests are answered by."""
+    return import_module(f"alphalattice.tools.{tool}.work")
+
+
 def _worked_out(
     operations: Any,
     tool: str,
@@ -166,7 +179,7 @@ def _worked_out(
 ) -> tuple[dict[str, object], bool]:
     """The work's answer, its readers read only when it asks for them, and whether it is whole:
     every reader held what it was asked for, and the work names no part as `not_held`."""
-    work, lacked = import_module(f"alphalattice.tools.{tool}.work"), []
+    work, lacked = _work_of(tool), []
 
     def reader(name: str) -> Callable[..., Any]:
         def read(*asked: Any, **how: Any) -> Any:
@@ -204,11 +217,62 @@ def _worked_out(
             return tool_answer(operation, _beside_the_lists(told, brought)), not lacked
         if operation == "ANALYZE_TABLE":
             readers["say"] = partial(_said, tool)
+            own = made_by(tool, named)
+            readers["keep_table"] = partial(readers["keep_table"], blocks=own)
         answer: dict[str, object] = work.answer(**given, **readers)
     except NotHeld as error:
         failure = located_failure(error, "services.unanswered")
         return {"status": "REFUSED", **failure, **error.said}, False
     return answer, not (lacked or answer.get("not_held"))
+
+
+def remake_table(
+    operations: Any,
+    name: str,
+    steps: Mapping[str, Any],
+    *,
+    day: str,
+    known_us: int,
+    right: Callable[[Mapping[str, TableColumn], str, str], object],
+) -> None:
+    """Make a kept table again by its own steps for a day's update, from what was known at the
+    moment the update sealed its inputs, and keep it as that day's once its rows, what they hash
+    to and the version of the blocks that made them are found `right`; what that raises leaves the
+    name as it was.
+
+    Raises:
+        NotHeld: A step cannot be done, or the rows cannot be read or kept.
+    """
+    _, named = WORK["ANALYZE_TABLE"]
+    through: list[str | None] = []
+
+    def rows(source: str, **how: Any) -> TableRows:
+        if source == name:
+            return TableRows(None, np.empty(0, dtype="datetime64[D]"), steps, None, name)
+        found = rows_of(operations, source, known_us=known_us, **how)
+        through.append(found.through)
+        return found
+
+    def kept(own: str, columns: Any, by: Any, _: Any, **how: Any) -> Any:
+        blocks = made_by("table", named)
+        return keep_table(
+            *(operations, own, columns, by),
+            through[0],  # the day the first of its rows were read to, not when it was first made
+            blocks=blocks,
+            sealed=(day, known_us),
+            right=lambda content: right(columns, content, blocks),
+            **how,
+        )
+
+    _work_of("table").answer(
+        rows_from=name,
+        table_rows=rows,
+        table_bars=partial(bars_of, operations, known_us=known_us),
+        table_look=partial(look_ahead, operations),
+        table_factors=partial(factors_of, operations),
+        keep_table=kept,
+        say=partial(_said, "table"),
+    )
 
 
 def _taken(

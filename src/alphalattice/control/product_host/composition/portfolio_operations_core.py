@@ -557,6 +557,9 @@ class _PortfolioOperationsCore:
     day_shown: Callable[[], None] | None = field(default=None, init=False, repr=False)
     """Told each time a day's first screen was made anew, so what a person opens from it is read
     ahead of them; None in a Host that reads nothing ahead."""
+    remake_table: Callable[..., None] | None = field(default=None, init=False, repr=False)
+    """Makes a kept table again by its own steps for a day, from what was known at a moment
+    (`tool_calls.remake_table`); given by the Host, since the tools stand above this owner."""
 
     def __post_init__(self) -> None:
         """Compose the dispatcher and the workspace's shared readers.
@@ -1032,6 +1035,10 @@ class _PortfolioOperationsCore:
                     updates = self.updates
                     assert updates is not None
 
+                    from alphalattice.control.product_host.strategies import (  # lazy: first use
+                        kept_tables,
+                    )
+
                     from .daily_portfolio_sizing import (  # lazy: first decision advancement.
                         DailyPortfolioSizing,
                     )
@@ -1046,7 +1053,11 @@ class _PortfolioOperationsCore:
                         updates,
                         self.data_update,
                         selected_sizing=DailyPortfolioSizing(updates.session.workspace),
-                        file_days=StrategyFileDays(updates.session.workspace, updates.clock),
+                        file_days=StrategyFileDays(
+                            updates.session.workspace,
+                            updates.clock,
+                            partial(kept_tables.of_the_day, self),
+                        ),
                     )
                     registry = updates.session.task_control_registry
                     registry.works_done = self._research_updates.days_done

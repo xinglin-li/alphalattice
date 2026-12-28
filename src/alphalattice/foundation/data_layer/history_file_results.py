@@ -209,7 +209,8 @@ _JUDGED: Final = (
     " ORDER BY t.registered_seq DESC"
 )
 _JUDGED_FILES: Final = (
-    "SELECT t.trial_id, json_extract(r.params, '$.file') AS file, s.universe_id AS universe,"
+    "SELECT t.trial_id, json_extract(r.params, '$.file')"
+    " || coalesce(json_extract(r.params, '$.tables'), '') AS file, s.universe_id AS universe,"
     " json_extract(t.context, '$.label') AS label, a.content_digest AS scorecard"
     " FROM trial own JOIN selection asked ON asked.selection_id = own.selection_id"
     " JOIN selection s ON s.workspace_id = asked.workspace_id"
@@ -636,7 +637,8 @@ def judged_earlier(log: HostLog, trial: str) -> list[EarlierFile]:
 
 def others_on_its_list(trial: str, tries: Sequence[EarlierFile]) -> list[EarlierFile]:
     """Of a workspace's `tries`, in the order they ended, every other file judged on the list of
-    `trial`: once each, by its newest verdict, so a file is never set against its own bytes."""
+    `trial`: once each, by its newest verdict, so a file is never set against its own bytes on
+    the same tables."""
     (own,) = (one for one in tries if one.trial == trial)
     newest = dict[str, EarlierFile]()
     for one in tries:

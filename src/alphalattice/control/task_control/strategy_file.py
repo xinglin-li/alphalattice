@@ -2,7 +2,8 @@
 
 It answers `positions(day)`, and says how many `parts` its money is in and how much of the whole
 book one name may be (`largest_name`). It may say how many sessions of a name it `reads`, and is
-then shown a day without the names that have traded for fewer. The mould it shares with every
+then shown a day without the names that have traded for fewer. It may name the kept `tables` it
+reads and their columns, and how old a row may be (`rows_within`). The mould it shares with every
 other file is `authored_file`.
 
 An answer is a share of the part for each name (`checked_shares`): a finite number, not below
@@ -17,7 +18,8 @@ from __future__ import annotations
 import ast
 import math
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import Final
 
 from alphalattice.control.task_control.authored_file import (
@@ -34,6 +36,10 @@ from alphalattice.control.task_control.strategy_guard import ANSWER, StrategyRef
 NO_SCORES = "strategy_judge.no_past_scores"
 MOST_READ: Final = 253
 """The most sessions a day shows of a name: the closes its 252 returns are made of."""
+TOO_LARGE: Final = "strategy.table_too_large"
+MOST_TABLES: Final = 5
+MOST_COLUMNS: Final = 20
+"""What a file may read of kept tables: so many, and so many columns of them all together."""
 _WHOLE = 1e-9
 """How far past the whole a sum of shares may be by rounding alone."""
 
@@ -48,6 +54,10 @@ class StrategyFile(AuthoredFile):
     """The most one name may be of the whole book."""
     reads: int | None = None
     """The sessions a name must have traded for before the file is shown it, where it says so."""
+    tables: Mapping[str, tuple[str, ...]] = field(default=MappingProxyType({}), hash=False)
+    """The kept tables it reads, each with the columns it reads there."""
+    rows_within: int | None = None
+    """How many sessions old a table's row may be; any age where the file does not say."""
 
     @property
     def kind(self) -> Kind[StrategyFile]:
@@ -72,10 +82,43 @@ def read_strategy(source: bytes) -> StrategyFile:
     reads = top.said.get("reads")
     if reads is not None and not whole(reads, 1, MOST_READ):
         raise wrong("reads", f"a whole number of sessions from 1 to {MOST_READ}", str(MOST_READ))
+    within = top.said.get("rows_within")
+    if within is not None and not whole(within, 0, MOST_READ):
+        raise wrong("rows_within", f"a whole number of sessions from 0 to {MOST_READ}", "5")
     return StrategyFile(
         *(top.name, top.universe, source, identity(source), learns),
-        *(parts, float(largest), reads),
+        *(parts, float(largest), reads, _tables(top.said.get("tables")), within),
     )
+
+
+def _tables(said: object) -> Mapping[str, tuple[str, ...]]:
+    """The tables a file's top names, each with its columns; none for a file that names none.
+
+    Raises:
+        StrategyRefused: `strategy_file.invalid`, or `strategy.table_too_large` with the number
+            that is past what a file may read.
+    """
+    if said is None:
+        return MappingProxyType({})
+    if (
+        not isinstance(said, dict)
+        or not said
+        or not all(isinstance(name, str) and name for name in said)
+        or not all(
+            isinstance(columns, list | tuple)
+            and columns
+            and all(isinstance(one, str) and one for one in columns)
+            and len(set(columns)) == len(columns)
+            for columns in said.values()
+        )
+        or len({name.casefold() for name in said}) != len(said)
+    ):
+        raise wrong("tables", "each kept table with the columns read of it", '{"T": ["score"]}')
+    count = sum(map(len, said.values()))
+    if len(said) > MOST_TABLES or count > MOST_COLUMNS:
+        words = f"it reads {len(said)} tables and {count} columns; a file reads at most"
+        raise StrategyRefused(TOO_LARGE, f"{words} {MOST_TABLES} and {MOST_COLUMNS} together")
+    return MappingProxyType({name: tuple(columns) for name, columns in said.items()})
 
 
 STRATEGY: Final = Kind(
@@ -83,12 +126,30 @@ STRATEGY: Final = Kind(
     folder="strategies",
     asks="positions",
     says={"parts": "1", "largest_name": "0.05"},
-    may_say=frozenset({"reads"}),
+    may_say=MappingProxyType({"reads": None, "tables": "tables", "rows_within": "tables"}),
     change={
         NO_SCORES: "work from `day.factors`, `day.ranks` and `day.returns`, which every past day "
         "has",
         ANSWER: "answer with a share for each name you hold, none below zero and at most 1 "
         "together: a dict or a pandas Series",
+        TOO_LARGE: "name the columns it ranks or weighs by alone, or join them into one table",
+        "strategy.table_unknown": "name a table this workspace keeps, or keep one with `analyze "
+        "table` and `save_as`",
+        "strategy.table_column_unknown": "name a column of numbers the table has",
+        "strategy.table_looks_ahead": "name a column whose value was known on its own day; one "
+        "that runs ahead is what a score is measured by",
+        "strategy.table_known_unsaid": "make it from plain columns of the market's views with the "
+        "table's `transform` and `new`; for a column of a file, say it with `known`",
+        "strategy.table_rows_twice": "keep one row a company a day in the table",
+        "strategy.table_moved": "run `{noun} check` again: the {noun} is then checked and judged "
+        "on the newer rows, as another try",
+        "strategy.table_let_go": "ask the table a question by its name, which makes its rows again "
+        "by its own steps, then run `{noun} check`",
+        "strategy.table_starts_late": "make the table from an earlier day, then run `{noun} check`",
+        "strategy.table_misses_members": "give the table its rows of those names on the days they "
+        "were on the list, then run `{noun} check`",
+        "strategy.table_has_no_recipe": "make the table from a SELECT over the market's views, or "
+        "bring what is in the file as a source of data (`plugin new --kind data`)",
     },
     read=read_strategy,
 )

@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -19,6 +20,9 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.strategy_activation import StrategyActivation
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
+from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
+    PortfolioFileCheckpoint,
+)
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import BOOK, BOTH_ROWS, DRAFTED, book, drafted, workspace
 
@@ -99,6 +103,10 @@ def test_a_file_and_an_installed_strategy_take_each_others_place(tmp_path: Path)
     assert owner._state(BOOK)["status"] == "CLOSING" and owner.continues(RUN) == (BOOK, LAST)
     owner.resume(BOOK, lambda _: _taken("mine-1"))
     assert owner.running() == (BOOK,) and owner.continues(judged) == ("mine-1", LAST)
+    # Judged again on other rows of the table they read, the same bytes begin a record of their own.
+    owner.ledger.load_running_book = lambda _: Mock(PortfolioFileCheckpoint, entry="the-try")
+    assert owner.continues(judged, trial="the-try") == ("mine-1", LAST)
+    assert owner.continues(judged, trial="another") is None
     owner.resume("mine-1", lambda _: _taken(BOOK))
     [file] = [v for v in owner.manifest().decision_updates or () if v.runs]
     assert (file.checkpoint_hash, file.closes_after) == (opened.content_hash, None)

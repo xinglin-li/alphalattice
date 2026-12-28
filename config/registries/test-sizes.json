@@ -1819,6 +1819,24 @@
       "timeout_seconds": 300
     },
     {
+      "pattern": "tests/integration/composition/test_strategy_judge_task.py::TestOnOneHost::test_a_column_is_the_same_strategy_as_the_rule_written_by_hand*",
+      "owner": "tests",
+      "description": "Proves in the nightly that one command's strategy over a kept table is, day by day, the one written by hand, over a running Host.",
+      "reason": "A statement kept as a table, the two commands in processes of their own and two whole judgements took 46.3 s alone on a busy Windows machine, 19 s of it the Host's start. The rule's days, the rows a day may use and the judge's refusals of a table are each proved at every stage.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-27: over the 30 s Medium admission by its own body, so it runs at night at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
+      "pattern": "tests/integration/product_host/composition/test_strategy_file_daily.py::test_a_file_is_asked_with_its_table_made_for_each_day*",
+      "owner": "tests",
+      "description": "Proves in the nightly that a strategy file reads its table as made for each day, and that another whose table has no row of the day waits alone.",
+      "reason": "Two updates of one Daily, with a statement for each table and day, took 52.0 s alone on a busy Windows machine, and 37.5 s with the file asked in this process. A table made for its day, and each reason it cannot be, are proved at every stage by the kept tables' own cases.",
+      "size_contract": "nightly_only",
+      "admitted": "2026-12-27: over the 30 s Medium admission by its own body, so it runs at night at its measured size.",
+      "timeout_seconds": 300
+    },
+    {
       "pattern": "tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",
       "owner": "tests.alternative_evidence_desk",
       "reason": "Reads the prepared readiness workspace, 120 listings over the sufficient set's standard, larger than the optimal development set, so the nightly runs it and no merge stage does.",
@@ -2374,6 +2392,16 @@
       "budget": "large:tests/integration/product_host/composition/test_strategy_file_daily.py::test_a_file_learns_again_between_two_dailies*",
       "value": 300,
       "admitted": "2026-12-24: the hang guard the nightly's other two-day journeys carry, on two Dailies and two fits measured at 97.3 s."
+    },
+    {
+      "budget": "large:tests/integration/composition/test_strategy_judge_task.py::TestOnOneHost::test_a_column_is_the_same_strategy_as_the_rule_written_by_hand*",
+      "value": 300,
+      "admitted": "2026-12-27: the hang guard the nightly's other whole judgements carry, on one measured at 46.3 s."
+    },
+    {
+      "budget": "large:tests/integration/product_host/composition/test_strategy_file_daily.py::test_a_file_is_asked_with_its_table_made_for_each_day*",
+      "value": 300,
+      "admitted": "2026-12-27: the hang guard the nightly's other journeys of a file's Daily carry, on two updates measured at 52.0 s."
     },
     {
       "budget": "large:tests/integration/portfolio_strategy_lab/test_updated_recommendation_review.py::test_update_review_recovery_revalidates_its_exact_source*",

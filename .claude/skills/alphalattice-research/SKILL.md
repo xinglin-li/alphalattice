@@ -67,6 +67,9 @@ version's own name, and two versions never share one. Write the next version fro
 `strategy new <name> --like my-idea`: the copy knows the try it was changed from, and
 `--change` says the one thing changed, what it is now and what it was before:
 a change in another version's words is refused. `--considered` says what you weighed and left out.
+When a table you kept scores each name a day, as `Ranks` in its column `rise`, write no code for it:
+`alphalattice strategy new my-ranks --from-table Ranks --score rise --names 20 --days weekly`
+writes the file that holds the highest, and its scorecard says that rule in one sentence.
 Judge every version asked for in this same turn, then submit the goal with the conclusion
 in the scorecards' own words, what you considered and did not run, and what it taught.
 

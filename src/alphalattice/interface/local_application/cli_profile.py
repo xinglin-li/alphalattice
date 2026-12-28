@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -36,8 +37,54 @@ STRATEGY_FILE_ARGUMENTS: Final = {
             "first use starts with (strongest-twenty), the 35, half in cash in rough times "
             "(momentum), or a ridge over every factor that learns each quarter (slow-ridge)."
         ),
+        "--from-table": (
+            "Write the file from a rule instead: hold the names a kept table's column puts first. "
+            "This names the table, and --score its column."
+        ),
+        "--score": "With --from-table, the column to rank by, the highest first.",
+        "--names": "With --from-table, how many names it holds; 20 when omitted.",
+        "--keep": (
+            "With --from-table, a held name stays while it ranks within this many; half as many "
+            "again as --names when omitted."
+        ),
+        "--days": (
+            "With --from-table, when it trades: at every close, or at the first of each week or "
+            "month; weekly when omitted."
+        ),
+        "--largest": (
+            "With --from-table, the most of the money one name gets when it trades, as 0.05; what "
+            "is above it stays cash. No limit when omitted."
+        ),
+        "--cash": "With --from-table, the share of the money kept in cash; 0 when omitted.",
     },
 }
+RULE_OPTIONS: Final[Mapping[str, Mapping[str, Any]]] = {
+    "--from-table": {"dest": "from_table", "metavar": "TABLE"},
+    "--score": {"metavar": "COLUMN"},
+    "--names": {"type": int, "metavar": "N"},
+    "--keep": {"type": int, "metavar": "N"},
+    "--days": {"choices": ("daily", "weekly", "monthly")},
+    "--largest": {"type": float, "metavar": "SHARE"},
+    "--cash": {"type": float, "metavar": "SHARE"},
+}
+"""How `strategy new` reads each part of a rule."""
+
+
+def rule_asked(args: argparse.Namespace) -> dict[str, Any] | None:
+    """The rule `strategy new` was asked to write, by its parts; None where it was asked for none.
+
+    Raises:
+        ValueError: `strategy_new.score_needed`.
+    """
+    named = ("score", "names", "keep", "days", "largest", "cash")
+    given = {name: said for name in named if (said := getattr(args, name)) is not None}
+    if args.from_table is None and not given:
+        return None
+    if args.from_table is None or "score" not in given or args.start is not None:
+        raise ValueError("strategy_new.score_needed")
+    if "keep" not in given and "names" in given:
+        given["keep"] = given["names"] + -(-given["names"] // 2)
+    return {"table": args.from_table, **given}
 
 
 def option_conditions(

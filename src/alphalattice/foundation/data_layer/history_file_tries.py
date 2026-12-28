@@ -17,7 +17,7 @@ import secrets
 import sqlite3
 from calendar import monthrange
 from collections.abc import Mapping
-from dataclasses import InitVar, dataclass
+from dataclasses import InitVar, dataclass, field
 from datetime import date
 from enum import StrEnum
 from types import MappingProxyType
@@ -85,9 +85,11 @@ FIRST_STARTS: Final = (
     "SELECT min(b.seq) AS seq FROM recipe r JOIN trial t ON t.recipe_key = r.recipe_key"
     " JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN event b ON b.type = 'trial' AND b.subject_id = t.trial_id AND b.phase = 'started'"
-    " WHERE r.method_id = ? GROUP BY json_extract(r.params, '$.file'), s.universe_id"
+    " WHERE r.method_id = ? GROUP BY json_extract(r.params, '$.file'),"
+    " json_extract(r.params, '$.tables'), s.universe_id"
 )
-"""Each file once on each list, at its first start: what a bar counts, whatever research asked."""
+"""Each file once on each list and on the rows of the tables it named, at its first start: what a
+bar counts, whatever research asked."""
 STARTS: Final = (
     f"SELECT seq, 1 AS files FROM ({FIRST_STARTS.replace('= ?', '= ?1')}) UNION ALL"
     " SELECT b.seq, json_extract(t.context, '$.scripts.tried') FROM recipe r"
@@ -163,6 +165,15 @@ class Considered(NamedTuple):
     why: str
 
 
+class TableRead(NamedTuple):
+    """A kept table as a file is judged on it."""
+
+    content: str
+    """What its rows hash to."""
+    artifact: str
+    """The artifact that holds them, held for the try."""
+
+
 class FileTry(NamedTuple):
     """The try an entry is answered with, and its state."""
 
@@ -189,6 +200,8 @@ class RunningTry:
     first: date
     last: date
     """The span it was entered on, whatever day it goes on."""
+    tables: Mapping[str, str]
+    """What the rows of each kept table it was entered on hash to."""
     issued: InitVar[object]
 
     def __post_init__(self, issued: object) -> None:
@@ -253,6 +266,8 @@ class FileEntry:
     scripts: tuple[str | None, str, int] | None = None
     """The goal and the session whose scripts read prices, and how many versions its agent said
     they compared. None where it said none."""
+    tables: Mapping[str, TableRead] = field(default_factory=dict)
+    """The kept tables it is judged on: the same file on other rows is another try."""
 
     def __post_init__(self) -> None:
         """Refuse an entry the ledger could not read back as it was meant."""
@@ -304,6 +319,8 @@ def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, s
         define_in(log, con, "method", METHOD, _METHOD_TEXT, workspace=workspace)
         params = {"file": entry.file, "judge": entry.judge, "costs": dict(entry.costs)}
         params["universe"] = universe
+        if entry.tables:
+            params["tables"] = {name: one.content for name, one in sorted(entry.tables.items())}
         recipe = recipe_in(log, con, METHOD, params, workspace=workspace, actor=actor)
         _require_own_change(con, entry, recipe)
         stands = con.execute(_STANDING, (recipe, universe, workspace)).fetchone()
@@ -434,6 +451,12 @@ def _write(
         actor=actor,
         version=project.FILE_TRIAL_VERSION,
     )
+    log.record_set(
+        [
+            ("artifact.pinned", ("artifact", artifact), {"pin_id": trial}, workspace)
+            for artifact in sorted({one.artifact for one in entry.tables.values()})
+        ]
+    )
     true_when, said = CHANCE_OF[entry.kind]
     expected = {
         "trial_id": trial,
@@ -482,9 +505,9 @@ def _require_named(con: sqlite3.Connection, entry: FileEntry) -> None:
     method = project.lineage(con, "method", METHOD)
     found = con.execute(_HELD, (method, json.dumps(sorted(shown | parent)))).fetchone()
     held = set(json.loads(found[0]))
-    for field, tries in (("answers", shown), ("parent", parent)):
+    for part, tries in (("answers", shown), ("parent", parent)):
         if not held.issuperset(tries):
-            raise _invalid(field, "a try of this store, by its id")
+            raise _invalid(part, "a try of this store, by its id")
 
 
 def _require_own_change(con: sqlite3.Connection, entry: FileEntry, recipe: str) -> None:
@@ -562,6 +585,19 @@ def start(
     return _running(trial, file, entered)
 
 
+def entry_of(log: HostLog, trial: str) -> Entered:
+    """A file's try as it was entered.
+
+    Raises:
+        DataError: The log holds no such try.
+    """
+    with log.reading() as con:
+        entered = _entered(con, trial)
+    if entered is None:
+        raise _not_open(trial)
+    return entered
+
+
 def ended(log: HostLog, workspace: str, trial: str) -> RunningTry:
     """A try that has its result, as it was entered, for a judge that works the result out once
     more. Nothing is written: it is the same try, and no other is counted.
@@ -589,6 +625,7 @@ def _running(trial: str, file: str, entered: Entered) -> RunningTry:
         entered.universe,
         date.fromisoformat(entered.first),
         date.fromisoformat(entered.last),
+        entered.params.get("tables", {}),
         _ISSUED,
     )
 

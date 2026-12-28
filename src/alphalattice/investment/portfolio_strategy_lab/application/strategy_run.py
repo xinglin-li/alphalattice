@@ -22,7 +22,7 @@ import json
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any, Final, Self
@@ -146,6 +146,8 @@ class ListDays:
     """Who was on it on each day, by listing: what its market side is made from too."""
     read: Callable[[Sequence[date]], Iterator[StrategyDay]]
     """Reads the days of the sessions it is given, in order."""
+    called: Mapping[str, str] = field(default_factory=dict)
+    """What its days call each listing, where one name holds on all of them."""
 
     def __call__(self, sessions: Sequence[date]) -> Iterator[StrategyDay]:
         """The days of `sessions`, in order.

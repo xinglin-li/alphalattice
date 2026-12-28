@@ -151,6 +151,8 @@ def _an_opening_holding_is_priced_even_after_it_leaves_the_list(
             market=raw,
             priced=lambda _name, asked: np.ones(len(asked), dtype=bool),
             listed=SimpleNamespace(members={days[0]: symbols}, owed=0, unasked=0, unpriced={}),
+            symbols={},
+            called=dict(zip(symbols, symbols, strict=True)),
         )
 
     def read_market(listings, **_span):

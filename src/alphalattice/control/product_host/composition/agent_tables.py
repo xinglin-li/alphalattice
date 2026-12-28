@@ -4,13 +4,15 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Iterator, Mapping, Sequence
+import shutil
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
+from uuid import uuid4
 
 import numpy as np
 import pyarrow as pa
@@ -19,7 +21,6 @@ from numpy.typing import NDArray
 from alphalattice.capabilities.data.calendar import exchange_calendar
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
-from alphalattice.control.workspace_runtime.content_store import staging_directory
 from alphalattice.control.workspace_runtime.storage.capacity import free_floor_shortfall
 from alphalattice.foundation.data_layer import (
     asking,
@@ -28,7 +29,7 @@ from alphalattice.foundation.data_layer import (
     tables,
     world_tables,
 )
-from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.log import HostLog, drop, hold
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     listed,
     lived_days,
@@ -57,7 +58,6 @@ if TYPE_CHECKING:
 AT_MOST: Final = 512_000_000
 """How many bytes one table's file may take."""
 INDEX: Final = "SPY"
-_STATEMENT: Final = re.compile(r"\s*(?:--[^\n]*\n\s*)*(?:select|with|from)\b", re.IGNORECASE)
 _NAME: Final = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 
 
@@ -70,10 +70,20 @@ def _opened() -> tuple[HostLog, str, Path]:
 
 @contextmanager
 def _staged(root: Path) -> Iterator[Path]:
-    """A file's place under the store's own staging, which a start clears."""
+    """A file's place under the store's own staging, held as an admission's is: a Host's start
+    clears what nobody holds."""
     (root / "staging").mkdir(parents=True, exist_ok=True)
-    with staging_directory(root / "staging", "table-") as folder:
+    folder = root / "staging" / f"table-{uuid4().hex}"
+    lock = folder.with_suffix(".lock")
+    held = hold(lock)  # before the folder, so no start sees the folder unheld
+    if held is None:
+        raise readers.NotHeld("experience.history_unavailable")
+    try:
+        folder.mkdir()
         yield folder / "rows.parquet"
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        drop(held, lock)
 
 
 def rows_of(
@@ -83,9 +93,11 @@ def rows_of(
     roster_days: Sequence[date] = (),
     roster_names: Sequence[str] = (),
     resolve_names: Sequence[str] = (),
+    known_us: int | None = None,
 ) -> readers.TableRows:
     """The rows a table begins from: a table's by its name, a SELECT's over the market's views, or
-    a person's CSV or Parquet by its path.
+    a person's CSV or Parquet by its path. A SELECT reads what was known at `known_us` where that
+    is given.
 
     Raises:
         readers.NotHeld: The table is unknown, the statement or file cannot be read, or the
@@ -93,7 +105,7 @@ def rows_of(
     """
     if roster_days:
         return _list_rows(operations, roster_days, roster_names, resolve_names)
-    rows = _source_rows(operations, source)
+    rows = _source_rows(operations, source, known_us)
     if not resolve_names:
         return rows
     market = MarketDataRepository(operations.workspace_session.workspace)
@@ -104,7 +116,9 @@ def rows_of(
     return replace(rows, listing_matches=_matched(matches, resolve_names))
 
 
-def _source_rows(operations: _PortfolioOperationsCore, source: str) -> readers.TableRows:
+def _source_rows(
+    operations: _PortfolioOperationsCore, source: str, known_us: int | None
+) -> readers.TableRows:
     """Read a held table, statement or file without resolving its symbol keys."""
     log, workspace, root = _opened()
     if _NAME.fullmatch(source):
@@ -115,7 +129,7 @@ def _source_rows(operations: _PortfolioOperationsCore, source: str) -> readers.T
             )
         if made.body is None:
             return readers.TableRows(None, _sessions(()), made.steps, made.through, made.name)
-        read = _read(made.body, made.card)
+        read = tables.read_rows(made.body, made.card)
         return readers.TableRows(
             read,
             _of(read),
@@ -127,9 +141,11 @@ def _source_rows(operations: _PortfolioOperationsCore, source: str) -> readers.T
         )
     with _staged(root) as to:
         try:
-            if _STATEMENT.match(source):
+            if tables.STATEMENT.match(source):
                 waits = partial(told, operations, source)
-                said = history.read_table(statement=source, to=to, at_most=AT_MOST, waits=waits)
+                said = history.read_table(
+                    statement=source, to=to, at_most=AT_MOST, waits=waits, cutoff_us=known_us
+                )
             else:
                 said = asking.read_file(_file(source), to=to, at_most=AT_MOST)
         except DataError as error:
@@ -138,7 +154,7 @@ def _source_rows(operations: _PortfolioOperationsCore, source: str) -> readers.T
             ) from error
         if said is None:
             raise readers.NotHeld("experience.history_unavailable")
-        read = _read(to, said["columns"])
+        read = tables.read_rows(to, said["columns"])
     if said["through"] is None:
         read = _by_our_names(read)
     steps = {"from": source, "do": []}
@@ -277,31 +293,6 @@ def _by_our_names(read: dict[str, readers.TableColumn]) -> dict[str, readers.Tab
     return named
 
 
-def _read(path: Path, card: Sequence[Mapping[str, Any]]) -> dict[str, readers.TableColumn]:
-    held = table_rows.read(path)
-    return {
-        one["name"]: readers.TableColumn(
-            _values(held.column(at)), one["known"], one.get("spans", 0), tuple(one["hides"])
-        )
-        for at, one in enumerate(card)
-    }
-
-
-def _values(column: pa.ChunkedArray) -> NDArray[Any]:
-    """A column as numpy holds it: numbers as they are or, with one missing or to an exact
-    decimal, as floats; days as days; anything else as words, one object for each word."""
-    kind = column.type
-    if pa.types.is_date(kind) or pa.types.is_timestamp(kind):
-        return np.asarray(column.cast(pa.date32()).to_numpy(), dtype="datetime64[D]")
-    if pa.types.is_boolean(kind) or pa.types.is_decimal(kind):
-        return np.asarray(column.cast(pa.float64()).to_numpy(), dtype=np.float64)
-    if pa.types.is_integer(kind) or pa.types.is_floating(kind):
-        return np.asarray(column.to_numpy())
-    words = column.cast(pa.string()).combine_chunks().dictionary_encode()
-    codes = words.indices.fill_null(-1).to_numpy(zero_copy_only=False)
-    return np.append(words.dictionary.to_numpy(zero_copy_only=False), None)[codes]
-
-
 def _of(read: Mapping[str, readers.TableColumn]) -> NDArray[np.datetime64]:
     """The sessions from the rows' first day on, to today or to their last where that is later."""
     if "day" not in read or not len(read["day"].values):
@@ -335,13 +326,14 @@ def bars_of(
     ahead: int = 0,
     include_prices: bool = False,
     listing_ids: Sequence[str] = (),
+    known_us: int | None = None,
     inspect_prices: bool = False,
     inspect_listings: Sequence[str | None] = (),
     share_coverage: bool = False,
     coverage_only: Sequence[str] = (),
 ) -> readers.TableBars:
     """The prices' own days of these shares over a span, with so many sessions before it and so
-    many after."""
+    many after, as they stand or as they were known at `known_us`."""
     sessions = _bar_sessions(first, last, before=before, ahead=ahead)
     if inspect_prices:
         return _inspection_bars(
@@ -353,7 +345,9 @@ def bars_of(
             share_coverage=share_coverage,
             coverage_only=coverage_only,
         )
-    return _price_bars(operations, names, sessions, before, include_prices, listing_ids)
+    return _price_bars(
+        *(operations, names, sessions, before, include_prices, listing_ids), known_us=known_us
+    )
 
 
 def _bar_sessions(first: date, last: date, *, before: int, ahead: int) -> NDArray[np.datetime64]:
@@ -375,6 +369,7 @@ def _price_bars(
     *,
     worth: NDArray[np.float64] | None = None,
     exits: Mapping[str, date] | None = None,
+    known_us: int | None = None,
 ) -> readers.TableBars:
     wanted = [INDEX] if listing_ids else sorted({*names, INDEX})
     listed = ", ".join("'" + one.replace("'", "''") + "'" for one in wanted)
@@ -386,15 +381,18 @@ def _price_bars(
     )
     _, _, root = _opened()
     with _staged(root) as to:
-        if history.read_table(statement=statement, to=to, at_most=AT_MOST) is None:
+        if (
+            history.read_table(statement=statement, to=to, at_most=AT_MOST, cutoff_us=known_us)
+            is None
+        ):
             raise readers.NotHeld("experience.history_unavailable")
         held = table_rows.read(to)
-    days = np.searchsorted(sessions, _values(held.column("day")))
-    who = np.searchsorted(np.array(wanted), _values(held.column("symbol")).astype(str))
+    days = np.searchsorted(sessions, tables.values_of(held.column("day")))
+    who = np.searchsorted(np.array(wanted), tables.values_of(held.column("symbol")).astype(str))
     panels = []
     for name in ("total_return", "traded"):
         panel = np.full((len(sessions), len(wanted)), np.nan)
-        panel[days, who] = _values(held.column(name))
+        panel[days, who] = tables.values_of(held.column(name))
         panels.append(panel)
     market_returns = panels[0][:, wanted.index(INDEX)]
     if listing_ids:
@@ -409,7 +407,7 @@ def _price_bars(
             before,
             np.isfinite(worth),
             sessions,
-            _last_price(sessions, days, _values(held.column("close"))),
+            _last_price(sessions, days, tables.values_of(held.column("close"))),
             exits,
             worth,
         )
@@ -421,7 +419,7 @@ def _price_bars(
         columns = np.full(len(wanted), -1, dtype=int)
         columns[mine] = np.arange(len(mine))
         chosen = columns[who] >= 0
-        closes = _values(held.column("close"))
+        closes = tables.values_of(held.column("close"))
         priced[days[chosen], columns[who[chosen]]] = np.isfinite(closes[chosen])
         index = who == wanted.index(INDEX)
         through = _last_price(sessions, days[index], closes[index])
@@ -484,10 +482,10 @@ def _inspection_bars(
     for column, listing in enumerate(listings):
         if listing is None or (bars := held.bars.get(listing)) is None or not bars.num_rows:
             continue
-        days = _values(bars.column("session_date"))
+        days = tables.values_of(bars.column("session_date"))
         _, rows, picked = np.intersect1d(sessions, days, return_indices=True)
-        close[rows, column] = _values(bars.column("close"))[picked]
-        volume[rows, column] = _values(bars.column("volume"))[picked]
+        close[rows, column] = tables.values_of(bars.column("close"))[picked]
+        volume[rows, column] = tables.values_of(bars.column("volume"))[picked]
         # Like the market's price reader, apply an action to the first held bar on or after it.
         dates = np.asarray(
             [one.effective_date for one in held.actions[listing]], dtype="datetime64[D]"
@@ -532,7 +530,7 @@ def _held_coverage(
         source = held.bars.get(listing)
         if source is None or not source.num_rows:
             continue
-        days = _values(source.column("session_date"))
+        days = tables.values_of(source.column("session_date"))
         left = int(np.searchsorted(days, sessions[0]))
         right = int(np.searchsorted(days, sessions[-1], side="right"))
         bars[listing] = source.slice(left, right - left)
@@ -636,8 +634,13 @@ def keep_table(
     *,
     always: bool = False,
     market_from_seq: int | None = None,
+    blocks: str | None = None,
+    sealed: tuple[str, int] | None = None,
+    right: Callable[[str], object] = lambda _: None,
 ) -> readers.TableKept:
-    """Keep a table's rows under a name.
+    """Keep a table's rows under a name, with the version of the `blocks` that made them and, where
+    they were made for an update, its day and the moment it `sealed` its inputs at. Nothing is kept
+    before `right` has been told what they hash to, and nothing where it raises.
 
     Raises:
         readers.NotHeld: The name is invalid, stands for other steps, or the table is too large.
@@ -655,6 +658,7 @@ def keep_table(
     ]
     held = pa.table({one: pa.array(of.values, from_pandas=True) for one, of in columns.items()})
     content = arrow_table_content_hash(held)
+    right(content)
     moved = _moved(tables.held(log, root, workspace, name), content)
     if free_floor_shortfall(root):
         return readers.TableKept("NOT_KEPT", moved)
@@ -676,6 +680,8 @@ def keep_table(
             rows=held.num_rows,
             through=through,
             market_from_seq=market_from_seq,
+            blocks=blocks,
+            sealed=sealed,
         )
     if always:
         tables.pin(log, workspace, made.artifact)

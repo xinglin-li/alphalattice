@@ -69,6 +69,37 @@ def positions(day):
 
 The exact bytes that pass are kept under their hash, and an edit makes another strategy. A passed check says that the file runs. It says nothing about returns; `strategy judge` does.
 
+### Start from a table's column
+
+Where a table you kept with `--save-as` gives each name a score a day, one command writes the strategy that holds the highest of them:
+
+```powershell
+alphalattice --workspace "<dir>" strategy new best-ranks --from-table Ranks --score rise --names 20 --keep 30 --days weekly --largest 0.05
+```
+
+It holds the 20 names with the highest `rise`, the same share of the money in each, and a held name stays while it ranks among the first 30. `--days` is `daily`, `weekly` or `monthly`, at the first close of the week or month. `--largest` is the most one name gets when the rule trades, and `--cash` a share kept aside; what neither gives out stays cash. The scorecard and the strategy's page say the rule in one sentence, for as long as the file's code is the rule's own.
+
+A file of your own reads a table the same way. It names the tables and their columns, and each day gives the rows:
+
+```python
+tables = {"Ranks": ["rise"]}
+rows_within = 0
+
+
+def positions(day):
+    best = day.tables["Ranks"]["rise"].nlargest(20)
+    return dict.fromkeys(best.index, 0.05)
+```
+
+- **A day gets each name's newest row that was known by its close**, never a later one. A name with no row has no value, and neither has one whose newest row is empty: nothing is filled in. `rows_within` is how many sessions old a row may be; without it a row counts until the next one.
+- **A row is the company's that bore its symbol.** A table made from the prices calls a company alike on all its days, by its symbol when the table was made. A table from your own file has the symbol of each row's day, so a symbol that passed to another company brings it none of the first one's rows, and a row of a day between the two, or after the last one gave it up, is no company's.
+- **The check binds the rows.** The judge uses those same rows, and stops with `strategy.table_moved` if the table was made again with others: check the file again. A column that looks ahead, or whose day of being known nobody said, is refused at the check.
+- **It is judged on the days and names the table has.** The judged days begin with the table's first row, for the strategy and for its list alike, and the scorecard's first sentence says so. With less than a year of them the judge stops with `strategy.table_starts_late` and the latest day that would do. A table with no row for more than a tenth of the days of the list's members gets no word: `strategy.table_misses_members` names those it lacks, since a table of today's companies alone picks among the ones that stayed. At a tenth or less the scorecard names them.
+- **At work the table is made again for each day**, by its own steps, from the prices known then. If it cannot be made, has no row for the day, or now gives other values for the judged days, that strategy waits and says why, and the table under that name stays as it was; the others go on. A table from a file or a script cannot be made again, so a strategy that reads one can be judged and not deployed.
+- **The rows are kept** for 30 days after a judgement, and for good once a strategy passes or is put to work.
+
+A file names at most 5 tables and 20 columns of numbers in all.
+
 ### Let it learn from past days
 
 A file can fit a model of its own. `strategy new my-idea --like slow-ridge` writes one that works, a ridge over every factor that learns again each quarter:
@@ -140,7 +171,7 @@ The scorecard opens with one word for the difference between the two, after cost
 - **What costs would leave of it.** `at_costs` is the lead had every trade cost 10 and 15 basis points a side, the list's own trades too, each with its error. It changes no word. A verdict from before 0.3.1 does not have it, and neither has a span too short to tell.
 - **The days nobody could have fitted it to.** `since_written` counts the sessions since the day these exact bytes were first entered to be judged. What a file's own date says is not read, since a copy can carry any. Once the file is judged on 504 of them, about two years, it gives the lead over those days with its error, for the whole of them and never a yearly one. An edit makes another file, so its count starts again. The last year stays shut, so judge the file again as the years pass.
 - **The words assume an edge that holds over the whole span.** One that comes and goes for months is called better by luck two to three times too often.
-- **The same bytes are judged once until a month has passed.** `strategy judge my-idea` alone always shows the newest scorecard they have. With an idea, a label and a chance it shows that scorecard too, unless the span now ends a month or more later than the one they were judged on: then they are judged again, as a new try with the idea and chance you give now. The file still counts once among the files tried. An edit makes another strategy, with its own entry.
+- **The same bytes are judged once until a month has passed.** `strategy judge my-idea` alone always shows the newest scorecard they have. With an idea, a label and a chance it shows that scorecard too, unless the span now ends a month or more later than the one they were judged on: then they are judged again, as a new try with the idea and chance you give now. The file still counts once among the files tried. An edit makes another strategy, with its own entry. So do other rows of a kept table the file names: checked and judged on them, the same bytes are another try, and putting that one to work never goes on with the book the earlier one ran on.
 - **A verdict can be worked out again.** `alphalattice strategy reproduce <trial>` runs the judged bytes once more, as their scorecard says they were read: on the same days, by the prices known when they were judged. The answer is `SAME`; `DIFFERENT`, with each fact that differs, both values and the first day it does; or `CANNOT`, with what is missing. What it did not compare it names: for a verdict a backup brought to this computer the word itself, since how many files had been tried where it was judged is not known here. A verdict judged with another version of the factors, which is not here, is `CANNOT`. It is no new try and changes neither the result nor the bar. A price corrected since changes nothing, and it works the same from a restored backup, on another computer and with no network. In a workspace whose factors are built it takes about as long as the judgement did; a restored one that was not prepared yet first works every factor out from its prices, a few minutes for 500 companies.
 - **A run that stops goes on from the day it reached,** with the same command, and reads every price and list as they stood when it began. It begins again, still as the same try, after an update that changes the factors. If one of those older values can no longer be given back, the run says so and stops, and the try stays open. To judge the idea on what is known now, edit the file and enter it as a new try.
 - **A file is a try of the goal it was judged for.** Judge it while a goal is open in your session, or name one with `--goal`, and `experience research --goal <goal-id>` shows that research whole: its question, each file in order with its lead and the lead it needed, and what each was changed from. A file two goals ask for is judged once and is a try of both. A goal of its own never lowers the bar: it still counts every file this computer has tried.

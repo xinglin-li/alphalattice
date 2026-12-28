@@ -203,7 +203,7 @@ def test_only_a_start_gives_a_running_try():
     """A road that made its own would reach a day with no entry."""
     span = date(2016, 1, 4), date(2025, 12, 19)
     with pytest.raises(TypeError, match="given by start"):
-        RunningTry("t", ENTRY.file, "r", "s", "nasdaq-100", *span, object())
+        RunningTry("t", ENTRY.file, "r", "s", "nasdaq-100", *span, {}, object())
 
 
 @pytest.mark.proves("data_layer.no_day_runs_without_its_entry")

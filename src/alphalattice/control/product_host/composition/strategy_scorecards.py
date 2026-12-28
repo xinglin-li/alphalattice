@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.control.product_host.composition import strategy_documents
@@ -16,6 +16,7 @@ from alphalattice.control.task_control.model_file import MODEL
 from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import resolve_confined
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.investment.portfolio_strategy_lab.reporting import (
     model_scorecard,
     strategy_scorecard,
@@ -81,4 +82,26 @@ def _own_name(workspace: Path, file: str | None) -> str | None:
     return None if one is None else one.name
 
 
-__all__ = ["kept_file", "kept_line", "version_names"]
+def rule_said(rule: Mapping[str, Any]) -> dict[str, str]:
+    """A rule in one sentence in each language, made from its declaration alone."""
+    words = catalog_words()
+    given = min((1 - rule["cash"]) / rule["names"], rule["largest"])
+    figures = {
+        "table": rule["table"],
+        "score": rule["score"],
+        "names": rule["names"],
+        "keep": rule["keep"],
+        "share": f"{given:.1%}",
+        "cash": f"{1 - given * rule['names']:.1%}",
+    }
+    when = words[f"strategy_rule.{rule['days']}"]
+    languages: tuple[Literal["en", "zh-CN"], ...] = ("en", "zh-CN")
+    return {
+        language: filled(
+            "strategy_rule.sentence", {"when": when[language], **figures}, locale=language
+        )
+        for language in languages
+    }
+
+
+__all__ = ["kept_file", "kept_line", "rule_said", "version_names"]

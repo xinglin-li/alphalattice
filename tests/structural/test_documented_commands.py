@@ -1130,13 +1130,3 @@ def test_the_telemetry_page_says_what_its_source_says() -> None:
     ours = {one["key"]: one["brief"] for one in source["attributes"]}
     ours |= {one["type"]: " ".join(one["brief"].split()) for one in source["spans"]}
     assert {name: words for name, words in said if not name.startswith("gen_ai.")} == ours
-
-
-@pytest.mark.proves("testing.the_chinese_guides_are_written_in_the_font_they_ship")
-def test_the_chinese_guides_are_written_in_the_font_they_ship() -> None:
-    """Only the public documentation build compares the two: a character that came with a sentence
-    is told here. `docs/site/README.md` says how the font is made again."""
-    site = SCRIPT.parents[1] / "docs/site"
-    kept = (site / "theme/assets/noto-docs-glyphs.txt").read_text(encoding="utf-8")
-    written = "".join(one.read_text(encoding="utf-8") for one in (site / "prose/zh").rglob("*.md"))
-    assert {one for one in written if ord(one) >= 0x3000} <= set(kept)

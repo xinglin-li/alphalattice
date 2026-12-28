@@ -21,8 +21,8 @@ import pickle
 import sqlite3
 import struct
 import sys
-from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext, suppress
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from contextlib import closing, contextmanager, nullcontext, suppress
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from threading import Lock
@@ -92,8 +92,10 @@ def _configure_reading(
     log: bool,
     shared: bool,
     catalog_tables: dict[str, Registered] | None = None,
+    cutoff_us: int | None = None,
 ) -> None:
-    """Attach the log and catalog as they stand when the reader first needs their views."""
+    """Attach the log and catalog as they stand when the reader first needs their views, or the
+    catalog as it was known at a cutoff."""
     machine = root / "machine"
     alias = "read_lake" if shared else "lake"
     configure_read_cache(connection)
@@ -120,12 +122,29 @@ def _configure_reading(
         # The read-only views and writer macros have their own in-memory namespaces.
         connection.execute("ATTACH ':memory:' AS read_views").complete()
         connection.execute("USE read_views").complete()
+    world = "lake.world."
+    if cutoff_us is not None:
+        world = "as_known.world."
+        connection.execute(";".join(_as_known(held, f"{alias}.world.", cutoff_us))).complete()
     market = market_statements() if lake and log else ()
     table_ids = {name: at.identity for name, at in known.items()}
     declared = views(known, held, market=lake and log)
     for statement in itertools.chain(view_statements(table_ids), market, declared):
         if (lake or "lake." not in statement) and (log or "log." not in statement):
-            connection.execute(statement.replace("lake.", f"{alias}.")).complete()
+            bound = statement.replace("lake.world.", world).replace("lake.", f"{alias}.")
+            connection.execute(bound).complete()
+
+
+def _as_known(held: Mapping[str, Collection[str]], world: str, cutoff_us: int) -> Iterator[str]:
+    """Every world table by its own name with what was known at the cutoff, and what had been
+    superseded by then, for the views over them to be bound to. A table that dates no knowledge,
+    as that of the writes that added no version, is read whole."""
+    yield "ATTACH ':memory:' AS as_known"
+    yield "CREATE SCHEMA as_known.world"
+    for table, columns in held.items():
+        since = "superseded_asof" if table == "superseded" else "known_asof"
+        then = f" WHERE {since} <= make_timestamptz({cutoff_us})" if since in columns else ""
+        yield f"CREATE VIEW as_known.world.{table} AS SELECT * FROM {world}{table}{then}"
 
 
 class CatalogReader:
@@ -414,7 +433,10 @@ def _asked(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
     if name == "take":
         return sql_read.take(session, **filters)
     if name == "table":
-        return sql_read.table(session, **filters)
+        if (cutoff_us := filters.pop("cutoff_us", None)) is None:
+            return sql_read.table(session, **filters)
+        with closing(_statement_session(root, cutoff_us=cutoff_us)) as known:
+            return sql_read.table(known, **filters)
     return None if name == "ready" else sql_read.described(session, **filters)
 
 
@@ -444,21 +466,32 @@ def _serving(
     if file:
         threads = max(1, cpu_width() // 4)
         return table_rows.open_file(root, threads=threads, memory_bytes=SESSION_BYTES), lake
-    session = (
-        duckdb_session(root, threads=max(1, cpu_width() // 4), memory_bytes=SESSION_BYTES)
-        if statements
-        else duckdb_session(root)
-    )
-    if session is None:
+    return _statement_session(root, taken=taken) if statements else _session(root), lake
+
+
+def _session(root: Path, *, cutoff_us: int | None = None, **bounds: int) -> Any:
+    """A session over the log and the catalog, as they stand or as known at a cutoff."""
+    if (session := duckdb_session(root, **bounds)) is None:
         raise DataError(READING_DEFERRED, code="data_layer.history_unavailable")
     try:
-        _configure_reading(session, root, log=True, shared=False)
-        if statements:
-            sql_read.lock(session, root, taken)
+        _configure_reading(session, root, log=True, shared=False, cutoff_us=cutoff_us)
     except BaseException:
         session.close()
         raise
-    return session, lake
+    return session
+
+
+def _statement_session(
+    root: Path, *, taken: Path | None = None, cutoff_us: int | None = None
+) -> Any:
+    """`_session` for an agent's statements, bounded and locked."""
+    threads = max(1, cpu_width() // 4)
+    session = _session(root, cutoff_us=cutoff_us, threads=threads, memory_bytes=SESSION_BYTES)
+    try:
+        return sql_read.lock(session, root, taken)
+    except BaseException:
+        session.close()
+        raise
 
 
 def answer(session: Any, name: str, filters: Mapping[str, Any]) -> Any:

@@ -2269,11 +2269,6 @@ def _headed(
     )
     if getattr(args, "view", None) != "summary":
         shown = short(shown)
-    if cli_invocation.whole_answer() is not None and "ask_now" not in shown:
-        # A call is given this answer alone: neither the line that asked nor the room it lacked
-        # may cost it the question, whose replies it is offered.
-        _path, words = answer_heads.asked(answer.get("data") or {}, language)
-        shown |= {"ask_now": words} if words else {}
     return {**shown, **way} if shown["omitted_sections"] else shown
 
 

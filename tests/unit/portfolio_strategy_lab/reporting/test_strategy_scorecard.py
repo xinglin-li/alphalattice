@@ -390,6 +390,30 @@ def test_a_list_read_on_its_own_members_names_whose_prices_are_missing(
     assert priced_words({}) == []
 
 
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+def test_a_table_that_begins_the_span_is_said_first_and_its_missing_names_by_name() -> None:
+    read_of = {"content": "blake3:t", "known": 0, "begins": "2017-01-03"}
+    lacks = {"without": {"SGEN": 90, "ATVI": 4}, "days_without_a_row": 94}
+    whole = {"without": {}, "days_without_a_row": 0, "share_without_a_row": 0.0}
+    span = KEPT["span"] | {"sessions": 2250, "begins_with": "Ranks"}
+    tables = {
+        "Ranks": read_of | lacks | {"share_without_a_row": 0.013},
+        "Sizes": read_of | whole,
+    }
+
+    said = read(0.03, then=1, now=1, span=span, tables=tables)["in_words"]
+
+    assert said[0] == (
+        "From 2017-01-03, the first day the rows of the table Ranks allow, to 2025-12-19 it earned"
+        " 11.2% a year after costs, and holding its list over the same days 8.2%."
+    )
+    assert [one for one in said if one.startswith("The table")] == [
+        "The table Ranks had no row for SGEN and ATVI on 94 of the 2,250 days, 1.3% of the days of"
+        " its list's members; a name without one was not held anew.",
+        "The table Sizes had a row for every name on every day.",
+    ]
+
+
 @pytest.mark.proves("portfolio_strategy_lab.an_opened_try_shows_its_book_beside_its_list")
 def test_an_opened_try_shows_what_both_books_came_to_by_each_day() -> None:
     """The returns of the days are put together, not added; over less than a year no figure of a

@@ -1848,11 +1848,16 @@ def take_table(
 
 
 def read_table(
-    *, statement: str, to: Path, at_most: int, waits: Callable[[], str | None] = lambda: None
+    *,
+    statement: str,
+    to: Path,
+    at_most: int,
+    waits: Callable[[], str | None] = lambda: None,
+    cutoff_us: int | None = None,
 ) -> dict[str, Any] | None:
-    """Every row of one agent SELECT over the market's views, written as Parquet at `to`, a file
-    in the store's staging, by the process that read them (`sql_read.table`); None if
-    unavailable."""
+    """Every row of one agent SELECT over the market's views, as they stand or as they were known
+    at a cutoff, written as Parquet at `to`, a file in the store's staging, by the process that
+    read them (`sql_read.table`); None if unavailable."""
     return _search_memory(
         "table",
         lambda read: int(read["rows"]),
@@ -1860,6 +1865,7 @@ def read_table(
         file=to,
         at_most=at_most,
         waits=waits,
+        cutoff_us=cutoff_us,
     )
 
 

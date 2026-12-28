@@ -1992,10 +1992,10 @@ class StrategyActivation:
             )
         )
 
-    def continues(self, opened: UUID | str) -> tuple[str, date] | None:
+    def continues(self, opened: UUID | str, *, trial: str | None = None) -> tuple[str, date] | None:
         """The closing strategy that still stands on this very book, by its run, or on these
-        judged bytes, by their hash, and the last session of its record, which it goes on from;
-        None for one that opens a new record.
+        judged bytes, by their hash, and by their `trial` where that is given, and the last session
+        of its record, which it goes on from; None for one that opens a new record.
 
         The sessions it missed are a daily update's own catch-up, so its limits hold: the
         longest gap an update closes by itself, and the last session its models reach, which a
@@ -2009,6 +2009,10 @@ class StrategyActivation:
                 stands, reaches = checkpoint.book_task_id == opened, checkpoint.epoch_end
             else:
                 stands, reaches = row.strategy_package_hash == opened, date.max
+                if stands and trial is not None:
+                    running = self.ledger.load_running_book(row.checkpoint_hash)
+                    assert isinstance(running, PortfolioFileCheckpoint)
+                    stands = running.entry == trial
             if stands:
                 due = self._first_actionable(self.clock())[1].formation_session
                 gap = (due - row.closes_after).days

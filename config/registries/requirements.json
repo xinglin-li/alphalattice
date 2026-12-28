@@ -1291,6 +1291,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "composition.a_tables_column_is_a_strategy_by_one_command": {
+      "description": "If a rule written from a table's column held other names than the rule says, or were judged or run on other rows than it was checked on, its result would be of a strategy nobody asked for.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The kept table, the command line, the check, the judge and the machine's ledger must agree over one running Host."
+    },
     "composition.a_tools_uses_are_its_commands_calls": {
       "description": "If a tool's uses counted another workspace, an older month or a call twice, the order of the tools would not be how they are used.",
       "lower_layer": "Each owner's own tests prove its rows; this read joins them with the log's calls and the registry's words, which only a workspace with a log holds.",
@@ -4841,6 +4848,12 @@
       "seconds": 5,
       "lower_layer": "The export writes real Parquet files and marks the machine's log."
     },
+    "feature_engine.a_tables_row_counts_once_it_was_known": {
+      "description": "If a day used a table's row before it was known, or another company's, a past run would earn what nobody could have.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
     "feature_engine.aligned_gap_names_missing_observation": {
       "description": "An unavailable formula names an aligned missing observation within its declared source window, retaining the formula's calendar horizon and economic skip.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -5642,6 +5655,12 @@
     },
     "local_application.a_review_says_its_result_in_one_line": {
       "description": "Review's first line says what the review came to in one word, and counts exactly the companies its rows list to watch.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_rule_over_a_table_is_said_on_its_card": {
+      "description": "If a strategy written from a table's column did not say its rule and its table on its page, a person would hold a book they cannot read the reason of.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -8123,6 +8142,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "portfolio_strategy_lab.a_table_is_judged_on_the_days_and_names_it_has": {
+      "description": "If a table were judged on days or beside companies it has no row for, its strategy would be set against a list it never chose from, and its word would be of what the table lacks.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The first judged day is counted in the sessions of the exchange's own calendar."
+    },
+    "portfolio_strategy_lab.a_table_lacks_a_tenth_of_its_lists_days_at_most": {
+      "description": "If a table lacked more of its list's days than that and were judged all the same, a strategy's word would be of the companies its table happens to have, and nobody would be told which it lacks.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.advancement_refuses_an_index_for_another_program": {
       "description": "An advancement receipt index for one program cannot name another program.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -8558,6 +8590,13 @@
       "layer": "integration",
       "lower_layer": "What the book owes after a fault is settled from the ledger's own days, across two whole updates and their Task's end.",
       "seconds": 30
+    },
+    "product_host.a_file_reads_its_tables_as_made_for_its_day": {
+      "description": "If a strategy at work read yesterday's table, or one strategy's missing table stopped another's day, the person would hold a book nobody decided.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The update's Task, the table's own steps over the workspace's prices and the file's guarded process must agree on a day."
     },
     "product_host.a_file_runs_in_the_daily_with_no_model_behind_it": {
       "description": "If the daily update could not run a judged strategy file without a model behind it, a person's own strategy would be judged and never followed day by day.",
@@ -9315,6 +9354,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "Which record is unreadable is its owner's own refusal, met by the read that joins the books and the studies."
+    },
+    "product_host.a_strategy_uses_only_the_rows_it_was_judged_on": {
+      "description": "If a strategy were judged on rows its check did not see, or went on over a table made again with another past, its result would stand for a strategy that never ran.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The table's rows, the log's holds, the try's entry and the table's own steps must agree over one store."
     },
     "product_host.a_study_sent_again_waits_or_names_its_recovery": {
       "description": "If a study a killed Host left were answered by its recorded state alone, sending it again after the restart would read as stopped, with no words or way on, while the Host is about to resume it.",
@@ -10627,6 +10673,12 @@
     },
     "task_control.a_row_left_out_is_named_in_its_sources_words": {
       "description": "If a run left out a row without its day, its rule and what it held under the source's own column names, whoever wrote the source could not find what to correct.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_rule_is_written_as_the_file_it_says": {
+      "description": "If the file a rule is written as held other names than the rule says, or a changed file were still called the rule, a person would read one strategy and hold another.",
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1

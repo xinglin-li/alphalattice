@@ -13,6 +13,7 @@ from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self, cast
@@ -23,12 +24,15 @@ import numpy as np
 import pytest
 
 from alphalattice.control.product_host.composition import (
-    committee_materials as materials,
-)
-from alphalattice.control.product_host.composition import (
+    agent_tables,
+    data_question,
     decision_advancement,
     strategy_documents,
     strategy_file_daily,
+    tool_calls,
+)
+from alphalattice.control.product_host.composition import (
+    committee_materials as materials,
 )
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -61,13 +65,15 @@ from alphalattice.control.product_host.maintenance.data_update import (
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
+from alphalattice.control.product_host.strategies import kept_tables
 from alphalattice.control.task_control import strategy_file
 from alphalattice.control.task_control.authored_file import keep
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import read_strategy
 from alphalattice.control.task_control.strategy_guard import FAILED, StrategyRefused
-from alphalattice.foundation.data_layer import history, history_runtime, log, project
+from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
+from alphalattice.foundation.data_layer import history, history_runtime, log, project, tables
 from alphalattice.foundation.data_layer.owner_limits import (
     OwnerLimits,
     change,
@@ -108,6 +114,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
 )
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.started_files import identities_read_no_source
+from tests.integration.composition.test_strategy_judge_task import InThisProcess
 from tests.portfolio_strategy_lab.local_web_support import admit_market_fixture
 from tests.pytest_environment import closure_on_log
 from tests.researcher_methodology_surface.real_workspace import SYMBOLS
@@ -171,6 +178,7 @@ class Daily:
         self.keep()
         self.opened_on = None if learned_on is None else self.fitted(learned_on)
         self.store = PortfolioLedgerStore(workspace / "artifacts")
+        self.file_days = StrategyFileDays(workspace, _machine)
         publish_research_workspace_manifest(
             workspace, manifest.with_bindings(decision_updates=(self._row(STRATEGY),))
         )
@@ -211,6 +219,16 @@ class Daily:
         manifest = read_research_workspace_manifest(self.workspace)
         [old] = manifest.decision_updates or ()
         rows = (old.model_copy(update={"closes_after": THURSDAY}), self._row(runs_as))
+        publish_research_workspace_manifest(
+            self.workspace, manifest.with_bindings(decision_updates=rows)
+        )
+
+    def beside(self, runs_as: str, source: bytes) -> None:
+        """Another file is put to work beside the one that runs."""
+        self.strategy = read_strategy(source)
+        self.keep()
+        manifest = read_research_workspace_manifest(self.workspace)
+        rows = (*(manifest.decision_updates or ()), self._row(runs_as))
         publish_research_workspace_manifest(
             self.workspace, manifest.with_bindings(decision_updates=rows)
         )
@@ -267,7 +285,7 @@ class Daily:
         )
         # The store dates what it learned by the machine's own clock, so a file is asked by it.
         return decision_advancement.DecisionAdvancementApplication(
-            updates, data, file_days=StrategyFileDays(self.workspace, _machine)
+            updates, data, file_days=self.file_days
         )
 
 
@@ -1005,3 +1023,86 @@ def test_a_replaced_file_settles_what_it_decided_while_the_new_one_is_asked(
     entered = [e["proposal_hash"] for e in old["events"] if e["phase"] == "ENTRY_SETTLED"]
     assert entered == [published["pending_proposal"]["content_hash"]]
     assert new["pending_proposal"]["schedule"]["formation_session"] == FRIDAY.isoformat()
+
+
+READS = b"""name = "The day's best"
+universe = "us-current-index-research"
+parts = 2
+largest_name = 0.3
+tables = {"Moves": ["move"]}
+rows_within = 0
+
+
+def positions(day):
+    return dict.fromkeys(day.tables["Moves"]["move"].nlargest(2).index, 0.25)
+"""
+MOVES = "SELECT day, symbol, total_return AS move FROM price"
+
+
+@pytest.mark.proves("product_host.a_file_reads_its_tables_as_made_for_its_day")
+def test_a_file_is_asked_with_its_table_made_for_each_day(
+    daily: Callable[..., Daily], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The update asks for Thursday and for Friday, and each day the file reads the table as its
+    own steps make it for that day. A file beside it, whose table ends before them, waits by
+    name, and the first one's day goes on."""
+    monkeypatch.setattr(strategy_file_daily, "StrategyChild", InThisProcess)
+    here, contents = daily(READS), {}
+    here.beside("stands-still", READS.replace(b"Moves", b"Halted").replace(b"best", b"last"))
+    host = SimpleNamespace(
+        workspace_session=SimpleNamespace(workspace=here.workspace),
+        goals=SimpleNamespace(attributed_goal=lambda _: None, clock=_machine),
+        review=None,
+    )
+    host.remake_table = partial(tool_calls.remake_table, host)
+    here.file_days = StrategyFileDays(
+        here.workspace, _machine, partial(kept_tables.of_the_day, host)
+    )
+    window = {"first": "2023-01-03", "last": "2026-07-29"}
+    judged = SimpleNamespace(params={"tables": contents}, **window)
+    monkeypatch.setattr(kept_tables, "entry_of", lambda *_: judged)
+    said = {"tables": {name: {"without": {}} for name in ("Moves", "Halted")}}
+    verdict = SimpleNamespace(scorecard=strategy_documents.publish(here.workspace, said))
+    monkeypatch.setattr(kept_tables, "file_result", lambda *_: verdict)
+    admit = data_question.admit_companies
+
+    def without_lists(*of: Any) -> Any:  # the fixture's name no day they are of
+        with monkeypatch.context() as listless:
+            listless.setattr(WorkspaceReadinessRepository, "load", lambda *_: None)
+            return admit(*of)
+
+    monkeypatch.setattr(data_question, "admit_companies", without_lists)
+    with _host(here) as session:
+        for name, of in (("Moves", ""), ("Halted", f" WHERE day < DATE '{THURSDAY}'")):
+            rows = agent_tables.rows_of(host, MOVES + of)
+            kept = agent_tables.keep_table(host, name, rows.columns, rows.steps, rows.through)
+            assert kept.kept
+            made = tables.held(*_where(), name)
+            assert made is not None and made.content is not None
+            contents[name] = made.content
+        app = here.open(session)
+        stopped = _run(app, "stands-still")
+        friday = _published(app)
+        for day in (THURSDAY, FRIDAY):
+            log_, root, workspace = _where()
+            made = "SELECT json_extract(attrs, '$.known_us') FROM event WHERE type = 'table.made'"
+            its = " AND subject_id = 'moves' AND json_extract(attrs, '$.day') = ?"
+            ((known_us,),) = log_.read(made + its, (day.isoformat(),))
+            sealed = (day.isoformat(), known_us)
+            of_day = tables.found(log_.read, root, workspace, "Moves", sealed=sealed)
+            assert of_day is not None and of_day.body is not None
+        read = tables.read_rows(of_day.body, of_day.card)
+
+    assert stopped.failure_code == "strategy.table_not_of_the_day"
+    assert stopped.lifecycle is TaskLifecycle.BLOCKED
+    listed = np.isin(read["symbol"].values.astype(str), list(here.listings.values()))
+    today = listed & (read["day"].values == np.datetime64(FRIDAY))
+    order = np.argsort(-read["move"].values[today])[:2]
+    asked = {here.listings[listing] for listing, _ in friday["pending_proposal"]["input"]["asked"]}
+    assert asked == set(read["symbol"].values[today][order])
+
+
+def _where() -> tuple[Any, Path, str]:
+    opened = history.opened_log()
+    assert opened is not None
+    return opened[0], history.data_root(), opened[1]

@@ -110,7 +110,8 @@ def dated_inputs(
         if later := asked[len(early) :]:
             yield from strategy_days(workspace, catalog, later, now_us=known_us, lived=lived)
 
-    return DatedInputs(market, ListDays(LIST, members, days), priced)
+    called = {**dated.symbols, **dated.called}
+    return DatedInputs(market, ListDays(LIST, members, days, called), priced)
 
 
 def priced_days(

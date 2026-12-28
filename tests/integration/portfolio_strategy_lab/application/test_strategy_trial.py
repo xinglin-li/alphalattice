@@ -5,16 +5,28 @@ integration: the exchange's calendar and its closing times are the product's own
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.task_control.strategy_file import read_strategy
+from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.task_control.strategy_learning import Learns
+from alphalattice.control.task_control.strategy_rule import Rule, text
 from alphalattice.foundation.data_layer.history_file_results import BOOK_MEASURES
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.runtime.strategy_days import closed_sessions
+from alphalattice.foundation.feature_engine.runtime.strategy_tables import KeptRows, TableDays
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
+from tests.integration.portfolio_strategy_lab.application.test_strategy_judge import (
+    days_of,
+    entered,
+    market,
+)
 
 TEST_SOURCE = "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py"
 
@@ -91,3 +103,94 @@ def test_a_chance_is_scored_from_the_shortest_span_a_word_is_spoken_over(
     }
 
     assert strategy_trial.file_result(scorecard, "blake3:a").tells is tells
+
+
+def table(name: str, first: date) -> TableDays:
+    """A kept table with one row, known a session after its own."""
+    held = closed_sessions(date(2023, 1, 3), date(2026, 11, 29), known_us=NOW)
+    sessions = np.asarray(held, dtype="datetime64[D]")
+    days, symbols = np.array([first], dtype="datetime64[D]"), np.array(["KO"], dtype=object)
+    rows = KeptRows(name, "blake3:t", ("score",), days, symbols, np.ones((1, 1)), 1)
+    return TableDays([rows], {}, sessions=sessions, within=None)
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_table_is_judged_on_the_days_and_names_it_has")
+@pytest.mark.parametrize(
+    ("row", "learns", "first"),
+    [
+        pytest.param(date(2023, 6, 1), None, date(2024, 1, 4), id="before-the-usual-first-day"),
+        pytest.param(date(2024, 5, 31), None, date(2024, 6, 3), id="the-day-its-row-was-known"),
+        pytest.param(
+            date(2024, 5, 31), Learns("quarter", 3, 1), date(2024, 6, 7), id="after-what-it-learns"
+        ),
+    ],
+)
+def test_a_file_is_judged_from_the_first_row_of_its_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, row: date, learns: Learns | None, first: date
+) -> None:
+    holds(monkeypatch, date(2023, 1, 3), date(2026, 11, 29))
+    if learns:
+        assert learns.needed == 4
+
+    span = strategy_trial.judged_span(tmp_path, learns, now_us=NOW, tables=table("T", row))
+
+    usual = strategy_trial.judged_span(tmp_path, learns, now_us=NOW)
+    assert (span.first, span.last) == (max(first, usual.first), date(2025, 11, 28))
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_table_is_judged_on_the_days_and_names_it_has")
+def test_a_table_with_less_than_a_year_to_judge_is_refused_with_both_days(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The latest day named is one a table may begin on, and the session after it is not."""
+    holds(monkeypatch, date(2023, 1, 3), date(2026, 11, 29))
+    judged = closed_sessions(date(2024, 1, 4), date(2025, 11, 28), known_us=NOW)
+    latest, late = judged[-strategy_trial.LEAST], judged[-strategy_trial.LEAST + 1]
+
+    with pytest.raises(StrategyRefused) as refused:
+        strategy_trial.judged_span(tmp_path, now_us=NOW, tables=table("T", latest))
+
+    assert refused.value.code == "strategy.table_starts_late"
+    assert "the table T" in refused.value.detail
+    assert late.isoformat() in refused.value.detail and latest.isoformat() in refused.value.detail
+    before = judged[-strategy_trial.LEAST - 1]
+    span = strategy_trial.judged_span(tmp_path, now_us=NOW, tables=table("T", before))
+    assert span.first == latest
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_table_is_judged_on_the_days_and_names_it_has")
+def test_a_table_that_lacks_a_member_is_refused_before_any_child_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its table has a row of two names on every day and of no other: the judge names the rest,
+    and the file is asked nothing."""
+    side = market(rows=73)
+    strategy = read_strategy(text(Rule("T", "s", names=1, keep=2), file="f", within=0).encode())
+    called = {name: f"{name}.US" for name in side.ordered_listing_ids}
+    sessions = np.asarray(side.formation_sessions, dtype="datetime64[D]")
+    held = KeptRows(
+        *("T", "blake3:t", ("s",), np.repeat(sessions, 2)),
+        np.array(["N00.US", "N01.US"] * len(sessions), dtype=object),
+        np.ones((2 * len(sessions), 1)),
+        0,
+    )
+    children: list[object] = []
+    days = replace(days_of(side), called=called)
+    monkeypatch.setattr(strategy_trial, "is_dated", lambda _: True)
+    monkeypatch.setattr(strategy_trial, "dated_inputs", lambda *_, **__: (side, days, {}))
+    monkeypatch.setattr(strategy_trial, "ledger", lambda: (None, "w"))
+    monkeypatch.setattr(strategy_trial, "judged_before", lambda *_: True)
+    monkeypatch.setattr(strategy_trial, "FileRun", lambda *of, **_: children.append(of))
+
+    with pytest.raises(StrategyRefused, match=r"N02\.US on 73 days") as refused:
+        strategy_trial.judge_try(
+            *(tmp_path, FeatureCatalog.load(), strategy),
+            *(entered(tmp_path, side, strategy.hash), tmp_path),
+            now_us=NOW,
+            lived={},
+            keep=str,
+            tables=TableDays([held], {}, sessions=sessions, within=0),
+        )
+
+    assert refused.value.code == "strategy.table_misses_members"
+    assert "N00" not in refused.value.detail and children == []

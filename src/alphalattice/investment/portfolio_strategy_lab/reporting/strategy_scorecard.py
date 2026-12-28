@@ -417,9 +417,13 @@ def _in_words(
         f"Before it ran it was given a {standing.chance.given:.0%} chance to end ahead of its"
         f" list, and it {'did' if standing.chance.came_true else 'did not'}."
     )
+    begun = over = ""
+    if table := span.get("begins_with"):
+        begun = f", the first day the rows of the table {table} allow,"
+        over = " over the same days"
     sentences = [
-        f"From {span['first']} to {span['last']} it earned {ran['yearly_return']:.1%} a year after"
-        f" costs, and holding its list {listed['yearly_return']:.1%}.",
+        f"From {span['first']}{begun} to {span['last']} it earned {ran['yearly_return']:.1%} a year"
+        f" after costs, and holding its list{over} {listed['yearly_return']:.1%}.",
         f"Its lead is {_points(lead.yearly)} a year: {meant}.",
         *_before_words(scorecard, lead, then, standing),
         *([] if standing.chance.score is None else [foretold]),
@@ -429,6 +433,7 @@ def _in_words(
         *learned_words(scorecard),
         *read_words(scorecard),
         *priced_words(scorecard),
+        *table_words(scorecard),
         f"The prices after {span['prices_through']} were not used.",
     ]
     if now is not then:
@@ -484,6 +489,28 @@ def priced_words(scorecard: Mapping[str, Any]) -> list[str]:
     said = f"Each day was read on its own members, and {priced['share']:.1%} of their days"
     without = ", ".join(dict.fromkeys(one["ticker"] for one in priced["without"]))
     return [f"{said} have a price" + (f"; days are missing of {without}." if without else ".")]
+
+
+def table_words(scorecard: Mapping[str, Any]) -> list[str]:
+    """Which names each kept table had no row of, on how many days, and what a rule that found too
+    few names left in cash; none for a file that read no table."""
+    days = scorecard["span"].get("sessions", 0)
+    words = []
+    for name, read in scorecard.get("tables", {}).items():
+        names, without = list(read["without"]), read["days_without_a_row"]
+        words.append(
+            f"The table {name} had a row for every name on every day."
+            if not names
+            else f"The table {name} had no row for {_listed(names)} on {without:,} of the {days:,}"
+            f" days, {read['share_without_a_row']:.1%} of the days of its list's members; a name"
+            " without one was not held anew."
+        )
+    if (rule := scorecard.get("rule")) and (fewer := rule["days_with_fewer_names"]):
+        words.append(
+            f"On {fewer:,} days it held fewer than its {rule['names']} names, which left"
+            f" {rule['cash_they_left']:.1%} of the money more in cash on those days."
+        )
+    return words
 
 
 def counted_as(tried: int) -> str:
@@ -542,4 +569,5 @@ __all__ = [
     "read_try",
     "read_words",
     "stands_beside",
+    "table_words",
 ]

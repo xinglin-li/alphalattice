@@ -62,6 +62,7 @@ if TYPE_CHECKING:
 
     from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
     from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+    from alphalattice.foundation.feature_engine.runtime.strategy_tables import TableDays
 
 _ASKING: Final = f"{STRATEGY.folder}/.asking"
 """Where a running file's child keeps its own while it is asked for a day."""
@@ -151,12 +152,25 @@ def running_file(
     )
 
 
+type TablesOfDay = Callable[[StrategyFile, str, date, int], TableDays | None]
+"""What a file reads of its kept tables on a day, by the try it was judged under and the moment
+the update sealed its inputs at."""
+
+
+def _no_tables(strategy: StrategyFile, *_: object) -> None:
+    if strategy.tables:
+        raise ValueError("strategy.table_not_built")
+
+
 class StrategyFileDays:
     """Asks the running file of one workspace for its days."""
 
-    def __init__(self, workspace: Path, clock: Callable[[], datetime]) -> None:
-        """Bind the workspace, which kept the judged bytes, and the Host's clock."""
-        self._workspace, self._clock = workspace, clock
+    def __init__(
+        self, workspace: Path, clock: Callable[[], datetime], tables: TablesOfDay = _no_tables
+    ) -> None:
+        """Bind the workspace, which kept the judged bytes, the Host's clock, and what makes the
+        kept `tables` a file names for its day."""
+        self._workspace, self._clock, self._tables = workspace, clock, tables
 
     def implementation(self) -> str:
         """The identity of the rules that decide a file's day."""
@@ -224,6 +238,9 @@ class StrategyFileDays:
         if (catalog := feature_catalog_for(workspace, factors)) is None:
             raise ValueError("workspace_data_update.panel_binding_mismatch")
         (day,) = strategy_days(workspace, catalog, (observed.through,), now_us=known_us, lived={})
+        tables = self._tables(strategy, running.entry, observed.through, known_us)
+        if tables is not None:
+            day = tables.on(day)
         scratch = make_confined_parents(workspace, f"{_ASKING}/any").parent
         learnt = running.learned_by(last)
         return ask_for_day(
@@ -232,7 +249,9 @@ class StrategyFileDays:
             child=StrategyChild,
             learned=None
             if learnt is None
-            else self._learn(strategy, catalog, learnt, observed.through, scratch, known_us),
+            else self._learn(
+                *(strategy, catalog, learnt, observed.through, scratch, known_us), tables=tables
+            ),
         )
 
     def _learn(
@@ -243,6 +262,8 @@ class StrategyFileDays:
         day: date,
         scratch: Path,
         known_us: int,
+        *,
+        tables: TableDays | None,
     ) -> tuple[Learnt, bytes]:
         """What the file has learned by `day`, every fit due since `before` made in its order as
         its judge makes them, and what the fit in use returned."""
@@ -253,6 +274,7 @@ class StrategyFileDays:
                 *(day, Path(own)),
                 now_us=known_us,
                 lived=lived_days(history.read_forward_record()),
+                tables=tables,
             )
         if fits.made:
             failed = fits.made[-1].failed

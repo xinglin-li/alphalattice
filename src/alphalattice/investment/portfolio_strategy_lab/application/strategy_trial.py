@@ -23,8 +23,9 @@ nothing. It opens that year, so only a person's yes calls for it.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from itertools import groupby
@@ -40,7 +41,9 @@ from alphalattice.control.task_control.authored_file import AuthoredFile
 from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.control.task_control.strategy_child import StrategyChild
 from alphalattice.control.task_control.strategy_file import StrategyFile
+from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.task_control.strategy_learning import Learns, PastDays, due_days
+from alphalattice.control.task_control.strategy_rule import rule_of
 from alphalattice.foundation.data_layer.history_file_results import (
     BOOK_MEASURES,
     FileResult,
@@ -60,8 +63,10 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     sessions_held,
     strategy_days,
 )
+from alphalattice.foundation.feature_engine.runtime.strategy_tables import Missed, TableDays
 from alphalattice.foundation.feature_engine.runtime.strategy_training import past_days
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.market_moments import markets_at
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import (
     dated_inputs,
     is_dated,
@@ -106,6 +111,9 @@ COST_BPS_PER_SIDE: Final = 5
 """What a trade costs, as every strategy of the platform is charged by default."""
 LEAST: Final = RETURNS
 """The fewest sessions a file is judged on: a year."""
+MOST_MISSED: Final = 0.1
+"""The largest share of its list's member days a table may have no row of. One that lacks more
+picks among the companies it happens to know, beside a list that holds those that left too."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,13 +127,21 @@ class JudgedSpan:
 
 
 def judged_span(
-    workspace: Path, learns: Learns | None = None, *, now_us: int, ahead: int = 0
+    workspace: Path,
+    learns: Learns | None = None,
+    *,
+    now_us: int,
+    ahead: int = 0,
+    tables: TableDays | None = None,
 ) -> JudgedSpan:
     """The span a file entered today is judged on in this workspace, after the past it `learns`
-    from. A model's last days have no return yet: their sessions `ahead` are added to a year.
+    from and from the first row of the `tables` it reads. A model's last days have no return yet:
+    their sessions `ahead` are added to a year.
 
     Raises:
         DataError: `strategy_judge.history_too_short`, with what the workspace holds.
+        StrategyRefused: `strategy.table_starts_late`, with the day a table's rows begin to count
+            and the latest that would do.
     """
     begins, held_through = sessions_held(workspace)
     if is_dated(workspace):  # its members are known for longer than its prices are held
@@ -136,7 +152,28 @@ def judged_span(
                 code="strategy_judge.learns_without_sectors",
             )
         begins = MEMBERS_KNOWN
-    return span_between(begins, held_through, learns, now_us=now_us, ahead=ahead)
+    span = span_between(begins, held_through, learns, now_us=now_us, ahead=ahead)
+    if tables is None:
+        return span
+    needed = learns.needed if learns else 0
+    held = closed_sessions(begins, span.last, known_us=now_us)
+    first = _first_with_rows(tables, needed, held)
+    return replace(span, first=max(span.first, first))
+
+
+def _first_with_rows(tables: TableDays, needed: int, held: Sequence[date]) -> date:
+    """The first of the sessions `held` that every table has a row for, after `needed` of them to
+    learn from."""
+    name, begins = max(tables.begins.items(), key=lambda one: one[1] or date.max)
+    sessions = [] if begins is None else [day for day in held if day >= begins]
+    if len(sessions) >= needed + LEAST:
+        return sessions[needed]
+    says = f"has its first row that counts on {begins}" if begins else "has no row that counts"
+    raise StrategyRefused(
+        "strategy.table_starts_late",
+        f"the table {name} {says}; a file judged to {held[-1]} on a year at the least needs"
+        f" one by {held[-needed - LEAST]}",
+    )
 
 
 def span_between(
@@ -183,10 +220,11 @@ def judge_try(
     now_us: int,
     lived: Mapping[date, int],
     keep: Callable[[dict[str, Any]], str],
+    tables: TableDays | None = None,
 ) -> dict[str, Any]:
     """Judge a file under its running try beside the workspace's list, going on where a stopped
     run left its answers in `folder`. `keep` stores what the file's last fit returned for longer
-    than the run, and answers with its name.
+    than the run, and answers with its name; `tables` are the rows of the kept tables it names.
 
     Returns:
         The scorecard: what `facts` says, where the days were read from and how many of them, and
@@ -208,7 +246,15 @@ def judge_try(
         market, asked, priced = _inputs(workspace, catalog, sessions, kept, lived, settled=settled)
         days = market.formation_sessions
         stood = partial(as_they_stood, workspace, now_us=kept.known_us, lived=lived)
-        learning = learning_of(workspace, catalog, strategy, days, folder, kept.known_us, lived)
+        learning = learning_of(
+            workspace, catalog, strategy, days, folder, kept.known_us, lived, tables=tables
+        )
+        missed = {}
+        if tables is not None:
+            members = {day: asked.members[day] for day in days}
+            called = asked.called or _symbols(workspace, members, kept.known_us)
+            missed = members_missed(tables, members, called)
+        asked = _with_tables(asked, tables)
         try:
             with FileRun(strategy, days, asked, kept, folder, learning=learning) as file_run:
                 judged = judge_file(trial, market, file_run)
@@ -218,6 +264,10 @@ def judge_try(
         told = facts(judged, bps_per_side=COST_BPS_PER_SIDE)
         if priced is not None:  # each day was read on its own members
             told["span"]["todays_members"] = False
+        if tables is not None and (
+            name := _begins_with(tables, strategy, trial.first, kept.known_us)
+        ):
+            told["span"]["begins_with"] = name
         return told | {
             "file": strategy.hash,
             "judge": JUDGE,
@@ -235,9 +285,11 @@ def judge_try(
             ),
             **({} if priced is None else {"priced": priced}),
             **learned,
+            **({} if tables is None else tables_read(strategy, tables, missed, kept.days)),
         }
 
     run = {"file": strategy.hash, **versions_of(catalog), **learns_on(strategy)}
+    run |= _follows_tables(tables)
     return from_kept(folder, run, now_us, judged_from)
 
 
@@ -267,6 +319,7 @@ def go_on_to_now(
     now_us: int,
     lived: Mapping[date, int],
     learned: Learned | None = None,
+    tables: TableDays | None = None,
 ) -> tuple[GoneOn, dict[str, Any]] | None:
     """Take a judged file's run on to the last session the workspace holds, going on where a
     stopped one to the same session left its answers in `folder`.
@@ -281,6 +334,7 @@ def go_on_to_now(
         lived: The moment each day the workspace lived through was known at.
         learned: What its judgement ended with, for a file that learns: the fits due since then
             are made in their order.
+        tables: The rows of the kept tables it names, through that session.
 
     Returns:
         The later days and the book the last of them ended with, and where the days were read
@@ -306,7 +360,10 @@ def go_on_to_now(
         known_us, days = kept.known_us, later
         if learned is not None:
             days = closed_sessions(learned.due, later[-1], known_us=known_us)
-        learning = learning_of(workspace, catalog, strategy, days, folder, known_us, lived, learned)
+        learning = learning_of(
+            *(workspace, catalog, strategy, days, folder, known_us, lived, learned), tables=tables
+        )
+        asked = _with_tables(asked, tables)
         try:
             with FileRun(
                 strategy, later, asked, kept, folder, symbols=last.symbols, learning=learning
@@ -316,7 +373,7 @@ def go_on_to_now(
             raise DataError(str(error), code="strategy_judge.list_cannot_be_held") from error
 
     run = {"file": strategy.hash, "after": last.document(), "through": held_through.isoformat()}
-    follows = versions_of(catalog) | learns_on(strategy, learned)
+    follows = versions_of(catalog) | learns_on(strategy, learned) | _follows_tables(tables)
     return from_kept(folder, run | follows, now_us, gone_on)
 
 
@@ -389,6 +446,7 @@ def learn_by(
     *,
     now_us: int,
     lived: Mapping[date, int],
+    tables: TableDays | None = None,
 ) -> RunFits:
     """Make every fit due since a file last learned, through `day`, as a judged run makes them:
     what a live day asks its file with.
@@ -402,6 +460,7 @@ def learn_by(
         folder: Where the fits' children keep their own.
         now_us: The moment a day the workspace did not live through is known at.
         lived: The moment each day it lived through was known at.
+        tables: The rows of the kept tables it names, through that day.
 
     Returns:
         The fits made, the failed ones too, and what the file has learned with them.
@@ -411,7 +470,9 @@ def learn_by(
         StrategyRefused: This computer lacks what a fit needs; nothing is lost by asking again.
     """
     days = closed_sessions(learned.due, day, known_us=now_us)
-    learning = learning_of(workspace, catalog, strategy, days, folder, now_us, lived, learned)
+    learning = learning_of(
+        *(workspace, catalog, strategy, days, folder, now_us, lived, learned), tables=tables
+    )
     assert learning is not None  # it learned before
     held: dict[str, bytes] = {}
 
@@ -487,6 +548,88 @@ def days_asked(
     return ListDays(LIST, listed(workspace, sessions, now_us=known_us, lived=lived), days)
 
 
+def _with_tables(asked: ListDays, tables: TableDays | None) -> ListDays:
+    return asked if tables is None else replace(asked, read=tables.over(asked.read))
+
+
+def _follows_tables(tables: TableDays | None) -> dict[str, Any]:
+    """What a run's answers follow from besides: the rows of each table; nothing without one."""
+    return {} if tables is None else {"tables": dict(sorted(tables.contents.items()))}
+
+
+def _begins_with(tables: TableDays, file: AuthoredFile, first: date, now_us: int) -> str | None:
+    """The table whose first row is why a file is judged from its first day; None where the
+    list's own prices are."""
+    name, begins = max(tables.begins.items(), key=lambda one: one[1] or date.max)
+    if begins is None or begins > first:
+        return None
+    needed = file.learns.needed if file.learns else 0
+    return name if len(closed_sessions(begins, first, known_us=now_us)) == needed + 1 else None
+
+
+def _symbols(
+    workspace: Path, members: Mapping[date, Collection[str]], known_us: int
+) -> dict[str, str]:
+    """What the workspace's list called each of its members at the moment."""
+    listings = sorted({name for names in members.values() for name in names})
+    store, last = MarketDataRepository(workspace), max(members)
+    held = markets_at(store.path, [known_us], listings, last, last)
+    return {one: one for one in listings} | ({} if held is None else held[0].symbols)
+
+
+def members_missed(
+    tables: TableDays, members: Mapping[date, Collection[str]], called: Mapping[str, str]
+) -> dict[str, Missed]:
+    """The names each table has no row of on the judged days.
+
+    Raises:
+        StrategyRefused: `strategy.table_misses_members`, with the names, where they are more than
+            `MOST_MISSED` of the member days.
+    """
+    missed: dict[str, Missed] = tables.missed(members, called)
+    for name, one in missed.items():
+        if one.share > MOST_MISSED:
+            lacks = [f"{who} on {n:,} day{'' if n == 1 else 's'}" for who, n in one.names.items()]
+            raise StrategyRefused(
+                "strategy.table_misses_members",
+                f"the table {name} has no row for {one.share:.1%} of the days of its list's members"
+                f" from {min(members)} to {max(members)}, and {MOST_MISSED:.0%} is the most:"
+                f" {', '.join(lacks)}",
+            )
+    return missed
+
+
+def tables_read(
+    strategy: StrategyFile,
+    tables: TableDays,
+    missed: Mapping[str, Missed],
+    days: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """What a scorecard says of the kept tables a file read: of each what its rows hash to, how
+    late a row was known, the first day one counts on, and which names had none on how many days;
+    and, of a file that is a rule, the rule, on how many days it held fewer names than it asks for,
+    and how much of the money those left in cash."""
+    begins = tables.begins
+    told = {
+        name: {
+            "content": content,
+            "known": tables.known[name],
+            "begins": str(begins[name]),
+            "without": missed[name].names,
+            "days_without_a_row": missed[name].days,
+            "share_without_a_row": missed[name].share,
+        }
+        for name, content in tables.contents.items()
+    }
+    if (rule := rule_of(strategy)) is None:
+        return {"tables": told}
+    short = [math.fsum(day["asked"].values()) for day in days if len(day["asked"]) < rule.names]
+    whole = rule.names * rule.share
+    left = math.fsum(whole - given for given in short) / len(short) if short else 0.0
+    fewer = {"days_with_fewer_names": len(short), "cash_they_left": max(0.0, left)}
+    return {"tables": told, "rule": asdict(rule) | fewer}
+
+
 def learns_on(file: AuthoredFile, before: Learned | None = None) -> dict[str, Any]:
     """What the fits of a file that learns follow from besides its days; nothing for another."""
     if file.learns is None:
@@ -503,6 +646,8 @@ def learning_of(
     known_us: int,
     lived: Mapping[date, int],
     before: Learned | None = None,
+    *,
+    tables: TableDays | None = None,
 ) -> Learning | None:
     """When a file's fits are due in a run and what they learn from; None for one that does not
     learn. A fit is due on the first of `days`, which an earlier run has made when it says so."""
@@ -515,7 +660,7 @@ def learning_of(
         read: Iterator[tuple[StrategyDay, PastDays]] = past_days(
             workspace, catalog, learns, owed, folder, now_us=known_us, lived=lived
         )
-        return read
+        return read if tables is None else ((tables.on(day), of) for day, of in read)
 
     return Learning(due, past, before)
 
@@ -608,5 +753,7 @@ __all__ = [
     "learning_of",
     "learns_on",
     "list_returns",
+    "members_missed",
+    "tables_read",
     "versions_of",
 ]
