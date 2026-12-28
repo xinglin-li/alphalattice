@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:541587eb02fe38d7d6ad41ae4aa10f963a1fd87944adf655351896335746cf8b",
+   "successor": "blake3:737b85f2ff1583ed9ddbce5ff4bb6ad41b7081f0b3b73da64a56862363a259ca",
+   "change": "Removing a file another program holds is asked again",
+   "reason": "a virus scanner ended a script's read on Windows"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:26566afb67361f1a4f181a6ef7885ec149d3741288e0fea180a7c2c65cdfd38a",
+   "successor": "blake3:17d8914ea5b367534adf1be3ece907d5c47a7c2d529685be974459b6d40dbf36",
+   "change": "Removing a file another program holds is asked again",
+   "reason": "a virus scanner ended a script's read on Windows"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:554403690fba920f4f4f69e9ee5c2b5bfe9d1ba7760a71828de7b96ffdd4b3bc",
+   "successor": "blake3:719919e578a09c83c8d5afd9badec358a5565e8b6586cd4405eb9b63e265ce5c",
+   "change": "Removing a file another program holds is asked again",
+   "reason": "a virus scanner ended a script's read on Windows"
+  }
+ ]
+}

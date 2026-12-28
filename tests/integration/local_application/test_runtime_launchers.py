@@ -657,6 +657,16 @@ def _wait_for_rest(door) -> None:
         assert door._lock.wait_for(lambda: not door._idle_busy(), 10)
 
 
+def _trimmed(live) -> None:
+    """The Host lets go of its stores. Idle work of its own may begin between its rest and the trim,
+    which then refuses, and is asked again at the next rest as the launcher asks."""
+    for _ in range(20):
+        if live.trim_idle():
+            return
+        _wait_for_rest(live.dispatcher)
+    pytest.fail("the Host never let go at rest")
+
+
 @pytest.mark.parametrize(
     ("held", "stop_form", "selection"),
     [
@@ -741,7 +751,8 @@ def test_a_served_detached_host_expires_only_after_its_held_work_finishes(
                 if stop_form != "awake":
                     _wait_for_rest(live.dispatcher)
                     IDLE_TIME.ticks += 120
-                    assert live.trim_idle() and not lease.held
+                    _trimmed(live)
+                    assert not lease.held
                     ownership = contextlib.closing(WorkspaceWriterLease.acquire(live.workspace))
                 with ownership as other:
                     # Use the same authenticated exchange used by an explicit or replacing stop.

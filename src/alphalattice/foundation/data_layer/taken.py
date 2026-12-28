@@ -13,6 +13,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING, Final
@@ -20,7 +21,7 @@ from typing import TYPE_CHECKING, Final
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.asking import WAIT_SECONDS
 from alphalattice.kernel.clock import utc_now
-from alphalattice.kernel.files import replace_with_retry
+from alphalattice.kernel.files import DURABLE_REPLACE_DELAYS, replace_with_retry, retry_held
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -88,13 +89,16 @@ def staged(folder: Path, *, parquet: bool) -> Iterator[Table]:
 
 
 def once(file: Path) -> pa.Table:
-    """The rows of a taken Parquet file, which its one reader takes away with it."""
+    """The rows of a taken Parquet file, which its one reader takes away with it. On Windows a
+    scanner may hold a file just written; one it holds past every wait stays, and the rows are
+    read all the same."""
     import pyarrow.parquet as pq  # lazy: only a script's own process reads a taken file back
 
     try:
         return pq.read_table(file)
     finally:
-        file.unlink(missing_ok=True)
+        with suppress(PermissionError):
+            retry_held(partial(file.unlink, missing_ok=True), file, delays=DURABLE_REPLACE_DELAYS)
 
 
 __all__ = ["Table", "once", "staged"]

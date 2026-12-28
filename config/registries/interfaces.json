@@ -6470,7 +6470,8 @@
         "kernel_resources",
         "local_application",
         "product_host",
-        "task_control"
+        "task_control",
+        "workspace_runtime"
       ],
       "description": "Exclusive publication and file replacement through the kernel files port: a replace a reader briefly holds is retried, then refused by name.",
       "implementations": [
