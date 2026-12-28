@@ -1,5 +1,5 @@
 # How we research, and how we test
-Last checked: 2026-12-28 against 0.3.2
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 A number is worth what its making is worth. This page says what AlphaLattice does at each step and which way of fooling yourself it guards against. Each row of the method tables links to the code that does it.
 

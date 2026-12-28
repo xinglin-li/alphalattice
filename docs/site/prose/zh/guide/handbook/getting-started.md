@@ -101,7 +101,7 @@ AlphaLattice 会建好工作区，询问一次能否联网，取来行情，然�
 
 ## 各系统的准备 {#prerequisites-by-system}
 
-0.3.2 的源码和 wheel 都需要 Python 3.14、uv 和浏览器，其中 Python 由 uv 自动下载。从源码运行时，还会用锁定版本的 Node 依赖构建工作台。
+0.3.3 的源码和 wheel 都需要 Python 3.14、uv 和浏览器，其中 Python 由 uv 自动下载。从源码运行时，还会用锁定版本的 Node 依赖构建工作台。
 
 - **Windows：** 不用另装软件。
 - **macOS：** 不用另装软件。模型使用 scikit-learn 自带的 OpenMP 运行库，装有 Homebrew 的 `libomp` 时使用后者。0.2.16 及更早的版本需要先运行 `brew install libomp`。
@@ -148,7 +148,7 @@ AlphaLattice 会建好工作区，询问一次能否联网，取来行情，然�
 
 4. 修复和配置完成后，再检查一次。首次使用之前，必需的项目都要齐全。与工作区有关的项目，在服务启动之前可能显示为不可用。可选的用户内容及其备份，不是研究的前提。
 
-5. 选一个新的数据根目录，在新工作区上启动服务，并保留它打印的链接。运行命令的文件夹中，`alphalattice-data` 对 0.3.2 来说必须是新的：
+5. 选一个新的数据根目录，在新工作区上启动服务，并保留它打印的链接。运行命令的文件夹中，`alphalattice-data` 对 0.3.3 来说必须是新的：
 
     ```powershell
     $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
@@ -211,7 +211,7 @@ alphalattice --workspace "./alphalattice-workspace" serve --no-browser
 
 ## 实测用时与 CPU 上限 {#measured-preparation-and-cpu-budget}
 
-0.3.2 在纳斯达克 100 上实测，从开始到投委会报告：Claude Code 配合 Haiku 用时 9.0 分钟，Codex 配合 GPT-6 Luna 用时 14.5 分钟。完整表格见[发布记录](release-notes.md#032)。
+0.3.3 在纳斯达克 100 上实测，从开始到投委会报告：Claude Code 配合 Haiku 用时 9.6 分钟，Codex 配合 GPT-6 Luna 用时 17.0 分钟。完整表格见[发布记录](release-notes.md#033)。
 
 可以限制 AlphaLattice 使用的处理器：
 

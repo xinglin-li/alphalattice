@@ -129,9 +129,9 @@ access and how to stop it.
 
 ## Prerequisites by system
 
-The 0.3.2 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+The 0.3.3 checkout and wheel use Python 3.14, uv and a browser. A source checkout
 uses locked Node dependencies to build the Workbench.
-From 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-031) using
+From 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](upgrading.md#upgrade-from-032) using
 your existing data root and workspace. From releases before 0.2.10,
 [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
@@ -202,7 +202,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.3.2.
+   0.3.3.
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
@@ -283,9 +283,9 @@ naming this workspace. Follow the same first-use and goal rules above.
 
 ## Measured preparation and CPU budget
 
-In 0.3.2's measured runs on the Nasdaq-100, first use reached the committee's
-report in 9.0 minutes with Claude Code and Haiku and 14.5 minutes with Codex and
-GPT-6 Luna; the [0.3.2 release notes](release-notes.md#032) hold the table.
+In 0.3.3's measured runs on the Nasdaq-100, first use reached the committee's
+report in 9.6 minutes with Claude Code and Haiku and 17.0 minutes with Codex and
+GPT-6 Luna; the [0.3.3 release notes](release-notes.md#033) hold the table.
 
 ```powershell
 alphalattice cpu-budget show

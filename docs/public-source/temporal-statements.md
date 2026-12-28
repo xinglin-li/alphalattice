@@ -1,5 +1,5 @@
 # Read a result's temporal statement
-Last checked: 2026-12-28 against 0.3.2
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 Read the Panel's temporal marks with evaluation and input history. A sealed result keeps the inputs it was sealed on; later data produces a new result under its own identity. A provider restatement can still make a published value differ from the provider's current figure. Missing evidence stays `NOT_RECORDED`; infer no historical statement from a result date.
 

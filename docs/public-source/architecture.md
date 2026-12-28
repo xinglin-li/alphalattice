@@ -1,5 +1,5 @@
 # AlphaLattice architecture
-Last checked: 2026-12-28 against 0.3.2
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
 The Local Web and the CLI go through the same owners for calculation, permissions, Tasks and publication. External Claude Code or Codex agents interpret evidence and propose choices; a role card adds no authority. The [agent guide](../../AGENTS.md) owns the research steps and [choices that need you](../../AGENTS.md#what-only-a-person-decides).
 

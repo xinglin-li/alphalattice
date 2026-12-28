@@ -1,10 +1,10 @@
 # 升级工作区
 
-升级到新版本时，原来的工作区、数据和每日更新都保留。0.2.13 及更新版本的工作区，用 0.3.2 可以直接打开，首次每日更新可能需要一次性重建中间数据。更早的版本要逐版升级，见[各版本的升级路径](#upgrade-paths)。
+升级到新版本时，原来的工作区、数据和每日更新都保留。0.2.13 及更新版本的工作区，用 0.3.3 可以直接打开，首次每日更新可能需要一次性重建中间数据。更早的版本要逐版升级，见[各版本的升级路径](#upgrade-paths)。
 
-## 从 0.3.x 升级到 0.3.2：三步 {#upgrade-to-032}
+## 从 0.3.x 升级到 0.3.3：三步 {#upgrade-to-033}
 
-适用于 0.3.1、0.3.0、0.2.16、0.2.15.2、0.2.15.1、0.2.15、0.2.14 和 0.2.13 的工作区。
+适用于 0.3.2、0.3.1、0.3.0、0.2.16、0.2.15.2、0.2.15.1、0.2.15、0.2.14 和 0.2.13 的工作区。
 
 1. **备份，并记下两个绝对路径。** 备份智能体项目中的 `.alphalattice/user/` 文件夹，并记下数据根目录和工作区的绝对路径。也可以请智能体代你备份：
 
@@ -23,12 +23,12 @@
 
 2. **用旧版本停止服务。** 沿用旧版本的启动器和记下的绝对路径，把 `serve` 及其后面的选项换成 `host stop`。独立安装的 wheel 要保留旧版本的 `uvx` 前缀，包括它的 wheel、依赖和覆盖配置。等服务释放了工作区，再替换安装。细节见[升级之前](#before-you-upgrade)。
 
-3. **安装 0.3.2，并用记下的路径启动。**
-    - Wheel：复制 [0.3.2 的启动命令](install.md#start-alphalattice-032)，按你的终端替换下面的路径，然后整行运行。
+3. **安装 0.3.3，并用记下的路径启动。**
+    - Wheel：复制 [0.3.3 的启动命令](install.md#start-alphalattice-033)，按你的终端替换下面的路径，然后整行运行。
         - PowerShell 中，把 `Join-Path $PWD.Path 'alphalattice-data'` 换成加引号的数据根目录绝对路径。
         - Bash 中，把 `"$PWD/alphalattice-data"` 换成加引号的数据根目录路径。
         - 两种终端中，都把 `./alphalattice-workspace` 换成加引号的工作区绝对路径。
-    - 源码检出：见[源码检出](#source-checkout)，更新到 0.3.2，然后用更新后的检出的启动器，在同一数据根目录和工作区上启动。
+    - 源码检出：见[源码检出](#source-checkout)，更新到 0.3.3，然后用更新后的检出的启动器，在同一数据根目录和工作区上启动。
 
 后面的命令保留这一行的启动器前缀。接着见[打开原来的工作区](#continue-your-daily-update)。
 
@@ -38,7 +38,8 @@
 
 | 原版本 | 升级到 | 启动命令 | 说明 |
 | --- | --- | --- | --- |
-| <a id="upgrade-from-031"></a>0.3.1 | 0.3.2 | [0.3.2 的启动命令](install.md#start-alphalattice-032) | 即上面的三步。0.3.0、0.2.16、0.2.15.2、0.2.15.1、0.2.15、0.2.14 和 0.2.13 的数据根目录和工作区也用它原地打开 |
+| <a id="upgrade-from-032"></a>0.3.2 | 0.3.3 | [0.3.3 的启动命令](install.md#start-alphalattice-033) | 即上面的三步。0.3.1、0.3.0、0.2.16、0.2.15.2、0.2.15.1、0.2.15、0.2.14 和 0.2.13 的数据根目录和工作区也用它原地打开 |
+| <a id="upgrade-from-031"></a>0.3.1 | 0.3.2 | [0.3.2 的启动命令](https://github.com/xinglin-li/alphalattice/blob/v0.3.2/docs/public-source/install.md#start-alphalattice-032) | 同样适用于 0.3.0 至 0.2.13 的工作区 |
 | <a id="upgrade-from-030"></a>0.3.0 | 0.3.1 | [0.3.1 的启动命令](https://github.com/xinglin-li/alphalattice/blob/v0.3.1/docs/public-source/install.md#start-alphalattice-031) | 同样适用于 0.2.16 至 0.2.13 的工作区 |
 | <a id="upgrade-from-0216"></a>0.2.16 | 0.3.0 | [0.3.0 的启动命令](https://github.com/xinglin-li/alphalattice/blob/v0.3.0/docs/public-source/install.md#start-alphalattice-030) | 同样适用于 0.2.15.2 至 0.2.13 的工作区 |
 | <a id="upgrade-from-02152"></a>0.2.15.2 | 0.2.16 | [0.2.16 的启动命令](https://github.com/xinglin-li/alphalattice/blob/v0.2.16/docs/public-source/install.md#start-alphalattice-0216) | 同样适用于 0.2.15.1 至 0.2.13 的工作区 |
@@ -74,7 +75,7 @@
 
 ## 安装 wheel {#release-wheel}
 
-把新版本的 wheel 下载到单独的安装目录。`<version>` 换成它的版本号。`--python` 设为该 wheel 声明的系列：0.3.2 为 3.14。依赖和解析器覆盖配置从同一个 wheel 中提取。下面的命令用 `--force` 覆盖现有的工具安装。
+把新版本的 wheel 下载到单独的安装目录。`<version>` 换成它的版本号。`--python` 设为该 wheel 声明的系列：0.3.3 为 3.14。依赖和解析器覆盖配置从同一个 wheel 中提取。下面的命令用 `--force` 覆盖现有的工具安装。
 
 ```powershell
 python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFile('alphalattice-<version>-py3-none-any.whl'); Path('alphalattice-runtime-requirements.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-requirements.txt')); Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-overrides.txt'))"
@@ -119,11 +120,11 @@ alphalattice --workspace "<existing-workspace-path>" serve --no-browser --detach
 
 ## 从 0.2.10 起使用新数据 {#start-with-fresh-data-on-0210}
 
-从 0.2.10 开始，AlphaLattice 只打开 BLAKE3 格式的数据。0.2.10 之前的版本不能原地升级。要从 0.2.10 之前的版本使用 0.3.2，请把原来的数据根目录、工作区和备份与原版本一起保留，用于读取和恢复。
+从 0.2.10 开始，AlphaLattice 只打开 BLAKE3 格式的数据。0.2.10 之前的版本不能原地升级。要从 0.2.10 之前的版本使用 0.3.3，请把原来的数据根目录、工作区和备份与原版本一起保留，用于读取和恢复。
 
 1. 备份项目的 `.alphalattice/user/`，并记下原来的工作区和数据根目录的路径。如果要替换正在运行的安装，请用它现有的启动器和这些路径运行 `host stop`，并等它释放工作区。
 2. 选择一个全新的数据根目录和一个新的工作区。
-    - Wheel：从[安装并启动](install.md#start-alphalattice-032)中复制你所用终端的 0.3.2 启动命令。如果命令中默认的一对路径是全新的，直接运行。否则，在同一条命令中用两个全新的绝对路径替换它们，替换方法见[从 0.3.x 升级到 0.3.2](#upgrade-to-032)。运行一次该命令，并保留其前缀供后续命令使用。
+    - Wheel：从[安装并启动](install.md#start-alphalattice-033)中复制你所用终端的 0.3.3 启动命令。如果命令中默认的一对路径是全新的，直接运行。否则，在同一条命令中用两个全新的绝对路径替换它们，替换方法见[从 0.3.x 升级到 0.3.3](#upgrade-to-033)。运行一次该命令，并保留其前缀供后续命令使用。
     - 源码检出：按[源码检出的启动步骤](getting-started.md#first-run-from-a-source-checkout)，用全新的数据根目录和新工作区操作。
 3. 在新工作区中开始首次使用。
 
