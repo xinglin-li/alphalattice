@@ -195,7 +195,7 @@ def submit_agent_answer(
                         self._file_floor,
                     )
                     retained = replayed
-                    return retained
+                    return taken(retained)
             placed = _placed_first(self, request, who, thread) if handed else nullcontext()
             if bundle.analyst_issuers:
                 with placed:
@@ -255,8 +255,9 @@ def _submit_analyst_part(
     if record is not None and record.answer_digest != digest:
         return agent_bundle_refusal(unavailable, role=bundle.role)
 
+    member = request.committee_key is not None and isinstance(thread, committee.Floor)
     if record is None:
-        holds = handed or ((now := folder_answer(folder)) is not None and now[1] == digest)
+        holds = member or ((now := folder_answer(folder)) is not None and now[1] == digest)
         if held is None or not holds:
             return agent_bundle_refusal(unavailable, role=bundle.role)
         bound = validate_request_document(
@@ -299,6 +300,8 @@ def _submit_analyst_part(
     if handed:
         _keep_answer(thread, request, digest)
     if held is not None:
+        if member:
+            _place_accepted(request, digest)
         sender = declared_sender()
         if record.agent_run is not None:
             sender.update(
@@ -335,15 +338,19 @@ def _road_takes_accepted(
     """A keyed answer its thread accepted, kept in the inbox of the road holding its folder as
     it is accepted: the road files it with the others, moving on at the last one with no step
     of its lead's, and that keyless filing of an accepted answer reads its receipt. One `handed`
-    to the server's tool is written to its folder first."""
-    folder, status = str(request.bundle_directory), result.get("status")
-    if handed and status in {"ACCEPTED", "DONE"}:
+    to the server's tool is written to its folder first. A member that keeps its own file and sent
+    other words with its key has the accepted ones there while the road awaits them: the road files
+    what the folder holds, and with the key ended nobody could send them again."""
+    folder, accepted = str(request.bundle_directory), result.get("status") in {"ACCEPTED", "DONE"}
+    if handed and accepted:
         _keep_answer(thread, request, digest)
     if (
         request.committee_key is not None
-        and status in {"ACCEPTED", "DONE"}
+        and accepted
         and (held := self.roads.holding(folder)) is not None
     ):
+        if isinstance(thread, committee.Floor):
+            _place_accepted(request, digest)
         self.roads.receive(*held, folder, digest, declared_sender(), accepted=True)
     return result
 
@@ -365,9 +372,20 @@ def _keep_answer(thread: Any, request: Any, digest: str) -> bool:
         raise AnswerFileUnsent
     if (now := folder_answer(str(folder))) is not None and now[1] == digest:
         return False
-    body = json.dumps(request.agent_answer, ensure_ascii=False, indent=2) + "\n"
-    write_sealed_file(folder / "answer.json", body.encode("utf-8"))
+    _write_answer(request)
     return True
+
+
+def _place_accepted(request: Any, digest: str) -> None:
+    """An admitted member's accepted answer, put where its road reads it unless it stands there."""
+    if (now := folder_answer(str(request.bundle_directory))) is None or now[1] != digest:
+        _write_answer(request)
+
+
+def _write_answer(request: Any) -> None:
+    """The request's answer as its bundle's answer file."""
+    body = json.dumps(request.agent_answer, ensure_ascii=False, indent=2) + "\n"
+    write_sealed_file(Path(request.bundle_directory) / "answer.json", body.encode("utf-8"))
 
 
 @contextmanager

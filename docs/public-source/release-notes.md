@@ -55,6 +55,7 @@ No list has to be chosen first and nothing has to be prepared. You ask; after yo
 - A first use that is cut names the command that goes on. A busy workspace says who is writing and offers the same request again.
 - An index list that other work held back is published the same evening. Before, the daily update asked once, and the list then stood a trading day late.
 - A daily update goes on after one of its worker processes ends early, as when the computer runs out of memory: the day is planned again, and the positions already published stay. Before, such a stop could hold a running strategy from that day on. One that is held today goes on with its next daily update after you upgrade.
+- A review goes on where a reader wrote its answer to a file and then submitted other words. Before, a first use could stop there for good.
 - AlphaLattice stops when it is asked to, also while a daily update makes its backup or a request still reads from the SEC.
 
 **How long it takes and what it costs.** One Windows desktop, one run a row, each from an empty folder, by the first sentence a newcomer would type, beside other work on the same computer. The clock runs from that sentence to the committee's report on the first day, and to the reviewed positions on the next.
