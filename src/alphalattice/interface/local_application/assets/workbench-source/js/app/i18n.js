@@ -274,6 +274,7 @@ const I18N = (() => {
     const counted = countedSentence(s);
     if (counted !== null) return counted;
     for (const id of ['evidence.oversize.known', 'retrieval.legacy_canary_rebuild', 'research_update.stage_missing',
+      'research_update.list_not_published',
       'goal.experience.optional_recording', 'local_application.wait_seconds_invalid.detail',
       'goal.page_token_invalid.detail', 'goal.page_token_scope_mismatch.detail',
       'goal.page_token_stale.detail',
