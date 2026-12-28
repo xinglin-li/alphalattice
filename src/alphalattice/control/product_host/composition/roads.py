@@ -333,6 +333,8 @@ class RoadSpec:
     names_folder: str | None = None
     """The folder input the Host names when a start leaves it out, as every offer of the road
     does, so an offered start runs as it is printed."""
+    restart_admitted: Callable[[Any, Mapping[str, Any]], bool] | None = None
+    """Whether a restart may reuse an input the Host already handed the cancelled road."""
     shared_selector: str | None = None
     """A subject held by one open road across Sessions, regardless of the offered folder."""
 
@@ -1126,8 +1128,7 @@ class Roads:
             inputs, approved = ({}, None) if state is None else (dict(state.inputs), state.road_id)
             check = spec.folder_refusal
             if (
-                (state is None or state.ended is not None)
-                and check is not None
+                check is not None
                 and (refusal := check(self.operations, folder, state, bound, caller)) is not None
             ):
                 return {**refusal, **ownership}
@@ -1216,9 +1217,21 @@ class Roads:
                     if not str(error).startswith(FOLDER_OUTSIDE):
                         raise
                     return refused(FOLDER_OUTSIDE)
-                if handed := sorted(set(inputs) & set(spec.handed) & set(spec.late_of(inputs))):
-                    return refused(f"road.inputs_invalid:{handed[0]}")  # the Host's alone
                 joined = self.ledger.joined(spec, inputs, partial(self._keyed, spec))
+                held = {} if joined is None else self._keyed(spec, joined.inputs)
+                if (
+                    handed := [
+                        key
+                        for key in sorted(
+                            set(inputs) & set(spec.handed) & set(spec.late_of(inputs))
+                        )
+                        if held.get(key) != inputs[key]  # a request sent again claims nothing new
+                    ]
+                ) and (
+                    spec.restart_admitted is None
+                    or not spec.restart_admitted(self.operations, inputs)
+                ):
+                    return refused(f"road.inputs_invalid:{handed[0]}")  # the Host's alone
                 road_id = (
                     joined.road_id
                     if joined is not None
@@ -2281,13 +2294,20 @@ def _resumes_at(spec: RoadSpec, held: tuple[int, str, str, dict[str, Any] | None
     return at if at < len(names) and spec.steps[at].kind == "answers" else None
 
 
-def folder_answer(folder: str) -> tuple[dict[str, Any], str] | None:
-    """The answer a bundle folder holds now, as `bundle submit` sends it, and its content
-    digest; None when it holds no readable answer."""
+def folder_answer(
+    folder: str, *, raise_unreadable: bool = False
+) -> tuple[dict[str, Any], str] | None:
+    """Read a bundle's answer and its digest, optionally distinguishing unreadable from absent."""
     try:
         document = json.loads((Path(folder) / "answer.json").read_bytes())
+        if raise_unreadable and not isinstance(document, dict):
+            raise ValueError("The bundle's answer is not an object.")
         held_answer, _read = answer_read(document)
+    except FileNotFoundError:
+        return None
     except (OSError, ValueError):
+        if raise_unreadable:
+            raise
         return None
     return document, answer_digest(held_answer)
 

@@ -636,6 +636,128 @@ def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> d
     }
 
 
+def _restart_unreceived_review(
+    host: Any, folder: str, state: RoadState, bundle: AgentBundleRecord | None
+) -> dict[str, Any] | None:
+    """Offer the existing restart for a first-use answer that never reached its road."""
+    held, update = state.checkpoint, state.inputs.get("update_task_id")
+    if held is None or held[1] != "JUDGEMENT" or not update or host.review is None:
+        return None
+    lead = REQUEST_PROVENANCE.get()
+    if lead is None:
+        return None
+    store = host.goals.store
+
+    from . import committee  # lazy: the review thread owns the accepted answer
+
+    owners = EvidenceReviewBundles(host.review)
+    root = Path(folder)
+    for name in (held[3] or {}).get("answer_folders", ()):
+        candidate = Path(name)
+        if not candidate.is_relative_to(root) or bundle_directory_key(name) in state.received:
+            continue
+        record = bundle if candidate == root and bundle is not None else owners.agent_bundle(name)
+        if record is None or record.role not in {"ANALYST", "CRO"}:
+            continue
+        filed = next(
+            (
+                one
+                for one in owners.filed_answers(record)
+                if one.verdict is not AnswerVerdict.CORRECT
+            ),
+            None,
+        )
+        if filed is None:
+            continue
+        try:
+            seen = folder_answer(name, raise_unreadable=True)
+        except (OSError, ValueError):
+            return None
+        if seen is not None and seen[1] == filed.answer_digest:
+            continue
+        goal = store.first_use()
+        if (
+            goal is None
+            or goal.state != "OPEN"
+            or (lead.goal_id is not None and lead.goal_id != str(goal.goal_id))
+        ):
+            return None
+        thread = committee.thread_of(store, committee.thread_id(record.record_hash))
+        if (
+            thread is None
+            or thread.goal_id != goal.goal_id
+            or thread.opened.get("session") != [lead.vendor, lead.session]
+        ):
+            continue
+        sent = {
+            message["id"]
+            for message in thread.messages
+            if message.get("answer_digest") == filed.answer_digest
+        }
+        if not any(
+            message["kind"] == "ACCEPTANCE" and message.get("reply_to") in sent
+            for message in thread.messages
+        ):
+            continue
+        workspace = host.workspace_session.workspace
+        parent = workspace / "output" / "first-use"
+        name = f"review-restart-{state.road_id}"
+        restart = parent / name
+        duplicate = 2
+        while restart.exists():
+            restart = parent / f"{name}-{duplicate}"
+            duplicate += 1
+        try:
+            inside_workspace(workspace, restart)
+        except ValueError:
+            return None
+        return {
+            **refused("road.review_restart_required"),
+            "next_requests": {
+                "cancel": {"operation": "ROAD_CANCEL", "road_id": state.road_id},
+                "review": {
+                    "operation": "ROAD_RUN",
+                    "road": state.road,
+                    "road_inputs": {
+                        **{
+                            key: state.inputs[key]
+                            for key in (
+                                "strategy_package_id",
+                                "book_task_id",
+                                "update_task_id",
+                                "evidence_as_of",
+                                "preparation_binding_hash",
+                            )
+                            if key in state.inputs
+                        },
+                        "bundle_directory": str(restart),
+                    },
+                },
+            },
+        }
+    return None
+
+
+def _restart_admitted(host: Any, inputs: Mapping[str, Any]) -> bool:
+    """Read the old handoff only for the lead's exact offered restart of its cancelled road."""
+    folder = Path(inputs["bundle_directory"])
+    name = folder.name.removeprefix("review-restart-")
+    if len(name) < 36 or folder.parent != Path("output/first-use"):
+        return False
+    prior = host.roads.ledger.read(name[:36])
+    if prior is None or prior.ended != "CANCELLED":
+        return False
+    workspace = host.workspace_session.workspace
+    offer = _restart_unreceived_review(host, str(workspace), prior, None)
+    if offer is None:
+        return False
+    expected = dict(offer["next_requests"]["review"]["road_inputs"])
+    expected["bundle_directory"] = (
+        Path(expected["bundle_directory"]).relative_to(workspace).as_posix()
+    )
+    return inputs == expected
+
+
 def _folder_refusal(
     host: Any,
     folder: str,
@@ -643,7 +765,9 @@ def _folder_refusal(
     bundle: AgentBundleRecord | None,
     caller: OperationCaller,
 ) -> dict[str, Any] | None:
-    """Offer the holding road before filing a standalone bundle or reading an ended road."""
+    """Offer a way on from the named review folder."""
+    if state is not None and state.ended is None:
+        return _restart_unreceived_review(host, folder, state, bundle)
     update = state.inputs.get("update_task_id") if state is not None else None
     if state is None and bundle is not None and bundle.role in {"ANALYST", "CRO"}:
         update = bundle.submission.get("update_task_id")
@@ -1324,6 +1448,7 @@ EVIDENCE_REVIEW = RoadSpec(
     refs=_refs,
     asked=_asked,
     folder_refusal=_folder_refusal,
+    restart_admitted=_restart_admitted,
     accepted_answer=_accepted_answer,
     late={"cro_directory": "analyses", "evidence_install": "evidence"},
     folders=("bundle_directory", "cro_directory"),
