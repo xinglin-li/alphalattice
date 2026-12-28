@@ -22,7 +22,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link href="styles.css?v=d8162f5cd2" rel="stylesheet">
+  <link href="styles.css?v=eef478909e" rel="stylesheet">
   <script src="assets/study-zh.js?v=fdff5d990c" defer></script>
   <script src="site.js?v=53eddfa112" defer></script>
 </head>
@@ -59,14 +59,14 @@
   <div class="utilities">
     <a class="wide-only" href="#start">开始使用</a>
     <a href="demo/#lang=zh">示例</a>
-    <a class="wide-only" href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/README.md">文档</a>
+    <a class="wide-only" href="docs/zh/">文档</a>
     <a href="./" hreflang="en" lang="en">EN</a>
     <a href="https://github.com/xinglin-li/alphalattice" class="gh" aria-label="GitHub"><svg><use href="#github"/></svg><span class="wide-only">GitHub</span></a>
   </div>
 </header>
 <main id="main">
   <section class="hero" aria-labelledby="heading">
-    <p class="kicker"><span>智能体量化研究室</span><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">0.3.1 新功能<svg><use href="#chevron"/></svg></a></p>
+    <p class="kicker"><span>智能体量化研究室</span><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">0.3.2 新功能<svg><use href="#chevron"/></svg></a></p>
     <h1 id="heading"><span>你提出问题，</span><span>AI 完成研究。</span></h1>
     <p class="lead">策略试得多了，总有一个碰巧好看。AlphaLattice 负责验证是否有效，每一步都有据可查。支持 Claude Code 和 Codex。</p>
     <div class="actions">
@@ -138,19 +138,19 @@
     <div class="hosts" role="group" aria-label="选择应用"><label><input type="radio" name="host" value="codex" checked><span>Codex</span></label><label><input type="radio" name="host" value="claude"><span>Claude Code</span></label></div>
     <ol class="messages" id="codex">
       <li><p>在 Codex 里打开一个新建的空文件夹，发送这条消息。</p><div><code>按 https://github.com/xinglin-li/alphalattice 的 README 里 "For AI agents" 一节，在这个文件夹里装好 AlphaLattice。</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
-      <li><p>Codex 确认装好后，<b>在同一文件夹里新开会话</b>。如提示是否信任该文件夹，选择信任，然后提问。</p><div><code>给我 2026 年 12 月 22 日的持仓，要复核过的。</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><p>Codex 确认装好后，<b>在同一文件夹里新开会话</b>。如提示是否信任该文件夹，选择信任，然后提问。问一只美股，不用先选名单，也不用准备数据。</p><div><code>Rocket Lab 今年表现如何？</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
     </ol>
     <ol class="messages" id="claude" hidden>
       <li><p>在 Claude Code（2.1.275 或更高版本）里打开一个新建的空文件夹，依次发送以下消息。</p><div><code>/plugin install alphalattice --marketplace xinglin-li/alphalattice</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
       <li><div><code>/alphalattice:start</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
-      <li><p>第二条之后如果收到终端命令，先在这个文件夹里运行。</p><div><code>给我 2026 年 12 月 22 日的持仓，要复核过的。</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><p>第二条之后如果收到终端命令，先在这个文件夹里运行。然后提问：问一只美股，不用先选名单，也不用准备数据。</p><div><code>Rocket Lab 今年表现如何？</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
     </ol>
-    <p class="terms">需要先安装 <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>，免费。正式支持 Windows；macOS 和 Linux 已测试安装和离线首次使用。首次使用实测（纳斯达克 100，版本 0.3.1）：Claude Code（Haiku）10.6 分钟，$0.44；Codex（GPT-6 Luna）22.4 分钟，$0.12。 </p>
+    <p class="terms">需要先安装 <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>，免费。正式支持 Windows；macOS 和 Linux 已测试安装和离线首次使用。需要复核过的持仓，就说“给我 2026 年 12 月 22 日的持仓，要复核过的。”这样的首次使用实测（纳斯达克 100，版本 0.3.2）：Claude Code（Haiku）9.0 分钟，$0.49；Codex（GPT-6 Luna）14.5 分钟，$0.11。 </p>
     <p id="copied" role="status"></p>
   </section>
 </main>
 <footer>
-  <div><a class="brand" href="#top"><img src="assets/mark.svg" width="26" height="26" alt="">AlphaLattice</a><nav aria-label="资源"><a href="https://github.com/xinglin-li/alphalattice">GitHub</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/install.md">安装说明</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/README.md">文档</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/third-party-and-data.md">数据条款</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/LICENSE">Apache 2.0</a></nav></div>
+  <div><a class="brand" href="#top"><img src="assets/mark.svg" width="26" height="26" alt="">AlphaLattice</a><nav aria-label="资源"><a href="https://github.com/xinglin-li/alphalattice">GitHub</a><a href="docs/zh/guide/handbook/getting-started/">安装说明</a><a href="docs/zh/">文档</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/third-party-and-data.md">数据条款</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/LICENSE">Apache 2.0</a></nav></div>
   <p>仅供研究。历史成绩会偏高：研究从今天的公司名单出发，退市和落选的公司不在其中。AlphaLattice 从不执行交易，所有内容均不构成投资建议。</p>
   <p class="by">由 Xinglin Li 创建<a href="https://x.com/XinglinLiAI">X</a><a href="https://www.linkedin.com/in/xinglin-li/">LinkedIn</a><a href="mailto:hello@alphalattice.dev" id="mail" title="点击复制地址">hello@alphalattice.dev</a><span id="mailed" role="status"></span></p>
 </footer>

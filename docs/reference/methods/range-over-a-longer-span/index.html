@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Return ranges over longer horizons · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/reference/methods/range-over-a-longer-span/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/reference/methods/range-over-a-longer-span.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/reference/methods/range-over-a-longer-span/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../..">Guides</a>
+
+<a href="../../commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../" class="on" aria-current="true">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/reference/methods/range-over-a-longer-span/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../..">Guides</a>
+
+<a href="../../commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../" class="on" aria-current="true">Methods</a>
+</div><details open><summary>Method index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">Method index</a><a href="../../../guide/handbook/methods/">How we research, and how we test</a></details><details open><summary>Statistical tests and validation<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../strategy-lead/">Lead over holding the same list</a><a href="../block-error/">Block standard error of the mean</a><a href="../bar-for-tries/">Šidák cutoff for multiple tries</a><a href="../added-to-earlier-files/">Incremental lead (spanning test)</a><a href="../lead-between-two/">Test for a difference in returns</a><a href="../mean-over-overlapping-days/">Newey–West test of a mean with overlapping returns</a><a href="../false-discovery-rate/">False discovery rate control (Benjamini–Yekutieli)</a><a href="../walk-forward/">Walk-forward validation with a gap and a holdout</a></details><details open><summary>Factor analysis<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../rank-correlation/">Rank information coefficient (rank IC)</a><a href="../sorted-groups/">Return spreads by score group</a><a href="../decile-spread/">Top-minus-bottom decile spread</a><a href="../beyond-known-factors/">What a signal adds beyond known factors</a><a href="../cross-section-residual/">Cross-sectional residuals</a><a href="../regime-difference/">Test for differences across market regimes</a></details><details open><summary>Returns, volatility and liquidity<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../total-return/">Total return</a><a href="../sharpe-ratio/">Sharpe ratio</a><a href="../annualized-volatility/">Annualized volatility</a><a href="../usual-volatility/">Recent volatility relative to its history</a><a href="../place-among-its-days/">Historical percentile of a daily return</a><a href="../average-traded-value/">Average daily traded value</a></details><details open><summary>Drawdowns and portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../maximum-drawdown/">Maximum drawdown</a><a href="../value-at-risk/">One-day value at risk (95%)</a><a href="../expected-shortfall/">One-day expected shortfall (95%)</a><a href="../worst-days-and-months/">Worst days and months</a><a href="../sector-factor-risk/">Sector factor risk model</a><a href="../past-falls/">Historical market decline scenarios</a><a href="../risk-model-check/">Risk model backtest</a><a href="../diversification-ratio/">Effective number of independent holdings</a></details><details open><summary>Correlations and risk drivers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../daily-correlation/">Correlation of daily returns</a><a href="../market-beta/">Portfolio beta relative to the index</a><a href="../slopes-over-time/">Return regression with Newey–West standard errors</a><a href="../factor-tilts/">Portfolio factor tilts</a><a href="../principal-directions/">Effective risk directions (principal component analysis)</a><a href="../correlation-groups/">Clustering holdings by correlation (average linkage)</a><a href="../when-the-market-falls/">Average return on the market’s worst days</a><a href="../lead-and-lag/">Lead–lag test</a></details><details open><summary>Forecasts and historical ranges<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../own-past-range/">One-day return range from historical returns</a><a href="./" class="now" aria-current="page">Return ranges over longer horizons</a><a href="../ewma-volatility/">Exponentially weighted volatility (EWMA)</a><a href="../coverage-of-past-ranges/">Historical coverage of forecast ranges</a><a href="../traded-value-range/">Forecast range for daily traded value</a><a href="../chance-score/">Brier score for a probability forecast</a><a href="../condition-against-its-like/">Test for a difference in conditional returns</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Forecasts and historical ranges</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../range-over-a-longer-span.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../range-over-a-longer-span.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="return-ranges-over-longer-horizons">Return ranges over longer horizons<a class="headerlink" href="#return-ranges-over-longer-horizons" title="Permanent link">#</a></h1>
+<p class="lede">How far might the price move over a week or a month?</p>
+<h2 id="in-alphalattice">In AlphaLattice<a class="headerlink" href="#in-alphalattice" title="Permanent link">#</a></h2>
+<ul>
+<li><a href="../../commands/analyze-foretell/">analyze foretell</a> — <code>low</code>, <code>high</code>, <code>low_price</code>, <code>high_price</code> (For a span of several sessions.)</li>
+</ul>
+<h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
+<p>Scale volatility by the square root of the number of sessions. Weight each historical quantile by the reciprocal of that square root and assign the remaining weight to the corresponding normal quantile.</p>
+<pre class="highlight"><code class="language-python">_ends(moves: 'Array', sessions: 'int') -&gt; 'Array'</code></pre>
+<h2 id="returns">Returns<a class="headerlink" href="#returns" title="Permanent link">#</a></h2>
+<p>An estimated return range for a week or a month.</p>
+<h2 id="notes">Notes and limits<a class="headerlink" href="#notes" title="Permanent link">#</a></h2>
+<p>Daily returns are approximately independent after adjusting for volatility.</p>
+<p>The data requirements match those for the one-day range.</p>
+<p><strong>Range endpoint over h sessions</strong></p>
+<div class="math"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><mrow><msub><mi>q</mi><mi>h</mi></msub><mo>&#x0003D;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><msqrt><mrow><mi>h</mi></mrow></msqrt></mrow></mfrac><mspace width="0.167em" /><msub><mi>q</mi><mrow><mrow><mi mathvariant="normal">o</mi><mi mathvariant="normal">w</mi><mi mathvariant="normal">n</mi></mrow></mrow></msub><mo>&#x0002B;</mo><mrow><mo stretchy="true" fence="true" form="prefix">&#x00028;</mo><mn>1</mn><mo>&#x02212;</mo><mfrac><mrow><mn>1</mn></mrow><mrow><msqrt><mrow><mi>h</mi></mrow></msqrt></mrow></mfrac><mo stretchy="true" fence="true" form="postfix">&#x00029;</mo></mrow><msub><mi>q</mi><mrow><mrow><mi mathvariant="normal">n</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">m</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">l</mi></mrow></mrow></msub></mrow></math></div>
+
+<p>Each q is a quantile in units of volatility, drawn from historical returns or the normal distribution.</p>
+<p>A trend or decline can persist for weeks.</p>
+<p>Observed coverage falls well below the target.</p>
+<p>Use a one-day range and update it daily.</p>
+<p>Sums of daily returns tend toward a normal distribution. AlphaLattice specifies the weighting rule.</p>
+<h2 id="see-also">See also<a class="headerlink" href="#see-also" title="Permanent link">#</a></h2>
+<p><a href="../own-past-range/">One-day return range from historical returns</a> · <a href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html">scipy.stats.norm</a></p>
+<div class="nextcards"><a href="../own-past-range/"><small>Previous</small>One-day return range from historical returns</a><a class="after" href="../ewma-volatility/"><small>Next</small>Exponentially weighted volatility (EWMA)</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#in-alphalattice">In AlphaLattice</a><a href="#calculation">The calculation</a><a href="#returns">Returns</a><a href="#notes">Notes and limits</a><a href="#see-also">See also</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Positions and review for December 8, 2026 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/examples/0.2.13/positions-2026-12-08/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/examples/0.2.13/positions-2026-12-08.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/examples/0.2.13/positions-2026-12-08/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../..">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../momentum-trials/" class="on" aria-current="true">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/examples/0.2.13/positions-2026-12-08/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../..">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../momentum-trials/" class="on" aria-current="true">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Worked examples<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../momentum-trials/">Eight momentum trials</a><a href="../">Example reports from 0.2.13</a><a href="./" class="now" aria-current="page">Positions and review for December 8, 2026</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Worked examples</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../positions-2026-12-08.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../positions-2026-12-08.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="positions-and-review-for-december-8-2026">Positions and review for December 8, 2026<a class="headerlink" href="#positions-and-review-for-december-8-2026" title="Permanent link">#</a></h1>
+<p class="lede">This is the Trend Rebound Book's historical conditional estimate. The positions were formed using the December 7 close for entry at the December 8 open. The entry open has passed.</p>
+<h2 id="review">Review<a class="headerlink" href="#review" title="Permanent link">#</a></h2>
+<p>The 106 names account for 100% of the book. Evidence covered the entire weighted scope: filings were read for 62.802% of closing weight and no filing in the preceding 30 days was found for 37.198%. The CRO accepted the review with qualifications. Risk coverage was 100%, with a 2.85% largest position against a 6% cap. The reviewed record lacked historical volatility, correlation and liquidity at the capital scale.</p>
+<p>The committee verdict was <strong>proceed with notes</strong>. Its suggested reductions named NTAP, PANW, CSCO, LDOS, MRVL and NVDA. The issues concerned 6.64% of the book's weight. Evidence and CRO review followed formation, and the committee changed no numbers.</p>
+<h2 id="positions">Positions<a class="headerlink" href="#positions" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Symbol</th>
+<th style="text-align: right;">Weight</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ADI</td>
+<td style="text-align: right;">2.85%</td>
+</tr>
+<tr>
+<td>AMD</td>
+<td style="text-align: right;">2.37%</td>
+</tr>
+<tr>
+<td>XYZ</td>
+<td style="text-align: right;">1.97%</td>
+</tr>
+<tr>
+<td>TXN</td>
+<td style="text-align: right;">1.97%</td>
+</tr>
+<tr>
+<td>NTAP</td>
+<td style="text-align: right;">1.93%</td>
+</tr>
+<tr>
+<td>AMAT</td>
+<td style="text-align: right;">1.92%</td>
+</tr>
+<tr>
+<td>FTNT</td>
+<td style="text-align: right;">1.92%</td>
+</tr>
+<tr>
+<td>LRCX</td>
+<td style="text-align: right;">1.87%</td>
+</tr>
+<tr>
+<td>WST</td>
+<td style="text-align: right;">1.46%</td>
+</tr>
+<tr>
+<td>EBAY</td>
+<td style="text-align: right;">1.45%</td>
+</tr>
+<tr>
+<td>HAS</td>
+<td style="text-align: right;">1.45%</td>
+</tr>
+<tr>
+<td>SWK</td>
+<td style="text-align: right;">1.45%</td>
+</tr>
+<tr>
+<td>FSLR</td>
+<td style="text-align: right;">1.44%</td>
+</tr>
+<tr>
+<td>TGT</td>
+<td style="text-align: right;">1.44%</td>
+</tr>
+<tr>
+<td>WDAY</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>MPC</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>MRK</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>CRM</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>CVX</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>MSTR</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>STLD</td>
+<td style="text-align: right;">1.42%</td>
+</tr>
+<tr>
+<td>CF</td>
+<td style="text-align: right;">1.42%</td>
+</tr>
+<tr>
+<td>PANW</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>NOW</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>LYB</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>ACN</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>SWKS</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>CNC</td>
+<td style="text-align: right;">1.40%</td>
+</tr>
+<tr>
+<td>CSCO</td>
+<td style="text-align: right;">1.39%</td>
+</tr>
+<tr>
+<td>ASML</td>
+<td style="text-align: right;">1.02%</td>
+</tr>
+<tr>
+<td>SNPS</td>
+<td style="text-align: right;">1.00%</td>
+</tr>
+<tr>
+<td>LDOS</td>
+<td style="text-align: right;">1.00%</td>
+</tr>
+<tr>
+<td>ON</td>
+<td style="text-align: right;">1.00%</td>
+</tr>
+<tr>
+<td>IT</td>
+<td style="text-align: right;">0.99%</td>
+</tr>
+<tr>
+<td>GDDY</td>
+<td style="text-align: right;">0.99%</td>
+</tr>
+<tr>
+<td>INTU</td>
+<td style="text-align: right;">0.99%</td>
+</tr>
+<tr>
+<td>IBM</td>
+<td style="text-align: right;">0.99%</td>
+</tr>
+<tr>
+<td>RVTY</td>
+<td style="text-align: right;">0.98%</td>
+</tr>
+<tr>
+<td>EQIX</td>
+<td style="text-align: right;">0.98%</td>
+</tr>
+<tr>
+<td>JKHY</td>
+<td style="text-align: right;">0.98%</td>
+</tr>
+<tr>
+<td>TRV</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>KLAC</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>ADSK</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>DE</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>HUM</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>ADBE</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>WAB</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>EG</td>
+<td style="text-align: right;">0.96%</td>
+</tr>
+<tr>
+<td>GEN</td>
+<td style="text-align: right;">0.96%</td>
+</tr>
+<tr>
+<td>FFIV</td>
+<td style="text-align: right;">0.96%</td>
+</tr>
+<tr>
+<td>QCOM</td>
+<td style="text-align: right;">0.96%</td>
+</tr>
+<tr>
+<td>DVA</td>
+<td style="text-align: right;">0.95%</td>
+</tr>
+<tr>
+<td>ROST</td>
+<td style="text-align: right;">0.95%</td>
+</tr>
+<tr>
+<td>NXPI</td>
+<td style="text-align: right;">0.94%</td>
+</tr>
+<tr>
+<td>KEYS</td>
+<td style="text-align: right;">0.93%</td>
+</tr>
+<tr>
+<td>ECHO</td>
+<td style="text-align: right;">0.93%</td>
+</tr>
+<tr>
+<td>URI</td>
+<td style="text-align: right;">0.92%</td>
+</tr>
+<tr>
+<td>PSX</td>
+<td style="text-align: right;">0.92%</td>
+</tr>
+<tr>
+<td>VLO</td>
+<td style="text-align: right;">0.91%</td>
+</tr>
+<tr>
+<td>AKAM</td>
+<td style="text-align: right;">0.90%</td>
+</tr>
+<tr>
+<td>GLW</td>
+<td style="text-align: right;">0.90%</td>
+</tr>
+<tr>
+<td>CDW</td>
+<td style="text-align: right;">0.90%</td>
+</tr>
+<tr>
+<td>WSM</td>
+<td style="text-align: right;">0.90%</td>
+</tr>
+<tr>
+<td>HPQ</td>
+<td style="text-align: right;">0.89%</td>
+</tr>
+<tr>
+<td>AAPL</td>
+<td style="text-align: right;">0.55%</td>
+</tr>
+<tr>
+<td>CDNS</td>
+<td style="text-align: right;">0.55%</td>
+</tr>
+<tr>
+<td>FICO</td>
+<td style="text-align: right;">0.54%</td>
+</tr>
+<tr>
+<td>TYL</td>
+<td style="text-align: right;">0.54%</td>
+</tr>
+<tr>
+<td>COP</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>CAH</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>DRI</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>MNST</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>BEN</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>LIN</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>KDP</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>SLB</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>TRGP</td>
+<td style="text-align: right;">0.48%</td>
+</tr>
+<tr>
+<td>DXCM</td>
+<td style="text-align: right;">0.48%</td>
+</tr>
+<tr>
+<td>NFLX</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>LULU</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>NVDA</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>CMCSA</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>TWLO</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>BIIB</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>IRM</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>SHOP</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>APH</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>ARE</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>MRVL</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>STT</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>CHTR</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>IFF</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>SKYD</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>PTC</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>GRMN</td>
+<td style="text-align: right;">0.45%</td>
+</tr>
+<tr>
+<td>PWR</td>
+<td style="text-align: right;">0.44%</td>
+</tr>
+<tr>
+<td>PODD</td>
+<td style="text-align: right;">0.44%</td>
+</tr>
+<tr>
+<td>MPWR</td>
+<td style="text-align: right;">0.44%</td>
+</tr>
+<tr>
+<td>MCHP</td>
+<td style="text-align: right;">0.44%</td>
+</tr>
+<tr>
+<td>FIS</td>
+<td style="text-align: right;">0.43%</td>
+</tr>
+<tr>
+<td>FLEX</td>
+<td style="text-align: right;">0.43%</td>
+</tr>
+<tr>
+<td>HPE</td>
+<td style="text-align: right;">0.42%</td>
+</tr>
+<tr>
+<td>ORCL</td>
+<td style="text-align: right;">0.41%</td>
+</tr>
+<tr>
+<td>MU</td>
+<td style="text-align: right;">0.41%</td>
+</tr>
+<tr>
+<td>DELL</td>
+<td style="text-align: right;">0.41%</td>
+</tr>
+<tr>
+<td>SMCI</td>
+<td style="text-align: right;">0.41%</td>
+</tr>
+</tbody>
+</table>
+<div class="nextcards"><a href="../"><small>Previous</small>Example reports from 0.2.13</a><a class="after" href="../../../guide/handbook/"><small>Next</small>All guides</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#review">Review</a><a href="#positions">Positions</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

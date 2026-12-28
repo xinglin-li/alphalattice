@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2026-12-08 持仓与审核摘要 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/examples/0.2.13/positions-2026-12-08/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/examples/0.2.13/positions-2026-12-08.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/examples/0.2.13/positions-2026-12-08/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../../..">使用指南</a>
+
+<a href="../../../reference/commands/">命令参考</a>
+
+<a href="../../momentum-trials/" class="on" aria-current="true">案例</a>
+
+<a href="../../../reference/methods/">研究方法</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/examples/0.2.13/positions-2026-12-08/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../..">使用指南</a>
+
+<a href="../../../reference/commands/">命令参考</a>
+
+<a href="../../momentum-trials/" class="on" aria-current="true">案例</a>
+
+<a href="../../../reference/methods/">研究方法</a>
+</div><details open><summary>案例与复现<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../momentum-trials/">动量策略的八次检验</a><a href="../">0.2.13 的两次首次使用</a><a href="./" class="now" aria-current="page">2026-12-08 持仓与审核摘要</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>案例与复现</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../positions-2026-12-08.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../positions-2026-12-08.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="2026-12-08-持仓与审核摘要">2026-12-08 持仓与审核摘要<a class="headerlink" href="#2026-12-08-持仓与审核摘要" title="Permanent link">#</a></h1>
+<p class="lede">策略：Trend Rebound Book（BALANCED_G2_G6_EQUAL_CAPITAL）。依据：AlphaLattice 发布的 CONDITIONAL_ESTIMATE；仓位在 2026-12-08 开盘进入，依据 2026-12-07 收盘形成。此估计的入场开盘已过，不代表当前持仓或交易指令。</p>
+<h2 id="审核摘要">审核摘要<a class="headerlink" href="#审核摘要" title="Permanent link">#</a></h2>
+<ul>
+<li>持仓数：106；组合总持仓权重：100%。</li>
+<li>Evidence：62.802% 期末权重有文件被阅读；37.198% 查无近 30 天文件；未触达 0%；全部范围内权重均已计入，超过 60% 最低覆盖要求。CRO 接受但保留限制。</li>
+<li>风险（仅报告值）：2026-12-07 风险估计为每交易日 1.57% 波动、年化 24.9%、系统性占比 95%，风险覆盖 100%；最大单名权重 2.85%，低于 6% 上限。历史波动、相关性和按资本规模衡量的流动性资料缺失。</li>
+<li>委员会裁决：PROCEED_WITH_NOTES。建议考虑降低 NTAP、PANW、CSCO、LDOS、MRVL、NVDA；相关发行人问题影响组合 6.64%。委员会未更改任何数字，也未发现全书级硬缺陷。Evidence/CRO 审核发生在持仓形成之后，不是建仓输入。</li>
+</ul>
+<h2 id="持仓">持仓<a class="headerlink" href="#持仓" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>股票</th>
+<th style="text-align: right;">权重</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ADI</td>
+<td style="text-align: right;">2.85%</td>
+</tr>
+<tr>
+<td>AMD</td>
+<td style="text-align: right;">2.37%</td>
+</tr>
+<tr>
+<td>XYZ</td>
+<td style="text-align: right;">1.97%</td>
+</tr>
+<tr>
+<td>TXN</td>
+<td style="text-align: right;">1.97%</td>
+</tr>
+<tr>
+<td>NTAP</td>
+<td style="text-align: right;">1.93%</td>
+</tr>
+<tr>
+<td>AMAT</td>
+<td style="text-align: right;">1.92%</td>
+</tr>
+<tr>
+<td>FTNT</td>
+<td style="text-align: right;">1.92%</td>
+</tr>
+<tr>
+<td>LRCX</td>
+<td style="text-align: right;">1.87%</td>
+</tr>
+<tr>
+<td>WST</td>
+<td style="text-align: right;">1.46%</td>
+</tr>
+<tr>
+<td>EBAY</td>
+<td style="text-align: right;">1.45%</td>
+</tr>
+<tr>
+<td>HAS</td>
+<td style="text-align: right;">1.45%</td>
+</tr>
+<tr>
+<td>SWK</td>
+<td style="text-align: right;">1.45%</td>
+</tr>
+<tr>
+<td>FSLR</td>
+<td style="text-align: right;">1.44%</td>
+</tr>
+<tr>
+<td>TGT</td>
+<td style="text-align: right;">1.44%</td>
+</tr>
+<tr>
+<td>WDAY</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>MPC</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>MRK</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>CRM</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>CVX</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>MSTR</td>
+<td style="text-align: right;">1.43%</td>
+</tr>
+<tr>
+<td>STLD</td>
+<td style="text-align: right;">1.42%</td>
+</tr>
+<tr>
+<td>CF</td>
+<td style="text-align: right;">1.42%</td>
+</tr>
+<tr>
+<td>PANW</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>NOW</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>LYB</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>ACN</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>SWKS</td>
+<td style="text-align: right;">1.41%</td>
+</tr>
+<tr>
+<td>CNC</td>
+<td style="text-align: right;">1.40%</td>
+</tr>
+<tr>
+<td>CSCO</td>
+<td style="text-align: right;">1.39%</td>
+</tr>
+<tr>
+<td>ASML</td>
+<td style="text-align: right;">1.02%</td>
+</tr>
+<tr>
+<td>SNPS</td>
+<td style="text-align: right;">1.00%</td>
+</tr>
+<tr>
+<td>LDOS</td>
+<td style="text-align: right;">1.00%</td>
+</tr>
+<tr>
+<td>ON</td>
+<td style="text-align: right;">1.00%</td>
+</tr>
+<tr>
+<td>IT</td>
+<td style="text-align: right;">0.99%</td>
+</tr>
+<tr>
+<td>GDDY</td>
+<td style="text-align: right;">0.99%</td>
+</tr>
+<tr>
+<td>INTU</td>
+<td style="text-align: right;">0.99%</td>
+</tr>
+<tr>
+<td>IBM</td>
+<td style="text-align: right;">0.99%</td>
+</tr>
+<tr>
+<td>RVTY</td>
+<td style="text-align: right;">0.98%</td>
+</tr>
+<tr>
+<td>EQIX</td>
+<td style="text-align: right;">0.98%</td>
+</tr>
+<tr>
+<td>JKHY</td>
+<td style="text-align: right;">0.98%</td>
+</tr>
+<tr>
+<td>TRV</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>KLAC</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>ADSK</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>DE</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>HUM</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>ADBE</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>WAB</td>
+<td style="text-align: right;">0.97%</td>
+</tr>
+<tr>
+<td>EG</td>
+<td style="text-align: right;">0.96%</td>
+</tr>
+<tr>
+<td>GEN</td>
+<td style="text-align: right;">0.96%</td>
+</tr>
+<tr>
+<td>FFIV</td>
+<td style="text-align: right;">0.96%</td>
+</tr>
+<tr>
+<td>QCOM</td>
+<td style="text-align: right;">0.96%</td>
+</tr>
+<tr>
+<td>DVA</td>
+<td style="text-align: right;">0.95%</td>
+</tr>
+<tr>
+<td>ROST</td>
+<td style="text-align: right;">0.95%</td>
+</tr>
+<tr>
+<td>NXPI</td>
+<td style="text-align: right;">0.94%</td>
+</tr>
+<tr>
+<td>KEYS</td>
+<td style="text-align: right;">0.93%</td>
+</tr>
+<tr>
+<td>ECHO</td>
+<td style="text-align: right;">0.93%</td>
+</tr>
+<tr>
+<td>URI</td>
+<td style="text-align: right;">0.92%</td>
+</tr>
+<tr>
+<td>PSX</td>
+<td style="text-align: right;">0.92%</td>
+</tr>
+<tr>
+<td>VLO</td>
+<td style="text-align: right;">0.91%</td>
+</tr>
+<tr>
+<td>AKAM</td>
+<td style="text-align: right;">0.90%</td>
+</tr>
+<tr>
+<td>GLW</td>
+<td style="text-align: right;">0.90%</td>
+</tr>
+<tr>
+<td>CDW</td>
+<td style="text-align: right;">0.90%</td>
+</tr>
+<tr>
+<td>WSM</td>
+<td style="text-align: right;">0.90%</td>
+</tr>
+<tr>
+<td>HPQ</td>
+<td style="text-align: right;">0.89%</td>
+</tr>
+<tr>
+<td>AAPL</td>
+<td style="text-align: right;">0.55%</td>
+</tr>
+<tr>
+<td>CDNS</td>
+<td style="text-align: right;">0.55%</td>
+</tr>
+<tr>
+<td>FICO</td>
+<td style="text-align: right;">0.54%</td>
+</tr>
+<tr>
+<td>TYL</td>
+<td style="text-align: right;">0.54%</td>
+</tr>
+<tr>
+<td>COP</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>CAH</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>DRI</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>MNST</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>BEN</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>LIN</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>KDP</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>SLB</td>
+<td style="text-align: right;">0.52%</td>
+</tr>
+<tr>
+<td>TRGP</td>
+<td style="text-align: right;">0.48%</td>
+</tr>
+<tr>
+<td>DXCM</td>
+<td style="text-align: right;">0.48%</td>
+</tr>
+<tr>
+<td>NFLX</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>LULU</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>NVDA</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>CMCSA</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>TWLO</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>BIIB</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>IRM</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>SHOP</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>APH</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>ARE</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>MRVL</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>STT</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>CHTR</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>IFF</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>SKYD</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>PTC</td>
+<td style="text-align: right;">0.46%</td>
+</tr>
+<tr>
+<td>GRMN</td>
+<td style="text-align: right;">0.45%</td>
+</tr>
+<tr>
+<td>PWR</td>
+<td style="text-align: right;">0.44%</td>
+</tr>
+<tr>
+<td>PODD</td>
+<td style="text-align: right;">0.44%</td>
+</tr>
+<tr>
+<td>MPWR</td>
+<td style="text-align: right;">0.44%</td>
+</tr>
+<tr>
+<td>MCHP</td>
+<td style="text-align: right;">0.44%</td>
+</tr>
+<tr>
+<td>FIS</td>
+<td style="text-align: right;">0.43%</td>
+</tr>
+<tr>
+<td>FLEX</td>
+<td style="text-align: right;">0.43%</td>
+</tr>
+<tr>
+<td>HPE</td>
+<td style="text-align: right;">0.42%</td>
+</tr>
+<tr>
+<td>ORCL</td>
+<td style="text-align: right;">0.41%</td>
+</tr>
+<tr>
+<td>MU</td>
+<td style="text-align: right;">0.41%</td>
+</tr>
+<tr>
+<td>DELL</td>
+<td style="text-align: right;">0.41%</td>
+</tr>
+<tr>
+<td>SMCI</td>
+<td style="text-align: right;">0.41%</td>
+</tr>
+</tbody>
+</table>
+<p>来源：AlphaLattice 导出的委员会报告 <code>committee-report.json</code>，position_basis=CONDITIONAL_ESTIMATE；报告哈希 <code>blake3:f4396c2f40c11721b0ea7b306d973ea98697353c1a848752f2d387b16bc16543</code>。</p>
+<div class="nextcards"><a href="../"><small>上一页</small>0.2.13 的两次首次使用</a><a class="after" href="../../../guide/handbook/"><small>下一页</small>文档索引</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#审核摘要">审核摘要</a><a href="#持仓">持仓</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

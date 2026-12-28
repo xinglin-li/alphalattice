@@ -1,0 +1,61 @@
+# strategy judge
+
+Enter a checked strategy for judgement or read its existing judgement.
+
+## In AlphaLattice
+
+```console
+alphalattice strategy judge <strategy_file>
+```
+
+## Parameters
+
+| Name | Type | Admission |
+| --- | --- | --- |
+| `changed-from` | string | Optional |
+| `file-kind` | string | Optional |
+| `sentence` | string | Optional |
+| `chance` | number | Optional |
+| `change` | string | Optional |
+| `considered` | array | Optional |
+| `strategy_file` | string | Required |
+| `idea` | string | Optional |
+| `label` | string | Optional |
+| `tried-in-scripts` | integer | Optional |
+
+**`--idea`, `--label`, `--chance`**
+
+Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.
+
+## Answer fields
+
+| Name | Meaning |
+| --- | --- |
+| `word` | Verdict with the trials recorded at the test (text). |
+| `word_today` | Verdict with the trials recorded today (text). |
+| `lead.yearly` | Lead over the control (return fraction per year). |
+| `lead.error` | Block standard error (return fraction per year). |
+| `lead.needed_today` | Lead needed with the current trial count (return fraction per year). |
+
+## Notes and limits
+
+Use strategy check to validate the file before entering it.
+
+Follow the Task if the answer starts one.
+
+## Methods behind the figures
+
+[Annualized volatility](../methods/annualized-volatility.md) · [Total return](../methods/total-return.md) · [Maximum drawdown](../methods/maximum-drawdown.md) · [Rank information coefficient (rank IC)](../methods/rank-correlation.md) · [Lead over holding the same list](../methods/strategy-lead.md) · [Incremental lead (spanning test)](../methods/added-to-earlier-files.md) · [Sharpe ratio](../methods/sharpe-ratio.md) · [Block standard error of the mean](../methods/block-error.md) · [Šidák cutoff for multiple tries](../methods/bar-for-tries.md) · [Brier score for a probability forecast](../methods/chance-score.md)
+
+## Examples
+
+```console
+alphalattice strategy judge example --idea 'Hold the sample list' --label 'Example strategy' --chance 0.5
+```
+
+```json
+{
+  "status": "ADMITTED",
+  "next_requests.status.operation": "STATUS"
+}
+```

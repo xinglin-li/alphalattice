@@ -1,0 +1,875 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Write and verify a plugin · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/plugins/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/plugins.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/plugins/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/handbook/plugins/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start / 安装并启动</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="./" class="now" aria-current="page">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Extend AlphaLattice</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../plugins.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../plugins.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="write-and-verify-a-plugin">Write and verify a plugin<a class="headerlink" href="#write-and-verify-a-plugin" title="Permanent link">#</a></h1>
+<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p>AlphaLattice supports workspace factor plugins, workspace sources of data and
+installed Evidence source plugins. A provider whose answers need code of your
+own to read is under <a href="#add-a-source-of-data">Add a source of data</a>. The first
+part uses the installed CLI to build a custom factor that
+multiplies each session's dividend-adjusted close by its raw volume. Replace
+<code>&lt;dir&gt;</code> with your workspace directory.</p>
+<p>Evidence sources use the <code>alphalattice.evidence_sources</code> entry-point group.
+The bundled <code>evidence.recorded</code> source reads the admitted library through the
+Host. Factor scaffolding and fingerprint approval below apply to workspace
+factors.</p>
+<h2 id="scaffold-and-verify">Scaffold and verify<a class="headerlink" href="#scaffold-and-verify" title="Permanent link">#</a></h2>
+<p>Both commands require a research workspace manifest. Without it they return
+<code>plugin_new.workspace_absent</code> or <code>plugin_verify.workspace_absent</code>. To create a workspace,
+start the Host in a new or empty folder, then scaffold the plugin in that
+same folder. If this project has completed first use in another workspace,
+add <code>--new-research</code> to <code>serve</code> only if you intend to start separate research.</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" serve --no-browser --detach
+alphalattice --workspace "&lt;dir&gt;" plugin new my-factor</code></pre>
+<p><code>plugin new</code> creates <code>plugins/my-factor/</code> with <code>plugin.json</code>, <code>my_factor.py</code>,
+<code>sample.json</code> and <code>test_my_factor.py</code>. It refuses to overwrite an existing
+plugin. Names start with a lowercase ASCII letter and may contain lowercase
+ASCII letters, digits, hyphens, underscores and dots. Each dot separates
+nonempty parts. Windows-reserved names are refused. Hyphens and dots in the
+plugin name become underscores in the generated Python module name.</p>
+<p>Keep the generated manifest and sample. Replace <code>my_factor.py</code> with this
+implementation.</p>
+<pre class="highlight"><code class="language-python">def run(params, context):
+    del context
+    values = [
+        [
+            close * volume if close is not None and volume is not None else None
+            for close, volume in zip(close_row, volume_row, strict=True)
+        ]
+        for close_row, volume_row in zip(params["close"], params["volume"], strict=True)
+    ]
+    return {"dates": list(params["dates"]), "values": values}</code></pre>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" plugin verify my-factor</code></pre>
+<p>Once the workspace exists, authoring works with the Host stopped. Verify reads the named plugin
+directly, so you can run it before enabling or approving the plugin. A
+<code>PASSED</code> answer includes the <code>fingerprint</code> and the checks in <code>passed</code>. A
+<code>FAILED</code> answer gives the first failure in <code>failed.check</code>, <code>failed.code</code>,
+<code>failed.what</code> and <code>failed.change</code>. Make the change and verify again.</p>
+<h2 id="the-custom-factor-slot">The custom-factor slot<a class="headerlink" href="#the-custom-factor-slot" title="Permanent link">#</a></h2>
+<p>Research refers to this factor with <code>formula_ref</code> set to
+<code>factor.plugin.my-factor</code>. It runs once over the build's whole session and
+listing slice. The manifest must declare <code>READ_ONLY</code> and require <code>dates</code> and
+<code>symbols</code> on input and <code>dates</code> and <code>values</code> on output.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Shape</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dates</code></td>
+<td>Input array of ISO dates in ascending session order.</td>
+</tr>
+<tr>
+<td><code>symbols</code></td>
+<td>Input array of listing identifiers in the slice's column order.</td>
+</tr>
+<tr>
+<td><code>close</code>, <code>volume</code></td>
+<td>Input arrays of rows. Each row holds a number or <code>null</code> for each listing. <code>close</code> is the close adjusted for later splits and dividends, computed from the stored prices (a workspace made by 0.2.15.2 or earlier keeps the provider's own), and <code>volume</code> is raw volume.</td>
+</tr>
+<tr>
+<td>Returned <code>dates</code></td>
+<td>The input dates in exactly the same order.</td>
+</tr>
+<tr>
+<td>Returned <code>values</code></td>
+<td>One row per date and one cell per listing in the input column order. Return finite numbers or <code>None</code> for undefined cells. <code>None</code> becomes JSON <code>null</code>.</td>
+</tr>
+</tbody>
+</table>
+<p>The slot supplies the fields you mark as required in <code>input_schema</code>. Besides
+<code>close</code> and <code>volume</code>, it recognizes <code>open_raw</code>, <code>high_raw</code>, <code>low_raw</code>,
+<code>close_raw</code>, <code>volume_raw</code>, <code>open_split_adjusted</code>, <code>high_split_adjusted</code>,
+<code>low_split_adjusted</code>, <code>close_split_adjusted</code> and <code>provider_adjusted_close</code> by
+their own names. To request another supported field, add its nullable
+number-matrix schema and include it in <code>required</code>. Keep the output axes even
+when a value is missing. Research checks the schemas and rejects an answer
+whose dates or matrix dimensions differ from its input slice before it
+records any values.</p>
+<p>Research checks its own column-buffer budget before it runs the factor. The
+check includes memory used to decode the slice. If research returns
+<code>feature_research.new_column_buffer_budget_exceeded</code>, use a smaller slice or
+request fewer source fields. The plugin lease governs the guarded child.</p>
+<h3 id="the-sample-slice">The sample slice<a class="headerlink" href="#the-sample-slice" title="Permanent link">#</a></h3>
+<p>The generated <code>sample.json</code> has 12 weekday dates and three sample symbols.
+Use at least four dates and a different number of symbols for a replacement
+sample. Keep the fields and row shapes declared in your manifest. The
+prefix check shortens each top-level array whose length matches the date
+count. Different axis lengths keep the symbols intact.</p>
+<p>Verify runs the same sample twice for determinism and cancels a guarded run
+to check it ends within one second. It then removes the last three sessions
+and compares the retained values
+with the same dates in the full answer. Compute each value from that session
+and earlier ones. Verify runs with network disabled, even if the manifest
+declares network access for future use.</p>
+<h2 id="manifest-contract-and-lease">Manifest, contract and lease<a class="headerlink" href="#manifest-contract-and-lease" title="Permanent link">#</a></h2>
+<p>The workspace manifest is <code>plugins/&lt;name&gt;/plugin.json</code>. Set <code>entry</code> to
+<code>&lt;module&gt;:&lt;callable&gt;</code> and list the entry module and all plugin-owned source
+files in <code>files</code>. Use paths relative to the manifest directory with forward
+slashes. Keep those paths inside the directory and free of links. The
+scaffold sets <code>entry</code> to <code>my_factor:run</code>. The callable takes <code>params</code> and
+<code>context</code>, and returns a JSON-shaped answer object.</p>
+<p>The Host constructs an <code>ActionSpec</code> from the manifest and the verified
+plugin identity.</p>
+<table>
+<thead>
+<tr>
+<th><code>ActionSpec</code> field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>capability_id</code>, <code>plugin_id</code></td>
+<td>The workspace plugin's name for both fields.</td>
+</tr>
+<tr>
+<td><code>code_role_hash</code></td>
+<td>The tagged BLAKE3 fingerprint of the name, entry, manifest and listed files.</td>
+</tr>
+<tr>
+<td><code>effect_mode</code></td>
+<td>The declaration of what the capability can change.</td>
+</tr>
+<tr>
+<td><code>execution_mode</code></td>
+<td><code>SANDBOX_SUBPROCESS</code> for workspace plugins, and for Evidence sources and agent hosts, bundled or installed. Other built-in capabilities use <code>TRUSTED_POOL</code>.</td>
+</tr>
+<tr>
+<td><code>lease</code></td>
+<td>The resources and network permission declared for one run.</td>
+</tr>
+<tr>
+<td><code>input_schema</code>, <code>output_schema</code></td>
+<td>The JSON Schemas of the inputs and answer. Use schemas whose references resolve locally without fetching remote resources.</td>
+</tr>
+<tr>
+<td><code>inputs</code></td>
+<td>Optional catalog table names, empty by default.</td>
+</tr>
+<tr>
+<td><code>as_of_param</code></td>
+<td>Optional parameter name for catalog callers that supply a date. Leave it unset for workspace custom factors and use the slice's <code>dates</code>. Verify and the custom-factor slot supply no date for injection.</td>
+</tr>
+<tr>
+<td><code>schema_version</code></td>
+<td>The record schema version, currently <code>"1"</code> by default.</td>
+</tr>
+</tbody>
+</table>
+<p>Set <code>effect_mode</code>, <code>lease</code>, <code>input_schema</code>, <code>output_schema</code>, <code>entry</code> and
+<code>files</code> in the manifest. Keep the scaffold defaults for the custom-factor
+example. The Host sets the identifiers, fingerprint and execution mode.</p>
+<p>The lease gives positive <code>memory_bytes</code>, <code>threads</code> and <code>timeout_ms</code>, with
+optional <code>network</code> defaulting to <code>false</code>. The scaffold starts at 512 MiB,
+one thread and 30 seconds. The guarded child applies the thread budget to
+native libraries. An <code>ExecutionContext</code> carries the invocation and catalog
+snapshot IDs, the read-only data root, <code>staging_dir</code>, the lease, priority and
+the speculative flag. The example needs only <code>params</code>.</p>
+<h2 id="staging-commit-and-effects">Staging, commit and effects<a class="headerlink" href="#staging-commit-and-effects" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Effect mode</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>READ_ONLY</code></td>
+<td>Computes an answer without publishing an artifact or changing the ledger. The custom-factor slot uses this mode and records approved values through the research owner.</td>
+</tr>
+<tr>
+<td><code>STAGING_WRITE</code></td>
+<td>Prepares output for the Host to validate and commit.</td>
+</tr>
+<tr>
+<td><code>LEDGER_COMMIT</code></td>
+<td>Declares a data-layer write. Direct <code>plugin run</code> refuses this effect.</td>
+</tr>
+</tbody>
+</table>
+<p>Return the answer from <code>run</code>. A guarded child stages the returned JSON.
+Write any scratch file only inside <code>context.staging_dir</code> and use direct
+paths. For a supported staging write, the Host checks the answer and staged
+files, rechecks the declared input versions and publishes the result with
+its receipt. The Host owns the commit. Verify uses temporary staging and
+publishes no workspace result. Workspace custom factors run through research.
+Direct <code>plugin run</code> currently executes built-in capabilities.</p>
+<h2 id="enable-and-approve">Enable and approve<a class="headerlink" href="#enable-and-approve" title="Permanent link">#</a></h2>
+<p>Copy the verified fingerprint into the workspace's <code>plugins.toml</code> under
+<code>[enabled]</code>. Add the key to the existing table if it already exists, and
+replace the placeholder with the full <code>blake3:…</code> value that Verify returned.</p>
+<pre class="highlight"><code class="language-toml">[enabled]
+"my-factor" = "&lt;fingerprint-from-verify&gt;"</code></pre>
+<p>The Host uses the explicit names and fingerprints in this table. Leaving
+out the file or the entry leaves the plugin disabled. Stop and start the Host
+once the table is saved: <code>plugin list</code> shows the plugin from then on.
+Enablement alone gives no approval. A person confirms the plugin name and exact fingerprint for
+the requested effects. Confirm <code>result</code> for a staging write or custom-factor
+results, <code>network</code> for a lease that grants network, and <code>data_layer</code> for a
+ledger write. A read-only invocation that records no result and has network
+disabled needs no effect approval. An attended request can ask for approval.
+A background request with missing approval is refused.</p>
+<p>Edits to the manifest or any listed source file change the fingerprint. Run
+Verify again, update the pin, and have the person confirm the new fingerprint
+before recording results or using any other effect that needs approval.
+An approval covers only the effects it names.</p>
+<h2 id="add-a-source-of-data">Add a source of data<a class="headerlink" href="#add-a-source-of-data" title="Permanent link">#</a></h2>
+<p>Write one when a provider's answers need code of your own to read; it is not
+the place to begin. A source is one declaration and one function. The declaration says what the
+rows are and which addresses are asked. The function asks and hands the rows
+over. The Host holds the addresses, the pace, the limits and the person's key,
+so none of them depends on what the function does.</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" plugin new my-prices --kind data</code></pre>
+<p>This writes a source that passes <code>plugin verify</code> as it stands, with a made-up
+answer beside it in <code>recorded.json</code>. Change three files, then record and
+verify.</p>
+<ol>
+<li>In <code>plugin.json</code>, fill in <code>source</code> from the table below.</li>
+<li>In the module, write <code>fetch(ask, get)</code>.</li>
+<li>In <code>sample.json</code>, name a few things the provider holds and a short range of
+   days. For prices, choose a company and days with a split in them.</li>
+</ol>
+<pre class="highlight"><code class="language-python">def fetch(ask, get):
+    rows = []
+    for name in ask.names:
+        body = get(
+            "https://api.example.com/daily",
+            symbol=name.lower(),
+            start=ask.first_day,
+            end=ask.last_day,
+        )
+        if body is None:  # the provider does not hold this name
+            continue
+        for bar in body["bars"]:
+            rows.append(
+                {
+                    "name": name,
+                    "day": bar["date"],
+                    "open": bar["o"],
+                    "high": bar["h"],
+                    "low": bar["l"],
+                    "close": bar["c"],
+                    "volume": bar["v"],
+                    "split": bar["split"],
+                    "dividend": bar["dividend"],
+                }
+            )
+    return rows</code></pre>
+<p><code>get(url, name=value)</code> answers what the provider's JSON holds, or its text for
+another type. It reads each following page by itself where <code>pages</code> is declared
+and then answers the list of pages. A login page, a rate limit, a redirect or
+any other answer that is no answer ends the run by name, so the function never
+has to look for one. Return the figures as the provider wrote them. Fill,
+adjust and drop nothing.</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" plugin record my-prices
+alphalattice --workspace "&lt;dir&gt;" plugin verify my-prices</code></pre>
+<p><code>plugin record</code> is the one step that asks the real addresses before the source
+is enabled. It names them first, needs the workspace's network open and writes
+the answers to <code>recorded.json</code> without the key. <code>plugin verify</code> runs the
+function again from that file and never uses the network. Then enable it with
+the fingerprint, as above. Save what to ask for in <code>params.json</code>, in the form of
+<code>sample.json</code>: the names, the first day and the last.
+<code>plugin run my-prices --params "@params.json"</code> asks the person to confirm
+that fingerprint for <code>network</code> and <code>result</code>, and reads the workspace's network
+setting again as each request leaves.</p>
+<h3 id="the-persons-key">The person's key<a class="headerlink" href="#the-persons-key" title="Permanent link">#</a></h3>
+<p>A key belongs to the one host it is sent to, and its variable's name says so:
+<code>ALPHALATTICE_KEY_</code> and the host in capitals, a dot as one underscore and a
+hyphen as two. The key for <code>api.tiingo.com</code> is
+<code>ALPHALATTICE_KEY_API_TIINGO_COM</code>. The person sets it where AlphaLattice
+starts, and by that says where the key may go. A source cannot name a variable,
+so it can ask for no other secret. A provider's own name for the key, such as
+<code>TIINGO_API_KEY</code>, is not read. The Host adds the key to that host's requests
+alone; the function never sees it.</p>
+<h3 id="terms-for-files-and-endpoints">Terms for files and endpoints<a class="headerlink" href="#terms-for-files-and-endpoints" title="Permanent link">#</a></h3>
+<p>For a configured source, open <code>source.terms.page</code> in the plugin's <code>plugin.json</code>.
+Use the terms of the OpenBB vendor named by <code>source.library.openbb.provider</code>, or
+the exchange named in the plugin's CCXT <code>candles</code> call. For AKShare, check the
+upstream sites for <code>stock_zh_a_hist_tx</code> and <code>stock_history_dividend_detail</code>
+against the hosts declared in <code>source.reach</code>. For your own endpoint, use its
+owner's terms. For a file, consult the original data provider's terms.</p>
+<h3 id="let-a-library-do-the-asking">Let a library do the asking<a class="headerlink" href="#let-a-library-do-the-asking" title="Permanent link">#</a></h3>
+<p>Where a library already reads the provider, a source needs no code that asks.
+It names the library, and a map of ours turns what the library answers into
+rows. Three come with AlphaLattice:</p>
+<table>
+<thead>
+<tr>
+<th>Library</th>
+<th>Its module here</th>
+<th>What it reads</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="https://docs.openbb.co">OpenBB</a></td>
+<td><code>openbb</code></td>
+<td>Prices, splits, dividends and series of the vendors and public offices it has a provider for</td>
+</tr>
+<tr>
+<td><a href="https://akshare.akfamily.xyz">akshare</a></td>
+<td><code>akshare</code></td>
+<td>Daily prices, splits and dividends of Shanghai, Shenzhen and Beijing</td>
+</tr>
+<tr>
+<td><a href="https://docs.ccxt.com">ccxt</a></td>
+<td><code>ccxt</code></td>
+<td>Daily candles of the coin exchanges</td>
+</tr>
+</tbody>
+</table>
+<p>Write the source as above, add <code>library</code> to <code>source</code> in <code>plugin.json</code>, and make
+the module this short:</p>
+<pre class="highlight"><code class="language-python">from alphalattice.protocols.plugin_contract.openbb import fetch</code></pre>
+<p>For OpenBB the declaration says which vendor and which of its standard models.
+One map reads them all, so another vendor changes these lines and no code:</p>
+<pre class="highlight"><code class="language-json">"library": {
+  "packages": ["openbb-core==2.0.1", "openbb-fred==2.0.0"],
+  "sends_by": "python",
+  "openbb": {"provider": "fred", "model": "FredSeries"}
+},
+"key": {"host": "api.stlouisfed.org", "name": "fred_api_key", "location": "library"}</code></pre>
+<p>akshare's module gives the same <code>fetch</code>, with <code>actions</code> declared <code>apart</code>. For
+ccxt the module names the exchange:</p>
+<pre class="highlight"><code class="language-python">from alphalattice.protocols.plugin_contract.ccxt import candles
+
+
+def fetch(ask, get):
+    return candles(ask, get, "kraken", at_once=300)</code></pre>
+<p>An exchange may hold its latest days alone. A day it does not answer has no
+row.</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" plugin library my-prices</code></pre>
+<p>This asks PyPI what the library takes and installs nothing. It answers with the
+question for the person: which packages, how large, and which hosts will be
+asked. After their yes, the same command with <code>--confirm</code> installs them at
+exactly those versions, into an environment under the data root and never into
+AlphaLattice's own. Sources that declare the same packages share it.</p>
+<p>The library runs in a process of its own. That process reaches only the hosts
+in <code>reach</code>, through a gate that counts its connections, bytes and seconds
+against <code>limits</code>. The key goes to that process alone, by the setting that
+<code>key.name</code> gives with <code>location</code> as <code>library</code>, and is taken out of every error
+and kept answer. A library that is given a key may name only that key's host in
+<code>reach</code>. No library's process starts while the workspace's network is off. One
+that sends through native code can go around the gate if it ignores the proxy it
+is given. Declare it as <code>native</code>: the question then tells the person so, before
+anything is installed.</p>
+<h3 id="read-a-file-of-your-own">Read a file of your own<a class="headerlink" href="#read-a-file-of-your-own" title="Permanent link">#</a></h3>
+<p>A CSV of your own is a source too. Nothing is asked and nothing is sent. Name the file in place of
+an address and, in <code>columns</code>, which of its columns is which of ours, ours first:</p>
+<pre class="highlight"><code class="language-json">"source": {
+  "serves": "prices",
+  "names": "tickers as in the file",
+  "file": "C:/Books/Mine/prices.csv",
+  "answers": "text/csv",
+  "columns": {"name": "Ticker", "day": "Trade Date", "close": "Adj Close", "volume": null},
+  "public_on": "close",
+  "may_change": "never",
+  "market": {"calendar": "XNYS", "currency": "USD"},
+  "prices_are": "split_adjusted",
+  "volume_is": "shares",
+  "actions": "none"
+}</code></pre>
+<p>Its module is one line:</p>
+<pre class="highlight"><code class="language-python">from alphalattice.protocols.plugin_contract.csv_file import fetch</code></pre>
+<p><code>columns</code> works for every source, so a <code>fetch</code> can hand over a provider's rows as they are. A
+column left out goes by our own name, and <code>null</code> says that a file has no volume. A day is written
+year first, <code>2026-08-03</code>. The file stands on this computer. On Windows a file on a
+network share is not read; elsewhere a folder you have joined counts as this computer's.</p>
+<h3 id="ask-what-your-sources-brought">Ask what your sources brought<a class="headerlink" href="#ask-what-your-sources-brought" title="Permanent link">#</a></h3>
+<p>Whatever brought them, prices are asked by the same columns, and so are series:</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" data ask "SELECT source, symbol, day, close, currency, prices_are FROM source_price ORDER BY symbol, day"</code></pre>
+<table>
+<thead>
+<tr>
+<th>View</th>
+<th>One row</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>source_price</code></td>
+<td>A source, a name and a day: the price, its volume and what that counts, a split or dividend of that day, the currency, <code>prices_are</code>, and when it was public.</td>
+</tr>
+<tr>
+<td><code>source_value</code></td>
+<td>A source, a series, a day and a release: the value, its unit, when it was public and when a later release replaced it.</td>
+</tr>
+<tr>
+<td><code>source_row</code></td>
+<td>A row that no form describes, in the source's own columns as JSON.</td>
+</tr>
+</tbody>
+</table>
+<p>Use the same SELECT with <code>data take</code> to export the rows. <code>data show</code> lists the columns.
+Factor, model and strategy studies continue to use the workspace's prepared market
+data. Use these views to inspect or export the rows from a custom source.</p>
+<ul>
+<li><strong>What a source has beyond these columns</strong> stands in <code>beside</code>, under its own names, and in
+  <code>beside_action</code>, by <code>split</code> and <code>dividend</code>, for one told apart from the price. What it lacks is
+  empty.</li>
+<li><strong>Two sources are never set side by side unawares.</strong> Where the ones you ask about are adjusted
+  differently, or stand in different currencies, the answer says which is which.</li>
+<li><strong>A row that a source corrects later</strong> stands once, with the newest figures, <code>corrected</code>, and
+  <code>read_at</code>, the reading that brought them. So does a day whose split or dividend is corrected, or
+  told only after its price was. Judge it from <code>known_day</code>.</li>
+<li><strong>One name on two markets</strong> is two things: <code>market</code> tells them apart.</li>
+<li><strong>A row the form does not take</strong> is left out, and the run's answer names it with its day, what
+  it held and why. A day still open is one of them. <code>plugin verify</code> fails on a row that is the
+  source's own fault.</li>
+<li><strong>A bar is a day's.</strong> Shorter ones are not taken yet: prices whose days have an hour, or whose
+  <code>bar</code> is not <code>1d</code>, are left out and named.</li>
+</ul>
+<h3 id="forget-a-source">Forget a source<a class="headerlink" href="#forget-a-source" title="Permanent link">#</a></h3>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" source forget my-prices</code></pre>
+<p>This says how many files the source brought, the sample in <code>recorded.json</code> among
+them, and how many backups hold them, and asks the person. The question ends with
+a mark of its own, and their yes is good for that question alone. On it every row the source brought is
+deleted, from the workspace and from each backup, and every backup can still be
+restored. The
+library installed for it goes too, unless another source uses it. What was
+worked out from the rows stays, and so do the source's declaration and code.</p>
+<h3 id="what-a-source-declares">What a source declares<a class="headerlink" href="#what-a-source-declares" title="Permanent link">#</a></h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>serves</code></td>
+<td><code>prices</code> or <code>series</code>.</td>
+</tr>
+<tr>
+<td><code>names</code></td>
+<td>In a sentence, how a name is spelled there.</td>
+</tr>
+<tr>
+<td><code>market</code></td>
+<td>For prices: <code>calendar</code>, a code of the exchange_calendars package such as <code>XNYS</code>, <code>XSHG</code> or <code>24/7</code>, and <code>currency</code>.</td>
+</tr>
+<tr>
+<td><code>prices_are</code></td>
+<td>For prices: <code>raw</code>, <code>split_adjusted</code>, or <code>adjusted</code> for splits and dividends both.</td>
+</tr>
+<tr>
+<td><code>volume_is</code></td>
+<td>For prices: <code>shares</code>, <code>lots</code>, <code>coins</code> or <code>money</code>.</td>
+</tr>
+<tr>
+<td><code>actions</code></td>
+<td>For prices: splits and dividends come <code>with</code> each price, <code>apart</code> in a second call where <code>ask.part</code> is <code>actions</code>, or not at all, <code>none</code>. With <code>none</code> the prices are for looking at only: a split in them reads as a fall, and each answer says so.</td>
+</tr>
+<tr>
+<td><code>public_on</code></td>
+<td>When a value was public: <code>close</code> of its day, a number of days after its day, or, for a series, the row's own <code>public</code> day (<code>field</code>).</td>
+</tr>
+<tr>
+<td><code>may_change</code></td>
+<td><code>never</code>, or <code>versions</code> where the provider revises a value.</td>
+</tr>
+<tr>
+<td><code>columns</code></td>
+<td>Which of the source's columns is which of ours, ours first.</td>
+</tr>
+<tr>
+<td><code>file</code></td>
+<td>Your own CSV, by its whole path, in place of <code>reach</code>, <code>pace</code> and <code>terms</code>.</td>
+</tr>
+<tr>
+<td><code>unit</code>, <code>currency</code></td>
+<td>For a series: what its values count, where no column named <code>unit</code> or <code>currency</code> says so. One of <code>count</code>, <code>people</code>, <code>thousand_people</code>, <code>hours</code>, <code>percent</code>, <code>percentage_points</code>, <code>basis_points</code>, <code>ratio</code>, <code>index_points</code>, <code>currency</code>, <code>currency_thousands</code>, <code>currency_millions</code> or <code>currency_billions</code>. Money also names its currency. A series that says no unit is kept in its own columns.</td>
+</tr>
+<tr>
+<td><code>zone</code></td>
+<td>For a series: the time zone of its <code>public</code> days and times, such as <code>America/New_York</code>. With none, a day is public once it has ended everywhere, and a time with no zone of its own is refused.</td>
+</tr>
+<tr>
+<td><code>reach</code></td>
+<td>The exact hosts that are asked, over HTTPS. No pattern.</td>
+</tr>
+<tr>
+<td><code>pace</code></td>
+<td>The most requests a second, from 0.01 to 50. Where several sources ask one host at once, the slowest pace holds for all of them.</td>
+</tr>
+<tr>
+<td><code>key</code></td>
+<td>The person's own key: the <code>host</code> of <code>reach</code> it goes to, which may be left out where there is one, and the <code>name</code> and <code>location</code> (<code>query</code>, <code>header</code> or <code>cookie</code>) it is sent as. A library's has <code>location</code> <code>library</code>, and its host is then all of <code>reach</code>.</td>
+</tr>
+<tr>
+<td><code>library</code></td>
+<td>The library that asks, where one does: its <code>packages</code>, each at one exact version, the <code>python</code> it needs, <code>sends_by</code> (<code>python</code> or <code>native</code>) and, for OpenBB, <code>openbb</code> with its <code>provider</code>, <code>model</code> and what else it is asked in <code>asks</code>.</td>
+</tr>
+<tr>
+<td><code>answers</code></td>
+<td>The type of every answer, <code>application/json</code> unless declared.</td>
+</tr>
+<tr>
+<td><code>absent</code></td>
+<td>Statuses that say a name is not held, 404 unless declared. Never 401, 403, 407 or 429, which a wrong key or too many requests give.</td>
+</tr>
+<tr>
+<td><code>no_value</code></td>
+<td>What the provider writes where a value is missing, such as <code>"."</code>.</td>
+</tr>
+<tr>
+<td><code>pages</code></td>
+<td>How the next page is asked for, in dlt's words: <code>offset</code>, <code>page_number</code>, <code>cursor</code>, <code>json_link</code>, <code>header_link</code> or <code>header_cursor</code>.</td>
+</tr>
+<tr>
+<td><code>limits</code></td>
+<td>The most one run may use: <code>requests</code>, <code>bytes</code> and <code>seconds</code>.</td>
+</tr>
+<tr>
+<td><code>terms</code></td>
+<td>The provider's terms: their <code>page</code>, and <code>may_keep</code>, whether its rows may be kept. Your own source is kept like any other: its terms are between you and the provider.</td>
+</tr>
+</tbody>
+</table>
+<p>Rows of prices have <code>name</code>, <code>day</code>, <code>open</code>, <code>high</code>, <code>low</code>, <code>close</code> and <code>volume</code>,
+and <code>split</code> and <code>dividend</code> where they come with the price. Rows of a series have
+<code>name</code>, <code>day</code> and <code>value</code>, and <code>public</code>, a day or a time, where <code>public_on</code> is
+<code>field</code>. Either may say its own <code>currency</code>, a series its <code>unit</code>, and a price its <code>bar</code>. The Host
+adds when each row was public.</p>
+<p>What a run brings is kept with the workspace, under the source's name and
+fingerprint, one table for each kind of row, and the answer shows its first rows
+and the SELECT that reads them. When the source changes or goes, its rows stay.
+<code>plugin list</code> says that they are not kept up, the last day the source brought any
+and, where the change is on record, since which day. <strong>Data</strong> in the Workbench
+lists each kind with whose it is and the day it goes to. Rows kept by an earlier
+version stand in <code>source_row</code> until the source is run again. No factor, model or
+strategy reads any of them.</p>
+<h3 id="when-a-source-is-refused">When a source is refused<a class="headerlink" href="#when-a-source-is-refused" title="Permanent link">#</a></h3>
+<table>
+<thead>
+<tr>
+<th>Code</th>
+<th>What to change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>task_control.source_request_invalid</code></td>
+<td>Call <code>get</code> with an address and plain query values.</td>
+</tr>
+<tr>
+<td><code>task_control.source_host_refused</code></td>
+<td>Ask only the hosts in <code>reach</code>, over HTTPS.</td>
+</tr>
+<tr>
+<td><code>task_control.source_redirected</code></td>
+<td>Ask the address it was sent to, and put its host in <code>reach</code>.</td>
+</tr>
+<tr>
+<td><code>task_control.source_rate_limited</code></td>
+<td>Lower <code>pace</code> and run it later.</td>
+</tr>
+<tr>
+<td><code>task_control.source_status_refused</code></td>
+<td>Correct the request. A status that says a name is not held goes in <code>absent</code>.</td>
+</tr>
+<tr>
+<td><code>task_control.source_type_refused</code></td>
+<td>It may be a login page. Correct the request, or <code>answers</code>.</td>
+</tr>
+<tr>
+<td><code>task_control.source_limit_reached</code></td>
+<td>Ask for less, or raise the limit in <code>limits</code>.</td>
+</tr>
+<tr>
+<td><code>task_control.source_network_closed</code></td>
+<td>The person opens the workspace's network; <code>network show</code> says who decides.</td>
+</tr>
+<tr>
+<td><code>task_control.source_key_absent</code></td>
+<td>The person sets the variable it names to their key for that host, of at least 8 characters, where AlphaLattice starts.</td>
+</tr>
+<tr>
+<td><code>task_control.source_unreachable</code></td>
+<td>Run it again. Nothing is asked again by itself.</td>
+</tr>
+<tr>
+<td><code>task_control.source_library_absent</code></td>
+<td>The library a source is read by is not installed here. Make its environment first.</td>
+</tr>
+<tr>
+<td><code>task_control.source_library_replanned</code></td>
+<td>The plan has changed since the question was asked. Run <code>plugin library</code> again and ask about the plan it gives now.</td>
+</tr>
+<tr>
+<td><code>task_control.source_library_unmade</code></td>
+<td>uv could not find or install the packages, and its last words are in the answer. Correct <code>library.packages</code>, or run it again.</td>
+</tr>
+<tr>
+<td><code>task_control.source_library_failed</code></td>
+<td>The library a source is read by says what went wrong. Correct what is asked, or the key, or run it again later.</td>
+</tr>
+<tr>
+<td><code>task_control.source_not_recorded</code></td>
+<td>Run <code>plugin record</code>, then verify. A <code>recorded.json</code> that is a link is removed first.</td>
+</tr>
+<tr>
+<td><code>task_control.source_row_not_asked</code></td>
+<td>Return only the names and days in <code>ask</code>.</td>
+</tr>
+<tr>
+<td><code>task_control.source_rows_invalid</code></td>
+<td>Return each row with every column it must have, once a name and day, and correct what it says is wrong.</td>
+</tr>
+<tr>
+<td><code>task_control.source_file_unread</code></td>
+<td>Name in <code>file</code> a CSV that stands here, by its whole path.</td>
+</tr>
+<tr>
+<td><code>task_control.source_market_unknown</code></td>
+<td>Give <code>market.calendar</code> a code the package has.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.source_empty</code></td>
+<td>Name something the provider holds in <code>sample.json</code>, then record again.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.changed_form_accepted</code></td>
+<td>Read what must be there by its name, never with a default.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.key_recorded</code></td>
+<td>Delete <code>recorded.json</code> and record again.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.market_closed</code></td>
+<td>Name the market the prices are made in, and give each day as that market counts it.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.split_contradicts</code></td>
+<td>Correct <code>prices_are</code>, or ask for the prices it declares.</td>
+</tr>
+</tbody>
+</table>
+<p>Where the recording has no split, a passing verify names <code>splits</code> under
+<code>unproved</code>: nothing yet shows that <code>prices_are</code> is true.</p>
+<h2 id="installed-evidence-sources">Installed Evidence sources<a class="headerlink" href="#installed-evidence-sources" title="Permanent link">#</a></h2>
+<p>Register an installed source under the Evidence entry-point group in its
+distribution's <code>pyproject.toml</code>.</p>
+<pre class="highlight"><code class="language-toml">[project.entry-points."alphalattice.evidence_sources"]
+"acme.archive" = "acme_archive.source:read"</code></pre>
+<p>Ship <code>acme_archive/plugin.json</code> and all declared source files with the
+distribution. The entry point names the callable. The manifest supplies the
+schemas, offline lease and source paths relative to <code>acme_archive</code>.</p>
+<p><code>read(params, context)</code> receives the review's ordered, versioned reads and
+the Host's admitted material for each unit. Select within each unit's
+issuer and cutoff bounds. Return one result per unit in the same order
+with that unit's supplied material references. The Host checks and
+publishes each unit through its Evidence owner. The installed recorded
+source uses this contract for local recorded documents.</p>
+<p>The built-in SEC EDGAR source selects filings and normalizes Companyfacts
+in the guarded child. The Host enforces SEC consent and limits, fetches
+the admitted resources, and commits each filing.</p>
+<p>A user-installed entry needs a workspace fingerprint pin and the person's
+approval for recorded results. The Evidence lease keeps the network off.</p>
+<h2 id="imports-and-runtime-guards">Imports and runtime guards<a class="headerlink" href="#imports-and-runtime-guards" title="Permanent link">#</a></h2>
+<p>Import from Python's standard library, the installed environment or the
+plugin's files declared in the manifest. Use dependencies present in the
+environment that will run the plugin. Undeclared workspace helpers and
+modules found only outside that environment are outside the import boundary.
+Keep all computation in <code>run</code> without starting child processes or forking.</p>
+<p>On macOS the guards are best-effort. They use Python auditing and import
+checks, POSIX CPU and open-file limits, redirected home and temporary
+folders, and a supervised process group with sampled resident memory.
+Use code you trust. These guards catch accidental violations and provide no
+security boundary for hostile code.</p>
+<h2 id="verify-failures">Verify failures<a class="headerlink" href="#verify-failures" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th><code>failed.code</code></th>
+<th><code>failed.check</code></th>
+<th>What to change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>plugin_verify.name_invalid</code></td>
+<td><code>schema</code></td>
+<td>Choose a name that follows the scaffold naming rules.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.manifest_invalid</code></td>
+<td><code>schema</code></td>
+<td>Use the generated manifest as a model. Check the effect, lease, schemas, entry and listed files. Keep the files inside the plugin directory.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.sample_unreadable</code></td>
+<td><code>schema</code></td>
+<td>Put a readable JSON object in <code>sample.json</code> inside the plugin folder. Use a direct path.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.sample_invalid</code></td>
+<td><code>schema</code></td>
+<td>Match the sample keys and value types to <code>input_schema</code>, or correct the declaration.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.output_invalid</code></td>
+<td><code>schema</code></td>
+<td>Return a JSON object matching <code>output_schema</code>, or correct the declaration.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.import_outside_environment</code></td>
+<td><code>schema</code></td>
+<td>Use an installed module or include the helper's file in the manifest.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.failed</code></td>
+<td><code>schema</code></td>
+<td>Fix the reported exception or return a serializable answer. Rerun <code>plugin verify &lt;name&gt;</code> with the installed CLI to repeat the generated test's check.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.network</code></td>
+<td><code>network</code></td>
+<td>Remove network calls from the verified computation and use the supplied inputs. Verify always disables network.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.subprocess</code></td>
+<td><code>network</code></td>
+<td>Perform the work in the plugin process without spawning or forking.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.write_outside_staging</code></td>
+<td><code>write_outside_staging</code></td>
+<td>Return the answer and keep any file writes inside <code>context.staging_dir</code>, with direct paths.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.nondeterministic</code></td>
+<td><code>deterministic</code></td>
+<td>Answer from the supplied input in stable order and types. Remove clock, unseeded randomness and unordered iteration from the result.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.memory_cap</code></td>
+<td><code>memory_cap</code></td>
+<td>Compare the bytes the run held with the bytes the lease declares, which the refusal names. Reduce memory use, or raise <code>lease.memory_bytes</code> in <code>plugin.json</code>.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.timeout</code></td>
+<td><code>memory_cap</code></td>
+<td>Reduce runtime or raise <code>lease.timeout_ms</code> for the required workload.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.cancel_unproved</code></td>
+<td><code>cancel</code></td>
+<td>Rerun Verify. If it recurs, report the system where the guarded run could not be observed.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.cancel_slow</code></td>
+<td><code>cancel</code></td>
+<td>Remove threads, processes or native work that outlive <code>run</code>.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.look_ahead</code></td>
+<td><code>look_ahead</code></td>
+<td>Derive each value from that session and earlier sessions. Remove centered windows, future shifts and whole-slice normalization.</td>
+</tr>
+<tr>
+<td><code>plugin_verify.look_ahead_unproved</code></td>
+<td><code>look_ahead</code></td>
+<td>Give the sample at least four sessions and a different number of symbols. Return the supplied dates exactly and one output row per date.</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_guard_unavailable</code></td>
+<td><code>schema</code></td>
+<td>Run under standard CPython with its audit hook available.</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_confinement_failed</code></td>
+<td><code>schema</code></td>
+<td>Rerun and report the system if the guard still cannot start.</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_staging_unlabelable</code></td>
+<td><code>schema</code></td>
+<td>On Windows, run as the account that owns the workspace folder, with the right to change its permissions.</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_staging_label_uncleared</code></td>
+<td><code>schema</code></td>
+<td>On Windows, run as the account that owns the workspace folder, with the right to read and change its permissions.</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_staging_unentered</code></td>
+<td><code>schema</code></td>
+<td>Move the workspace to a shorter folder, or enable Windows long paths.</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_staging_unproved</code></td>
+<td><code>schema</code></td>
+<td>Replace the link in the workspace's staging folder with a folder and rerun.</td>
+</tr>
+<tr>
+<td><code>task_control.plugin_child_unanswered</code></td>
+<td><code>schema</code></td>
+<td>Rerun and report the system if the child still exits without a valid answer.</td>
+</tr>
+</tbody>
+</table>
+<p>A refusal without <code>failed.check</code> can occur before Verify answers. Use the
+command's refusal code. <code>local_client.plugin_unavailable</code> means the CLI lacks
+the plugin command binding. An unexpected file or value error can carry the
+shared <code>plugin_new.refused</code> incident prefix even on the Verify command.</p>
+<p>See <a href="../cli/#installed-capabilities">CLI</a> for listing and running built-in
+capabilities, and <a href="../extending/">Extending</a> for other extension options.</p>
+<div class="nextcards"><a href="../formula-factors/"><small>Previous</small>Author a formula factor</a><a class="after" href="../where-a-change-goes/"><small>Next</small>Where a change goes</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#scaffold-and-verify">Scaffold and verify</a><a href="#the-custom-factor-slot">The custom-factor slot</a><a href="#manifest-contract-and-lease">Manifest, contract and lease</a><a href="#staging-commit-and-effects">Staging, commit and effects</a><a href="#enable-and-approve">Enable and approve</a><a href="#add-a-source-of-data">Add a source of data</a><a href="#installed-evidence-sources">Installed Evidence sources</a><a href="#imports-and-runtime-guards">Imports and runtime guards</a><a href="#verify-failures">Verify failures</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

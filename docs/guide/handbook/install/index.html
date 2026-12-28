@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Install and start / 安装并启动 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/install/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/install.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/install/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/handbook/install/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="./" class="now" aria-current="page">Install and start / 安装并启动</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Setup and usage</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../install.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../install.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="install-and-start--安装并启动">Install and start / 安装并启动<a class="headerlink" href="#install-and-start--安装并启动" title="Permanent link">#</a></h1>
+<h2 id="start-alphalattice-032">Start AlphaLattice 0.3.2<a class="headerlink" href="#start-alphalattice-032" title="Permanent link">#</a></h2>
+<p class="lede">Open a terminal in the folder where you want your workspace. Run the
+command for your shell. It installs <a href="https://pypi.org/project/alphalattice/0.3.2/">0.3.2 from PyPI</a>
+with the package versions its <a href="https://github.com/xinglin-li/alphalattice/releases/tag/v0.3.2">release</a>
+locks, and starts the local Host. It uses the <code>alphalattice-workspace</code> and
+<code>alphalattice-data</code> subfolders, so an older Host can keep serving on its own
+machine data root. Open the Workbench
+link printed by the Host. This Host runs in the terminal; Ctrl+C stops it. Once it
+has stopped, a supported workspace command starts a Host in the background
+(help does not, and rerunning this <code>serve</code> command runs its Host in the terminal
+again). The background Host outlives the terminal and stops after fifteen idle
+minutes when it has no work due. To stop it, keep the launcher prefix through
+<code>--workspace ./alphalattice-workspace</code> and replace <code>serve --no-browser</code> with
+<code>host stop</code>. Keep the data-root setting from your launch. Before starting a
+replacement, wait for the <a href="../cli/#background-host-residency">workspace lease to be released</a>.</p>
+<p>For follow-up commands in a new session, keep the launcher prefix through
+<code>--workspace ./alphalattice-workspace</code>. Starting in AlphaLattice 0.2.10, a new workspace
+remembers its data root, so you can leave out the data-root setting. For an older
+workspace, keep its setting if it uses a separate data root. If the recorded
+folder is missing, create it again or pass <code>--data-root</code> with the absolute path
+to the new data root. See <a href="../getting-started/">Getting started</a> for system
+prerequisites and <a href="../upgrading/">Upgrading</a> for existing workspaces.</p>
+<h2 id="启动-alphalattice-032">启动 AlphaLattice 0.3.2<a class="headerlink" href="#启动-alphalattice-032" title="Permanent link">#</a></h2>
+<p>在你选定的工作区目录中打开终端，执行适合当前终端的命令。它会<a href="https://pypi.org/project/alphalattice/0.3.2/">从 PyPI 安装 0.3.2</a>，
+依赖版本以<a href="https://github.com/xinglin-li/alphalattice/releases/tag/v0.3.2">该版本的发布文件</a>锁定的为准，然后启动本地 Host，并使用 <code>alphalattice-workspace</code> 和
+<code>alphalattice-data</code> 子目录。旧版 Host 可继续使用自己的机器数据根目录。打开 Host
+打印的 Workbench 链接。这个 Host 在终端中运行，按 Ctrl+C 停止它。它停止后，受支持的工作区命令会在后台启动一个 Host
+（帮助命令不会；再次运行本页的 <code>serve</code> 命令仍会在终端中运行 Host）。关闭终端后，后台 Host 会继续运行。没有待处理的工作时，空闲十五分钟后会自动停止。
+要停止 Host，请沿用截至 <code>--workspace ./alphalattice-workspace</code> 的启动命令前缀，
+将 <code>serve --no-browser</code> 换成 <code>host stop</code>，并保留启动时的数据根设置。
+等到<a href="../cli/#background-host-residency">工作区写入租约释放</a>后，再启动新的 Host。</p>
+<p>在新会话中执行后续命令时，请沿用截至
+<code>--workspace ./alphalattice-workspace</code> 的命令前缀。从 AlphaLattice 0.2.10 开始，新建的工作区会记住数据根目录，
+可以省略数据根设置。使用独立数据根目录的旧工作区仍需沿用原有设置。如果记录的目录不存在，
+请重新创建该目录，或通过 <code>--data-root</code> 指定新的绝对路径。系统依赖见<a href="../getting-started/">入门</a>，
+已有工作区的处理方式见<a href="../upgrading/">升级</a>。</p>
+<h3 id="windows-powershell">Windows PowerShell<a class="headerlink" href="#windows-powershell" title="Permanent link">#</a></h3>
+<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
+<h3 id="macos-and-linux--macos-和-linux">macOS and Linux / macOS 和 Linux<a class="headerlink" href="#macos-and-linux--macos-和-linux" title="Permanent link">#</a></h3>
+<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
+<h2 id="from-a-downloaded-release-folder">From a downloaded release folder<a class="headerlink" href="#from-a-downloaded-release-folder" title="Permanent link">#</a></h2>
+<p>If you downloaded <code>alphalattice-0.3.2-py3-none-any.whl</code>,
+<code>alphalattice-runtime-requirements.txt</code> and <code>alphalattice-runtime-overrides.txt</code> into one
+folder, open a terminal inside that folder and run the command for your shell. It names the
+three files by their relative paths, so it works when the folder's path holds a space
+(uv splits an <code>--overrides</code> path at its spaces). It starts the same Host as the commands
+above, with the workspace and data in subfolders of this folder. For Codex, also save the
+release's <a href="https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.2/.codex/config.toml"><code>.codex/config.toml</code></a>
+as <code>.codex/config.toml</code> in this folder, then open a new session there: Codex starts
+AlphaLattice's server only when a session starts.</p>
+<h2 id="从已下载的发布文件夹启动">从已下载的发布文件夹启动<a class="headerlink" href="#从已下载的发布文件夹启动" title="Permanent link">#</a></h2>
+<p>如果你已把 <code>alphalattice-0.3.2-py3-none-any.whl</code>、<code>alphalattice-runtime-requirements.txt</code>
+和 <code>alphalattice-runtime-overrides.txt</code> 下载到同一个文件夹，请在该文件夹中打开终端，执行适合当前终端的命令。
+命令以相对路径指定这三个文件，因此文件夹路径含空格时也能运行（uv 会在空格处拆开 <code>--overrides</code> 的路径）。
+它启动的 Host 与上面的命令相同，工作区和数据位于该文件夹的子目录中。使用 Codex 时，请再把该版本的
+<a href="https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.2/.codex/config.toml"><code>.codex/config.toml</code></a>
+保存为该文件夹中的 <code>.codex/config.toml</code>，然后在这个文件夹里新开一个会话：Codex 只在会话开始时启动 AlphaLattice 的服务。</p>
+<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from ./alphalattice-0.3.2-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
+<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from ./alphalattice-0.3.2-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
+<h2 id="first-use-doctor">First-use doctor<a class="headerlink" href="#first-use-doctor" title="Permanent link">#</a></h2>
+<p>Run the full command for your shell below from the launch folder. It checks readiness for
+Claude Code (<code>--host claude-code</code>); for Codex, change it to <code>--host codex</code>.
+Use its <code>host_readiness</code> report to decide any repairs before
+research. Run the same doctor again when a required dependency is missing.
+The wheel includes a built Workbench. Its doctor reports readiness for the
+packaged assets. The CPU entry also shows the effective open-file limit on
+POSIX, from the workspace Host when a Session is bound.</p>
+<p>In a fresh plugin folder the doctor reports <code>native_bridge.project_declaration_missing</code>
+until you configure a project for Session binding. It still reports readiness.
+For workspace commands, keep the explicit <code>--workspace</code> from the launch guide.
+Inside a Codex session it reports <code>BIND_ON_FIRST_RESEARCH_REQUEST</code> instead: the served
+Host binds the session on its first research request, so no configure or bind step is needed.</p>
+<h3 id="首次使用检查">首次使用检查<a class="headerlink" href="#首次使用检查" title="Permanent link">#</a></h3>
+<p>请在启动目录运行下方适合当前终端的完整检查命令。该命令检查 Claude Code 的就绪情况（<code>--host claude-code</code>）；使用 Codex 时，请改为 <code>--host codex</code>。
+研究前请根据 <code>host_readiness</code> 的报告处理缺失项，后续遇到缺少依赖时也可运行同一条检查命令。
+wheel 已附带构建好的工作台，doctor 会报告这些资源是否就绪。
+在 POSIX 上，CPU 条目也会显示实际生效的打开文件数限制。Session 绑定后，该值来自工作区 Host。</p>
+<p>首次使用插件时，在为会话绑定配置项目之前，doctor 会报告
+<code>native_bridge.project_declaration_missing</code>，同时提供环境就绪报告。执行工作区命令时，
+请沿用启动命令中的显式 <code>--workspace</code> 参数。
+在 Codex 会话中，doctor 改为报告 <code>BIND_ON_FIRST_RESEARCH_REQUEST</code>：已启动的 Host 会在首个研究请求时
+绑定该会话，无需配置或绑定步骤。</p>
+<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
+<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.2 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.2/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
+<h2 id="claude-code">Claude Code<a class="headerlink" href="#claude-code" title="Permanent link">#</a></h2>
+<p>Run this command in Claude Code 2.1.275 or later to add the AlphaLattice marketplace
+and install the plugin. Then use <code>/alphalattice:start</code> in your chosen workspace. You can also give
+your agent the <a href="../getting-started/">repository link and a research intent</a>.</p>
+<p>在 Claude Code 2.1.275 或更新版本中执行以下命令来添加 AlphaLattice 市场并安装插件。然后在你选定的
+工作区中运行 <code>/alphalattice:start</code>。也可以把<a href="../getting-started/">仓库链接和研究意图</a>
+直接交给智能体。</p>
+<pre class="highlight"><code class="language-text">/plugin install alphalattice --marketplace xinglin-li/alphalattice</code></pre>
+<p>The plugin starts AlphaLattice's server through uv, the one thing to install first
+(<a href="../cli/#mcp-over-stdio">how it starts</a>). When a release runner
+loads a plugin copy for an isolated wheel, that copy's manifest starts MCP through the
+same resolver, wheel and dependency arguments as the recorded AlphaLattice launch.</p>
+<p>插件通过 uv 启动 AlphaLattice 的服务，只需要先装好 uv（<a href="../cli/#mcp-over-stdio">启动方式</a>）。发布运行器使用隔离 wheel 加载
+插件副本时，副本的清单会用 AlphaLattice 启动记录中的同一解析器、wheel 和依赖参数
+启动 MCP 服务器。</p>
+<h2 id="codex">Codex<a class="headerlink" href="#codex" title="Permanent link">#</a></h2>
+<p>Run these two commands in a terminal, or give them to Codex and ask it to run them. Then
+open a new session in the folder you want to work in and send your request. Plugins work in
+the Codex terminal and in the ChatGPT desktop app, not in the IDE extension.</p>
+<p>在终端里运行下面两条命令，也可以把它们发给 Codex，让它替你运行。然后在你要使用的文件夹里打开一个
+新会话，发出你的要求。插件可用于 Codex 终端和 ChatGPT 桌面应用，IDE 扩展不支持。</p>
+<pre class="highlight"><code class="language-text">codex plugin marketplace add xinglin-li/alphalattice
+codex plugin add alphalattice@alphalattice-tools</code></pre>
+<p>You do not have to trust the folder for the plugin's server to start. In a folder where you
+want no plugin, use the <a href="#from-a-downloaded-release-folder">downloaded release folder</a>
+and its Codex settings instead.</p>
+<p>插件的服务启动时，不要求你先信任这个文件夹。如果不想安装插件，请改用上面的已下载发布文件夹和其中的
+Codex 配置。</p>
+<h2 id="remove-alphalattice--卸载-alphalattice">Remove AlphaLattice / 卸载 AlphaLattice<a class="headerlink" href="#remove-alphalattice--卸载-alphalattice" title="Permanent link">#</a></h2>
+<p>Your research stays on your computer until you delete it.</p>
+<ol>
+<li>Stop the Host of each workspace: your launch command with <code>host stop</code> in place of
+   <code>serve --no-browser</code>.</li>
+<li>Copy anything you want to keep. A workspace folder and its data folder belong together;
+   <code>.alphalattice/user</code> in your project holds your own notes and settings for the agent.</li>
+<li>Remove the program. The commands on this page keep it in uv's package cache, with the packages
+   it needs: <code>uv cache clean alphalattice</code> clears AlphaLattice, and <code>uv cache prune</code> clears what
+   nothing uses any more. If you ran <code>uv tool install</code>, run <code>uv tool uninstall alphalattice</code>. In
+   Claude Code, open <code>/plugin</code> and uninstall AlphaLattice there.</li>
+<li>Delete the folder you started it in, with its workspace and data subfolders, and then the
+   folders below. <strong>The first one holds every workspace's backups,</strong> so delete it last.</li>
+</ol>
+<p>你的研究会一直留在电脑上，直到你自己删除。</p>
+<ol>
+<li>停止每个工作区的 Host：沿用启动命令，把 <code>serve --no-browser</code> 换成 <code>host stop</code>。</li>
+<li>复制要保留的内容。工作区文件夹和它的数据文件夹要一起保留；项目里的 <code>.alphalattice/user</code>
+   是你写给智能体的笔记和设置。</li>
+<li>删除程序。本页的命令把 AlphaLattice 和它依赖的软件包放在 uv 的缓存里：<code>uv cache clean alphalattice</code> 清除 AlphaLattice，
+   <code>uv cache prune</code> 清除不再使用的软件包。如果你执行过 <code>uv tool install</code>，请运行 <code>uv tool uninstall alphalattice</code>。在 Claude Code 中，打开 <code>/plugin</code> 卸载 AlphaLattice。</li>
+<li>删除启动时所在的文件夹（包括其中的工作区和数据子目录），再删除下表中的文件夹。<strong>第一个文件夹保存着所有工作区的备份，</strong>请最后删除。</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Windows</th>
+<th>macOS and Linux / macOS 和 Linux</th>
+<th>What it holds / 内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>%LOCALAPPDATA%\AlphaLattice</code></td>
+<td><code>~/.local/share/alphalattice</code></td>
+<td>backups, the model that reads filings, and the data of a workspace started without its own data folder / 备份、阅读披露文件所用的模型，以及启动时未指定数据文件夹的工作区的数据</td>
+</tr>
+<tr>
+<td><code>%LOCALAPPDATA%\AlphaLatticeCache</code></td>
+<td><code>~/.cache/alphalattice</code></td>
+<td>caches that are rebuilt when missing / 可自动重建的缓存</td>
+</tr>
+<tr>
+<td><code>%USERPROFILE%\.alphalattice</code></td>
+<td><code>~/.alphalattice</code></td>
+<td>where an earlier version put that model; it may be absent / 早期版本记录模型位置的文件，可能不存在</td>
+</tr>
+</tbody>
+</table>
+<p>A folder you named yourself, with <code>ALPHALATTICE_DATA_ROOT</code>, <code>ALPHALATTICE_BACKUP_ROOT</code>,
+<code>ALPHALATTICE_MODEL_STORE</code> or <code>ALPHALATTICE_CACHE_ROOT</code>, is where you put it.</p>
+<p>如果你用 <code>ALPHALATTICE_DATA_ROOT</code>、<code>ALPHALATTICE_BACKUP_ROOT</code>、<code>ALPHALATTICE_MODEL_STORE</code> 或
+<code>ALPHALATTICE_CACHE_ROOT</code> 指定过文件夹，内容就在你指定的位置。</p>
+<div class="nextcards"><a href="../getting-started/"><small>Previous</small>Getting started</a><a class="after" href="../upgrading/"><small>Next</small>Upgrading AlphaLattice</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#start-alphalattice-032">Start AlphaLattice 0.3.2</a><a href="#启动-alphalattice-032">启动 AlphaLattice 0.3.2</a><a href="#from-a-downloaded-release-folder">From a downloaded release folder</a><a href="#从已下载的发布文件夹启动">从已下载的发布文件夹启动</a><a href="#first-use-doctor">First-use doctor</a><a href="#claude-code">Claude Code</a><a href="#codex">Codex</a><a href="#remove-alphalattice--卸载-alphalattice">Remove AlphaLattice / 卸载 AlphaLattice</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

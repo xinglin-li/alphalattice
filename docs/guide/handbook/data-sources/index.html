@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Data sources · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/data-sources/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/data-sources.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/data-sources/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/handbook/data-sources/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start / 安装并启动</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="./" class="now" aria-current="page">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Data and workspace</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../data-sources.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../data-sources.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="data-sources">Data sources<a class="headerlink" href="#data-sources" title="Permanent link">#</a></h1>
+<p class="lede">What AlphaLattice reads, how to start, and what the last check found.</p>
+<div class="data-source-table">
+<table>
+<thead>
+<tr>
+<th>Source and coverage</th>
+<th>Access and first command</th>
+<th>Last check</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong id="source-yahoo-finance">Yahoo Finance</strong><br>Daily prices, splits and dividends of US stocks.<br>US equities and ETFs<br>Varies by symbol</td>
+<td>No API key<br>The adapter uses an endpoint without a subscription<br><a href="https://legal.yahoo.com/us/en/yahoo/terms/otos/index.html">Data terms</a><br><code>alphalattice data take --names AAPL --fields close</code><br>Approve workspace network access when prompted.</td>
+<td>2026-12-27 · Passed</td>
+</tr>
+<tr>
+<td><strong id="source-sec-edgar">SEC EDGAR</strong><br>Company filings and their full-text search.<br>US SEC registrants, including foreign filers<br>Varies by issuer and filing type. XBRL requirements began in 2009.</td>
+<td>No API key<br>No charge for public filings<br><a href="https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data">Data terms</a><br><code>alphalattice evidence search --file "question.yaml"</code><br>Prepare a filing question and approve live access when prompted.</td>
+<td>2026-12-27 · Passed</td>
+</tr>
+<tr>
+<td><strong id="source-openbb">OpenBB</strong><br>Prices, splits, dividends and series from the selected provider.<br>Depends on the provider and model<br>Varies by provider and series</td>
+<td>Depends on the provider<br>Depends on the provider and plan<br><a href="https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints">Data terms</a><br><code>alphalattice plugin new my-prices --kind data</code><br>Declare the OpenBB provider, model and required packages in the plugin.</td>
+<td>Not checked</td>
+</tr>
+<tr>
+<td><strong id="source-akshare">AKShare</strong><br>Daily prices, splits and dividends of Shanghai, Shenzhen and Beijing equities.<br>Mainland China equities<br>Varies by security and upstream feed</td>
+<td>No key in the shipped adapter<br>No subscription configured by the adapter. Upstream terms apply.<br><a href="https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints">Data terms</a><br><code>alphalattice plugin new my-prices --kind data</code><br>Declare AKShare in the source plugin.</td>
+<td>Not checked</td>
+</tr>
+<tr>
+<td><strong id="source-ccxt">CCXT</strong><br>Daily open, high, low, close and volume from a selected exchange.<br>Crypto pairs on the selected exchange<br>Varies by exchange and pair</td>
+<td>No key for the public candles used here<br>Depends on the exchange's data terms<br><a href="https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints">Data terms</a><br><code>alphalattice plugin new my-prices --kind data</code><br>Declare CCXT and select the exchange in the plugin.</td>
+<td>Not checked</td>
+</tr>
+<tr>
+<td><strong id="source-local-file">Local file</strong><br>Recorded daily bars, splits, distributions and adjusted closes if supplied.<br>The prepared workspace's market profile<br>Earliest session in each file</td>
+<td>None<br>No fee for reading a local file<br><a href="https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints">Data terms</a><br><code>alphalattice serve --no-browser --detach</code><br>Put one file per symbol in market-bars/ before starting the workspace Host.</td>
+<td>Not checked</td>
+</tr>
+<tr>
+<td><strong id="source-own-endpoint">Your own endpoint</strong><br>Prices, corporate actions or a time series, as declared in the plugin.<br>As declared by the provider<br>As declared by the provider</td>
+<td>As required by the declared host<br>Depends on the provider<br><a href="https://alphalattice.dev/docs/guide/handbook/plugins/#terms-for-files-and-endpoints">Data terms</a><br><code>alphalattice plugin new my-prices --kind data</code><br>Declare the endpoint and response format in the plugin.</td>
+<td>Not checked</td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>A check is a small sample of the source. Coverage and access depend on the provider. Follow the provider's terms.</p>
+<h2 id="add-a-source">Add a source<a class="headerlink" href="#add-a-source" title="Permanent link">#</a></h2>
+<p>Use the <a href="../plugins/#add-a-source-of-data">data source plugin template</a> to declare coverage and access, provide a sample, and verify the plugin.</p>
+<h2 id="sources-wanted">Sources wanted<a class="headerlink" href="#sources-wanted" title="Permanent link">#</a></h2>
+<ul>
+<li>Official index archives for dated constituent changes.</li>
+<li>Economic release archives for the values known on the original release date.</li>
+<li>Official filings outside the US for company reports and filing dates.</li>
+</ul>
+<div class="nextcards"><a href="../temporal-statements/"><small>Previous</small>Read a result's temporal statement</a><a class="after" href="../third-party-and-data/"><small>Next</small>Downloads, data sources and terms</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#add-a-source">Add a source</a><a href="#sources-wanted">Sources wanted</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

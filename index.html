@@ -23,7 +23,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="assets/mark.svg" type="image/svg+xml">
   <link rel="preload" href="assets/inter.woff2" as="font" type="font/woff2" crossorigin>
-  <link href="styles.css?v=d8162f5cd2" rel="stylesheet">
+  <link href="styles.css?v=eef478909e" rel="stylesheet">
   <script src="assets/study-en.js?v=61ff385c05" defer></script>
   <script src="site.js?v=53eddfa112" defer></script>
 </head>
@@ -60,14 +60,14 @@
   <div class="utilities">
     <a class="wide-only" href="#start">Get started</a>
     <a href="demo/#lang=en">Demo</a>
-    <a class="wide-only" href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/README.md">Docs</a>
+    <a class="wide-only" href="docs/">Docs</a>
     <a href="zh.html" hreflang="zh-CN" lang="zh-CN">中文</a>
     <a href="https://github.com/xinglin-li/alphalattice" class="gh" aria-label="GitHub"><svg><use href="#github"/></svg><span class="wide-only">GitHub</span></a>
   </div>
 </header>
 <main id="main">
   <section class="hero" aria-labelledby="heading">
-    <p class="kicker"><span>A quant lab for your AI agent</span><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">New in 0.3.1<svg><use href="#chevron"/></svg></a></p>
+    <p class="kicker"><span>A quant lab for your AI agent</span><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">New in 0.3.2<svg><use href="#chevron"/></svg></a></p>
     <h1 id="heading"><span>You ask the question.</span> <span>Your agent runs the research.</span></h1>
     <p class="lead">Try enough strategies and one will look good by chance. AlphaLattice checks whether it was skill or luck, and keeps every step on record. Works in Claude Code and Codex.</p>
     <div class="actions">
@@ -139,19 +139,19 @@
     <div class="hosts" role="group" aria-label="Choose an app"><label><input type="radio" name="host" value="codex" checked><span>Codex</span></label><label><input type="radio" name="host" value="claude"><span>Claude Code</span></label></div>
     <ol class="messages" id="codex">
       <li><p>Open a new, empty folder in Codex and send this message.</p><div><code>Set up AlphaLattice in this folder as "For AI agents" in the README of https://github.com/xinglin-li/alphalattice says.</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
-      <li><p>Once Codex confirms setup, <b>start a new session in the same folder</b>. Trust the folder if prompted, then ask.</p><div><code>Positions for December 22, 2026, reviewed.</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
+      <li><p>Once Codex confirms setup, <b>start a new session in the same folder</b>. Trust the folder if prompted, then ask. A question about a US stock needs no list and nothing prepared.</p><div><code>How has Rocket Lab done this year?</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
     </ol>
     <ol class="messages" id="claude" hidden>
       <li><p>Open a new, empty folder in Claude Code (2.1.275 or later) and send these in order.</p><div><code>/plugin install alphalattice --marketplace xinglin-li/alphalattice</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
       <li><div><code>/alphalattice:start</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
-      <li><p>If Claude Code gives you a terminal command after the second message, run it in this folder first.</p><div><code>Positions for December 22, 2026, reviewed.</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
+      <li><p>If Claude Code gives you a terminal command after the second message, run it in this folder first. Then ask: a question about a US stock needs no list and nothing prepared.</p><div><code>How has Rocket Lab done this year?</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
     </ol>
-    <p class="terms">Needs <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>, a free installer. We support Windows; on macOS and Linux, we’ve tested installation and an offline first run. On the Nasdaq-100, the first use took 10.6 minutes and $0.44 with Claude Code (Haiku), and 22.4 minutes and $0.12 with Codex (GPT-6 Luna), measured on 0.3.1.</p>
+    <p class="terms">Needs <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>, a free installer. We support Windows; on macOS and Linux, we’ve tested installation and an offline first run. For a reviewed portfolio, ask “Positions for December 22, 2026, reviewed.” On the Nasdaq-100, that first use took 9.0 minutes and $0.49 with Claude Code (Haiku), and 14.5 minutes and $0.11 with Codex (GPT-6 Luna), measured on 0.3.2.</p>
     <p id="copied" role="status"></p>
   </section>
 </main>
 <footer>
-  <div><a class="brand" href="#top"><img src="assets/mark.svg" width="26" height="26" alt="">AlphaLattice</a><nav aria-label="Resources"><a href="https://github.com/xinglin-li/alphalattice">GitHub</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/install.md">Installation guide</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/README.md">Docs</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/third-party-and-data.md">Data terms</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/LICENSE">Apache 2.0</a></nav></div>
+  <div><a class="brand" href="#top"><img src="assets/mark.svg" width="26" height="26" alt="">AlphaLattice</a><nav aria-label="Resources"><a href="https://github.com/xinglin-li/alphalattice">GitHub</a><a href="docs/guide/handbook/getting-started/">Installation guide</a><a href="docs/">Docs</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/third-party-and-data.md">Data terms</a><a href="https://github.com/xinglin-li/alphalattice/blob/main/LICENSE">Apache 2.0</a></nav></div>
   <p>For research only. Past results look better than they were: studies start from today’s list of companies, which leaves out those that failed or dropped out earlier. AlphaLattice never trades, and nothing it says is investment advice.</p>
   <p class="by">Created by Xinglin Li<a href="https://x.com/XinglinLiAI">X</a><a href="https://www.linkedin.com/in/xinglin-li/">LinkedIn</a><a href="mailto:hello@alphalattice.dev" id="mail" title="Copies the address">hello@alphalattice.dev</a><span id="mailed" role="status"></span></p>
 </footer>

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Work with research agents · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/agents/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/agents.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/agents/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/handbook/agents/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="./" class="now" aria-current="page">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start / 安装并启动</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Setup and usage</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../agents.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../agents.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="work-with-research-agents">Work with research agents<a class="headerlink" href="#work-with-research-agents" title="Permanent link">#</a></h1>
+<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p>The agent of your app leads your research; AlphaLattice calculates, validates and
+records it. With the Claude Code plugin, the installing agent continues in the same
+session; on Codex, a new session in the folder starts the server. A session binds itself
+when it first works on the workspace. The <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md">agent guide</a>
+owns setup, delegation and person decisions. Its
+<a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/SKILL.md">Research Skill</a> owns research
+procedures. On Claude Code desktop, the agent can start the Host in the app's
+Terminal panel. Without a panel, it gives the person the exact offered terminal
+command. On Windows Codex, a command the agent runs cannot start the Host: the
+agent calls the alphalattice MCP tool <code>serve_workspace</code>, which starts it outside
+the turn's sandbox. If Codex lists no such tool, open a new session in the folder. The
+plugin's server needs no trust; one set up by the project's own configuration starts only in a
+trusted folder.
+With network access already approved, startup and binding need no person step.
+The first authenticated research request binds the Codex session. If Codex denies
+the local Host connection, the agent asks once for network approval. See
+<a href="../getting-started/">Getting started</a>.</p>
+<h2 id="specialists-and-evidence">Specialists and evidence<a class="headerlink" href="#specialists-and-evidence" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Data</td>
+<td>Explain a data issue and its permitted choices</td>
+</tr>
+<tr>
+<td>Factor</td>
+<td>Interpret screening evidence and curation</td>
+</tr>
+<tr>
+<td>Alpha</td>
+<td>Interpret candidates, folds and predictive support</td>
+</tr>
+<tr>
+<td>Risk</td>
+<td>Interpret diagnostics and coverage</td>
+</tr>
+<tr>
+<td>Portfolio</td>
+<td>Interpret product-calculated books and compatible comparisons</td>
+</tr>
+<tr>
+<td>Evidence Analyst</td>
+<td>Submit cited issuer findings from its prepared bundle</td>
+</tr>
+<tr>
+<td>CRO</td>
+<td>Separately challenge the selected book against those findings</td>
+</tr>
+</tbody>
+</table>
+<p>Specialists interpret AlphaLattice's prepared material. Their judgment grants
+no calculation, publication or activation authority. Read each result's five
+standing fields: <code>comparison</code>, <code>execution</code>, <code>contract</code>, <code>evidence</code> and
+<code>activation</code>. Their statements explain each mark; a completed Task alone
+establishes no scientific correctness or activation. <a href="../research-flows/">Research flows</a>
+covers prerequisites and claims. <a href="../extending/">Extending</a> covers trials and activation.</p>
+<p>In the committee, initial stances stay blind until they are revealed. Each specialist then uses its discussion turn with a <code>CHALLENGE</code> or <code>REPLY</code>, or yields it with <code>PASS</code>. A pass names no target or position and ends that specialist's participation. A specialist can submit up to three challenges or replies while the discussion is open. The portfolio manager rules on every challenge. The floor is settled once every specialist has spoken or passed and no challenge remains unruled, or once its short discussion window after the reveal has passed: a specialist silent past it has passed (silent), and a challenge still unruled is reported as unruled; the portfolio manager can then give the verdict. A time-box close can still leave a member unaddressed. The verdict is the committee's discussion record, not an approval or advice: <code>PROCEED_WITH_NOTES</code> by default, with reservations carried as notes; a problem with particular holdings is a note and a suggestion to avoid or reduce them, never a <code>DECLINE</code>; <code>DECLINE</code> only for a named book-level hard defect (a data error affecting the book, a breached book Risk bound, or key evidence missing for the book as a whole); <code>FOR_THE_PERSON</code> only for a named decision of the person. Members may suggest avoiding, reducing or adding specific holdings, with reasons from the materials. The report's first screen gives the verdict, the holdings to watch and each objection with its ruling. The committee's record below it leads with those suggestions, then the verdict, and ends by saying that the committee changed no number and that whether to act on its suggestions is the person's decision.</p>
+<h2 id="goals-and-team">Goals and Team<a class="headerlink" href="#goals-and-team" title="Permanent link">#</a></h2>
+<p><strong>Goals</strong> records the objective, criteria, deliverables, bounds and unresolved
+work. The Host checks the submission's shape and bindings: declared criteria,
+deliverable references, Task states and open problems. It does not judge an
+interpretation's truth. Follow the goal's <strong>Timeline</strong>, <strong>Conversation</strong> and <strong>Results</strong>.</p>
+<p>A Codex Task's registered wake is kept by the Host; on Claude Code the agent waits in
+the foreground, one bounded call at a time.</p>
+<p><strong>Team</strong> and <strong>Conversation</strong> show recorded requests, prepared bundles, accepted
+answers, decision notes and observed usage. An Evidence Analyst or CRO submits
+its own answer with its bundle's key and is recorded as its author; a stage role's
+answer the lead submits stays <code>NOT_OBSERVED</code>. Prepared bundles awaiting answers
+appear as open assignments and do not block submission. Usage shows each member's
+latest reading separately. <a href="../privacy/">Privacy</a> explains the reader and
+controls; raw conversation and private reasoning are not published.</p>
+<div class="nextcards"><a href="../"><small>Previous</small>All guides</a><a class="after" href="../cli/"><small>Next</small>Use the CLI</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#specialists-and-evidence">Specialists and evidence</a><a href="#goals-and-team">Goals and Team</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

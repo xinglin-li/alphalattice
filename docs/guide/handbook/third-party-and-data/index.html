@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Downloads, data sources and terms · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/third-party-and-data/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/third-party-and-data.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/third-party-and-data/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/handbook/third-party-and-data/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start / 安装并启动</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="./" class="now" aria-current="page">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Data and workspace</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../third-party-and-data.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../third-party-and-data.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="downloads-data-sources-and-terms">Downloads, data sources and terms<a class="headerlink" href="#downloads-data-sources-and-terms" title="Permanent link">#</a></h1>
+<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p>AlphaLattice is Apache-2.0. Software, models and data retain their terms; <a href="https://github.com/xinglin-li/alphalattice/blob/main/NOTICE">NOTICE</a> lists included material and separately installed model licenses.</p>
+<h2 id="network-and-installation">Network and installation<a class="headerlink" href="#network-and-installation" title="Permanent link">#</a></h2>
+<p>The <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md">agent guide</a> owns first-use authority and <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides">your choices</a>. Acquisition starts closed; <code>ALPHALATTICE_NETWORK_DISABLED=1</code> forces it offline; calculations stay offline. Installation's <code>--network</code> consent is separate from workspace authority and that override. Local import accepts held pinned files.</p>
+<p>Each outbound request has a timeout and a source-specific list of HTTPS hosts. When a request follows a redirect, it checks the new destination before connecting. The list covers the existing Yahoo Finance, Wikipedia, SEC EDGAR, and Hugging Face sources, including the Hub's file-delivery hosts. The product's local Host remains reachable while outbound networking is disabled.</p>
+<h2 id="local-retrieval-models">Local retrieval models<a class="headerlink" href="#local-retrieval-models" title="Permanent link">#</a></h2>
+<p>Evidence retrieval runs on the Host's retrieval store, which uses two packs: a static encoder and an English reranker. Setup (<code>--install retrieval-store</code>) fetches their pinned files from <code>https://huggingface.co/&lt;repository&gt;/resolve/&lt;revision&gt;/&lt;file&gt;</code> and verifies their hashes. Packs of the earlier recipes that a store already holds stay readable but are no longer installed.</p>
+<table>
+<thead>
+<tr>
+<th>Repository</th>
+<th>Pinned revision</th>
+<th style="text-align: right;">Estimated bytes</th>
+<th>License</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>hotchpotch/bekko-static-embedding-v1</code></td>
+<td><code>c18167b8f244c1bc6de21ce9b710bac8a29c4615</code></td>
+<td style="text-align: right;">108,305,839</td>
+<td>MIT</td>
+</tr>
+<tr>
+<td><code>cross-encoder/ettin-reranker-17m-v1</code></td>
+<td><code>9e4aa35321a6dd1a43ca313f500c4b4f7cfb5cc6</code></td>
+<td style="text-align: right;">20,976,635</td>
+<td>Apache-2.0</td>
+</tr>
+</tbody>
+</table>
+<p>Verified packs are reused, and interrupted installations resume their staged files. On Windows, <code>%LOCALAPPDATA%/AlphaLattice/models</code> is the default store. <code>ALPHALATTICE_MODEL_STORE</code> or <code>--store</code> changes its location, and a store packs were installed into is remembered in the data root's <code>model-store.json</code>, which any session the Host serves may write, so later runs find it without the variable. A pointer an earlier version wrote in the user's home (<code>~/.alphalattice/model-store.json</code>), and the older platform-store pointer, are still read when the data root holds none. Workspaces share linked pack files. Runtime loaders read local files and never silently install missing models. Locked Python packages install during setup, while Playwright tooling installs separately. Both retain their licenses.</p>
+<h2 id="yahoo-finance">Yahoo Finance<a class="headerlink" href="#yahoo-finance" title="Permanent link">#</a></h2>
+<p>The US profile uses <code>yfinance</code>, USD, the <code>XNYS_XNAS</code> calendar and split-adjusted daily prices for current-universe research.</p>
+<table>
+<thead>
+<tr>
+<th>Acquired</th>
+<th>Provider call</th>
+<th>Timing</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Daily OHLCV, adjusted-close observations and corporate actions are acquired for admitted listings. The same provider serves requests for other US-listed symbols when it has data for them.</td>
+<td><code>yfinance.Ticker(...).history(...)</code> supplies observations and adjustment history.</td>
+<td>The Host fetches during preparation and maintenance, or when asked for a symbol whose prices are missing. The workspace must allow network access.</td>
+</tr>
+<tr>
+<td>SPY prices and adjustment history provide the market reference.</td>
+<td>The market-reference maintainer uses the same provider.</td>
+<td>Acquisition occurs when the required reference is not verified.</td>
+</tr>
+<tr>
+<td>Current Sector labels use <code>sector</code> and <code>sectorKey</code>.</td>
+<td><code>yfinance.Ticker(...).get_info()</code> supplies the labels.</td>
+<td>Acquisition occurs when the Sector reference is absent or its refresh is due.</td>
+</tr>
+</tbody>
+</table>
+<p>Yahoo's terms govern data, and the library grants no data license. Observations stay in workspace research without redistribution. Sector labels are current observations rather than historical GICS. Effective sessions preserve published values. Current membership and historical backfill do not establish a survivorship-free point-in-time universe.</p>
+<h2 id="wikipedia-membership">Wikipedia membership<a class="headerlink" href="#wikipedia-membership" title="Permanent link">#</a></h2>
+<p>Preparation and due maintenance capture the union of three current tables with <code>httpx</code>; readiness reads fetch nothing:</p>
+<table>
+<thead>
+<tr>
+<th>Index</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S&amp;P 500</td>
+<td><a href="https://en.wikipedia.org/wiki/List_of_S%26P_500_companies">List of S&amp;P 500 companies</a></td>
+</tr>
+<tr>
+<td>NASDAQ-100</td>
+<td><a href="https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies">List of NASDAQ-100 companies</a></td>
+</tr>
+<tr>
+<td>DJIA</td>
+<td><a href="https://en.wikipedia.org/wiki/List_of_Dow_Jones_Industrial_Average_companies">List of Dow Jones Industrial Average companies</a></td>
+</tr>
+</tbody>
+</table>
+<p>The five-minute trial fetches no membership. Its list ships with the release: the whole Nasdaq-100, every common-equity holding in the <a href="https://www.sec.gov/Archives/edgar/data/1067839/000106783926000035/0001067839-26-000035.txt">Invesco QQQ Trust's Form NPORT-P for 2026-09-30</a>, accepted by the SEC on 2026-11-30 and read on 2026-12-22. The filing names securities without tickers, so each ticker was matched by security name and class.</p>
+<p>Records keep the URL, retrieval time, response hash and membership evidence. Wikipedia text is under CC BY-SA 4.0 and GFDL. Reuse credits authors with a source link. Captured membership and its URLs remain local without redistribution.</p>
+<h2 id="sec-edgar-filings">SEC EDGAR filings<a class="headerlink" href="#sec-edgar-filings" title="Permanent link">#</a></h2>
+<p>Admitted live Evidence uses <code>httpx</code> to read <code>https://www.sec.gov/files/company_tickers.json</code>, <code>https://data.sec.gov/submissions/CIK&lt;10-digit-CIK&gt;.json</code> and selected bodies under <code>https://www.sec.gov/Archives/edgar/data/</code>. A search of filings (<code>evidence search</code>) reads the SEC's own full-text search at <code>https://efts.sec.gov/LATEST/search-index</code>, with the phrases, dates and company numbers of your question in the address, and each found filing's header; <code>evidence quote</code> reads at most 25 of those filings. Explicit XBRL requests use <code>https://data.sec.gov/api/xbrl/companyfacts/CIK&lt;10-digit-CIK&gt;.json</code>; Local Web's live policy requests filings.</p>
+<p>Requests use the <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json">project's declared SEC contact</a>. An operator who needs a different contact can set <code>SEC_USER_AGENT</code> to a contact containing <code>@</code>. Each client starts at most five requests per second, with at least 0.2 seconds between starts. Response and attempt caps, delayed retries for 429 and server errors, and allowed-path checks apply. This limit applies per client.</p>
+<p>Live admission requires source consent and workspace network authority. Otherwise Evidence uses its recorded package offline. Reused filings require no fresh acquisition. A review takes the filings the SEC had accepted by its reading cutoff, and states that cutoff. User-supplied official documents carry declared access rights for local research; AlphaLattice grants no license.</p>
+<h2 id="cost-and-scope">Cost and scope<a class="headerlink" href="#cost-and-scope" title="Permanent link">#</a></h2>
+<p>Built-in acquisition and retrieval use no paid data feed or hosted model service. Product paths have no billing step. Access to Claude Code or Codex is separate. <a href="../data-and-care/">Data and care</a> covers storage and recovery.</p>
+<div class="nextcards"><a href="../data-sources/"><small>Previous</small>Data sources</a><a class="after" href="../agent-apps/"><small>Next</small>Add your agent app</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#network-and-installation">Network and installation</a><a href="#local-retrieval-models">Local retrieval models</a><a href="#yahoo-finance">Yahoo Finance</a><a href="#wikipedia-membership">Wikipedia membership</a><a href="#sec-edgar-filings">SEC EDGAR filings</a><a href="#cost-and-scope">Cost and scope</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

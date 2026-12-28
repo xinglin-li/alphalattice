@@ -1,0 +1,42 @@
+# Command index
+
+## Query and export data
+
+| Question | Name | Library |
+| --- | --- | --- |
+| Confirm the workspace and see what it holds before starting research. | [workspace show](workspace-show.md) |  |
+| See which market views and columns the workspace offers. | [data show](data-show.md) |  |
+| Read a bounded result from a read-only SQL query. | [data ask](data-ask.md) |  |
+| Write a market-data query result to CSV or Parquet. | [data take](data-take.md) |  |
+| Run a sequence of analysis steps on dated rows. | [analyze table](analyze-table.md) | [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) |
+
+## Analyze and compare stocks
+
+| Question | Name | Library |
+| --- | --- | --- |
+| Inspect a share’s returns and recent price movement. | [analyze look](analyze-look.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.stats.percentileofscore](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.percentileofscore.html) |
+| Compare returns and risk for several subjects on a shared period. | [analyze compare](analyze-compare.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) |
+| Check how daily returns have moved together. | [analyze relate](analyze-relate.md) | [numpy.corrcoef](https://numpy.org/doc/stable/reference/generated/numpy.corrcoef.html) · [statsmodels.regression.linear_model.OLS](https://www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.OLS.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) |
+| Measure what the workspace can support about a named subject’s forward returns. | [analyze foretell](analyze-foretell.md) | [scipy.stats.norm](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html) |
+
+## Test a strategy
+
+| Question | Name | Library |
+| --- | --- | --- |
+| Create a strategy file to edit, optionally from a working starter. | [strategy new](strategy-new.md) |  |
+| Check that a strategy file can load and run on a small guarded sample. | [strategy check](strategy-check.md) |  |
+| Enter a checked strategy for judgement or read its existing judgement. | [strategy judge](strategy-judge.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) |
+| Read the state of strategies the workspace tracks. | [strategy watch](strategy-watch.md) |  |
+
+## Portfolio risk
+
+| Question | Name | Library |
+| --- | --- | --- |
+| Read a book's risk using the Task ID from a dated Portfolio update. | [portfolio risk](portfolio-risk.md) | [scipy.stats.norm](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html) · [sklearn.decomposition.PCA](https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html) · [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.cluster.hierarchy.linkage](https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html) · [numpy.corrcoef](https://numpy.org/doc/stable/reference/generated/numpy.corrcoef.html) |
+
+## Research records
+
+| Question | Name | Library |
+| --- | --- | --- |
+| Find saved research entries before opening a specific record. | [record list](record-list.md) |  |
+| Open one saved record by its ID. | [record show](record-show.md) |  |

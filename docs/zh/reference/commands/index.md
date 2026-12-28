@@ -1,0 +1,42 @@
+# 命令索引
+
+## 查询与导出数据
+
+| 问题 | 名称 | 计算库 |
+| --- | --- | --- |
+| 开始研究前，确认当前工作区及其已有内容。 | [workspace show](workspace-show.md) |  |
+| 查看工作区提供的市场数据视图与字段。 | [data show](data-show.md) |  |
+| 通过只读 SQL 获取有限行数的查询结果。 | [data ask](data-ask.md) |  |
+| 将市场数据查询结果写入 CSV 或 Parquet。 | [data take](data-take.md) |  |
+| 对带日期的记录依次执行分析步骤。 | [analyze table](analyze-table.md) | [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) |
+
+## 个股分析与比较
+
+| 问题 | 名称 | 计算库 |
+| --- | --- | --- |
+| 查看个股收益和近期价格波动。 | [analyze look](analyze-look.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.stats.percentileofscore](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.percentileofscore.html) |
+| 在同一时间区间比较多个标的的收益与风险。 | [analyze compare](analyze-compare.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) |
+| 查看标的日收益的联动关系。 | [analyze relate](analyze-relate.md) | [numpy.corrcoef](https://numpy.org/doc/stable/reference/generated/numpy.corrcoef.html) · [statsmodels.regression.linear_model.OLS](https://www.statsmodels.org/stable/generated/statsmodels.regression.linear_model.OLS.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) |
+| 基于工作区证据，评估指定标的的未来收益。 | [analyze foretell](analyze-foretell.md) | [scipy.stats.norm](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html) |
+
+## 策略检验
+
+| 问题 | 名称 | 计算库 |
+| --- | --- | --- |
+| 新建可编辑的策略文件，也可从现有模板开始。 | [strategy new](strategy-new.md) |  |
+| 检查策略文件能否加载，并在受限环境的小样本上运行。 | [strategy check](strategy-check.md) |  |
+| 提交已检查的策略进行评估，或读取现有评估。 | [strategy judge](strategy-judge.md) | [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [scipy.special.stdtrit](https://docs.scipy.org/doc/scipy/reference/generated/scipy.special.stdtrit.html) |
+| 查看工作区所跟踪策略的当前状态。 | [strategy watch](strategy-watch.md) |  |
+
+## 组合风险
+
+| 问题 | 名称 | 计算库 |
+| --- | --- | --- |
+| 使用组合更新的任务 ID 查看对应日期的组合风险。 | [portfolio risk](portfolio-risk.md) | [scipy.stats.norm](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.norm.html) · [sklearn.decomposition.PCA](https://scikit-learn.org/stable/modules/generated/sklearn.decomposition.PCA.html) · [scipy.stats.kurtosis](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.kurtosis.html) · [scipy.cluster.hierarchy.linkage](https://docs.scipy.org/doc/scipy/reference/generated/scipy.cluster.hierarchy.linkage.html) · [numpy.corrcoef](https://numpy.org/doc/stable/reference/generated/numpy.corrcoef.html) |
+
+## 研究记录
+
+| 问题 | 名称 | 计算库 |
+| --- | --- | --- |
+| 在打开具体记录前，先检索已保存的研究条目。 | [record list](record-list.md) |  |
+| 按 ID 查看一条已保存的记录。 | [record show](record-show.md) |  |

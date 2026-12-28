@@ -1,0 +1,426 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Change and extend the workspace · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/extending/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/extending.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/extending/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/handbook/extending/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start / 安装并启动</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="./" class="now" aria-current="page">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Extend AlphaLattice</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../extending.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../extending.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="change-and-extend-the-workspace">Change and extend the workspace<a class="headerlink" href="#change-and-extend-the-workspace" title="Permanent link">#</a></h1>
+<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p>Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#change-the-checkout">research-agent guide</a> owns code recovery and the <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides">person's decisions</a>.</p>
+<p>Use the <a href="../plugins/">plugin author guide</a> to scaffold and verify a workspace factor with the installed CLI, then enable the verified fingerprint and obtain the person's approval for recorded results.</p>
+<p><a href="../where-a-change-goes/">Where a change goes</a> names, for each kind of change, its place, the example to copy and what refuses a mistake. This guide says how the larger ones are done.</p>
+<h2 id="source-owners-and-expected-changes">Source owners and expected changes<a class="headerlink" href="#source-owners-and-expected-changes" title="Permanent link">#</a></h2>
+<p>Extend the existing declaration and execution path. A new file alone does not register a capability.</p>
+<ul>
+<li><strong>Strategies:</strong> <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/investment/portfolio_strategy_lab/policies/installed_strategies.py">installed_strategies.py</a> declares packages and score sources through <code>install_frozen_strategies</code>. <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/investment/portfolio_strategy_lab/application/strategy_package.py">strategy_package.py</a> owns the package, score-source and installed-binding contracts. Each capability binds the identity of its admitted evidence. Historical four-component replay takes a BLAKE3-sealed manifest that binds the installed strategy, support axes and each component's score array. Installation produces a package. Its reviewed whole-support book and forward positions follow the <a href="../research-flows/#read-an-installed-strategys-book-and-positions">strategy research path</a>.</li>
+<li><strong>Alpha models that ship with the product:</strong> <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/alpha_modeling/model_scaffold.py">model_scaffold.py</a> creates an adapter and <code>.model.yaml</code> under <code>capabilities/alpha_modeling/extensions/</code>, plus its contract test under <code>tests/alpha_research/</code>. The author implements <code>fit</code> and <code>predict</code>; the model's contract and sandbox determine its eligibility.</li>
+<li><strong>Features:</strong> <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/foundation/feature_engine/producers/factors/registry.py">factors/registry.py</a> owns <code>RegisteredFeatureKernel</code>; <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/foundation/feature_engine/producers/factors/catalog.py">factors/catalog.py</a> registers kernels and recipes. <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/foundation/feature_engine/producers/arithmetic_identity.py">arithmetic_identity.py</a> declares method-family owners, and <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/foundation/feature_engine/producers/factors/specifications.py">factors/specifications.py</a> declares formula, boundaries, clock and admission. Registration adds no columns to a sealed Panel.</li>
+<li><strong>Tools:</strong> each answers a question asked by a command. <a href="#add-a-tool">Add a tool</a> says how. These stand today:</li>
+</ul>
+<!-- tools: written from their declarations -->
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>What it answers</th>
+<th>Its declaration</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>portfolio risk</code></td>
+<td>Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right.</td>
+<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/book_risk/tool.json">book_risk</a></td>
+</tr>
+<tr>
+<td><code>direction list</code></td>
+<td>Lists what the person said of how research should go, in their own words: the directions that stand, the newest first, and those they took back.</td>
+<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/directions/tool.json">directions</a></td>
+</tr>
+<tr>
+<td><code>analyze table</code></td>
+<td>Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.</td>
+<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/table/tool.json">table</a></td>
+</tr>
+<tr>
+<td><code>analyze compare</code></td>
+<td>Which did better, and is the difference real?</td>
+<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/compare/tool.json">compare</a></td>
+</tr>
+<tr>
+<td><code>analyze foretell</code></td>
+<td>How far may it move next, and how sure is that?</td>
+<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/foretell/tool.json">foretell</a></td>
+</tr>
+<tr>
+<td><code>analyze look</code></td>
+<td>How has it done, and how does it move?</td>
+<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/look/tool.json">look</a></td>
+</tr>
+<tr>
+<td><code>analyze relate</code></td>
+<td>What does it move with, and has that changed?</td>
+<td><a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/relate/tool.json">relate</a></td>
+</tr>
+</tbody>
+</table>
+<!-- /tools -->
+
+<p>Your agent checks the changed owner and its consumers in the checkout's locked environment. Keep the original Goal, Task and error for recovery; a lawful refusal remains a limit to respect. A changed computation produces new method and Program identities and result evidence. Earlier sealed results retain their method, inputs and artifacts when their integrity bindings remain valid; current reuse or replay can be refused if the recorded method is no longer admitted. Equal meaning across an identity change requires an explicit successor record.</p>
+<p>An identity or evidence-binding refusal is resolved at its source or input cause. Stored results, receipts, hashes and bindings are never edited to force a pass. A new computation supplies evidence for changed methods or inputs.</p>
+<h2 id="a-strategy-of-your-own">A strategy of your own<a class="headerlink" href="#a-strategy-of-your-own" title="Permanent link">#</a></h2>
+<p>A strategy is one Python file in the workspace's <code>strategies/</code> folder. Two commands take you from an idea to a file AlphaLattice accepts:</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy new my-idea
+alphalattice --workspace "&lt;dir&gt;" strategy check my-idea</code></pre>
+<p><code>strategy new</code> writes a file that already works: it holds every name of its list, each the same. Add <code>--like momentum</code> to start from the 35 names that rose most over a year, with half the money in cash while the market is rougher than it was over the year, or <code>--like slow-ridge</code> for one that <a href="#let-it-learn-from-past-days">learns from past days</a>. To change one of your own, give its name: <code>strategy new my-idea-2 --like my-idea</code> copies it, and the copy notes which version it came from. Then change <code>positions(day)</code>, which answers each day with a share for each name to hold from the next open:</p>
+<pre class="highlight"><code class="language-python">name = "Calm names"
+universe = "us-current-index-research"
+parts = 21
+largest_name = 0.06
+
+
+def positions(day):
+    calm = day.factors["vol_63"].dropna().nsmallest(30)
+    weight = 1 / calm
+    return weight / weight.sum()</code></pre>
+<ul>
+<li><strong><code>day</code></strong> gives that day's <code>date</code>, <code>names</code>, <code>factors</code>, <code>ranks</code>, <code>sector</code>, <code>returns</code>, <code>scores</code> and <code>held</code>, as pandas tables. The file you start from says what each one is, and <code>strategy new</code> prints the formula of each factor. A past day holds no <code>scores</code> yet, so <code>strategy judge</code> refuses a file that asks for them, before it is entered or counted.</li>
+<li><strong><code>universe</code></strong> is the list whose names the file may hold. <code>us-current-index-research</code> is your workspace's own list, and today the only one a file can be judged on. Where that is the Nasdaq-100, the file is judged on the companies the index held on each day.</li>
+<li><strong><code>parts</code></strong> splits the money into equal parts, and one is due each session. <code>positions</code> answers for the part that is due.</li>
+<li><strong><code>largest_name</code></strong> is the most one name may be of the whole book. What is above it goes to the part's other names, and what fits nowhere stays cash.</li>
+<li><strong>A share</strong> is a number from 0 to 1, and a day's shares add up to at most 1. The rest is cash.</li>
+<li><strong>A name that leaves the list</strong> can be kept or sold, not bought. <code>return day.held</code> leaves the part as it is, that name included.</li>
+<li><strong>A name with no price that day</strong> cannot be traded: the part keeps what it holds of it, and what was asked of it beyond that goes to the part's other names on the list, up to their limits. What none of them can take stays cash.</li>
+</ul>
+<p><code>strategy check</code> runs the file in a process of its own on made-up days, a dozen or one more than its <code>parts</code>, asks the same days again in another order, and stops at the first fault with its line, its day and what to change. A strategy has only <code>day</code>: it cannot open files, reach the network or keep something between days. Its process has 2 GB of memory, one thread and 10 seconds for a day. This guards against a mistake in your own file or your agent's, not against a file written to do harm, so read a stranger's file before you run it. On macOS the memory is watched, and the answer says so. On Linux the check needs a systemd user session, which is what holds the process to its memory; without one it says so and runs nothing.</p>
+<p>The exact bytes that pass are kept under their hash, and an edit makes another strategy. A passed check says that the file runs. It says nothing about returns; <code>strategy judge</code> does.</p>
+<h3 id="let-it-learn-from-past-days">Let it learn from past days<a class="headerlink" href="#let-it-learn-from-past-days" title="Permanent link">#</a></h3>
+<p>A file can fit a model of its own. <code>strategy new my-idea --like slow-ridge</code> writes one that works, a ridge over every factor that learns again each quarter:</p>
+<pre class="highlight"><code class="language-python">fit_every = "quarter"
+
+
+def fit(day):
+    x, y = day.learn(sessions=1260, ahead=21)
+    ...
+    return pd.Series(slope, index=columns)
+
+
+def positions(day):
+    score = day.ranks.fillna(0.5) @ day.model
+    ...</code></pre>
+<ul>
+<li><strong><code>fit(day)</code></strong> is asked on the first day, then at the pace <code>fit_every</code> names: <code>"quarter"</code>, or a number of sessions from 21 to 252. What it returns is <code>day.model</code> until the next fit.</li>
+<li><strong><code>day.learn(sessions=, ahead=)</code></strong> gives the past days, once in a fit and with both numbers written out. <code>x</code> holds their ranks, a row for each name on each day. <code>y</code> holds the return that followed each row, from the next open over <code>ahead</code> sessions. A return that had not ended by the fit's own open, or that a name's missing price leaves unknown, is left out and counted.</li>
+<li><strong>A fit has the clock of its day.</strong> On a day AlphaLattice lived through with you, it learns from everything as it stood then: a price corrected later enters the next fit and changes no earlier one. On any other day it learns from the history as it was fetched later, corrections included. Either way no return that ended after the fit's own open is learned from.</li>
+<li><strong>It returns at most 16 MB:</strong> numbers, a table, or a fitted model of scikit-learn or statsmodels. It has five minutes, and the past days must fit in the 2 GB of its process. The same past days must give the same bytes, so give any random draw a fixed seed; <code>strategy check</code> makes one fit twice to see.</li>
+<li><strong>A fit that fails keeps the last one in use,</strong> and the scorecard names its day and cause. When the first fit fails, the file did not run.</li>
+<li><strong>It is one try, however often it learns.</strong> Its judged span starts later, after the days its first fit needs: <code>slow-ridge</code> needs five years more of prices.</li>
+</ul>
+<h3 id="research-its-days-with-your-own-tools">Research its days with your own tools<a class="headerlink" href="#research-its-days-with-your-own-tools" title="Permanent link">#</a></h3>
+<p><code>strategy days</code> writes what <code>day</code> holds for a span of past sessions to a folder, as Parquet files that pandas, Polars or DuckDB reads:</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy days --first-day 2024-01-02 --last-day 2024-12-31</code></pre>
+<ul>
+<li><strong><code>factors</code></strong>, <strong><code>ranks</code></strong> and <strong><code>returns</code></strong> are the three tables, each a folder of files. <code>pandas.read_parquet("&lt;folder&gt;/factors")</code> reads one whole. <code>about.json</code> says what each table holds and which version of each input its days were read from. The returns are simple returns with dividends; a factor made from returns, such as <code>mom_252_21</code> or <code>vol_63</code>, is made from log returns.</li>
+<li><strong>A past day is given as it was known at its close.</strong> A day that AlphaLattice lived through with you is read as it stood when its book was made. If it has no book made in time, but its factor values were there by the next open, it is read as it stood at that open. Any other day, an earlier one or one that AlphaLattice was off for, is made from the history as it was fetched later, and <code>about.json</code> says so. A value that the store can no longer give back as it was is refused by name, never replaced with today's.</li>
+<li><strong>The last year stays shut.</strong> An export ends one year before the last session your workspace holds. That year judges a strategy once, and an idea chosen after seeing it would be judged on what it already knew.</li>
+</ul>
+<h3 id="judge-it-beside-its-own-list">Judge it beside its own list<a class="headerlink" href="#judge-it-beside-its-own-list" title="Permanent link">#</a></h3>
+<p><code>strategy judge</code> runs a checked file over the past, one day at a time, and shows one scorecard: what the file earned beside simply holding every name of its list, the same amount in each.</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy judge my-idea --idea "Calm names fall less, and that adds up." --label "low volatility" --chance 0.3</code></pre>
+<p>Before the first day you give the idea in a sentence, a short label, and the chance you think it has to beat its list. They are written down with the file, so nobody can change them once the result is known. When the run ends, the scorecard says whether the chance came true, which is when the file ends ahead of its list, whatever the word, and how far off you were: 0 is best and 1 is worst. A span too short to tell, or a file that did not run, scores nothing.</p>
+<p>Two more things are known only while you work, and nobody can say them later. <code>--change</code> says in one sentence what you changed from the try named in <code>--changed-from</code>. A copy from a judged file already carries its parent try. <code>--considered</code> lists up to five ideas you weighed and did not run, each with why, as <code>'[{"idea": "Weight by size.", "why": "It is the list again."}]'</code>, or <code>[]</code> for none. A file is judged without them too, and the answer names what was left out under <code>not_given</code>.</p>
+<p><code>--sentence</code> hands over your question as you typed it, where no research goal of your own was opened with it. The report of the work shows it above the idea, on this computer alone. The first one given stands. The scorecard says how many versions of the question stand and what to do next. Once the question is answered, hand in the conclusion and its lesson, in the question's language. Where none was given, the first answer says so once under <code>question_missing</code>, and a later version may bring it. <code>study plan</code>, <code>study run</code> and <code>study continue</code> take it too.</p>
+<p>The scorecard opens with one word for the difference between the two, after costs of 5 basis points a side:</p>
+<table>
+<thead>
+<tr>
+<th>Word</th>
+<th>What it means</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>better</td>
+<td>The lead is larger than luck gives, counting every file you tried, on a list whose members are known for each day.</td>
+</tr>
+<tr>
+<td>cannot be told on this list</td>
+<td>The lead is as large, on a list of today's companies. The scorecard shows it with its error and says why it proves nothing.</td>
+</tr>
+<tr>
+<td>cannot be told from the files before it</td>
+<td>The lead is as large, and files you judged earlier had already shown it. The scorecard says how much of it is the file's own, which files showed most of the rest, and what can tell.</td>
+</tr>
+<tr>
+<td>worse</td>
+<td>The file fell behind its list by more than luck gives.</td>
+</tr>
+<tr>
+<td>cannot be told from luck</td>
+<td>Most files end here, good ideas included.</td>
+</tr>
+<tr>
+<td>the span is too short to tell</td>
+<td>Fewer than two years were judged. You see the measures, and how many more sessions a verdict needs.</td>
+</tr>
+<tr>
+<td>did not run</td>
+<td>The file stopped on a day; the scorecard says which and what to change.</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Better needs the members of each day.</strong> The large list is today's S&amp;P 500, Nasdaq-100 and Dow, read back over the past. It holds companies in years before they joined it, often the years whose rise brought them in, and those that left are missing. A file that finds such companies leads by far and has found nothing. The Nasdaq-100's members are known for each day, so there a file can be called better, unless it learns: the sectors of the earlier days are not known. Factor and model studies start in a workspace prepared for the S&amp;P 500 and read today's companies. A verdict from before 0.3.1 is read by the same rule.</li>
+<li><strong>A file made of earlier ones is no new find.</strong> Joining the best of the files you tried gives a file that leads by the luck they were picked for, and counting files does not show it. So each file's daily lead is also set against those of the files judged before it on the same list. <code>before_it</code> on the scorecard is what is left: the file's own lead a year, with its error, and it has to pass the same bar. What can tell of such a file is the last year, which opens when you put it to work, and the days after.</li>
+<li><strong>Every file you try raises the bar.</strong> Among a hundred ideas a few look good by luck alone. The bar aims at calling any of them better by luck five times in a hundred; on made-up returns that know nothing it came to between 1.0 and 6.5. The scorecard shows how many files this computer has tried, the word the file had when it was judged, and the word its lead would get today.</li>
+<li><strong>A verdict needs four years of prices in your workspace:</strong> one to show the file on its first day, two to judge it on, since a shorter span cannot tell luck from skill, and the last, which stays shut.</li>
+<li><strong>What costs would leave of it.</strong> <code>at_costs</code> is the lead had every trade cost 10 and 15 basis points a side, the list's own trades too, each with its error. It changes no word. A verdict from before 0.3.1 does not have it, and neither has a span too short to tell.</li>
+<li><strong>The days nobody could have fitted it to.</strong> <code>since_written</code> counts the sessions since the day these exact bytes were first entered to be judged. What a file's own date says is not read, since a copy can carry any. Once the file is judged on 504 of them, about two years, it gives the lead over those days with its error, for the whole of them and never a yearly one. An edit makes another file, so its count starts again. The last year stays shut, so judge the file again as the years pass.</li>
+<li><strong>The words assume an edge that holds over the whole span.</strong> One that comes and goes for months is called better by luck two to three times too often.</li>
+<li><strong>The same bytes are judged once until a month has passed.</strong> <code>strategy judge my-idea</code> alone always shows the newest scorecard they have. With an idea, a label and a chance it shows that scorecard too, unless the span now ends a month or more later than the one they were judged on: then they are judged again, as a new try with the idea and chance you give now. The file still counts once among the files tried. An edit makes another strategy, with its own entry.</li>
+<li><strong>A verdict can be worked out again.</strong> <code>alphalattice strategy reproduce &lt;trial&gt;</code> runs the judged bytes once more, as their scorecard says they were read: on the same days, by the prices known when they were judged. The answer is <code>SAME</code>; <code>DIFFERENT</code>, with each fact that differs, both values and the first day it does; or <code>CANNOT</code>, with what is missing. What it did not compare it names: for a verdict a backup brought to this computer the word itself, since how many files had been tried where it was judged is not known here. A verdict judged with another version of the factors, which is not here, is <code>CANNOT</code>. It is no new try and changes neither the result nor the bar. A price corrected since changes nothing, and it works the same from a restored backup, on another computer and with no network. In a workspace whose factors are built it takes about as long as the judgement did; a restored one that was not prepared yet first works every factor out from its prices, a few minutes for 500 companies.</li>
+<li><strong>A run that stops goes on from the day it reached,</strong> with the same command, and reads every price and list as they stood when it began. It begins again, still as the same try, after an update that changes the factors. If one of those older values can no longer be given back, the run says so and stops, and the try stays open. To judge the idea on what is known now, edit the file and enter it as a new try.</li>
+<li><strong>A file is a try of the goal it was judged for.</strong> Judge it while a goal is open in your session, or name one with <code>--goal</code>, and <code>experience research --goal &lt;goal-id&gt;</code> shows that research whole: its question, each file in order with its lead and the lead it needed, and what each was changed from. A file two goals ask for is judged once and is a try of both. A goal of its own never lowers the bar: it still counts every file this computer has tried.</li>
+<li><strong>The scorecard says which kind of evidence it is:</strong> how many of its days, and of a learning file's fits, were read as they stood at the time, and how many from history fetched later. In a new workspace all of them are the second.</li>
+<li><strong>The last year stays shut here too.</strong> No price of the last year your workspace holds is used, and the scorecard names the last session whose prices were.</li>
+</ul>
+<p>A scorecard describes the past on one list. It is no promise, and nothing stops you from running a file whatever its word.</p>
+<h3 id="put-it-to-work">Put it to work<a class="headerlink" href="#put-it-to-work" title="Permanent link">#</a></h3>
+<p><code>strategy deploy</code> asks you one question about a judged file: when it starts, what it takes the place of, and its scorecard's one line. Nothing starts before your yes.</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" strategy deploy my-idea</code></pre>
+<ul>
+<li><strong>Your yes also opens the year that stayed shut, once.</strong> The file is run over it before its first day, and you are shown what it and its list earned there. The result does not take your yes back: it is yours to weigh. To stop this file alone, take the deactivation your answer offers, or run <code>alphalattice strategy deactivate &lt;package&gt;</code> with the package it names; without a name the command stops every strategy at work.</li>
+<li><strong>It is a yes to those exact bytes.</strong> An edited file is another strategy: check it, judge it and ask again. The one that ran settles what it decided, under its own name.</li>
+<li><strong>The old strategy comes back the same way,</strong> by <code>strategy deploy</code> with its name.</li>
+<li><strong>A file needs prices up to the last session.</strong> If they end earlier, the answer says so and names the data update.</li>
+</ul>
+<h2 id="a-model-of-your-own">A model of your own<a class="headerlink" href="#a-model-of-your-own" title="Permanent link">#</a></h2>
+<p>A model is one Python file in the workspace's <code>models/</code> folder. It says for each day which names it expects to earn more than the others, and holds nothing itself. Three commands take you from an idea to what it is worth:</p>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;dir&gt;" model new my-model
+alphalattice --workspace "&lt;dir&gt;" model check my-model
+alphalattice --workspace "&lt;dir&gt;" model judge my-model --idea "Factors that paid lately go on paying." --label "ridge" --chance 0.3</code></pre>
+<p><code>model new</code> writes a file that already works, a ridge over every factor that learns again each quarter. Change it as you like:</p>
+<pre class="highlight"><code class="language-python">name = "Slow ridge"
+universe = "us-current-index-research"
+ahead = 21
+fit_every = "quarter"
+
+
+def fit(day):
+    x, y = day.learn(sessions=1260)
+    ...
+    return pd.Series(slope, index=columns)
+
+
+def scores(day):
+    return day.ranks.fillna(0.5) @ day.model</code></pre>
+<table>
+<thead>
+<tr>
+<th>In the file</th>
+<th>What it says</th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>What a person reads.</td>
+<td>required</td>
+</tr>
+<tr>
+<td><code>universe</code></td>
+<td>The list whose names it scores.</td>
+<td>required</td>
+</tr>
+<tr>
+<td><code>ahead</code></td>
+<td>How many sessions it looks forward, from the next open.</td>
+<td>required</td>
+</tr>
+<tr>
+<td><code>scores(day)</code></td>
+<td>A number for each name; the larger, the more it is meant to earn beside the others.</td>
+<td>required</td>
+</tr>
+<tr>
+<td><code>fit(day)</code></td>
+<td>What it learns from past days, given back as <code>day.model</code>.</td>
+<td>optional</td>
+</tr>
+<tr>
+<td><code>fit_every</code></td>
+<td>How often <code>fit</code> is asked.</td>
+<td>with <code>fit</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>day</code> is what a <a href="#a-strategy-of-your-own">strategy</a> is given, without what a strategy holds, and <code>fit</code> learns <a href="#let-it-learn-from-past-days">as a strategy's does</a>; only <code>ahead</code> stands at the top, once for both. A file has no way to look ahead: it is given one day and nothing after it.</p>
+<p>A name you leave out, or whose number is missing, has no score that day. <code>model check</code> also asks about a day for each factor on which no name has it, as when a source is late: the file may score some names or none, and must not break. <code>model judge</code> reads the <code>models/</code> folder and <code>strategy judge</code> the <code>strategies/</code> folder, so a strategy and a model may have the same name.</p>
+<p><code>model judge</code> asks the file about every past day and sets its scores against what each name then earned over the next <code>ahead</code> sessions. The scorecard opens with the same words as a strategy's, and one number stands behind them, the ranking:</p>
+<ul>
+<li><strong>The ranking</strong> runs from -1 to 1. At 0 the scores say nothing about the order in which the names went on to earn, and 1 would be a perfect order. Good models stand at a few hundredths.</li>
+<li><strong><code>first_names</code></strong> is what the 35 names it put first earned above the rest, before costs: what a book could hold.</li>
+<li><strong><code>months</code>, <code>years</code> and <code>lately</code></strong> show whether it still works; <code>lately</code> is its last six months of days.</li>
+<li><strong>A day is read when enough of the list has a score and a return:</strong> a hundred names, or four fifths of a shorter list. <code>names_read</code> and <code>days_left_out</code> say how many had them.</li>
+<li><strong><code>since_written</code></strong> counts the sessions since its bytes were first entered, as a strategy's does, and gives its ranking over those it was judged on once there are enough.</li>
+<li><strong>It is one of the files tried.</strong> A model and a strategy count together, since a strategy built on the best of fifty models is the fifty-first look at the same years.</li>
+<li><strong>Looking further ahead needs more years.</strong> The returns after two neighbouring days share most of their sessions, so days are kept together in runs of 21 sessions, or of four times <code>ahead</code> where that is longer. A word needs at least 504 sessions and four such runs. We simulated a hundred models whose scores say nothing, over nine years at 21 sessions ahead: this rule called one of them better in 4 simulations of 100, and the t value an Alpha study prints would have in 36.</li>
+</ul>
+<p>A scorecard says how a model ranked the past on one list. A book pays costs, which this does not count. The Workbench's Models page lists it beside the models a study trained, with each of its months.</p>
+<h2 id="add-a-tool">Add a tool<a class="headerlink" href="#add-a-tool" title="Permanent link">#</a></h2>
+<p>A tool answers one small question about the market or your book, such as "How much is Nvidia up this year?". Your agent asks that one with <code>alphalattice analyze look NVDA</code>. It needs no goal and no confirmation, and it changes nothing.</p>
+<p>Add one when your agent keeps working out the same answer by hand. First ask the tools that stand, listed under <a href="#source-owners-and-expected-changes">Source owners</a>: a new option of one of them is often enough.</p>
+<p>A tool is one folder under <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/__init__.py">tools</a>, and for a question of this kind the folder's name is its command. <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/look/tool.json">look</a> is the example to copy.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>File</th>
+<th>How you know it is right</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. Write the question, three ways a person would ask it in English and three in Chinese, what it can be asked about, its options, and each number it gives with its unit: <code>fraction</code>, <code>usd</code>, <code>count</code>, <code>ratio</code> or <code>years</code>. An option another tool has, such as <code>names</code> or <code>since</code>, is written <code>{}</code> and keeps its meaning. Its <code>shelf</code> is what the <strong>Plugins</strong> page says of it: what it does in one sentence, what it is not for, its glyph, and what it may read, write and reach.</td>
+<td><code>tool.json</code></td>
+<td>Step 6 names a missing part, a taken name or a field it does not know.</td>
+</tr>
+<tr>
+<td>2. Work the answer out. <code>answer</code> takes the options and the Host's readers by name, and returns a <code>Told</code>.</td>
+<td><code>work.py</code>, and one line in <code>__init__.py</code></td>
+<td>Its tests, step 7.</td>
+</tr>
+<tr>
+<td>3. Write the words of its sentence in both languages.</td>
+<td><code>words.json</code></td>
+<td>Step 6 compares the two languages.</td>
+</tr>
+<tr>
+<td>4. Say what the answer means and when it deceives.</td>
+<td><code>knowledge.md</code></td>
+<td>Step 6 refuses an empty entry, and writes "How it is used" from the declaration.</td>
+</tr>
+<tr>
+<td>5. Name the method each number rests on: <code>methods</code> in the <code>shelf</code> joins the answer's fields to <a href="#a-record-of-a-method">records of methods</a>, with <code>when</code> where a method is used only sometimes. A tool of several commands says in <code>given_by</code> which of them give a field, where it is not the first alone. A tool that works nothing out says <code>"NOTHING_WORKED_OUT"</code>. What an answer gives that rests on no method stands in <code>as_held</code>.</td>
+<td><code>tool.json</code>, and a file in <code>src/alphalattice/methods/</code> for a method that has none</td>
+<td><code>pytest tests/structural/test_method_records.py</code> names each number left without one.</td>
+</tr>
+<tr>
+<td>6. Bring it into the product, and again after each change of the declaration or the words: <code>python -m devtools.architecture.operation_registry --write</code>, then <code>python scripts/build_local_web_ui.py</code>.</td>
+<td>None by hand</td>
+<td>The first command prints nothing. The tool stands beside <code>look</code> in <code>alphalattice analyze --help</code>.</td>
+</tr>
+<tr>
+<td>7. Test it on prices you can work out in your head. Each test names what it proves, <a href="https://github.com/xinglin-li/alphalattice/blob/main/tests/README.md">registered first</a>.</td>
+<td><code>tests/unit/tools/&lt;question&gt;/test_work.py</code></td>
+<td>It fails when you change the arithmetic.</td>
+</tr>
+<tr>
+<td>8. Ask it of real data, and work each number out a second way, from the stored prices alone.</td>
+<td>None</td>
+<td>The two agree.</td>
+</tr>
+<tr>
+<td>9. Tell the agent when to ask it: one row with a person's words, the command and what to say of the answer.</td>
+<td><code>references/intents.md</code> of the research skill, in <code>.agents</code> and in <code>.claude</code> alike</td>
+<td>An agent given one of your three sentences asks your tool.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Work that commands do already</strong> needs no code to stand on the Plugins page as a tool. Its folder has only a <code>tool.json</code>, with a name, the <code>commands</code> and a <code>shelf</code>, as <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/strategy_test/tool.json">strategy_test</a> has. A command belongs to one tool, so each use counts once.</p>
+<p><strong>What the Host hands it.</strong> Name the readers you need in <code>tool.json</code>:</p>
+<ul>
+<li><code>courses(names)</code> gives what a dollar in each thing came to, a row a session. A name is a symbol, <code>SPY</code>, <code>book</code>, <code>strategy:&lt;name&gt;</code> or <code>sector:&lt;name&gt;</code>; the symbols and industries are those <code>data ask</code> reads. A company is asked for by its symbol; its name is understood once the workspace has the SEC's file of companies. The Host refuses an unknown name and offers the nearest. <code>courses(names, beside=True)</code> adds SPY and the first company's own Sector, in the same read. A company no list holds is brought here first: its course says <code>listed</code> false, and a name that has no price, or a strategy or an industry that is not here, is left out and told in <code>lacks</code>. <code>courses(names, every=True)</code> refuses instead, for a tool that needs every name.</li>
+<li><code>book_now()</code> gives what the strategy at work holds.</li>
+<li><code>last_filings(symbol)</code> gives a company's last filings.</li>
+<li><code>session_after</code>, given a day and a count, names the session so many after it; and <code>said_ranges(of)</code> gives the ranges foretold before of a listing or a Sector.</li>
+</ul>
+<p><strong>What every tool keeps to:</strong></p>
+<ul>
+<li><strong>It counts from close to close.</strong> With the book or a strategy among the names it counts everything from open to open, since a strategy trades at the open. The answer's <code>basis</code> says which.</li>
+<li><strong>The last day is the last session with a stored close,</strong> never the clock's.</li>
+<li><strong>A number says what it rests on:</strong> its days, how many, and its error where it has one. The declaration gives its unit.</li>
+<li><strong>Things side by side are told over the same days.</strong> <code>together</code> in <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/protocols/plugin_contract/readers.py">readers.py</a> gives their returns on the sessions all of them have, and none across a gap.</li>
+<li><strong>What cannot be answered at all is refused by name:</strong> raise <code>NotHeld</code> with a code, and write what it says and what to do next in <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/interface/local_application/refusal_words.json">refusal_words.json</a>.</li>
+<li><strong>What the days cannot tell is left out and named</strong> under <code>lacks</code>, with what it needs and what there is. Nothing is put in its place.</li>
+<li><strong>A statistic is taken from its owner,</strong> such as <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/portfolio_backtesting/metrics.py">metrics.py</a> for volatility and drawdown, so a page and a tool never differ.</li>
+<li><strong>A session without a price is no quiet day.</strong> <code>daily()</code> and <code>path()</code> leave it empty; a number that needs it is left out.</li>
+<li><strong>It gives no advice,</strong> and it fetches nothing.</li>
+<li><strong>It changes nothing.</strong> One that forecasts says so with <code>"effect_mode": "KEEPS_A_PREDICTION"</code> and names the reader <code>keep</code>, which no other tool is handed. <code>keep(forecast)</code> writes it down once, so the market can mark it, and gives back the one that stands: the first of its thing, day and span, or none where the market has opened since. The answer says which. A forecast says how often it is meant to hold, and how often such ones held before. <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/foretell/tool.json">foretell</a> is the example.</li>
+</ul>
+<p><strong>A second method</strong> for the same question is one more file in a <code>methods/</code> folder beside <code>work.py</code>. With one method, it stands in <code>work.py</code>.</p>
+<h3 id="a-record-of-a-method">A record of a method<a class="headerlink" href="#a-record-of-a-method" title="Permanent link">#</a></h3>
+<p>A record says how a number is worked out: one JSON file in <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/__init__.py">methods</a> for each result reached by one recipe, however many tools give it. The <strong>Plugins</strong> page opens it under each tool that uses it, and <code>alphalattice lookup "VaR"</code> answers with it, as it does when asked by the number's name or in a person's own words. <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/value-at-risk.json">value-at-risk</a> is the one to copy, and <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/knowledge/methods.py"><code>methods.py</code></a> says each field.</p>
+<ul>
+<li><strong>Give it an <code>id</code>,</strong> which is its file's name. A tool's declaration, another record and a question name it by that, so it stays when the words change.</li>
+<li><strong>Write it in both languages,</strong> as a professional report would say it.</li>
+<li><strong>Type no number the code holds.</strong> <code>numbers</code> names the constant, as in <code>alphalattice.tools.book_risk.work:ONE_IN_TWENTY</code>, and the sentence holds its place: <code>{quantile:.4f}</code>. When the code changes, the sentence follows.</li>
+<li><strong>Set a formula in <code>formulas</code></strong> where it says more than the sentence: what it gives, its TeX, and in <code>where</code> what each letter is, the code's numbers among them.</li>
+<li><strong>Say where it comes from:</strong> the keys of its papers in <code>sources.json</code>, or in <code>ours</code> why we chose it ourselves; the library's own object in <code>library</code>; and in <code>guide</code> the section of that library's user guide that explains it, at one commit of its source.</li>
+<li><strong>Say where it fails:</strong> when, how one sees it, and what to do then.</li>
+<li><strong>Say what it was checked against,</strong> with the test that does so, or <code>null</code> where none does yet.</li>
+<li><strong>Work one small case through</strong> in <code>example</code>, with the libraries alone: a test runs its lines and compares what they print and the numbers in its words. A number of the recipe stands in its lines as a variable of its name in <code>numbers</code>, and the example lists it in <code>numbers</code> of its own (<code>quantile = ndtri(0.95)</code>), so the example fails when the code's number moves. Every other number is the case's, and <code>given</code> tells it.</li>
+</ul>
+<p>How long <code>look</code> took an agent, once this form stood: about 5 minutes for the declaration, 6 for the work with its words and knowledge, 10 for the tests, and 5 to ask it of real data and check 112 numbers a second way.</p>
+<h2 id="formula-extension">Formula extension<a class="headerlink" href="#formula-extension" title="Permanent link">#</a></h2>
+<p><a href="../formula-factors/">Formula factors</a> describes the bounded numerical language and preprocessing recipes. Ask for a plan on the chosen input and a trial against compatible Factor-handoff Alpha evidence, or a Portfolio built on it. Inspect the review's contract, coverage, comparisons and search counts. Completion does not activate the factor; <code>NOT_COMPARED</code> claims no metric change.</p>
+<p>An eligible factor's activation on <strong>Features</strong> adds a daily catalog entry. The next data update rebuilds the Panel; older Panels retain their recorded catalog. Point-in-time formulas can be eligible with an admitted recipe. Sector-return formulas remain research-only until the daily build carries their Sector input.</p>
+<h2 id="alpha-model-extension">Alpha model extension<a class="headerlink" href="#alpha-model-extension" title="Permanent link">#</a></h2>
+<p>This is the road for a model that ships with the product's own source and that its Alpha studies fit. For research in your workspace, write <a href="#a-model-of-your-own">a model of your own</a>. Create an editable model declaration with the scaffold command:</p>
+<pre class="highlight"><code class="language-powershell">alphalattice model scaffold --save-declaration "&lt;workspace&gt;/output/&lt;session&gt;/model.yaml"</code></pre>
+<p>Edit the declaration for your model, then create its adapter and contract test:</p>
+<pre class="highlight"><code class="language-powershell">alphalattice model scaffold --file "&lt;workspace&gt;/output/&lt;session&gt;/model.yaml"</code></pre>
+<p>Read the model's contract and sandbox through <code>model list</code>. <code>model check &lt;model-id&gt;</code> checks protocol, axes, routing and deterministic behavior, including a row predicted alone. A dependency outside the lock needs the project dependency decision described in the guide.</p>
+<p><code>model sandbox &lt;model-id&gt;</code> copies the workspace before running its trial, so the source workspace must be at rest with its Host stopped. It runs the Alpha study supplied with <code>--file</code> using the model and recipe, checks earlier stored verdicts and records the trial. Without a supplied study, it uses the latest completed Alpha development study that names a model. Add <code>--keep</code> to retain the copy for inspection.</p>
+<p>Model activation is the person's decision, made on <strong>Models</strong> or by answering the agent's one-line question; the agent relays their words through <code>model activate</code> with <code>person_confirmation</code>. Activation requires a passed contract and sandbox for the same declaration and numerical binding. A changed model inherits no old pass. Deactivation removes catalog admission; saved studies keep their exact readback. Model activation and family qualification are distinct: neither a check, sandbox nor favorable research result establishes future performance.</p>
+<p>See <a href="../research-flows/#choose-the-research-question">Choose the research question</a>
+for family qualification and current-refit rules.</p>
+<div class="nextcards"><a href="../agent-apps/"><small>Previous</small>Add your agent app</a><a class="after" href="../formula-factors/"><small>Next</small>Author a formula factor</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#source-owners-and-expected-changes">Source owners and expected changes</a><a href="#a-strategy-of-your-own">A strategy of your own</a><a href="#a-model-of-your-own">A model of your own</a><a href="#add-a-tool">Add a tool</a><a href="#formula-extension">Formula extension</a><a href="#alpha-model-extension">Alpha model extension</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

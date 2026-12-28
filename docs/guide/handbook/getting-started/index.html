@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Getting started · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/getting-started/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/getting-started.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/getting-started/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/handbook/getting-started/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="./" class="now" aria-current="page">Getting started</a><a href="../install/">Install and start / 安装并启动</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Setup and usage</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../getting-started.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../getting-started.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="getting-started">Getting started<a class="headerlink" href="#getting-started" title="Permanent link">#</a></h1>
+<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p>For the versioned wheel command and Claude Code plugin, see
+<a href="../install/">Install and start</a> / <a href="../install/">安装并启动</a>.</p>
+<p>Give your agent the repository link and one research intent. It sets AlphaLattice up
+in your folder, following <a href="https://github.com/xinglin-li/alphalattice/blob/main/README.md#for-ai-agents">For AI agents</a>, and asks you to
+open a new session there and send the intent again. The Claude Code plugin continues in
+the same session. The
+<a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md">setup procedure</a>
+covers locked Python 3.14 and uv dependencies, the editable checkout or installed
+wheel, and Local Web. The <a href="https://github.com/xinglin-li/alphalattice/blob/main/README.md">README</a> states the scope of platform checks.</p>
+<h2 id="prerequisites-by-system">Prerequisites by system<a class="headerlink" href="#prerequisites-by-system" title="Permanent link">#</a></h2>
+<p>The 0.3.2 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+uses locked Node dependencies to build the Workbench.
+From 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, <a href="../upgrading/#upgrade-from-031">upgrade in place</a> using
+your existing data root and workspace. From releases before 0.2.10,
+<a href="../upgrading/#start-with-fresh-data-on-0210">start with a fresh data root and workspace</a>.</p>
+<ul>
+<li><strong>Windows:</strong> nothing more.</li>
+<li><strong>macOS:</strong> nothing more. The models use the OpenMP runtime scikit-learn's package brings, or Homebrew's <code>libomp</code>
+  where that is installed. Releases up to and including 0.2.16 need <code>brew install libomp</code>.</li>
+<li><strong>Linux:</strong> libatomic1, which the locked Node loads to build the Workbench, and libgomp1, which LightGBM
+  loads to train and score models: <code>sudo apt install libatomic1 libgomp1</code>, or your distribution's packages.</li>
+</ul>
+<p>Linux's are system packages outside the lock. The doctor (<code>uv run python -m alphalattice.interface.local_application.native_setup doctor</code>, after the locked sync below)
+names any missing under <code>system_libraries</code>, and your agent asks you once before installing them.</p>
+<h2 id="first-run-from-a-source-checkout">First run from a source checkout<a class="headerlink" href="#first-run-from-a-source-checkout" title="Permanent link">#</a></h2>
+<p>Use Windows PowerShell from the checkout root. Your agent follows these steps;
+<a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md">operating the CLI</a>
+holds the installation and launch procedure.</p>
+<ol>
+<li>Install the locked environment before running any product module:</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv sync --locked --all-extras</code></pre>
+<ol>
+<li>Read the setup requirements with that environment's interpreter:</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m alphalattice.interface.local_application.native_setup doctor</code></pre>
+<p>For each missing <code>host_readiness</code> item, follow its <code>who_decides</code> and repair
+   instructions. Only missing items carry <code>who_decides</code>; it is not an outstanding
+   decision on an item already present. Commands are under <code>facts.commands</code>, or
+   <code>facts.command</code> for the Workbench build. Typical checkout repairs are:</p>
+<pre class="highlight"><code class="language-powershell">uv run python scripts/build_local_web_ui.py --product
+uv export --locked --all-extras --no-dev --no-emit-project --no-hashes --output-file .venv/alphalattice-runtime-requirements.txt
+uv run python -c "from pathlib import Path; from scripts.release.wheel_build import runtime_overrides; Path('.venv/alphalattice-runtime-overrides.txt').write_bytes(runtime_overrides().encode())"
+uv tool install --compile-bytecode --python 3.14 --editable . --with-requirements .venv/alphalattice-runtime-requirements.txt --constraints .venv/alphalattice-runtime-requirements.txt --overrides .venv/alphalattice-runtime-overrides.txt</code></pre>
+<p>Run the retrieval runtime's offline fill exactly as the doctor prints it.
+   If its package cache is cold, follow its returned network form within the
+   stated download permission. If the installed command is off PATH, the agent can
+   use the absolute binding the setup returns without restarting the shell. You can
+   instead run <code>uv tool update-shell</code> and restart the session or terminal. Dependency
+   repairs outside the lock require your permission.</p>
+<ol>
+<li>Configure the agent project from the same checkout root:</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m alphalattice.interface.local_application.native_setup configure --host claude-code</code></pre>
+<p>Use <code>--host codex</code> for Codex; omitting the flag selects Codex. Any other agent
+   uses its own file's name among the <a href="../agent-apps/">agent apps</a>, or <code>--host agent</code>,
+   and goes on in the same session. On Claude Code,
+   the installing agent continues in the same session by reading <code>continue_here</code>'s files.
+   On Codex, open a new session in this folder: the server starts only with a session. In a shell
+   with no agent session, give the doctor the same <code>--host</code> choice; otherwise it
+   defaults to Codex.</p>
+<ol>
+<li>
+<p>Run the doctor again after repairs and configuration. Finish missing required
+   setup before the first use. Workspace-dependent readings can remain unavailable
+   before its Host starts; the optional user layer and its backup are not research
+   prerequisites.</p>
+</li>
+<li>
+<p>Choose a fresh data root, then start one Host on a new workspace and keep
+   its printed launch link. Run in a folder whose <code>alphalattice-data</code> is new for
+   0.3.2.</p>
+</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">$env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
+alphalattice --workspace "workspaces/my-research" serve --no-browser --detach</code></pre>
+<p>On Claude Code desktop, the agent can start it in the app's Terminal panel.
+   Without a panel, the first start can ask you to run the offered
+   <code>terminal_command</code> once in a terminal you own, outside the agent's command
+   shell. If the answer includes <code>terminal_environment</code>, set those environment
+   variables in that terminal before running the command. Tell the agent when
+   the Host is running so it can continue. On Windows, Codex
+   starts it with the AlphaLattice tool <code>serve_workspace</code> and the arguments the answer gives. If
+   that tool is missing, open a new session in the folder and trust the folder when asked. An app that runs its commands in a
+   sandbox on Windows, such as DeepSeek Harness, is refused the start and given the command to run
+   outside the sandbox: approve it there, or run it in your own terminal. A detached Host
+   stops after 15 idle minutes when no work is due. To keep it resident, add
+   <code>--resident</code> for one launch or set <code>ALPHALATTICE_HOST_RESIDENT=1</code> for future
+   launches. This startup step is separate from the network-permission question. Follow the returned startup answer and keep its ready link.</p>
+<p>The <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md">agent guide</a> says how the agent opens that link visibly
+   in its coding app's Workbench pane. For a Host already serving this workspace,
+   run <code>alphalattice --workspace "workspaces/my-research" workbench link</code> and open
+   the <code>workbench.launch_url</code> in the coding app's pane or in your browser.</p>
+<ol>
+<li>If the doctor says the configured project has no native Session binding,
+   run the offered bind command from that project, in the intended agent session,
+   once the workspace Host is ready. Keep the same data root.</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "workspaces/my-research" session bind</code></pre>
+<ol>
+<li>Start the first use with your exact sentence and the date you named:</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "&lt;your own words&gt;" --date 2026-10-19</code></pre>
+<p>A bound agent session carries its goal automatically. A shell with no agent
+   session must keep naming the workspace and add <code>--goal &lt;goal_id&gt;</code> from the
+   first-use answer on later steps. The same sentence and date reuse this
+   workspace's first use; follow its returned next action.</p>
+<h3 id="release-wheel">Release wheel<a class="headerlink" href="#release-wheel" title="Permanent link">#</a></h3>
+<p>The <a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md">operating reference</a>
+gives the wheel's locked tool install; no checkout is needed. Run its doctor and
+configure with the installed tool's own interpreter, naming your agent folder:</p>
+<pre class="highlight"><code class="language-powershell">$toolDir = uv tool dir
+&amp; "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "&lt;agent-project&gt;" doctor --host claude-code
+&amp; "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "&lt;agent-project&gt;" configure --host claude-code</code></pre>
+<p>On macOS and Linux that interpreter is <code>bin/python</code>. Use <code>--host codex</code> in both
+commands for Codex. After configuration, read the files named in
+<code>continue_here</code> and run the doctor again.
+Start the Host with a fresh data root and a new workspace from the configured
+agent project. In PowerShell:</p>
+<pre class="highlight"><code class="language-powershell">$env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
+alphalattice --workspace "./alphalattice-workspace" serve --no-browser</code></pre>
+<p>In bash:</p>
+<pre class="highlight"><code class="language-bash">export ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data"
+alphalattice --workspace "./alphalattice-workspace" serve --no-browser</code></pre>
+<p>Keep this data root for subsequent commands. If the doctor asks you to bind
+the Session, use its <code>session bind</code> command from the intended agent session,
+naming this workspace. Follow the same first-use and goal rules above.</p>
+<h2 id="first-preparation">First preparation<a class="headerlink" href="#first-preparation" title="Permanent link">#</a></h2>
+<p>The <a href="https://github.com/xinglin-li/alphalattice/blob/main/README.md#what-you-can-say-to-it">README overview</a> describes
+both supported uses. To see one before you start, ask for the trial:</p>
+<ul>
+<li><strong>Example workspace:</strong> run <code>alphalattice demo</code>. It opens a finished workspace in
+  your browser: a strategy, its holdings over a few days, the reviews and one
+  research with every version it tried. Nothing is downloaded, no agent runs and
+  nothing can be changed in it.</li>
+<li><strong>Five-minute trial:</strong> say <code>Show me a five-minute trial.</code> It downloads about
+  150 MB the first time: prices of the Nasdaq-100 stocks, SEC filings for the
+  eight it reviews and two small models that search them. All of it stays on this
+  computer, and the trial's network access closes when it ends. The agent ranks
+  the Nasdaq-100 by each stock's return over the past year, its last month left
+  out, reviews the first eight and shows a sample report: an illustration, never
+  positions to hold.</li>
+<li><strong>A question first:</strong> in a new folder, ask about any company by its symbol, such as <code>How has
+  RKLB done this year?</code>. It is answered at once and needs no list; the first use can come later.</li>
+<li><strong>First use:</strong> start in a new folder with your intent, or
+  <code>Positions for &lt;date&gt;, reviewed.</code> The agent prepares the Nasdaq-100's data and
+  starts one short strategy file, which you can open, ask about and change, then
+  follows the date's positions through review, committee discussion and a report.
+  While you read that first portfolio, the prices of the earlier years come in by
+  themselves and the file is judged on them, with each day read on the companies the
+  index held that day. Strategies then shows the result and names each company whose
+  prices are missing. Nobody asks you for this; stop its Task on the page to end it.
+  To train two models on about 500 companies instead, ask for the S&amp;P 500.
+  It asks one question: whether to keep the workspace up to date each day. A yes
+  allows market data and SEC filings within the default budget (3 per issuer, 600
+  documents and 3 GB overall), and up to three helpers of your agent to read the
+  filings on your own plan's usage, until you tell it to stop. In an app that starts no
+  helpers, the question says that the same agent reads the filings itself. Once the first use is
+  over, the same yes turns the daily update on for the strategy that runs: each trading
+  day, while AlphaLattice is running, it updates the data and the research positions by
+  itself. The yes also covers the changes an index makes to its own companies: once two
+  trading days have read the same change, and none between them read another, the update
+  takes it. The report names who joined and who left, and the next trading day's names the
+  position that exits. It still asks
+  you about an unusual one, such as many companies at once or a company that only changed
+  its ticker. You can change any part by saying so. First use continues without waiting
+  for your answer. First use convenes its own committee and completes after the floor
+  closes. A later
+  date gives the portfolio manager's view instead. You can ask for a committee on
+  one date, or on every day, at any time.</li>
+<li><strong>A day's review:</strong> the daily update does not review by itself. Open a new session
+  in the same folder and say <code>Positions for &lt;next session&gt;, reviewed.</code> It uses the
+  installed strategy and standing network yes to update data and produce that session's
+  reviewed research positions, following your daily committee setting. It asks nothing
+  further unless a decision belongs to you.</li>
+</ul>
+<p>Your first-use sentence becomes the goal's unchanged objective. Its delegation
+lasts 24 hours from opening: the agent handles the admitted preparation and
+starts the strategy, telling you each act. Accepted submission, abandonment or
+expiry ends that delegation. The separate continuing permission above survives
+it. The <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md">agent guide</a> owns the flow and the list of
+<a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides">person decisions</a>.</p>
+<p>Follow Tasks, results and review in the Workbench. Ask the agent to stop the book or to
+run <a href="../cli/#put-another-strategy-to-work">another strategy in its place</a>. <strong>Daily update</strong> in
+Settings turns the automatic updates off. To stop the goal, use <strong>Stop</strong> in Local Web or ask the agent to
+abandon it; cancel a running Task separately.</p>
+<p>An answer can name a next step. A refusal can identify a data shortfall, missing
+permission or required decision; read its explanation and permitted continuation.
+A provider deferral retains fetched listings and names when the existing
+preparation can resume. After a fault in a first use, the agent follows the printed continuation in the same workspace. If the Host stopped after accepting work, the answer shows how to restart it and read the existing Task.
+<a href="../data-and-care/">Data and care</a> explains recovery.</p>
+<p>Workspace network access starts closed, and <code>ALPHALATTICE_NETWORK_DISABLED=1</code>
+keeps the process offline even when its workspace setting allows access.
+Research calculations are held offline. An admitted preparation answer's offered
+confirmation is sent; network access becomes a step only when a refusal names it.
+A first-use delegation can authorize that step only while its terms hold and
+never replaces your own network setting. <a href="../privacy/#workspace-network-and-consent">Privacy</a>
+gives the exact consent words, activity disclosure and controls for stopping access.</p>
+<h2 id="measured-preparation-and-cpu-budget">Measured preparation and CPU budget<a class="headerlink" href="#measured-preparation-and-cpu-budget" title="Permanent link">#</a></h2>
+<p>In 0.3.2's measured runs on the Nasdaq-100, first use reached the committee's
+report in 9.0 minutes with Claude Code and Haiku and 14.5 minutes with Codex and
+GPT-6 Luna; the <a href="../release-notes/#032">0.3.2 release notes</a> hold the table.</p>
+<pre class="highlight"><code class="language-powershell">alphalattice cpu-budget show
+alphalattice cpu-budget set --cores 8
+alphalattice cpu-budget set --cores auto</code></pre>
+<p><code>show</code> reports capacity, load and work. <code>auto</code> uses processors not already
+busy when work starts; a positive count bounds preparation CPU use without
+changing the calculation. Queue capacity is a separate <code>--queue</code> setting.
+The Host sizes its shared catalog's DuckDB pools at startup. Restart the Host
+to apply a changed budget to those pools.</p>
+<p>After preparation publishes an input, <a href="../research-flows/">Research flows</a>
+explains the research choices. <a href="../cli/">CLI</a> explains answers and continuations,
+and <a href="../third-party-and-data/">Third-party data</a> describes sources, model packs
+and their terms.</p>
+<div class="nextcards"><a href="../cli/"><small>Previous</small>Use the CLI</a><a class="after" href="../install/"><small>Next</small>Install and start / 安装并启动</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#prerequisites-by-system">Prerequisites by system</a><a href="#first-run-from-a-source-checkout">First run from a source checkout</a><a href="#first-preparation">First preparation</a><a href="#measured-preparation-and-cpu-budget">Measured preparation and CPU budget</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

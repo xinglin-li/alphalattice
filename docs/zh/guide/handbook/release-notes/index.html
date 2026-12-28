@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>发布记录 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/guide/handbook/release-notes/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/guide/handbook/release-notes.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/guide/handbook/release-notes/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../../reference/commands/">命令参考</a>
+
+<a href="../../../examples/momentum-trials/">案例</a>
+
+<a href="../../../reference/methods/">研究方法</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/guide/handbook/release-notes/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../../reference/commands/">命令参考</a>
+
+<a href="../../../examples/momentum-trials/">案例</a>
+
+<a href="../../../reference/methods/">研究方法</a>
+</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">AlphaLattice 是什么</a></details><details open><summary>策略研究<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">检验策略是否领先</a><a href="../../spanning/">检验策略相对早期文件的增量</a></details><details open><summary>安装与使用<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">文档索引</a><a href="../agents/">和研究智能体协作</a><a href="../cli/">使用命令行</a><a href="../getting-started/">开始使用</a><a href="../install/">安装并启动</a><a href="../upgrading/">升级工作区</a><a href="./" class="now" aria-current="page">发布记录</a></details><details open><summary>数据与工作区<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">管理数据与工作区</a><a href="../privacy/">隐私、网络与用量</a><a href="../telemetry/">遥测字段与事件</a><a href="../temporal-statements/">读懂结果里的时间口径</a><a href="../data-sources/">数据来源</a><a href="../third-party-and-data/">外部软件与数据来源</a></details><details open><summary>扩展 AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agent-apps/">接入自己的智能体应用</a><a href="../extending/">扩展研究能力</a><a href="../formula-factors/">编写公式因子</a><a href="../plugins/">安装与开发插件</a><a href="../where-a-change-goes/">改动应该放在哪里</a></details><details open><summary>研究实践<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">架构与职责</a><a href="../design-principles/">设计取舍</a><a href="../research-flows/">从研究问题到可复核的结果</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>安装与使用</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../release-notes.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../release-notes.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="发布记录">发布记录<a class="headerlink" href="#发布记录" title="Permanent link">#</a></h1>
+<p class="lede">这里列出当前版本的主要变化。全部版本的记录见<a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">英文发布记录</a>。</p>
+<h2 id="032">0.3.2<a class="headerlink" href="#032" title="Permanent link">#</a></h2>
+<p>在空文件夹里就能问任何一只美股、基金或指数。智能体可以对数据提出自己的问题。</p>
+<h3 id="032-ask">先提问，再准备<a class="headerlink" href="#032-ask" title="Permanent link">#</a></h3>
+<ul>
+<li>在新文件夹里问「Rocket Lab 今年表现怎么样」，AlphaLattice 会建好工作区，询问一次能否联网，取来行情并回答。行业对比、排名和策略需要名单，回答会写明怎样开始首次使用。</li>
+<li>不在名单里的公司和基金，按代码随时取数。回答写明行情从哪一天开始，以及还缺什么。</li>
+<li>问一家公司的业绩，得到的是所问那一天已经公布的数字，共二十项，从收入到股本。重述过的数字，新旧并列。</li>
+</ul>
+<h3 id="032-questions">智能体自己的问题<a class="headerlink" href="#032-questions" title="Permanent link">#</a></h3>
+<ul>
+<li>一条命令处理一张表：一只股票、几只，或整份名单。例如「上个月跌幅最大的股票会不会反弹」，回答包括之后的表现、误差，以及数据中容易误导的地方。用到未来数据的信号会被拒绝。</li>
+<li>表可以命名保存，之后接着使用。默认保留七天，也可以长期保留。</li>
+<li>智能体可以编写 Python 脚本，把 AlphaLattice 的命令和已安装的库一起使用。脚本比较过的版本计入检验次数。</li>
+<li>智能体通过十五个工具使用 AlphaLattice 的全部功能，在各个应用中相同。</li>
+</ul>
+<h3 id="032-sources">接入自己的数据<a class="headerlink" href="#032-sources" title="Permanent link">#</a></h3>
+<ul>
+<li>用一份声明和一个函数，就能接入自己的行情或财务数据。访问地址、请求频率、额度和密钥由 AlphaLattice 管理，每次运行都要经你同意。OpenBB、akshare 或 ccxt 已经支持的来源，不用编写取数代码。</li>
+<li><code>alphalattice source forget my-prices</code> 删除该来源带来的全部数据，备份里的也一并删除。</li>
+</ul>
+<h3 id="032-continue">换个应用接着做<a class="headerlink" href="#032-continue" title="Permanent link">#</a></h3>
+<ul>
+<li>在另一个应用或新的对话里说「接着做昨天的研究」。智能体会找到它，说明已完成、失败和剩余的部分，以及此后数据的变化，然后继续。</li>
+<li>智能体使用的提示词和技能，每个版本都保留在本机，每项研究记录所用的版本。新页面「团队」可以查看和比较。</li>
+<li>在 Codex 中，AlphaLattice 自己的步骤不必逐次审批，与在终端里运行同样的命令一致，无人值守时也能继续。联网、启用策略等需要你同意的事项，仍由 AlphaLattice 询问。</li>
+</ul>
+<h3 id="032-workbench">工作台<a class="headerlink" href="#032-workbench" title="Permanent link">#</a></h3>
+<ul>
+<li>「总览」先给出一个答案：策略与基准的累计表现。</li>
+<li>「研究记录」把问题和结论并排列出。</li>
+<li>「插件」列出 AlphaLattice 的各个组成部分，以及每一部分可以读取、写入和访问什么。</li>
+<li>历史很长的工作区，页面也能很快打开。在一台电脑上实测，策略页显示第一个数字从 5.5 秒缩短到 0.5 秒。</li>
+</ul>
+<h3 id="032-reproduce">重新核对结论<a class="headerlink" href="#032-reproduce" title="Permanent link">#</a></h3>
+<ul>
+<li><code>alphalattice strategy reproduce</code> 用当时的数据重新计算一次检验。只有备份、没有网络时也能进行。结果一致会注明一致，不一致则列出每一处差异。</li>
+</ul>
+<h3 id="032-storage">磁盘和备份<a class="headerlink" href="#032-storage" title="Permanent link">#</a></h3>
+<ul>
+<li>只为训练或当天计算而生成的数据，使用一周后清理，配方和校验值保留。</li>
+<li>备份包含全部研究记录：问题、每次检验、经验、批注，以及策略运行的每一天。</li>
+<li>备份可以恢复到新文件夹，在另一台电脑上也能打开，其中的任务记录完整保留。</li>
+</ul>
+<h3 id="032-fixes">修正<a class="headerlink" href="#032-fixes" title="Permanent link">#</a></h3>
+<ul>
+<li>指数名单因其他任务占用而未能发布时，当晚会再次发布。此前要晚一个交易日。</li>
+<li>每日更新的计算进程意外结束（例如内存不足）时，当天会重新规划并继续，已发布的持仓不变。此前，策略可能从那天起无法再更新。已经停住的策略，升级后的下一次每日更新会自动恢复。</li>
+<li>停止服务时，不再等待正在进行的备份或 SEC 请求。</li>
+</ul>
+<h3 id="032-cost">耗时和费用<a class="headerlink" href="#032-cost" title="Permanent link">#</a></h3>
+<p>在一台 Windows 台式机上实测，每行运行一次，测量时机器上还有其他工作。从新用户输入第一句话开始计时：首日到投委会报告为止，次日到复核过的持仓为止。</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>0.3.2</th>
+<th>0.3.1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>首次使用，Claude Code（Haiku）</td>
+<td>9.0 分钟，$0.49</td>
+<td>10.6 分钟，$0.44</td>
+</tr>
+<tr>
+<td>次日，Claude Code（Haiku）</td>
+<td>3.5 分钟，$0.30</td>
+<td>4.3 分钟，$0.27</td>
+</tr>
+<tr>
+<td>首次使用，Codex（GPT-6 Luna）</td>
+<td>14.5 分钟，$0.11</td>
+<td>22.4 分钟，$0.12</td>
+</tr>
+<tr>
+<td>次日，Codex（GPT-6 Luna）</td>
+<td>5.2 分钟，$0.06</td>
+<td>11.0 分钟，$0.05</td>
+</tr>
+<tr>
+<td>两天后占用磁盘，Claude Code</td>
+<td>0.44 GB</td>
+<td>0.43 GB</td>
+</tr>
+</tbody>
+</table>
+<h3 id="032-limits">已知限制<a class="headerlink" href="#032-limits" title="Permanent link">#</a></h3>
+<ul>
+<li>自己接入的数据可以查询，研究、模型和策略暂不读取。</li>
+<li>因子研究和模型研究暂不支持纳斯达克 100。</li>
+<li>超过 20 MB 的公告不会读取，报告会写明是哪家公司。</li>
+</ul>
+<h2 id="versions">确认适用版本<a class="headerlink" href="#versions" title="Permanent link">#</a></h2>
+<p>标为未发布的条目适用于开发版本。较早版本的测量仅反映当时的版本和样本。若改动涉及数据结构或恢复方式，先读<a href="../upgrading/">升级工作区</a>，再用备份副本验证所需功能。</p>
+<div class="nextcards"><a href="../upgrading/"><small>上一页</small>升级工作区</a><a class="after" href="../data-and-care/"><small>下一页</small>管理数据与工作区</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#032">0.3.2</a><a href="#versions">确认适用版本</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

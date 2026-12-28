@@ -1,8 +1,10 @@
 @font-face{font-family:Inter;src:url("assets/inter.woff2") format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:Han;src:url("assets/han.woff2?v=0f90d2da33") format("woff2");font-weight:100 900;font-display:swap;unicode-range:U+2E80-9FFF,U+FF00-FFEF}
+@font-face{font-family:HanMore;src:url("assets/han-add-400.woff2?v=420b17f1c6") format("woff2");font-weight:100 449;font-display:swap;unicode-range:U+4F55,U+514B,U+51FB,U+521B,U+5730,U+5740,U+65AF,U+6837,U+6D4F,U+7531,U+8FBE}
+@font-face{font-family:HanMore;src:url("assets/han-add-500.woff2?v=0307e54478") format("woff2");font-weight:450 900;font-display:swap;unicode-range:U+4F55,U+514B,U+51FB,U+521B,U+5730,U+5740,U+65AF,U+6837,U+6D4F,U+7531,U+8FBE}
 @font-face{font-family:GeistMono;src:url("assets/mono.woff2") format("woff2");font-weight:100 900;font-display:swap}
 :root{color-scheme:dark;--page:#0d0e0e;--ink:#f3f4ef;--soft:#d3dcdc;--dim:#a5aaa8;--hair:#ffffff1c;--live:#84c4ad;--ease:cubic-bezier(.18,.73,.24,1);
---font:Inter,Han,"PingFang SC","Microsoft YaHei",sans-serif;--mono:GeistMono,Han,monospace;--wide:min(1180px,100vw - 2*clamp(24px,5vw,72px));--tall:clamp(560px,100svh - 236px,672px);
+--font:Inter,Han,HanMore,"PingFang SC","Microsoft YaHei",sans-serif;--mono:GeistMono,Han,HanMore,monospace;--wide:min(1180px,100vw - 2*clamp(24px,5vw,72px));--tall:clamp(560px,100svh - 236px,672px);
 --sheet:#1d1e1e;--w-ink:#f1f2ee;--w-dim:#a9adab;--w-line:#ffffff1a;--data:#84c4ad;--data-lit:#b8ecd6;--data-soft:#84c4ad1c;--rest:#6d7371;--w-chosen:#ffffff12;--w-over:#ffffff0a}
 *{box-sizing:border-box}
 html{background:var(--page);color:var(--ink);font:410 15px/1.52 var(--font);font-synthesis:none;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;scroll-behavior:smooth;scroll-padding-top:88px;scrollbar-color:#7b827e55 #101211;scrollbar-width:thin}

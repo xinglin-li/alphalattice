@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Testing a strategy’s lead · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/strategy-lead/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/strategy-lead.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/strategy-lead/">
+<link rel="stylesheet" href="../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../reference/commands/">Command reference</a>
+
+<a href="../../examples/momentum-trials/">Examples</a>
+
+<a href="../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/strategy-lead/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../reference/commands/">Command reference</a>
+
+<a href="../../examples/momentum-trials/">Examples</a>
+
+<a href="../../reference/methods/">Methods</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">Testing a strategy’s lead</a><a href="../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/">All guides</a><a href="../handbook/agents/">Work with research agents</a><a href="../handbook/cli/">Use the CLI</a><a href="../handbook/getting-started/">Getting started</a><a href="../handbook/install/">Install and start / 安装并启动</a><a href="../handbook/upgrading/">Upgrading AlphaLattice</a><a href="../handbook/release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/data-and-care/">Maintain data and the workspace</a><a href="../handbook/privacy/">Privacy and native usage reading</a><a href="../handbook/telemetry/">Telemetry conventions</a><a href="../handbook/temporal-statements/">Read a result's temporal statement</a><a href="../handbook/data-sources/">Data sources</a><a href="../handbook/third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/agent-apps/">Add your agent app</a><a href="../handbook/extending/">Change and extend the workspace</a><a href="../handbook/formula-factors/">Author a formula factor</a><a href="../handbook/plugins/">Write and verify a plugin</a><a href="../handbook/where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../handbook/architecture/">AlphaLattice architecture</a><a href="../handbook/design-principles/">Design principles</a><a href="../handbook/research-flows/">Research dependencies and results</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Strategy research</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../strategy-lead.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../strategy-lead.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="testing-a-strategys-lead">Testing a strategy’s lead<a class="headerlink" href="#testing-a-strategys-lead" title="Permanent link">#</a></h1>
+<p class="lede">Find out whether choosing and weighting holdings added value over equal-weight holdings in the same historical list.</p>
+<p>Write down your hypothesis before running the backtest. For example, does the strategy’s choice of stocks and weights beat an equal allocation to the same list after costs?</p>
+<p>Deduct costs from both portfolios. For each trading day, subtract the equally weighted portfolio’s return from the strategy’s return. Annualize the average daily difference to get the strategy’s <a href="../../reference/methods/strategy-lead/">lead over holding the same list</a>.</p>
+<h2 id="run">Run the test or read the latest scorecard<a class="headerlink" href="#run" title="Permanent link">#</a></h2>
+<p>Check the strategy file in a workspace that has the data. Once the file passes the check, run <a href="../../reference/commands/strategy-judge/">strategy judge</a>.</p>
+<p>To read the latest scorecard after the test, run the command again on the unchanged file. Omit the declaration arguments.</p>
+<h2 id="verdict">Why the scorecard shows two verdicts<a class="headerlink" href="#verdict" title="Permanent link">#</a></h2>
+<p>The scorecard shows the backtest period and two verdicts. The first uses the number of tries recorded at the time of the test. The second uses the total so far. More tries give you more chances to find a positive lead by luck, so the cutoff rises.</p>
+<p>With the default 21-session blocks, the test needs at least 504 sessions with returns for both portfolios. To establish a lead, you also need the list as it was known on each date. Today’s list alone cannot establish that.</p>
+<h2 id="earlier-files">Compare with earlier strategies<a class="headerlink" href="#earlier-files" title="Permanent link">#</a></h2>
+<p>Even if a strategy beats the equally weighted list, a fixed mix of earlier strategies may explain its lead. The <a href="../spanning/">spanning test</a> measures how much of the lead remains.</p>
+<h2 id="case">A momentum example<a class="headerlink" href="#case" title="Permanent link">#</a></h2>
+<p>The <a href="../../examples/momentum-trials/">momentum study</a> covered 2,010 sessions. Even the highest t statistic fell below the cutoff for eight tries. Chance could still explain the lead.</p>
+<div class="nextcards"><a href="../handbook/commands/"><small>Previous</small>Command reference</a><a class="after" href="../spanning/"><small>Next</small>What a strategy adds beyond earlier files</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#run">Run the test or read the latest scorecard</a><a href="#verdict">Why the scorecard shows two verdicts</a><a href="#earlier-files">Compare with earlier strategies</a><a href="#case">A momentum example</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

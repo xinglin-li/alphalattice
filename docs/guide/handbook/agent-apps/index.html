@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Add your agent app · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/agent-apps/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/agent-apps.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/agent-apps/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/handbook/agent-apps/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../.." class="on" aria-current="true">Guides</a>
+
+<a href="../../../reference/commands/">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Start here<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">What is AlphaLattice?</a></details><details open><summary>Strategy research<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../strategy-lead/">Testing a strategy’s lead</a><a href="../../spanning/">What a strategy adds beyond earlier files</a></details><details open><summary>Setup and usage<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">All guides</a><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../getting-started/">Getting started</a><a href="../install/">Install and start / 安装并启动</a><a href="../upgrading/">Upgrading AlphaLattice</a><a href="../release-notes/">AlphaLattice release notes</a></details><details open><summary>Data and workspace<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">Maintain data and the workspace</a><a href="../privacy/">Privacy and native usage reading</a><a href="../telemetry/">Telemetry conventions</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../data-sources/">Data sources</a><a href="../third-party-and-data/">Downloads, data sources and terms</a></details><details open><summary>Extend AlphaLattice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">Add your agent app</a><a href="../extending/">Change and extend the workspace</a><a href="../formula-factors/">Author a formula factor</a><a href="../plugins/">Write and verify a plugin</a><a href="../where-a-change-goes/">Where a change goes</a></details><details open><summary>Research practice<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../research-flows/">Research dependencies and results</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Extend AlphaLattice</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../agent-apps.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../agent-apps.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<h1 id="add-your-agent-app">Add your agent app<a class="headerlink" href="#add-your-agent-app" title="Permanent link">#</a></h1>
+<p class="lede">Last checked: 2026-12-28 against 0.3.2 at develop <code>e5f3c4c038c120edbfb99fdb39c70891249d7461</code></p>
+<p>AlphaLattice runs inside the agent app a person already uses. Each app is one file that says how
+that app works. Adding one is writing its file: no Python, and no list of names to extend. This
+page is for the person, or the agent, who adds an app.</p>
+<p>Any agent that reads <code>AGENTS.md</code> and runs shell commands works without a file of its own: set the
+folder up with <code>--host agent</code>. Everything asked from that folder is then one session's, and the
+one agent does every part. A file of its own gives an app its sessions, its waits and its helpers.</p>
+<p>The files are in the folder <code>src/alphalattice/control/product_host/plugins/agent_apps/</code>. The least is
+seven lines. <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json">Claude Code's file</a>
+has 83 and <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/codex.json">Codex's</a> 157,
+because setup also writes into their settings and reads their token use.</p>
+<p>Write a new app's file in a <a href="../getting-started/#first-run-from-a-source-checkout">source checkout</a>.
+Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any app with a
+shell can use the general one, <code>--host agent</code>.</p>
+<h2 id="what-the-app-must-do">What the app must do<a class="headerlink" href="#what-the-app-must-do" title="Permanent link">#</a></h2>
+<p>To have your agent add your app, open a source checkout and ask it: “Add this app to AlphaLattice
+by <code>docs/public-source/agent-apps.md</code>.” This page is all it needs.</p>
+<p>The app has to:</p>
+<ul>
+<li>Run shell commands in the folder the person opened.</li>
+<li>Read the project's <code>AGENTS.md</code>, or be told to.</li>
+<li>Name its running session in an environment variable of each command it runs. The Host keeps one
+  session's research apart from another's by it.</li>
+</ul>
+<p>Look these up in the app's own documentation or source, and keep the links. Do not guess a name.</p>
+<h2 id="the-least-a-file-says">The least a file says<a class="headerlink" href="#the-least-a-file-says" title="Permanent link">#</a></h2>
+<p>Save this as <code>my-agent.json</code>, the file's name being the app's id:</p>
+<pre class="highlight"><code class="language-json">{
+  "host_id": "my-agent",
+  "title": "My Agent",
+  "session_variable": "MY_AGENT_SESSION_ID",
+  "configuration": ".my-agent/settings.json",
+  "follow": "on My Agent, run this command in the foreground with --max-wait 90 and act on its printed answer; at its cap, run the continuation it prints"
+}</code></pre>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>What it says</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>host_id</code></td>
+<td>The id: a small letter first, then small letters, digits and hyphens. The file bears the same name.</td>
+</tr>
+<tr>
+<td><code>title</code></td>
+<td>The app's name as a person reads it.</td>
+</tr>
+<tr>
+<td><code>session_variable</code></td>
+<td>The environment variable that holds the session's id.</td>
+</tr>
+<tr>
+<td><code>configuration</code></td>
+<td>The app's settings file inside the project. Setup leaves its mark in that file's folder and does not touch the file.</td>
+</tr>
+<tr>
+<td><code>follow</code></td>
+<td>How this app waits for long work, in one sentence the agent reads with each wait. Name the longest a command may run there, and set <code>--max-wait</code> below it. The work goes on when a wait ends.</td>
+</tr>
+</tbody>
+</table>
+<p>With this file the app sets up a folder, asks a question, runs the research and gets its reviewed
+report. Its one agent does each specialist's part itself, one after another.</p>
+<h2 id="what-more-a-file-can-say">What more a file can say<a class="headerlink" href="#what-more-a-file-can-say" title="Permanent link">#</a></h2>
+<p>Leave out what the app does not do. Each field adds one thing:</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Add it when</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>start_member</code></td>
+<td>The app starts helpers. Write its own call, with <code>{role}</code> where the helper's name goes. Each specialist's part then gets a helper of its own.</td>
+</tr>
+<tr>
+<td><code>serve</code></td>
+<td>Its shell holds the commands it runs, so a Host started with <code>--detach</code> is refused there, and the app can keep a command of its own running. Say how, in one sentence: the refusal's <code>terminal_command</code> is that command, without <code>--detach</code>.</td>
+</tr>
+<tr>
+<td><code>roles</code>, <code>role_suffix</code>, <code>role_model</code>, <code>role_effort</code></td>
+<td>The app reads its helpers' cards from another folder than <code>.claude/agents</code>, or in another form.</td>
+</tr>
+<tr>
+<td><code>role_tools</code></td>
+<td>The app has its own names for a helper's tools, or reads Markdown cards from another folder than <code>.claude/agents</code>. Give each of <code>Read</code>, <code>Write</code>, <code>Edit</code>, <code>Grep</code>, <code>Glob</code> and <code>Bash</code> the app's name for it, one name each, the same one where nothing differs: letters, digits, <code>_</code>, <code>.</code>, <code>/</code> and <code>-</code>. Setup then writes the helpers' cards into <code>roles</code>, as Markdown with those names. It never writes over a card of yours.</td>
+</tr>
+<tr>
+<td><code>role_form</code> as <code>permissions</code></td>
+<td>The app reads a helper's tools as rows of permissions (<code>action</code>, <code>resource</code>, <code>effect</code>), the last that fits deciding, and tells a helper by <code>mode: subagent</code>. The names in <code>role_tools</code> are the rows' actions. Our rows refuse the tools a card does not name, every MCP server's among them. Where a card names its commands, they refuse every other command and allow those, even where the person's own rule refuses them. The person's own rules for the rest, such as a folder or a file an agent may not open, decide for a helper as for any agent.</td>
+</tr>
+<tr>
+<td><code>role_withheld</code></td>
+<td>With that form: what else the app gives an agent that no card of ours names, by its actions, <code>*</code> for any letters. Give all of them, so that a helper has its card's tools and no more.</td>
+</tr>
+<tr>
+<td><code>role_model</code>, <code>role_effort</code> as <code>null</code></td>
+<td>The app does not read that line of a card: its helpers run on the model the person chose.</td>
+</tr>
+<tr>
+<td><code>server</code></td>
+<td>The app keeps its MCP servers in <code>configuration</code>, a JSON file. <code>place</code> holds the names that lead to the servers there, and <code>entry</code> what an entry says beside its <code>command</code>. Setup adds ours, with the program and its arguments in one list, and leaves every setting of the person's as it is. Where another entry already stands under <code>alphalattice</code>, setup names it and leaves that settings file as it is.</td>
+</tr>
+<tr>
+<td><code>skill</code>, <code>guide</code></td>
+<td>The app reads its Skill or its guide from another place than <code>.agents/skills</code> and <code>AGENTS.md</code>.</td>
+</tr>
+<tr>
+<td><code>shell</code></td>
+<td>Its commands run in PowerShell; the default is <code>posix</code>.</td>
+</tr>
+<tr>
+<td><code>continuation</code></td>
+<td>A helper's card is read only when a session starts: the command that opens a new session in the folder.</td>
+</tr>
+<tr>
+<td><code>home_variable</code>, <code>default_home</code>, <code>session_directory</code></td>
+<td>The app keeps its settings and its sessions' records in a home folder: the variable that moves it, its usual name, and the records' folder inside it.</td>
+</tr>
+<tr>
+<td><code>local_settings</code></td>
+<td>It has a second settings file in the project for this computer alone.</td>
+</tr>
+<tr>
+<td><code>setup</code>, <code>toml</code></td>
+<td>Setup has to write into the app's settings file. Follow Claude Code's file (JSON) or Codex's (TOML).</td>
+</tr>
+<tr>
+<td><code>provider</code>, <code>telemetry</code>, <code>usage_channel</code>, <code>producer_id</code>, <code>exporter_fields</code></td>
+<td>The app exports its token use by OpenTelemetry, and the person may want it shown.</td>
+</tr>
+<tr>
+<td><code>supports_wake</code>, <code>wake_transport</code>, <code>queue_reach</code>, <code>rollout</code></td>
+<td>Another program can put a line into a running session, so the Host can wake it when work ends.</td>
+</tr>
+</tbody>
+</table>
+<p>Every field and its type is in
+<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/protocols/plugin_contract/agent_host.py"><code>HostProfile</code></a>.</p>
+<h2 id="what-we-saw-in-each-app">What we saw in each app<a class="headerlink" href="#what-we-saw-in-each-app" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>App</th>
+<th>What to know</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Codex</td>
+<td>Its card cannot limit a helper's shell to one command. The card's words say which command to run, and the bundle's key admits only that bundle's answer.</td>
+</tr>
+<tr>
+<td>VS Code</td>
+<td>The same is true of its cards. Choose the Copilot agent: the older Local agent names no session, and VS Code removes it in February 2027. A command goes on when its wait ends, and its end starts the agent's next turn. A page the agent opens in the integrated browser shares no sign-in with the person's own tab, so the agent opens the full launch link there and never prints it in the chat. Its shell stops what it started unless the call sets <code>mode</code> to <code>async</code> and <code>detach</code> to <code>true</code>: AlphaLattice's own server starts there only that way.</td>
+</tr>
+<tr>
+<td>DeepSeek Harness</td>
+<td>On Windows its sandbox cannot start the Host: approve the command it shows you, or run that command in your own terminal. It leaves a Low integrity label on a folder it has opened, and a Python inside that folder, such as a source checkout's own <code>.venv</code>, then cannot write your research records, outside the app too: install AlphaLattice outside the folder you open, or start it from there.</td>
+</tr>
+<tr>
+<td>Cursor</td>
+<td>Its app declaration tells the agent to use <code>block_until_ms</code> for a long command and how to resume if it moves to the background. Cursor 3.29.15 moves commands to the background after 30 seconds unless the agent asks for longer. The command behavior was inspected in that version. A first-use run remains unverified.</td>
+</tr>
+<tr>
+<td>OpenCode</td>
+<td>Three specialists may run only <a href="#what-opencodes-cards-allow">AlphaLattice's own commands</a>. Your own permission rules for folders and files hold for what a specialist reads and writes with its own tools; OpenCode does not hold what a shell command writes to them. Its shell ends what a finished command left running, so AlphaLattice's own server runs there as a command that OpenCode keeps going: it ends when OpenCode does, and the next session starts it again. A command that goes on beside comes back by itself and starts the agent's next turn, one of eleven minutes too. Setup lists AlphaLattice's tools in <code>.opencode/opencode.json</code>, beside the app's own. On 2026-12-27, with OpenCode 2.6.7 on Windows, a script in the model's place took a first use on the Nasdaq-100 there, from the sentence to the reviewed report, with each specialist in a session of its own. OpenCode was then closed, and the same conversation went on after it was opened again. Not run yet: a first use there with a real model, and OpenCode on macOS or Linux.</td>
+</tr>
+<tr>
+<td>Orca</td>
+<td>It needs no file: it runs Claude Code and Codex in its own terminals, and each is set up as itself. On 2026-12-26, with Orca 1.4.323 on Windows, Claude Code ran a first use on the Nasdaq-100 in its terminal, from the sentence to the reviewed report, and the Workbench opened in Orca's browser by the launch link. The Host went on after the tab and Orca itself were closed. The same day we walked both agents there without a model: each kept its shell, its session's name and its helpers, and Orca's hooks went into their user settings and left the project's settings as setup wrote them. The first use ran without those hooks. A task on a plain folder works in that same folder. A task on a Git project gets a worktree of its own, and deleting the task deletes what was kept in it: setup and the opening question say so and name a lasting folder. Leave Orca's one server for all sessions off: AlphaLattice's finds its workspace by the folder it starts in, and refuses there by name. Not run yet: a first use with Codex there, Orca on macOS or Linux, and Orca's own window, since we drove it by its command line.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="what-opencodes-cards-allow">What OpenCode's cards allow<a class="headerlink" href="#what-opencodes-cards-allow" title="Permanent link">#</a></h3>
+<p>Three specialists review what others wrote. In OpenCode their cards refuse every command but these:</p>
+<table>
+<thead>
+<tr>
+<th>Specialist</th>
+<th>Commands of <code>alphalattice</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Evidence Analyst, CRO</td>
+<td><code>bundle submit</code>, <code>session bind</code>, <code>session unbind</code></td>
+</tr>
+<tr>
+<td>Committee CRO</td>
+<td><code>committee submit</code>, <code>committee wait</code></td>
+</tr>
+</tbody>
+</table>
+<p>A line that adds a second command is refused whole. PowerShell's call sign <code>&amp;</code> before a command, and
+quotes around the program's path, make no difference. A command may send its own output to a file, and
+OpenCode does not hold that file to your rules for folders.</p>
+<p>These commands run even where a permission rule of yours denies the shell, because OpenCode reads a
+card's rules after yours. To refuse them too, add a policy to your own OpenCode settings, the
+<code>opencode.json</code> that holds for all your projects. A card cannot lift it:</p>
+<pre class="highlight"><code class="language-json">{"policies": [{"action": "tool.use", "resource": "shell:*", "effect": "deny"}]}</code></pre>
+<p>With it no specialist runs any command. With <code>shell:*alphalattice*submit*</code> in place of <code>shell:*</code>, only
+the commands that hand in an answer are refused. A specialist that cannot hand in its answer cannot
+finish its review. Tried on 2026-12-27 with OpenCode 2.6.7 on Windows.</p>
+<h2 id="check-it-then-try-it">Check it, then try it<a class="headerlink" href="#check-it-then-try-it" title="Permanent link">#</a></h2>
+<p>Work in a source checkout with its <a href="../getting-started/#first-run-from-a-source-checkout">locked environment</a>.</p>
+<ol>
+<li>Check the file from wherever you wrote it. Nothing is installed.</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m alphalattice.interface.local_application.native_setup check-app my-agent.json</code></pre>
+<p><code>REFUSED</code> lists each field at fault under <code>fields</code>: what is wrong with it and, where one is near,
+   the name or value that works. <code>APP_FILE_VALID</code> lists under <code>left_out</code> what the file does not say.</p>
+<ol>
+<li>Save the file among the others, in the <code>agent_apps</code> folder named above, and set up the checkout
+   for the app:</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m alphalattice.interface.local_application.native_setup configure --host my-agent</code></pre>
+<p>A missing requirement comes back with the command that fills it. When <code>status</code> is
+   <code>LOCAL_DECLARATIONS_VALIDATED</code>, <code>continue_here</code> names the files your agent reads next.</p>
+<ol>
+<li>Walk the app without a model:</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m devtools.testing.app_walk my-agent.json</code></pre>
+<p>It prints an address on this computer. Give the app a model there, open the checkout in it, choose
+   that model and say <code>go</code>. The script speaks Chat Completions, OpenAI's Responses and Anthropic's
+   Messages: Claude Code takes the address, without its <code>/v1</code>, as <code>ANTHROPIC_BASE_URL</code>, and Codex as
+   the <code>base_url</code> of a model provider in its <code>config.toml</code>. It answers in the model's place: it has
+   the app run a command, start a helper and run a command of 150 seconds, which is longer than most
+   apps wait. It needs no sign-in and no key, and nothing is paid.</p>
+<p><code>differs</code> names each field where the app did otherwise than your file says, and <code>fields</code> holds what
+   it did. <code>where_the_file_is_silent</code> lists the app's tools, what it said of the long command and
+   whether that command's end started the agent's next turn. Of a helper's
+   tools it compares the shell alone, and the helper submits nothing. Write <code>follow</code> from those. An app that
+   takes no model address of its own sends nothing: do the same steps in it by hand.</p>
+<ol>
+<li>
+<p>Open the checkout in the app and ask for a first use. Go on to its reviewed report before you
+   call the app supported.</p>
+</li>
+<li>
+<p>Run the apps' own tests:</p>
+</li>
+</ol>
+<pre class="highlight"><code class="language-powershell">uv run python -m pytest tests/contract/plugin_contract/test_agent_host.py</code></pre>
+<h2 id="what-a-file-cannot-say">What a file cannot say<a class="headerlink" href="#what-a-file-cannot-say" title="Permanent link">#</a></h2>
+<p>A file states facts; it runs nothing. These need a change in AlphaLattice itself, so
+<a href="https://github.com/xinglin-li/alphalattice/issues">open an issue</a> and say how the app does it:</p>
+<ul>
+<li>The app names no session in its commands' environment. Until it does, use <code>--host agent</code>.</li>
+<li>It has no shell, or it reads neither <code>AGENTS.md</code> nor a file that can point to it.</li>
+<li>It wakes a session in a way that <code>wake_transport</code> does not describe.</li>
+<li>Its settings are neither JSON nor TOML, and setup has to write into them.</li>
+<li>It records its token use in its own files and does not export it.</li>
+</ul>
+<p>Ask there too when a fact is not in the app's documentation, or when a field is not clear.</p>
+<h2 id="what-stays-the-persons">What stays the person's<a class="headerlink" href="#what-stays-the-persons" title="Permanent link">#</a></h2>
+<p>Setup writes inside the project folder and nowhere else. It adds its own files and registrations
+and leaves every setting that stands as it is. Signing in, keys and trust prompts are the person's.
+AlphaLattice calls no model itself: the app's agent does the thinking, on the person's own plan.</p>
+<h2 id="send-it">Send it<a class="headerlink" href="#send-it" title="Permanent link">#</a></h2>
+<p>Open a pull request with the file, the links you read each fact from, the app's version, and what
+the first use did: where it stopped, how long its waits were, and its report. Say what you could
+not check.</p>
+<div class="nextcards"><a href="../third-party-and-data/"><small>Previous</small>Downloads, data sources and terms</a><a class="after" href="../extending/"><small>Next</small>Change and extend the workspace</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#what-the-app-must-do">What the app must do</a><a href="#the-least-a-file-says">The least a file says</a><a href="#what-more-a-file-can-say">What more a file can say</a><a href="#what-we-saw-in-each-app">What we saw in each app</a><a href="#check-it-then-try-it">Check it, then try it</a><a href="#what-a-file-cannot-say">What a file cannot say</a><a href="#what-stays-the-persons">What stays the person's</a><a href="#send-it">Send it</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>

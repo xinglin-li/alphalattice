@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>动量策略的八次检验 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/examples/momentum-trials/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/examples/momentum-trials.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/examples/momentum-trials/">
+<link rel="stylesheet" href="../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../..">使用指南</a>
+
+<a href="../../reference/commands/">命令参考</a>
+
+<a href="./" class="on" aria-current="true">案例</a>
+
+<a href="../../reference/methods/">研究方法</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/examples/momentum-trials/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../..">使用指南</a>
+
+<a href="../../reference/commands/">命令参考</a>
+
+<a href="./" class="on" aria-current="true">案例</a>
+
+<a href="../../reference/methods/">研究方法</a>
+</div><details open><summary>案例与复现<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">动量策略的八次检验</a><a href="../0.2.13/">0.2.13 的两次首次使用</a><a href="../0.2.13/positions-2026-12-08/">2026-12-08 持仓与审核摘要</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>案例与复现</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../momentum-trials.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../momentum-trials.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="动量策略的八次检验">动量策略的八次检验<a class="headerlink" href="#动量策略的八次检验" title="Permanent link">#</a></h1>
+<p class="lede">从美国大盘股中选出过去一年涨幅最大的股票，能否跑赢整个股票池的等权组合？研究保留了初始策略，其余版本各改一个条件。</p>
+<p class="note">官网研究记录 831f325e · 2,010 个交易日 · 2017-12-22 至 2025-12-22</p>
+<h2 id="result-table">比较八个版本<a class="headerlink" href="#result-table" title="Permanent link">#</a></h2>
+<p>图中按检验顺序列出各版本的 t 值。“检验当时”显示各次检验的临界值。“统一复核”用八次检验后的临界值衡量所有版本。</p>
+<figure class="interactive" data-chart="trials">
+<figcaption>八个版本的 t 值均低于临界值</figcaption>
+<table>
+<thead>
+<tr>
+<th>版本</th>
+<th style="text-align: right;">t 值</th>
+<th style="text-align: right;">当时的临界值</th>
+<th style="text-align: right;">八次检验后的临界值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>初始版本</td>
+<td style="text-align: right;">1.08</td>
+<td style="text-align: right;">1.66</td>
+<td style="text-align: right;">2.54</td>
+</tr>
+<tr>
+<td>持有 20 只</td>
+<td style="text-align: right;">1.21</td>
+<td style="text-align: right;">1.98</td>
+<td style="text-align: right;">2.54</td>
+</tr>
+<tr>
+<td>持有 50 只</td>
+<td style="text-align: right;">0.87</td>
+<td style="text-align: right;">2.15</td>
+<td style="text-align: right;">2.54</td>
+</tr>
+<tr>
+<td>整组调仓</td>
+<td style="text-align: right;">1.17</td>
+<td style="text-align: right;">2.27</td>
+<td style="text-align: right;">2.54</td>
+</tr>
+<tr>
+<td>分 21 批轮换</td>
+<td style="text-align: right;">0.95</td>
+<td style="text-align: right;">2.36</td>
+<td style="text-align: right;">2.54</td>
+</tr>
+<tr>
+<td>单股上限 10%</td>
+<td style="text-align: right;">1.08</td>
+<td style="text-align: right;">2.43</td>
+<td style="text-align: right;">2.54</td>
+</tr>
+<tr>
+<td>取消波动率控制</td>
+<td style="text-align: right;">1.66</td>
+<td style="text-align: right;">2.49</td>
+<td style="text-align: right;">2.54</td>
+</tr>
+<tr>
+<td>六个月动量</td>
+<td style="text-align: right;">1.06</td>
+<td style="text-align: right;">2.54</td>
+<td style="text-align: right;">2.54</td>
+</tr>
+</tbody>
+</table>
+</figure>
+<table>
+<thead>
+<tr>
+<th>检验条件</th>
+<th>策略设置</th>
+<th>t 值</th>
+<th>当时的临界值</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>初始版本</td>
+<td>按过去一年涨幅排序</td>
+<td>1.08</td>
+<td>1.66</td>
+</tr>
+<tr>
+<td>持股数</td>
+<td>只持有 20 只</td>
+<td>1.21</td>
+<td>1.98</td>
+</tr>
+<tr>
+<td>持股数</td>
+<td>增至 50 只</td>
+<td>0.87</td>
+<td>2.15</td>
+</tr>
+<tr>
+<td>调仓方式</td>
+<td>一次调完所有持仓</td>
+<td>1.17</td>
+<td>2.27</td>
+</tr>
+<tr>
+<td>调仓方式</td>
+<td>分 21 批轮换</td>
+<td>0.95</td>
+<td>2.36</td>
+</tr>
+<tr>
+<td>单股权重上限</td>
+<td>从 6% 提至 10%</td>
+<td>1.08</td>
+<td>2.43</td>
+</tr>
+<tr>
+<td>波动率控制</td>
+<td>取消</td>
+<td>1.66</td>
+<td>2.49</td>
+</tr>
+<tr>
+<td>回看窗口</td>
+<td>从一年改为半年</td>
+<td>1.06</td>
+<td>2.54</td>
+</tr>
+</tbody>
+</table>
+<h2 id="case-code">复算最终临界值<a class="headerlink" href="#case-code" title="Permanent link">#</a></h2>
+<p>将 2,010 个交易日和八次检验代入<a href="../../reference/methods/strategy-lead/#notes">多重检验公式</a>，再比较最高 t 值 1.66 与最终临界值。</p>
+<p>```python docs-example
+from scipy.special import stdtrit</p>
+<p>cutoff = stdtrit(2010 / 21 - 1, .95 ** (1 / 8))
+assert 1.66 &lt;= cutoff
+print(round(cutoff, 5), bool(1.66 &gt; cutoff))
+<pre class="highlight"><code>
+```text
+2.53795 False</code></pre></p>
+<h2 id="case-limit">可以得出什么结论<a class="headerlink" href="#case-limit" title="Permanent link">#</a></h2>
+<p>最高 t 值低于最终临界值，八个版本均未通过检验。</p>
+<p>这次回测用当前股票池回溯历史，未纳入已退出的公司。即使某个版本的 t 值超过临界值，仍需核对当时的股票池成分和交易成本。</p>
+<p>本页沿用<a href="https://alphalattice.dev/zh.html">官网中文演示</a>的版本顺序。</p>
+<div class="nextcards"><a href="../../guide/spanning/"><small>上一页</small>检验策略相对早期文件的增量</a><a class="after" href="../0.2.13/"><small>下一页</small>0.2.13 的两次首次使用</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#result-table">比较八个版本</a><a href="#case-code">复算最终临界值</a><a href="#case-limit">可以得出什么结论</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

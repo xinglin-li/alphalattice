@@ -1,0 +1,1641 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Command reference · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/commands/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/commands.md">
+<link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/commands/">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../../.." data-zh="0">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="Contents"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="Documentation sections">
+<a href="../../..">Guides</a>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="Switch theme"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/zh/guide/handbook/commands/">中文</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/#start">Install</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="Search the documents"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>Search docs</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../../..">Guides</a>
+
+<a href="../../../reference/commands/" class="on" aria-current="true">Command reference</a>
+
+<a href="../../../examples/momentum-trials/">Examples</a>
+
+<a href="../../../reference/methods/">Methods</a>
+</div><details open><summary>Command index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">Command index</a><a href="./" class="now" aria-current="page">Command reference</a></details><details open><summary>Query and export data<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>Analyze and compare stocks<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>Test a strategy<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>Portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>Research records<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>Command index</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../commands.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../commands.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
+<!-- Generated from the command registry. -->
+<h1 id="command-reference">Command reference<a class="headerlink" href="#command-reference" title="Permanent link">#</a></h1>
+<p class="lede">Use each command with the <code>alphalattice</code> prefix. The
+<a href="../cli/">CLI guide</a> covers common options and saved answers. Run the command
+with <code>--help</code> for argument types and limits.</p>
+<p>Example answers show selected fields from one offline workspace with synthetic inputs.</p>
+<h2 id="find-a-command">Find a command<a class="headerlink" href="#find-a-command" title="Permanent link">#</a></h2>
+<ul>
+<li>Inspect, query and export market data / 查看、查询和导出市场数据 — <a href="#data-show">data show</a> → <a href="#data-ask">data ask</a> → <a href="#data-take">data take</a></li>
+<li>Examine prices, relationships and possible outcomes / 分析价格、相关性与可能的结果 — <a href="#analyze-look">analyze look</a> → <a href="#analyze-compare">analyze compare</a> → <a href="#analyze-relate">analyze relate</a> → <a href="#analyze-foretell">analyze foretell</a> → <a href="#analyze-table">analyze table</a></li>
+<li>Write, judge and watch a strategy / 编写、评估和跟踪策略 — <a href="#strategy-new">strategy new</a> → <a href="#strategy-check">strategy check</a> → <a href="#strategy-judge">strategy judge</a> → <a href="#strategy-watch">strategy watch</a></li>
+<li>Read a book’s risk / 查看组合风险 — <a href="#portfolio-risk">portfolio risk</a></li>
+<li>Find a saved research record / 查找已保存的研究记录 — <a href="#record-list">record list</a> → <a href="#record-show">record show</a></li>
+<li>Check the active workspace / 确认当前工作区 — <a href="#workspace-show">workspace show</a></li>
+</ul>
+<h2 id="all-commands">All commands<a class="headerlink" href="#all-commands" title="Permanent link">#</a></h2>
+<h2 id="start-and-follow-the-work">Start and follow the work<a class="headerlink" href="#start-and-follow-the-work" title="Permanent link">#</a></h2>
+<h3 id="activity-list">activity list<a class="headerlink" href="#activity-list" title="Permanent link">#</a></h3>
+<p>Reads one page of the activity feed, with the state of any watched Tasks.</p>
+<ul>
+<li>Optional <code>--after</code>, <code>--limit</code>, <code>--watch</code>.</li>
+</ul>
+<h3 id="activity-notify">activity notify<a class="headerlink" href="#activity-notify" title="Permanent link">#</a></h3>
+<p>Asks the Host to queue one line to a Codex thread, naming the exact read, when the Task ends, needs a decision, is deferred or first offers the awaited request; returns at once, the wake held in the Task's journal across turns and restarts.</p>
+<ul>
+<li>Required <code>--task</code>, <code>--read</code>, <code>--thread</code>.</li>
+<li>Optional <code>--until-offered</code>, <code>--wake-codex-path</code>.</li>
+</ul>
+<h3 id="activity-recent">activity recent<a class="headerlink" href="#activity-recent" title="Permanent link">#</a></h3>
+<p>Lists the newest requests grouped by agent session and goal, each with its read.</p>
+<ul>
+<li>Optional <code>--limit</code>.</li>
+</ul>
+<h3 id="activity-refusals">activity refusals<a class="headerlink" href="#activity-refusals" title="Permanent link">#</a></h3>
+<p>Counts refusals over the last days (30 by default), most frequent first.</p>
+<ul>
+<li>Optional <code>--days</code>.</li>
+</ul>
+<h3 id="data-ask">data ask<a class="headerlink" href="#data-ask" title="Permanent link">#</a></h3>
+<p>Answers one read-only SELECT over the views <code>data show</code> lists, at most 1,000 rows; a statement it refuses is told what to change.</p>
+<ul>
+<li>Required <code>&lt;statement&gt;</code>.</li>
+<li>
+<p><code>&lt;statement&gt;</code> — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over <code>price</code> (symbol, sector, day, open, high, low, close, volume, dividend, total_return), <code>company</code> (symbol, former_symbols, name, sector, first_day, last_day), <code>member</code> (list, symbol, since, until), <code>filing</code> (symbol, form, public_day, period_end, title) and the history's views.</p>
+</li>
+<li>
+<p>Use it — Read a bounded result from a read-only SQL query.</p>
+</li>
+<li>Other cases — Use data take when you need the whole result in a file.</li>
+<li>Next — Use data take to export the same query.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 通过只读 SQL 获取有限行数的查询结果。
+- 其他情形 — 若需将完整结果写入文件，请用 data take。
+- 后续步骤 — 用 data take 导出同一查询的结果。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY symbol ORDER BY symbol'</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "columns": [
+    "symbol",
+    "sessions"
+  ],
+  "rows": [
+    [
+      "EXA",
+      783
+    ],
+    [
+      "EXB",
+      783
+    ],
+    [
+      "SPY",
+      783
+    ]
+  ]
+}</code></pre>
+<h3 id="data-fetch">data fetch<a class="headerlink" href="#data-fetch" title="Permanent link">#</a></h3>
+<p>Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo under the workspace's network setting, and each company's filings and dated figures from the SEC once the person has agreed to filings; what is held already is not asked for again.</p>
+<ul>
+<li>Required <code>&lt;companies&gt;</code>.</li>
+</ul>
+<h3 id="data-show">data show<a class="headerlink" href="#data-show" title="Permanent link">#</a></h3>
+<p>Lists what a question to the data may read: the prices, companies, index lists and filings here, each view with a line for every column, its span, how many rows it holds and questions already put to it; and the history's views.</p>
+<p>This command has no command-specific arguments.</p>
+<ul>
+<li>Use it — See which market views and columns the workspace offers.</li>
+<li>Other cases — Use data ask when you already know the view and want rows.</li>
+<li>Next — Use data ask with a view named in the answer.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 查看工作区提供的市场数据视图与字段。
+- 其他情形 — 若已确定视图并需要查询记录，请用 data ask。
+- 后续步骤 — 选定返回结果中的视图后，用 data ask 查询。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice data show</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "market.price.columns.close": "The last price of the day, in today's shares: splits are taken out, dividends are not.",
+  "market.price.columns.day": "The trading day.",
+  "market.price.columns.symbol": "The symbol the share trades under today, for all its days."
+}</code></pre>
+<h3 id="data-take">data take<a class="headerlink" href="#data-take" title="Permanent link">#</a></h3>
+<p>Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet with <code>--as parquet</code>: one SELECT's, or that of <code>--names</code> or <code>--list</code> with the fields and days given.</p>
+<ul>
+<li>Optional <code>--as</code>.</li>
+<li><code>--fields</code>, <code>--first-day</code>, <code>--last-day</code>. Use these only with company names or a list.</li>
+<li><code>&lt;statement&gt;</code>, <code>--names</code>, <code>--list</code>. Supply exactly one input: a SELECT, company names, or a list.</li>
+<li><code>&lt;statement&gt;</code> — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over <code>price</code> (symbol, sector, day, open, high, low, close, volume, dividend, total_return), <code>company</code> (symbol, former_symbols, name, sector, first_day, last_day), <code>member</code> (list, symbol, since, until), <code>filing</code> (symbol, form, public_day, period_end, title) and the history's views.</li>
+<li><code>--first-day</code> — The span's first day, as YYYY-MM-DD.</li>
+<li><code>--last-day</code> — The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the last session held.</li>
+<li><code>--fields</code> — The table's columns, with commas between, of <code>price</code> and <code>company</code> as <code>data show</code> lists them; every number of a day when absent.</li>
+<li><code>--as</code> — <code>csv</code>, which any Python and any spreadsheet opens, when absent; or <code>parquet</code>. one of csv, parquet</li>
+<li><code>--list</code> — The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA.</li>
+<li>
+<p><code>--names</code> — The companies of the table, with commas between: symbols, or names as <code>data show</code> spells them (<code>NVDA, Coca-Cola</code>).</p>
+</li>
+<li>
+<p>Use it — Write a market-data query result to CSV or Parquet.</p>
+</li>
+<li>Other cases — Use data ask to inspect a small result before exporting.</li>
+<li>Next — Open the file reported by the command.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 将市场数据查询结果写入 CSV 或 Parquet。
+- 其他情形 — 导出前可用 data ask 检查少量结果。
+- 后续步骤 — 打开命令返回的文件。
+- `--fields`, `--first-day`, `--last-day`. 这些选项仅适用于按公司或名单导出。
+- `<statement>`, `--names`, `--list`. 请从 SELECT 语句、公司名称或名单中任选一种输入。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA' ORDER BY day LIMIT 3"</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "first_day": "2023-06-16",
+  "last_day": "2023-06-21",
+  "rows": 3
+}</code></pre>
+<h3 id="decision-answer">decision answer<a class="headerlink" href="#decision-answer" title="Permanent link">#</a></h3>
+<p>Records the person's answer to a question an agent asked or to a pending plugin activation; an agent that relays it gives the person's own words in <code>--person-said</code>.</p>
+<ul>
+<li>Required <code>--answer</code>, <code>--decision</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="decision-list">decision list<a class="headerlink" href="#decision-list" title="Permanent link">#</a></h3>
+<p>Lists everything waiting on a person, each with the request that takes it.</p>
+<ul>
+<li>Optional <code>--decision</code>, <code>--wait-seconds</code>.</li>
+</ul>
+<h3 id="goal-abandon">goal abandon<a class="headerlink" href="#goal-abandon" title="Permanent link">#</a></h3>
+<p>Closes an open goal as abandoned, recording why.</p>
+<ul>
+<li>Required <code>--reason</code>.</li>
+<li>Optional <code>&lt;goal&gt;</code>.</li>
+</ul>
+<h3 id="goal-attach">goal attach<a class="headerlink" href="#goal-attach" title="Permanent link">#</a></h3>
+<p>Attaches an exact read to the goal as evidence under a stage.</p>
+<ul>
+<li>Required <code>--reason</code>, <code>--file</code>.</li>
+<li>Optional <code>--revision</code>, <code>&lt;goal&gt;</code>.</li>
+</ul>
+<h3 id="goal-continue">goal continue<a class="headerlink" href="#goal-continue" title="Permanent link">#</a></h3>
+<p>Returns the draft that continues a study linked to the goal; plans and runs nothing.</p>
+<ul>
+<li>Required <code>--revision</code>, <code>--task</code>.</li>
+<li>Optional <code>--binding</code>, <code>--input</code>.</li>
+</ul>
+<h3 id="goal-export">goal export<a class="headerlink" href="#goal-export" title="Permanent link">#</a></h3>
+<p>Exports a goal's verified record, with the book deliveries it names, as JSON, YAML or HTML.</p>
+<ul>
+<li>Optional <code>--revision</code>, <code>&lt;goal&gt;</code>.</li>
+</ul>
+<h3 id="goal-list">goal list<a class="headerlink" href="#goal-list" title="Permanent link">#</a></h3>
+<p>Lists goals newest first, a page at a time, or those of one agent session.</p>
+<ul>
+<li>Optional <code>--session-id</code>, <code>--cursor</code>, <code>--limit</code>, <code>--page-size</code>, <code>--page-token</code>, <code>--task</code>.</li>
+</ul>
+<h3 id="goal-narrative">goal narrative<a class="headerlink" href="#goal-narrative" title="Permanent link">#</a></h3>
+<p>Shows a goal's saved revision as recorded, without re-verifying its evidence.</p>
+<ul>
+<li>Optional <code>--revision</code>, <code>&lt;goal&gt;</code>, <code>--seen</code>, <code>--wait-seconds</code>.</li>
+</ul>
+<h3 id="goal-note">goal note<a class="headerlink" href="#goal-note" title="Permanent link">#</a></h3>
+<p>Records a decision, conclusion or open hypothesis in the goal's record.</p>
+<ul>
+<li>Required <code>--reason</code>, <code>--file</code>.</li>
+<li>Optional <code>--revision</code>, <code>&lt;goal&gt;</code>.</li>
+</ul>
+<h3 id="goal-open">goal open<a class="headerlink" href="#goal-open" title="Permanent link">#</a></h3>
+<p>Opens a goal from its declaration and binds this agent session to it; the Host mints a new goal's id, and a goal_id opens only an existing goal.</p>
+<ul>
+<li>Required <code>--file</code>.</li>
+<li>Optional <code>--reason</code>, <code>--from-step</code>, <code>&lt;goal&gt;</code>, <code>--opening-asks</code>, <code>--sentence</code>.</li>
+</ul>
+<h3 id="goal-profile">goal profile<a class="headerlink" href="#goal-profile" title="Permanent link">#</a></h3>
+<p>Reads recorded stage times and coverage for a goal.</p>
+<ul>
+<li>Optional <code>--revision</code>, <code>&lt;goal&gt;</code>.</li>
+</ul>
+<h3 id="goal-reference">goal reference<a class="headerlink" href="#goal-reference" title="Permanent link">#</a></h3>
+<p>Verifies one named reference of an exact saved goal revision at its owner.</p>
+<ul>
+<li>Required <code>--revision</code>, <code>--reference</code>.</li>
+</ul>
+<h3 id="goal-revise">goal revise<a class="headerlink" href="#goal-revise" title="Permanent link">#</a></h3>
+<p>Revises an open goal's declaration with a reason; a changed objective marks earlier evidence post hoc.</p>
+<ul>
+<li>Required <code>--reason</code>, <code>--file</code>.</li>
+<li>Optional <code>--revision</code>, <code>&lt;goal&gt;</code>.</li>
+</ul>
+<h3 id="goal-schema">goal schema<a class="headerlink" href="#goal-schema" title="Permanent link">#</a></h3>
+<p>Prints the goal declaration, reference, note and submission schemas, with a starter declaration.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="goal-show">goal show<a class="headerlink" href="#goal-show" title="Permanent link">#</a></h3>
+<p>Shows a goal's latest or a chosen revision, re-verifying every reference at its owner.</p>
+<ul>
+<li>Optional <code>--revision</code>, <code>&lt;goal&gt;</code>.</li>
+</ul>
+<h3 id="goal-submit">goal submit<a class="headerlink" href="#goal-submit" title="Permanent link">#</a></h3>
+<p>Submits the completion document; the Host seals the goal complete or lists what is missing.</p>
+<ul>
+<li>Required <code>--file</code>.</li>
+<li>Optional <code>--revision</code>, <code>&lt;goal&gt;</code>.</li>
+</ul>
+<h3 id="goal-take">goal take<a class="headerlink" href="#goal-take" title="Permanent link">#</a></h3>
+<p>Goes on with a research begun in another app or an earlier conversation: with no id, lists the works that can be gone on with; with an id, or its last eight characters, binds this agent session to it and says what is done, what failed and what is left.</p>
+<ul>
+<li>Optional <code>--goal</code>, <code>&lt;id&gt;</code>.</li>
+</ul>
+<h3 id="recovery-list">recovery list<a class="headerlink" href="#recovery-list" title="Permanent link">#</a></h3>
+<p>Reads every unfinished Task: liveness, stages, kept work, incidents and permitted recovery.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="recovery-run">recovery run<a class="headerlink" href="#recovery-run" title="Permanent link">#</a></h3>
+<p>Resumes a Task that needs recovery, or retries a blocked study whose artifact was repaired.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--expected</code>.</li>
+</ul>
+<h3 id="recovery-show">recovery show<a class="headerlink" href="#recovery-show" title="Permanent link">#</a></h3>
+<p>Shows what stopped a Task, what stays verified and what recovery its owner permits.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+</ul>
+<h3 id="reflection-read">reflection read<a class="headerlink" href="#reflection-read" title="Permanent link">#</a></h3>
+<p>Reads the recorded digest of one closed question.</p>
+<ul>
+<li>Supply one set of arguments (<code>--goal</code>) or (<code>--road-id</code>) or (<code>--task</code>).</li>
+</ul>
+<h3 id="road-cancel">road cancel<a class="headerlink" href="#road-cancel" title="Permanent link">#</a></h3>
+<p>Ends a road CANCELLED and asks its running step's Task to stop at its safe point; finished steps stay for a later road.</p>
+<ul>
+<li>Required <code>&lt;road-id&gt;</code>.</li>
+</ul>
+<h3 id="road-propose">road propose<a class="headerlink" href="#road-propose" title="Permanent link">#</a></h3>
+<p>Shows a registered road for these inputs: its steps, their kinds and operations, and its id when it is already approved; given a bundle folder, the road whose briefs named it and the answers that road still awaits.</p>
+<ul>
+<li>Required <code>&lt;road&gt;</code>.</li>
+<li>Optional <code>--dir</code>, <code>--road-inputs</code>.</li>
+</ul>
+<h3 id="road-run">road run<a class="headerlink" href="#road-run" title="Permanent link">#</a></h3>
+<p>Approves or joins a road and walks it on the Host; answers at its next checkpoint (JUDGEMENT, PERSON_DECISION, REFUSED, ENDED), past the one --road-checkpoint names when no decision is sent, or STILL_RUNNING at --max-wait.</p>
+<ul>
+<li>Optional <code>--road</code>, <code>--road-checkpoint</code>, <code>--road-decision</code>, <code>--road-id</code>, <code>--road-inputs</code>, <code>--wait-seconds</code>, <code>--thread</code>.</li>
+</ul>
+<h3 id="session-usage">session usage<a class="headerlink" href="#session-usage" title="Permanent link">#</a></h3>
+<p>Reads the bound conversations' numerical native telemetry from the catalog; nothing else runs, and reading off reads nothing.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="task-cancel">task cancel<a class="headerlink" href="#task-cancel" title="Permanent link">#</a></h3>
+<p>Requests cancellation of a Task, optionally against the Task version you read.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--expected</code>.</li>
+</ul>
+<h3 id="task-list">task list<a class="headerlink" href="#task-list" title="Permanent link">#</a></h3>
+<p>Lists the workspace's Tasks with their states, or one agent session's, a page at a time.</p>
+<ul>
+<li>Optional <code>--session-id</code>, <code>--cursor</code>, <code>--limit</code>.</li>
+</ul>
+<h3 id="task-show">task show<a class="headerlink" href="#task-show" title="Permanent link">#</a></h3>
+<p>Shows one Task's state, stages, timing and incident; may wait for it to move on.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--until-offered</code>, <code>--section</code>, <code>--wait-seconds</code>.</li>
+</ul>
+<h3 id="workspace-show">workspace show<a class="headerlink" href="#workspace-show" title="Permanent link">#</a></h3>
+<p>Shows the workspace's inputs, recent studies and Tasks, data state, and next steps.</p>
+<p>This command has no command-specific arguments.</p>
+<ul>
+<li>Use it — Confirm the workspace and see what it holds before starting research.</li>
+<li>Other cases — Use data show for the market views and their columns.</li>
+<li>Next — Run data show to choose a view to query.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 开始研究前，确认当前工作区及其已有内容。
+- 其他情形 — 若需查看市场数据视图及字段，请用 data show。
+- 后续步骤 — 用 data show 选定要查询的视图。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice workspace show</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "execution_mode": "RESEARCH_PREPARATION",
+  "installed_strategies": []
+}</code></pre>
+<h2 id="studies-factor-then-alpha-risk-beside-them">Studies: Factor, then Alpha; Risk beside them<a class="headerlink" href="#studies-factor-then-alpha-risk-beside-them" title="Permanent link">#</a></h2>
+<h3 id="candidate-compare">candidate compare<a class="headerlink" href="#candidate-compare" title="Permanent link">#</a></h3>
+<p>Compares two saved Alpha candidates from stored evidence; names no winner, recomputes nothing.</p>
+<ul>
+<li>Required <code>--left-candidate</code>, <code>--left</code>, <code>--right-candidate</code>, <code>--right</code>.</li>
+</ul>
+<h3 id="curation-show">curation show<a class="headerlink" href="#curation-show" title="Permanent link">#</a></h3>
+<p>Shows a completed Factor study's curation choices and what a decision must name.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+</ul>
+<h3 id="curation-submit">curation submit<a class="headerlink" href="#curation-submit" title="Permanent link">#</a></h3>
+<p>Records a Factor study's curation decision: which factors go on, and why; no Task.</p>
+<ul>
+<li>Required <code>--file</code>, <code>&lt;task&gt;</code>.</li>
+</ul>
+<h3 id="declaration-convert">declaration convert<a class="headerlink" href="#declaration-convert" title="Permanent link">#</a></h3>
+<p>Converts a declaration between JSON and YAML; admits no plan or Task.</p>
+<ul>
+<li>Required <code>--file</code>.</li>
+</ul>
+<h3 id="feature-activate">feature activate<a class="headerlink" href="#feature-activate" title="Permanent link">#</a></h3>
+<p>Activates a reviewed formula factor into the workspace's daily feature catalog.</p>
+<ul>
+<li>Required <code>&lt;factor&gt;</code>, <code>--plan</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="feature-controls">feature controls<a class="headerlink" href="#feature-controls" title="Permanent link">#</a></h3>
+<p>Shows the formula language, admitted recipes and an editable feature declaration for an input.</p>
+<ul>
+<li>Required <code>--binding</code>.</li>
+<li>Optional <code>--plan</code>.</li>
+</ul>
+<h3 id="feature-deactivate">feature deactivate<a class="headerlink" href="#feature-deactivate" title="Permanent link">#</a></h3>
+<p>Removes an activated formula factor from the workspace's daily feature catalog.</p>
+<ul>
+<li>Required <code>&lt;factor&gt;</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="feature-list">feature list<a class="headerlink" href="#feature-list" title="Permanent link">#</a></h3>
+<p>Lists the formula factors the workspace's plans declare, with activation and latest trial.</p>
+<ul>
+<li>Optional <code>--page</code>.</li>
+</ul>
+<h3 id="feature-plan">feature plan<a class="headerlink" href="#feature-plan" title="Permanent link">#</a></h3>
+<p>Plans a feature change from its declaration and saves the plan; nothing is built.</p>
+<ul>
+<li>Required <code>--file</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="feature-review">feature review<a class="headerlink" href="#feature-review" title="Permanent link">#</a></h3>
+<p>Shows a formula factor's review packet: contract, trials, build coverage and activation.</p>
+<ul>
+<li>Required <code>&lt;factor&gt;</code>, <code>--plan</code>.</li>
+</ul>
+<h3 id="feature-run">feature run<a class="headerlink" href="#feature-run" title="Permanent link">#</a></h3>
+<p>Builds a planned feature's raw or preprocessed values as a Task.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--output-dir</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="feature-show">feature show<a class="headerlink" href="#feature-show" title="Permanent link">#</a></h3>
+<p>Shows a feature build Task: its verified columns, counts and what they can feed.</p>
+<ul>
+<li>Required <code>--task</code>.</li>
+</ul>
+<p>Shows a saved feature plan: its changes, work and next requests.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+</ul>
+<h3 id="foundation-draft">foundation draft<a class="headerlink" href="#foundation-draft" title="Permanent link">#</a></h3>
+<p>Drafts the Alpha declaration that builds on a sealed Foundation.</p>
+<ul>
+<li>Required <code>&lt;admission&gt;</code>.</li>
+</ul>
+<h3 id="foundation-export">foundation export<a class="headerlink" href="#foundation-export" title="Permanent link">#</a></h3>
+<p>Exports a sealed Foundation admission as JSON.</p>
+<ul>
+<li>Required <code>&lt;admission&gt;</code>.</li>
+</ul>
+<h3 id="foundation-list">foundation list<a class="headerlink" href="#foundation-list" title="Permanent link">#</a></h3>
+<p>Lists Foundation admissions with each current, historical or refused read.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="foundation-preview">foundation preview<a class="headerlink" href="#foundation-preview" title="Permanent link">#</a></h3>
+<p>Previews the Foundation a curated Factor study would seal; nothing is sealed.</p>
+<ul>
+<li>Required <code>--receipt</code>, <code>--binding</code>, <code>--input</code>, <code>--task</code>.</li>
+</ul>
+<h3 id="foundation-seal">foundation seal<a class="headerlink" href="#foundation-seal" title="Permanent link">#</a></h3>
+<p>Seals the Foundation admission just previewed, named by its admission hash.</p>
+<ul>
+<li>Required <code>&lt;admission&gt;</code>.</li>
+</ul>
+<h3 id="foundation-show">foundation show<a class="headerlink" href="#foundation-show" title="Permanent link">#</a></h3>
+<p>Shows one sealed Foundation by its admission hash, read from its recorded graph.</p>
+<ul>
+<li>Required <code>&lt;admission&gt;</code>.</li>
+</ul>
+<h3 id="foundation-summary">foundation summary<a class="headerlink" href="#foundation-summary" title="Permanent link">#</a></h3>
+<p>Reads one sealed admission's label metadata without verifying its source graph.</p>
+<ul>
+<li>Required <code>--admission</code>.</li>
+</ul>
+<h3 id="handoff-preview">handoff preview<a class="headerlink" href="#handoff-preview" title="Permanent link">#</a></h3>
+<p>Previews the Alpha declaration built on a curated Factor decision; nothing is planned or run.</p>
+<ul>
+<li>Required <code>--receipt</code>, <code>--task</code>.</li>
+<li>Optional <code>--file</code>, <code>--binding</code>, <code>--input</code>.</li>
+</ul>
+<h3 id="model-activate">model activate<a class="headerlink" href="#model-activate" title="Permanent link">#</a></h3>
+<p>Activates a reviewed Alpha model for this workspace's research.</p>
+<ul>
+<li>Required <code>&lt;model&gt;</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="model-deactivate">model deactivate<a class="headerlink" href="#model-deactivate" title="Permanent link">#</a></h3>
+<p>Removes an activated Alpha model from this workspace's catalog.</p>
+<ul>
+<li>Required <code>&lt;model&gt;</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="model-list">model list<a class="headerlink" href="#model-list" title="Permanent link">#</a></h3>
+<p>Lists installed and extension Alpha models, each with its review packet.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="plugin-list">plugin list<a class="headerlink" href="#plugin-list" title="Permanent link">#</a></h3>
+<p>Lists each installed capability: its plugin, effect, state and input schema.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="plugin-run">plugin run<a class="headerlink" href="#plugin-run" title="Permanent link">#</a></h3>
+<p>Runs one installed capability with parameters its input schema admits; answers its receipt.</p>
+<ul>
+<li>Required <code>&lt;capability&gt;</code>.</li>
+<li>Optional <code>--params</code>.</li>
+</ul>
+<h3 id="study-compare">study compare<a class="headerlink" href="#study-compare" title="Permanent link">#</a></h3>
+<p>Compares two completed Portfolio books on the same input and support; names no winner.</p>
+<ul>
+<li>Required <code>--left</code>, <code>--right</code>.</li>
+<li>Optional <code>--session</code>.</li>
+</ul>
+<h3 id="study-continue">study continue<a class="headerlink" href="#study-continue" title="Permanent link">#</a></h3>
+<p>Continues a saved study by drafting, planning and running its next version in one request.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--sentence</code>.</li>
+</ul>
+<h3 id="study-controls">study controls<a class="headerlink" href="#study-controls" title="Permanent link">#</a></h3>
+<p>Shows the controls and an editable declaration for a new study on a research input.</p>
+<ul>
+<li>Optional <code>--component</code>, <code>--kind</code>, <code>--preparation</code>, <code>--binding</code>, <code>--lifecycle</code>, <code>--input</code>.</li>
+</ul>
+<h3 id="study-draft">study draft<a class="headerlink" href="#study-draft" title="Permanent link">#</a></h3>
+<p>Copies a completed study's declaration for editing, onto its own input or a chosen one.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--binding</code>, <code>--input</code>.</li>
+</ul>
+<h3 id="study-export">study export<a class="headerlink" href="#study-export" title="Permanent link">#</a></h3>
+<p>Exports a verified study as JSON, YAML and HTML with an export hash.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--session</code>.</li>
+</ul>
+<h3 id="study-list">study list<a class="headerlink" href="#study-list" title="Permanent link">#</a></h3>
+<p>Lists every study Task with its kind, input and declared choices.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="study-plan">study plan<a class="headerlink" href="#study-plan" title="Permanent link">#</a></h3>
+<p>Plans a study from its declaration and keeps the plan for an hour; nothing runs.</p>
+<ul>
+<li>Optional <code>--receipt</code>, <code>--factor-study</code>, <code>--binding</code>, <code>--origin</code>, <code>--sentence</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>, <code>--input</code>.</li>
+<li>Required <code>--file</code>.</li>
+</ul>
+<h3 id="study-promote">study promote<a class="headerlink" href="#study-promote" title="Permanent link">#</a></h3>
+<p>Runs an explored study's declaration on its whole universe as a Task, or reuses it.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+</ul>
+<h3 id="study-run">study run<a class="headerlink" href="#study-run" title="Permanent link">#</a></h3>
+<p>Runs a kept plan as a Task, optionally testing a stated hypothesis.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--hypothesis</code>, <code>--sentence</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="study-show">study show<a class="headerlink" href="#study-show" title="Permanent link">#</a></h3>
+<p>Shows a kept plan by its hash: available, expired, invalid or missing, and what follows.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+</ul>
+<p>Shows a saved study verified against its sealed evidence, its standing first.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--session</code>.</li>
+</ul>
+<h3 id="study-summary">study summary<a class="headerlink" href="#study-summary" title="Permanent link">#</a></h3>
+<p>Shows a completed Alpha study's recorded model, training facts and metrics, without re-verifying evidence.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+</ul>
+<h3 id="study-verify">study verify<a class="headerlink" href="#study-verify" title="Permanent link">#</a></h3>
+<p>Checks a saved study still matches the installed code and evidence; recomputes nothing, admits no Task.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+</ul>
+<h3 id="study-verify-all">study verify-all<a class="headerlink" href="#study-verify-all" title="Permanent link">#</a></h3>
+<p>Verifies every saved study's sealed evidence in full, as a Task that yields to waiting work.</p>
+<ul>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="training-plan">training plan<a class="headerlink" href="#training-plan" title="Permanent link">#</a></h3>
+<p>Plans model inputs for a component on a research input; fitting and validation follow in the Alpha study.</p>
+<ul>
+<li>Required <code>--component</code>, <code>--input</code>.</li>
+<li>Optional <code>--binding</code>, <code>--lifecycle</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="training-run">training run<a class="headerlink" href="#training-run" title="Permanent link">#</a></h3>
+<p>Prepares planned model inputs as a Task, or reuses them; no model is fit or validated.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="training-show">training show<a class="headerlink" href="#training-show" title="Permanent link">#</a></h3>
+<p>Shows the model-input preparation Task, sources and support; fitting and validation are later Alpha study work.</p>
+<ul>
+<li>Required <code>--task</code>.</li>
+</ul>
+<h3 id="trial-list">trial list<a class="headerlink" href="#trial-list" title="Permanent link">#</a></h3>
+<p>Lists feature trials with their state and current step.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="trial-run">trial run<a class="headerlink" href="#trial-run" title="Permanent link">#</a></h3>
+<p>Starts or reopens a trial: builds a planned feature, screens it, reruns a finished study.</p>
+<ul>
+<li>Required <code>--plan</code>, <code>--task</code>.</li>
+</ul>
+<h3 id="trial-show">trial show<a class="headerlink" href="#trial-show" title="Permanent link">#</a></h3>
+<p>Shows a feature trial's steps and, once complete, its comparison; changes nothing.</p>
+<ul>
+<li>Required <code>&lt;trial&gt;</code>.</li>
+</ul>
+<h2 id="small-questions-answered-in-seconds">Small questions, answered in seconds<a class="headerlink" href="#small-questions-answered-in-seconds" title="Permanent link">#</a></h2>
+<h3 id="analyze-compare">analyze compare<a class="headerlink" href="#analyze-compare" title="Permanent link">#</a></h3>
+<p>Which did better, and is the difference real?</p>
+<ul>
+<li>Required <code>&lt;names&gt;</code>.</li>
+<li>Optional <code>--since</code>.</li>
+<li><code>&lt;names&gt;</code> — One to five: a company's symbol or name, <code>SPY</code>, <code>book</code> (the strategy at work), <code>strategy:&lt;name&gt;</code>, <code>sector:&lt;name&gt;</code>.</li>
+<li>
+<p><code>--since</code> — The day to count from, at its close (YYYY-MM-DD).</p>
+</li>
+<li>
+<p>Use it — Compare returns and risk for several subjects on a shared period.</p>
+</li>
+<li>Other cases — Use analyze look to examine one share’s recent movement.</li>
+<li>Next — Use analyze relate to check co-movement.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 在同一时间区间比较多个标的的收益与风险。
+- 其他情形 — 若需细看一只股票的近期走势，请用 analyze look。
+- 后续步骤 — 用 analyze relate 查看各标的之间的联动。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice analyze compare EXA EXB</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "subjects.0.figures.return.value": 0.035874,
+  "subjects.0.name": "EXA",
+  "subjects.1.figures.return.value": 0.050466,
+  "subjects.1.name": "EXB",
+  "subjects.1.verdict": "not told apart"
+}</code></pre>
+<h3 id="analyze-foretell">analyze foretell<a class="headerlink" href="#analyze-foretell" title="Permanent link">#</a></h3>
+<p>How far may it move next, and how sure is that?</p>
+<ul>
+<li>Required <code>&lt;names&gt;</code>.</li>
+<li>Optional <code>--ahead</code>.</li>
+<li><code>--ahead</code> — How far: <code>day</code> (the next session), <code>week</code> (5 sessions) or <code>month</code> (21); left out, <code>day</code>.</li>
+<li>
+<p><code>&lt;names&gt;</code> — One to five: a company's symbol or name, <code>SPY</code>, <code>book</code> (the strategy at work), <code>strategy:&lt;name&gt;</code>, <code>sector:&lt;name&gt;</code>.</p>
+</li>
+<li>
+<p>Use it — Measure what the workspace can support about a named subject’s forward returns.</p>
+</li>
+<li>Other cases — Use analyze look to review observed performance.</li>
+<li>Next — Read the reported coverage before drawing a conclusion.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 基于工作区证据，评估指定标的的未来收益。
+- 其他情形 — 若需查看已发生的收益，请用 analyze look。
+- 后续步骤 — 先检查返回结果中的样本覆盖情况，再作判断。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice analyze foretell EXA --ahead week</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "subjects.0.figures.high_price.value": 120.71,
+  "subjects.0.figures.low_price.value": 113.11,
+  "subjects.0.name": "EXA",
+  "subjects.0.settles": "2026-08-07"
+}</code></pre>
+<h3 id="analyze-look">analyze look<a class="headerlink" href="#analyze-look" title="Permanent link">#</a></h3>
+<p>How has it done, and how does it move?</p>
+<ul>
+<li>Required <code>&lt;names&gt;</code>.</li>
+<li>Optional <code>--amount</code>, <code>--since</code>.</li>
+<li><code>--amount</code> — Dollars put in at that close, to say what they are worth now. above 0</li>
+<li><code>&lt;names&gt;</code> — One to five: a company's symbol or name, <code>SPY</code>, <code>book</code> (the strategy at work), <code>strategy:&lt;name&gt;</code>, <code>sector:&lt;name&gt;</code>.</li>
+<li>
+<p><code>--since</code> — The day to count from, at its close (YYYY-MM-DD).</p>
+</li>
+<li>
+<p>Use it — Inspect a share’s returns and recent price movement.</p>
+</li>
+<li>Other cases — Use analyze compare to compare several shares on common dates.</li>
+<li>Next — Use analyze relate to check what moves with it.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 查看个股收益和近期价格波动。
+- 其他情形 — 若需按相同日期比较多只股票，请用 analyze compare。
+- 后续步骤 — 用 analyze relate 查看与该股同向或反向变动的标的。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice analyze look EXA</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "status": "ANALYZE_LOOK",
+  "subjects.0.figures.return": {
+    "count": 252,
+    "from": "2025-07-30",
+    "through": "2026-07-31",
+    "unit": "fraction",
+    "value": 0.035874
+  },
+  "subjects.0.name": "EXA"
+}</code></pre>
+<h3 id="analyze-relate">analyze relate<a class="headerlink" href="#analyze-relate" title="Permanent link">#</a></h3>
+<p>What does it move with, and has that changed?</p>
+<ul>
+<li>Required <code>&lt;names&gt;</code>.</li>
+<li>Optional <code>--since</code>.</li>
+<li><code>&lt;names&gt;</code> — One to five: a company's symbol or name, <code>SPY</code>, <code>book</code> (the strategy at work), <code>strategy:&lt;name&gt;</code>, <code>sector:&lt;name&gt;</code>.</li>
+<li>
+<p><code>--since</code> — The day to count from, at its close (YYYY-MM-DD).</p>
+</li>
+<li>
+<p>Use it — Check how daily returns have moved together.</p>
+</li>
+<li>Other cases — Use analyze compare for returns and risk side by side.</li>
+<li>Next — Use analyze table to construct a further test from dated rows.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 查看标的日收益的联动关系。
+- 其他情形 — 若需并列查看收益与风险，请用 analyze compare。
+- 后续步骤 — 如需用逐日记录做进一步检验，请用 analyze table。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice analyze relate EXA EXB</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "subjects.0.name": "EXA",
+  "subjects.2.figures.correlation": {
+    "count": 252,
+    "from": "2025-07-30",
+    "through": "2026-07-31",
+    "unit": "ratio",
+    "value": -0.0257
+  },
+  "subjects.2.name": "EXB"
+}</code></pre>
+<h3 id="analyze-table">analyze table<a class="headerlink" href="#analyze-table" title="Permanent link">#</a></h3>
+<p>Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.</p>
+<ul>
+<li>Required <code>&lt;rows-from&gt;</code>.</li>
+<li>Optional <code>--keep-always</code>, <code>--save-as</code>, <code>--steps</code>.</li>
+<li><code>--keep-always</code> — With --save-as, keep the saved table indefinitely instead of seven days.</li>
+<li><code>&lt;rows-from&gt;</code> — What the table begins from: the name of one kept here, a SELECT over the views <code>data show</code> lists with <code>symbol</code> and <code>day</code> among its columns, or the full path of a CSV or Parquet file.</li>
+<li><code>--save-as</code> — The name to keep the table under, for a later question to begin from.</li>
+<li>
+<p><code>--steps</code> — Steps in order: transform adds columns, describe reads columns and optional expected keys, sort groups by a signal and test compares outcomes or tests the last sort's spread in a regime.</p>
+</li>
+<li>
+<p>Use it — Run a sequence of analysis steps on dated rows.</p>
+</li>
+<li>Other cases — Use data ask if a read-only query answers the question.</li>
+<li>Next — Use --save-as to keep the table for a later analysis.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 对带日期的记录依次执行分析步骤。
+- 其他情形 — 若只读查询即可回答问题，请用 data ask。
+- 后续步骤 — 若后续分析需要复用结果，请用 --save-as 保存表格。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice analyze table 'SELECT symbol, day, close FROM price ORDER BY symbol, day LIMIT 10' --steps '[{"do":"describe","columns":["close"]}]'</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "found.0.columns.close.mean": 101.376,
+  "found.0.do": "describe",
+  "table.rows": 10
+}</code></pre>
+<h2 id="portfolio">Portfolio<a class="headerlink" href="#portfolio" title="Permanent link">#</a></h2>
+<h3 id="book-draft">book draft<a class="headerlink" href="#book-draft" title="Permanent link">#</a></h3>
+<p>Drafts a Portfolio book declaration from one candidate of a completed Alpha study.</p>
+<ul>
+<li>Required <code>--candidate</code>, <code>--task</code>.</li>
+</ul>
+<h3 id="book-export">book export<a class="headerlink" href="#book-export" title="Permanent link">#</a></h3>
+<p>Exports one delivery report binding a selected book with its comparison, Risk link and review.</p>
+<ul>
+<li>Optional <code>--commentary</code>, <code>--question</code>, <code>--left</code>, <code>--review</code>, <code>--right</code>, <code>--risk-report</code>.</li>
+<li>Supply one set of arguments (<code>--task</code> and <code>--receipt</code> and <code>--session</code>) or (<code>--update</code> and <code>--update-publication</code> and <code>--basis</code>).</li>
+</ul>
+<h3 id="portfolio-risk">portfolio risk<a class="headerlink" href="#portfolio-risk" title="Permanent link">#</a></h3>
+<p>Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--beside</code>.</li>
+<li><code>--beside</code> — The Task of another dated update, whose own whole answer stands under <code>beside</code>.</li>
+<li>
+<p><code>&lt;task&gt;</code> — The Task, by its id.</p>
+</li>
+<li>
+<p>Use it — Read a book's risk using the Task ID from a dated Portfolio update.</p>
+</li>
+<li>Other cases — Use analyze relate to compare the underlying names’ returns.</li>
+<li>Next — Read the Task’s record for the inputs and decisions behind the result.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 使用组合更新的任务 ID 查看对应日期的组合风险。
+- 其他情形 — 若需比较成分标的的收益联动，请用 analyze relate。
+- 后续步骤 — 查看任务记录，了解结果依据的输入和决策。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice portfolio risk a1fa0001-000</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "companies": 2,
+  "covered_weight": 1.0,
+  "risk_as_of": "2026-07-31",
+  "status": "BOOK_RISK"
+}</code></pre>
+<h3 id="portfolio-show">portfolio show<a class="headerlink" href="#portfolio-show" title="Permanent link">#</a></h3>
+<p>Reads one exact book's saved report or latest Forward composite.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--performance</code>, <code>--portfolio-scope</code>, <code>--session</code>.</li>
+</ul>
+<h3 id="release-freeze">release freeze<a class="headerlink" href="#release-freeze" title="Permanent link">#</a></h3>
+<p>Freezes a saved development result, by its hash, as a candidate for finalization.</p>
+<ul>
+<li>Required <code>--result</code>.</li>
+</ul>
+<h3 id="release-show">release show<a class="headerlink" href="#release-show" title="Permanent link">#</a></h3>
+<p>Shows a frozen candidate's release state and next permitted action; grants nothing.</p>
+<ul>
+<li>Required <code>&lt;candidate&gt;</code>.</li>
+</ul>
+<h3 id="result-compare">result compare<a class="headerlink" href="#result-compare" title="Permanent link">#</a></h3>
+<p>Compares two saved installed-strategy results: which controls differ and how metrics compare; no winner.</p>
+<ul>
+<li>Required <code>--left</code>, <code>--right</code>.</li>
+</ul>
+<h3 id="result-export">result export<a class="headerlink" href="#result-export" title="Permanent link">#</a></h3>
+<p>Returns the export manifest of a saved result; recomputes nothing.</p>
+<ul>
+<li>Required <code>&lt;result&gt;</code>.</li>
+</ul>
+<h3 id="result-list">result list<a class="headerlink" href="#result-list" title="Permanent link">#</a></h3>
+<p>Lists result metadata, for one Task when selected; opens no reports.</p>
+<ul>
+<li>Optional <code>--task</code>.</li>
+</ul>
+<h3 id="result-show">result show<a class="headerlink" href="#result-show" title="Permanent link">#</a></h3>
+<p>Opens a saved result's report: window, book, controls and readouts; reruns nothing.</p>
+<ul>
+<li>Required <code>&lt;result&gt;</code>.</li>
+<li>Optional <code>--session</code>.</li>
+</ul>
+<h3 id="risk-link-add">risk-link add<a class="headerlink" href="#risk-link-add" title="Permanent link">#</a></h3>
+<p>Attaches a completed Risk study's report to a Portfolio book as evidence; weights unchanged.</p>
+<ul>
+<li>Required <code>--risk-study</code>, <code>--task</code>.</li>
+<li>Optional <code>--scope</code>.</li>
+</ul>
+<h3 id="risk-link-export">risk-link export<a class="headerlink" href="#risk-link-export" title="Permanent link">#</a></h3>
+<p>Exports one linked Risk report of a Portfolio book as HTML with its hash.</p>
+<ul>
+<li>Required <code>--risk-report</code>, <code>--task</code>.</li>
+</ul>
+<h3 id="risk-link-list">risk-link list<a class="headerlink" href="#risk-link-list" title="Permanent link">#</a></h3>
+<p>Lists the Risk reports linked to a Portfolio book, each with its export request.</p>
+<ul>
+<li>Required <code>--task</code>.</li>
+</ul>
+<h3 id="strategy-activate">strategy activate<a class="headerlink" href="#strategy-activate" title="Permanent link">#</a></h3>
+<p>Runs eligible installed research strategies forward in Daily with the sizing of their selected Portfolio book when one is installed.</p>
+<ul>
+<li>Required <code>&lt;task&gt;</code>.</li>
+<li>Optional <code>--dir</code>, <code>--person-said</code>.</li>
+</ul>
+<h3 id="strategy-check">strategy check<a class="headerlink" href="#strategy-check" title="Permanent link">#</a></h3>
+<p>Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change.</p>
+<ul>
+<li>
+<p><code>&lt;name&gt;</code> — The strategy: its file's name in the workspace's strategies/, without .py.</p>
+</li>
+<li>
+<p>Use it — Check that a strategy file can load and run on a small guarded sample.</p>
+</li>
+<li>Other cases — Use strategy judge to submit a checked file for evaluation.</li>
+<li>Next — Run strategy judge on the checked file.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 检查策略文件能否加载，并在受限环境的小样本上运行。
+- 其他情形 — 检查通过后，如需正式评估，请用 strategy judge。
+- 后续步骤 — 用 strategy judge 评估检查通过的文件。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice strategy check example</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "sample.days": 12,
+  "status": "PASSED",
+  "strategy": "example"
+}</code></pre>
+<h3 id="strategy-controls">strategy controls<a class="headerlink" href="#strategy-controls" title="Permanent link">#</a></h3>
+<p>Shows the strategy-preparation declaration schema and the completed Alpha and Risk studies it can use.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="strategy-days">strategy days<a class="headerlink" href="#strategy-days" title="Permanent link">#</a></h3>
+<p>Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.</p>
+<ul>
+<li>Required <code>--first-day</code>, <code>--last-day</code>.</li>
+</ul>
+<h3 id="strategy-deactivate">strategy deactivate<a class="headerlink" href="#strategy-deactivate" title="Permanent link">#</a></h3>
+<p>Stops the strategy that runs, or the one named; its history stays readable; a person's.</p>
+<ul>
+<li>Optional <code>--person-said</code>, <code>&lt;package&gt;</code>.</li>
+</ul>
+<h3 id="strategy-deploy">strategy deploy<a class="headerlink" href="#strategy-deploy" title="Permanent link">#</a></h3>
+<p>Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.</p>
+<ul>
+<li>Required <code>&lt;strategy-name&gt;</code>.</li>
+<li>Optional <code>--dir</code>, <code>--person-said</code>, <code>--in-place-of</code>.</li>
+</ul>
+<h3 id="strategy-install">strategy install<a class="headerlink" href="#strategy-install" title="Permanent link">#</a></h3>
+<p>Installs a prepared strategy as non-default research in this workspace; the running service serves its packages at once.</p>
+<ul>
+<li>Required <code>--task</code>.</li>
+</ul>
+<h3 id="strategy-judge">strategy judge<a class="headerlink" href="#strategy-judge" title="Permanent link">#</a></h3>
+<p>Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.</p>
+<ul>
+<li>Required <code>&lt;strategy-file&gt;</code>.</li>
+<li>Optional <code>--changed-from</code>, <code>--sentence</code>, <code>--change</code>, <code>--considered</code>, <code>--tried-in-scripts</code>.</li>
+<li><code>--idea</code>, <code>--label</code>, <code>--chance</code>. Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.</li>
+<li><code>--changed-from</code> — The try this file was changed from, by the id its scorecard shows; a copy that <code>strategy new &lt;strategy_name&gt; --like &lt;strategy_file&gt;</code> made of a judged file needs none.</li>
+<li><code>--sentence</code> — The person's own sentence that asked for the work, as they typed it; never your wording.</li>
+<li><code>--chance</code> — The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1</li>
+<li><code>--change</code> — The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.</li>
+<li><code>--considered</code> — What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.</li>
+<li><code>&lt;strategy-file&gt;</code> — The file to judge: its name in the workspace's folder of its kind, without .py.</li>
+<li><code>--idea</code> — The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.</li>
+<li><code>--label</code> — A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.</li>
+<li>
+<p><code>--tried-in-scripts</code> — How many versions your scripts compared before this file was chosen, 0 where they chose nothing. from 0 to 1000000</p>
+</li>
+<li>
+<p>Use it — Enter a checked strategy for judgement or read its existing judgement.</p>
+</li>
+<li>Other cases — Use strategy check to validate the file before entering it.</li>
+<li>Next — Follow the Task if the answer starts one.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 提交已检查的策略进行评估，或读取现有评估。
+- 其他情形 — 提交前请先用 strategy check 验证文件。
+- 后续步骤 — 若返回结果启动了任务，请跟进该任务。
+- `--idea`, `--label`, `--chance`. 新评估须提供全部三项。三项均省略时可读取或继续同一文件内容的最近一次评估。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice strategy judge example --idea 'Hold the sample list' --label 'Example strategy' --chance 0.5</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "next_requests.status.operation": "STATUS",
+  "status": "ADMITTED"
+}</code></pre>
+<h3 id="strategy-new">strategy new<a class="headerlink" href="#strategy-new" title="Permanent link">#</a></h3>
+<p>Write a strategy's file that runs as it stands into the workspace's strategies folder; the author then writes what it holds each day.</p>
+<ul>
+<li><code>&lt;name&gt;</code> — The strategy: its file's name in the workspace's strategies/, without .py.</li>
+<li>
+<p><code>--like</code> — The working file to start from: a strategy of this workspace by its name, to change one thing in it, or one that ships: every name of the list held alike (hold-the-list), the 20 that rose most over a year in equal parts, the example a first use starts with (strongest-twenty), the 35, half in cash in rough times (momentum), or a ridge over every factor that learns each quarter (slow-ridge).</p>
+</li>
+<li>
+<p>Use it — Create a strategy file to edit, optionally from a working starter.</p>
+</li>
+<li>Other cases — Use strategy check if the file already exists.</li>
+<li>Next — Run strategy check after editing the file.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 新建可编辑的策略文件，也可从现有模板开始。
+- 其他情形 — 若策略文件已存在，请用 strategy check 检查。
+- 后续步骤 — 编辑后用 strategy check 检查文件。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice strategy new example --like hold-the-list</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "file": "strategies/example.py",
+  "status": "WRITTEN"
+}</code></pre>
+<h3 id="strategy-plan">strategy plan<a class="headerlink" href="#strategy-plan" title="Permanent link">#</a></h3>
+<p>Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.</p>
+<ul>
+<li>Required <code>--file</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="strategy-reproduce">strategy reproduce<a class="headerlink" href="#strategy-reproduce" title="Permanent link">#</a></h3>
+<p>Works a kept verdict out again from the prices known when it was judged and says whether it comes out the same; it enters no try and changes no result.</p>
+<ul>
+<li>Required <code>&lt;trial&gt;</code>.</li>
+</ul>
+<h3 id="strategy-run">strategy run<a class="headerlink" href="#strategy-run" title="Permanent link">#</a></h3>
+<p>Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies, as a Task.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="strategy-show">strategy show<a class="headerlink" href="#strategy-show" title="Permanent link">#</a></h3>
+<p>Shows a strategy preparation Task, what it prepared and what is still missing.</p>
+<ul>
+<li>Required <code>--task</code>.</li>
+</ul>
+<h3 id="strategy-watch">strategy watch<a class="headerlink" href="#strategy-watch" title="Permanent link">#</a></h3>
+<p>Compares settled results with each running strategy's historical range to show when a sustained shortfall began, with daily results for a named strategy.</p>
+<ul>
+<li>Optional <code>--package</code>.</li>
+<li>
+<p><code>--package</code> — The installed strategy package, by its id.</p>
+</li>
+<li>
+<p>Use it — Read the state of strategies the workspace tracks.</p>
+</li>
+<li>Other cases — Use strategy judge to evaluate an authored file before installation.</li>
+<li>Next — Open the record for the strategy you want to investigate.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 查看工作区所跟踪策略的当前状态。
+- 其他情形 — 若需在安装前评估策略文件，请用 strategy judge。
+- 后续步骤 — 打开待查策略对应的记录。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice strategy watch</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "status": "WATCHED",
+  "strategies": []
+}</code></pre>
+<h3 id="strategy-book-controls">strategy-book controls<a class="headerlink" href="#strategy-book-controls" title="Permanent link">#</a></h3>
+<p>Lists the controls of an installed strategy's Portfolio book, with defaults and limits.</p>
+<ul>
+<li>Optional <code>--package</code>.</li>
+</ul>
+<h3 id="strategy-book-preview">strategy-book preview<a class="headerlink" href="#strategy-book-preview" title="Permanent link">#</a></h3>
+<p>Previews an installed strategy's book from its controls: window, reuse and work; nothing runs.</p>
+<ul>
+<li>Required <code>--file</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="strategy-book-run">strategy-book run<a class="headerlink" href="#strategy-book-run" title="Permanent link">#</a></h3>
+<p>Runs an installed strategy's book from its controls, or reuses an identical saved result.</p>
+<ul>
+<li>Required <code>--file</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h2 id="evidence-and-cro">Evidence and CRO<a class="headerlink" href="#evidence-and-cro" title="Permanent link">#</a></h2>
+<h3 id="analyst-reads-set">analyst-reads set<a class="headerlink" href="#analyst-reads-set" title="Permanent link">#</a></h3>
+<p>Relays the person's answer on who reads a review's Analyst bundles; it stands for later reviews within the limits of the question they answered.</p>
+<ul>
+<li>Required <code>--bundles</code>, <code>--mode</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="analyst-reads-show">analyst-reads show<a class="headerlink" href="#analyst-reads-show" title="Permanent link">#</a></h3>
+<p>Shows how the lead reads a review's Analyst bundles, the person's standing answer, and the bundle count it covers.</p>
+<ul>
+<li>Optional <code>--bundles</code>, <code>--analyst-reads-bytes</code>, <code>--dir</code>.</li>
+</ul>
+<h3 id="bundle-prepare">bundle prepare<a class="headerlink" href="#bundle-prepare" title="Permanent link">#</a></h3>
+<p>Writes or continues a specialist's complete bundle in its own directory; names its answer file.</p>
+<ul>
+<li>Required <code>--role</code>, <code>--dir</code>.</li>
+<li>Optional <code>--unit</code>, <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--task</code>, <code>--tryout-ranking</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="bundle-submit">bundle submit<a class="headerlink" href="#bundle-submit" title="Permanent link">#</a></h3>
+<p>Submits an agent's answer to its bundle; the Host accepts it or names each problem.</p>
+<ul>
+<li>Required <code>--file</code>, <code>--dir</code>.</li>
+<li>Optional <code>--key</code>.</li>
+</ul>
+<h3 id="committee-ask-daily">committee ask-daily<a class="headerlink" href="#committee-ask-daily" title="Permanent link">#</a></h3>
+<p>Offers the person's Daily committee question without changing the workspace setting.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="committee-daily">committee daily<a class="headerlink" href="#committee-daily" title="Permanent link">#</a></h3>
+<p>Sets the person's relayed committee choice for later Daily dates without a floor, where off offers the PM's view and a committee on request, while existing floors continue to their reports and first use convenes its own committee.</p>
+<ul>
+<li>Required <code>--enabled</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="committee-open">committee open<a class="headerlink" href="#committee-open" title="Permanent link">#</a></h3>
+<p>Opens the investment committee on a date's published positions, or reads the one open; offers each member's bundle, which <code>bundle prepare</code> writes into a new, empty or matching directory.</p>
+<ul>
+<li>Required <code>--update</code>.</li>
+</ul>
+<h3 id="committee-show">committee show<a class="headerlink" href="#committee-show" title="Permanent link">#</a></h3>
+<p>Shows the committee's floor: its stage, members, tension points and the messages a member has not seen.</p>
+<ul>
+<li>Required <code>--update</code>.</li>
+<li>Optional <code>--key</code>, <code>--role</code>, <code>--seen</code>, <code>--wait-seconds</code>.</li>
+</ul>
+<h3 id="committee-submit">committee submit<a class="headerlink" href="#committee-submit" title="Permanent link">#</a></h3>
+<p>Sends one member's message to the committee's floor, checked by its rules.</p>
+<ul>
+<li>Required <code>--key</code>, <code>--file</code>, <code>--role</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="evidence-continue">evidence continue<a class="headerlink" href="#evidence-continue" title="Permanent link">#</a></h3>
+<p>Admits one more bounded source-reading session over a prepared packet, as a Task.</p>
+<ul>
+<li>Required <code>--continues</code>, <code>--spans</code>, <code>--session-limit</code>, <code>--task</code>, <code>--window-limit</code>.</li>
+<li>Optional <code>--unit</code>, <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="evidence-documents">evidence documents<a class="headerlink" href="#evidence-documents" title="Permanent link">#</a></h3>
+<p>Lists the workspace's retained SEC documents, newest first, a page at a time; fetches nothing.</p>
+<ul>
+<li>Optional <code>--page</code>.</li>
+</ul>
+<h3 id="evidence-export">evidence export<a class="headerlink" href="#evidence-export" title="Permanent link">#</a></h3>
+<p>Exports a published CRO review with its dossier and verified evidence spans.</p>
+<ul>
+<li>Optional <code>--citation-entity</code>, <code>--citation-page</code>, <code>--citation-unit</code>, <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--prior-review</code>, <code>--result</code>, <code>--review</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="evidence-install">evidence install<a class="headerlink" href="#evidence-install" title="Permanent link">#</a></h3>
+<p>Installs an Evidence source package in the running Host as a Task: its environment, model, acquisition, index and publication; served at once.</p>
+<ul>
+<li>Required <code>--setup</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="evidence-ledger">evidence ledger<a class="headerlink" href="#evidence-ledger" title="Permanent link">#</a></h3>
+<p>Reads a book's issuer-topic reading ledger from its sealed packets, twenty groups a page.</p>
+<ul>
+<li>Optional <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--page</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="evidence-packet">evidence packet<a class="headerlink" href="#evidence-packet" title="Permanent link">#</a></h3>
+<p>Delivers one prepared evidence packet for an Analyst, whole, in parts or as a chosen detail.</p>
+<ul>
+<li>Required <code>--task</code>.</li>
+<li>Optional <code>--context</code>, <code>--budget</code>, <code>--part</code>, <code>--detail</code>, <code>--unit</code>, <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--update-publication</code>, <code>--update</code>, <code>--view-entity-id</code>, <code>--view-from</code>, <code>--days</code>, <code>--view-to</code>, <code>--view-topic</code>.</li>
+</ul>
+<h3 id="evidence-preview">evidence preview<a class="headerlink" href="#evidence-preview" title="Permanent link">#</a></h3>
+<p>Previews a book's evidence preparation: scope, sources and prerequisites; no Task or acquisition.</p>
+<ul>
+<li>Optional <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>, <code>--result</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="evidence-quote">evidence quote<a class="headerlink" href="#evidence-quote" title="Permanent link">#</a></h3>
+<p>Opens filings a search found, or places a company on its list by a sentence its filing holds letter for letter.</p>
+<ul>
+<li>Required <code>--file</code>, <code>--search</code>.</li>
+</ul>
+<h3 id="evidence-refresh">evidence refresh<a class="headerlink" href="#evidence-refresh" title="Permanent link">#</a></h3>
+<p>Requests an evidence refresh; the product runs no model, so use <code>bundle prepare</code>.</p>
+<ul>
+<li>Optional <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="evidence-run">evidence run<a class="headerlink" href="#evidence-run" title="Permanent link">#</a></h3>
+<p>Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: acquires, reads and seals sources; no findings.</p>
+<ul>
+<li>Optional <code>--as-of</code>, <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--preparation</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>, <code>--result</code>, <code>--tryout-ranking</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="evidence-search">evidence search<a class="headerlink" href="#evidence-search" title="Permanent link">#</a></h3>
+<p>Asks the SEC's own full-text search which filings of a list of companies hold a phrase, and reads when each was accepted; opens the text of none.</p>
+<ul>
+<li>Required <code>--file</code>.</li>
+</ul>
+<h3 id="evidence-select">evidence select<a class="headerlink" href="#evidence-select" title="Permanent link">#</a></h3>
+<p>Records which published analysis a book's review reads; refuses one that is not eligible.</p>
+<ul>
+<li>Required <code>--analysis</code>.</li>
+<li>Optional <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="evidence-show">evidence show<a class="headerlink" href="#evidence-show" title="Permanent link">#</a></h3>
+<p>Shows a book's Evidence and CRO state, from preparation to published review.</p>
+<ul>
+<li>Optional <code>--citation-entity</code>, <code>--citation-page</code>, <code>--citation-unit</code>, <code>--detail</code>, <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--review</code>, <code>--update-publication</code>, <code>--update</code>, <code>--view-entity-id</code>, <code>--days</code>, <code>--view-topic</code>.</li>
+</ul>
+<h3 id="evidence-submit">evidence submit<a class="headerlink" href="#evidence-submit" title="Permanent link">#</a></h3>
+<p>Submits an Analyst's answer to a prepared packet; accepted findings publish as a Task.</p>
+<ul>
+<li>Required <code>--file</code>, <code>--context</code>, <code>--task</code>.</li>
+<li>Optional <code>--unit</code>, <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--tryout-ranking</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="evidence-consent-set">evidence-consent set<a class="headerlink" href="#evidence-consent-set" title="Permanent link">#</a></h3>
+<p>Sets the consent to official SEC acquisition: documents per issuer, in all, and bytes.</p>
+<ul>
+<li>Required <code>--per-issuer</code>.</li>
+<li>Optional <code>--bytes</code>, <code>--documents</code>, <code>--person-said</code>.</li>
+</ul>
+<h3 id="evidence-consent-show">evidence-consent show<a class="headerlink" href="#evidence-consent-show" title="Permanent link">#</a></h3>
+<p>Shows the consent to official SEC acquisition and the budget it admits.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="review-dossier">review dossier<a class="headerlink" href="#review-dossier" title="Permanent link">#</a></h3>
+<p>Delivers a book's CRO dossier and answer contract, in parts when it is large.</p>
+<ul>
+<li>Optional <code>--budget</code>, <code>--part</code>, <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--dossier</code>, <code>--read-at</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="review-finding">review finding<a class="headerlink" href="#review-finding" title="Permanent link">#</a></h3>
+<p>Delivers one CRO finding with its verified cited evidence.</p>
+<ul>
+<li>Required <code>&lt;finding&gt;</code>.</li>
+<li>Optional <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--dossier</code>, <code>--review</code>, <code>--read-at</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="review-request">review request<a class="headerlink" href="#review-request" title="Permanent link">#</a></h3>
+<p>Requests a CRO review of a book; the product runs no model, so use <code>bundle prepare</code>.</p>
+<ul>
+<li>Optional <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h3 id="review-submit">review submit<a class="headerlink" href="#review-submit" title="Permanent link">#</a></h3>
+<p>Submits a CRO's answer to its dossier; accepted risks publish as a Task.</p>
+<ul>
+<li>Required <code>--file</code>, <code>--dossier</code>, <code>--policy</code>, <code>--schema-hash</code>.</li>
+<li>Optional <code>--receipt</code>, <code>--study</code>, <code>--handoff</code>, <code>--session</code>, <code>--basis</code>, <code>--result</code>, <code>--read-at</code>, <code>--update-publication</code>, <code>--update</code>.</li>
+</ul>
+<h2 id="data-and-updates">Data and updates<a class="headerlink" href="#data-and-updates" title="Permanent link">#</a></h2>
+<h3 id="automation-set">automation set<a class="headerlink" href="#automation-set" title="Permanent link">#</a></h3>
+<p>Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.</p>
+<ul>
+<li>Optional <code>--person-said</code>.</li>
+<li>Supply one set of arguments (<code>--enabled</code> and <code>--packages</code>) or (<code>--package</code> and <code>--capital-usd</code>).</li>
+</ul>
+<h3 id="automation-show">automation show<a class="headerlink" href="#automation-show" title="Permanent link">#</a></h3>
+<p>Shows whether the daily research update is on, its packages and next due time.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="calibration-plan">calibration plan<a class="headerlink" href="#calibration-plan" title="Permanent link">#</a></h3>
+<p>Plans calibration of a package's Portfolio input from a published score snapshot; fits nothing.</p>
+<ul>
+<li>Required <code>--snapshot</code>, <code>--package</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="calibration-run">calibration run<a class="headerlink" href="#calibration-run" title="Permanent link">#</a></h3>
+<p>Prepares a package's Portfolio input from a calibration plan as a Task, or reuses it.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="calibration-show">calibration show<a class="headerlink" href="#calibration-show" title="Permanent link">#</a></h3>
+<p>Shows a calibration Task, or a strategy's latest, and the Portfolio input it published.</p>
+<ul>
+<li>Optional <code>--package</code>, <code>--task</code>.</li>
+</ul>
+<h3 id="data-update-confirm">data-update confirm<a class="headerlink" href="#data-update-confirm" title="Permanent link">#</a></h3>
+<p>Approves a proposed data change by plan hash, admitting its Task; <code>run</code> then applies it.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--later</code>, <code>--person-said</code>.</li>
+</ul>
+<h3 id="data-update-plan">data-update plan<a class="headerlink" href="#data-update-plan" title="Permanent link">#</a></h3>
+<p>Plans a data update: due source checks, Data and Feature upkeep, any membership change; fetches nothing.</p>
+<ul>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="data-update-run">data-update run<a class="headerlink" href="#data-update-run" title="Permanent link">#</a></h3>
+<p>Runs a planned data update as a Task, within the workspace's network access.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="data-update-show">data-update show<a class="headerlink" href="#data-update-show" title="Permanent link">#</a></h3>
+<p>Shows the workspace's data state and the latest data update Task, or the one named.</p>
+<ul>
+<li>Optional <code>--task</code>.</li>
+</ul>
+<h3 id="direction-keep">direction keep<a class="headerlink" href="#direction-keep" title="Permanent link">#</a></h3>
+<p>Keeps the person's own words on how research should go from now on, which every later research is handed as it opens; it grants nothing and starts nothing.</p>
+<ul>
+<li>Required <code>--said</code>.</li>
+</ul>
+<h3 id="direction-list">direction list<a class="headerlink" href="#direction-list" title="Permanent link">#</a></h3>
+<p>Lists what the person said of how research should go, in their own words: the directions that stand, the newest first, and those they took back.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="direction-take-back">direction take-back<a class="headerlink" href="#direction-take-back" title="Permanent link">#</a></h3>
+<p>Takes back a direction of the person's, by their own words: no later research is handed it, and it stays in the record.</p>
+<ul>
+<li>Required <code>--direction</code>, <code>--said</code>.</li>
+</ul>
+<h3 id="experience-about">experience about<a class="headerlink" href="#experience-about" title="Permanent link">#</a></h3>
+<p>Corrects what a recorded lesson is about, so that later work on the same finds it: the list given takes the place of the one it has.</p>
+<ul>
+<li>Required <code>--about</code>, <code>--lesson</code>.</li>
+</ul>
+<h3 id="experience-brief">experience brief<a class="headerlink" href="#experience-brief" title="Permanent link">#</a></h3>
+<p>Reads what to know before new work on a goal within a token budget at the chosen time, with current decisions and lessons ahead of saved reviews and the goal's own reviews ahead of reviews from goals of the same kind in the workspace.</p>
+<ul>
+<li>Required <code>--goal</code>.</li>
+<li>Optional <code>--budget</code>, <code>--known-at</code>.</li>
+</ul>
+<h3 id="experience-class">experience class<a class="headerlink" href="#experience-class" title="Permanent link">#</a></h3>
+<p>Reads every trial of a trial's class, across goals, workspaces and agents, as known at a time: each member and its measures, each metric's spread and the search's size.</p>
+<ul>
+<li>Required <code>--of-trial</code>.</li>
+<li>Optional <code>--known-at</code>, <code>--width</code>.</li>
+</ul>
+<h3 id="experience-list">experience list<a class="headerlink" href="#experience-list" title="Permanent link">#</a></h3>
+<p>Reads saved reviews alongside recorded trials, measures, conclusions and lessons.</p>
+<ul>
+<li>Optional <code>--hypothesis</code>, <code>--method</code>, <code>--from-workspace</code>, <code>--goal</code>, <code>--limit</code>.</li>
+</ul>
+<h3 id="experience-recall">experience recall<a class="headerlink" href="#experience-recall" title="Permanent link">#</a></h3>
+<p>Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.</p>
+<ul>
+<li>Required <code>--query</code>.</li>
+<li>Optional <code>--known-at</code>, <code>--limit</code>, <code>--from-workspace</code>.</li>
+</ul>
+<h3 id="experience-record">experience record<a class="headerlink" href="#experience-record" title="Permanent link">#</a></h3>
+<p>Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience, and each of its lessons stands by itself.</p>
+<ul>
+<li>Required <code>--file</code>, <code>--reviews</code>, <code>--verdict</code>.</li>
+</ul>
+<h3 id="experience-research">experience research<a class="headerlink" href="#experience-research" title="Permanent link">#</a></h3>
+<p>Reads a goal's research whole, as known at a time: its question, what it taught, and each strategy file or study tried for it, in order, with what it came to and the mark it had to pass; without a goal, the tries made for none.</p>
+<ul>
+<li>Optional <code>--known-at</code>, <code>--goal</code>.</li>
+</ul>
+<h3 id="experience-sql">experience sql<a class="headerlink" href="#experience-sql" title="Permanent link">#</a></h3>
+<p>Answers one read-only SELECT, as <code>data ask</code> does, over the history's views and the market's.</p>
+<ul>
+<li>Required <code>--statement</code>.</li>
+</ul>
+<h3 id="experience-weigh">experience weigh<a class="headerlink" href="#experience-weigh" title="Permanent link">#</a></h3>
+<p>Records what a later work or lesson found of an earlier lesson: that it says the same or stands apart after all, or that what it says holds or fails there, and why.</p>
+<ul>
+<li>Required <code>--by</code>, <code>--found</code>, <code>--lesson</code>, <code>--why</code>.</li>
+</ul>
+<h3 id="history-list">history list<a class="headerlink" href="#history-list" title="Permanent link">#</a></h3>
+<p>Lists past studies, installed results, updates and CRO reviews, a page at a time.</p>
+<ul>
+<li>Optional <code>--as-of</code>, <code>--cursor</code>, <code>--entry</code>, <code>--kind</code>, <code>--limit</code>, <code>--binding</code>, <code>--input</code>, <code>--package</code>.</li>
+</ul>
+<h3 id="input-confirm">input confirm<a class="headerlink" href="#input-confirm" title="Permanent link">#</a></h3>
+<p>Confirms a planned research input capture, which seals a new input version as a Task.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--person-said</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="input-list">input list<a class="headerlink" href="#input-list" title="Permanent link">#</a></h3>
+<p>Lists each research input and its versions, naming any that cannot be read.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="input-plan">input plan<a class="headerlink" href="#input-plan" title="Permanent link">#</a></h3>
+<p>Plans sealing a new version of a research input from the local sources; no network.</p>
+<ul>
+<li>Required <code>&lt;input&gt;</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="input-show">input show<a class="headerlink" href="#input-show" title="Permanent link">#</a></h3>
+<p>Shows an input capture Task and the input version it published.</p>
+<ul>
+<li>Required <code>--task</code>.</li>
+</ul>
+<h3 id="issue-confirm">issue confirm<a class="headerlink" href="#issue-confirm" title="Permanent link">#</a></h3>
+<p>Records a data issue's option; for a company the book holds, on a person's yes or grant.</p>
+<ul>
+<li>Required <code>&lt;case&gt;</code>, <code>--evidence-hash</code>, <code>--option-hash</code>, <code>--option</code>.</li>
+<li>Optional <code>--grant</code>, <code>--person-said</code>.</li>
+</ul>
+<h3 id="issue-delegate">issue delegate<a class="headerlink" href="#issue-delegate" title="Permanent link">#</a></h3>
+<p>Grants automation the right to confirm one option for a preparation blocked on data review.</p>
+<ul>
+<li>Required <code>&lt;case&gt;</code>, <code>--evidence-hash</code>, <code>--option-hash</code>, <code>--option</code>, <code>--task</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="issue-list">issue list<a class="headerlink" href="#issue-list" title="Permanent link">#</a></h3>
+<p>Lists data issues with evidence, options, decisions and grants by page or exact case.</p>
+<ul>
+<li>Optional <code>--case</code>, <code>--cursor</code>, <code>--limit</code>.</li>
+</ul>
+<h3 id="issue-preview">issue preview<a class="headerlink" href="#issue-preview" title="Permanent link">#</a></h3>
+<p>Previews one data-issue option's consequences; nothing is applied.</p>
+<ul>
+<li>Required <code>&lt;case&gt;</code>, <code>--evidence-hash</code>, <code>--option-hash</code>, <code>--option</code>.</li>
+</ul>
+<h3 id="issue-revoke">issue revoke<a class="headerlink" href="#issue-revoke" title="Permanent link">#</a></h3>
+<p>Revokes a data-issue grant by its hash.</p>
+<ul>
+<li>Required <code>--grant</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="portfolio-update-plan">portfolio-update plan<a class="headerlink" href="#portfolio-update-plan" title="Permanent link">#</a></h3>
+<p>Plans a Portfolio update that settles observed sessions for an installed package; fits nothing.</p>
+<ul>
+<li>Required <code>--package</code>.</li>
+<li>Optional <code>--through</code>, <code>--prepared-input</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="portfolio-update-run">portfolio-update run<a class="headerlink" href="#portfolio-update-run" title="Permanent link">#</a></h3>
+<p>Runs a planned Portfolio update as a Task, or reuses the identical published one.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="portfolio-update-show">portfolio-update show<a class="headerlink" href="#portfolio-update-show" title="Permanent link">#</a></h3>
+<p>Shows a Portfolio update Task, or a strategy's latest, with the book it published.</p>
+<ul>
+<li>Optional <code>--package</code>, <code>--task</code>.</li>
+</ul>
+<h3 id="preparation-confirm">preparation confirm<a class="headerlink" href="#preparation-confirm" title="Permanent link">#</a></h3>
+<p>Starts a planned workspace preparation: the CLI starts one under the workspace's first-use goal, or resumes one under a person's grant.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--grant</code>, <code>--person-said</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="preparation-plan">preparation plan<a class="headerlink" href="#preparation-plan" title="Permanent link">#</a></h3>
+<p>Plans first-use workspace preparation, or recovery of a stopped one; acquires nothing.</p>
+<ul>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="preparation-preview">preparation preview<a class="headerlink" href="#preparation-preview" title="Permanent link">#</a></h3>
+<p>Shows what a running preparation has so far: its universe, then a preliminary market view over the listings loaded; never an input.</p>
+<ul>
+<li>Optional <code>--task</code>.</li>
+</ul>
+<h3 id="preparation-show">preparation show<a class="headerlink" href="#preparation-show" title="Permanent link">#</a></h3>
+<p>Shows the latest preparation Task, or the one named, and the inputs it published.</p>
+<ul>
+<li>Optional <code>--task</code>.</li>
+</ul>
+<h3 id="record-list">record list<a class="headerlink" href="#record-list" title="Permanent link">#</a></h3>
+<p>Lists everything done in the workspace, the last moved first and a page at a time: each entry's id and title, what was asked, what it came to, what it taught, how it stands and how many files it tried.</p>
+<ul>
+<li>Optional <code>--cursor</code>, <code>--limit</code>, <code>--kind</code>, <code>--state</code>, <code>--words</code>.</li>
+<li><code>--cursor</code> — Where a list reads on: the <code>next_cursor</code> its previous page answered.</li>
+<li><code>--limit</code> — How many entries one page reads, 1 to 50. from 1 to 50</li>
+<li><code>--kind</code> — Only the entries of this kind. one of research, backtest, factor, day</li>
+<li><code>--state</code> — Only the entries that stand so; <code>open</code> is a goal nobody closed and nothing works on, and <code>reading</code> one of an earlier release whose end the Host has not read yet. one of running, open, reading, finished, stopped, dropped, unreadable</li>
+<li>
+<p><code>--words</code> — Only the entries whose id, title, question, conclusion or lesson holds each of these words.</p>
+</li>
+<li>
+<p>Use it — Find saved research entries before opening a specific record.</p>
+</li>
+<li>Other cases — Use record show when you already have a record ID.</li>
+<li>Next — Pass a listed ID to record show.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 在打开具体记录前，先检索已保存的研究条目。
+- 其他情形 — 若已掌握记录 ID，请用 record show。
+- 后续步骤 — 将列表中的 ID 交给 record show。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice record list</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "entries.0.title": "Compare two sample shares",
+  "status": "RECORD",
+  "total": 1
+}</code></pre>
+<h3 id="record-show">record show<a class="headerlink" href="#record-show" title="Permanent link">#</a></h3>
+<p>Shows one entry whole by its id, or the id's last eight characters: what it rests on, what was not done, what it taught, what comes next, and where it stopped with the request that goes on; with --export, its report as one page too.</p>
+<ul>
+<li>Required <code>&lt;id&gt;</code>.</li>
+<li>Optional <code>--export</code>.</li>
+<li><code>--export</code> — Whether the entry's report is composed too, and kept as one page in the workspace's <code>output</code> folder.</li>
+<li>
+<p><code>&lt;id&gt;</code> — An entry's id, as <code>record list</code> gives it, or the id's last eight characters.</p>
+</li>
+<li>
+<p>Use it — Open one saved record by its ID.</p>
+</li>
+<li>Other cases — Use record list when you need to find its ID.</li>
+<li>Next — Follow the related records the answer names.</li>
+</ul>
+<details>
+<summary>中文说明</summary>
+
+- 适用情形 — 按 ID 查看一条已保存的记录。
+- 其他情形 — 若需查找该记录的 ID，请用 record list。
+- 后续步骤 — 按返回结果提供的链接查看相关记录。
+
+</details>
+
+<p><strong>Example / 示例</strong></p>
+<pre class="highlight"><code class="language-sh">alphalattice record show 00000102</code></pre>
+<p><strong>Answer excerpt / 结果节选</strong></p>
+<pre class="highlight"><code class="language-json">{
+  "state": "running",
+  "status": "RECORD_ENTRY",
+  "title": "Compare two sample shares"
+}</code></pre>
+<h3 id="research-update-plan">research-update plan<a class="headerlink" href="#research-update-plan" title="Permanent link">#</a></h3>
+<p>Plans the stages a running strategy needs through the latest completed session or the close before the trade date given by --date, with --package to name one of several strategies.</p>
+<ul>
+<li>Optional <code>--through</code>, <code>--date</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>, <code>--package</code>.</li>
+</ul>
+<h3 id="research-update-run">research-update run<a class="headerlink" href="#research-update-run" title="Permanent link">#</a></h3>
+<p>Runs a planned research update as one Task, or reuses the identical completed one.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="research-update-show">research-update show<a class="headerlink" href="#research-update-show" title="Permanent link">#</a></h3>
+<p>Shows a research update Task, or a strategy's latest, with the book it published.</p>
+<ul>
+<li>Optional <code>--package</code>, <code>--task</code>.</li>
+</ul>
+<h3 id="score-plan">score plan<a class="headerlink" href="#score-plan" title="Permanent link">#</a></h3>
+<p>Plans scoring of a package's models for a formation session; nothing is scored yet.</p>
+<ul>
+<li>Required <code>--package</code>.</li>
+<li>Optional <code>--component</code>, <code>--session</code>, <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="score-run">score run<a class="headerlink" href="#score-run" title="Permanent link">#</a></h3>
+<p>Runs a planned scoring as a Task, or reuses the identical published score.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--recovery-task-hash</code>, <code>--recovery-task-id</code>.</li>
+</ul>
+<h3 id="score-show">score show<a class="headerlink" href="#score-show" title="Permanent link">#</a></h3>
+<p>Shows a scoring Task, or a strategy's latest, and the score snapshot it published.</p>
+<ul>
+<li>Optional <code>--package</code>, <code>--task</code>.</li>
+</ul>
+<h2 id="the-workspaces-care">The workspace's care<a class="headerlink" href="#the-workspaces-care" title="Permanent link">#</a></h2>
+<h3 id="backup-list">backup list<a class="headerlink" href="#backup-list" title="Permanent link">#</a></h3>
+<p>Lists the kept backup generations and the backup root; makes none.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="backup-run">backup run<a class="headerlink" href="#backup-run" title="Permanent link">#</a></h3>
+<p>Backs up what the workspace cannot rebuild, outside it, keeping the newest generations.</p>
+<ul>
+<li>Optional <code>--keep</code>.</li>
+</ul>
+<h3 id="cpu-budget-set">cpu-budget set<a class="headerlink" href="#cpu-budget-set" title="Permanent link">#</a></h3>
+<p>Sets the CPU budget (auto or a core count) or how many Tasks may wait.</p>
+<ul>
+<li>Optional <code>--cores</code>, <code>--running</code>, <code>--queue</code>.</li>
+</ul>
+<h3 id="cpu-budget-show">cpu-budget show<a class="headerlink" href="#cpu-budget-show" title="Permanent link">#</a></h3>
+<p>Shows the CPU budget, the machine's load and how many Tasks may wait.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="host-stop">host stop<a class="headerlink" href="#host-stop" title="Permanent link">#</a></h3>
+<p>Stops this workspace's Host at safe points and retains Tasks for resumption.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="incident-list">incident list<a class="headerlink" href="#incident-list" title="Permanent link">#</a></h3>
+<p>Lists the supervisor's incident records, open first, with what was done about each.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="incident-remediate">incident remediate<a class="headerlink" href="#incident-remediate" title="Permanent link">#</a></h3>
+<p>Performs one remedy the Host offers for an open incident: cancel, recover or re-plan.</p>
+<ul>
+<li>Required <code>&lt;incident&gt;</code>, <code>--remedy</code>, <code>--task</code>.</li>
+<li>Optional <code>--expected</code>.</li>
+</ul>
+<h3 id="network-set">network set<a class="headerlink" href="#network-set" title="Permanent link">#</a></h3>
+<p>Turns this workspace's network access on or off.</p>
+<ul>
+<li>Required <code>--enabled</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="network-show">network show<a class="headerlink" href="#network-show" title="Permanent link">#</a></h3>
+<p>Shows whether this workspace may reach the network and what decided it.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="storage-cap">storage cap<a class="headerlink" href="#storage-cap" title="Permanent link">#</a></h3>
+<p>Shows the operator storage cap, its automatic estimate and free disk.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="storage-confirm">storage confirm<a class="headerlink" href="#storage-confirm" title="Permanent link">#</a></h3>
+<p>Applies a storage plan: deletes the Panel chunks, missing workspace or source's rows it names.</p>
+<ul>
+<li>Required <code>--plan</code>.</li>
+<li>Optional <code>--person-said</code>, <code>--source</code>.</li>
+</ul>
+<h3 id="storage-pin">storage pin<a class="headerlink" href="#storage-pin" title="Permanent link">#</a></h3>
+<p>Refuses: a research input takes no pin and the retrieval store keeps no evidence index.</p>
+<ul>
+<li>Required <code>--binding</code>, <code>--pinned</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="storage-plan">storage plan<a class="headerlink" href="#storage-plan" title="Permanent link">#</a></h3>
+<p>Plans a storage clean-up of Panel chunks, one of each missing workspace, or a source's rows, to confirm.</p>
+<ul>
+<li>Optional <code>--source</code>.</li>
+</ul>
+<h3 id="storage-rebuild">storage rebuild<a class="headerlink" href="#storage-rebuild" title="Permanent link">#</a></h3>
+<p>Deprecated: refuses; the retrieval store keeps no evidence index.</p>
+<ul>
+<li>Required <code>--index</code>.</li>
+</ul>
+<h3 id="storage-set">storage set<a class="headerlink" href="#storage-set" title="Permanent link">#</a></h3>
+<p>Sets the workspace storage cap to auto or a positive whole byte count; preserves retained work.</p>
+<ul>
+<li>Required <code>--cap-bytes</code>.</li>
+</ul>
+<h3 id="storage-show">storage show<a class="headerlink" href="#storage-show" title="Permanent link">#</a></h3>
+<p>Shows storage use, evidence bytes, pending clean-up and missing workspaces.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="upgrade-acknowledge">upgrade acknowledge<a class="headerlink" href="#upgrade-acknowledge" title="Permanent link">#</a></h3>
+<p>Records the installed identities you saw on the upgrade overview, by their set hash.</p>
+<ul>
+<li>Required <code>&lt;upgrade-set&gt;</code>.</li>
+</ul>
+<h3 id="upgrade-show">upgrade show<a class="headerlink" href="#upgrade-show" title="Permanent link">#</a></h3>
+<p>Shows what the installed upgrade changed: saved studies, reviews and waiting Tasks.</p>
+<p>This command has no command-specific arguments.</p>
+<h3 id="usage-reading-set">usage-reading set<a class="headerlink" href="#usage-reading-set" title="Permanent link">#</a></h3>
+<p>Turns reading the bound agent Sessions' usage on or off for this workspace.</p>
+<ul>
+<li>Required <code>--enabled</code>.</li>
+<li>Optional <code>--person-said</code>.</li>
+</ul>
+<h3 id="usage-reading-show">usage-reading show<a class="headerlink" href="#usage-reading-show" title="Permanent link">#</a></h3>
+<p>Shows whether the Host may receive and read native agent telemetry, and what it keeps.</p>
+<p>This command has no command-specific arguments.</p>
+<h2 id="the-cli-itself">The CLI itself<a class="headerlink" href="#the-cli-itself" title="Permanent link">#</a></h2>
+<h3 id="event-declare">event declare<a class="headerlink" href="#event-declare" title="Permanent link">#</a></h3>
+<p>Records an event this client declares about its own work in the activity feed.</p>
+<ul>
+<li>Required <code>--file</code>.</li>
+</ul>
+<h3 id="operation-list">operation list<a class="headerlink" href="#operation-list" title="Permanent link">#</a></h3>
+<p>Lists every operation with its required and allowed fields, and the request schema.</p>
+<ul>
+<li>Optional <code>--schema-operation</code>, <code>--package</code>.</li>
+</ul>
+<div class="nextcards"><a href="../../../reference/commands/"><small>Previous</small>Command index</a><a class="after" href="../../strategy-lead/"><small>Next</small>Testing a strategy’s lead</a></div>
+</main>
+<aside class="side"><strong>On this page</strong><a href="#find-a-command">Find a command</a><a href="#all-commands">All commands</a><a href="#start-and-follow-the-work">Start and follow the work</a><a href="#studies-factor-then-alpha-risk-beside-them">Studies: Factor, then Alpha; Risk beside them</a><a href="#small-questions-answered-in-seconds">Small questions, answered in seconds</a><a href="#portfolio">Portfolio</a><a href="#evidence-and-cro">Evidence and CRO</a><a href="#data-and-updates">Data and updates</a><a href="#the-workspaces-care">The workspace's care</a><a href="#the-cli-itself">The CLI itself</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
+<script src="../../../assets/site.js" defer></script>
+</body></html>
