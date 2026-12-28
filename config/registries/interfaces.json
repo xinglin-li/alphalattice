@@ -6414,6 +6414,7 @@
         "portfolio_strategy_lab",
         "product_host",
         "task_control",
+        "tools",
         "workspace_runtime"
       ],
       "description": "Wall time and calendar-date access through the kernel clock port.",

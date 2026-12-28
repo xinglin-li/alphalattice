@@ -358,6 +358,14 @@ def _read(
         known.append(int(late))
     if words := [column for column in columns if not held[column].number]:
         raise _refused("table_column_unknown", name, f"{_list(words)} holds no numbers")
+    cutoff = max(
+        (
+            origin.knowledge_ends
+            for column in (_DAY, _NAME, *columns)
+            if (origin := held[column].made_by) is not None
+        ),
+        default=None,
+    )
     return KeptRows(
         *(name, content, tuple(columns)),
         *(held[_DAY].values.astype("datetime64[D]"), held[_NAME].values),
@@ -365,6 +373,7 @@ def _read(
         max(known),
         by_day=tables.STATEMENT.match(str(steps.get("from"))) is None,
         named_us=named_us,
+        knowledge_ends=cutoff,
     )
 
 

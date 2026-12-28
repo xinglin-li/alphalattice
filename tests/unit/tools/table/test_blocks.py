@@ -672,6 +672,7 @@ def test_check_follows_the_dated_roster_when_a_company_left():
         table_factors=unexpected,
         keep_table=unexpected,
         table_cases=cases,
+        session_after=lambda *_: pytest.fail("check does not ask about later sessions"),
         say=lambda code, **_slots: code,
         steps=[{"do": "check", "expected": "dated", "columns": ["day"]}],
     )

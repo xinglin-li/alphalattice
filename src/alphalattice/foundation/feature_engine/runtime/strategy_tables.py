@@ -62,6 +62,8 @@ class KeptRows(NamedTuple):
     named_us: int = LATEST
     """The moment the market's names were read at when the rows were made."""
 
+    knowledge_ends: date | None = None
+
     @property
     def scored(self) -> NDArray[np.bool_]:
         """Which rows hold a value of some column the file names."""
@@ -121,13 +123,19 @@ class TableDays:
         """What the rows of each table hash to."""
         self.known = {one.name: one.known for one in tables}
         """How many sessions after its own a row of each was known."""
+        self.knowledge_ends = max(
+            (one.knowledge_ends for one in tables if one.knowledge_ends is not None), default=None
+        )
         self._within = within
         self._sessions = sessions
         self._tables = [self._of(one, bearers.get(one.name, {})) for one in tables]
 
     def _of(self, rows: KeptRows, bearers: Bearers) -> _Of:
         at = np.searchsorted(self._sessions, rows.days)
-        stands = np.flatnonzero(np.isin(rows.days, self._sessions))
+        in_span = np.isin(rows.days, self._sessions)
+        if rows.knowledge_ends is not None:
+            in_span &= rows.days > np.datetime64(rows.knowledge_ends)
+        stands = np.flatnonzero(in_span)
         symbols, own = np.unique(rows.symbols[stands].astype(str), return_inverse=True)
         grouped = np.split(stands[np.argsort(own, kind="stable")], np.cumsum(np.bincount(own))[:-1])
         companies: dict[str, int] = {}

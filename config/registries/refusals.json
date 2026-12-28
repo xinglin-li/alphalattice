@@ -308,6 +308,7 @@
 "strategy.table_rows_twice": {"owner": "alphalattice.foundation.feature_engine", "category": "FAILED_PRECONDITION", "classification_note": "A kept table has two rows of one company on one session, so a day cannot say which counts."},
 "strategy.table_moved": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The rows under a table's name are others than the strategy's check bound; the judge takes none it did not see."},
 "strategy.table_let_go": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The rows a strategy was checked or judged on are no longer held; the table's steps make them again."},
+"strategy.model_may_have_read_ahead": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A table score made by a language model has too few sessions after the declared knowledge date for a strategy verdict."},
 "strategy.table_starts_late": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "The first row of a table a strategy reads counts too late for the judge's least span; the refusal gives that day and the latest that would do."},
 "strategy.table_misses_members": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A table a strategy reads has no row for more than a tenth of its list's member days, so it would pick among the companies it happens to know; the refusal names those it lacks."},
 "strategy.table_has_no_recipe": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "A table that came from a file or a script has no steps the daily update could make tomorrow's rows with; it is judged and not put to work."},
@@ -1128,6 +1129,10 @@
 "category": "INVALID_ARGUMENT",
 "classification_note": "The number of groups is outside what a sort makes."
 },
+"table.made_by_invalid": {"owner": "tools.table", "category": "INVALID_ARGUMENT", "classification_note": "For the column named in column, give both model and knowledge_ends as a YYYY-MM-DD date in made_by."},
+"table.made_by_not_from_file": {"owner": "tools.table", "category": "FAILED_PRECONDITION", "classification_note": "Declare made_by for the original imported column. Derived columns inherit it."},
+"table.knowledge_ends_in_future": {"owner": "tools.table", "category": "INVALID_ARGUMENT", "classification_note": "The knowledge_ends date given for column is in the future."},
+"table.made_by_already_stands": {"owner": "tools.table", "category": "FAILED_PRECONDITION", "classification_note": "This column already has a model declaration. Start from the original file to correct it."},
 "table.known_invalid": {
 "owner": "tools.table",
 "category": "INVALID_ARGUMENT",

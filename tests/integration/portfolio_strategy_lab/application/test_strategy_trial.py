@@ -157,6 +157,37 @@ def test_a_table_with_less_than_a_year_to_judge_is_refused_with_both_days(
     span = strategy_trial.judged_span(tmp_path, now_us=NOW, tables=table("T", before))
     assert span.first == latest
 
+    days = closed_sessions(date(2023, 1, 3), date(2026, 11, 29), known_us=NOW)
+    sessions = np.asarray(days, dtype="datetime64[D]")
+
+    def scores(cutoff: date) -> TableDays:
+        rows = KeptRows(
+            "scores",
+            "blake3:scores",
+            ("score",),
+            sessions,
+            np.full(len(days), "KO"),
+            np.ones((len(days), 1)),
+            0,
+            knowledge_ends=cutoff,
+        )
+        return TableDays([rows], {}, sessions=sessions, within=None)
+
+    enough = date(2024, 5, 31)
+    later = strategy_trial.judged_span(tmp_path, now_us=NOW, tables=scores(enough))
+    assert later.first == date(2024, 6, 3) and later.last == date(2025, 11, 28)
+    short = date(2025, 10, 31)
+    with pytest.raises(strategy_trial.ModelReadAhead) as refused:
+        strategy_trial.judged_span(tmp_path, now_us=NOW, tables=scores(short))
+    error = refused.value
+    assert (error.code, error.cutoff, error.through) == (
+        "strategy.model_may_have_read_ahead",
+        short,
+        later.last,
+    )
+    assert error.missing == strategy_trial.LEAST - sum(short < day <= later.last for day in days)
+    assert error.retry_on > date(2026, 11, 29)
+
 
 @pytest.mark.proves("portfolio_strategy_lab.a_table_is_judged_on_the_days_and_names_it_has")
 def test_a_table_that_lacks_a_member_is_refused_before_any_child_is_asked(

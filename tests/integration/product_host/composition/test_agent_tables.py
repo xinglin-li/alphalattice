@@ -22,7 +22,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
 )
-from alphalattice.protocols.plugin_contract.readers import NotHeld, TableColumn
+from alphalattice.protocols.plugin_contract.readers import ModelOrigin, NotHeld, TableColumn
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/agent_tables.py"
 DAYS = [date(2026, 11, 25), date(2026, 11, 27), date(2026, 11, 30)]
@@ -85,6 +85,9 @@ def test_a_kept_table_comes_back_as_it_was_made(host, monkeypatch):
     made = dict(rows.columns) | {
         "after_5": TableColumn(np.r_[np.nan, np.arange(8.0)], 5, 5, ("shares_today",)),
         "sector": TableColumn(np.array(["Energy", None, "Utilities"] * 3, dtype=object)),
+        "score": TableColumn(
+            np.arange(9.0), hides=("told_by_file",), made_by=ModelOrigin(DAYS[0], "Reader")
+        ),
     }
     kept = agent_tables.keep_table(host, "mine", made, rows.steps, rows.through)
     assert (kept.kept, kept.moved) == ("SEVEN_DAYS", False)
@@ -93,6 +96,7 @@ def test_a_kept_table_comes_back_as_it_was_made(host, monkeypatch):
     for name, one in made.items():
         same = back.columns[name]
         assert (same.known, same.spans, same.hides) == (one.known, one.spans, one.hides)
+        assert same.made_by == one.made_by
         np.testing.assert_array_equal(same.values, one.values)
     again = agent_tables.keep_table(host, "mine", made, rows.steps, rows.through, always=True)
     assert (again.kept, again.moved) == ("ALWAYS", False)

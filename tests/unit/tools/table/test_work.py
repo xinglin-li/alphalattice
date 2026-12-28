@@ -157,6 +157,9 @@ class Host:
             steps=steps,
             table_rows=self.rows,
             table_bars=self.bars,
+            session_after=lambda day, count: np.busday_offset(
+                np.datetime64(day), count, roll="backward"
+            ).item(),
             table_look=self.look,
             table_factors=self.factors,
             keep_table=self.keep,
@@ -251,8 +254,70 @@ def test_a_file_says_when_its_columns_were_known_and_a_statement_never_does():
     with pytest.raises(NotHeld, match=r"table\.known_is_not_told"):
         host.ask(PRICE, said)
     now = {"do": "transform", "known": {"mine": 0}}
-    assert any("from a file" in one for one in host.ask("D:/a.csv", now, asked)["deceives"])
+    told = host.ask("D:/a.csv", now, asked)
+    assert any("from a file" in one for one in told["deceives"])
+    assert [row["code"] for row in told["warnings"]].count("model_author_not_declared") == 1
     assert host.looked == [5]
+    for fields, code in (
+        ({"model": "Reader"}, "table.made_by_invalid"),
+        ({"model": "Reader", "knowledge_ends": "9999-01-01"}, "table.knowledge_ends_in_future"),
+    ):
+        with pytest.raises(NotHeld) as refused:
+            host.ask("D:/a.csv", {"do": "transform", "made_by": {"mine": fields}})
+        assert (str(refused.value), refused.value.said["column"]) == (code, "mine")
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+@pytest.mark.parametrize("later_days", [300, 700], ids=["too-short", "enough-but-no-effect"])
+def test_a_model_score_only_gets_a_verdict_after_its_knowledge_ends(later_days):
+    host = Host()
+    sessions = EVERY[150:1550]
+    cutoff = sessions[-later_days - 1]
+    rng = np.random.default_rng(1227)
+    panel = rng.normal(size=(len(sessions), len(host.names)))
+    noise = rng.normal(0, 0.01, panel.shape)
+    on = panel > 0
+    came = np.where((sessions <= cutoff)[:, None], noise + 0.05 * on, noise)
+    columns = {
+        "day": TableColumn(np.repeat(sessions, len(host.names)), 0, hides=("told_by_file",)),
+        "symbol": TableColumn(np.tile(host.names, len(sessions)), 0, hides=("told_by_file",)),
+        "score": TableColumn(panel.ravel(), 0, hides=("told_by_file",)),
+        "other": TableColumn(np.zeros(on.size), 0, hides=("told_by_file",)),
+        "came": TableColumn(came.ravel(), 1, 1, ("told_by_file",)),
+    }
+    rows = TableRows(columns, sessions, {"from": "scores.csv", "do": []}, None)
+    host.rows = lambda *_a, **_k: rows
+    origin = {"model": "Reader", "knowledge_ends": str(cutoff)}
+    transform = {
+        "do": "transform",
+        "made_by": {
+            "score": {"model": "Earlier", "knowledge_ends": str(sessions[0])},
+            "other": origin,
+        },
+        "new": {"mixed": "score + other", "condition": "mixed > 0"},
+    }
+    answer = host.ask(
+        "scores.csv",
+        transform,
+        {"do": "sort", "by": "mixed", "outcome": "came"},
+        {"do": "test", "when": "condition", "outcome": "came"},
+        save_as="model-scores",
+    )
+    for name in ("mixed", "condition"):
+        assert answer["table"]["columns"][name]["made_by"] == origin
+        assert host.kept["model-scores"][0][name].made_by.wire() == origin
+    for block, statistic in zip(answer["found"], ("spread", "gap"), strict=True):
+        before, after = block["through_knowledge"], block["after_knowledge"]
+        assert (before["days"], after["days"]) == (len(sessions) - later_days, later_days)
+        assert before[statistic]["value"] > 0.04
+        assert "stands" not in before[statistic]
+        assert abs(after[statistic]["value"]) < 0.001
+        if later_days == 300:
+            assert after["missing_days"] == 330
+            assert after["retry_on"] > str(sessions[-1])
+        else:
+            assert after[statistic]["stands"] is False
+    assert host.looked == ([1, 1] if later_days == 700 else [])
 
 
 @pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
@@ -858,6 +923,7 @@ def test_check_names_only_suspicious_price_patterns(pattern, flags, large):
         table_factors=host.factors,
         keep_table=host.keep,
         table_cases=lambda *_a, **_k: (),
+        session_after=lambda *_: pytest.fail("check does not ask about later sessions"),
         say=lambda code, **_slots: code,
     )
     baseline = answer(**options, steps=[description_step])["found"][0]

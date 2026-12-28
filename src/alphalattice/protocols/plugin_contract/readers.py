@@ -106,6 +106,23 @@ class StudyRecord:
     """The book's return over that holding, after costs."""
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class ModelOrigin:
+    """The model named for a score and the last day it could have read about."""
+
+    knowledge_ends: date
+    model: str
+
+    def wire(self) -> dict[str, str]:
+        """The two fields saved in a table card."""
+        return {"model": self.model, "knowledge_ends": self.knowledge_ends.isoformat()}
+
+    @classmethod
+    def read(cls, fields: Mapping[str, str]) -> ModelOrigin:
+        """Read the two fields of a declaration or a saved card."""
+        return cls(date.fromisoformat(fields["knowledge_ends"]), fields["model"])
+
+
 @dataclass(frozen=True, slots=True)
 class TableColumn:
     """One column of a table, and what its card says of it."""
@@ -117,6 +134,7 @@ class TableColumn:
     """How many sessions an outcome runs over."""
     hides: tuple[str, ...] = ()
     """What misleads in it, by the word that says so."""
+    made_by: ModelOrigin | None = None
 
     @property
     def number(self) -> bool:

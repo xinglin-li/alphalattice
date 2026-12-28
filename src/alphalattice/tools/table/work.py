@@ -7,13 +7,16 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
 from difflib import get_close_matches
+from functools import partial
 from typing import Any, Final
 
 import numpy as np
 
 from alphalattice.foundation.feature_engine.producers.factors.formula_language import signatures
+from alphalattice.kernel.clock import utc_now
 from alphalattice.protocols.plugin_contract.readers import (
     FactorDay,
+    ModelOrigin,
     NotHeld,
     TableBars,
     TableColumn,
@@ -23,11 +26,11 @@ from alphalattice.protocols.plugin_contract.readers import (
 )
 from alphalattice.protocols.plugin_contract.tool import CheckState, Say
 
-from . import blocks, check
+from . import blocks, check, model_dates
 from .frame import BY_A_FILE, DAY, NAME, OF_A_FILE, Shape, Table, table
 
 TAKES: Final[Mapping[str, tuple[str, ...]]] = {
-    "transform": ("known", "join", "new", "left", "groups", "after", "less"),
+    "transform": ("known", "made_by", "join", "new", "left", "groups", "after", "less"),
     "describe": ("columns", "expected", "outcome"),
     "check": ("columns", "expected"),
     "sort": ("by", "outcome", "groups", "beyond_our_factors"),
@@ -78,8 +81,11 @@ class _Host:
     factors: Callable[[Sequence[date]], Iterable[FactorDay]]
     inspection: check.Question
     share_coverage: bool
+    say: Say
+    session_after: Callable[[date, int], date]
     looks: int | None = None
     last_sort: blocks.Sorted | None = None
+    last_sort_model: ModelOrigin | None = None
     prices_through: str | None = None
     overlapping: bool = False
     market_advanced: bool = False
@@ -120,6 +126,7 @@ def answer(
     table_factors: Callable[[Sequence[date]], Iterable[FactorDay]],
     keep_table: Callable[..., TableKept],
     say: Say,
+    session_after: Callable[[date, int], date],
     steps: Sequence[Mapping[str, Any]] = (),
     save_as: str | None = None,
     keep_always: bool = False,
@@ -137,6 +144,7 @@ def answer(
         table_cases: The Host's read of open cases and dated exclusions in a table's scope.
         keep_table: Keeps a table's rows under a name.
         say: The answer's warning and check words in the request language.
+        session_after: Dates the next review using the exchange's sessions.
         steps: The blocks, each with what it is asked.
         save_as: The name the table is kept under; None keeps none.
         keep_always: Hold it for good, not for seven days.
@@ -153,6 +161,8 @@ def answer(
         table_look,
         table_factors,
         check.Question(table_bars, cases, say),
+        say=say,
+        session_after=session_after,
         share_coverage=any(step.get("do") == "check" for step in steps),
     )
     begun = table_rows(rows_from)
@@ -208,6 +218,12 @@ def answer(
     # all is worked out and nothing refuses the question from here: a look counted is a look told
     said = [{"do": do, **tell()} for do, tell in answers]
     warnings = []
+    if any(
+        BY_A_FILE in one.hides and one.made_by is None
+        for name, one in found.columns.items()
+        if name not in {DAY, NAME}
+    ):
+        warnings.append("model_author_not_declared")
     if host.overlapping or any(column.spans > 1 for column in found.columns.values()):
         warnings.append("overlapping_forward_returns")
     if host.market_advanced:
@@ -290,6 +306,24 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
             raise NotHeld("table.not_a_few", names=len(found.names))
         found.driver(column)
         market = host.bars(*_span(found), beside=True).market
+        if origin := found.made_by([column]):
+            seen = np.isfinite(found.panel(column)).all(axis=1)
+            pairs = np.r_[seen[:-1] & seen[1:] & np.isfinite(market[:-1]), False]
+            windows = model_dates.Windows.of(found, origin, host.session_after)
+
+            def measure(selected: model_dates.Mask) -> blocks.Told:
+                return blocks.moves_first(
+                    model_dates.masked(found, [column], selected), column, market
+                )
+
+            told = windows.prepare(
+                measure,
+                pairs & (windows.through == np.r_[windows.through[1:], False]),
+                1,
+                say=host.say,
+                look=host.looked,
+            )
+            return _Done(found, step, told)
         pairs = blocks.moves_first(found, column, market)
         return _Done(found, step, lambda: pairs(host.looked(1)))
     if step["do"] == "test" and "regime" in step:
@@ -297,8 +331,24 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         if host.last_sort is None:
             raise NotHeld("table.regime_needs_sort", asked=regime)
         made, names = _with_formulas(host, found, [regime])
-        told = blocks.regimes(made, host.last_sort, names[0])
-        spans = host.last_sort.spans
+        sort = host.last_sort
+        spans = sort.spans
+        sources = (made.made_by(names), host.last_sort_model)
+        origin = max((one for one in sources if one is not None), default=None)
+        if origin is not None and (daily := sort.daily) is not None:
+            windows = model_dates.Windows.of(made, origin, host.session_after)
+            states = np.isfinite(made.panel(names[0])).any(axis=1)
+            told = windows.prepare(
+                lambda selected: blocks.regimes(
+                    made, replace(sort, daily=np.where(selected, daily, np.nan)), names[0]
+                ),
+                states & np.isfinite(daily),
+                spans,
+                say=host.say,
+                look=host.looked,
+            )
+            return _Done(found, step, told)
+        told = blocks.regimes(made, sort, names[0])
         return _Done(found, step, lambda: told(host.looked(spans)))
     if step["do"] == "regress":
         return _regressed(host, found, step)
@@ -310,7 +360,25 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         seen.driver(name)
     spans = seen.outcome(outcome).spans
     beside = {"shape": found.shape, "outcome": outcome}
+    origin = seen.made_by([*drivers, outcome])
     if step["do"] == "test":
+        if origin is not None:
+            driver = drivers[0]
+            inputs = [driver, outcome]
+            windows = model_dates.Windows.of(seen, origin, host.session_after)
+            holds = np.where(np.isfinite(seen.panel(outcome)), seen.panel(driver), np.nan)
+            on, off = (holds == 1).any(axis=1), (holds == 0).any(axis=1)
+            usable = (on | off) if seen.shape is Shape.ONE else (on & off)
+            told = windows.prepare(
+                lambda selected: blocks.test(
+                    model_dates.masked(seen, inputs, selected), driver, outcome
+                ),
+                usable,
+                spans,
+                say=host.say,
+                look=host.looked,
+            )
+            return _Done(found, step, lambda: beside | told())
         told = blocks.test(seen, drivers[0], outcome)
         return _Done(found, step, lambda: beside | told(host.looked(spans)))
     if len(drivers) > 2:
@@ -318,8 +386,11 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     groups = int(step.get("groups", min(5, len(found.names)) if len(found.names) > 1 else 5))
     if not 2 <= groups <= 10:
         raise NotHeld("table.groups_invalid", asked=groups)
+    if origin is not None:
+        return _model_sorted(host, found, seen, step, drivers, outcome, groups, origin, beside)
     sorts = blocks.sort(seen, drivers, outcome, groups=groups)
     host.last_sort = sorts
+    host.last_sort_model = None
     beyond = _beyond(host, seen, drivers, outcome) if step.get("beyond_our_factors") else None
 
     def say() -> dict[str, Any]:
@@ -342,6 +413,57 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         return beside | result | {"beyond_our_factors": rest}
 
     return _Done(found, step, say)
+
+
+def _model_sorted(
+    host: _Host,
+    found: Table,
+    seen: Table,
+    step: Mapping[str, Any],
+    drivers: Sequence[str],
+    outcome: str,
+    groups: int,
+    origin: ModelOrigin,
+    beside: dict[str, Any],
+) -> _Done:
+    windows = model_dates.Windows.of(seen, origin, host.session_after)
+    inputs = [*drivers, outcome]
+    before = model_dates.masked(seen, inputs, windows.through)
+    after = model_dates.masked(seen, inputs, ~windows.through)
+    earlier, later = (blocks.sort(one, drivers, outcome, groups=groups) for one in (before, after))
+    host.last_sort = later
+    host.last_sort_model = origin
+    if earlier.daily is not None and later.daily is not None:
+        host.last_sort = replace(later, daily=np.where(windows.through, earlier.daily, later.daily))
+    joined = np.logical_and.reduce([np.isfinite(seen.panel(name)) for name in inputs])
+    groups_fit = (
+        np.logical_and.reduce(
+            [
+                np.isfinite(seen.panel(name)).sum(axis=1) >= groups * blocks.IN_A_GROUP
+                for name in drivers
+            ]
+        )
+        if seen.shape is Shape.LIST
+        else True
+    )
+    if step.get("beyond_our_factors"):
+        earlier_beyond, later_beyond = (
+            _beyond(host, one, drivers, outcome) for one in (before, after)
+        )
+
+        def compare(sorted_: blocks.Sorted, rest: blocks.Told, looks: int) -> dict[str, Any]:
+            return sorted_(looks) | {"beyond_our_factors": rest(looks)}
+
+        prior, post = (
+            partial(compare, earlier, earlier_beyond),
+            partial(compare, later, later_beyond),
+        )
+    else:
+        prior, post = earlier, later
+    told = windows.answer(
+        prior, post, joined.any(axis=1) & groups_fit, later.spans, say=host.say, look=host.looked
+    )
+    return _Done(found, step, lambda: beside | told())
 
 
 def _regressed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
@@ -497,6 +619,8 @@ def _beyond(host: _Host, found: Table, drivers: Sequence[str], outcome: str) -> 
 def _transformed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
     if known := step.get("known"):
         found = _told_known(found, known)
+    if "made_by" in step:
+        found = _declared_model(found, step["made_by"])
     if join := step.get("join"):
         begun = (
             TableRows(None, found.sessions, join["made_by"], None)
@@ -519,6 +643,40 @@ def _transformed(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         less = "_less_market" if step.get("less") == "market" else ""
         found = _with_outcome(host, found, f"after_{ahead}{less}")
     return _Done(found, dict(step))
+
+
+def _declared_model(found: Table, asked: Any) -> Table:
+    """A file author can declare provenance for its own columns."""
+    if not isinstance(asked, Mapping) or not asked:
+        raise NotHeld("table.made_by_invalid", column="made_by")
+    columns = dict(found.columns)
+    today = utc_now().date()
+    for name, fields in asked.items():
+        one = found.column(name)
+        if BY_A_FILE not in one.hides:
+            raise NotHeld("table.made_by_not_from_file", column=name)
+        if (
+            not isinstance(fields, Mapping)
+            or set(fields) != {"model", "knowledge_ends"}
+            or not all(isinstance(value, str) and value.strip() for value in fields.values())
+        ):
+            raise NotHeld("table.made_by_invalid", column=name)
+        try:
+            made_by = ModelOrigin.read(fields)
+        except ValueError as error:
+            raise NotHeld("table.made_by_invalid", column=name) from error
+        if fields["knowledge_ends"] != made_by.knowledge_ends.isoformat():
+            raise NotHeld("table.made_by_invalid", column=name)
+        if made_by.knowledge_ends > today:
+            raise NotHeld(
+                "table.knowledge_ends_in_future",
+                column=name,
+                knowledge_ends=fields["knowledge_ends"],
+            )
+        if one.made_by is not None and one.made_by != made_by:
+            raise NotHeld("table.made_by_already_stands", column=name)
+        columns[name] = replace(one, made_by=made_by)
+    return replace(found, columns=columns)
 
 
 def _formulas(host: _Host, found: Table, new: Mapping[str, str]) -> Table:
@@ -628,6 +786,7 @@ def _card(found: Table, *, count_outcomes: bool = True) -> dict[str, Any]:
                 "known": found.known(name),
                 **({"spans": one.spans} if one.spans else {}),
                 **({"hides": list(one.hides)} if one.hides else {}),
+                **({"made_by": one.made_by.wire()} if one.made_by is not None else {}),
                 **(
                     {"none": gone}
                     if count_outcomes and one.spans and (gone := int(np.isnan(one.values).sum()))

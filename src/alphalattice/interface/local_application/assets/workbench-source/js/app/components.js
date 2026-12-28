@@ -2126,6 +2126,7 @@ const CODE_WORDS = {
   STRATEGY_DEACTIVATE: "Stop strategy forward",
   STRATEGY_DEPLOY: "strategy_deploy.label.deploy",
   STRATEGY_JUDGE: "strategy_judge.label.judge",
+  STRATEGY_LIMITS: "workbench.page.settings_limits", STRATEGY_LIMITS_SET: "owner_limits.label.set",
   STRATEGY_REPRODUCE: "strategy_reproduce.label.run",
   STRATEGY_SCORE_PLAN: "Scoring PLAN",
   STRATEGY_SCORE_READBACK: "Read scoring",

@@ -207,6 +207,7 @@
  "strategy.table_rows_twice": {"detail": "The table has two rows of one company on one day.", "next_action": "KEEP_ONE_ROW_A_COMPANY_A_DAY"},
  "strategy.table_moved": {"detail": "The table has other rows now than the strategy was checked on.", "next_action": "CHECK_THE_FILE"},
  "strategy.table_let_go": {"detail": "The table's rows are no longer held here; its steps make them again.", "next_action": "MAKE_THE_TABLE_AGAIN"},
+ "strategy.model_may_have_read_ahead": {"detail": "Hold the strategy on paper until it has enough sessions after the model's knowledge date.", "next_action": "HOLD_ON_PAPER_AND_ASK_AGAIN"},
  "strategy.table_starts_late": {"detail": "The table's rows begin too late: less than a year of the judged days would have one.", "next_action": "MAKE_THE_TABLE_FROM_AN_EARLIER_DAY"},
  "strategy.table_misses_members": {"detail": "The table has no row for more than a tenth of the days its list's members were on it.", "next_action": "GIVE_THE_TABLE_THE_NAMES_IT_LACKS"},
  "strategy.table_has_no_recipe": {"detail": "The table came from a file or a script, so no daily update can make its next rows. The strategy can be judged and not put to work.", "next_action": "MAKE_THE_TABLE_FROM_THE_MARKETS_VIEWS"},
@@ -3016,6 +3017,10 @@
   "detail": "A sort makes 2 to 10 groups a signal; `asked` is outside that.",
   "next_action": "ASK_FOR_2_TO_10_GROUPS"
  },
+ "table.made_by_invalid": {"detail": "For the column named in column, give both model and knowledge_ends as a YYYY-MM-DD date in made_by.", "next_action": "DECLARE_MODEL_AND_KNOWLEDGE_DATE"},
+ "table.made_by_not_from_file": {"detail": "Declare made_by for the original imported column. Derived columns inherit it.", "next_action": "DECLARE_ON_THE_IMPORTED_COLUMN"},
+ "table.knowledge_ends_in_future": {"detail": "The knowledge_ends date given for column is in the future.", "next_action": "GIVE_THE_MODEL_KNOWLEDGE_DATE"},
+ "table.made_by_already_stands": {"detail": "This column already has a model declaration. Start from the original file to correct it.", "next_action": "START_FROM_THE_ORIGINAL_FILE"},
  "table.known_invalid": {
   "detail": "`known` gives, for `asked`, a whole number of sessions after the row's day, from 0 to 252.",
   "next_action": "GIVE_A_NUMBER_OF_SESSIONS"

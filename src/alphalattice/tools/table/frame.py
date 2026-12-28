@@ -18,7 +18,7 @@ from typing import Any, Final
 import numpy as np
 from numpy.typing import NDArray
 
-from alphalattice.protocols.plugin_contract.readers import NotHeld
+from alphalattice.protocols.plugin_contract.readers import ModelOrigin, NotHeld
 from alphalattice.protocols.plugin_contract.readers import TableColumn as Column
 
 type Array = NDArray[Any]
@@ -90,6 +90,11 @@ class Table:
                 return None
             latest = max(latest, known)
         return latest
+
+    def made_by(self, names: Sequence[str]) -> ModelOrigin | None:
+        """The latest declared knowledge date among inputs and the keys choosing the rows."""
+        origins = (self.column(name).made_by for name in (*names, DAY, NAME))
+        return max((one for one in origins if one is not None), default=None)
 
     def driver(self, name: str) -> Column:
         """A column that may drive: known at the close of its own row."""

@@ -270,6 +270,7 @@ def remake_table(
         table_bars=partial(bars_of, operations, known_us=known_us),
         table_look=partial(look_ahead, operations),
         table_factors=partial(factors_of, operations),
+        session_after=partial(session_after, operations),
         keep_table=kept,
         say=partial(_said, "table"),
     )

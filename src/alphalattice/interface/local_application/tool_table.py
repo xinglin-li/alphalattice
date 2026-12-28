@@ -191,12 +191,12 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "items": {"type": "object"},
         "maxItems": 20,
         "description": (
-            "Steps in order: transform adds columns, describe reads columns and "
-            "optional expected keys, check reads data coverage and limitations "
-            "without counting a look, sort groups by a signal, regress tests a "
-            "numeric signal (on) against a forward return (outcome) with one to "
-            "six controls (beside), and test compares outcomes or a sort spread "
-            "by regime."
+            "Steps in order: transform adds columns or declares a model with "
+            "made_by, describe reads columns and optional expected keys, check "
+            "reads data coverage and limitations without counting a look, sort "
+            "groups by a signal, regress tests a numeric signal (on) against a "
+            "forward return (outcome) with one to six controls (beside), and test "
+            "compares outcomes or a sort spread by regime."
         ),
     },
     "save_as": {
@@ -543,8 +543,10 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "recorded roster (list), or a dated roster from a kept table or "
                 "SELECT. Set outcome to a saved forward-return column or a horizon "
                 "such as after_21. Coverage separates missing end prices from a "
-                "missing requested outcome when the prices are present. A regime is a "
-                "binary state known at the day's close. A list sort with a sector "
+                "missing requested outcome when the prices are present. When made_by "
+                "declares a language model and knowledge_ends, sort and test show the "
+                "earlier sample separately and judge only later sessions. A regime is "
+                "a binary state known at the day's close. A list sort with a sector "
                 "column shows the leading industry in its highest group. Regress "
                 "reports a daily-standardized signal slope, its same-sample "
                 "unadjusted slope, their signed ratio, and descriptive control "
@@ -830,7 +832,15 @@ WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     "DIRECTION_LIST": ("directions", ("kept_directions",)),
     "ANALYZE_TABLE": (
         "table",
-        ("keep_table", "table_bars", "table_cases", "table_factors", "table_look", "table_rows"),
+        (
+            "keep_table",
+            "table_bars",
+            "table_cases",
+            "table_factors",
+            "table_look",
+            "table_rows",
+            "session_after",
+        ),
     ),
     "ANALYZE_COMPARE": ("compare", ("courses",)),
     "ANALYZE_FORETELL": ("foretell", ("courses", "said_ranges", "session_after", "keep")),

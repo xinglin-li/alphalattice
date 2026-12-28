@@ -21,7 +21,7 @@
           "type": "object"
         },
         "maxItems": 20,
-        "description": "Steps in order: transform adds columns, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal, regress tests a numeric signal (on) against a forward return (outcome) with one to six controls (beside), and test compares outcomes or a sort spread by regime."
+        "description": "Steps in order: transform adds columns or declares a model with made_by, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal, regress tests a numeric signal (on) against a forward return (outcome) with one to six controls (beside), and test compares outcomes or a sort spread by regime."
       },
       "save_as": {
         "type": "string",
@@ -46,7 +46,7 @@
       },
       "found": {
         "type": "array",
-        "description": "What each `describe`, `check`, `sort`, `regress` and `test` said, in their order. `shape` is what a row was set beside: `ONE`, one share's days beside each other; `SEVERAL`, a few shares on the days they share; `LIST`, thirty or more beside each other on each day. A judged value has its error and the bar it must pass for all the looks taken; stands is null where the days are too few to say. `would_have_seen` is the difference that would be seen 8 times in 10. Set describe's expected to an array of symbols, the workspace's recorded roster (list), or a dated roster from a kept table or SELECT. Set outcome to a saved forward-return column or a horizon such as after_21. Coverage separates missing end prices from a missing requested outcome when the prices are present. A regime is a binary state known at the day's close. A list sort with a sector column shows the leading industry in its highest group. Regress reports a daily-standardized signal slope, its same-sample unadjusted slope, their signed ratio, and descriptive control slopes."
+        "description": "What each `describe`, `check`, `sort`, `regress` and `test` said, in their order. `shape` is what a row was set beside: `ONE`, one share's days beside each other; `SEVERAL`, a few shares on the days they share; `LIST`, thirty or more beside each other on each day. A judged value has its error and the bar it must pass for all the looks taken; stands is null where the days are too few to say. `would_have_seen` is the difference that would be seen 8 times in 10. Set describe's expected to an array of symbols, the workspace's recorded roster (list), or a dated roster from a kept table or SELECT. Set outcome to a saved forward-return column or a horizon such as after_21. Coverage separates missing end prices from a missing requested outcome when the prices are present. When made_by declares a language model and knowledge_ends, sort and test show the earlier sample separately and judge only later sessions. A regime is a binary state known at the day's close. A list sort with a sector column shows the leading industry in its highest group. Regress reports a daily-standardized signal slope, its same-sample unadjusted slope, their signed ratio, and descriptive control slopes."
       },
       "table": {
         "type": "object",
@@ -101,7 +101,8 @@
     "table_cases",
     "table_factors",
     "table_look",
-    "table_rows"
+    "table_rows",
+    "session_after"
   ],
   "shelf": {
     "does": {

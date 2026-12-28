@@ -28,7 +28,7 @@ from alphalattice.control.workspace_runtime.verified_facts import verified_file_
 from alphalattice.foundation.data_layer import inputs, table_rows
 from alphalattice.foundation.data_layer.governance import TABLE
 from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
-from alphalattice.protocols.plugin_contract.readers import TableColumn
+from alphalattice.protocols.plugin_contract.readers import ModelOrigin, TableColumn
 
 if TYPE_CHECKING:
     import pyarrow as pa
@@ -232,7 +232,11 @@ def read_rows(path: Path, card: Sequence[Mapping[str, Any]]) -> dict[str, TableC
     held = table_rows.read(path)
     return {
         one["name"]: TableColumn(
-            values_of(held.column(at)), one["known"], one.get("spans", 0), tuple(one["hides"])
+            values_of(held.column(at)),
+            one["known"],
+            one.get("spans", 0),
+            tuple(one["hides"]),
+            ModelOrigin.read(one["made_by"]) if "made_by" in one else None,
         )
         for at, one in enumerate(card)
     }

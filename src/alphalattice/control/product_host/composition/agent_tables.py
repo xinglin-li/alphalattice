@@ -653,7 +653,13 @@ def keep_table(
     except DataError as error:
         raise readers.NotHeld(error.failure.code, asked=name) from error
     card = [
-        {"name": one, "known": of.known, "spans": of.spans, "hides": list(of.hides)}
+        {
+            "name": one,
+            "known": of.known,
+            "spans": of.spans,
+            "hides": list(of.hides),
+            **({"made_by": of.made_by.wire()} if of.made_by is not None else {}),
+        }
         for one, of in columns.items()
     ]
     held = pa.table({one: pa.array(of.values, from_pandas=True) for one, of in columns.items()})

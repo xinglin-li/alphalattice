@@ -167,6 +167,7 @@ def transform(found: Table, new: Mapping[str, str], market: Panel) -> Table:
             known=max((one.known or 0 for one in of), default=0),
             spans=max((one.spans for one in of), default=0),
             hides=hidden(told, read),
+            made_by=told.made_by(read),
         )
         made[name] = _worked(tree, leaves, sectors), card
         told = found.with_panels(made)
@@ -296,7 +297,8 @@ def left(found: Table, column: str, of: Sequence[str], name: str) -> Table:
         slope, *_ = np.linalg.lstsq(beside, values[day][seen], rcond=None)
         rest[day, seen] = values[day][seen] - beside @ slope
     own = found.column(column)
-    card = Column(np.empty(0), own.known, own.spans, hidden(found, [column, *of]))
+    source = [column, *of]
+    card = Column(np.empty(0), own.known, own.spans, hidden(found, source), found.made_by(source))
     return found.with_panels({name: (rest, card)})
 
 
@@ -478,7 +480,7 @@ def join(found: Table, second: Table, columns: Sequence[str]) -> Table:
             if at < len(panel):
                 given = (there >= 0) & np.isfinite(said[row])
                 panel[at, there[given]] = said[row, given]
-        card = Column(np.empty(0), hides=hidden(second, [column]))
+        card = Column(np.empty(0), hides=hidden(second, [column]), made_by=second.made_by([column]))
         made[column] = _carried(panel), card
     return found.with_panels(made)
 
@@ -887,7 +889,9 @@ def in_groups(found: Table, column: str, count: int, name: str) -> Table:
     least = IN_A_GROUP if found.shape is Shape.LIST else 1
     single = found.shape is Shape.ONE
     place = among_its_past(values, count) if single else grouped(values, count, least)
-    card = Column(np.empty(0), one.known, one.spans, hidden(found, [column]))
+    card = Column(
+        np.empty(0), one.known, one.spans, hidden(found, [column]), found.made_by([column])
+    )
     return found.with_panels({name: (np.where(place < 0, np.nan, place + 1.0), card)})
 
 

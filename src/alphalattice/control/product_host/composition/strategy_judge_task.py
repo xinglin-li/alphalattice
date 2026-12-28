@@ -150,6 +150,7 @@ from alphalattice.interface.local_application.portfolio_research_fields import (
 from alphalattice.interface.local_application.record_report import short, spoken, work_name
 from alphalattice.interface.local_application.request_offers import join as command_line
 from alphalattice.interface.local_application.request_offers import shell
+from alphalattice.interface.local_application.strategy_page import worded as catalog_word
 from alphalattice.interface.local_application.web import LocalWebError
 from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import YEARS_NOT_IN
@@ -827,7 +828,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
                     answer["changed_from"] = {"trial": parent[0], "entered_at": _moment(parent[1])}
                 answer["tried_before"] = earlier_strategy_tries.tried_before(earlier)
         return answer | _not_given(entry)
-    except StrategyRefused as error:
+    except (StrategyRefused, strategy_trial.ModelReadAhead) as error:
         return file_refused(error, shown, kind)
     except DataError as error:
         code = public_failure(error, "strategy_judge.refused")
@@ -961,8 +962,24 @@ def _still_asked(goals: GoalApplication, workspace: Path, trial: str) -> dict[st
     }
 
 
-def file_refused(error: StrategyRefused, shown: str, kind: Kind[Any] = STRATEGY) -> dict[str, Any]:
+def file_refused(
+    error: StrategyRefused | strategy_trial.ModelReadAhead,
+    shown: str,
+    kind: Kind[Any] = STRATEGY,
+) -> dict[str, Any]:
     """A file's own refusal as an answer: what is wrong with it and what to change."""
+    if isinstance(error, strategy_trial.ModelReadAhead):
+        facts = {
+            "knowledge_ends": error.cutoff.isoformat(),
+            "judged_through": error.through.isoformat(),
+            "missing_days": error.missing,
+            "retry_on": error.retry_on.isoformat(),
+        }
+        return (
+            refused(error.code)
+            | facts
+            | {"detail": catalog_word(error.code, spoken()).format(**facts)}
+        )
     words = refusal_words(error, shown, kind)
     return refused(error.code) | {"detail": f"{words['what']}; {words['change']}"}
 

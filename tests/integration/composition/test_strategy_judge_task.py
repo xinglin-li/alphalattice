@@ -690,7 +690,9 @@ class TestOnOneHost:
         silent = judge(live, "silent", **(ENTRY | {"strategy_label": "source try"}))
         parent = finished(live, silent)["scorecard"]["trial"]
         monkeypatch.setattr(
-            strategy_authoring, "check_strategy", lambda *_: {"status": "PASSED", "universe": LIST}
+            strategy_authoring,
+            "check_strategy",
+            lambda *_, **__: {"status": "PASSED", "universe": LIST},
         )
         checked = application_entry.plugin(live.session.workspace, ("strategy", "check"), "told")
         assert checked["tried_before"]["tries"][0]["label"] == "source try"

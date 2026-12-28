@@ -34,7 +34,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 
-from alphalattice.capabilities.data.calendar import load_calendar_schedule
+from alphalattice.capabilities.data.calendar import load_calendar_schedule, nth_us_session_after
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.validation.chance import SPOKEN_FROM
 from alphalattice.control.task_control.authored_file import AuthoredFile
@@ -126,6 +126,22 @@ class JudgedSpan:
     """The close of the last, in microseconds: when it is known whether the file led."""
 
 
+class ModelReadAhead(ValueError):
+    """A declared model score has too few days beyond its knowledge date to judge."""
+
+    def __init__(self, cutoff: date, through: date, missing: int, retry_on: date) -> None:
+        """Keep the eligibility dates and the next date a paper record can be judged."""
+        super().__init__(
+            f"the model's knowledge ends {cutoff}; through {through},"
+            f" {missing} sessions are missing"
+        )
+        self.code = "strategy.model_may_have_read_ahead"
+        self.cutoff = cutoff
+        self.through = through
+        self.missing = missing
+        self.retry_on = retry_on
+
+
 def judged_span(
     workspace: Path,
     learns: Learns | None = None,
@@ -157,8 +173,38 @@ def judged_span(
         return span
     needed = learns.needed if learns else 0
     held = closed_sessions(begins, span.last, known_us=now_us)
+    if (cutoff := tables.knowledge_ends) is not None:
+        first_post = _model_judged_first(tables, cutoff, needed, held, span, now_us)
+        return replace(span, first=first_post)
     first = _first_with_rows(tables, needed, held)
     return replace(span, first=max(span.first, first))
+
+
+def _model_judged_first(
+    tables: TableDays,
+    cutoff: date,
+    needed: int,
+    held: Sequence[date],
+    span: JudgedSpan,
+    now_us: int,
+) -> date:
+    starts = tuple(tables.begins.values())
+    horizon = [day for day in held if day > cutoff]
+    with_rows = (
+        []
+        if None in starts
+        else [day for day in horizon if all(day >= first for first in starts if first)]
+    )
+    days = [day for day in with_rows[needed:] if day >= span.first]
+    if len(days) >= LEAST:
+        return days[0]
+    missing = LEAST - len(days)
+    # The file's paper record has to reach the new research date plus the reserved year.
+    ready = nth_us_session_after(max(cutoff, span.last), missing + max(0, needed - len(with_rows)))
+    held_to = ready.replace(year=ready.year + 1, day=1) + timedelta(days=ready.day - 1)
+    today = (datetime.fromtimestamp(0, tz=UTC) + timedelta(microseconds=now_us)).date()
+    retry_on = nth_us_session_after(max(today, held_to - timedelta(days=1)), 1)
+    raise ModelReadAhead(cutoff, span.last, missing, retry_on)
 
 
 def _first_with_rows(tables: TableDays, needed: int, held: Sequence[date]) -> date:
@@ -264,10 +310,11 @@ def judge_try(
         told = facts(judged, bps_per_side=COST_BPS_PER_SIDE)
         if priced is not None:  # each day was read on its own members
             told["span"]["todays_members"] = False
-        if tables is not None and (
-            name := _begins_with(tables, strategy, trial.first, kept.known_us)
-        ):
-            told["span"]["begins_with"] = name
+        if tables is not None:
+            if name := _begins_with(tables, strategy, trial.first, kept.known_us):
+                told["span"]["begins_with"] = name
+            if tables.knowledge_ends is not None:
+                told["span"]["knowledge_ends"] = tables.knowledge_ends.isoformat()
         return told | {
             "file": strategy.hash,
             "judge": JUDGE,
