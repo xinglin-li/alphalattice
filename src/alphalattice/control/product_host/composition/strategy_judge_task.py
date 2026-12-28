@@ -41,6 +41,7 @@ from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
     session_work_operation,
 )
+from alphalattice.control.product_host.research_authoring import earlier_strategy_tries
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
@@ -96,14 +97,18 @@ from alphalattice.foundation.data_layer.history_file_results import (
     FileResult,
     ScoresResult,
     StandingResult,
+    StrategySource,
     file_result,
     first_entered,
     judged_earlier,
     newest_try,
     open_year,
+    prior_source,
     record_failure,
     record_result,
     record_year,
+    strategy_entries,
+    strategy_sources,
     year_opened,
     year_shown,
 )
@@ -737,13 +742,22 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             require_past_days(file)
         ahead = file.ahead if isinstance(file, ModelFile) else 0
         span = strategy_trial.judged_span(workspace, file.learns, now_us=now_us, ahead=ahead)
+        explicit_parent = request.changed_from
+        if kind is STRATEGY and explicit_parent:
+            sources = strategy_sources(log, held)
+            try:
+                explicit_parent = earlier_strategy_tries.predecessor(
+                    workspace, sources, explicit_parent, file.hash, name
+                ).trial
+            except earlier_strategy_tries.EarlierTryRefused as error:
+                return _predecessor_refusal(call, log, held, sources, file.hash, error)
         weighed = request.strategy_considered
         if tried is None and scripts.unsaid(log.read, held, *works):
             return refused("strategy_judge.script_tries_needed")
         entry = replace(
             _entry(entered, file, span, now_us, goal),
             scripts=None if tried is None else (*works, tried),
-            parent=request.changed_from or _source_of(log, held, file),
+            parent=explicit_parent or _source_of(log, held, file),
             change=request.strategy_change,
             considered=None
             if weighed is None
@@ -753,12 +767,76 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         made = enter(log, held, entry, actor=actor)
         standing = file_result(log, made.trial_id)
         answer = _went_on(operations, file, made.trial_id, standing)
-        return answer if standing is not None else answer | _not_given(entry)
+        if standing is not None:
+            return answer
+        if kind is STRATEGY:
+            with (
+                log.reading() as con,
+                strategy_entries(con, held, file.universe, before_trial=made.trial_id) as earlier,
+            ):
+                if parent := prior_source(con, held, made.trial_id):
+                    answer["changed_from"] = {"trial": parent[0], "entered_at": _moment(parent[1])}
+                answer["tried_before"] = earlier_strategy_tries.tried_before(earlier)
+        return answer | _not_given(entry)
     except StrategyRefused as error:
         return file_refused(error, shown, kind)
     except DataError as error:
         code = public_failure(error, "strategy_judge.refused")
         return refused(code) | {"detail": error.failure.message}
+
+
+def _predecessor_refusal(
+    call: WorkspaceOperationCall[_Operations],
+    log: HostLog,
+    held: str,
+    sources: Sequence[StrategySource],
+    own_file: str,
+    error: earlier_strategy_tries.EarlierTryRefused,
+) -> dict[str, Any]:
+    """Offer a retry with a known predecessor ID when the requested one could not be resolved."""
+    code = public_failure(error, "strategy_judge.refused")
+    answer = refused(code)
+    if error.detail:
+        answer["detail"] = error.detail
+    if code != "strategy_judge.changed_from_unknown":
+        return answer
+    request = call.request
+    workspace = call.operations.workspace_session.workspace
+    nearest = earlier_strategy_tries.nearest(
+        workspace, sources, str(request.changed_from), own_file
+    )
+    if not nearest:
+        return answer
+    ids = [source.trial for _, source in nearest]
+    with log.reading() as con, strategy_entries(con, held, trials=ids) as entries:
+        outcomes = {one.trial: earlier_strategy_tries.outcome(one) for one in entries}
+    answer["nearest_tries"] = [
+        {
+            "name": label,
+            "trial": source.trial,
+            "entered_at": _moment(source.entered_us),
+            "outcome": outcomes.get(source.trial, "unavailable"),
+        }
+        for label, source in nearest
+    ]
+    considered = request.strategy_considered
+    offered = {
+        "operation": "STRATEGY_JUDGE",
+        "strategy_file": request.strategy_file,
+        "strategy_idea": request.strategy_idea,
+        "strategy_label": request.strategy_label,
+        "strategy_chance": request.strategy_chance,
+        "changed_from": ids[0],
+        "strategy_change": request.strategy_change,
+        "strategy_considered": None
+        if considered is None
+        else [{"idea": one.idea, "why": one.why} for one in considered],
+        "tried_in_scripts": request.tried_in_scripts,
+    }
+    answer["next_requests"] = {
+        "judge": {key: value for key, value in offered.items() if value is not None},
+    }
+    return answer
 
 
 def days_since(file: str) -> Since:

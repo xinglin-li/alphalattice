@@ -2669,8 +2669,8 @@
    ],
    "reference": {
     "when": {
-     "en": "Check that a strategy file can load and run on a small guarded sample.",
-     "zh": "检查策略文件能否加载，并在受限环境的小样本上运行。"
+     "en": "Check that a strategy file can load and run on a small guarded sample. On success, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.",
+     "zh": "检查策略文件能否加载，并在受限环境的小样本上运行。检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。"
     },
     "instead": {
      "en": "Use strategy judge to submit a checked file for evaluation.",
@@ -2763,8 +2763,8 @@
    ],
    "reference": {
     "when": {
-     "en": "Enter a checked strategy for judgement or read its existing judgement.",
-     "zh": "提交已检查的策略进行评估，或读取现有评估。"
+     "en": "Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.",
+     "zh": "提交已检查的策略进行评估，或读取现有评估。首次返回策略评估时，tried_before 的名单范围、排序和省略数量与 strategy check 相同。若无法找到改动来源，返回结果可列出最多三个相近的试验，并给出已填好第一个试验编号的重试命令。请用早先的试验编号，或者用策略文件名指向该文件当前的内容。"
     },
     "instead": {
      "en": "Use strategy check to validate the file before entering it.",

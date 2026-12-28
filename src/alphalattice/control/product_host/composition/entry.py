@@ -139,7 +139,8 @@ def _own_file(
 
     noun, verb = command
     _bound_module(model_authoring.__name__, strategy_authoring.__name__)
-    if named_workspace_id(workspace) is None:
+    named_workspace = named_workspace_id(workspace)
+    if named_workspace is None:
         return {
             "status": "FAILED",
             noun: name,
@@ -161,7 +162,17 @@ def _own_file(
         return dict(written(workspace, name, factors, **chosen))
     if noun == "model":
         return dict(model_authoring.check_model_file(workspace, name, factors))
-    return dict(strategy_authoring.check_strategy(workspace, name, factors))
+    answer = dict(strategy_authoring.check_strategy(workspace, name, factors))
+    if answer["status"] == "PASSED":
+        from alphalattice.control.product_host.research_authoring import (  # lazy: after check
+            earlier_strategy_tries,
+        )
+        from alphalattice.foundation.data_layer.root import data_root  # lazy: a passed file check
+
+        answer["tried_before"] = earlier_strategy_tries.tried_before_check(
+            data_root(), named_workspace, str(answer["universe"])
+        )
+    return answer
 
 
 def _install_storage_driver() -> None:

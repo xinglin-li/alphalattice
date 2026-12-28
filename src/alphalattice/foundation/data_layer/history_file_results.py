@@ -12,13 +12,15 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Final, NamedTuple
 
 from alphalattice.foundation.data_layer import return_series
 from alphalattice.foundation.data_layer.history_file_tries import (
+    CHANCE_OF,
     METHOD,
     FileFault,
     complete,
@@ -143,6 +145,47 @@ _NEWEST: Final = (
     " WHERE n.family = 'method' AND n.name = ? AND json_extract(r.params, '$.file') = ?"
     " AND s.workspace_id = ? AND t.state <> 'cancelled' ORDER BY t.registered_seq DESC LIMIT 1"
 )
+_STRATEGY_ENTRIES: Final = (
+    "SELECT t.trial_id, json_extract(t.context, '$.label'),"
+    " coalesce(json_extract(h.attrs, '$.change'), x.text),"
+    " t.state, p.confidence,"
+    " max(CASE WHEN n.name = ? THEN m.value END),"
+    " max(CASE WHEN n.name = ? THEN m.value END),"
+    " cast(max(CASE WHEN n.name = ? THEN m.value END) AS integer)"
+    " FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN definition_lineage u ON u.definition_id = s.universe_id"
+    " JOIN definition_lineage k ON k.definition_id = r.method_id AND k.name = ?"
+    " JOIN hypothesis i ON i.hypothesis_id = t.hypothesis_id"
+    " JOIN event h ON h.seq = i.stated_seq JOIN event_text x ON x.seq = h.seq"
+    " JOIN prediction p ON p.trial_id = t.trial_id AND json_extract(p.target, '$.true_when') = ?"
+    " LEFT JOIN artifact a ON a.trial_id = t.trial_id AND a.type_id IN"
+    " (SELECT definition_id FROM definition_name WHERE family = 'artifact_type' AND name = ?)"
+    " LEFT JOIN measure m ON m.artifact_id = a.artifact_id"
+    " LEFT JOIN definition_name n ON n.definition_id = m.metric_id AND n.family = 'metric'"
+    " WHERE s.workspace_id = ? AND (? IS NULL OR u.name = ?)"
+    " AND (? IS NULL OR t.registered_seq < (SELECT registered_seq FROM trial WHERE trial_id = ?))"
+    " AND (? IS NULL OR t.trial_id IN (SELECT value FROM json_each(?)))"
+    " GROUP BY t.trial_id ORDER BY t.registered_seq DESC"
+)
+_STRATEGY_SOURCES: Final = (
+    "SELECT t.trial_id, json_extract(r.params, '$.file'), e.recorded_us, t.state"
+    " FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+    " JOIN definition_lineage k ON k.definition_id = r.method_id AND k.name = ?"
+    " JOIN event e ON e.seq = t.registered_seq"
+    " WHERE s.workspace_id = ? AND EXISTS (SELECT 1 FROM prediction p"
+    " WHERE p.trial_id = t.trial_id AND json_extract(p.target, '$.true_when') = ?)"
+    " ORDER BY t.registered_seq DESC"
+)
+_PRIOR_SOURCE: Final = (
+    "SELECT parent.trial_id, entered.recorded_us FROM trial own"
+    " JOIN trial parent ON parent.trial_id = json_extract(own.context, '$.parent')"
+    " JOIN selection s ON s.selection_id = parent.selection_id"
+    " JOIN event entered ON entered.seq = parent.registered_seq"
+    " WHERE own.trial_id = ? AND s.workspace_id = ?"
+)
+
 _ENDED: Final = (
     "SELECT 1 FROM trial t JOIN recipe r ON r.recipe_key = t.recipe_key"
     " JOIN selection s ON s.selection_id = t.selection_id"
@@ -476,6 +519,72 @@ def newest_try(log: HostLog, workspace: str, file: str) -> str | None:
     return str(found[0][0]) if found else None
 
 
+class StrategySource(NamedTuple):
+    """The identity and entry time of a strategy's try for predecessor resolution."""
+
+    trial: str
+    file: str
+    entered_us: int
+    state: str
+
+
+def strategy_sources(log: HostLog, workspace: str) -> list[StrategySource]:
+    """Read a workspace's sources before the caller examines any workspace files."""
+    rows = log.read(_STRATEGY_SOURCES, (METHOD, workspace, CHANCE_OF["strategy"][0]))
+    return [StrategySource(*row) for row in rows]
+
+
+class StrategyEntry(NamedTuple):
+    """What one try retains for an earlier-outcome summary without its scorecard file."""
+
+    trial: str
+    label: str
+    change: str
+    state: str
+    chance: float
+    lead: float | None
+    error: float | None
+    sessions: int | None
+
+
+@contextmanager
+def strategy_entries(
+    con: sqlite3.Connection,
+    workspace: str,
+    universe: str | None = None,
+    *,
+    before_trial: str | None = None,
+    trials: Sequence[str] | None = None,
+) -> Iterator[Iterator[StrategyEntry]]:
+    """Stream workspace entries by newest registration, including goal and loose tries."""
+    selected = None if trials is None else json.dumps(trials)
+    args = (
+        LEAD,
+        LEAD_ERROR,
+        SESSIONS,
+        METHOD,
+        CHANCE_OF["strategy"][0],
+        SCORECARDS["strategy"].type,
+        workspace,
+        universe,
+        universe,
+        before_trial,
+        before_trial,
+        selected,
+        selected,
+    )
+    with closing(con.cursor()) as cursor:
+        cursor.row_factory = lambda _cursor, row: StrategyEntry(*row)
+        cursor.execute(_STRATEGY_ENTRIES, args)
+        yield iter(cursor)
+
+
+def prior_source(con: sqlite3.Connection, workspace: str, trial: str) -> tuple[str, int] | None:
+    """Read the recorded predecessor's ID and registration time in the workspace."""
+    row = con.execute(_PRIOR_SOURCE, (trial, workspace)).fetchone()
+    return None if row is None else (str(row[0]), int(row[1]))
+
+
 def judged_before(log: HostLog, workspace: str, file: str) -> bool:
     """Whether a try of these bytes has had its verdict in a workspace."""
     return bool(log.read(_ENDED, (METHOD, file, workspace)))
@@ -578,6 +687,8 @@ __all__ = [
     "JudgedTry",
     "ScoresResult",
     "StandingResult",
+    "StrategyEntry",
+    "StrategySource",
     "TryResult",
     "file_result",
     "first_entered",
@@ -587,10 +698,13 @@ __all__ = [
     "newest_try",
     "open_year",
     "others_on_its_list",
+    "prior_source",
     "record_failure",
     "record_result",
     "record_year",
     "settled",
+    "strategy_entries",
+    "strategy_sources",
     "try_result",
     "year_opened",
     "year_shown",

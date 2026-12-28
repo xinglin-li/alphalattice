@@ -775,7 +775,7 @@
   "candidate_id": "The Alpha candidate a Portfolio draft is built from.",
   "capability": "The installed capability to run, as `plugin list` names it.",
   "change_reason": "Why the goal changes, kept in its record beside the change.",
-  "changed_from": "The try this file was changed from, by the id its scorecard shows; a copy that `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none.",
+  "changed_from": "Use the earlier try ID, or a strategy file name for the bytes it holds now.",
   "citation_entity_id": "The entity whose citation to open.",
   "citation_page": "Which page of the cited source to read, from 1.",
   "citation_unit_id": "The Evidence unit the citation belongs to.",

@@ -85,8 +85,9 @@ class RequestFields(RequestFieldModel):
     strategy_trial: str | None = None
     """The judged try whose verdict is worked out again, by the id its scorecard shows."""
     changed_from: str | None = None
-    """The try this file was changed from, by the id its scorecard shows; a copy that
-    `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none."""
+    """Use the earlier try ID, or a strategy file name for the bytes it holds now.
+    A copy made of a judged file with `strategy new <strategy_name> --like <strategy_file>` needs
+    no option."""
     strategy_change: str | None = Field(default=None, min_length=1, max_length=150)
     """The one thing changed from that try: what it is now and what it was before, in the language
     of the person's sentence; two versions of a research never share one."""

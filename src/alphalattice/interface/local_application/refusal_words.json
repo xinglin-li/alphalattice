@@ -210,6 +210,8 @@
  "script.failed": {"detail": "The script ended with an error; what it printed above says where.", "next_action": "MEND_THE_FILE_AND_RUN_IT_AGAIN"},
  "script.refused": {"detail": "The command refused.", "next_action": "READ_THE_ANSWER"},
  "strategy_judge.script_tries_needed": {"detail": "A script of this research read prices: say with `--tried-in-scripts` how many versions your scripts compared before you chose this file, 0 where they chose nothing.", "next_action": "SAY_HOW_MANY_VERSIONS_THE_SCRIPTS_COMPARED"},
+ "strategy_judge.changed_from_unknown": {"detail": "Use the earlier try ID, or a strategy file name for the bytes it holds now.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
+ "strategy_judge.changed_from_self": {"detail": "A strategy file cannot name itself as the source of its change.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
  "strategy_judge.entry_needed": {"detail": "A file is entered before its first day: give its idea, a label and the chance you give it.", "next_action": "GIVE_IDEA_LABEL_AND_CHANCE"},
  "strategy_watch.not_at_work": {"detail": "No strategy of this name is at work.", "next_action": "READ_THE_STRATEGIES_AT_WORK"},
  "strategy_watch.history_missing": {"detail": "The history this strategy was put to work on is no longer in the workspace.", "next_action": "RUN_THE_STRATEGY_BOOK_AGAIN_AND_PUT_IT_TO_WORK"},

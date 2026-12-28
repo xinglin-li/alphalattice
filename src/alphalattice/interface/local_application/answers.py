@@ -1110,6 +1110,40 @@ class StrategyWatchAnswer(_Answer):
     """Each strategy at work; none where nothing runs."""
 
 
+class EarlierStrategySource(_Answer):
+    """The earlier strategy try the submitted file was changed from."""
+
+    model_config = ConfigDict(extra="forbid")
+    trial: str
+    """The resolved try ID."""
+    entered_at: str
+    """When the earlier try was entered, in UTC."""
+
+
+class EarlierStrategyTry(_Answer):
+    """A prior entry on the same list, from its retained record."""
+
+    model_config = ConfigDict(extra="forbid")
+    label: str
+    """The label its author entered."""
+    change: str
+    """What it varied, or its stated idea when it did not name a change."""
+    outcome: str
+    """One word for the outcome the retained record supports."""
+    chance: float = Field(ge=0, le=1)
+    """The chance its author gave it before it ran."""
+
+
+class EarlierStrategyTries(_Answer):
+    """Worse and failed tries first, with the newest first among otherwise equal tries."""
+
+    model_config = ConfigDict(extra="forbid")
+    tries: list[EarlierStrategyTry] = Field(max_length=5)
+    """The earlier tries shown, including loose tries and tries for goals."""
+    omitted: int = Field(ge=0)
+    """How many earlier tries did not fit the number or character budget."""
+
+
 class StrategyReproduceAnswer(_Answer):
     """The Task that works a kept verdict out again, whose status says what it came to, or
     `CANNOT` with what is missing."""
@@ -1147,6 +1181,10 @@ class StrategyJudgeAnswer(_Answer):
     """What a model's file calls itself."""
     trial: str
     """The try, by its id: a file changed from this one names it."""
+    changed_from: EarlierStrategySource | None = None
+    """The resolved source of the change, when the entry named one."""
+    tried_before: EarlierStrategyTries | None = None
+    """The first answer's short account of the workspace's earlier tries on this list."""
     not_given: list[str] | None = None
     """What the request left unsaid that only its agent knows, by the option that says it. The file
     is judged all the same, and nobody can say it later."""

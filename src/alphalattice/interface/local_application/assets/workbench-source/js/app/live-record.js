@@ -286,10 +286,12 @@ const LiveRecord = (() => {
     const data = [[say('list'), x.lists?.length && Window.listsNow().name], [Researches.say('span'), x.span && html`${Researches.months(x.span.from, x.span.to)}${Researches.biased({todays_members: today}).map((one) => html`<small>${one}</small>`)}`]];
     return [[say('about'), facts], [t(dockWord('data')), data]].map(([title, rows]) => ({title, rows: rows.filter(([, value]) => value)}));
   }
-  /* The same work where the person says what becomes of it: what it came to, its conclusion and its figures, and the facts that weigh. */
+  /* The same work where the person says what becomes of it: what it came to, its conclusion and its figures, and the facts that weigh.
+   * Its steps are asked for once its figures stand, so that they hold none of them up; their rows keep their place until then. */
   const brief = (x) => Panel.own(() => {
-    const told = answer(x), {body = ''} = shown(x), walked = Researches.walked([x])[x.id];
-    const rows = [[say('finished'), exactly(x.finished_at)], [say('took'), tookOf(x)], [steps('label'), walked && count(walked.steps)], [steps('lost'), walked && count(walked.lost)], [say('list'), x.lists?.length && Window.listsNow().name]];
+    const told = answer(x), {body = ''} = shown(x), walked = Researches.reading() ? null : Researches.walked([x])[x.id];
+    const step = (key) => walked ? count(walked[key]) : x.source === 'goal' && Researches.reading() && Board.bar();
+    const rows = [[say('finished'), exactly(x.finished_at)], [say('took'), tookOf(x)], [steps('label'), step('steps')], [steps('lost'), step('lost')], [say('list'), x.lists?.length && Window.listsNow().name]];
     return {main: html`${told ? html`<div class="is-answer">${Board.led(told)}</div>` : ''}${Panel.section(word('conclusion'), text(x.conclusion))}${body}`, facts: [{title: say('about'), rows: rows.filter(([, value]) => value)}]};
   });
   /* The name stands at once where the list has it, and the rest once it is read: until then its page has the same two columns. */

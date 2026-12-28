@@ -29,6 +29,8 @@ const Researches = (() => {
       .finally(() => { if (kept.get(path) === next && next.on === app.page) LiveRecord.shows() ? LiveRecord.drawn() : patchMain(); });
     return next;
   }
+  /* Whether anything the page shown asked for is still on its way, with no earlier answer in its place. */
+  const reading = () => [...kept.values()].some((x) => x.on === app.page && x.at && !x.value && !x.error);
   /* An answer that never changes, read once. */
   const held = (path) => ask(path, once());
   const all = () => ask('/api/workbench/researches');
@@ -147,5 +149,5 @@ const Researches = (() => {
   }
   /* How many were tried and how many of them pass, on every page in the same words. */
   const tally = (n, passed) => say('row', {n: count(n), passed: count(passed)});
-  return {QUIET, held, tally, all, words, judged, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
+  return {QUIET, held, reading, tally, all, words, judged, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
 })();

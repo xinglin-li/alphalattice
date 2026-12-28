@@ -25,6 +25,8 @@ from alphalattice.foundation.data_layer.history_file_results import (
     judged,
     record_failure,
     record_result,
+    strategy_entries,
+    strategy_sources,
 )
 from alphalattice.foundation.data_layer.log import HostLog, define_in
 from tests._support.history_fixtures import FILE_ENTRY as ENTRY
@@ -92,6 +94,15 @@ def test_a_result_is_read_back_with_the_files_tried_then_and_now(log: HostLog) -
     assert held is not None
     assert held[:5] == (RESULT.scorecard, 0.031, 0.012, 2, 3)
     assert held.chance == Chance(0.3, True, pytest.approx(0.49), None)
+    log.record("workspace.created", ("workspace", "w2"), {"name": "w2"})
+    foreign = tries.enter(log, "w2", ENTRY, actor=AGENT).trial_id
+    with log.reading() as con, strategy_entries(con, "w1", ENTRY.window["universe"]) as rows:
+        earlier = list(rows)
+    assert [one.label for one in earlier] == ["third", "second", "first"]
+    assert foreign not in {one.trial for one in strategy_sources(log, "w1")}
+    second = earlier[1]
+    assert (second.lead, second.error, second.sessions, second.chance) == (0.031, 0.012, 504, 0.3)
+    assert second.change == ENTRY.idea
     assert log.read("SELECT count(*) FROM event WHERE type = 'prediction.scored'")[0][0] == 1
     assert log.read("SELECT state FROM trial WHERE trial_id = ?", (trial,))[0][0] == "completed"
     years = log.read(

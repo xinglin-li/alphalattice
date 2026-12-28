@@ -1029,14 +1029,14 @@ Run a strategy's file on a few made-up days in its own guarded process: it passe
 
 - `<name>` — The strategy: its file's name in the workspace's strategies/, without .py.
 
-- Use it — Check that a strategy file can load and run on a small guarded sample.
+- Use it — Check that a strategy file can load and run on a small guarded sample. On success, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
 - Other cases — Use strategy judge to submit a checked file for evaluation.
 - Next — Run strategy judge on the checked file.
 
 <details>
 <summary>中文说明</summary>
 
-- 适用情形 — 检查策略文件能否加载，并在受限环境的小样本上运行。
+- 适用情形 — 检查策略文件能否加载，并在受限环境的小样本上运行。检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。
 - 其他情形 — 检查通过后，如需正式评估，请用 strategy judge。
 - 后续步骤 — 用 strategy judge 评估检查通过的文件。
 
@@ -1096,7 +1096,7 @@ Judges a checked strategy or model file, reads the latest scorecard on a bare re
 - Required `<strategy-file>`.
 - Optional `--changed-from`, `--sentence`, `--change`, `--considered`, `--tried-in-scripts`.
 - `--idea`, `--label`, `--chance`. Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.
-  - `--changed-from` — The try this file was changed from, by the id its scorecard shows; a copy that `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none.
+  - `--changed-from` — Use the earlier try ID, or a strategy file name for the bytes it holds now.
   - `--sentence` — The person's own sentence that asked for the work, as they typed it; never your wording.
   - `--chance` — The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1
   - `--change` — The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.
@@ -1106,14 +1106,14 @@ Judges a checked strategy or model file, reads the latest scorecard on a bare re
   - `--label` — A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.
   - `--tried-in-scripts` — How many versions your scripts compared before this file was chosen, 0 where they chose nothing. from 0 to 1000000
 
-- Use it — Enter a checked strategy for judgement or read its existing judgement.
+- Use it — Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.
 - Other cases — Use strategy check to validate the file before entering it.
 - Next — Follow the Task if the answer starts one.
 
 <details>
 <summary>中文说明</summary>
 
-- 适用情形 — 提交已检查的策略进行评估，或读取现有评估。
+- 适用情形 — 提交已检查的策略进行评估，或读取现有评估。首次返回策略评估时，tried_before 的名单范围、排序和省略数量与 strategy check 相同。若无法找到改动来源，返回结果可列出最多三个相近的试验，并给出已填好第一个试验编号的重试命令。请用早先的试验编号，或者用策略文件名指向该文件当前的内容。
 - 其他情形 — 提交前请先用 strategy check 验证文件。
 - 后续步骤 — 若返回结果启动了任务，请跟进该任务。
 - `--idea`, `--label`, `--chance`. 新评估须提供全部三项。三项均省略时可读取或继续同一文件内容的最近一次评估。

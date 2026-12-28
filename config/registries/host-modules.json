@@ -192,6 +192,7 @@
     "src/alphalattice/control/product_host/research_authoring/authority.py": "COMPOSITION",
     "src/alphalattice/control/product_host/research_authoring/comparison.py": "COMPOSITION",
     "src/alphalattice/control/product_host/research_authoring/execution.py": "COMPOSITION",
+    "src/alphalattice/control/product_host/research_authoring/earlier_strategy_tries.py": {"kind": "COMPOSITION", "description": "Joins workspace strategy files to their ledger entries and reports prior outcomes through the strategy reporting owner."},
     "src/alphalattice/control/product_host/research_authoring/factor_authoring.py": "COMPOSITION",
     "src/alphalattice/control/product_host/research_authoring/factor_curation.py": "COMPOSITION",
     "src/alphalattice/control/product_host/research_authoring/factor_handoff.py": "COMPOSITION",

@@ -55,6 +55,7 @@ const LiveEvaluation = (() => {
   }
   function page() {
     const {value, error} = Researches.words(), head = objectHead(t(dockWord('evaluation')));
+    if (Board.opened()) Researches.entry(Board.opened()); // the work the address names is read beside the list, not after it
     if (error && !value) return html`${head}<div class="page-column">${Board.unread(say('not_read'), 'researches-again')}</div>`;
     if (value && !all().length) return html`${head}${emptyState(say('none'), '', 'page-empty', '', {ic: 'gavel', ask: Researches.say('none_ask')})}`;
     const now = side();

@@ -14,6 +14,7 @@ import io
 import json
 import os
 import pickle
+import shlex
 import shutil
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -40,9 +41,13 @@ from alphalattice.control.product_host.composition import (
     strategy_documents,
     strategy_judge_task,
 )
+from alphalattice.control.product_host.composition import (
+    entry as application_entry,
+)
 from alphalattice.control.product_host.composition.goal_opening import could_first_say_it
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
+from alphalattice.control.product_host.research_authoring import earlier_strategy_tries
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
@@ -56,7 +61,11 @@ from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
 from alphalattice.foundation.data_layer import history, scripts, tables
-from alphalattice.foundation.data_layer.history_file_results import file_result
+from alphalattice.foundation.data_layer.history_file_results import (
+    StrategyEntry,
+    StrategySource,
+    file_result,
+)
 from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
@@ -68,6 +77,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBa
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application import cli, cli_contract
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
@@ -76,7 +86,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits im
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.door import Door
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.kernel.identity import blake3_digest, blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.judged_strategies import (
     ENTRY,
@@ -257,6 +267,110 @@ class InThisProcess(Exchange):
 
     def _end(self) -> None:
         self._may_run = False
+
+
+@pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
+@pytest.mark.parametrize(
+    ("case", "requested", "expected"),
+    [
+        ("same-name", "old", "newer"),
+        ("same-name", "strategies/old.py", "older"),
+        ("renamed", "renamed.py", "older"),
+        ("id", "older", "older"),
+        ("foreign", "other-workspace-id", "strategy_judge.changed_from_unknown"),
+        ("own", "current.py", "strategy_judge.changed_from_self"),
+        ("gone-scorecard", None, "worse"),
+        ("positive-lead", None, "ahead"),
+        ("first", None, None),
+        ("goal-and-loose", None, "failed"),
+        ("long-report", None, "worse"),
+    ],
+    ids=[
+        "same-name-newest",
+        "qualified",
+        "renamed",
+        "id",
+        "foreign",
+        "own",
+        "gone-scorecard",
+        "positive-lead",
+        "first",
+        "goal-and-loose",
+        "long-report",
+    ],
+)
+def test_prior_strategy_tries_by_file_and_result(
+    tmp_path: Path,
+    case: str,
+    requested: str | None,
+    expected: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Resolve names against real workspace files and project retained ledger rows."""
+    folder = tmp_path / "strategies"
+    nested = folder / "variants"
+    nested.mkdir(parents=True)
+    (folder / "old.py").write_bytes(b"older content")
+    (nested / "old.py").write_bytes(b"newer content")
+    sources = [
+        StrategySource("newer", blake3_digest(b"newer content"), 2, "failed"),
+        StrategySource("older", blake3_digest(b"older content"), 1, "completed"),
+    ]
+    older = StrategyEntry("older", "loose", "more cash", "completed", 0.2, -0.08, 0.004, 1008)
+    newer = StrategyEntry("newer", "goal", "less cash", "failed", 0.4, None, None, None)
+    rows = [newer, older]
+    if case == "renamed":
+        (folder / "old.py").rename(folder / "renamed.py")
+    if requested is not None:
+        if case in {"foreign", "own"}:
+            with pytest.raises(
+                earlier_strategy_tries.EarlierTryRefused, match=str(expected)
+            ) as refused:
+                earlier_strategy_tries.predecessor(
+                    tmp_path, sources, requested, "current", "current"
+                )
+            assert refused.value.code == expected
+        else:
+            (folder / "unrelated.py").write_bytes(b"unrelated")
+            read = earlier_strategy_tries.verified_file_digest
+            opened = []
+
+            def only_named(path: Path) -> str:
+                opened.append(path.relative_to(folder).as_posix())
+                assert path.name != "unrelated.py"
+                return read(path)
+
+            monkeypatch.setattr(earlier_strategy_tries, "verified_file_digest", only_named)
+            chosen = earlier_strategy_tries.predecessor(
+                tmp_path, sources, requested, "current", "current"
+            )
+            assert chosen.trial == expected
+            if case == "id":
+                assert not opened
+            if requested == "strategies/old.py":
+                assert opened == ["old.py"]
+        return
+    limited = [older._replace(label="试" * 60, change="改" * 300) for _ in range(9)]
+    selected = {
+        "first": [],
+        "gone-scorecard": [older],
+        "positive-lead": [older._replace(lead=0.0001)],
+        "goal-and-loose": rows,
+        "long-report": limited,
+    }[case]
+    summary = earlier_strategy_tries.tried_before(selected)
+    size = len(summary["tries"])
+    assert size <= 5 and size + summary["omitted"] == len(selected)
+    assert len(json.dumps(summary, ensure_ascii=False)) <= 1200
+    if case == "long-report":
+        assert 0 < size < 5
+    if expected is None:
+        assert summary["tries"] == []
+    else:
+        assert summary["tries"][0]["outcome"] == expected
+        assert [one["chance"] for one in summary["tries"]] == [
+            one.chance for one in selected[:size]
+        ]
 
 
 @pytest.mark.proves("composition.a_research_is_asked_once_for_the_persons_question")
@@ -499,7 +613,10 @@ class TestOnOneHost:
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_judged_file_keeps_its_model_and_names_what_was_not_said(
-        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+        self,
+        live: LocalPortfolioWebSession,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """The model is its Session's own reading. An answer is never held back for what its agent
         left out."""
@@ -508,12 +625,96 @@ class TestOnOneHost:
         written(live, "silent", EQUAL, above="# silent\n")
         written(live, "told", EQUAL, above="# told\n")
 
-        silent = judge(live, "silent", **ENTRY)
+        silent = judge(live, "silent", **(ENTRY | {"strategy_label": "source try"}))
         parent = finished(live, silent)["scorecard"]["trial"]
+        monkeypatch.setattr(
+            strategy_authoring, "check_strategy", lambda *_: {"status": "PASSED", "universe": LIST}
+        )
+        checked = application_entry.plugin(live.session.workspace, ("strategy", "check"), "told")
+        assert checked["tried_before"]["tries"][0]["label"] == "source try"
         dropped = [{"idea": "Hold ten names.", "why": "The list has too few."}]
-        more = {"changed_from": parent, "strategy_considered": dropped}
+        more = {"changed_from": "silent.py", "strategy_considered": dropped}
         unsaid = judge(live, "told", **ENTRY, **more, person_sentence=QUESTION)
+        assert unsaid["changed_from"]["trial"] == parent
+        assert unsaid["changed_from"]["entered_at"].endswith("+00:00")
+        assert any(
+            one["label"] == "source try" and one["chance"] == ENTRY["strategy_chance"]
+            for one in unsaid["tried_before"]["tries"]
+        )
         finished(live, unsaid)
+
+        strategy_path = live.session.workspace / STRATEGY.shown("silent")
+        entered_source = strategy_path.read_bytes()
+        strategy_path.write_bytes(
+            entered_source + b"\n# An edit whose bytes have not been entered.\n"
+        )
+        written(live, "retry", EQUAL, above="# a new version for the named research\n")
+        named_goal = open_goal(live, "Compare a strategy with its earlier try")
+        monkeypatch.setattr(cli_contract, "shell", lambda: "posix")
+        cli_workspace = ["--workspace", str(live.session.workspace), "--view", "full"]
+        capsys.readouterr()
+        cli.main(
+            [
+                *cli_workspace,
+                "--goal",
+                named_goal,
+                "strategy",
+                "judge",
+                "retry",
+                "--idea",
+                str(ENTRY["strategy_idea"]),
+                "--label",
+                str(ENTRY["strategy_label"]),
+                "--chance",
+                str(ENTRY["strategy_chance"]),
+                "--changed-from",
+                "silent.py",
+                "--considered",
+                json.dumps(dropped),
+            ],
+            serve=lambda _: 99,
+        )
+        edited = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert edited["failure_code"] == "strategy_judge.changed_from_unknown"
+        nearest = edited["data"]["nearest_tries"]
+        assert next(one for one in nearest if one["trial"] == parent) == {
+            "name": read_strategy(entered_source).name,
+            "trial": parent,
+            "entered_at": unsaid["changed_from"]["entered_at"],
+            "outcome": next(
+                one["outcome"]
+                for one in unsaid["tried_before"]["tries"]
+                if one["label"] == "source try"
+            ),
+        }
+        predecessor = nearest[0]["trial"]
+        offer = edited["next_requests"]["judge"]
+        assert offer == {
+            "operation": "STRATEGY_JUDGE",
+            "strategy_file": "retry",
+            **ENTRY,
+            "changed_from": predecessor,
+            "strategy_considered": dropped,
+        }
+        retry = shlex.split(edited["next_commands"]["judge"])
+        assert retry[retry.index("strategy") :][:3] == ["strategy", "judge", "retry"]
+        assert retry[retry.index("--changed-from") + 1] == predecessor
+        assert "--sentence" not in retry
+        carried_goal = retry[retry.index("--goal") + 1]
+        assert carried_goal == named_goal
+        cli.main([*cli_workspace, *retry[retry.index("--goal") :]], serve=lambda _: 99)
+        replayed = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert not replayed.get("failure_code"), replayed
+        approved = replayed["data"]
+        assert approved["changed_from"]["trial"] == predecessor
+        [(saved_goal, saved_parent)] = ledger()[0].read(
+            "SELECT h.goal_id, json_extract(t.context, '$.parent')"
+            " FROM trial t JOIN hypothesis h USING (hypothesis_id) WHERE t.trial_id = ?",
+            (approved["trial"],),
+        )
+        assert (saved_goal, saved_parent) == (named_goal, predecessor)
+        finished(live, approved)
+        strategy_path.write_bytes(entered_source)
 
         assert silent["not_given"] == ["--considered"] and unsaid["not_given"] == ["--change"]
         assert "`--considered " in silent["detail"] and "`--change`" not in silent["detail"]
@@ -526,12 +727,22 @@ class TestOnOneHost:
             (unsaid["trial"],),
         )
         assert (model, json.loads(said)["considered"]) == ("opus", dropped)
-        goal, more = open_goal(live, "Two versions"), more | {"strategy_change": "was one, now two"}
+        goal = open_goal(live, "Two versions")
+        own = asking(live, goal).request(
+            {"operation": "STRATEGY_JUDGE", "strategy_file": "silent", **ENTRY, **more}
+        )
+        assert own["failure_code"] == "strategy_judge.changed_from_self"
+        more["strategy_change"] = "was one, now two"
         first, second = (
             asking(live, goal).request(
-                {"operation": "STRATEGY_JUDGE", "strategy_file": name, **ENTRY, **more}
+                {
+                    "operation": "STRATEGY_JUDGE",
+                    "strategy_file": name,
+                    **ENTRY,
+                    **(more | {"changed_from": source}),
+                }
             )
-            for name in ("silent", "told")
+            for name, source in (("silent", "told.py"), ("told", "silent.py"))
         )
         assert first["status"] != "REFUSED"
         assert second["failure_code"] == "data_layer.file_change_repeated"

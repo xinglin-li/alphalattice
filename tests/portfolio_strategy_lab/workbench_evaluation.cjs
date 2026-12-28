@@ -12,13 +12,14 @@ const WHOLE={process:null,tries:0,passed:0,tries_list:[],rests_on:[],taught:[],f
 
 const answered=asked=>({status:'JUDGED',id:asked.record_id,judged:held(asked.record_word,{said:asked.record_said??null})});
 /* The Host over these works: what it was asked, and the words it was given; `refuses`: another window gave one meanwhile. */
-function reader({hash='#page=evaluation',lang='en',waiting=[FACTORS,CALM,FAST],judged=[],fail=false,refuses=null,example=null}={}) {
+function reader({whole={},hash='#page=evaluation',lang='en',waiting=[FACTORS,CALM,FAST],judged=[],fail=false,refuses=null,example=null}={}) {
   const reads=[],posts=[],lists={waiting:[...waiting],judged:[...judged]};
   const c=makeContext({hash,lang,example,body:async url=>{reads.push(url);if(fail&&url.includes('/words'))throw Error('fixture.unreadable: Not read.');
     if(url==='/api/workbench/words')return {status:'WORDS',counts:{waiting:lists.waiting.length,judged:lists.judged.length},waiting:[...lists.waiting],judged:[...lists.judged]};
     if(url.startsWith('/api/experience-research'))return {tries:[]};
+    if(url.startsWith('/api/workbench/process'))return {works:{'w-calm':{steps:16,lost:2}}};
     const id=new URLSearchParams(url.split('?')[1]||'').get('id');
-    return id?{status:'RECORD_SHOWN',...[...waiting,...judged].find(x=>x.id===id),...WHOLE}:{};}}),p=c.probe,told=[];
+    return id?{status:'RECORD_SHOWN',...[...waiting,...judged].find(x=>x.id===id),...WHOLE,...whole}:{};}}),p=c.probe,told=[];
   p.Data.post=async(_path,asked)=>{posts.push(JSON.parse(JSON.stringify(asked)));const x=[...lists.waiting,...lists.judged].find(row=>row.id===asked.record_id),one=refuses?refuses.body:answered(asked);
     lists.waiting=lists.waiting.filter(row=>row!==x);lists.judged=[{...x,judged:one.judged},...lists.judged.filter(row=>row!==x)];if(refuses)throw refuses;return one;};
   if(example)p.Data.example=example;
@@ -41,6 +42,13 @@ run('workbench_evaluation',async()=>{
     assert.equal(read(markup),'Factors');assert.match(words(markup),/Does Factors pay\?.*Conclusion Factors does not pay\./);
     assert.ok(ways(markup).includes('requests w-factors'));
     assert.deepEqual(on(markup),[]);assert.deepEqual(missing('evaluation',countIn(markupNodes(markup))),[]);
+  });
+  await check('the work the address names is read beside the list, and its steps once its figures are read',async()=>{
+    const r=reader({hash:'#page=evaluation&card=w-calm',whole:{tries_list:[{trial:'t-1'}]}}),asked=part=>r.reads.some(url=>url.includes(part));
+    r.p.LiveViews.page();assert.ok(asked('/words')&&asked('/record?id=w-calm'),'both at the first draw');
+    for(let i=0;i<6&&!asked('/experience-research');i++){await settle();r.p.LiveViews.page();}
+    assert.ok(asked('/experience-research')&&!asked('/process'),'no steps while the figures are on their way');
+    assert.match(words(await r.open()),/Steps 16 Wasted steps 2/);
   });
   await check('a press records the word with the sentence as it was typed, and the next work is read; the second press of a double click is no word on it',async()=>{
     const r=reader();await r.open();r.type('w-factors','  Leave out the small ones ');
