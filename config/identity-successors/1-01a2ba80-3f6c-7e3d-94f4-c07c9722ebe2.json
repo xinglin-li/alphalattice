@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:86c9ec35337ac0a9b350f13aced02d67051d6b544b5357e7ba61dc44d9b49f02",
+   "successor": "blake3:9639a068cb89936df31f8293585e5de1561b038e98ed93aa7f08836a10d384f3",
+   "change": "Asking for a day the daily update is already working through joins that update",
+   "reason": "Admission and lookup alone: a run joins an update under way that decides its day, where the two sealed plans differ in their days alone, and a plan without a Task of its own finds its day among what was published since it was made. The plan, its stages and every number they compute are unchanged; the development replay reads ALL EQUAL over 47,381 records, so a plan or result sealed under the predecessor is validated by the same rules."
+  }
+ ]
+}

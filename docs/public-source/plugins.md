@@ -167,8 +167,9 @@ replace the placeholder with the full `blake3:…` value that Verify returned.
 ```
 
 The Host uses the explicit names and fingerprints in this table. Leaving
-out the file or the entry leaves the plugin disabled. Enablement alone gives
-no approval. A person confirms the plugin name and exact fingerprint for
+out the file or the entry leaves the plugin disabled. Stop and start the Host
+once the table is saved: `plugin list` shows the plugin from then on.
+Enablement alone gives no approval. A person confirms the plugin name and exact fingerprint for
 the requested effects. Confirm `result` for a staging write or custom-factor
 results, `network` for a lease that grants network, and `data_layer` for a
 ledger write. A read-only invocation that records no result and has network
@@ -246,7 +247,9 @@ alphalattice --workspace "<dir>" plugin verify my-prices
 is enabled. It names them first, needs the workspace's network open and writes
 the answers to `recorded.json` without the key. `plugin verify` runs the
 function again from that file and never uses the network. Then enable it with
-the fingerprint, as above. `plugin run my-prices` asks the person to confirm
+the fingerprint, as above. Save what to ask for in `params.json`, in the form of
+`sample.json`: the names, the first day and the last.
+`plugin run my-prices --params "@params.json"` asks the person to confirm
 that fingerprint for `network` and `result`, and reads the workspace's network
 setting again as each request leaves.
 

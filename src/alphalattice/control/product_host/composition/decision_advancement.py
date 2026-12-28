@@ -13,7 +13,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
-from itertools import chain
+from itertools import chain, dropwhile
 from pathlib import Path
 from sys import getsizeof
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, Self, cast
@@ -514,6 +514,21 @@ def _work_asked(asked: TaskInputEnvelope) -> dict[str, object]:
     data, request = plan["data_plan"], plan["data_plan"]["request"]
     asking = {"content_hash": None, "request_hash": None, "requested_at": None}
     return {**plan, "data_plan": {**data, "request": request | asking} | asking} | asking
+
+
+def _does_the_day(under_way: TaskInputEnvelope, asked: TaskInputEnvelope) -> bool:
+    """Whether an update does the day another asks for: it is the same work, or it decides that
+    day on its way to a later one, and the two differ in their days alone."""
+    first, other = _work_asked(under_way), _work_asked(asked)
+    if first == other:
+        return True
+    if other["target"] not in cast("list[str]", first["decision_sessions"]):
+        return False
+    for plan in (first, other):
+        for days in ("target", "decision_sessions", "score_sessions", "score_requests"):
+            plan.pop(days, None)
+        cast("dict[str, Any]", plan["data_plan"])["request"]["target_market_session"] = None
+    return first == other
 
 
 def _run_request(plan_hash: str) -> dict[str, object]:
@@ -1313,17 +1328,24 @@ class DecisionAdvancementApplication:
         return its == history[-1].checkpoint_hash and not _of_day(history, plan.target)
 
     def did_instead(self, identity: str) -> tuple[UUID | None, dict[str, object]]:
-        """The update that published the day of the plan's own Task in its place, if any did, and
-        the request that reads that day's positions: its producer by that exact publication."""
-        registry = self.session.task_control_registry
-        envelope = task_contract(self.prepare(identity))[0]
+        """The update that published a plan's day in its place, if any did, and the request that
+        reads that day's positions: its producer by that exact publication. A plan whose run joined
+        a longer update has no Task of its own: its day is looked for among what was published
+        since it was made, for a plan made later does a published day again on corrected data."""
+        registry, plan = self.session.task_control_registry, self.prepare(identity)
+        envelope = task_contract(plan)[0]
         own = next((t for t in reversed(registry.tasks()) if t.input == envelope), None)
         if own is None:
-            return None, {}
-        facts = task_facts(registry, own.task_id, self.day_done)
-        if facts is None or facts[3] is None:
-            return None, {}
-        published = self.published_day(own)
+            history = self.updates.history(plan.checkpoint_hash)
+            if plan.parent_hash is not None:
+                parent = dropwhile(lambda v: v.content_hash != plan.parent_hash, history)
+                history = tuple(parent)[1:]
+            published = self._published(_of_day(history, plan.target))
+        else:
+            facts = task_facts(registry, own.task_id, self.day_done)
+            if facts is None or facts[3] is None:
+                return None, {}
+            published = self.published_day(own)
         if "publication_task_id" not in published:
             return None, {}
         ways = cast("dict[str, dict[str, object]]", published["next_requests"])
@@ -1556,13 +1578,12 @@ class DecisionAdvancementApplication:
                 joined=duplicate.duplicate_active and not resumes,
                 expected_task_hash=active.record_hash if resumes else None,
             )
-        asked = _work_asked(envelope)
 
         def underway(task: TaskRecord) -> bool:
             return (
                 task.task_kind == envelope.task_kind
                 and task.lifecycle in (TaskLifecycle.QUEUED, TaskLifecycle.RUNNING)
-                and _work_asked(task.input) == asked
+                and _does_the_day(task.input, envelope)
             )
 
         # Read before the plan's freshness: the one under way may already have moved the data.

@@ -307,7 +307,7 @@ The number is your agent's word, and the answer says so. It is 0 where the scrip
 after. It answers for one share, a few, or the whole list:
 
 ```
-alphalattice analyze table "SELECT day, symbol, sector, total_return FROM price" --steps @steps.json --save-as losers
+alphalattice analyze table "SELECT day, symbol, sector, total_return FROM price" --steps "@steps.json" --save-as losers
 ```
 
 with `steps.json` holding the question. This one asks whether last month's largest losers come
