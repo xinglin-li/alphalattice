@@ -89,6 +89,7 @@ from alphalattice.interface.local_application.portfolio_request_fields.contracts
     REVIEW_OPERATIONS,
 )
 from alphalattice.interface.local_application.portfolio_research import (
+    ASKS_FIRST,
     PERSON_DECISIONS,
     OperationCaller,
     PortfolioResearchOperationRequest,
@@ -151,7 +152,7 @@ class PortfolioResearchOperations(
                 and request.operation in PERSON_DECISIONS
                 and request.operation != "DECISION_ANSWER"
                 and (
-                    request.operation != "STRATEGY_DEPLOY"
+                    request.operation not in ASKS_FIRST
                     or getattr(REQUEST_PROVENANCE.get(), "answers", None) is not None
                 )
             ):

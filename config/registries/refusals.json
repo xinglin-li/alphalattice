@@ -15518,6 +15518,10 @@
 "owner": "portfolio_update",
 "category": "INVALID_ARGUMENT"
 },
+"portfolio_update.unlimited_state_invalid": {
+"owner": "portfolio_update",
+"category": "INVALID_ARGUMENT"
+},
 "portfolio_update.sleeve_state_invalid": {
 "owner": "portfolio_update",
 "category": "INVALID_ARGUMENT"
@@ -19469,6 +19473,30 @@
 "strategy_deploy.refused": {
 "owner": "strategy_deploy",
 "category": "FAILED_PRECONDITION"
+},
+"owner_limits.no_record": {
+"owner": "owner_limits",
+"category": "FAILED_PRECONDITION"
+},
+"owner_limits.one_request": {
+"owner": "owner_limits",
+"category": "INVALID_ARGUMENT"
+},
+"owner_limits.value": {
+"owner": "owner_limits",
+"category": "INVALID_ARGUMENT"
+},
+"owner_limits.not_stopped": {
+"owner": "owner_limits",
+"category": "FAILED_PRECONDITION"
+},
+"owner_limits.changed_since": {
+"owner": "owner_limits",
+"category": "FAILED_PRECONDITION"
+},
+"owner_limits.person_only": {
+"owner": "owner_limits",
+"category": "PERMISSION_DENIED"
 },
 "strategy_deploy.terms_changed": {
 "owner": "strategy_deploy",

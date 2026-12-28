@@ -783,6 +783,7 @@
     "alphalattice.capabilities.domain_contracts.domain.models": "Load the typed failure envelope's model at the first AlphaLattice error, not with every module that imports the error classes.",
     "alphalattice.capabilities.domain_contracts.arrow_identity": "Load Arrow row encoding and hashing only when a reader or Feature worker has a batch to hash.",
     "alphalattice.control.product_host.composition.company_days": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.control.product_host.limits.owner_limits": "Read the owner's limits only for the page of the newest day.",
     "alphalattice.control.product_host.research_authoring.earlier_strategy_tries": "Load the log and reporting owners only after a standalone strategy check has passed.",
     "alphalattice.control.product_host.composition.day_facts": "Read a day's result only for a page that shows it.",
     "alphalattice.control.product_host.composition.roads": "Load the road executor at the Host's first road call or its start's road resume.",

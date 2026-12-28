@@ -235,10 +235,12 @@ def test_an_update_of_no_saved_book_has_no_result(tmp_path):
         "schedule": {"formation_session": "2026-12-22", **_ends("2026-12-24")},
         "publication": {**HELD, "claim": "TIMELY_RESEARCH_NOT_TRADE_ADVICE"},
         "history": [],
+        "listing_labels": {},
     }
     running = SimpleNamespace(book_task_id=None)
     said = day_facts.day_facts(_operations("5", tmp_path), readback, [], running)
-    none = {"sectors": {}, "listed": {}, "chosen": {}, "put_off": []}
+    none = {"sectors": {}, "listed": {}, "chosen": {}, "put_off": [], "labels": {}}
+    none |= {"limits": None, "limits_entered": None}
     due = {"first": "2026-12-24", "due": datetime(2026, 12, 24, 23, tzinfo=UTC)}
     assert said == {"result": None, "picked": "2026-12-22"} | due | none
 
@@ -271,6 +273,7 @@ def test_a_stopping_files_day_keeps_its_result_and_the_industries_it_was_told(
         "publication": {**HELD, "claim": "TIMELY_RESEARCH_NOT_TRADE_ADVICE"},
         "history": [asked(21, 1), asked(22, 2), HELD | {"claim": "POST_OBSERVED"}],
         "position_rows": [{"listing_id": "a", "name": "AAA"}],
+        "listing_labels": {"a": "AAA"},
     }
     running = Mock(spec=PortfolioFileCheckpoint)
     said = day_facts.day_facts(_operations("5", tmp_path), readback, [], running)

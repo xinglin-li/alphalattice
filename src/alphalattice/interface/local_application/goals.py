@@ -56,6 +56,8 @@ from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     DEPLOY_QUESTION,
     FIRST_USE_ANALYST_SCOPE,
+    LIMITS_QUESTION,
+    OPEN_AGAIN_QUESTION,
     REPLACES,
     AnalystReadLimit,
     analyst_subagent_minutes,
@@ -304,6 +306,8 @@ def page_answers(code: str, question: Mapping[str, Any]) -> dict[str, tuple[dict
             for choice in goes
         }
         return {**(each or {"approve": (yes,)}), "decline": ()}
+    if code in {LIMITS_QUESTION, OPEN_AGAIN_QUESTION}:
+        return {"approve": (dict(question["request"]),), "decline": ()}
     if code == "committee.daily":
         return {
             choice: ({"operation": "COMMITTEE_DAILY_SET", "committee_daily_enabled": enabled},)

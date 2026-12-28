@@ -130,8 +130,8 @@ from alphalattice.interface.local_application.project_instructions import Work, 
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     CODED_ONLY,
-    DEPLOY_QUESTION,
     FIRST_USE_ANALYST_SCOPE,
+    OWN_REQUEST,
     PersonConfirmation,
     analyst_question_scope,
     person_question,
@@ -1885,14 +1885,14 @@ class GoalApplication:
         # One not this relay's to answer is refused by name as it is claimed.
         asked = next((q for q in issued if question_key(q.code, q.goal, q.session) in keys), None)
         if (
-            code == DEPLOY_QUESTION
+            code in OWN_REQUEST
             and asked is not None
             and not any(
                 all(getattr(request, name) == value for name, value in each.items())
                 for requests in page_answers(code, asked.request).values()
                 for each in requests
             )
-        ):  # its yes is only the very request it offers, never one about another strategy
+        ):  # its yes is only the very request it offers, never one about another thing
             raise ValueError("person_confirmation.beyond_its_question")
         offered = one_answer_requests(code, asked.request) if asked is not None else frozenset()
         if asked is not None and offered and decision not in offered:

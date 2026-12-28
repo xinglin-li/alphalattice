@@ -470,10 +470,18 @@ def industries(workspace: Path, session: date, *, known_us: int) -> dict[str, st
     market = MarketDataRepository(workspace)
     members = _members(market, workspace_manifest(market), (session,), known_us)
     names = members.members_by_session((session,))[session]
-    with market.database.read_transaction(bind_relations=False) as connection:
-        sectors = sectors_at(connection, names, (known_us,))[known_us]
-    ((_, named),) = sectors.history(frozenset(names)).slices((session,))
+    ((_, named),) = sectors_over(workspace, names, known_us=known_us).slices((session,))
     return {listing: named.get(listing) for listing in names}
+
+
+def sectors_over(workspace: Path, listings: Sequence[str], *, known_us: int) -> SectorHistory:
+    """The sector of each of `listings` on every session, as known at the moment; one of none is
+    left out."""
+    with MarketDataRepository(workspace).database.read_transaction(
+        bind_relations=False
+    ) as connection:
+        sectors = sectors_at(connection, listings, (known_us,))[known_us]
+    return sectors.history(frozenset(listings))
 
 
 def open_returns(
@@ -757,6 +765,7 @@ __all__ = [
     "moments",
     "open_returns",
     "own_list_since",
+    "sectors_over",
     "sessions_held",
     "strategy_days",
     "workspace_manifest",

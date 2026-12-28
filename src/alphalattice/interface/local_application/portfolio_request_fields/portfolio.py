@@ -37,6 +37,21 @@ class RequestFields(RequestFieldModel):
     """The strategy to put to work, by its name."""
     strategy_replaced: ProductName | None = Field(default=None, min_length=1, max_length=160)
     """The strategy that goes, by its name, where more than one runs."""
+    largest_name: float | None = Field(default=None, gt=0, le=1)
+    """The most one company may be of each strategy's book, as a share: 0.1 is a tenth."""
+    largest_sector: float | None = Field(default=None, gt=0, le=1)
+    """The most one Sector's companies may be together of each strategy's book, as a share."""
+    traded_a_day: float | None = Field(default=None, gt=0, le=1)
+    """The most a strategy may buy in a day, and the most it may sell, as a share of its book."""
+    deepest_fall: float | None = Field(default=None, gt=0, lt=1)
+    """How far a strategy's book may fall from its highest value, as a share: past it, it buys
+    nothing until the person lets it."""
+    limit_removed: (
+        Literal["largest_name", "largest_sector", "traded_a_day", "deepest_fall"] | None
+    ) = None
+    """The limit to remove."""
+    limit_opens: ProductName | None = Field(default=None, min_length=1)
+    """The strategy that may buy again after its fall, by its id."""
     recovery_task_id: UUID | None = None
     """The stopped Task whose owner replan this existing planner/admission continues."""
     recovery_task_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)

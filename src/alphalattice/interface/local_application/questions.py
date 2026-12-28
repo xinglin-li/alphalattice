@@ -182,7 +182,14 @@ def runs_as(terms: Mapping[str, Any]) -> str:
     return str((terms.get("file") or {}).get("runs_as", terms["strategy"]))
 
 
-HOST_WORDED = frozenset({ANALYST_READS_QUESTION, DEPLOY_QUESTION})
+LIMITS_QUESTION = "strategy.limits"
+"""Whether every strategy at work keeps inside the limits its words state."""
+OPEN_AGAIN_QUESTION = "strategy.open_again"
+"""Whether a strategy that stopped buying after its book fell may buy again."""
+OWN_REQUEST = frozenset({DEPLOY_QUESTION, LIMITS_QUESTION, OPEN_AGAIN_QUESTION})
+"""The questions a yes to which is only the very request each one offers."""
+
+HOST_WORDED = OWN_REQUEST | {ANALYST_READS_QUESTION}
 """The questions the Host words for each asking, around their registered words."""
 CODED_ONLY = {"COMMITTEE_DAILY_SET": "committee.daily", "ANALYST_READS_SET": ANALYST_READS_QUESTION}
 """Operations whose one question is a registered one: an uncoded relay of it can only be a

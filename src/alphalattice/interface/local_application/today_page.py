@@ -16,6 +16,7 @@ from decimal import Decimal
 from itertools import pairwise
 from typing import Any, Final
 
+from alphalattice.interface.local_application.limit_words import limit_words
 from alphalattice.interface.local_application.person_report import (
     Language,
     day_words,
@@ -64,8 +65,10 @@ def today_page(
         how `heavy` its risk; `sectors`, what each industry holds and held and how far it stands
         from its part of the list, and `apart`, how far they stand from it in all; and
         `reviewed_as`, the companies to watch and how many holdings stand at each level, or None
-        before it is delivered; and `put_off`, each company the entry before was to buy and could
-        not, with why and since when, which `counts` has among what the day before was to hold.
+        before it is delivered; `put_off`, each company the entry before was to buy and could
+        not, with why and since when, which `counts` has among what the day before was to hold;
+        `limits`, each of the owner's limits the day met, with what it changed; and
+        `limits_entered`, those the entry that is held met on its own open, None with none.
     """
     result, first, sectors = facts["result"], facts["first"], facts["sectors"]
     chosen, by_sector = facts["chosen"], _sectors(day, sectors, facts["listed"])
@@ -80,6 +83,8 @@ def today_page(
         "owed": owed,
         "counts": _counts(day["counts"], len(put_off)),
         "put_off": put_off,
+        "limits": limit_words(facts.get("limits"), facts.get("labels", {}), language),
+        "limits_entered": _limits_entered(facts, language),
         "top": {**day["top"], "points": _points(day["top"]["now"], day["top"]["before"])},
         "moved": _moved(day) | {"across": _across(by_sector)} if day["compared"] else None,
         "picked": facts["picked"],
@@ -135,6 +140,15 @@ def day_without(day: str, facts: Mapping[str, Any], language: Language) -> dict[
         "why": (why_said(stopped, "day", language) or "") if why == "stopped" else "",
         "ask": _word("without.ask", language, name=waits) if waits else "",
     }
+
+
+def _limits_entered(facts: Mapping[str, Any], language: Language) -> dict[str, Any] | None:
+    """What the owner's limits changed of the entry that is held, under the day it was made."""
+    entered = facts.get("limits_entered")
+    if entered is None or not (rows := limit_words(entered["limits"], facts["labels"], language)):
+        return None
+    title = _word("limits_entered", language, day=day_words(entered["session"], language))
+    return {"title": title, "limits": rows}
 
 
 def _put_off(

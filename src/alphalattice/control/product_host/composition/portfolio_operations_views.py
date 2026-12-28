@@ -517,6 +517,11 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 answer["latest"] = shown is newest_and_latest(dated)[1][0]
             except ValueError:
                 answer["latest"] = False
+            planned = answer.pop("planned_under", None)
+            if answer["latest"] and answer["running"]:  # outside the kept page: settings move
+                from ..limits.owner_limits import moved_since  # lazy: on a day's read
+
+                answer["limits_moved"] = moved_since(planned, language)
             if chosen is not newest:
                 answer["newer"] = {"date": newest[0]["positions_session"], **awaited(*newest[:2])}
             return answer
@@ -586,6 +591,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     shown["verdict"] = None
                 shown |= today_page(shown, facts, read, language, now=now, names=names)
                 shown["strategy"] = strategy_name(entry["strategy_package_id"], language)
+                planned = parts["readback"]["publication"].get("pending_proposal")
+                shown["planned_under"] = planned and {"limits": planned.get("limits")}
                 # the saved book this day extends, as its own reading names it
                 shown["book_task_id"] = parts["readback"]["realized_performance"][
                     "source_book_task_id"

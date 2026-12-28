@@ -326,7 +326,12 @@ def host_door() -> Door[HostCall, dict[str, object]]:
     invocation = FamilyRoute(
         (CLI_OPERATION,), "alphalattice.interface.local_application.cli", "execute_forwarded"
     )
-    door: Door[HostCall, dict[str, object]] = Door((*families, invocation))
+    limits = FamilyRoute(
+        ("STRATEGY_LIMITS", "STRATEGY_LIMITS_SET"),
+        "alphalattice.control.product_host.limits.owner_limits",
+        "route",
+    )
+    door: Door[HostCall, dict[str, object]] = Door((*families, limits, invocation))
     public = {*OPERATIONS, CLI_OPERATION}
     if missing := public - door.operations:
         raise DoorRefusal("door.operation_unregistered", min(missing))

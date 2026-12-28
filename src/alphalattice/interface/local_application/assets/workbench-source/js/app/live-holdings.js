@@ -149,12 +149,16 @@ const LiveHoldings = (() => {
 
   /* ---- the rebalance: how much the day turned over, what each kind of change moved, and why each company's did ---- */
   const WAYS = {opened: 'in', increased: 'in', reduced: 'out', exited: 'out'};
+  /* What the owner's limits changed of the day, each in the Host's words, before the trades they changed; then what they changed of
+   * the entry that is held, on its own open, which the day before could only estimate. */
+  const limitRows = (key, title, rows, foot = '') => rows?.length || foot ? plainRows(title, html`${(rows || []).map((one) => formRow({title: t('workbench.page.settings_limit_' + one.limit), line: one.words, detail: one.value}))}`, {key, ic: 'measure', foot}) : '';
+  const limited = (v) => html`${limitRows('limits', LiveToday.say('limits'), v.limits, v.limits_moved)}${limitRows('limits-entered', v.limits_entered?.title, v.limits_entered?.limits)}`;
   function rebalance(v) {
     const {counts, moved, rule} = v, n = LiveToday.movedOf(v), of = html`${strategyOf(v)}${v.compared ? html`<span class="num">${v.compared.session} \u2192 ${day(v.date)}</span>` : ''}${leftOut(v)}`;
-    if (!v.compared) return html`${Board.title(LiveToday.say('first_day'), of)}<p class="page-way">${link(t('workbench.page.strategies_holdings'), 'portfolio', 'text-btn', {list: ''})}</p>`;
-    if (!n) return Board.title(LiveToday.say('unchanged'), of);
+    if (!v.compared) return html`${Board.title(LiveToday.say('first_day'), of)}${limited(v)}<p class="page-way">${link(t('workbench.page.strategies_holdings'), 'portfolio', 'text-btn', {list: ''})}</p>`;
+    if (!n) return html`${Board.title(LiveToday.say('unchanged'), of)}${limited(v)}`;
     const kind = (move) => ({name: LiveToday.say(move), value: count(counts[move] || 0), note: html`${moved[move] ? html`<b class="${Board.toneFor(move)}">${moved[move]}</b>` : ''}${moved[move] && rule ? ' \u00b7 ' : ''}${rule ? rule[WAYS[move]] : ''}`});
-    return html`${Board.title(say('changed', {n: count(n)}), of)}${Board.strip([{name: say('session_turnover'), value: moved.turnover, note: rule?.trades}, ...Object.keys(WAYS).map(kind)], LiveToday.say('changes'), true)}${v.sectors.length ? Board.card('sectors', {name: say('sectors_moved'), lined: true, tools: Chart.sides(LiveToday.SIDES()), value: moved.across, note: say('across')}, LiveToday.sectorsMoved(v)) : ''}${LiveToday.changed(v)}`;
+    return html`${Board.title(say('changed', {n: count(n)}), of)}${Board.strip([{name: say('session_turnover'), value: moved.turnover, note: rule?.trades}, ...Object.keys(WAYS).map(kind)], LiveToday.say('changes'), true)}${v.sectors.length ? Board.card('sectors', {name: say('sectors_moved'), lined: true, tools: Chart.sides(LiveToday.SIDES()), value: moved.across, note: say('across')}, LiveToday.sectorsMoved(v)) : ''}${limited(v)}${LiveToday.changed(v)}`;
   }
   /* The page while its day is read: in its own form, grey where its words will stand. */
   const waiting = (changes) => html`<div class="page-column" aria-busy="true"><p class="sr-only" role="status">${LiveToday.say('reading')}</p>${Board.title()}${changes

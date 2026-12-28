@@ -1779,6 +1779,8 @@ OPERATION_ROUTES: Final[tuple[tuple[str, str, str], ...]] = (
     ("POST", "/api/strategy/judge", "STRATEGY_JUDGE"),
     ("POST", "/api/strategy/reproduce", "STRATEGY_REPRODUCE"),
     ("GET", "/api/strategy/watch", "STRATEGY_WATCH"),
+    ("GET", "/api/strategy/limits", "STRATEGY_LIMITS"),
+    ("POST", "/api/strategy/limits", "STRATEGY_LIMITS_SET"),
     ("GET", "/api/feature-research", "FEATURE_EXTENSIONS"),
     ("GET", "/api/feature-research/review", "FEATURE_REVIEW"),
     ("POST", "/api/feature-research/activate", "FEATURE_ACTIVATE"),

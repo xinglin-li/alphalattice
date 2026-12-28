@@ -10242,6 +10242,24 @@
     "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
    },
    {
+    "name": "limits_met",
+    "kind": "array",
+    "required": false,
+    "meaning": "Only when the owner's limits changed the day or held something back: one row for each `limit` met, with its `value` as a share of the book and `words`, what it changed by company and share and what goes on. Tell the person each."
+   },
+   {
+    "name": "limits_met_at_entry",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only when the owner's limits changed the entry that is held now: the `session` it was made on, and `met`, rows as those of limits_met, on that open's own prices. limits_met of the day before was the estimate of it."
+   },
+   {
+    "name": "limits_moved",
+    "kind": "string",
+    "required": false,
+    "meaning": "Only when the owner's limits are others now than those this day was planned under: the one sentence to tell the person."
+   },
+   {
     "name": "provisional_data",
     "kind": "object",
     "required": false,
@@ -10600,6 +10618,24 @@
     "kind": "array",
     "required": false,
     "meaning": "Positive-weight holdings: each listing's id, name, weight, change and basis. Change is in basis points of book weight. change_reference gives the unit and prior_session: the book's formation-session close for estimates or its pre-trade entry-session open for observed positions, or null if no comparison weights are available. Exits are listed separately. A holding with no price on the last session has no_price_since, the session of the last close it is held at; no order is made in it until it trades. Only with a publication."
+   },
+   {
+    "name": "limits_met",
+    "kind": "array",
+    "required": false,
+    "meaning": "Only when the owner's limits changed the day or held something back: one row for each `limit` met, with its `value` as a share of the book and `words`, what it changed by company and share and what goes on. Tell the person each."
+   },
+   {
+    "name": "limits_met_at_entry",
+    "kind": "object",
+    "required": false,
+    "meaning": "Only when the owner's limits changed the entry that is held now: the `session` it was made on, and `met`, rows as those of limits_met, on that open's own prices. limits_met of the day before was the estimate of it."
+   },
+   {
+    "name": "limits_moved",
+    "kind": "string",
+    "required": false,
+    "meaning": "Only when the owner's limits are others now than those this day was planned under: the one sentence to tell the person."
    },
    {
     "name": "provisional_data",

@@ -268,6 +268,10 @@ class _Parts:
         first = np.array([0.6 / WHOLE, 0.0])
         return np.array([first, executed - first]), np.array([0.0, cash])
 
+    def within(self, most: FloatArray, *, pretrade_weights: FloatArray) -> FloatArray:
+        del pretrade_weights
+        return np.minimum(self.target, most)
+
 
 LEARNT = Learnt(fixture_digest("a fit"), DAYS[0], DAYS[0])
 

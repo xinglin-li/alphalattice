@@ -1154,6 +1154,18 @@ GRAMMAR: Final[dict[str, Command]] = {
         "a sustained shortfall began, with daily results for a named strategy.",
         effect="reads",
     ),
+    "STRATEGY_LIMITS": Command(
+        "strategy",
+        "limits",
+        "Shows the owner's limits on every strategy's book, with each one's last change, and the "
+        "strategies that buy nothing because of a fall.",
+    ),
+    "STRATEGY_LIMITS_SET": Command(
+        "strategy",
+        "set-limit",
+        "Proposes a limit on every strategy's book, or that a strategy buys again after a fall: "
+        "asks the person one question and does it on their yes; a narrower limit needs none.",
+    ),
     "STRATEGY_DEACTIVATE": Command(
         "strategy",
         "deactivate",
@@ -1553,6 +1565,8 @@ FLAGS: Final[dict[str, str]] = {
     "decision_id": "decision",
     "decision_answer": "answer",
     "strategy_replaced": "in-place-of",
+    "limit_removed": "remove",
+    "limit_opens": "open-again",
     "table_names": "names",
     "table_list": "list",
     "table_fields": "fields",

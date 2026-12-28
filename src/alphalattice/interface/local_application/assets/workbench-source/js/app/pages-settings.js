@@ -106,6 +106,31 @@ const Settings = (() => {
     if (!['READ', 'OFF'].includes(v?.usage_reading)) return html`${formRow({title, line: t('Not read')})}${refused}`;
     return html`${switchRow('usageReading', v.usage_reading === 'READ', title, t(v.detail), {disabled: usageBusy || !Data.offers(v.next_requests?.set?.operation)})}${refused}`;
   }
+  /* The owner's limits on every strategy's book, each with its last change, and the strategies one of them stopped. They are set in
+   * the conversation, by the person's yes, so the page shows them and proposes none. */
+  const LIMITS = ['largest_name', 'largest_sector', 'traded_a_day', 'deepest_fall'];
+  let limits = {value: null, error: null, read: false}, limitsReading = null;
+  function readLimits(again = false) {
+    if (limitsReading) return limitsReading;
+    if (limits.read && !again) return Promise.resolve();
+    limits.read = true;
+    limitsReading = (async () => {
+      try { limits = {...limits, value: await Data.readShared('/api/strategy/limits', true), error: null}; }
+      catch (error) { limits = {...limits, error}; }
+      finally { limitsReading = null; if (app.page === 'settings') repaint(); }
+    })();
+    return limitsReading;
+  }
+  const observeLimits = () => app.page === 'settings' ? readLimits(true) : undefined;
+  const sharePercent = (share) => pctNumber(100 * share), asSet = (share) => (decimalText(100 * share) ?? 100 * share) + '%';  // every place it was set with
+  function limitRows() {
+    if (!limits.read && typeof queueMicrotask === 'function') queueMicrotask(() => void readLimits());
+    const {value, error} = limits, rows = value?.limits || [], named = (limit) => rows.find((one) => one.limit === limit);
+    const row = (limit) => { const one = named(limit), at = one?.last_change?.at;
+      return formRow({title: say('limit_' + limit), line: at ? say('limit_changed', {when: when(at)}) : '', detail: !one ? '' : one.value == null ? say('limit_unset') : asSet(one.value)}); };
+    const stopped = (value?.stopped || []).map((one) => noteLine(say('limit_stopped', {name: one.name, fall: sharePercent(one.fall), since: one.since}), '', 'warning'));
+    return html`${LIMITS.map(row)}${stopped}${error ? refusedRow(error, {again: 'limits-read'}) : ''}`;
+  }
   const UPDATE_STATES = {DISABLED: '', ENABLED_SERVICE_LIFETIME: '', AUTOMATION_CHECK_FAILED: 'Its last check failed'};
   let update = {value: null, refused: '', read: false};
   let updateReading = null, updateTicket = 0, updateBusy = false;
@@ -276,8 +301,8 @@ const Settings = (() => {
     if (!row) landed = '';
     if (landing && typeof requestAnimationFrame === 'function') requestAnimationFrame(land);
     // each group is a section of the page, so an answer that arrives redraws its own and an open menu in another stays open
-    const groups = [asked && ['', asked()], [say('runs'), html`${updateRow()}${noticeRow()}${networkRow()}`, 'clock'], [say('workspace'), workspaceRow(), 'cube'], [say('look'), look(), 'sun']].filter(Boolean);
-    return html`${objectHead(t('Settings'), '', '', '', [], {plain: true})}${rooms(groups.map(([title, rows, ic]) => plainRows(title, rows, {ic})))}`;
+    const groups = [asked && ['', asked()], [say('runs'), html`${updateRow()}${noticeRow()}${networkRow()}`, 'clock'], [say('limits'), limitRows(), 'measure', say('limits_each')], [say('workspace'), workspaceRow(), 'cube'], [say('look'), look(), 'sun']].filter(Boolean);
+    return html`${objectHead(t('Settings'), '', '', '', [], {plain: true})}${rooms(groups.map(([title, rows, ic, foot]) => plainRows(title, rows, {ic, foot})))}`;
   }
-  return {page, rooms, size, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, told, updateState};
+  return {page, rooms, size, version, setStorageCap, editStorageCap, observeStorageCap, setNetwork, setUsage, rereadUsage, observeUsage, readLimits, observeLimits, setUpdate, upgrade: upgradePage, readUpgrade, acknowledge, dailyUpdate, rereadUpdate, observeUpdate, told, updateState};
 })();

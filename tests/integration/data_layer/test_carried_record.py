@@ -27,6 +27,7 @@ from alphalattice.foundation.data_layer import (
     history_forward_record,
     history_work_facts,
     lessons,
+    owner_limits,
     work_words,
 )
 from alphalattice.foundation.data_layer import history_file_tries as tries
@@ -224,6 +225,10 @@ def researched(log: HostLog) -> dict[str, str]:
     history.record_finding(taught, "holds", ("goal", later), "The same.", "codex")
     kept = directions.keep(log, "Costs first.", workspace="w1", goal=goal, actor=person)
     directions.answer(log, kept.id, True, "Done.", workspace="w1", goal=goal, actor=AGENT)
+    unset, yes = owner_limits.OwnerLimits(), ("person", "workbench")
+    owner_limits.change(log, "w1", {"deepest_fall": 0.2}, agreed=unset, by=yes, shown="Set it?")
+    fell = {"through": date(2026, 9, 8), "fall": 0.21, "since": date(2026, 8, 3)}
+    owner_limits.open_again(log, "w1", "pair", **fell, who="workbench", shown="Buy again?")
     book = {"publication": "book", "proposal": "proposal", "chain": "chain"}
     history_forward_record.record_book(
         log,
@@ -253,13 +258,15 @@ def researched(log: HostLog) -> dict[str, str]:
 
 def read_again(log: HostLog, ids: dict[str, str]) -> list[Any]:
     """What the owners answer of it: the experience, the lesson as it stands, the direction, the
-    person's word that stands, what the goal was told and its tries; and the finished works still
-    to be sent on, which are none."""
+    owner's limits, the person's word that stands, what the goal was told and its tries; and the
+    finished works still to be sent on, which are none."""
     return [
         experiences.recorded(log, workspace="w1"),
         lessons.earlier(log, [ids["lesson"]]),
         directions.standing(log, "w1"),
         directions.answers(log, ids["goal"]),
+        owner_limits.standing(log, "w1"),
+        owner_limits.opened_again(log, "w1", "pair"),
         work_words.standing(log, "w1"),
         history_work_facts.work_facts(log, "w1", ids["goal"], steps="none", tries=[ids["trial"]]),
         file_result(log, ids["trial"]),

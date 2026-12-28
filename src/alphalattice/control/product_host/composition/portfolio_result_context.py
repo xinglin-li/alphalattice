@@ -34,6 +34,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.limits.owner_limits import moved_since
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     confined,
     factor_input_paths,
@@ -71,6 +72,7 @@ from alphalattice.interface.local_application.failure_codes import (
     public_failure,
     safe_failure_code,
 )
+from alphalattice.interface.local_application.limit_words import entered_under, limit_words
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.person_report import read_to_words
 from alphalattice.interface.local_application.portfolio_research import (
@@ -203,6 +205,14 @@ def position_rows(
         if (day := value.provisional_session) is not None:
             words = catalog_words()["report.provisional"]["en"].format(date=day)
             body["provisional_data"] = {"session": day.isoformat(), "words": words}
+        limits = (raw.get("pending_proposal") or {}).get("limits")
+        if met := limit_words(limits, labels, "en"):
+            body["limits_met"] = met
+        entered = entered_under(raw)
+        if entered and (met := limit_words(entered["limits"], labels, "en")):
+            body["limits_met_at_entry"] = {"session": entered["session"], "met": met}
+        if moved := moved_since(raw.get("pending_proposal"), "en"):
+            body["limits_moved"] = moved
         body["review_selector"] = {
             "update_task_id": body["task_id"],
             "update_publication_hash": value.review_name,

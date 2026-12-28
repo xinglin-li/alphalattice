@@ -1141,6 +1141,12 @@ alphalattice strategy judge example --idea 'Hold the sample list' --label 'Examp
 }
 ```
 
+### strategy limits
+
+Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.
+
+This command has no command-specific arguments.
+
 ### strategy new
 
 Write a strategy's file that runs as it stands into the workspace's strategies folder; the author then writes what it holds each day.
@@ -1195,6 +1201,12 @@ Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies
 
 - Required `--plan`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
+
+### strategy set-limit
+
+Proposes a limit on every strategy's book, or that a strategy buys again after a fall: asks the person one question and does it on their yes; a narrower limit needs none.
+
+- Optional `--deepest-fall`, `--largest-name`, `--largest-sector`, `--open-again`, `--remove`, `--person-said`, `--traded-a-day`.
 
 ### strategy show
 

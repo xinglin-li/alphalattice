@@ -507,7 +507,8 @@ class TestOnOneHost:
         assert (since["sessions"], since["judged"], since["needed"]) == (0, 0, 504)
         assert "at_costs" not in card  # a span too short for a word has no error to show
         kept = document(live, card["trial"])
-        assert len(kept["daily"]["traded_more"]) == card["span"]["sessions"]
+        for daily in ("traded_more", "largest_name", "largest_sector", "traded"):
+            assert len(kept["daily"][daily]) == card["span"]["sessions"]
         # a copy that carries an older date adds no day
         copy = live.session.workspace / f"strategies/.checked/{blake3_filename(kept['file'])}.py"
         long_ago = utc_now() - timedelta(days=300)

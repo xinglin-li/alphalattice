@@ -2015,6 +2015,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_limit_is_changed_only_by_who_may": {
+      "description": "If an agent could widen a limit alone, or a yes to other values than those that stand could change one, the money would be held to what its owner never said.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_log_made_twice_at_once_stands_once": {
       "description": "If two starts made the log at once and the later replaced the earlier's, what the first had recorded would be lost.",
       "owner": "alphalattice.foundation.data_layer",
@@ -2506,6 +2512,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "unit",
       "seconds": 1
+    },
+    "data_layer.an_owners_limit_stands_as_its_last_change": {
+      "description": "If a limit could change with no record of who changed it, when and to which words, the owner of the money would not know what their strategies are held to.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "lower_layer": "What stands is the last event of a log on disk, read and written under its one lock.",
+      "seconds": 2
     },
     "data_layer.an_unread_statement_is_told_its_place_and_cause": {
       "description": "If a statement the parser cannot read were refused without its place and usual cause, an agent would search for a fault that is not there.",
@@ -5280,6 +5293,18 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_day_says_what_its_owners_limits_did": {
+      "description": "If a day did not say which limit it met, what that changed by company and share and what goes on, its owner could not tell their limit from the strategy's choice.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_day_says_what_the_limits_did_at_its_open": {
+      "description": "A limit may bind only on the open's own prices: were the page to give the close's estimate alone, its owner would read other companies and shares than those the entry was held to.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_day_without_positions_is_told_why": {
       "description": "A day with no positions is told why in one sentence: closed, before the strategy began, its update stopped with the reason, under way or cancelled, or not updated yet with what to say.",
       "owner": "alphalattice.interface.local_application",
@@ -7779,8 +7804,20 @@
       "seconds": 2,
       "lower_layer": "The run keeps its fits and answers in real files that a second run opens after a stop."
     },
+    "portfolio_strategy_lab.a_day_is_held_to_its_owners_limits": {
+      "description": "If a day's book could pass a limit its owner set, sell something only to meet one, or change where none is met, the owner's one word would not hold.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_failed_fit_keeps_the_last_one_in_use": {
       "description": "If a failed fit ended a run or left no trace, one bad quarter would stop a book, or hide that it had learned nothing new.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_fall_is_read_on_settled_days": {
+      "description": "If a fall were read on a day still open, from another start than the strategy's own, or from before the person's yes, a book would stop buying on no loss or go on past one.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1
@@ -7900,6 +7937,12 @@
       "seconds": 30,
       "lower_layer": "It joins two real runs of a file's guarded process through the book the first one ended with."
     },
+    "portfolio_strategy_lab.a_judged_past_counts_the_days_past_a_limit": {
+      "description": "If a scorecard moved with a limit, or did not say how often its book was past one, an owner would set the limit blind.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_late_session_never_counts_forward": {
       "description": "If a session worked out after its entry had opened counted in the forward figure, the person would read hindsight as a forward result.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -7921,6 +7964,19 @@
     },
     "portfolio_strategy_lab.a_leads_error_is_the_block_bootstraps_own": {
       "description": "If the error took each day alone, a book that holds for a month would look surer than it is, and luck would be called better.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "portfolio_strategy_lab.a_limited_book_goes_on_day_by_day": {
+      "description": "If a limited book lost its place from one day to the next, or one with no limit moved by a bit, the strategy at work would no longer be the one that was judged.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "Twenty plans and their settlements of two whole strategies follow one another, each from the book before; a unit proves one day."
+    },
+    "portfolio_strategy_lab.a_limited_day_says_what_changed": {
+      "description": "If a limited day did not say which limit changed which name and by how much, nobody could tell the strategy's own choice from its owner's.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
       "layer": "unit",
       "seconds": 1
@@ -8426,12 +8482,12 @@
       "seconds": 10,
       "lower_layer": "The refusal is the road owner's walk over the evidence road's steps and its ledger of open roads together, which no unit holds."
     },
-    "product_host.a_day_its_worker_left_unfinished_goes_on": {
-      "description": "One worker process that ended early would hold a running strategy for good: that day and every later one refused, with no way out in any answer.",
+    "product_host.a_day_is_held_to_the_limits_its_plan_bound": {
+      "description": "If a day were planned under one set of limits and sealed or settled under another, nobody could say what it was held to.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
-      "seconds": 5,
-      "lower_layer": "The state a dead worker leaves is written by the data update's own cycle and Task Control's registry, and only the update's planner reads both."
+      "lower_layer": "The plan, its captured inputs, the sealed day and the settlement after it are one Task's stages over a workspace's real stores.",
+      "seconds": 30
     },
     "product_host.a_day_says_its_result_against_the_index": {
       "description": "A day's result is the book's own settled days at its own cost beside the index over the same days; before the first settles, the day it comes and the moment its prices are in are told.",
@@ -8775,6 +8831,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The HTTP reply, admission count, cooperative drain, and release of the real workspace writer lease are only observable together through a live Host."
+    },
+    "product_host.a_limit_is_set_by_its_owners_yes": {
+      "description": "If a limit were set, widened, removed or a stopped strategy opened again without the yes the person gave to those very values, the owner's word would not be theirs.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The question, the person's click and their relayed words are a real Host's roads, and the unit layer may not import product_host.composition.",
+      "seconds": 5
     },
     "product_host.a_lists_reports_come_in_behind_the_persons_work": {
       "description": "If a list's reports were read without the person's yes, held the queue, or stopped for good at a silent source, a question on figures would read a list half filled.",

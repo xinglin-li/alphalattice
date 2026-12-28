@@ -43,6 +43,7 @@ Object.assign(ACTIONS, {
   'locale-set': (lang) => setLocale(lang),
   'research-update-read': () => Settings.rereadUpdate(),
   'usage-reading-read': () => Settings.rereadUsage(),
+  'limits-read': () => Settings.readLimits(true),
 });
 
 /* Element-attribute handlers (change events on inputs named by a data attribute). */

@@ -19,6 +19,10 @@ from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.ranked_history import RANKED_SESSIONS
+from alphalattice.capabilities.portfolio_backtesting.name_limit import (
+    PartShares,
+    within_limit,
+)
 from alphalattice.control.task_control.authored_file import AuthoredFile, keep
 from alphalattice.control.task_control.file_exam import (
     DAYS,
@@ -32,10 +36,8 @@ from alphalattice.control.task_control.strategy_child import StrategyChild
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import (
     STRATEGY,
-    PartShares,
     StrategyFile,
     checked_shares,
-    within_limit,
 )
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined

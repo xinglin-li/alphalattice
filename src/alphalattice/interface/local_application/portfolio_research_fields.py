@@ -555,6 +555,22 @@ requirements = {
     "STRATEGY_DEACTIVATE": (frozenset(), frozenset({"strategy_package_id"})),
     "STRATEGY_REPRODUCE": (frozenset({"strategy_trial"}),) * 2,
     "STRATEGY_WATCH": (frozenset(), frozenset({"strategy_package_id"})),
+    "STRATEGY_LIMITS": (frozenset(), frozenset()),
+    # The four limits in any number, or one to remove, or a strategy to let buy again: which of
+    # them go together is the owner's to say.
+    "STRATEGY_LIMITS_SET": (
+        frozenset(),
+        frozenset(
+            {
+                "largest_name",
+                "largest_sector",
+                "traded_a_day",
+                "deepest_fall",
+                "limit_removed",
+                "limit_opens",
+            }
+        ),
+    ),
     "PORTFOLIO_UPDATE_PLAN": (
         frozenset({"strategy_package_id"}),
         frozenset({"strategy_package_id", "prepared_input_hash", "observed_through"}),

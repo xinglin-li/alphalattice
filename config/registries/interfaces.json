@@ -5829,6 +5829,56 @@
       },
       "stability": "userspace"
     },
+    "operation:STRATEGY_LIMITS": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:strategy limits"
+      ],
+      "description": "Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.",
+      "implementations": [
+        "alphalattice.control.product_host.limits.owner_limits:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.limits.owner_limits",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.StrategyLimitsAnswer",
+        "request": {
+          "allowed": [],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
+    "operation:STRATEGY_LIMITS_SET": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:strategy set-limit"
+      ],
+      "description": "Proposes a limit on every strategy's book, or that a strategy buys again after a fall: asks the person one question and does it on their yes; a narrower limit needs none.",
+      "implementations": [
+        "alphalattice.control.product_host.limits.owner_limits:route"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.control.product_host.limits.owner_limits",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.StrategyLimitsAnswer",
+        "request": {
+          "allowed": [
+            "deepest_fall",
+            "largest_name",
+            "largest_sector",
+            "limit_opens",
+            "limit_removed",
+            "person_confirmation",
+            "traded_a_day"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": []
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:STRATEGY_REPRODUCE": {
       "conformance_suite": [],
       "consumers": [

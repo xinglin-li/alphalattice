@@ -2801,6 +2801,18 @@
     }
    }
   },
+  "strategy limits": {
+   "en": [
+    "What limits have I set on my strategies?",
+    "How much of one stock may a strategy hold here?",
+    "Why has my strategy stopped buying?"
+   ],
+   "zh": [
+    "我给策略设了哪些限额？",
+    "现在一只股票最多能占多少？",
+    "策略怎么不买了？"
+   ]
+  },
   "strategy new": {
    "en": [
     "Write me a new strategy file I can edit.",
@@ -2868,6 +2880,18 @@
     "就按计划把策略的输入准备起来。",
     "开始跑我刚定的策略准备。",
     "用我选的测试，现在把策略准备上。"
+   ]
+  },
+  "strategy set-limit": {
+   "en": [
+    "Never put more than 10% in one stock.",
+    "Stop buying if a strategy falls 20% from its high.",
+    "Let it start buying again."
+   ],
+   "zh": [
+    "单只股票不要超过 10%。",
+    "回撤到 20% 就别再买了。",
+    "让它恢复买入吧。"
    ]
   },
   "strategy show": {
@@ -3738,6 +3762,11 @@
      "asks": "Is my running strategy still doing what its history promised?",
      "route": "`alphalattice strategy watch`",
      "note": "Read only. Give each strategy's `state` and, when it is below its history, `below_since`; put each figure beside its measure, `usual` or the deepest fall. A day outside `usual` is no alarm, and nothing here is a reason to stop a strategy without asking the person."
+    },
+    {
+     "asks": "Never put more than 10% in one stock; cap a Sector, a day's trading or how far a strategy may fall; why has it stopped buying; let it buy again.",
+     "route": "`alphalattice strategy limits` shows the four with their last change and each strategy that `stopped` buying; set one with `alphalattice strategy set-limit --help`, and answer a fall with `alphalattice strategy set-limit --open-again <id>`.",
+     "note": "A share of one strategy's own book, for every strategy at work, from its next plan on. Never propose a number the person did not give. A first limit, a wider one, a removal and buying again after a fall are asked in one question: put it as written, and on yes send the same command with `--person-said \"YES_AS_SAID\" --question-id <id>`. Making a standing one narrower needs no yes; tell them. A day that met a limit has `limits_met`, and `limits_met_at_entry` what the entry held now met on its open: say each one's `value` and `words`; `limits_moved` says they changed since it was planned."
     },
     {
      "asks": "Does buying the past year's winners beat holding every name; try several versions of a rule; write a strategy of my own and see whether it beats its list.",

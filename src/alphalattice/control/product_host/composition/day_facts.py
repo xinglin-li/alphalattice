@@ -45,6 +45,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     market_store,
 )
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
+from alphalattice.interface.local_application.limit_words import entered_under
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
 )
@@ -148,7 +149,9 @@ def day_facts(
     Returns:
         `result` (`day_result`); `first`, the session that brings the first one, and when it is
         `due` (`first_result`); `picked`, the session its stocks were chosen on; `sectors` and
-        `listed` (`day_sectors`); `chosen` (`day_chosen`); and `put_off` (`day_put_off`).
+        `listed` (`day_sectors`); `chosen` (`day_chosen`); `put_off` (`day_put_off`); `limits`,
+        what the owner's limits were for the day and changed, None with nothing set; and
+        `limits_entered`, the same of the entry that is held and the `session` it was made on.
     """
     sectors, listed = day_sectors(operations, readback, running, put_off)
     first, due = first_result(readback)
@@ -162,6 +165,9 @@ def day_facts(
         "listed": listed,
         "chosen": day_chosen(readback, running),
         "put_off": put_off,
+        "limits": (readback["publication"].get("pending_proposal") or {}).get("limits"),
+        "limits_entered": entered_under(readback["publication"]),
+        "labels": readback["listing_labels"],
     }
 
 

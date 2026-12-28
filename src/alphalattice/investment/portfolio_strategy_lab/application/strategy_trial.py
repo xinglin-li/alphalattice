@@ -56,6 +56,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     as_they_stood,
     closed_sessions,
     listed,
+    sectors_over,
     sessions_held,
     strategy_days,
 )
@@ -96,6 +97,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_run imp
 )
 
 if TYPE_CHECKING:
+    from alphalattice.capabilities.quant.sector_history import SectorHistory
     from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 
 JUDGE: Final = 1
@@ -224,7 +226,13 @@ def judge_try(
             ).isoformat(),
             "read_from": _read_from(kept, market, catalog),
             "days_read": stood(days),
-            "daily": judged_days(market.formation_sessions, judged.path, judged.beside.held),
+            "daily": judged_days(market.formation_sessions, judged.path, judged.beside.held)
+            | held_a_day(
+                days,
+                market.ordered_listing_ids,
+                judged.path,
+                sectors_over(workspace, market.ordered_listing_ids, known_us=kept.known_us),
+            ),
             **({} if priced is None else {"priced": priced}),
             **learned,
         }
@@ -519,6 +527,32 @@ def judged_days(sessions: Sequence[date], ours: BookPath, held: BookPath) -> dic
     return _daily(sessions, ours, held) | {"traded_more": more.tolist()}
 
 
+def held_a_day(
+    sessions: Sequence[date],
+    listings: Sequence[str],
+    ours: BookPath,
+    sectors: SectorHistory,
+) -> dict[str, list[float]]:
+    """What the limits of a book's owner are held against, day by day: its largest name, its
+    largest Sector, where a name of no known one is a Sector of its own, and the larger of what it
+    bought and what it sold."""
+    held = ours.executed_weights
+    together = np.zeros(len(held))
+    for rows, named in sectors.slices(sessions):
+        _, of = np.unique([named.get(one, one) for one in listings], return_inverse=True)
+        sums = np.zeros((held[rows].shape[0], int(of.max()) + 1))
+        np.add.at(sums.T, of, held[rows].T)
+        together[rows] = sums.max(axis=1)
+    cash = 1.0 - held.sum(axis=1)
+    grew = 1.0 + ours.gross_simple_returns[:-1]  # nothing of a book that lost everything
+    left = np.divide(cash[:-1], grew, out=np.ones_like(grew), where=grew > 0.0)
+    before = np.concatenate(([1.0], left))
+    # Half of all that changed hands, and half of what one side was more than the other.
+    traded = ours.one_way_turnovers + np.abs(before - cash) / 2.0
+    each = {"largest_name": held.max(axis=1), "largest_sector": together, "traded": traded}
+    return {name: share.tolist() for name, share in each.items()}
+
+
 def _daily(sessions: Sequence[date], ours: BookPath, held: BookPath) -> dict[str, list[Any]]:
     """Each day's return after costs, open to open from the day after it."""
     return {
@@ -564,6 +598,7 @@ __all__ = [
     "file_result",
     "from_kept",
     "go_on_to_now",
+    "held_a_day",
     "judge_try",
     "judged_days",
     "judged_span",

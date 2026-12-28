@@ -115,6 +115,7 @@ class FileParts:
             (len(_ROWS), len(running.ordered_listing_ids)), dtype=np.bool_
         )
         self._book: StrategyBook | None = None
+        self._most: Mapping[str, float] | None = None
 
     def __call__(
         self,
@@ -137,6 +138,7 @@ class FileParts:
             kept=lambda _: None,
             opened=self._last(),
             told=told,
+            most=self._most,
         )
         return self._book(
             formation_index=1,
@@ -144,6 +146,18 @@ class FileParts:
             pretrade_weights=pretrade_weights,
             decision_mode=decision_mode,
         )
+
+    def within(self, most: FloatArray, *, pretrade_weights: FloatArray) -> FloatArray:
+        """The whole book's target with a `most` for each name, by the file's own rule for one
+        name: what the due part gives up goes to its other names."""
+        axis = self._running.ordered_listing_ids
+        self._most = dict(zip(axis, most.tolist(), strict=True))
+        return self(
+            formation_index=0,
+            reference_weights=pretrade_weights,
+            pretrade_weights=pretrade_weights,
+            decision_mode="REBALANCE",
+        ).target_weights
 
     def entered(
         self, executed: FloatArray, cash: float, *, leaving: Mapping[str, date]

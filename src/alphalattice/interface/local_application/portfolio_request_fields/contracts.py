@@ -227,6 +227,8 @@ type PortfolioResearchOperation = Literal[
     "STRATEGY_JUDGE",
     "STRATEGY_REPRODUCE",
     "STRATEGY_WATCH",
+    "STRATEGY_LIMITS",
+    "STRATEGY_LIMITS_SET",
     "COMMITTEE_OPEN",
     "COMMITTEE_SUBMIT",
     "COMMITTEE_DAILY_ASK",

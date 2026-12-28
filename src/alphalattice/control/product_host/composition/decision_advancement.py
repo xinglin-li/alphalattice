@@ -107,6 +107,7 @@ from alphalattice.control.product_host.composition.task_recovery import (
     task_facts,
     updates_since,
 )
+from alphalattice.control.product_host.limits.owner_limits import Bound, bound_now, day_rules
 from alphalattice.control.product_host.maintenance.data_update import (
     _STAGES as DATA_STAGES,
 )
@@ -162,6 +163,7 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
 )
 from alphalattice.foundation.data_layer.history_alpha_scores import ScoreStagePublication
 from alphalattice.foundation.data_layer.history_runtime import opened_log
+from alphalattice.foundation.data_layer.owner_limits import OwnerLimits
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
@@ -363,6 +365,10 @@ class DecisionAdvancementPlan(_Sealed):
     decision_implementation_hash: str
     file_hash: str | None = Field(default=None, exclude_if=lambda v: v is None)
     """The strategy file whose days this update asks, by its judged bytes; none for a model's."""
+    limits: OwnerLimits | None = Field(default=None, exclude_if=lambda v: v is None)
+    """What the owner of the money limited every strategy's book to; None with nothing set."""
+    opened_again: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The settled day the person last let this book buy again from, where its fall is limited."""
 
     @property
     def stages(self) -> tuple[str, ...]:
@@ -802,6 +808,8 @@ class DecisionAdvancementApplication:
         root = self.updates.running(plan.package_id, current=False)
         if (
             plan.workspace_manifest_hash != self._bound_fields(plan if captured else None)
+            # what the owner says once the inputs are captured is the next plan's
+            or (not captured and (plan.limits, plan.opened_again) != bound_now(plan.package_id))
             or plan.catalog_hash != self.updates.application.resolver.strategy_catalog_hash
             or (moved != checkpoint.content_hash and not self._waits(plan))
             or checkpoint.history_hash != root.content_hash
@@ -1078,6 +1086,7 @@ class DecisionAdvancementApplication:
             history_score_hashes=work.historical,
             data_plan=data_plan,
             decision_implementation_hash=decision,
+            **bound_now(package_id)._asdict(),
             **rules,
         )
         self._save("decision-programs", plan)
@@ -2456,6 +2465,14 @@ class DecisionAdvancementApplication:
                             plan_hash=dp.plan_hash,
                             published_at=self.clock(),
                             line=line,
+                            rules=day_rules(
+                                MarketDataRepository(self.session.workspace),
+                                Bound(plan.limits, plan.opened_again),
+                                running,
+                                history,
+                                line,
+                                day,
+                            ),
                             open_selected_book=open_book,
                             revised_source_hash=raw.content_hash if raw != prefix else None,
                             source_revision=self.updates.revision_impact(

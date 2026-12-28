@@ -399,6 +399,16 @@ run('workbench_today',async()=>{
     const held=reader({hash:HELD,day});assert.ok(!rowsOf(await held.open(),'held').some(cells=>cells[0].includes('KDP')));
     const one=opened({},{hash:REBALANCE+'&card=moved:KDP',day}),said=words(await one.show());assert.ok(said.includes('Keurig Dr Pepper')&&said.includes('Planned to open at 0.50% on 12-22; not filled'),said.slice(0,300));
   });
+  await check('a day that met its owner\'s limits says each before the trades it changed; a day that met none has no such part',async()=>{
+    const limits=[{limit:'largest_name',value:'10%',words:'It changed CCL from 12% to 10%.'}],r=reader({hash:REBALANCE,day:{...RAN,limits}}),markup=await r.open(),said=r.card(markup,'limits');
+    assert.ok(said.startsWith('Your limits One company, at most It changed CCL from 12% to 10%. 10%'),said);
+    assert.ok(markup.indexOf('data-part="limits"')<markup.indexOf('Carnival'),'before the trades');
+    const own={...RAN,limits,limits_moved:'Your limits were changed after this day was planned.',limits_entered:{title:'Your limits, at the open on Dec 23',limits:[{...limits[0],words:'It changed HAS from 11% to 10%.'}]}},q=reader({hash:REBALANCE,day:own}),both=await q.open();
+    assert.ok(q.card(both,'limits').endsWith('Your limits were changed after this day was planned.'),'the settings moved since: '+q.card(both,'limits'));
+    assert.ok(q.card(both,'limits-entered').startsWith('Your limits, at the open on Dec 23 One company, at most It changed HAS from 11% to 10%. 10%'),'the entry\'s own facts beside the estimate: '+q.card(both,'limits-entered'));
+    for(const none of [{},{limits:[],limits_moved:'',limits_entered:null}])assert.ok(!(await reader({hash:REBALANCE,day:{...RAN,...none}}).open()).includes('data-part="limits'));
+    const still={...RAN,limits,holdings:RAN.holdings.map(x=>({...x,move:'kept'})),counts:{held:RAN.counts.held}};assert.ok((await reader({hash:REBALANCE,day:still}).open()).includes('data-part="limits"'),'a day whose every trade was held back still says so');
+  });
   await check('a book no score chooses gives no reasons; a day that changed nothing and a first day each say so in a line',async()=>{
     const other=await reader({hash:REBALANCE,day:{...RAN,rule:null,holdings:HOLDINGS.map(row=>({...row,reason:'',ranks:''}))}}).open();
     assert.equal(rowsOf(other,'moved')[0].length,6,'no column of reasons');assert.deepEqual(figuresOf(other).slice(0,2),[['Turnover','1.3%'],['New','2','+1.0%']]);

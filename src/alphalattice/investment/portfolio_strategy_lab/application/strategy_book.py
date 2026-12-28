@@ -49,7 +49,7 @@ from alphalattice.capabilities.portfolio_backtesting.contracts import (
     PortfolioWalkForwardError,
 )
 from alphalattice.capabilities.portfolio_backtesting.execution import TOLERANCE
-from alphalattice.control.task_control.strategy_file import within_limit
+from alphalattice.capabilities.portfolio_backtesting.name_limit import within_limit
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import Filled, ListMarket
 from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import due_sleeves
 
@@ -136,6 +136,7 @@ class StrategyBook:
         exits_pay: float = 1.0,
         opened: LastBook | None = None,
         told: Mapping[str, float] | None = None,
+        most: Mapping[str, float] | None = None,
     ) -> None:
         """Bind the file's own rules and the two roads out of the book.
 
@@ -151,6 +152,8 @@ class StrategyBook:
                 asked from the next one on. Empty when omitted.
             told: What the due part holds, where the file was told it before this walk of one
                 day; valued at the day's close when omitted.
+            most: The most each name may be of the whole book on the one day this walk is of, where
+                the owner of the money limits it below the file's own.
 
         Raises:
             PortfolioWalkForwardError: The market does not hold that session or a name in it, the
@@ -160,6 +163,7 @@ class StrategyBook:
         self._market, self._names = market, market.ordered_listing_ids
         self._at = {name: at for at, name in enumerate(self._names)}
         self._largest, self._ask, self._kept, self._told = largest_name, ask, kept, told
+        self._most = most
         self._unpaid = 1.0 - exits_pay
         self._held: FloatArray = np.zeros((parts, len(self._names)))
         """What each part holds of each name, as shares of the whole book."""
@@ -323,6 +327,7 @@ class StrategyBook:
             elsewhere={name: float(others[self._at[name]]) for name in free},
             departed=[name for name in free if not member[self._at[name]]],
             total=total,
+            most=self._most,
         )
         for name, share in within.shares.items():
             self._held[due, self._at[name]] = money * share / len(due)

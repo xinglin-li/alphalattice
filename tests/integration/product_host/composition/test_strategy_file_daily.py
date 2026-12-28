@@ -16,6 +16,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self, cast
+from unittest.mock import Mock
 from uuid import UUID
 
 import numpy as np
@@ -51,6 +52,7 @@ from alphalattice.control.product_host.composition.strategy_file_daily import (
     keep_learned,
     running_file,
 )
+from alphalattice.control.product_host.limits.owner_limits import moved_since
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
     bind_existing_data_workspace,
@@ -66,6 +68,12 @@ from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import read_strategy
 from alphalattice.control.task_control.strategy_guard import FAILED, StrategyRefused
 from alphalattice.foundation.data_layer import history, history_runtime, log, project
+from alphalattice.foundation.data_layer.owner_limits import (
+    OwnerLimits,
+    change,
+    open_again,
+    standing,
+)
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
     FeatureBuildStatus,
@@ -699,6 +707,81 @@ def test_a_stopped_day_goes_on_with_one_answer(
     assert len(columns) == len(asked) and len(set(columns)) == 1 and turned_on not in columns[0]
     on_now = workspace_feature_catalog(here.workspace).factor_ids
     assert turned_on is None or turned_on in on_now
+
+
+def _limited(**changes: float | None) -> None:
+    """The person sets these limits on every strategy, whatever stands."""
+    opened = _log()
+    now, _ = standing(*opened)
+    change(*opened, changes, agreed=now, by=("person", "workbench"), shown="Set it?")
+
+
+def _log() -> tuple[log.HostLog, str]:
+    opened = history_runtime.opened_log()
+    assert opened is not None
+    return opened
+
+
+@pytest.mark.proves("product_host.a_day_is_held_to_the_limits_its_plan_bound")
+def test_a_limit_set_while_a_day_is_planned_makes_it_planned_again(
+    quick: Callable[[bytes], Daily],
+) -> None:
+    """The plan made before it is refused, and the next one is another; so it is when the person
+    lets the strategy buy again after a fall, and the next one binds that day."""
+    here = quick(SOURCE)
+    here.now = datetime.combine(THURSDAY, here.now.timetz())
+    with _host(here) as session:
+        app = here.open(session)
+        before = app.plan(STRATEGY)
+        _limited(largest_name=0.1)
+        with pytest.raises(ValueError, match=r"research_update\.binding_changed"):
+            app.admit(app.prepare(before["update_plan_hash"]))
+        _limited(deepest_fall=0.2)
+        after = app.plan(STRATEGY)
+        began = THURSDAY - timedelta(days=9)
+        yes = {"who": "workbench", "shown": "May it buy again?"}
+        open_again(*_log(), STRATEGY, through=THURSDAY, fall=0.3, since=began, **yes)
+        with pytest.raises(ValueError, match=r"research_update\.binding_changed"):
+            app.admit(app.prepare(after["update_plan_hash"]))
+        last = app.plan(STRATEGY)
+        bound = app.prepare(last["update_plan_hash"])
+    assert bound.limits == OwnerLimits(largest_name=0.1, deepest_fall=0.2)
+    assert bound.opened_again == THURSDAY
+    assert {one["status"] for one in (before, after, last)} == {"PLANNED"}
+    assert len({one["update_plan_hash"] for one in (before, after, last)}) == 3
+
+
+@pytest.mark.proves("product_host.a_day_is_held_to_the_limits_its_plan_bound")
+def test_a_day_stopped_before_its_seal_goes_on_under_its_own_limits(
+    quick: Callable[[bytes], Daily], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Killed once its inputs were captured, the day is held to what its plan bound, though
+    others were set before the Host came back, and says so while they differ. What is past it
+    already is not sold for it."""
+    here = quick(SOURCE)
+    here.now = datetime.combine(THURSDAY, here.now.timetz())
+    with monkeypatch.context() as dying:
+        dying.setattr(StrategyFileDays, "ask", Mock(side_effect=Killed))
+        with _host(here) as session:
+            _limited(largest_name=0.1)
+            app = here.open(session)
+            task = _admitted(app)
+            with pytest.raises(Killed):
+                app.execute(task)
+    with _host(here) as session:
+        _limited(largest_name=None, traded_a_day=0.02)
+        app = here.open(session)
+        app.execute(task)
+        sealed = app.readback(task)["publication"]["pending_proposal"]
+        assert "from the next plan" in moved_since(sealed, "en")
+        _limited(largest_name=0.1, traded_a_day=None)
+        assert moved_since(sealed, "en") == ""
+    day = sealed["limits"]
+    assert (day["limits"]["largest_name"], day["limits"]["traded_a_day"]) == (0.1, None)
+    assert {one["limit"] for one in day["changed"]} == {"largest_name"}
+    held = {one["name"]: one["share"] for one in day["past"]}
+    for one in day["changed"]:
+        assert one["given"] <= max(0.1, held.get(one["listing_id"], 0.0)) + 1e-9 < one["asked"]
 
 
 @pytest.mark.proves("product_host.a_file_runs_in_the_daily_with_no_model_behind_it")

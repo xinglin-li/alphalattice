@@ -541,6 +541,37 @@ What it measures against is set on the day the strategy goes to work and does no
 days. A strategy whose package or file changes begins again. The answer changes nothing: it stops
 no strategy and asks nothing of you.
 
+### Keep every strategy inside your own limits
+
+You can say once how much may be at stake, and every strategy at work keeps inside it. There are
+four limits, and none is set until you set it. Tell your agent, for example, "never put more than
+10% in one stock". It sends `alphalattice strategy set-limit --largest-name 0.1`, which asks you to
+confirm.
+
+| Limit | What it holds |
+|---|---|
+| `--largest-name` | The largest share one company may have. |
+| `--largest-sector` | The largest share the companies of one Sector may have together. |
+| `--traded-a-day` | The most that may be bought in a day, and the most that may be sold. |
+| `--deepest-fall` | How far the book may fall from its highest value. |
+
+- **Each is a share of one strategy's own book:** 0.1 is 10%. Two strategies at work are each held
+  to it, an installed one and a file alike. A strategy with a narrower limit of its own keeps it.
+- **Nothing is sold to meet a limit.** What is past it already is not added to, and what may not be
+  bought stays cash. A company whose Sector is not known counts as a Sector of its own.
+- **Past the deepest fall a strategy only sells.** It is read on settled days, after costs. The
+  strategy buys again when you say so, on `strategy set-limit --open-again <id>`, and its
+  highest value begins anew from that day.
+- **A limit holds from the next plan on.** A day that is already decided keeps the limits it was
+  decided under, and a judged past stays as it was judged: a scorecard says on how many of its days
+  each limit would have been met.
+- **An agent may make a limit narrower by itself.** Setting one, making it wider and removing it
+  with `--remove <limit>` need your yes.
+
+`alphalattice strategy limits` shows the four with their last change, as **Settings** in the
+Workbench does. A day that met a limit says so beside its trades: which one, what it changed by
+company and share, and what goes on.
+
 ## Questions the person can answer on the page
 
 An open Workbench shows each question an agent asked, with its choices as buttons, on Overview

@@ -850,12 +850,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         except BaseException as error:
             if isinstance(error, GateBusy):
                 name_gate_holder(error.holder)
-                holder = error.holder or {}
-                body = {
-                    **refused(error.code),
-                    "blocking_operation": holder.get("operation"),
-                    "blocking_task_id": holder.get("task_id"),
-                }
+                body = refused(error.code)
+                if error.holder is not None:
+                    body["blocking_operation"] = error.holder["operation"]
+                    body["blocking_task_id"] = error.holder["task_id"]
             elif isinstance(error, TaskRecordAuthorityError):
                 body = {
                     **refused("task_control.database_authority_unreadable"),

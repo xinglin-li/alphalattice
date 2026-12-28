@@ -37,6 +37,7 @@ from alphalattice.control.product_host.composition.strategy_scorecards import (
     version_names,
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_JUDGE_TASK_KIND
+from alphalattice.control.product_host.limits.owner_limits import limits_now
 from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
     session_work_operation,
@@ -168,6 +169,10 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead impo
 from alphalattice.investment.portfolio_strategy_lab.reporting.study_tries import (
     measured,
     read_studies,
+)
+from alphalattice.investment.portfolio_strategy_lab.reporting.under_limits import (
+    limits_met,
+    limits_words,
 )
 from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
 from alphalattice.kernel.clock import utc_now
@@ -622,6 +627,10 @@ class StrategyJudgeCommand:
             warning := _cash_warning(self.session.workspace, trial, scorecard)
         ):
             read["warnings"] = [*read.get("warnings", ()), warning]
+        if judge.kind is STRATEGY and (limits := limits_now()) is not None:
+            met = limits_met(scorecard, limits)
+            read |= {"limits_met": met} if met else {}
+            read["in_words"][-1:-1] = limits_words(met)  # its last says what was not used
         if (tried := said_in_scripts(ledger()[0], trial)) is not None:
             read["files_tried"]["in_scripts_as_agent_said"] = tried
             said = str(worded("strategy_judge.said_in_scripts")).format(tried=f"{tried:,}")

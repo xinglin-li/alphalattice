@@ -877,7 +877,7 @@ def test_bounded_answers_name_where_a_conclusion_can_go_wrong(
             "survivors",
             _table("roster"),
             ("data", "deceives"),
-            lambda x: any("held here today" in y for y in x),
+            lambda x: any("current roster" in y for y in x),
         ),
         WarningCase("overlap", sorted_table, ("data", "warnings"), overlap),
         WarningCase(

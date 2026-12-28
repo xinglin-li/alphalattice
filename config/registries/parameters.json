@@ -190,6 +190,26 @@
 "count": 1,
 "description": "Microseconds in a second."
 },
+"src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::traded::2.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Half of what one side of a day's trading was more than the other, which a turnover of both sides leaves out."
+},
+"src/alphalattice/foundation/data_layer/owner_limits.py::exactly::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The places a percent moves the point of a share."
+},
+"src/alphalattice/foundation/data_layer/owner_limits.py::percent::100.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Percent in a whole share."
+},
+"src/alphalattice/foundation/data_layer/owner_limits.py::percent::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The places of a percent a share is said to."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::days::3": {
 "class": "METHOD",
 "count": 1,

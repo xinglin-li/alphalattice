@@ -1144,6 +1144,57 @@ class EarlierStrategyTries(_Answer):
     """How many earlier tries did not fit the number or character budget."""
 
 
+class OwnersLimit(_Answer):
+    """One limit on every strategy's book."""
+
+    model_config = ConfigDict(extra="forbid")
+    limit: str
+    """`largest_name`, `largest_sector`, `traded_a_day` or `deepest_fall`."""
+    value: float | None
+    """Its value as a share of one strategy's book; null while it is not set."""
+    last_change: dict[str, Any] | None = None
+    """When it was last changed (`at`), what it `was`, `by` whom, a `person` or an `agent` that
+    made it narrower, and `who`: the program, or `workbench` for the page."""
+
+
+class StoppedStrategy(_Answer):
+    """A strategy that buys nothing because its book fell past the deepest fall."""
+
+    model_config = ConfigDict(extra="forbid")
+    strategy: str
+    """The strategy, by the id its days are kept under."""
+    name: str
+    """What a person calls it."""
+    fall: float
+    """How far its book stands under its highest value, as a share, on the day it stopped or the
+    last one it was past the limit."""
+    since: str
+    """The day of that highest value."""
+    through: str
+    """The settled day the fall was read on."""
+    next_requests: dict[str, Any]
+    """`open_again`: the request that asks the person whether it may buy again."""
+
+
+class StrategyLimitsAnswer(_Answer):
+    """The owner's limits on every strategy's book, or the question that sets one."""
+
+    model_config = ConfigDict(extra="forbid")
+    status: str
+    """`READ`, `LIMITS_SET`, `UNCHANGED`, or `PERSON_DECISION_REQUIRED` with the question."""
+    limits: list[OwnersLimit] | None = None
+    """The four, in the order they are shown."""
+    stopped: list[StoppedStrategy] | None = None
+    """The running strategies that buy nothing until the person's yes."""
+    terms: dict[str, Any] | None = None
+    """What a yes is a yes to: the limits as they stood and the changes, or the strategy and its
+    fall."""
+    person_questions: list[dict[str, Any]] | None = None
+    """The one question to put to the person, as written."""
+    attributed_goal_id: str | None = None
+    """The open goal the change was asked in."""
+
+
 class StrategyReproduceAnswer(_Answer):
     """The Task that works a kept verdict out again, whose status says what it came to, or
     `CANNOT` with what is missing."""
@@ -1238,6 +1289,10 @@ class StrategyJudgeAnswer(_Answer):
     """The sessions since the file is first known to have stood here as it is, which nobody could
     have fitted it to: how many there were, how many of them it was judged on and how many a figure
     is `needed` of; from there on its lead over those, for a model its ranking, with the error."""
+    limits_met: list[dict[str, Any]] | None = None
+    """For a strategy's file, each limit that is set now with the `days` of the span on which its
+    book was past it. No limit changed a day it was judged on; `days` is null where its verdict was
+    kept before that was asked."""
     first_names: dict[str, Any] | None = None
     """For a model, what the names it put first earned above the rest over those sessions, before
     costs, and that number's error; none on a list with no more names than those."""
@@ -1679,6 +1734,8 @@ ANSWERS: Final[dict[str, type[BaseModel]]] = {
     "STRATEGY_JUDGE": StrategyJudgeAnswer,
     "STRATEGY_REPRODUCE": StrategyReproduceAnswer,
     "STRATEGY_WATCH": StrategyWatchAnswer,
+    "STRATEGY_LIMITS": StrategyLimitsAnswer,
+    "STRATEGY_LIMITS_SET": StrategyLimitsAnswer,
     "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
     **_declared_answers(),
 }

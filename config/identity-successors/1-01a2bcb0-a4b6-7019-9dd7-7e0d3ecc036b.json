@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:737b85f2ff1583ed9ddbce5ff4bb6ad41b7081f0b3b73da64a56862363a259ca",
+   "successor": "blake3:196ac5804bac5937a72f27402e9deb050cf309994a6b89ab41e9ad0346c5a691",
+   "change": "a step of 0.3.3",
+   "reason": "the version's cards land one commit a card"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:b377edd9950479bc7f643baeb37014eae1c3652da7f9b976f9c37ef6ac0776c2",
+   "successor": "blake3:3edf8e3363aee2c1e0fd44e41df002538542422f5b1e4dd93a8570571fdab1fb",
+   "change": "a step of 0.3.3",
+   "reason": "the version's cards land one commit a card"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:719919e578a09c83c8d5afd9badec358a5565e8b6586cd4405eb9b63e265ce5c",
+   "successor": "blake3:de7d0ba6e2e67dcf406ddd8e3153a4fde90049b196de6f0bb053bb085c6226d2",
+   "change": "a step of 0.3.3",
+   "reason": "the version's cards land one commit a card"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:3c4358d49b02ebd8bbe2f8aed5f9d1938bc523341b3c01ab0b13fbfc7c134552",
+   "successor": "blake3:017222c279f28b552b9cc2c401243013acd79e11ccf664c79040f4cc0c8cbc96",
+   "change": "a step of 0.3.3",
+   "reason": "the version's cards land one commit a card"
+  }
+ ]
+}
