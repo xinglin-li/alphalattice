@@ -104,7 +104,8 @@ For others:
 `alphalattice experience brief --goal <goal-id>` for a Goal and
 `alphalattice experience list` for trials and notes. Compare methods with
 `alphalattice data ask "SELECT method, count(*) FROM experience GROUP BY method"`; it
-reads prices, companies and filings too (`alphalattice data show`).
+reads prices, companies and filings too (`alphalattice data show`). To check a kept verdict,
+`alphalattice strategy reproduce <trial>` works it out again and counts no try.
 For dated research, use an ISO-8601 `--known-at` with its offset. See the
 [request index](.agents/skills/alphalattice-research/references/intents.md).
 
@@ -210,8 +211,8 @@ If `session_binding` says `BOUND_IN_WORKSPACE`, keep naming `--workspace`.
 Use the [command contract](.agents/skills/alphalattice-research/references/operating.md).
 
 A question about companies or prices by name needs no first use. In a new project run
-`alphalattice --workspace "workspaces/my-research" analyze look RKLB`: it opens the workspace and
-answers. Holdings, or a daily strategy, begin one.
+`alphalattice --workspace "workspaces/my-research" analyze look RKLB`: it asks the person once
+about the network and answers. Holdings, or a daily strategy, begin one.
 
 ## Run the first use from the person's sentence
 
