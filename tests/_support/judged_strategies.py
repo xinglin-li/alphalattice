@@ -63,9 +63,12 @@ def served(
         yield ready
 
 
-def written(live: LocalPortfolioWebSession, name: str, body: str, above: str = "") -> None:
-    """A checked file of the workspace's own list in one part, each name at most a fifth."""
-    top = f'name = "{name}"\nuniverse = "{LIST}"\nparts = 1\nlargest_name = 0.2\n\n'
+def written(
+    live: LocalPortfolioWebSession, name: str, body: str, above: str = "", universe: str = LIST
+) -> None:
+    """A checked file of a list, the workspace's own unless another is named, in one part, each
+    name at most a fifth."""
+    top = f'name = "{name}"\nuniverse = "{universe}"\nparts = 1\nlargest_name = 0.2\n\n'
     source = f"{above}{top}def positions(day):\n{body}"
     folder = live.session.workspace / STRATEGY.folder
     folder.mkdir(exist_ok=True)
@@ -74,9 +77,11 @@ def written(live: LocalPortfolioWebSession, name: str, body: str, above: str = "
     keep(live.session.workspace / STRATEGY.checked, read_strategy(source.encode()))
 
 
-def written_model(live: LocalPortfolioWebSession, name: str, body: str, ahead: int = 5) -> None:
-    """A checked model's file of the workspace's own list, which learns nothing."""
-    top = f'name = "{name}"\nuniverse = "{LIST}"\nahead = {ahead}\n\n'
+def written_model(
+    live: LocalPortfolioWebSession, name: str, body: str, ahead: int = 5, universe: str = LIST
+) -> None:
+    """A checked model's file of the workspace's own list, or another, which learns nothing."""
+    top = f'name = "{name}"\nuniverse = "{universe}"\nahead = {ahead}\n\n'
     source = f"{top}def scores(day):\n{body}".encode()
     checked = live.session.workspace / MODEL.checked
     checked.mkdir(parents=True, exist_ok=True)

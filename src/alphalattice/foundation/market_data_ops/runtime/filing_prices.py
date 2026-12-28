@@ -5,7 +5,7 @@ from __future__ import annotations
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from functools import partial
@@ -151,6 +151,8 @@ class DatedList:
     """How many are not settled: those, and each read before a split that is known by now."""
     reference: str | None
     """The list's own listing the market reference's older bars stand under."""
+    waits: Mapping[str, bool] = field(default_factory=dict)
+    """Each name `owed`, by its listing, and whether it was never asked for."""
 
 
 def manifest_at(
@@ -333,6 +335,7 @@ class FilingPrices:
             sum(unit not in plan.receipts for unit in plan.owed()) + unread,
             len(plan.owed()) + unread,
             reference_listing,
+            {listings[unit]: unit not in plan.receipts for unit in plan.owed()},
         )
 
     def _told(self, list_name: str, plan: _Plan) -> dict[str, Any]:

@@ -5370,6 +5370,36 @@
 "count": 1,
 "description": "The sessions priced after a company's last day on a list, past the few in which every book has sold it."
 },
+"src/alphalattice/foundation/feature_engine/runtime/file_lists.py::TRADED_OVER::21": {
+"class": "METHOD",
+"count": 1,
+"description": "The sessions before a day over which the money traded says which names are the largest: a month of them."
+},
+"src/alphalattice/foundation/feature_engine/runtime/file_lists.py::_CALENDAR::3": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The calendar days read for each of those sessions: past every weekend and holiday, and never too few."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/list_trial.py::BY_INDUSTRY_FROM::100": {
+"class": "METHOD",
+"count": 1,
+"description": "The names from which a list is ranked inside its industries, as a study's list is: under it an industry has too few to rank."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/list_trial.py::MOST_LACKING::0.1": {
+"class": "LIMIT",
+"count": 1,
+"description": "The largest share of a named list's days without a price or a factor for a file to be judged on it."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/application/list_trial.py::_SHOWN::10": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How many names a refusal says."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_scorecard.py::_NAMED::5": {
+"class": "EXECUTION",
+"count": 1,
+"description": "How many names a scorecard's sentence says; the scorecard has them all."
+},
 "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::MOST_MISSED::0.1": {
 "class": "LIMIT",
 "count": 1,

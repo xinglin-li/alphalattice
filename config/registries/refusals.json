@@ -227,6 +227,11 @@
 "strategy_watch.history_unreadable": {"owner": "alphalattice.control.product_host.composition", "category": "INTERNAL", "classification_note": "A stored part of the history failed to read; the log names it."},
 "strategy_judge.list_not_held": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The file names a list this workspace holds no dated members of."},
 "strategy_judge.kept_fit_changed": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "The bytes kept for a fit are no longer the ones it returned; they are given to no process of the file."},
+"strategy_judge.list_too_short": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A day of the named list has fewer than thirty names; the message names the day. No try is entered."},
+"strategy_judge.list_without_industries": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A list of a hundred names or more is ranked inside its industries, and on a day of the span none of its names has a known one; the message names the first such day. No try is entered."},
+"strategy_judge.list_not_prepared": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "The names that lack prices or factors over the span are more than a tenth of the list's days; the message names them. No try is entered."},
+"strategy_judge.list_not_settled": {"owner": "alphalattice.control.product_host.composition", "category": "UNAVAILABLE", "classification_note": "Another writer holds the machine's store while a newer index list waits to be written; the message says of when the held one is. No try is entered or answered."},
+"strategy_judge.list_changed": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "The members of the named list over the try's span no longer come to the identity its entry holds; the same request enters the file on the list as it is."},
 "strategy_judge.no_past_scores": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "The file asks a day for a model's scores and no past day holds them; it is refused before it is entered, so no try is spent."},
 "strategy_judge.history_too_short": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A file needs a year of prices to be shown, a year to be judged on and the last year, which is kept shut."},
 "strategy_judge.list_cannot_be_held": {"owner": "alphalattice.investment.portfolio_strategy_lab", "category": "FAILED_PRECONDITION", "classification_note": "A member's price that holding the list needs cannot be read, or no member could be bought on a day; the message names it."},
@@ -19447,6 +19452,10 @@
 "category": "FAILED_PRECONDITION"
 },
 "strategy_deploy.file_did_not_run": {
+"owner": "strategy_deploy",
+"category": "FAILED_PRECONDITION"
+},
+"strategy_deploy.list_of_its_own": {
 "owner": "strategy_deploy",
 "category": "FAILED_PRECONDITION"
 },

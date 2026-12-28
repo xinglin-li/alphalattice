@@ -33,6 +33,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard
     ONE_LIST,
     OPENED_OUTSIDE,
     KeptShut,
+    list_words,
     priced_words,
     read_beside,
     read_books,
@@ -86,6 +87,70 @@ def read(
         Since(date(2025, 12, 19), 1),
         say=lambda key, **slots: filled(f"report.strategy.{key}", slots, locale="en"),
     )
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("line", "chosen", "late", "not_held", "first", "which"),
+    [
+        pytest.param(
+            *("index: SP500", False, (0, None), ["A", "B"], "It was judged on", "the list index: "),
+            id="index",
+        ),
+        pytest.param(
+            *("index: SP500", False, (12, "2026-07-30"), []),
+            "The members its list had then are known from 2026-07-30 on; on 12 of its days the",
+            "On some days HALF had no price or no factor.",
+            id="an-index-known-late",
+        ),
+        pytest.param(
+            *("index: SP500", False, (12, None), []),
+            "On none of its days are the members its list had then known",
+            "its members are those the store has listings of.",
+            id="an-index-known-on-none-of-its-days",
+        ),
+        pytest.param(
+            *("names: AAPL, MSFT", True, (0, None), list("ABCDEFG"), "Its names were chosen today"),
+            "its names written by hand, 40 to 1,200 names a day, without A, B, C, D, E and 2 more,",
+            id="names",
+        ),
+    ],
+)
+def test_a_verdict_on_a_named_list_says_first_which_and_whom_today_chose(
+    line: str,
+    chosen: bool,
+    late: tuple[int, str | None],
+    not_held: list[str],
+    first: str,
+    which: str,
+) -> None:
+    """What flatters both sides stands before every number: names chosen today, or an index's
+    first known members on the days before."""
+    listed = {
+        "line": line,
+        "form": line.partition(":")[0],
+        "names_a_day": {"fewest": 40, "most": 1200},
+        "ranks": "list",
+        "chosen_today": chosen,
+        "known_from": late[1],
+        "stood_in": late[0],
+        "roster_held": late != (12, None),
+        "not_held": [{"name": name, "sessions": 3} for name in not_held],
+        "lacking": [{"name": "HALF", "sessions": 1}],
+    }
+    flattered = chosen or late[0] > 0
+
+    said = read(0.03, then=1, now=10, judged_on=listed)["in_words"]
+
+    assert said[0].startswith(first) and which in said[flattered]
+    assert said[1 + flattered].startswith("From 2017-01-03")
+    assert said[3 + flattered].startswith("Now that 10 files")
+    card = {"judged_on": listed}
+    assert list_words(card) == said[: 1 + flattered]  # a model's says the same English
+    chinese = list_words(
+        card, lambda key, **by: filled(f"report.strategy.{key}", by, locale="zh-CN")
+    )
+    assert len(chinese) == 1 + flattered and not any(" the " in one for one in chinese)
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")

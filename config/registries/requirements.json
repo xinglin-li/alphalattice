@@ -4789,6 +4789,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "feature_engine.a_named_list_holds_who_was_known_on_the_day": {
+      "description": "If a list held a name before it joined, or by what was traded later, a file would be judged on what nobody knew on the day.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "feature_engine.a_part_of_a_dated_list_is_ranked_as_entered": {
+      "description": "If the early days of a list a file names had no ranks while its scorecard says it was ranked by industry, the file would be judged on less than it was entered with.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "A day is made by the reader of the filings' prices over the exchange's own calendar, which a unit cannot open."
+    },
     "feature_engine.a_past_day_reads_as_it_was_known": {
       "description": "If a day read again after a later correction gave another value than it gave at its close, a strategy's past would be judged on what nobody knew then.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -7867,6 +7880,13 @@
       "seconds": 30,
       "lower_layer": "The file's guarded process, the kept answers and both books are walked together over real market tables."
     },
+    "portfolio_strategy_lab.a_file_is_judged_on_the_list_it_names": {
+      "description": "If a file were judged on other names than its line says, or a changed list went on under an old entry, its lead would be of a list nobody entered.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The store's dated members, the days it gives, the ledger's entry and the Task that judges must agree on one list over one running Host."
+    },
     "portfolio_strategy_lab.a_file_is_judged_where_it_can_be_shown_a_year": {
       "description": "If a file were judged from the first price, or up to the last one, its first days would be shown too little and the year kept shut would be open.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -8049,6 +8069,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "portfolio_strategy_lab.a_list_with_too_little_is_refused_by_name": {
+      "description": "If a list with a few names, or with prices for a part of them, were judged, the lead would be of whichever companies happened to be here.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_listing_with_no_bar_returns_to_and_from_its_last_close": {
       "description": "A listing's return over a session with no bar runs to its last official close, is zero while none comes and runs from that close after, dividends counted; one with no earlier close or an unread bar has none.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -8093,6 +8119,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "What a day tells a file crosses into its guarded process, and the list that lost a name is in the workspace's tables."
+    },
+    "portfolio_strategy_lab.a_part_of_a_dated_list_hangs_on_its_own_names_and_days": {
+      "description": "If a part of the Nasdaq-100 waited for another company's prices, or its largest were told by later corrections, a file could not be judged, or would be on names nobody knew that day.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The filing's days and the workspace's are read by two owners, and only the inputs made of both show what a part of the list hangs on."
     },
     "portfolio_strategy_lab.a_part_told_to_stay_trades_nothing": {
       "description": "If handing back what a part holds traded the night's moves away, no file could leave a holding alone, and holding would cost what trading does.",
@@ -10491,6 +10524,12 @@
     },
     "task_control.a_file_asks_a_past_day_for_what_it_has": {
       "description": "If a file that reads a model's scores were judged on past days, which hold none, it would stop on its first day and spend its one try on what the product lacks.",
+      "owner": "alphalattice.control.task_control",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "task_control.a_file_names_its_list_in_one_form": {
+      "description": "If one list could be written two ways, its tries would be counted apart; and a line read by a guess would judge a file on names nobody chose.",
       "owner": "alphalattice.control.task_control",
       "layer": "unit",
       "seconds": 1

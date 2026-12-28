@@ -163,10 +163,8 @@ def _an_opening_holding_is_priced_even_after_it_leaves_the_list(
     monkeypatch.setattr(strategy_trial, "listed", listed)
     monkeypatch.setattr(
         strategy_trial,
-        "MarketDataRepository",
-        lambda *_args, **_kwargs: SimpleNamespace(
-            raw_market=read_market, market_reads=lambda **_scope: None
-        ),
+        "market_then",
+        lambda *_args: SimpleNamespace(raw_market=read_market),
     )
     monkeypatch.setattr(dated_trial, "own_list_since", lambda _: days[1])
     monkeypatch.setattr(dated_trial, "listed", listed)
@@ -179,7 +177,7 @@ def _an_opening_holding_is_priced_even_after_it_leaves_the_list(
         requests.append(held)
         return {"LEAVES": 0.2, "WAITS": 0.8} if day == 0 else {"STAYS": 1.0}
 
-    market, asked, _ = strategy_trial._inputs(tmp_path, None, days, stored, {}, ("LEAVES",))
+    market, asked, *_ = strategy_trial._inputs(tmp_path, None, days, stored, {}, ("LEAVES",))
     run = SimpleNamespace(
         file=SimpleNamespace(parts=1, largest_name=1.0),
         ask=ask,

@@ -312,6 +312,7 @@ _STRATEGY_ACTIVATION_WORDS = {
     "strategy_deploy.not_judged": catalog_words()["strategy_deploy.not_judged"]["en"],
     "strategy_deploy.file_did_not_run": catalog_words()["strategy_deploy.file_did_not_run"]["en"],
     "strategy_deploy.prices_behind": catalog_words()["strategy_deploy.prices_behind"]["en"],
+    "strategy_deploy.list_of_its_own": catalog_words()["strategy_deploy.list_of_its_own"]["en"],
     "strategy_deploy.which_goes": catalog_words()["strategy_deploy.which_goes"]["en"],
     "strategy_deploy.terms_changed": catalog_words()["strategy_deploy.terms_changed"]["en"],
     "strategy_activation.not_active": catalog_words()["strategy_activation.not_active"]["en"],

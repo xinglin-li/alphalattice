@@ -672,6 +672,15 @@ class TestOnOneHost:
         judge_it = {"operation": "STRATEGY_JUDGE", "strategy_file": name}
         assert judge_it in answer["next_requests"].values(), answer
 
+    def test_a_file_on_a_list_of_its_own_is_not_put_to_work(
+        self, live: LocalPortfolioWebSession
+    ) -> None:
+        """Its book would trade the workspace's own list, which nobody judged it on."""
+        written(live, "elsewhere", EQUAL, universe="largest: 200")
+        answer = deploy(live, "elsewhere")
+        assert answer["failure_code"] == "strategy_deploy.list_of_its_own", answer
+        assert "`universe` line" in answer["detail"]
+
     @pytest.mark.usefixtures("quick")
     def test_a_file_edited_since_its_check_is_another_strategy(
         self, live: LocalPortfolioWebSession

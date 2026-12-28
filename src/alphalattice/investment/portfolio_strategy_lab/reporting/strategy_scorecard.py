@@ -58,6 +58,10 @@ _PRINTED: Final = 3
 """The places of a part that a page prints in tenths of a percent."""
 
 
+_NAMED: Final = 5
+"""How many names a sentence says; the scorecard has them all."""
+
+
 class KeptShut(NamedTuple):
     """How the prices kept from a judged file stand today."""
 
@@ -339,6 +343,8 @@ def _beside(scorecard: Mapping[str, Any], days: Sequence[str], same: bool) -> di
     held = np.isin(np.asarray(daily["sessions"]), np.asarray(days))
     ours, listed = (np.asarray(daily[book])[held] for book in ("strategy", "list"))
     said = {"from": daily["sessions"][0], "to": daily["sessions"][-1], "came_to": _came_to(ours)}
+    if (named := scorecard.get("judged_on")) is not None:
+        said["judged_on"] = named["line"]
     whole = len(days) >= TRADING_SESSIONS_PER_YEAR
     if len(days) > 1:
         measured = _measured(ours)
@@ -415,7 +421,9 @@ def _in_words(
         if (first_table := span.get("begins_with"))
         else say("span", **dates)
     )
+    above = list_words(scorecard, say)
     sentences = [
+        *above,
         opening,
         say("lead", lead=_points(lead.yearly, say), meant=_meant(lead, then, standing, span, say)),
         *_before_words(scorecard, lead, then, standing, say),
@@ -439,7 +447,7 @@ def _in_words(
     ]
     if now is not then:
         sentences.insert(
-            2,
+            2 + len(above),
             say("today", number=f"{standing.files_now:,}", verdict=say(f"word_{now.name.lower()}")),
         )
     return sentences
@@ -518,6 +526,78 @@ def _listed(names: Sequence[str], say: Callable[..., str]) -> str:
         if len(names) == 1
         else say("joined_pair", first=", ".join(names[:-1]), last=names[-1])
     )
+
+
+def list_words(scorecard: Mapping[str, Any], say: Callable[..., str] | None = None) -> list[str]:
+    """What stands before all else where a file named a list of its own: that names chosen today
+    flatter the past, and which list and how many of it were judged."""
+    if (listed := scorecard.get("judged_on")) is None:
+        return []
+    say = say or _list_in_english
+    count, held_out = listed["names_a_day"], listed["not_held"]
+    fewest, most = f"{count['fewest']:,}", f"{count['most']:,}"
+    judged = {
+        "which": say("list_by_hand")
+        if listed["form"] == "names"
+        else say("list_line", line=listed["line"]),
+        "names": most if fewest == most else say("list_range", fewest=fewest, most=most),
+    }
+    said = (
+        say("list_judged_without", **judged, without=_some(held_out, say))
+        if held_out
+        else say("list_judged", **judged)
+    )
+    if listed["lacking"]:
+        lacking = say("list_lacking", names=_some(listed["lacking"], say))
+        said = say("list_and", first=said, second=lacking)
+    if not listed["roster_held"]:
+        said = say("list_and", first=said, second=say("list_no_roster"))
+    if listed["chosen_today"]:
+        return [say("list_chosen_today"), said]
+    if stood_in := listed["stood_in"]:
+        since = listed["known_from"]
+        return [
+            say("list_never_known")
+            if since is None
+            else say("list_known_from", since=since, days=f"{stood_in:,}"),
+            said,
+        ]
+    return [said]
+
+
+_FLATTERS: Final = (
+    "which flatters the past of the file and of its list alike; the lead is over the same names."
+)
+_LIST_ENGLISH: Final[Mapping[str, str]] = {
+    "list_by_hand": "its names written by hand",
+    "list_line": "the list {line}",
+    "list_range": "{fewest} to {most}",
+    "list_more": "{names} and {more} more",
+    "list_and": "{first} {second}",
+    "list_judged": "It was judged on {which}, {names} names a day.",
+    "list_judged_without": "It was judged on {which}, {names} names a day, without {without}, not"
+    " held here.",
+    "list_lacking": "On some days {names} had no price or no factor.",
+    "list_no_roster": "This workspace holds no list of that index, so its members are those the"
+    " store has listings of.",
+    "list_chosen_today": f"Its names were chosen today, by what is known today, {_FLATTERS}",
+    "list_never_known": "On none of its days are the members its list had then known: the first"
+    f" known stand in, without the companies that had left by then, {_FLATTERS}",
+    "list_known_from": "The members its list had then are known from {since} on; on {days} of its"
+    f" days the first known stand in, without the companies that had left by then, {_FLATTERS}",
+}
+"""The sentences of a named list as a model's scorecard says them, which is read in English."""
+
+
+def _list_in_english(key: str, **slots: object) -> str:
+    return _LIST_ENGLISH[key].format(**slots)
+
+
+def _some(names: Sequence[Mapping[str, Any]], say: Callable[..., str]) -> str:
+    """The first names of a list, and how many more it has."""
+    shown = ", ".join(one["name"] for one in names[:_NAMED])
+    more = len(names) - _NAMED
+    return shown if more <= 0 else say("list_more", names=shown, more=more)
 
 
 def priced_words(scorecard: Mapping[str, Any], say: Callable[..., str] | None = None) -> list[str]:
@@ -640,6 +720,7 @@ __all__ = [
     "counted_as",
     "learned_words",
     "line_of",
+    "list_words",
     "on_todays_members",
     "priced_words",
     "read_beside",

@@ -189,10 +189,13 @@ class Day:
         self.factors = table(names, factors)
         """Each name's factor values at the close: a row for a name, a column for a factor."""
         ranks, sectors = table(names, factors), header["sectors"]
-        if any(sectors):  # a day no sector is known on has neither, and says so when asked
+        # A day no sector is known on has neither, and says so when asked, unless its names are
+        # ranked across the whole list.
+        if any(sectors) or np.isfinite(ranks.to_numpy()).any():
             self.ranks = ranks
-            """The same factors as ranks from 0 to 1 inside each sector, by size alone: which end
-            is better is the file's to say."""
+            """The same factors as ranks from 0 to 1 inside each sector, or across a list that is
+            one sector or short of a hundred names, by size alone: which end is better is the
+            file's to say."""
         self.returns = table(sessions, names)
         """The last sessions' returns: a row for a session, oldest first, a column for a name."""
         if len(scores):

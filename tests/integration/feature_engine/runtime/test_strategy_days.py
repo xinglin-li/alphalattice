@@ -19,6 +19,7 @@ import duckdb
 import numpy as np
 import pandas as pd
 import pytest
+from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.data_platform.runtime import PreFactorStatus
@@ -37,7 +38,12 @@ from alphalattice.foundation.feature_engine.contracts import (
     FeatureInvalidation,
 )
 from alphalattice.foundation.feature_engine.runtime import strategy_days
-from alphalattice.foundation.feature_engine.runtime.past_rows import Builds, builds, sectors_at
+from alphalattice.foundation.feature_engine.runtime.past_rows import (
+    Builds,
+    builds,
+    rows_held,
+    sectors_at,
+)
 from alphalattice.foundation.feature_engine.runtime.prices_then import moved_since
 from alphalattice.foundation.feature_engine.runtime.strategy_day_export import export_days
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
@@ -548,6 +554,42 @@ def test_a_workspace_restored_without_its_factors_reads_the_days_it_read(updated
 
     assert then.table.message(0, {}) == updated.seen.table.message(0, {})
     assert [one.table.message(0, {}) for one in now] == [one.table.message(0, {}) for one in held]
+
+
+@pytest.mark.proves("feature_engine.a_past_day_reads_as_it_was_known")
+def test_who_had_factors_on_a_day_is_told_as_the_day_is_read(updated: Lived) -> None:
+    """At the moment before the update no name had its session's factors, and all had those of the
+    day before, though one was written again since; after it each has them that the day gives
+    them to. A catalog no build was made by has none, whatever rows another has."""
+
+    def held(lived: dict[date, int]) -> NDArray[np.bool_]:
+        return strategy_days.factors_held(
+            *(updated.workspace, FeatureCatalog.load(), listings, (FORMED, NEXT)),
+            now_us=updated.after,
+            lived=lived,
+        )
+
+    listings = updated.seen.listings
+    then = dict.fromkeys((FORMED, NEXT), updated.before)
+    now = dict.fromkeys(then, updated.after)
+    (last,) = read(updated.workspace, updated.after, NEXT, lived=now)
+    given = dict(zip(last.listings, np.isfinite(last.table.factors).any(axis=1), strict=True))
+    today = [[True, given[one]] for one in listings]
+
+    assert 0 < sum(given.values()) < len(listings)
+    assert held(now).tolist() == today
+    assert held(then).tolist() == [[True, False]] * len(listings)
+    with _restored(updated.workspace):
+        assert held(now).tolist() == today
+    with MarketDataRepository(updated.workspace).database.read_transaction() as connection:
+        another = rows_held(
+            connection,
+            listings=listings,
+            parts=("blake3:" + "0" * 64,),
+            known=dict.fromkeys(then, updated.after),
+            now_us=updated.after,
+        )
+    assert not another.any()
 
 
 @pytest.mark.proves("feature_engine.a_past_day_that_moved_is_refused_by_name")

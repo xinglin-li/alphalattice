@@ -1839,6 +1839,34 @@ def _a_task_that_reads_the_store_leaves_no_cursor_open(manifest: UniverseManifes
     assert read.revision_sha256 == revision
 
 
+def _an_index_holds_who_was_known_on_the_day(until: int) -> None:
+    """Apple left it on 08-03, which nobody knew `until` a moment: a day known by then has both,
+    and so has one before the first members were seen."""
+    now = history.store().log.clock()
+    early, joined, left = date(2026, 7, 1), date(2026, 7, 30), date(2026, 8, 3)
+
+    known = world_companies.index_days("SP500", dict.fromkeys((early, joined, left), now))
+    before = world_companies.index_days("SP500", {joined: 1, left: until})
+
+    apple, microsoft = (world.world_listing(f"listing-{name}") for name in ("aapl", "msft"))
+    both = {apple, microsoft}
+    assert known.members == {
+        early: both,
+        joined: both,
+        left: {microsoft},
+    }
+    assert before.members == {joined: both, left: both}
+    assert (known.known_from, known.stood_in) == (joined, 1)
+    assert (before.known_from, before.stood_in) == (left, 1), "lived before the store learned it"
+    assert known.read_from[early] == (joined, now)
+    whole = world_companies.index_days("SP500", {joined: now, left: now})
+    none = world_companies.index_days("SP500", {early: now, joined: 1})
+    assert (whole.known_from, whole.stood_in) == (None, 0)
+    assert (none.known_from, none.stood_in) == (None, 2)
+    assert sorted(known.symbols.values()) == ["AAPL", "MSFT"]
+    assert world_companies.indexes() == ("SP500",)
+
+
 def _world_is_told_what_the_workspace_alone_knows(
     store: MarketDataRepository,
     manifest: UniverseManifest,
@@ -1892,8 +1920,14 @@ def _world_is_told_what_the_workspace_alone_knows(
 
     bars(store, manifest, (NEW,), 107.0, 9)
     assert told()[0] == ["Apple", "Microsoft"], "a publish keeps the names"
+    until = history.store().log.clock()
     lists("2026-08-03", "MSFT")
     world_companies.admit_companies(database, "w1", names)
+    _an_index_holds_who_was_known_on_the_day(until)
+    lists("2026-08-03", "MSFT", "ELSEWHERE")
+    newest = world_companies.unlisted(database, "SP500")
+    assert newest is not None and world_companies.unlisted(database, "DJIA") is None
+    assert (newest.symbols, newest.day) == (("ELSEWHERE",), date(2026, 8, 3))
     left = [("Apple", "2026-07-30", "2026-08-03"), ("Microsoft", "2026-07-30", None)]
     assert told()[1] == left
     lists("2026-07-31", *SYMBOLS)

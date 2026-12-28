@@ -26,6 +26,7 @@ from types import MappingProxyType
 from typing import Any, NamedTuple, TypeGuard
 from uuid import uuid4
 
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.plugin_child import NEXT
 from alphalattice.control.task_control.strategy_child import NO_ROOM, SLOW, UNANSWERED, UNHELD
 from alphalattice.control.task_control.strategy_guard import (
@@ -224,7 +225,14 @@ def read_top(source: bytes, kind: Kind[Any]) -> Top:
     name, universe = said["name"], said["universe"]
     if not isinstance(name, str) or not name.strip() or len(name) > 80 or not name.isprintable():
         raise wrong("name", "a line of at most 80 characters", _COMMON["name"])
-    if not isinstance(universe, str) or not _LIST.fullmatch(universe):
+    if isinstance(universe, str) and ":" in universe:
+        try:
+            named = read_list(universe)
+        except ValueError as error:
+            raise StrategyRefused(INVALID, f"`universe` {error}") from error
+        assert named is not None  # it has a colon
+        universe = named.line
+    elif not isinstance(universe, str) or not _LIST.fullmatch(universe):
         raise wrong("universe", "a list's name", _COMMON["universe"])
     return Top(name, universe, said, functions.get("fit"))
 

@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, BinaryIO, Final
 import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.task_control.file_list import FileList
 from alphalattice.control.task_control.strategy_day import FloatArray
 from alphalattice.control.task_control.strategy_learning import (
     CodeArray,
@@ -39,6 +40,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     closed_sessions,
     known_at,
     listed,
+    named_list,
     open_returns,
     sessions_held,
     strategy_days,
@@ -72,6 +74,8 @@ def past_days(
     *,
     now_us: int,
     lived: Mapping[date, int],
+    of: FileList | None = None,
+    across: bool = False,
 ) -> Iterator[tuple[StrategyDay, PastDays]]:
     """Each day of `fits`, in order, with what a fit made on it learns from. Days that several
     fits know alike are read once, and each table is read from the disk only while it is the last
@@ -85,6 +89,8 @@ def past_days(
         folder: Where the days read are kept until the last fit is made.
         now_us: The request's own moment, in microseconds.
         lived: The moment of each day's own book (`lived_days`).
+        of: The list the file names; None for the workspace's own.
+        across: Whether that list's names are ranked across all of it.
 
     Raises:
         DataError: A day can no longer be read as it was known, or too few lie before a fit.
@@ -95,7 +101,11 @@ def past_days(
             before = {day: at for day, at in lived.items() if at <= known_us}
             with (folder / _READ).open("w+b") as kept:
                 yield from _known(
-                    workspace, catalog, learns, tuple(alike), kept, known_us=known_us, lived=before
+                    *(workspace, catalog, learns, tuple(alike), kept),
+                    known_us=known_us,
+                    lived=before,
+                    of=of,
+                    across=across,
                 )
     finally:
         (folder / _READ).unlink(missing_ok=True)
@@ -110,6 +120,8 @@ def _known(
     *,
     known_us: int,
     lived: Mapping[date, int],
+    of: FileList | None,
+    across: bool,
 ) -> Iterator[tuple[StrategyDay, PastDays]]:
     sessions = closed_sessions(sessions_held(workspace)[0], fits[-1], known_us=known_us)
     places = {session: place for place, session in enumerate(sessions)}
@@ -122,11 +134,14 @@ def _known(
             code="strategy_days.too_little_to_learn_from",
         )
     asked = sessions[begins:]
-    members = listed(workspace, asked, now_us=known_us, lived=lived)
+    on = None
+    if of is not None:
+        on = named_list(workspace, of, asked, now_us=known_us, lived=lived, across=across)
+    members = listed(workspace, asked, now_us=known_us, lived=lived) if on is None else on.members
     listings = tuple(sorted({name for day in members.values() for name in day}))
     returns = open_returns(workspace, listings, asked, known_us=known_us)
     days: list[_Kept] = []
-    reading = strategy_days(workspace, catalog, asked, now_us=known_us, lived=lived)
+    reading = strategy_days(workspace, catalog, asked, now_us=known_us, lived=lived, on=on)
     for fit in fits:
         end = places[fit] - begins
         while len(days) <= end:

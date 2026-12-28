@@ -136,7 +136,7 @@ class QuestionHost(Protocol):
 def told(operations: QuestionHost, statement: str = "") -> str | None:
     """What an answer to `statement` must say of what the Host knows and world does not yet: the
     companies' names and lists, told to world here, and how far the reading of their reports is."""
-    said = [_names_told(operations)]
+    said = [names_told(operations)]
     if _OF_REPORTS.search(statement):
         said.append(_reports_read(operations))
     return " ".join(filter(None, said)) or None
@@ -164,7 +164,7 @@ def _reports_read(operations: QuestionHost) -> str | None:
     )
 
 
-def _names_told(operations: QuestionHost) -> str | None:
+def names_told(operations: QuestionHost) -> str | None:
     """Tell world what the workspace alone knows, where it changed: its prices' basis, its
     companies' names and its index lists. A statement reads world and nothing else. While another
     writer has world it is not waited for: what an answer must then say of these facts."""

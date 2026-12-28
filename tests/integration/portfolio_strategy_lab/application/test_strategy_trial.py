@@ -22,6 +22,7 @@ from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCata
 from alphalattice.foundation.feature_engine.runtime.strategy_days import closed_sessions
 from alphalattice.foundation.feature_engine.runtime.strategy_tables import KeptRows, TableDays
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
+from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import DatedInputs
 from tests.integration.portfolio_strategy_lab.application.test_strategy_judge import (
     days_of,
     entered,
@@ -208,7 +209,9 @@ def test_a_table_that_lacks_a_member_is_refused_before_any_child_is_asked(
     children: list[object] = []
     days = replace(days_of(side), called=called)
     monkeypatch.setattr(strategy_trial, "is_dated", lambda _: True)
-    monkeypatch.setattr(strategy_trial, "dated_inputs", lambda *_, **__: (side, days, {}))
+    monkeypatch.setattr(
+        strategy_trial, "dated_inputs", lambda *_, **__: DatedInputs(side, days, {})
+    )
     monkeypatch.setattr(strategy_trial, "ledger", lambda: (None, "w"))
     monkeypatch.setattr(strategy_trial, "judged_before", lambda *_: True)
     monkeypatch.setattr(strategy_trial, "FileRun", lambda *of, **_: children.append(of))

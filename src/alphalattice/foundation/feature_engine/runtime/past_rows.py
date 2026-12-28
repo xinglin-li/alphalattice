@@ -71,6 +71,14 @@ class Builds(NamedTuple):
     last: NDArray[np.datetime64]
 
 
+class ReadAt(NamedTuple):
+    """The moment each session is read at, in microseconds, and the builds that say so: read once
+    for a list and handed on to whoever reads more of the same sessions."""
+
+    known: Mapping[date, int]
+    made: Builds
+
+
 def builds(
     connection: Any, now_us: int, *, of: tuple[str, Collection[str]] | None = None
 ) -> Builds:
@@ -151,6 +159,87 @@ def holds_rows(connection: Any) -> bool:
         )
     )
     return bool(tables)
+
+
+def rows_held(
+    connection: Any,
+    *,
+    listings: Sequence[str],
+    parts: Sequence[str],
+    known: Mapping[date, int],
+    now_us: int,
+    made: Builds | None = None,
+) -> NDArray[np.bool_]:
+    """On which of `known`'s sessions, which rise, each listing had its factor rows of every
+    catalog part, as the workspace held them at the session's own moment. The builds `made` are
+    read where they are not given."""
+    axis = np.asarray(list(known), dtype="datetime64[D]")
+    row, lane = ({name: at for at, name in enumerate(names)} for names in (listings, parts))
+    held = np.zeros((len(parts), len(listings), len(axis)), dtype=np.bool_)
+
+    def mark(written: Mapping[tuple[str, str], Any], *, there: bool) -> None:
+        for (listing, part), sessions in written.items():
+            if part in lane:  # another catalog's are none of these
+                on = np.isin(axis, np.asarray(sessions, dtype="datetime64[D]"))
+                held[lane[part], row[listing], on] = there
+
+    if not holds_rows(connection):
+        for of_moment in built_by(
+            connection, listing_ids=listings, parts=parts, known=known
+        ).values():
+            mark(of_moment, there=True)
+        return held.all(axis=0)
+    stored = connection.sql(
+        "SELECT listing_id, catalog_hash, list(session_date) AS sessions"
+        " FROM feature_daily_current WHERE session_date BETWEEN ? AND ?"
+        " AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
+        " AND catalog_hash IN (SELECT unnest(?::VARCHAR[])) GROUP BY ALL",
+        params=[axis[0].item(), axis[-1].item(), list(listings), list(parts)],
+    ).to_arrow_table()
+    names, of_part, sessions = (
+        stored.column(name).combine_chunks() for name in ("listing_id", "catalog_hash", "sessions")
+    )
+    days, ends = sessions.values.to_numpy(zero_copy_only=False), sessions.offsets.to_numpy()
+    keys = (column.to_numpy(zero_copy_only=False) for column in (names, of_part))
+    for at, key in enumerate(zip(*keys, strict=True)):
+        mark({key: days[ends[at] : ends[at + 1]]}, there=True)
+    # What was written after a session's own moment is not what it held, unless a build published
+    # by then had written it before (`past_rows` gives such a row back).
+    lived = {day: us for day, us in known.items() if us < now_us}
+    made = builds(connection, now_us) if made is None else made
+    later = (
+        written_since(connection, listing_ids=listings, known=lived, made=made, now_us=now_us)
+        if lived
+        else {}
+    )
+    lost_since = {key: own for written in later.values() for key, own in written.items()}
+    receipts = _receipts(connection, lost_since, max(later)) if lost_since else {}
+    for us, written in later.items():
+        published = set(made.began[made.published <= us].tolist())
+        mark(
+            {
+                key: lost
+                for key, own in written.items()
+                if (lost := _never_built(own, receipts.get(key, ()), published))
+            },
+            there=False,
+        )
+    return held.all(axis=0)
+
+
+def _never_built(
+    sessions: Iterable[date],
+    receipts: Sequence[tuple[str, int, date, date]],
+    published: Collection[int],
+) -> tuple[date, ...]:
+    """Those of `sessions` no published build had written."""
+    return tuple(
+        day
+        for day in sessions
+        if not any(
+            first <= day <= last and began in published for _, began, first, last in receipts
+        )
+    )
 
 
 def built_by(

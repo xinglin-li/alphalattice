@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 def every_listing(market: MarketDataRepository, profile: MarketProfile) -> dict[str, str]:
     """Each listing this workspace has held of a market, by its provider's newest symbol for it,
-    one that has left the list included."""
+    one that has left the list included; of two that bore one symbol, the later."""
     with market.database.read_transaction() as connection:
         rows = connection.execute(
             """
@@ -26,6 +26,7 @@ def every_listing(market: MarketDataRepository, profile: MarketProfile) -> dict[
             FROM listing l JOIN provider_symbol_mapping p USING (listing_id)
             WHERE l.market_profile_id = ? AND p.provider = ?
             QUALIFY row_number() OVER (PARTITION BY listing_id ORDER BY effective_from DESC) = 1
+            ORDER BY effective_from, listing_id
             """,
             [profile.market_profile_id, profile.provider],
         ).fetchnumpy()

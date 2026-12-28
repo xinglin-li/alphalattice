@@ -57,7 +57,7 @@ _UNMADE: Final = {
 """The ids an entry is written with, at their one length, before any is made."""
 
 _STANDING: Final = (
-    "SELECT t.trial_id, t.state, s.valid_to FROM trial t"
+    "SELECT t.trial_id, t.state, s.valid_to, s.spec FROM trial t"
     " JOIN selection s ON s.selection_id = t.selection_id"
     " WHERE t.recipe_key = ? AND s.universe_id = ? AND s.workspace_id = ?"
     " AND t.state <> 'cancelled' ORDER BY t.registered_seq DESC LIMIT 1"
@@ -68,7 +68,7 @@ _IDEA: Final = (
 )
 _ENTERED: Final = (
     "SELECT s.workspace_id, t.state, r.params, t.selection_id, t.recipe_key,"
-    " u.name, s.valid_from, s.valid_to FROM trial t"
+    " u.name, s.valid_from, s.valid_to, s.spec FROM trial t"
     " JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN definition_lineage u ON u.definition_id = s.universe_id"
     " JOIN recipe r ON r.recipe_key = t.recipe_key WHERE t.trial_id = ? AND r.method_id = ?"
@@ -218,6 +218,8 @@ class RunningTry:
     tables: Mapping[str, str]
     """What the rows of each kept table it was entered on hash to."""
     issued: InitVar[object]
+    spec: Mapping[str, Any] = MappingProxyType({})
+    """What the entry says of its list; nothing for the workspace's own."""
 
     def __post_init__(self, issued: object) -> None:
         """Refuse one that neither `start` nor `ended` gave."""
@@ -237,6 +239,7 @@ class Entered:
     universe: str
     first: str
     last: str
+    spec: Mapping[str, Any] = MappingProxyType({})
 
 
 class FilesTried(NamedTuple):
@@ -285,6 +288,9 @@ class FileEntry:
     """What was changed from `parent`, in one sentence."""
     considered: tuple[Considered, ...] | None = None
     """What was weighed and not run; () says that nothing was, and None that nobody said."""
+    same_list: str | None = None
+    """For a window that says who its list holds (`spec`): the try whose list still comes to the
+    same. Beside it only a try entered with that very `spec` can stand for this entry."""
     scripts: tuple[str | None, str, int] | None = None
     """The goal and the session whose scripts read prices, and how many versions its agent said
     they compared. None where it said none."""
@@ -357,8 +363,10 @@ def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, s
                 entry = replace(entry, search=None)
         _require_own_change(con, entry, recipe)
         stands = con.execute(_STANDING, (recipe, universe, workspace)).fetchone()
-        if stands is not None and still_stands(
-            stands["state"], stands["valid_to"], entry.window["valid_to"]
+        if (
+            stands is not None
+            and still_stands(stands["state"], stands["valid_to"], entry.window["valid_to"])
+            and on_the_same_list(entry, str(stands["trial_id"]), json.loads(stands["spec"]))
         ):
             made = FileTry(str(stands["trial_id"]), str(stands["state"]))
             own = (made.trial_id, entry.goal, entry.idea)
@@ -706,6 +714,7 @@ def _running(trial: str, file: str, entered: Entered) -> RunningTry:
         date.fromisoformat(entered.last),
         entered.params.get("tables", {}),
         _ISSUED,
+        entered.spec,
     )
 
 
@@ -785,6 +794,15 @@ def said_in_scripts(log: HostLog, trial: str) -> int | None:
     return None if not found or found[0][0] is None else int(found[0][0])
 
 
+def on_the_same_list(entry: FileEntry, trial: str, spec: Mapping[str, Any]) -> bool:
+    """Whether `trial`, whose own entry says `spec` of its list, is of the names `entry` is of.
+    The workspace's own list is, by its name. A list the file names is where both say the same,
+    as two askers at once do, or where the asker worked out the try's own again and it still
+    comes to the same."""
+    asked = entry.window.get("spec")
+    return not asked or trial == entry.same_list or dict(asked) == dict(spec)
+
+
 def still_stands(state: str, judged_to: str, asked_to: str) -> bool:
     """Whether a try in `state`, over a span ending on `judged_to`, answers for one ending on
     `asked_to`: an open one always goes on, a judged one until the span is a month further."""
@@ -806,8 +824,9 @@ def _entered(con: sqlite3.Connection, trial: str) -> Entered | None:
     found = con.execute(_ENTERED, (trial, method)).fetchone()
     if found is None:
         return None
-    workspace, state, params, *binding = map(str, found)
-    return Entered(workspace, state, json.loads(params), *binding)
+    *entered, spec = map(str, found)
+    workspace, state, params, *binding = entered
+    return Entered(workspace, state, json.loads(params), *binding, spec=json.loads(spec))
 
 
 def _sentence(field: str, text: str, longest: int) -> None:

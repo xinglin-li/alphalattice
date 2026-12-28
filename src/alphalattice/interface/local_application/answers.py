@@ -1347,6 +1347,10 @@ class StrategyJudgeAnswer(_Answer):
     """What a trade cost."""
     members_without_a_price: dict[str, int] | None = None
     """Each member that could not be bought on some of its days, and on how many."""
+    judged_on: dict[str, Any] | None = None
+    """The list the file names, where it is not the workspace's own: its `line`, how many names a
+    day, whether they are ranked inside their industries or across the `list`, whether today's
+    knowledge chose them, and those of it the workspace does not hold, with on how many days."""
     priced: dict[str, Any] | None = None
     """On a list read on each day's own members, the share of their days with a price, by year too,
     and each company `without` one on some of its days, with on how many."""

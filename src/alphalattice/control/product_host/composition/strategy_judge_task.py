@@ -19,12 +19,14 @@ from datetime import UTC, date, datetime, timedelta
 from itertools import count
 from operator import attrgetter, itemgetter
 from pathlib import Path
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, Protocol, Self
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.product_host.composition import strategy_documents
+from alphalattice.control.product_host.composition.data_question import names_told
 from alphalattice.control.product_host.composition.local_web_query import named
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -67,6 +69,7 @@ from alphalattice.control.task_control.contracts import (
     WorkItemDefinition,
 )
 from alphalattice.control.task_control.file_exam import source_of
+from alphalattice.control.task_control.file_list import FORMS, Form, read_list
 from alphalattice.control.task_control.model_file import MODEL, ModelFile
 from alphalattice.control.task_control.runner import (
     MEMORY_ALLOCATION_REFUSED,
@@ -122,6 +125,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     RunningTry,
     SearchEntry,
     enter,
+    entry_of,
     join,
     ledger,
     said_in_scripts,
@@ -134,6 +138,7 @@ from alphalattice.foundation.feature_engine.runtime.dated_days import (
     MEMBERS_KNOWN,
     REFERENCE_NOT_IN,
 )
+from alphalattice.foundation.feature_engine.runtime.file_lists import NOT_HELD
 from alphalattice.foundation.feature_engine.runtime.strategy_day_export import was_exported
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
@@ -162,6 +167,10 @@ from alphalattice.investment.portfolio_strategy_lab.application.files_before imp
     LedDays,
     before_it,
     led_days,
+)
+from alphalattice.investment.portfolio_strategy_lab.application.list_trial import (
+    entered_list,
+    still_the_same,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
@@ -788,8 +797,17 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         search = None if plan is None else SearchEntry(plan.versions, request.search_overrun_reason)
         idea, label, chance = (getattr(request, field) for field in STRATEGY_JUDGE_ENTRY_FIELDS)
         entered = (idea, label, chance)
+        of = read_list(file.universe)
+        lived = {} if of is None else lived_days(history.read_forward_record())
+        # The store may not have been told its index lists yet, or be told of newer ones only once
+        # another writer is done: until then no list of it is settled.
+        index = of is not None and of.form is Form.INDEX
+        if index and (unsettled := names_told(operations)) is not None:
+            return refused("strategy_judge.list_not_settled") | {"detail": unsettled}
+        trial = None
+        if of is not None or None in entered:  # an entry on the own list finds its own try
+            trial = _standing(workspace, log, held, file, now_us, lived)
         if None in entered:
-            trial = newest_try(log, held, file.hash)
             if trial is None or any(part is not None for part in entered):
                 return refused("strategy_judge.entry_needed")
             compared = None if tried is None else (*works, tried)
@@ -804,10 +822,10 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
                 search=search,
             )
             return _went_on(operations, file, trial, file_result(log, trial), open_goal)
-        if file.universe != LIST:
-            return refused("strategy_judge.list_not_held") | {
-                "detail": f"{shown} names the list {file.universe}; this workspace holds"
-                f" {LIST} alone."
+        if of is None and file.universe != LIST:
+            return refused(NOT_HELD) | {
+                "detail": f"{shown} names the list {file.universe}, which is of no form: write"
+                f" {FORMS}."
             }
         if isinstance(file, StrategyFile):
             require_past_days(file)
@@ -829,8 +847,19 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         weighed = request.strategy_considered
         if tried is None and scripts.unsaid(log.read, held, *works):
             return refused("strategy_judge.script_tries_needed")
+        of_list = (
+            {}
+            if of is None
+            else entered_list(
+                *(workspace, workspace_feature_catalog(workspace), of, span.first, span.last),
+                now_us=now_us,
+                lived=lived,
+                model=isinstance(file, ModelFile),
+            )
+        )
         entry = replace(
-            _entry(entered, file, span, now_us, goal),
+            _entry(entered, file, span, now_us, goal, of_list),
+            same_list=trial,
             scripts=None if tried is None else (*works, tried),
             parent=explicit_parent or _source_of(log, held, file),
             change=request.strategy_change,
@@ -863,6 +892,24 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         if code == "strategy_judge.search_overrun_reason_required":
             return refused(code) | {"detail": worded(code)}
         return refused(code) | {"detail": error.failure.message}
+
+
+def _standing(
+    workspace: Path,
+    log: HostLog,
+    held: str,
+    file: AuthoredFile,
+    now_us: int,
+    lived: Mapping[date, int],
+) -> str | None:
+    """The newest try of a file, while the list it names still comes to what was entered."""
+    trial = newest_try(log, held, file.hash)
+    if trial is None or read_list(file.universe) is None:
+        return trial
+    entered, catalog = entry_of(log, trial), workspace_feature_catalog(workspace)
+    model = isinstance(file, ModelFile)
+    same = still_the_same(workspace, catalog, entered, now_us=now_us, lived=lived, model=model)
+    return trial if same else None
 
 
 def _predecessor_refusal(
@@ -1094,6 +1141,7 @@ def _entry(
     span: strategy_trial.JudgedSpan,
     now_us: int,
     goal: str | None,
+    of_list: Mapping[str, str] = MappingProxyType({}),
 ) -> FileEntry:
     """What is written before the file's first day."""
     ((_, version),) = package_versions(("alphalattice",))
@@ -1108,6 +1156,7 @@ def _entry(
             "universe": file.universe,
             "valid_from": span.first.isoformat(),
             "valid_to": span.last.isoformat(),
+            **({"spec": dict(of_list)} if of_list else {}),
         },
         closes_us=span.closes_us,
         idea=words[0],

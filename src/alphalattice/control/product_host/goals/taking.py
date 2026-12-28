@@ -444,7 +444,10 @@ def _data(app: GoalRecords, goal: Goal) -> dict[str, Any] | None:
 
     span = date.fromisoformat(began.valid_from), date.fromisoformat(began.valid_to)
     read = partial(feature_activations.workspace_feature_catalog, app.workspace)
-    since = _read(lambda: moved_since(app.workspace, read(), began.cutoff_us, *span), None)
+    universe = began.universe
+    since = _read(
+        lambda: moved_since(app.workspace, read(), began.cutoff_us, *span, universe=universe), None
+    )
     if since is None:
         return told
     later = {} if since.later_to is None else {"later_to": since.later_to.isoformat()}

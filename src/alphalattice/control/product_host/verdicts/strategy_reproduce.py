@@ -237,7 +237,8 @@ def kept_scorecard(workspace: Path, standing: StandingResult) -> dict[str, Any]:
     if "failed" in scorecard or "known_us" not in scorecard.get("read_from", {}):
         raise _Missing("strategy_reproduce.no_moment")
     strategy = judge_of(scorecard).kind is STRATEGY
-    if strategy and on_todays_members(scorecard) and is_dated(workspace):
+    whole = "judged_on" not in scorecard  # a list a file names is entered as it is read
+    if strategy and whole and on_todays_members(scorecard) and is_dated(workspace):
         raise _Missing("strategy_reproduce.todays_members")
     return scorecard
 

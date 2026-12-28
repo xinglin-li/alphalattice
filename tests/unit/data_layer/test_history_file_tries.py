@@ -17,6 +17,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     RunningTry,
     first_run,
     moved_on_a_month,
+    on_the_same_list,
     registration,
     require_room,
     stated,
@@ -164,6 +165,32 @@ def test_a_span_has_moved_on_after_a_calendar_month(judged, asked, moved):
 def test_a_try_stands_while_it_is_open_or_a_month_new(state, asked, stands):
     """An open try goes on however late; a judged one answers until its span is a month old."""
     assert still_stands(state, "2025-12-19", asked) is stands
+
+
+@pytest.mark.proves("data_layer.a_file_try_stands_while_open")
+@pytest.mark.parametrize(
+    ("asked", "found", "same"),
+    [
+        pytest.param(None, None, True, id="the-workspaces-own"),
+        pytest.param({"members": "m", "ranks": "list"}, None, True, id="two-at-once"),
+        pytest.param({"members": "later"}, "t", True, id="found-the-same-over-its-own-span"),
+        pytest.param({"members": "later"}, None, False, id="other-names"),
+        pytest.param({"members": "later"}, "an-older-one", False, id="another-try"),
+    ],
+)
+def test_a_try_on_a_named_list_answers_for_its_own_names_alone(asked, found, same):
+    """The newest try `t` was entered on the names `m`."""
+    window = {**ENTRY.window, **({} if asked is None else {"spec": asked})}
+    entry = replace(ENTRY, window=window, same_list=found)
+    assert on_the_same_list(entry, "t", {"members": "m", "ranks": "list"}) is same
+
+
+@pytest.mark.proves("data_layer.a_research_is_no_part_of_an_entry")
+def test_what_the_asker_found_of_the_list_is_not_written():
+    """Only who the list holds is kept, on the selection: the same entry is the same bytes."""
+    parts = {"selection_id": "s", "recipe_key": "r", "hypothesis_id": "h"}
+    found = registration(replace(ENTRY, same_list="t"), renews=None, **parts)
+    assert found == registration(ENTRY, renews=None, **parts)
 
 
 @pytest.mark.proves("data_layer.no_day_runs_without_its_entry")

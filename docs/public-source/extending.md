@@ -58,7 +58,7 @@ def positions(day):
 ```
 
 - **`day`** gives that day's `date`, `names`, `factors`, `ranks`, `sector`, `returns`, `scores` and `held`, as pandas tables. The file you start from says what each one is, and `strategy new` prints the formula of each factor. A past day holds no `scores` yet, so `strategy judge` refuses a file that asks for them, before it is entered or counted.
-- **`universe`** is the list whose names the file may hold. `us-current-index-research` is your workspace's own list, and today the only one a file can be judged on. Where that is the Nasdaq-100, the file is judged on the companies the index held on each day.
+- **`universe`** is the list whose names the file may hold. `us-current-index-research` is your workspace's own list. Where that is the Nasdaq-100, the file is judged on the companies the index held on each day. A file can also be judged on [another list](#judge-it-on-another-list).
 - **`parts`** splits the money into equal parts, and one is due each session. `positions` answers for the part that is due.
 - **`largest_name`** is the most one name may be of the whole book. What is above it goes to the part's other names, and what fits nowhere stays cash.
 - **A share** is a number from 0 to 1, and a day's shares add up to at most 1. The rest is cash.
@@ -139,6 +139,29 @@ alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day
 - **`factors`**, **`ranks`** and **`returns`** are the three tables, each a folder of files. `pandas.read_parquet("<folder>/factors")` reads one whole. `about.json` says what each table holds and which version of each input its days were read from. The returns are simple returns with dividends; a factor made from returns, such as `mom_252_21` or `vol_63`, is made from log returns.
 - **A past day is given as it was known at its close.** A day that AlphaLattice lived through with you is read as it stood when its book was made. If it has no book made in time, but its factor values were there by the next open, it is read as it stood at that open. Any other day, an earlier one or one that AlphaLattice was off for, is made from the history as it was fetched later, and `about.json` says so. A value that the store can no longer give back as it was is refused by name, never replaced with today's.
 - **The last year stays shut.** An export ends one year before the last session your workspace holds. That year judges a strategy once, and an idea chosen after seeing it would be judged on what it already knew.
+
+### Judge it on another list
+
+The `universe` line can name a list taken from your workspace's own. Nothing is fetched or prepared for it. A line has one form, in the store's own spelling:
+
+| Line | The list |
+|---|---|
+| `"index: SP500"` | The members of an index on each day, as your store knew them. The large list holds `SP500`, `NASDAQ100` and `DJIA`. |
+| `"industry: Healthcare"` | The companies of one industry, as known on each day. |
+| `"names: AAPL, MSFT, NVDA, ..."` | The companies you write, the same on every day: 30 to 400 of them. |
+| `"largest: 200"` | On each day, the 200 companies most money was traded in over the 21 sessions before it. |
+
+- **The lead is over the same names.** The file is set beside holding that list in equal shares.
+- **Names chosen today flatter the past.** So do today's industries, and they flatter the file and its list alike. The scorecard says so before any number.
+- **An index is known from a day on.** Your store learns an index's members when it first reads its list. For the days before, those first members stand in, so companies that had left by then are missing. The scorecard says this before any number, with on how many days they stand in and from which day the members are known. A company that index list names and your store has no prices of is counted as missing from the day of that list on.
+- **A list has 30 names or more on every day.** If over a tenth of its days have no price or no factor here, nothing is entered, and the answer names those companies. Companies missing below that are named on the scorecard.
+- **`day.ranks` follows the list.** With 100 names or more a name is ranked inside its industry, as on your workspace's own list. With fewer, or in a single industry, it is ranked across the whole list. The scorecard says which. A list of 100 names or more is refused where no company's industry is known on one of its days, and the answer names the first such day.
+- **Factors stay as they were prepared.** Each installed factor is made from a company's own prices, some beside SPY, so it is the same on every list. A factor you add that compares companies compares those of your workspace's own list.
+- **Each list is another try.** The line is part of the file, so the same rule on three lists counts as three files, and each raises the bar.
+- **A list that changes is judged anew.** If a correction gives the list other names, `strategy judge` asks for the idea again and makes a new run.
+- **On the Nasdaq-100 workspace** a line takes an industry, names or the largest from the index's own companies, and no other index. For the days before your workspace saw the index, the first industry known of each company stands in.
+
+Only a file on your workspace's own list can be put to work, and `strategy days` exports the days of that list alone.
 
 ### Judge it beside its own list
 

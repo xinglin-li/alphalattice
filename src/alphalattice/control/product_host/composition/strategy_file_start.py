@@ -25,6 +25,7 @@ from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.composition.strategy_activation import Opening
 from alphalattice.control.product_host.composition.strategy_judge_task import checked_file
 from alphalattice.control.task_control.authored_file import kept
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_authoring import (
     EXAMPLE,
     check_example,
@@ -132,13 +133,16 @@ def file_opening(host: FileHost, file: NamedFile, *, asked: bool = False) -> Ope
             else asks here.
 
     Raises:
-        ValueError: It already runs; `strategy_deploy.not_judged`, or
+        ValueError: `strategy_deploy.list_of_its_own`: it names another list than the
+            workspace's own; it already runs; `strategy_deploy.not_judged`, or
             `strategy_deploy.file_did_not_run`, with its name; `strategy_deploy.prices_behind`,
             when its run could not reach the last session; or work of a daily update that needs
             what the start would change.
     """
     activations = host.activations
     assert activations is not None
+    if read_list(file.strategy.universe) is not None:
+        raise ValueError("strategy_deploy.list_of_its_own")
     if file.runs_as in activations.running():
         raise ValueError("strategy_activation.already_active")
     trial, standing = _judged(file)
