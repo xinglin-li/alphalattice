@@ -120,6 +120,7 @@ AFTER: dict[str, tuple[str, ...]] = {
     "a Host's owner built once, at its first use, whose making reads and records nothing": (
         "control.product_host.composition.portfolio_operations_core._PortfolioOperationsCore"
         "._owner_lock",
+        "control.product_host.composition.tool_calls._FIRST",
     ),
     "a memo or cache of what its holder already read or proved": (
         "capabilities.domain_contracts.bounded_memo.BoundedMemo._lock",

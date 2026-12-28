@@ -286,8 +286,8 @@ class LogFactExporter(LogRecordExporter):
         kept, self._here.kept = getattr(self._here, "kept", None), None
         return cast("str | None", kept)
 
-    def shutdown(self) -> None:
-        """Nothing of its own: the span exporter commits the log."""
+    def shutdown(self, timeout_millis: float | None = None, **_kwargs: object) -> None:
+        """The span exporter commits the log. This exporter has no pending work."""
 
     def force_flush(self, timeout_millis: int = 30000) -> bool:
         """Nothing waits: each record is appended as it is emitted."""

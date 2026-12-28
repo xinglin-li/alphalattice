@@ -16,6 +16,7 @@ from datetime import date
 from functools import partial
 from importlib import import_module
 from pathlib import Path
+from threading import Lock
 from types import MappingProxyType
 from typing import Any, Final
 from uuid import UUID
@@ -165,9 +166,28 @@ def keep_day(operations: Any, task: UUID) -> None:
         route(WorkspaceOperationCall(operations, request, "SERVICE_AUTOMATION"))
 
 
+_FITTED: Final = ("statsmodels.regression.linear_model", "statsmodels.stats.sandwich_covariance")
+_LIBRARIES: Final[dict[str, tuple[str, ...]]] = {
+    "book_risk": ("sklearn.decomposition",),
+    "compare": ("scipy.special",),
+    "gap": (*_FITTED, "statsmodels.tools", "statsmodels.tsa.stattools"),
+    "look": ("scipy.stats",),
+    "relate": _FITTED,
+    "table": (*_FITTED, "pandas"),
+}
+"""The statistics each tool's work imports when it first answers, so none waits for them all."""
+_FIRST: Final = Lock()
+
+
 def _work_of(tool: str) -> Any:
-    """What a tool's requests are answered by."""
-    return import_module(f"alphalattice.tools.{tool}.work")
+    """What a tool's requests are answered by. Its statistics are imported here, one request at a
+    time: while one thread runs a package's first lines (`scipy.stats`), another that asks for a
+    part of it by name is refused by the interpreter (`_DeadlockError`), as one of three questions
+    sent together to a Host that had just started was."""
+    with _FIRST:
+        for library in _LIBRARIES.get(tool, ()):
+            import_module(library)
+        return import_module(f"alphalattice.tools.{tool}.work")
 
 
 def _worked_out(
