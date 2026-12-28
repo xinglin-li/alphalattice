@@ -71,6 +71,10 @@ No list has to be chosen first and nothing has to be prepared. You ask; after yo
 - No factor or model study starts on the Nasdaq-100 yet. There, your agent tries the idea as a strategy file. Studies run on the S&P 500 list.
 - A filing larger than 20 MB is not read. The report names the company.
 
+Before you upgrade, make a backup and follow the [upgrade guide](upgrading.md). 0.3.2 opens a 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root in place. A workspace whose older market tables are not whole is asked to restore them first.
+
+For those who build on it: `strategy reproduce`, `analyze table` with `--save-as`, `script run`, `source forget`, `plugin new --kind data`, the SQL views `source_price` and `source_value`, the tools `read` and `run`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `agent_apps/opencode.json`; the documents' site is built by `docs/generate_reference.py` and `docs/verify_reference.py`.
+
 ## 0.3.1
 
 **AlphaLattice 0.3.1 puts a strategy of your own to work, and gives your agent a tool for each small question.**

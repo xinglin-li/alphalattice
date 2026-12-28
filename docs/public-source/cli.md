@@ -230,8 +230,9 @@ sends, and is refused what the line is refused. The next steps of an answer are 
 A call that names a `workspace` runs, waits and reads its answer back there. Each wait
 and request it makes ends within its `deadline_seconds`.
 What needs a terminal is refused with the line to type: setup, the Host's start outside Codex on
-Windows, a file the line reads or writes, and a wait of more than 540 seconds. The tools an
-earlier release listed, one for each command of a first use, are still answered.
+Windows, `demo`, `script run`, `backup restore`, `plugin library`, `problem report`, a file the
+line reads or writes, and a wait of more than 540 seconds. The tools an earlier release listed,
+one for each command of a first use, are still answered.
 A question for the person is still
 asked in its own words and relayed with them, as the CLI's answers say. The server uses
 the workspace's existing Host and returns product refusals as
