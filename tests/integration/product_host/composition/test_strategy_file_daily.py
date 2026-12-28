@@ -66,6 +66,11 @@ from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import read_strategy
 from alphalattice.control.task_control.strategy_guard import FAILED, StrategyRefused
 from alphalattice.foundation.data_layer import history, history_runtime, log, project
+from alphalattice.foundation.feature_engine.contracts import (
+    FeatureBuildOutcome,
+    FeatureBuildStatus,
+)
+from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
 from alphalattice.foundation.feature_engine.runtime.strategy_days import closed_sessions
 from alphalattice.foundation.feature_engine.runtime.strategy_training import past_days
 from alphalattice.foundation.market_data_ops.sources.membership import (
@@ -108,6 +113,7 @@ from tests.workspace_maintenance.local_data_provider import (
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/strategy_file_daily.py"
 
 STRATEGY = "the-first-names"
+BUILD_FAILED = "feature.materialization_failed"
 THURSDAY, FRIDAY, MONDAY = date(2026, 7, 30), date(2026, 7, 31), date(2026, 8, 3)
 MONDAY_EVENING = datetime(2026, 8, 3, 23, tzinfo=UTC)
 EARLIER = utc_now() - MONDAY_EVENING
@@ -339,6 +345,12 @@ def daily(qualified: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> C
     return lambda *of, **more: Daily(copy_workspace(qualified, tmp_path / "workspace"), *of, **more)
 
 
+def _worker_died(_: object, request: Any, **_more: object) -> FeatureBuildOutcome:
+    """What a build answers whose worker process ended early."""
+    blocked = FeatureBuildStatus.BLOCKED
+    return FeatureBuildOutcome(blocked, request.request_hash, None, {}, failure_code=BUILD_FAILED)
+
+
 def _two_days(daily: Daily) -> tuple[dict[str, Any], dict[str, Any]]:
     """Friday's update, and Monday's by a Host that started since."""
     with _host(daily) as session:
@@ -371,6 +383,28 @@ def test_a_file_holds_what_it_asks_for_over_two_dailies(daily: Callable[[bytes],
     assert settled(monday, "OUTCOME_SETTLED") == settled(friday, "ENTRY_SETTLED") != []
     assert monday["pending_proposal"]["input"]["part"] == 0
     assert 0.2 < max(monday["book"]["weights"]) <= 0.3  # both parts hold it, within its limit
+
+
+@pytest.mark.proves("product_host.a_file_runs_in_the_daily_with_no_model_behind_it")
+def test_a_day_whose_features_a_dead_worker_left_half_built_goes_on_to_its_positions(
+    quick: Callable[[bytes], Daily], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Friday's decision stands when Monday's update stops in its features: Monday is planned
+    again, by a Host that found it so, and ends in its positions."""
+    here = quick(SOURCE)
+    with _host(here) as session:
+        friday = _published(here.open(session))
+    here.now = MONDAY_EVENING
+    with pytest.MonkeyPatch.context() as dying, _host(here) as session:
+        dying.setattr(FeatureFoundationService, "build", _worker_died)
+        stopped = _run(here.open(session))
+    with _host(here) as session:
+        monday = _published(here.open(session))
+
+    assert (stopped.lifecycle, stopped.failure_code) == (TaskLifecycle.BLOCKED, BUILD_FAILED)
+    assert monday["parent_hash"] == friday["content_hash"]
+    assert monday["observed_through"] == MONDAY.isoformat()
+    assert monday["pending_proposal"]["input"]["asked"]
 
 
 @pytest.mark.proves("product_host.a_file_runs_in_the_daily_with_no_model_behind_it")

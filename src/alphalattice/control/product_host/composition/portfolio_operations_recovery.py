@@ -501,7 +501,8 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
     ) -> dict[str, object]:
         """Persist each actual filled admission request and carry its exact source pair."""
         next_requests = body.get("next_requests")
-        if next_requests is None:
+        # A plan made in the Task's place has written which run goes on, and may have ended it.
+        if next_requests is None or body.get("replaces_task_id") == str(source.task_id):
             return body
         rewritten, matches = self._rewrite_admission_offer(
             next_requests,
@@ -643,6 +644,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         from ..maintenance.data_update import (  # lazy: owner of a deferred Task
             DATA_UPDATE_TASK_KIND,
         )
+        from .decision_advancement import PLANNED_ANEW  # lazy: owner of a stopped day
 
         if self.data_update is None:
             return {}
@@ -659,6 +661,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
             door is None
             or task.lifecycle is not TaskLifecycle.BLOCKED
             or not self.data_update.resumes(task.failure_code)
+            or (door == "RESEARCH_UPDATE_RUN" and task.failure_code in PLANNED_ANEW)
             or not isinstance(plan, dict)
         ):
             return {}

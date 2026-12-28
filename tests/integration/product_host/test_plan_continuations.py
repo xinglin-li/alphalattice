@@ -24,6 +24,9 @@ from alphalattice.control.product_host.composition import (
     strategy_scoring,
     task_recovery,
 )
+from alphalattice.control.product_host.composition.portfolio_operations_recovery import (
+    PortfolioOperationsRecovery,
+)
 from alphalattice.control.product_host.composition.research_history import ResearchHistory
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceCalibrationInput,
@@ -35,6 +38,9 @@ from alphalattice.control.product_host.data_preparation import (
     input_capture,
     model_training,
     research_strategy,
+)
+from alphalattice.control.product_host.maintenance.data_update import (
+    WorkspaceDataUpdateApplication,
 )
 from alphalattice.control.product_host.research_authoring.frozen_portfolio import (
     FrozenPortfolioPreparationRequest,
@@ -589,6 +595,33 @@ def _planned_update(tmp_path, monkeypatch, *, target=date(2026, 9, 30)):
     return app, plan, updates, data, checkpoint
 
 
+@pytest.mark.proves("product_host.a_day_its_worker_left_unfinished_goes_on")
+@pytest.mark.parametrize("scored", [False, True], ids=["no-score-yet", "scored-before"])
+def test_a_models_day_asks_for_the_source_only_to_compare_a_score_it_keeps(
+    tmp_path, monkeypatch, scored
+):
+    """Features a dead worker left half built name no source: a day without a score is planned
+    all the same, and one whose kept score must be compared is refused as before."""
+    app, plan, *_ = _planned_update(tmp_path, monkeypatch)
+    half_built = "workspace_data_update.panel_binding_mismatch"
+
+    def refused(_workspace):
+        raise ValueError(half_built)
+
+    monkeypatch.setattr(decision_advancement, "workspace_input_status", refused)
+    score = SimpleNamespace(observation_snapshot_hash="kept", snapshot_hash="kept")
+    app._historical_scores = lambda *_: {plan.target: score} if scored else {}
+
+    if scored:
+        app.scoring.store.load_frozen_observation_snapshots = lambda _: {
+            "kept": SimpleNamespace(source_binding_hash="before")
+        }
+        with pytest.raises(ValueError, match=half_built):
+            app.plan(plan.package_id, plan.target)
+    else:
+        assert app.plan(plan.package_id, plan.target)["status"] == "PLANNED"
+
+
 @pytest.mark.proves("product_host.an_undated_daily_answers_the_latest_settled_session")
 @pytest.mark.parametrize(
     ("stamp", "zone", "fold", "prior", "latest", "lifecycle", "named"),
@@ -763,6 +796,13 @@ def test_only_an_update_that_runs_is_what_a_start_waits_for(tmp_path, monkeypatc
     assert app.running() == (task.task_id if runs else None)
 
 
+_OVER = {
+    "BUILD_DIED": "feature.materialization_failed",
+    "AUDIT_RAN_OUT": "workspace_maintenance.derived_manifest_evidence_incomplete",
+}
+"""The stops of a data stage whose day is planned again, not run on."""
+
+
 class _WaitingDay:
     """An earlier day in a waiting state, in Task Control's registry and the Host's dispatcher."""
 
@@ -792,7 +832,9 @@ class _WaitingDay:
         clock = self.app.clock
         self.dispatcher = host_dispatcher.LocalBackgroundDispatcher(self.registry, clock=clock)
         self.dispatcher._owned_tasks.add(self.task_id)
-        self.bound = state == "BLOCKED"  # its data stage stopped with the stock list its own
+        self.bound = state in {"BLOCKED", *_OVER}  # stopped with the stock list its own
+        if state == "BUILD_DIED":  # no rerun resumes it
+            self.data.holds_list = lambda _task: False
         self.data.bound_the_list = lambda task, _owner: self.bound and task == self.task()
         self.data.restored, planned = self._given_back, self.data.plan
         self.data.plan = lambda fresh: {} if self.bound else planned(fresh)  # nothing beside it
@@ -813,7 +855,8 @@ class _WaitingDay:
         elif state != "RUNNING":
             at |= {"execution_id": started[1].execution_id, "stage_id": self.plan.stages[0]}
             self.registry.begin_work_item(**at)
-            self.registry.block_work_item(**at, failure_code="a.b", deferred=state == "DEFERRED")
+            code = _OVER.get(state, "a.b")
+            self.registry.block_work_item(**at, failure_code=code, deferred=state == "DEFERRED")
 
     def _given_back(self, _owner):
         if not self.bound or self.task().lifecycle is not TaskLifecycle.CANCELLED:
@@ -897,8 +940,49 @@ def test_a_waiting_day_only_others_moved_is_planned_anew(tmp_path, monkeypatch, 
     assert day.planned()["in_flight"]["task_id"] == str(new) != str(day.task_id)
 
 
+@pytest.mark.proves("product_host.a_day_its_worker_left_unfinished_goes_on")
+@pytest.mark.parametrize("raced", [False, True], ids=["alone", "beside-another-plan"])
+@pytest.mark.parametrize("state", _OVER, ids=["its-worker-died", "its-audit-ran-out"])
+def test_a_day_no_rerun_can_finish_is_planned_anew(tmp_path, monkeypatch, state, raced):
+    """Its features' worker died, or its list's audit ran out: it offers no rerun, and ends once
+    whichever of two plans came first; the list goes back and the day is planned in its place."""
+    day = _WaitingDay(tmp_path, monkeypatch, state)
+    host = SimpleNamespace(
+        data_update=WorkspaceDataUpdateApplication,
+        workspace_session=SimpleNamespace(task_control_registry=day.registry),
+    )
+    assert PortfolioOperationsRecovery._resume_offer(host, day.task_id) == {}
+    stopped = day.task()
+    if raced:
+        end = day.registry.end_waiting
+
+        def ended_since(task, **written):
+            end(task, **written)
+            day._given_back(None)
+            return end(task, **written)
+
+        monkeypatch.setattr(day.registry, "end_waiting", ended_since)
+    anew = day.planned()
+    assert (anew["target_session"], anew["latest_session"]) == ("2026-09-30", "2026-10-01")
+    assert anew["replaces_task_id"] == str(day.task_id) and "in_flight" not in anew
+    assert (day.task().lifecycle, day.bound) == (TaskLifecycle.CANCELLED, False)
+    # The stopped day's own printed plan answers the run, though the plan ended that day.
+    run = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": anew["update_plan_hash"]}
+    answer = {**anew, "next_requests": {"run": run}}
+    recovery = PortfolioOperationsRecovery.__new__(PortfolioOperationsRecovery)
+    recovery.workspace_session, recovery.dispatcher = host.workspace_session, day.dispatcher
+    declared = decision_advancement.DecisionAdvancementApplication.replans[0]
+    assert recovery._recovery_preview_answer(stopped, declared, answer) == answer
+    new = day.runs(anew).task_id
+    assert day.registry.recovery_links(day.task_id)[-1].successor_task_id == new
+    assert day.planned()["in_flight"]["task_id"] == str(new)
+    assert day.registry.task(day.other.task_id) == day.other
+
+
 @pytest.mark.proves("product_host.a_waiting_day_is_offered_next_wherever_a_host_stopped")
-@pytest.mark.parametrize("state", ["QUEUED", "DEFERRED", "RECOVERY_REQUIRED", "BLOCKED"])
+@pytest.mark.parametrize(
+    "state", ["QUEUED", "DEFERRED", "RECOVERY_REQUIRED", "BLOCKED", "BUILD_DIED"]
+)
 @pytest.mark.parametrize(
     "stopped",
     ["at-the-list", "at-the-plan", "at-its-name", "in-the-admission", "after-the-admission"],
