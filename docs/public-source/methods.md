@@ -64,7 +64,7 @@ Plugins. Both read the [packaged catalog](../../src/alphalattice/capabilities/kn
 
 | What | How | What it guards against |
 |---|---|---|
-| Traded at the open, valued at the close | Holdings [drift with prices](../../src/alphalattice/capabilities/portfolio_backtesting/engine.py), and each trade pays its cost | Pretending to trade at a price nobody could have |
+| Traded at the open | A [portfolio study](../../src/alphalattice/capabilities/portfolio_backtesting/engine.py) values holdings at the close. A strategy file enters at the next eligible open and measures its return through the following eligible open, under the [one-session recipe](../../src/alphalattice/foundation/causal_outcomes/execution/methods.py). Each trade pays its cost | Pretending to trade at a price nobody could have |
 | Costs on every trade | A strategy file pays [5 basis points a side](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py); a portfolio study is worked out [at 5, 10 and 20](../../src/alphalattice/investment/portfolio_strategy_lab/contracts.py) | A gain that a little cost removes |
 | Said at two and three times the cost | [The excess left](../../src/alphalattice/investment/portfolio_strategy_lab/reporting/beside_a_word.py), with its error, beside every verdict that has two years or more | An excess that only cheap trading carries |
 | Against holding the list | The same days and [the same costs](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_judge.py) | Taking a rising market for skill |
@@ -80,3 +80,44 @@ Plugins. Both read the [packaged catalog](../../src/alphalattice/capabilities/kn
 - The early years of the lists that come with it carry survivorship bias, and the pages say so.
 - Attribution of returns, event studies and "since when has it stopped working" are not in this version.
 - Nothing here is investment advice. Every figure is a research result.
+
+## Zipline
+
+We replayed two Nasdaq-100 strategy files over 1,334 formation sessions from August 28, 2020, to December 18, 2025. The first is the retained strongest-twenty example from a 0.3.1 first use. The second is the installed three-part momentum example, judged once on the same offline copy. It held 14.69% cash on average. Each AlphaLattice replay reproduced its scorecard's daily returns exactly before we exported the whole-book targets.
+
+Zipline Reloaded 3.2.1 filled the targets at the next open and charged 5 basis points of traded value on each side. It tracked its own shares, cash, dividends and splits, then marked the book at each open before filling that session's orders. The engines share the price and corporate-action tape and the target weights, and each uses its own calendar, fills, cash ledger and corporate-action accounting. The stored prices are split-adjusted. The script expresses those prices in the share units of each session so Zipline can apply the splits itself.
+
+| Formation year | Strongest twenty, AlphaLattice | Strongest twenty, Zipline | Three parts, AlphaLattice | Three parts, Zipline |
+| --- | ---: | ---: | ---: | ---: |
+| 2020 | 10.908265% | 10.908320% | 11.204926% | 11.204942% |
+| 2021 | 15.110971% | 15.110973% | 19.763204% | 19.763142% |
+| 2022 | −29.116547% | −29.116584% | −14.799104% | −14.799166% |
+| 2023 | 18.667215% | 18.667065% | 28.652707% | 28.652394% |
+| 2024 | 20.189455% | 20.189353% | 14.698086% | 14.698063% |
+| 2025 | 8.754174% | 8.754185% | 6.178945% | 6.178903% |
+
+The table compounds the daily returns within each calendar year. The first and last rows cover only the sessions within this run.
+
+| Daily differences in basis points | Strongest twenty | Three parts |
+| --- | ---: | ---: |
+| Largest absolute daily gap | 0.008234 | 0.004368 |
+| Sum of absolute daily gaps | 0.282513 | 0.273276 |
+| Sum of signed gaps, Zipline minus AlphaLattice | −0.019650 | −0.041013 |
+| Whole-share rounding estimate | +0.002060 | +0.001851 |
+| Dividend timing | 0.000000 | 0.000000 |
+| Split handling | −0.002956 | +0.002423 |
+| No-volume opening | 0.000000 | 0.000000 |
+| Forced exit | 0.000000 | 0.000000 |
+| Unexplained, including interactions | −0.018754 | −0.045286 |
+
+Each effect is the change in Zipline's summed return when we switch one convention at a time. The rounding comparison raises starting capital from $1 billion to $100 billion. The split comparison uses the recorded split-adjusted units throughout. The other comparisons move dividends on an absent bar to the next available mark, allow an order against a quoted open with zero volume, or suspend the forced close. The remainder is the signed gap less the five effects, calculated before rounding.
+
+The real data covered 149 listings, with 1,112 dividend observations, 34 splits and 36 departure indications. The largest daily differences were 0.008234 and 0.004368 basis points. The signed unexplained sums were −0.018754 and −0.045286 basis points. There was no opening halt in the recorded span. We checked the refusal to fill at a quoted, zero-volume open on a synthetic case. Two runs of each comparison produced identical aggregate reports.
+
+The [replay script and pinned Zipline dependencies](verification/zipline/) run outside the product environment. Set up a separate CPython 3.12.13 environment on Windows and install the pinned wheels from PyPI. Run the script with the AlphaLattice source checkout's locked interpreter and give it the copied data root, the kept scorecard in the copied workspace, the Zipline interpreter and a new output directory. The copied workspace must already point to its own data root. The report is `comparison.json`. The output also contains the private market bundle.
+
+```powershell
+uv --no-config --no-python-downloads venv --python 3.12.13 .zipline
+uv --no-config --no-python-downloads pip sync --python .zipline/Scripts/python.exe --only-binary :all: --default-index https://pypi.org/simple docs/public-source/verification/zipline/requirements.txt
+.venv/Scripts/python.exe docs/public-source/verification/zipline/replay.py "copied/data-root" "copied/workspace/artifacts/strategy-judge/blake3-SCORECARD.json" .zipline/Scripts/python.exe "replay-output"
+```

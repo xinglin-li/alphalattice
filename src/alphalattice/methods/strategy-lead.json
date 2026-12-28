@@ -68,8 +68,8 @@
   "sensoy"
  ],
  "ours": {
-  "en": "The cited study describes bias from choosing an index. AlphaLattice uses the strategy’s own list and the larger standard error for the incremental test. Using the incremental error alone allowed a small, steady saving in trading costs to pass.",
-  "zh": "文献讨论了自行选择指数带来的偏差。AlphaLattice 选用策略自身的股票池作对照，检验增量时取较大的标准误。只用增量自身的标准误，微小而稳定的交易成本节省也可能通过检验。"
+  "en": "The cited study describes bias from choosing an index. AlphaLattice uses the strategy’s own list and the larger standard error for the incremental test. Using the incremental error alone allowed a small, steady saving in trading costs to pass. [Zipline replay](../../guide/handbook/methods.md#zipline) reports the independently calculated book returns.",
+  "zh": "文献讨论了自行选择指数带来的偏差。AlphaLattice 选用策略自身的股票池作对照，检验增量时取较大的标准误。只用增量自身的标准误，微小而稳定的交易成本节省也可能通过检验。 [Zipline 回放核对](../../guide/handbook/methods.md#zipline)列出了独立复算的组合收益。"
  },
  "why": {
   "en": "Beating an index may reflect differences in list membership alone.",

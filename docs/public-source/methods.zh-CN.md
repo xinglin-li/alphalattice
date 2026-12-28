@@ -63,7 +63,7 @@ Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70
 
 | 做什么 | 怎么做 | 防的是什么 |
 |---|---|---|
-| 开盘成交，收盘计价 | [持仓随价格漂移](../../src/alphalattice/capabilities/portfolio_backtesting/engine.py)，换手按双边成本扣 | 假装能按收盘价成交 |
+| 开盘成交 | [组合研究](../../src/alphalattice/capabilities/portfolio_backtesting/engine.py)的持仓权重随价格漂移，按收盘价计算市值。策略文件按[单交易日规则](../../src/alphalattice/foundation/causal_outcomes/execution/methods.py)在下一个可成交的开盘下单，收益算到再下一个可用的开盘。每笔成交都扣交易成本 | 避免用实际无法成交的价格回测 |
 | 每笔交易都计成本 | 策略文件[每边 5 个基点](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py)；组合研究[按每边 5、10、20 个基点各算一遍](../../src/alphalattice/investment/portfolio_strategy_lab/contracts.py) | 成本一高就没了 |
 | 成本两倍、三倍再算 | 满两年的检验，结论旁都有[剩余的年化超额和标准误](../../src/alphalattice/investment/portfolio_strategy_lab/reporting/beside_a_word.py) | 只有低成本才成立的超额 |
 | 和拿着名单不动比 | [同样的日子、同样的成本](../../src/alphalattice/investment/portfolio_strategy_lab/application/strategy_judge.py) | 大盘涨就当自己厉害 |
@@ -79,3 +79,44 @@ Last checked: 2026-12-28 against 0.3.2 at develop `e5f3c4c038c120edbfb99fdb39c70
 - 自带名单的早年部分含幸存者偏差，页面上标明。
 - 收益归因、事件研究、“从哪天起失效”，这一版还没有。
 - 不提供投资建议。这里的每个数字都是研究结果。
+
+## Zipline
+
+我们在纳斯达克 100 指数的历史成分股上核对了两份策略的计算。两份策略都在同一份离线副本上复算，覆盖 2020 年 8 月 28 日至 2025 年 12 月 18 日的 1,334 个决策交易日。第一份是 0.3.1 首次使用时保留的强势二十股策略。第二份是内置的三份轮动策略，在副本上评估一次，平均现金占比为 14.69%。两次复算都逐日核对了原评估结果，完全一致后才导出组合目标权重。
+
+Zipline Reloaded 3.2.1 按下一交易日开盘价成交，每边按成交金额收取 5 个基点。它独立记录持股、现金、股息和拆股，在开盘成交前为组合估值。两套系统使用相同的行情、公司行动记录和目标权重，各自确定交易日历、成交、现金及公司行动入账。保留行情已做拆股调整。脚本按各交易日的股份单位换算价格，由 Zipline 自行处理拆股。
+
+| 决策年份 | 强势二十股，AlphaLattice | 强势二十股，Zipline | 三份轮动，AlphaLattice | 三份轮动，Zipline |
+| --- | ---: | ---: | ---: | ---: |
+| 2020 | 10.908265% | 10.908320% | 11.204926% | 11.204942% |
+| 2021 | 15.110971% | 15.110973% | 19.763204% | 19.763142% |
+| 2022 | −29.116547% | −29.116584% | −14.799104% | −14.799166% |
+| 2023 | 18.667215% | 18.667065% | 28.652707% | 28.652394% |
+| 2024 | 20.189455% | 20.189353% | 14.698086% | 14.698063% |
+| 2025 | 8.754174% | 8.754185% | 6.178945% | 6.178903% |
+
+表中各年收益由当年日收益复利计算。首尾两年只计入本次回放覆盖的交易日。
+
+| 日收益差异（基点） | 强势二十股 | 三份轮动 |
+| --- | ---: | ---: |
+| 最大单日绝对差 | 0.008234 | 0.004368 |
+| 每日绝对差之和 | 0.282513 | 0.273276 |
+| 每日差值之和，Zipline 减 AlphaLattice | −0.019650 | −0.041013 |
+| 持股取整影响估算 | +0.002060 | +0.001851 |
+| 股息入账时点 | 0.000000 | 0.000000 |
+| 拆股处理 | −0.002956 | +0.002423 |
+| 开盘有报价但无成交 | 0.000000 | 0.000000 |
+| 强制退出 | 0.000000 | 0.000000 |
+| 未解释的差异（含各项的相互影响） | −0.018754 | −0.045286 |
+
+每次只改变 Zipline 的一项处理，再计算日收益变化之和。取整一项把初始资金从 1,000,000,000 美元提高到 100,000,000,000 美元。拆股一项始终使用保留行情的拆股调整后单位。其余三项分别把行情缺失期间的股息移至下次估值时入账、允许按无成交量的开盘报价成交、暂停强制平仓。先从每日差值之和扣除这五项，再将余数四舍五入。
+
+实际行情覆盖 149 个上市标的，包含 1,112 条股息记录、34 次拆股和 36 条退出信号。两个组合的最大单日差分别为 0.008234 和 0.004368 个基点，未解释的每日差值之和分别为 −0.018754 和 −0.045286 个基点。这段历史记录中没有开盘暂停交易。我们只在构造的案例中核对了当开盘有报价、成交量为零时，两套系统都不成交。两份策略各复跑两次，结果文件完全一致。
+
+[复现脚本和固定版本的 Zipline 依赖](verification/zipline/)使用独立环境。在 Windows 上创建 CPython 3.12.13 环境，从 PyPI 安装指定版本的wheel 包。用 AlphaLattice 源码仓库的固定环境运行脚本，依次传入数据根目录副本、工作区副本中的评估结果、Zipline 环境的 Python 路径和新建输出目录。工作区副本须指向数据目录副本。对照结果写入 `comparison.json`，行情和目标权重只保存在输出目录中。
+
+```powershell
+uv --no-config --no-python-downloads venv --python 3.12.13 .zipline
+uv --no-config --no-python-downloads pip sync --python .zipline/Scripts/python.exe --only-binary :all: --default-index https://pypi.org/simple docs/public-source/verification/zipline/requirements.txt
+.venv/Scripts/python.exe docs/public-source/verification/zipline/replay.py "copied/data-root" "copied/workspace/artifacts/strategy-judge/blake3-SCORECARD.json" .zipline/Scripts/python.exe "replay-output"
+```
