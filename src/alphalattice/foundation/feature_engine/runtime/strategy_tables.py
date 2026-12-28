@@ -301,11 +301,19 @@ def _order(values: NDArray[np.float64]) -> NDArray[np.intp]:
     return np.unique(np.append(values, 0.0), return_inverse=True)[1]
 
 
-def bearers(read: Read, workspace: str, rows: KeptRows, also: Collection[str] = ()) -> Bearers:
+def bearers(
+    read: Read,
+    workspace: str,
+    rows: KeptRows,
+    also: Collection[str],
+    older: Mapping[str, Sequence[str]],
+) -> Bearers:
     """Whose each symbol of a table is, and each of `also`, by the workspace's lists as they were
     known when its rows were made. The market's views name a company by one symbol on all its days,
     the one it had then; a file's symbol, and one that no company had then, is the one's that bore
-    it on the row's day. One that left the list keeps its symbol until the next is seen with it."""
+    it on the row's day. One that left the list keeps its symbol until the next is seen with it.
+    `older` are the listings a named list has the same company's earlier prices under, by the
+    views' symbol."""
     then: dict[str, str] = {}
     borne: dict[str, dict[str, list[tuple[date, date]]]] = {}
     own: dict[str, set[str]] = {}
@@ -330,7 +338,8 @@ def bearers(read: Read, workspace: str, rows: KeptRows, also: Collection[str] = 
         if rows.by_day:
             return held
         named = [(first, one) for first, one in held if one is not None]
-        return alike.get(spelled(symbol), named)
+        earlier = [(date.min, one) for one in older.get(symbol, ())]
+        return [*alike.get(spelled(symbol), named), *earlier]
 
     return {
         symbol: turns(symbol) for symbol in {*np.unique(rows.symbols.astype(str)).tolist(), *also}

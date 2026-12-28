@@ -79,6 +79,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import Sanitiz
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application import cli, cli_contract
+from alphalattice.interface.local_application.answers import answer_problem
 from alphalattice.interface.local_application.cli_contract import worded
 from alphalattice.interface.local_application.client import LocalResearchClient
 from alphalattice.investment.portfolio_strategy_lab.application import model_trial, strategy_trial
@@ -612,7 +613,11 @@ class TestOnOneHost:
         read = client.request({"operation": "STATUS", "task_id": first["task_id"]})["search"]
         assert read["version_kind"] == "named_beforehand"
         ours, theirs = document(live, first["trial"]), sealed(live, "by-hand")
+        again = judge(live, "best")  # it has ended, so its scorecard answers at once
 
+        assert (again["status"], answer_problem("STRATEGY_JUDGE", again)) == ("JUDGED", None)
+        assert again["tables"] == ours["tables"]
+        assert again["rule"].items() >= ours["rule"].items() and again["rule"]["in_words"]["en"]
         assert ours["daily"]["strategy"] == pytest.approx(theirs["daily"]["strategy"], abs=1e-12)
         assert ours["last_book"]["parts"] == theirs["last_book"]["parts"]
         assert ours["tables"]["Ranks"]["days_without_a_row"] == 0

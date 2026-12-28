@@ -16,8 +16,8 @@
     "zh": "{columns}：由文件中的数据计算，结果取决于源数据的准确性。"
   },
   "current_list_only": {
-    "en": "The sample uses the current roster. Excluding companies that closed or were acquired can overstate the results for stocks that fell.",
-    "zh": "样本采用当前名单。此前已倒闭或被并购的公司未纳入，可能高估股价下跌样本的后续表现。"
+    "en": "Stocks taken from a current list are the ones that stayed, and a company that closed or was acquired before a list here first named it is missing. Both can overstate the results for stocks that fell.",
+    "zh": "从当前名单取样，只含留存至今的公司；在本机名单首次收录之前已倒闭或被并购的公司没有数据。两者都可能高估下跌股票的结果。"
   },
   "overlapping_forward_returns": {
     "en": "Forward returns from nearby sessions can share days. The number of rows is not a count of independent returns.",

@@ -30,7 +30,7 @@ from typing import IO, Any, Final
 
 import alphalattice.foundation.data_layer.return_series as return_series
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import sql_read, table_rows
+from alphalattice.foundation.data_layer import past_members, sql_read, table_rows
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import read_committed_log
 from alphalattice.foundation.data_layer.root import (
@@ -126,13 +126,20 @@ def _configure_reading(
     if cutoff_us is not None:
         world = "as_known.world."
         connection.execute(";".join(_as_known(held, f"{alias}.world.", cutoff_us))).complete()
-    market = market_statements() if lake and log else ()
+    market = _market(connection, cutoff_us) if lake and log else ()
     table_ids = {name: at.identity for name, at in known.items()}
     declared = views(known, held, market=lake and log)
     for statement in itertools.chain(view_statements(table_ids), market, declared):
         if (lake or "lake." not in statement) and (log or "log." not in statement):
             bound = statement.replace("lake.world.", world).replace("lake.", f"{alias}.")
             connection.execute(bound).complete()
+
+
+def _market(connection: Any, cutoff_us: int | None) -> Iterator[str]:
+    """The market's views, with the companies that left a list where some have older prices."""
+    yield past_members.known_until(cutoff_us)
+    yield from market_statements()
+    yield from past_members.past_statements(connection)
 
 
 def _as_known(held: Mapping[str, Collection[str]], world: str, cutoff_us: int) -> Iterator[str]:
@@ -392,7 +399,7 @@ def serve(
     that would have ended it. So does one for a `file` of the person's, which is its `root` and the
     one path it opens."""
     read = _filed if file else _asked if statements else _read
-    held: tuple[Any, bool] | None = None
+    held: tuple[Any, tuple[bool, bool]] | None = None
     try:
         for name, filters in _requests(requests):
             late = _outlasting(name) if statements or file else nullcontext()
@@ -421,7 +428,12 @@ def _outlasting(name: str) -> Iterator[None]:
         faulthandler.cancel_dump_traceback_later()
 
 
-def _read(session: Any, _root: Path, name: str, filters: dict[str, Any]) -> Any:
+def _read(session: Any, root: Path, name: str, filters: dict[str, Any]) -> Any:
+    if name == "older_listings":
+        if not past_members.older_prices(session):
+            return {}  # none was settled by any moment
+        with closing(_session(root, cutoff_us=filters["cutoff_us"])) as known:
+            return past_members.older_listings(known)
     return answer(session, name, filters)
 
 
@@ -449,24 +461,27 @@ def _filed(session: Any, path: Path, name: str, filters: dict[str, Any]) -> Any:
 
 def _serving(
     root: Path,
-    held: tuple[Any, bool] | None,
+    held: tuple[Any, tuple[bool, bool]] | None,
     *,
     statements: bool,
     taken: Path | None = None,
     file: bool = False,
-) -> tuple[Any, bool]:
-    """The session every read here is answered from, and whether it has the catalog: opened at
-    the first read, and again once the catalog stands, which a first use creates after the Host
-    started this process."""
+) -> tuple[Any, tuple[bool, bool]]:
+    """The session every read here is answered from, with whether it has the catalog and the older
+    prices of a named list: opened at the first read, and again once either stands, which a first
+    use and a named list bring after the Host started this process."""
     lake = not file and (root / "machine" / "catalog.sqlite").exists()
-    if held is not None and held[1] == lake:
-        return held
     if held is not None:
-        held[0].close()
+        session, had = held
+        if had == (lake, lake and (had[1] or past_members.older_prices(session))):
+            return held
+        session.close()
     if file:
         threads = max(1, cpu_width() // 4)
-        return table_rows.open_file(root, threads=threads, memory_bytes=SESSION_BYTES), lake
-    return _statement_session(root, taken=taken) if statements else _session(root), lake
+        opened = table_rows.open_file(root, threads=threads, memory_bytes=SESSION_BYTES)
+        return opened, (False, False)
+    session = _statement_session(root, taken=taken) if statements else _session(root)
+    return session, (lake, lake and past_members.older_prices(session))
 
 
 def _session(root: Path, *, cutoff_us: int | None = None, **bounds: int) -> Any:

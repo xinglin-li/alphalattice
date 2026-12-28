@@ -133,7 +133,7 @@ alphalattice data show
 {
   "market.price.columns.close": "The last price of the day, in today's shares: splits are taken out, dividends are not.",
   "market.price.columns.day": "The trading day.",
-  "market.price.columns.symbol": "The symbol the share trades under today, for all its days."
+  "market.price.columns.symbol": "The symbol the share trades under today, or last did, for all its days. Where another company has it now, the earlier one is named by it and its number, as SGEN.US8125781026."
 }
 ```
 

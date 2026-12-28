@@ -5,8 +5,8 @@
  "price": {
   "line": "One row a share a trading day: its prices in today's shares and its return with dividends.",
   "columns": {
-   "symbol": "The symbol the share trades under today, for all its days.",
-   "sector": "The company's sector today; empty for a fund.",
+   "symbol": "The symbol the share trades under today, or last did, for all its days. Where another company has it now, the earlier one is named by it and its number, as SGEN.US8125781026.",
+   "sector": "The company's sector today, or the last one held of a company that left; empty for a fund, and where none was held.",
    "day": "The trading day.",
    "open": "The first price of the day, in today's shares.",
    "high": "The highest price of the day, in today's shares.",
@@ -30,12 +30,12 @@
  "company": {
   "line": "One row a company or fund: what it is called, its sector and the days its prices cover.",
   "columns": {
-   "symbol": "The symbol it trades under today.",
+   "symbol": "The symbol it trades under today, or last did. Where another company has it now, the earlier one is named by it and its number, as SGEN.US8125781026.",
    "former_symbols": "The other symbols its source has named it by, with commas between; empty when there are none.",
    "name": "The company's name; empty when no source names it.",
    "sector": "Its sector today, as its source gives it; empty for a fund. A past sector is not kept.",
    "first_day": "The first day with a price here, not the day it was listed; empty with no price.",
-   "last_day": "The last day with a price here; empty with no price.",
+   "last_day": "The last day with a price here; empty with no price. A company that left its list has one before the others'.",
    "known_since": "The day this name and sector were recorded here. On an earlier day the company may have had others."
   },
   "marks": {"unsaid": ["first_day", "last_day", "former_symbols"], "hides": {"sector": ["industry_today"]}},

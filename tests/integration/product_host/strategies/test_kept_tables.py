@@ -287,7 +287,7 @@ def test_a_symbol_is_the_companys_that_bore_it_as_the_lists_were_known_then(
         named_us=made_us,
     )
 
-    found = strategy_tables.bearers(log.read, workspace, rows)
+    found = strategy_tables.bearers(log.read, workspace, rows, (), {})
 
     first = date(2018, 1, 2)
     q = [(first, "gone"), (date(2020, 7, 1), "after")] if by_day else [(date.min, "after")]
@@ -485,7 +485,8 @@ def test_a_changed_past_is_told_by_both_bodies_and_the_first_day_it_differs_on(
 def test_each_side_of_the_comparison_reads_the_lists_once(
     host: Any, prices: Prices, monkeypatch: pytest.MonkeyPatch, lacked: tuple[str, ...]
 ) -> None:
-    """For its rows and the names the judged table lacked together, and the day asks no more."""
+    """For its rows and the names the judged table lacked together, with the listings of the older
+    prices as each side knew them, and the day asks no more."""
     kept(host)
     trial = deployed(host, file(), *lacked)
     monkeypatch.setattr(kept_tables, "bearers", strategy_tables.bearers)
@@ -495,9 +496,31 @@ def test_each_side_of_the_comparison_reads_the_lists_once(
         asked.append("$.listings" in sql)
         return read(log, sql, *given)
 
+    older: list[int] = []
+    monkeypatch.setattr(history, "older_listings", lambda at: older.append(at) or {})
     monkeypatch.setattr(HostLog, "read", counted)
     assert kept_tables.of_the_day(host, file(), trial, LAST, 77) is not None
     assert sum(asked) == 2
+    assert len(older) == 2 and older[-1] == 77
+
+
+def test_a_past_members_symbol_that_passed_on_since_changes_no_past(
+    host: Any, prices: Prices, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The company that left is called by its number once another has its symbol, and the listing of
+    its older prices says it is the one the file was judged on."""
+    kept(host)
+    trial = deployed(host, file())
+    monkeypatch.setattr(kept_tables, "bearers", strategy_tables.bearers)
+    monkeypatch.setattr(
+        history,
+        "older_listings",
+        lambda moment: {"NVDA.US" if moment == 77 else "NVDA": ["filing/US"]},
+    )
+    prices.days, prices.names = DAYS, ("KO", "NVDA.US")
+
+    found = kept_tables.of_the_day(host, file(), trial, LAST, 77)
+    assert found is not None and SimpleNamespace(**found.known).T == 0
 
 
 def test_a_split_since_moves_no_past_and_a_new_name_is_no_other_row(

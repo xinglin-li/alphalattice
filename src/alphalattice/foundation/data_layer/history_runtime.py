@@ -1871,6 +1871,17 @@ def read_table(
     )
 
 
+def older_listings(cutoff_us: int) -> dict[str, list[str]]:
+    """Each symbol of `price` as known at a cutoff that a named list's older prices stand under,
+    with their listings (`past_members.older_listings`); none while the history is not open."""
+    opened = _reader()
+    if opened is None:
+        return {}
+    opened[1].flush()
+    found: dict[str, list[str]] = opened[0].read("older_listings", cutoff_us=cutoff_us)
+    return found
+
+
 def read_surface(*, waits: Callable[[], str | None] = lambda: None) -> dict[str, Any] | None:
     """What such a SELECT may read, as it stands (`sql_read.described`); None if unavailable."""
     return _search_memory("surface", lambda read: len(read["market"]), waits=waits)

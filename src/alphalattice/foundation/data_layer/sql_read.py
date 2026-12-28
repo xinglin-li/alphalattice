@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import source_tables, sql_known, sql_slips
+from alphalattice.foundation.data_layer import past_members, source_tables, sql_known, sql_slips
 from alphalattice.foundation.data_layer.root import sql_path
 from alphalattice.foundation.data_layer.world_tables import MARKS, SURFACE, VIEWS, declared_views
 from alphalattice.kernel import storage
@@ -493,13 +493,15 @@ def _notes(con: Any, tree: dict[str, Any], named: Iterable[str], waits: str | No
     return [
         *waiting,
         f"The lists are known from {since}. For an earlier day this answer holds the companies in"
-        " them then, not that day's: the ones that had left are missing.",
+        " them then, not that day's: the ones that had left are missing, which flatters whatever"
+        " buys what has fallen.",
     ]
 
 
 def _not_here(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]:
-    """Which symbols a statement over the market compares with that no company here has, and the
-    command that brings them: a statement reads what stands here and fetches nothing."""
+    """Which symbols a statement over the market compares with that another company bore before,
+    and which no company here has, with the command that brings them: a statement reads what stands
+    here and fetches nothing."""
     if SURFACE["market"].keys().isdisjoint(named):
         return []
     asked = dict.fromkeys(
@@ -507,15 +509,14 @@ def _not_here(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]
     )
     if not asked:
         return []
-    held = con.execute(
-        "SELECT symbol FROM company WHERE symbol IN (SELECT unnest(?))", [[*asked]]
-    ).fetchnumpy()["symbol"]
-    if not (left := [one for one in asked if one not in {*held.tolist()}]):
-        return []
+    held, said = past_members.bore_before(con, asked)
+    if not (left := [one for one in asked if one not in held]):
+        return said
     return [
+        *said,
         f"No company here has the symbol {', '.join(left)}, so this answer holds nothing of it:"
         f" `alphalattice data fetch {' '.join(map(shlex.quote, left))}` brings its"
-        " prices, then ask again."
+        " prices, then ask again.",
     ]
 
 

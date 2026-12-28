@@ -254,7 +254,7 @@ def _require_right(
     name, without, sides = judged.name, set[str](), []
     was = _rows(judged, name, rows.columns)
     for held, through in ((was, span[1]), (rows, day)):
-        borne[name] = bearers(log.read, ident, held, lacked)
+        borne[name] = _borne(log.read, ident, held, lacked)
         without |= companies(borne[name], lacked)  # one may have another symbol now, or be new
         sessions = _sessions([held], through)
         sides.append(TableDays([held], borne, sessions=sessions, within=file.rows_within))
@@ -377,10 +377,20 @@ def _read(
     )
 
 
+def _borne(
+    read: tables.Read, workspace: str, rows: KeptRows, also: Collection[str] = ()
+) -> Bearers:
+    """Whose the symbols of a table are, at the check, for a judge and at work alike. One the
+    market's views had may be a company's that left a named list, which only the listings of its
+    older prices tell from the one that has the symbol since."""
+    older = {} if rows.by_day else history.older_listings(rows.named_us)
+    return bearers(read, workspace, rows, also, older)
+
+
 def _days(
     read: tables.Read, workspace: str, file: StrategyFile, held: Sequence[KeptRows], through: date
 ) -> TableDays:
-    borne = {rows.name: bearers(read, workspace, rows) for rows in held}
+    borne = {rows.name: _borne(read, workspace, rows) for rows in held}
     sessions = _sessions(held, through)
     return TableDays(held, borne, sessions=sessions, within=file.rows_within)
 

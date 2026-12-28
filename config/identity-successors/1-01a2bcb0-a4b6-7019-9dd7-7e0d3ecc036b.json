@@ -75,7 +75,7 @@
   {
    "role": "product_host.strategy_file_daily",
    "predecessor": "blake3:b377edd9950479bc7f643baeb37014eae1c3652da7f9b976f9c37ef6ac0776c2",
-   "successor": "blake3:aebef31c5af336309ed57b6e2bb5fe2faa325d5d44d6129c49ca3b3364d364a5",
+   "successor": "blake3:76917afe26c96b1ad8d7a25b2202bcb20d7aaab7eb2e49a3a1fefedceab196f0",
    "change": "a step of 0.3.3",
    "reason": "the version's cards land one commit a card"
   },

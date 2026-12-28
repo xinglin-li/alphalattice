@@ -3056,6 +3056,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.prices_hold_the_companies_that_left_a_list": {
+      "description": "If a question saw only the companies that stayed, whatever buys what has fallen would look better than it was, and a strategy made from its table would be judged on other companies than the judge's.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "lower_layer": "The views join a real log's filings to a real catalog's prices, and only the reading process holds both.",
+      "seconds": 10
+    },
     "data_layer.proposed_observations_map_without_admission": {
       "description": "Proposed observation forms type and check their mapped rows without opening a store table or an agent view.",
       "lower_layer": "This check reads packaged form declarations and tests their typed results through the real DuckDB engine.",

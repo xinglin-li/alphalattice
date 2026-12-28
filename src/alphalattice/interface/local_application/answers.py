@@ -733,6 +733,8 @@ class RecordRow(_Answer):
     asked: str | None
     """What was asked, in the words it was asked in; null where nothing was written."""
     search: dict[str, Any] | None = None
+    """The search it declared before its first look: how many versions, the lead that would matter
+    and what would end it; null where none was declared."""
     conclusion: str | None
     """What it came to: its submission's summary, a day's verdict, else its review's conclusion,
     else the word its file's result gets today; null where none was written."""
@@ -1354,6 +1356,14 @@ class StrategyJudgeAnswer(_Answer):
     priced: dict[str, Any] | None = None
     """On a list read on each day's own members, the share of their days with a price, by year too,
     and each company `without` one on some of its days, with on how many."""
+    tables: dict[str, dict[str, Any]] | None = None
+    """Each kept table the file read, by name: what its rows hash to (`content`), how many sessions
+    after its day a row was `known`, the first day one counts on (`begins`), and the companies of
+    the list it was `without` on some of their days, with on how many and what share that is."""
+    rule: dict[str, Any] | None = None
+    """For a file that is a rule over a table's column, the rule as it was judged and `in_words`, in
+    each language; and on how many days it held fewer names than it asks for, with the cash they
+    left."""
     not_measured: list[str] | None = None
     """What this scorecard does not say."""
     market: str | None = None

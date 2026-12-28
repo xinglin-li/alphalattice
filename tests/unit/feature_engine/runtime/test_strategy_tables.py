@@ -13,6 +13,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.feature_engine.runtime.strategy_tables import (
     KeptRows,
     TableDays,
+    bearers,
     companies,
 )
 
@@ -102,6 +103,16 @@ def test_a_symbols_rows_are_the_company_s_that_bore_it_then() -> None:
         for one in (on(day, tables, ("A", "B"), ("first", "second")) for day in SESSIONS.tolist())
     ]
     assert said == [[1.0, None], [2.0, None], [2.0, 3.0], [2.0, 3.0]]
+
+
+def test_a_judge_finds_a_past_members_rows_by_the_listing_of_its_older_prices() -> None:
+    """The market's views call two numbers of one company by one symbol; a judge knows each number
+    by its own listing, and calls the earlier one by its number."""
+    held = rows((TUESDAY, "TEAM", 1.0))
+    borne = bearers(lambda *_: [], "w", held, (), {"TEAM": ["filing/GB", "filing/US"]})
+    tables = TableDays([held], {"T": borne}, sessions=SESSIONS, within=None)
+    names = ("TEAM", "TEAM.US")
+    assert on(TUESDAY, tables, names, ("filing/GB", "filing/US")) == dict.fromkeys(names, 1.0)
 
 
 def test_a_row_of_a_day_nobody_bore_its_symbol_scores_no_company() -> None:
