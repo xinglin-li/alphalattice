@@ -11179,6 +11179,13 @@
         "decided": "2026-11-15: fix the rule with one planted case in the existing growth test"
       }
     },
+    "testing.the_chinese_guides_are_written_in_the_font_they_ship": {
+      "description": "A character the guides' own font lacks passes every check of the workshop and turns the public documentation build red.",
+      "owner": "devtools.testing",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The guides' files and the font's list of characters are read together from the checkout."
+    },
     "testing.the_semgrep_scan_gets_a_short_temp_on_windows": {
       "description": "If semgrep ran under a stage's long TEMP on Windows, semgrep-core would fail on the path limit and the source rules would refuse every change unmeasured.",
       "owner": "devtools.testing",
