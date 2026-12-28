@@ -586,7 +586,7 @@ const LiveReview = (() => {
     if(op==='CRO_REVIEW_DOSSIER') return getBundle('cro',r);
     if(op==='CRO_REVIEW_FINDING') return readFinding(r);
     if(op==='EVIDENCE_CRO_EXPORT') return openExport(r);
-    if(op==='STATUS'){ if(r.task_id) return LiveTasks.select(r.task_id); return; }
+    if(op==='STATUS'){ if(r.task_id) return LiveTasks.open(r.task_id); return; }
     if(op==='EVIDENCE_PREPARE') return confirm('prepare','',r);
     if(op==='EVIDENCE_REFRESH') return confirm('refresh','',r);
     if(op==='CRO_REVIEW') return confirm('cro','',r);

@@ -201,22 +201,27 @@ class ModelExtensions:
         return {"status": "AVAILABLE", "models": models}
 
     def standing(self) -> list[dict[str, Any]]:
-        """Each extension model with whether it is active and the request that turns it over, as
-        the registry has them: no model is run. An activation is offered where a sandbox trial of
-        the model passed; `activate` itself checks that it is still that model's."""
+        """Each extension model with whether it is active, the request that turns it over and its
+        newest sandbox `trial`, as the registry has them: no model is run. An activation is offered
+        where a trial of the model passed; `activate` itself checks that it is still that model's.
+        """
         registry = ModelExtensionRegistry.read(self.workspace)
         active = {value.model_id for value in registry.active}
         passed = {value.model_id for value in registry.sandboxes if value.passed}
+        newest = {value.model_id: value for value in registry.sandboxes}
         rows = []
         for model_id in _extension_ids():
             on = model_id in active
             turn = "deactivate" if on else "activate" if model_id in passed else None
             request = {"operation": f"MODEL_{turn}".upper(), "model_id": model_id}
+            trial = newest.get(model_id)
             rows.append(
                 {
                     "model_id": model_id,
                     "state": "ACTIVE" if on else "NOT_ACTIVE",
                     "next_requests": {} if turn is None else {turn: request},
+                    "trial": trial
+                    and {"at": trial.recorded_at.isoformat(), "passed": trial.passed},
                 }
             )
         return rows

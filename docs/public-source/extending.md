@@ -355,7 +355,7 @@ Read the model's contract and sandbox through `model list`. `model check <model-
 
 `model sandbox <model-id>` copies the workspace before running its trial, so the source workspace must be at rest with its Host stopped. It runs the Alpha study supplied with `--file` using the model and recipe, checks earlier stored verdicts and records the trial. Without a supplied study, it uses the latest completed Alpha development study that names a model. Add `--keep` to retain the copy for inspection.
 
-Model activation is the person's decision, made on **Models** or by answering the agent's one-line question; the agent relays their words through `model activate` with `person_confirmation`. Activation requires a passed contract and sandbox for the same declaration and numerical binding. A changed model inherits no old pass. Deactivation removes catalog admission; saved studies keep their exact readback. Model activation and family qualification are distinct: neither a check, sandbox nor favorable research result establishes future performance.
+Model activation is the person's decision, made on **Plugins** or by answering the agent's one-line question; the agent relays their words through `model activate` with `person_confirmation`. Activation requires a passed contract and sandbox for the same declaration and numerical binding. A changed model inherits no old pass. Deactivation removes catalog admission; saved studies keep their exact readback. Model activation and family qualification are distinct: neither a check, sandbox nor favorable research result establishes future performance.
 
 See [Choose the research question](research-flows.md#choose-the-research-question)
 for family qualification and current-refit rules.

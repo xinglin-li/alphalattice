@@ -161,7 +161,7 @@ const DataTable = (() => {
    * name gives it. In a narrow table a name without room for its words on two lines, or for what came of it beside it, has a line of its own,
    * and the rest of its row stands under it; its last figure ends the name's line where the rest is still too wide. */
   const NARROW = 450, LINES = 2, DAY = /^[\d-]+$/; // a day is never broken
-  const crowded = (table) => table.offsetWidth > table.parentElement.clientWidth + 1 || Boolean(table.querySelector('col.is-said')) || [...table.querySelectorAll('td > .table-name .table-cell, td > .table-name .table-coded > span, td.is-state > .table-cell')].some((cell) => cell.offsetParent && (cell.scrollWidth > cell.clientWidth + 1 || cell.offsetHeight > (DAY.test(cell.textContent.trim()) ? 1 : LINES) * parseFloat(getComputedStyle(cell).lineHeight) + 1));
+  const crowded = (table) => table.offsetWidth > table.parentElement.clientWidth + 1 || Boolean(table.querySelector('col.is-said')) || [...table.querySelectorAll('td > .table-name .table-cell, td > .table-name .table-coded > span, td.is-state > .table-cell, td.is-state :is(.kind, .state-mark) > span')].some((cell) => cell.offsetParent && (cell.scrollWidth > cell.clientWidth + 1 || cell.offsetHeight > (DAY.test(cell.textContent.trim()) ? 1 : LINES) * parseFloat(getComputedStyle(cell).lineHeight) + 1));
   function stack(table) {
     const beside = [...table.rows[0]?.cells || []].filter((cell, i) => i && cell.offsetWidth), own = beside.filter((cell) => !cell.matches('.is-said')).length;
     if (!beside.length || table.parentElement.clientWidth >= NARROW || !crowded(table)) return;

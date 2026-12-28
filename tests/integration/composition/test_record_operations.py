@@ -787,7 +787,7 @@ def test_a_loose_file_says_that_its_list_cannot_tell_in_the_reports_words_from_o
     assert not export or html.escape(said[own]) in found["html"]
     if kind == "strategy" and tongue == "zh":
         assert "年化收益率" in found["conclusion"]
-        assert "每年领先" in found["conclusion"]
+        assert "年化超额收益" in found["conclusion"]
         assert any("最大回撤" in one for one in found["found"])
         assert not any("At its deepest" in one for one in found["found"])
 

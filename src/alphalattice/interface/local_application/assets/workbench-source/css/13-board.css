@@ -166,9 +166,9 @@ html body[data-page] #main .is-thing .part-holds > p { max-width: none; }
 .page-card .page-item:last-child { border-bottom: 0; }
 /* A row in a card reaches a little past its words, so they stand under the card's name. */
 .page-card .page-row { width: calc(100% + 2 * var(--space-2)); margin-inline: calc(-1 * var(--space-2)); padding-inline: var(--space-2); border-radius: var(--radius-control); }
-/* A card of rows: its head stands on its own line across the card, its rows reach both edges, and one grey line may stand under them. */
+/* A card of rows: its head is every card's, its rows reach both edges, and one grey line may stand under them. */
 .page-card.is-sheet { padding: 0; overflow: hidden; }
-.is-sheet > .card-head { min-height: var(--space-12); padding: var(--space-1) var(--space-4); border-bottom: 1px solid var(--line); }
+.is-sheet > .card-head { min-height: calc(var(--control-md) + var(--space-3)); padding: var(--space-3) var(--space-4) 0; }
 .card-head > :is(h2, h3) + .page-count { margin-left: calc(-1 * var(--space-2)); }
 #main .is-sheet > .card-head + .plain-box { margin-top: 0; }
 .sheet-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); padding: var(--space-3) var(--space-4); }

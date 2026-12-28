@@ -149,7 +149,7 @@ const LiveRecord = (() => {
 
   /* ---- the report ---- */
   const lines = (all) => html`<ul class="record-lines">${all.map((x) => html`<li>${x}</li>`)}</ul>`, text = (value) => value ? html`<p>${value}</p>` : '';
-  const FACTORS = 'factor.screening-development', STUDY_PAGES = {[FACTORS]: ['factor', 'test'], 'alpha.model-development': ['alpha', 'study'], 'risk.covariance-development': ['risk', 'study']};
+  const FACTORS = 'factor.screening-development', placeOf = (method) => method === FACTORS ? ['factor', 'test'] : LiveStudy.placed(method); // a test of factors stands among the tests
   const goalOf = (x) => x.source === 'goal' ? x.id : Researches.LOOSE;
   /* The files it tried, as its research has them; undefined until they are read. */
   function filesOf(x) {
@@ -193,7 +193,7 @@ const LiveRecord = (() => {
   function basis(x) {
     const of = (kind) => x.rests_on.filter((one) => one.kind === kind && one !== testOf(x)), studies = new Map();
     for (const one of of('study')) studies.set(one.name, [...(studies.get(one.name) || []), one]);
-    const study = ([name, all]) => { const [page, key] = STUDY_PAGES[all[0].method] || [], face = html`${name}${all.length > 1 ? html` <small class="num">\u00d7${count(all.length)}</small>` : ''}`; return all.length === 1 && page ? link(face, page, 'text-btn', {[key]: all[0].task_id, card: '', part: ''}) : face; };
+    const study = ([name, all]) => { const [page, key] = placeOf(all[0].method) || [], face = html`${name}${all.length > 1 ? html` <small class="num">\u00d7${count(all.length)}</small>` : ''}`; return all.length === 1 && page ? link(face, page, 'text-btn', {card: '', part: '', [key]: all[0].task_id}) : face; };
     const filing = (one) => html`${one.address ? html`<a href="${one.address}" target="_blank" rel="noopener noreferrer">${one.name}${icon('arrow')}</a>` : one.name || ''} <small class="num">${one.value}</small>`;
     return [['study', [...studies].map(study)], ['filing', some(of('filing').map(filing))], ['report', of('report').map((one) => one.name)]].filter(([, all]) => all.length).map(([kind, all]) => [word('basis.' + kind), html`${all.map((one) => html`<div>${one}</div>`)}`]);
   }
@@ -339,5 +339,5 @@ const LiveRecord = (() => {
   const observe = () => { if (shows()) page(); };
   /* The work an update was made for, where the list has it. */
   const ofUpdate = (update) => [...Researches.record().value?.entries || [], ...S.held?.rows || []].find((x) => x.update === update);
-  return {shows, page, under, drawn, ended, unpaused, observe, titleOf, nameOf, brief, ofUpdate, sought, sides, side, kind: set('kind'), state: set('state'), day};
+  return {shows, page, placeOf, under, drawn, ended, unpaused, observe, titleOf, nameOf, brief, ofUpdate, sought, sides, side, kind: set('kind'), state: set('state'), day};
 })();

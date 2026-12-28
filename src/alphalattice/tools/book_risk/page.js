@@ -1,5 +1,5 @@
 /* How the book in use could lose, and how much: what carries its risk, what past falls would have cost it, and whether
- * the model that says so has been right. Every figure is the tool's own; a part it does
+ * the model that says so has been right; and a saved study of a risk model, by its address. Every figure is the tool's own; a part it does
  * not hold is not drawn. */
 const BookRisk = (() => {
   const S = {task: '', day: null, value: null, refused: null};
@@ -18,6 +18,31 @@ const BookRisk = (() => {
       .then((value) => { if (S.reading !== reading) return; if (value.status === 'REFUSED') S.refused = {message: value.detail, code: value.failure_code}; else S.value = value; })
       .catch((error) => { if (S.reading !== reading) return; if (error.name === 'AbortError') S.task = ''; else S.refused = error; })
       .finally(() => { if (S.reading === reading && shows()) patchMain(); });
+  }
+
+  /* ---- a saved study of a risk model, by its address: what the model expected of the companies held at one weight each, and what the
+   * next session came to, a day a row. The study holds both as variances; their roots are read here, as every other figure of
+   * the page is a volatility or a return. ---- */
+  function study(task) {
+    const {value: b, error} = Researches.held('/api/experiments/readback?' + new URLSearchParams({task_id: task})), root = (value) => value == null ? null : Math.sqrt(value);
+    const headed = (note = '') => objectHead(t('workbench.tools.book_risk'), '', link(say('study_back'), 'risk-analysis', 'button', {study: ''}), note);
+    if (error && !b) return html`${headed()}${notRead(say('study_not_read'), error, '', btn(t('Try again'), 'researches-again'))}`;
+    if (!b) return html`${headed()}${skeleton('rows')}`;
+    const rows = (b.result?.evaluations || []).map((x) => ({...x, expected: root(x.equal_weight_predicted_variance), came: root(x.equal_weight_realized_squared_return)}));
+    if (!rows.length) return html`${headed()}${emptyState(say('study_none'))}`;
+    const both = rows.filter((x) => x.expected !== null && x.came !== null), whole = (key) => share(Math.sqrt(sum(both.map((x) => ({square: x[key] ** 2})), 'square') / both.length), 2), figure = (value, places) => value == null ? '' : fmt(value, places);
+    const [first, last] = [rows[0].formation_session, rows.at(-1).formation_session], foot = first.slice(0, 4) === last.slice(0, 4) ? (day) => day.slice(5) : (day) => day.slice(2, 7);
+    const dot = (x) => ({name: x.next_session, foot: foot(x.next_session), value: x.came, kind: '', said: [[say('study_came'), share(x.came, 2)], [say('study_expected'), share(x.expected, 2)]]});
+    const columns = [
+      {key: 'day', word: say('study_day'), width: 'date', say: (x) => x.formation_session, by: (x) => x.formation_session},
+      {key: 'expected', word: say('study_expected'), width: 'number', say: (x) => x.expected === null ? '' : share(x.expected, 2), by: (x) => x.expected},
+      {key: 'came', word: say('study_came'), width: 'number', say: (x) => x.came === null ? '' : share(x.came, 2), by: (x) => x.came},
+      {key: 'middle', word: say('study_middle'), sum: say('study_middle_said'), width: 'number', least: 1, say: (x) => x.annualized_volatility_median == null ? '' : share(x.annualized_volatility_median), by: (x) => x.annualized_volatility_median},
+      {key: 'shrinkage', word: say('study_shrinkage'), sum: say('study_shrinkage_said'), width: 'number', least: 2, say: (x) => figure(x.shrinkage, 3), by: (x) => x.shrinkage},
+      {key: 'condition', word: say('study_condition'), sum: say('study_condition_said'), width: 'number', least: 2, say: (x) => figure(x.condition_number, 1), by: (x) => x.condition_number},
+      {key: 'score', word: say('study_score'), sum: say('study_score_said'), width: 'number', least: 1, say: (x) => figure(x.gaussian_log_score_per_asset, 3), by: (x) => x.gaussian_log_score_per_asset}];
+    return html`${headed(html`<span class="page-note">${methodWords(b.document.risk.estimator.capability)} \u00b7 ${dateRange(first, last)}</span>`)}<div class="page-column">${both.length ? Board.card('study', {name: say('study'), ic: 'measure', value: whole('came'), note: say('study_note', {expected: whole('expected'), n: count(both.length)})},
+      html`${Chart.path('risk-study', {label: say('study'), rows: both.map(dot), words: (value, step) => Chart.weight(100 * value, 100 * step), line: {name: '', values: both.map((x) => x.expected)}, beside: html`<span class="plot-key is-index is-dashed">${say('study_expected')}</span>`})}<p class="page-note">${say('study_said')}</p>`) : ''}${DataTable.render('risk-study', {label: say('study_days'), rows, key: (x) => x.formation_session, order: ['day', false], columns})}</div>`;
   }
 
   /* ---- the figures ---- */
@@ -77,14 +102,14 @@ const BookRisk = (() => {
   const percents = (value) => value ? fmt(value, value % 1 ? 1 : 0) + '%' : '0%';
   function companies(x, called) {
     const top = x.holdings.slice(0, 10), dot = (row, i) => { const said = [[say('weight'), share(row.weight)], [say('share'), share(row.share)]]; return {key: row.name, name: called(row.name), x: 100 * row.weight, y: 100 * row.share, kind: i < 10 ? 'lead' : '', told: i < 10 ? row.name : '', lifts: Chart.lifts(row.name, said), said}; };
-    return Board.card('companies', {name: say('companies'), lined: true, value: share(sum(top, 'share'), 0), note: say('companies_note', {weight: share(sum(top, 'weight'), 0)})},
+    return Board.card('companies', {name: say('companies'), ic: 'speed', lined: true, value: share(sum(top, 'share'), 0), note: say('companies_note', {weight: share(sum(top, 'weight'), 0)})},
       Chart.points({label: say('companies'), rows: x.holdings.map(dot), x: {name: say('weight'), words: percents}, y: {name: say('share'), words: percents}, same: say('even'), lined: true, opens: ''}));
   }
   /* A ring at a Sector's part of the money and a dot at its part of the risk; the one the sentence names has the colour. */
   function sectors(x) {
     const [first] = x.sectors, apart = (row) => signed(Number(fmt(100 * row.share, 1)) - Number(fmt(100 * row.weight, 1)), 'number', 1);
     const row = (one) => ({name: LiveToday.sectorWord(one.sector), now: 100 * one.share, was: 100 * one.weight, tone: one === first ? 'one' : '', said: apart(one), tip: `${say('share')} ${share(one.share)} \u00b7 ${say('weight')} ${share(one.weight)}`});
-    return Board.card('sectors', {name: say('sectors'), lined: true, ic: '', tools: Chart.sides([say('weight'), say('share')]), value: share(first.share, 0), note: say('sectors_note', {sector: LiveToday.sectorWord(first.sector), weight: share(first.weight, 0)})},
+    return Board.card('sectors', {name: say('sectors'), lined: true, tools: Chart.sides([say('weight'), say('share')]), value: share(first.share, 0), note: say('sectors_note', {sector: LiveToday.sectorWord(first.sector), weight: share(first.weight, 0)})},
       Chart.pairs({label: say('sectors'), rows: x.sectors.map(row)}));
   }
   /* A group is named by its largest companies, and under them by the Sectors that hold a fifth of it or more. */
@@ -100,7 +125,7 @@ const BookRisk = (() => {
       {key: 'share', word: say('share'), width: 'number', say: (one) => share(one.share)},
       {key: 'alike', word: say('groups_alike'), width: 'number', say: (one) => one.moves_alike ? fmt(one.moves_alike, 2) : ''},
     ];
-    return Board.card('groups', {name: say('groups'), value: share(first.share, 0), note: say('groups_note', {n: count(first.names.length), weight: share(first.weight, 0)})},
+    return Board.card('groups', {name: say('groups'), ic: 'stream', value: share(first.share, 0), note: say('groups_note', {n: count(first.names.length), weight: share(first.weight, 0)})},
       html`${DataTable.render('book-risk-groups', {label: say('groups'), rows: [...all, ...(others ? [rest] : [])], key: (one) => one.names[0] || '', columns, under: underOf, plain: true})}<p class="page-note">${say('groups_said')}</p>`);
   }
 
@@ -116,7 +141,7 @@ const BookRisk = (() => {
     const under = (one) => { const at = known(one) ? span(one) : '', gone = priced(one); return html`${at}${at && gone ? ' \u00b7 ' : ''}${gone}`; };
     const small = (one) => ({key: one.from, name: nameOf(one), note: under(one), on: one === worst, days: one.path.sessions,
       lines: [{kind: 'index', name: say('falls_index'), values: one.path.index}, {kind: 'ours', name: say('falls_book'), values: one.path.book}]});
-    return Board.card('falls', {name: say('falls'), value: loss(worst.book), note: say('falls_note', {span: nameOf(worst)})},
+    return Board.card('falls', {name: say('falls'), ic: 'history', value: loss(worst.book), note: say('falls_note', {span: nameOf(worst)})},
       Chart.several('book-risk-falls', {label: say('falls'), all: all.map(small), tell: loss, monthly: x.grain === 'month', beside: html`<p>${say('falls_said')}</p>`}));
   }
   /* A day a dot, under it the loss the model gave one day in twenty to pass; a day that passed it is orange. */
@@ -126,11 +151,13 @@ const BookRisk = (() => {
     const [sixty] = read.spans, deepest = Math.min(...days.came);
     const spanned = (one) => html`<p class="page-note">${say('record_span', {n: count(one.sessions), expected: share(one.expected_volatility_annualized), came: share(one.came_volatility_annualized), beyond: count(one.days_beyond_the_loss), due: fmt(one.days_beyond_expected, 0)})}</p>`;
     const row = (day, i) => ({name: day, foot: day.slice(5), value: days.came[i], kind: days.came[i] < days.loss_line[i] ? 'watch' : '', told: days.came[i] === deepest ? loss(deepest) : '', said: [[say('record_came'), loss(days.came[i])], [say('record_line'), loss(days.loss_line[i])]]});
-    return Board.card('record', {name: say('record'), value: say('record_value', {n: count(sixty.days_beyond_the_loss)}), note: say('record_note', {n: count(sixty.sessions), due: count(sixty.days_beyond_expected)})},
+    return Board.card('record', {name: say('record'), ic: 'measure', value: say('record_value', {n: count(sixty.days_beyond_the_loss)}), note: say('record_note', {n: count(sixty.sessions), due: count(sixty.days_beyond_expected)})},
       html`${Chart.path('book-risk-record', {label: say('record'), rows: days.sessions.map(row), words: Chart.parts, line: {name: '', values: days.loss_line}, beside: html`<span class="plot-key is-index is-dashed">${say('record_line')}</span>`})}${read.spans.map(spanned)}<p class="page-note">${say('record_said')}</p>`);
   }
 
   function page() {
+    const task = hashParams().get('study');
+    if (task) return study(task);
     const {value: v, loading, error} = Data.today(), headed = (note = '', way = '') => objectHead(t('workbench.tools.book_risk'), '', way, html`${note}${LiveToday.days(v)}`), head = headed();
     if (error) return html`${head}${LiveToday.refused(error)}`;
     if (!v || loading) return html`${head}${skeleton('rows')}`;

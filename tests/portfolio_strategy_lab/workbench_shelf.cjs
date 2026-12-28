@@ -21,8 +21,8 @@ const ANSWER={status:'PLUGINS',days:30,kinds:KINDS,methods:METHODS,lost:[]};
 const CAPABILITY={capability:'fixture.window',effect_mode:'READ_ONLY',state:'VERIFIED',input_schema:{type:'object',required:['window'],properties:{window:{type:'integer'}}}};
 
 /* The Host over this answer, and what the page posted to it. */
-function reader({hash='#page=plugins',lang='en',answer=ANSWER,fail=false,refuses=null}={}) {
-  const reads=[],posts=[],c=makeContext({hash,lang,body:async url=>{reads.push(url);if(url.startsWith('/api/plugins'))return {status:'AVAILABLE',capabilities:[CAPABILITY]};
+function reader({hash='#page=plugins',lang='en',answer=ANSWER,fail=false,refuses=null,checked=[]}={}) {
+  const reads=[],posts=[],c=makeContext({hash,lang,body:async url=>{reads.push(url);if(url.startsWith('/api/plugins'))return {status:'AVAILABLE',capabilities:[CAPABILITY]};if(url==='/api/models'){if(!checked)throw Error('fixture.unreadable: Not read.');return {models:checked};}
     if(!url.startsWith('/api/workbench/plugins'))return {};if(fail)throw Error('fixture.unreadable: Not read.');return answer;}}),p=c.probe,dialogs=[],copied=[];
   p.Data.offers=()=>true;p.Data.post=async(path,request)=>{posts.push([path,request]);if(refuses)throw refuses;return {};};
   p.readRoute();vm.runInContext(`I18N.set('${lang==='zh'?'zh-CN':'en'}')`,c);Object.assign(c,{dialogs,copied});
@@ -105,6 +105,15 @@ run('workbench_shelf',async()=>{
     assert.deepEqual(kinds(await reader({answer}).open()),[['Strategies 2',['Held','Not in use'],['Ready','false']],['Factors 1',['fixture.window','Built-in']],['Data sources 3',['new','Awaiting your approval'],['refused','Not approved'],['mine','In use']]]);
     assert.deepEqual(part(await reader({answer,hash:'#page=plugins&card=factor:fixture.window'}).open(),'Permissions'),[['Values you enter in its form','Read only'],['Network','Not used']]);
     assert.deepEqual(facts(await reader({answer,lang:'zh',hash:'#page=plugins&card=source:new'}).open()).at(-1),['\u72b6\u6001','\u5f85\u6279\u51c6']);
+  });
+  await check('a model of the workspace\'s own that cannot be put to use says why, and when it was last tried',async()=>{
+    const mine=(id,more={})=>({id,name:id,says:'It ranks.',glyph:'model',own:true,state:'saved',on:false,asks:['One?'],trial:null,...more}),passed=[{check:'route',code:null},{check:'imports',code:null}];
+    const answer={...ANSWER,kinds:[{kind:'model',parts:[mine('fails'),mine('untried'),mine('failed',{trial:{at:'2026-12-01T10:00:00Z',passed:false}}),mine('gone'),mine('ready',{switch:START,trial:{at:'2026-12-02T10:00:00Z',passed:true}})]}]};
+    const checked=[{model_id:'fails',contract:{findings:[{check:'route',code:null},{check:'imports',code:'model_contract.import_outside_lock:xgboost'}]}},{model_id:'untried',contract:{findings:passed}},{model_id:'failed',contract:{findings:passed}},{model_id:'gone',status:'REFUSED'}];
+    const WHY='Why it cannot be used yet',open=async(id,more={})=>{const r=reader({answer,checked,hash:'#page=plugins&card=model:'+id,...more}),markup=await r.open();return [r,markup,words(markup.split(`<h2>${WHY}</h2>`)[1]?.split('</section>')[0]||'')];};
+    for(const [id,why] of [['fails','A check failed: packages it uses'],['untried','Every check passed; it has not had a trial run'],['failed','Every check passed; its last trial run failed'],['gone','The model file cannot be read']])assert.equal((await open(id))[2],why);
+    const [r,ready]=await open('ready');assert.ok(!ready.includes(WHY));assert.deepEqual(facts(ready).at(-1),['Trial run','Dec 2 \u00b7 Passed']);assert.equal(r.reads.filter(x=>x==='/api/models').length,0,'its checks are read only where they say why');
+    assert.deepEqual(facts((await open('failed'))[1]).at(-1),['Trial run','Dec 1 \u00b7 Failed']);assert.match((await open('fails',{checked:null}))[2],/Try again/);
   });
   await check('a part that is gone says so with the way back, a read that failed says why, and what cannot be read is named',async()=>{
     assert.match(words(await reader({hash:'#page=plugins&card=tool:lost'}).open()),/no longer here All plugins/);assert.match(words(await reader({fail:true}).open()),/Plugins could not be read.*Try again/);

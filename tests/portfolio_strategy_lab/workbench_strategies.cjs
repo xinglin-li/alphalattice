@@ -79,10 +79,10 @@ run('workbench_strategies',async()=>{
     assert.deepEqual(pressed(markup,'strategy-span'),[['1Y','false'],['All','true'],['ran','false']]);
     assert.equal(markupNodes(partOf(markup,'line')).filter(n=>hasClass(n,'plot-part')).length,2,'how far each stood below its own peak stands under the lines');
     const said=markup=>{const part=markup.split('data-part="line"')[1].split('</section>')[0];return [words(part.split('class="card-led"')[1].split('</p>')[0].replace(/^[^>]*>/,'')),...[...part.matchAll(/<small class="plot-ended[^>]*>([^<]*)</g)].map(([,name])=>words(name)),words((part.split('<figcaption>')[1]?.split('</figcaption>')[0]||'').replace(/<span class="plot-names[^]*?<\/span><\/span>/,''))];};
-    assert.deepEqual(said(markup),['+30.0% '+r.word('strategies_ahead'),'Trend Rebound +70.0%','S&P 500 +40.0%','0.0%',''],'over it how far it is ahead, at each line\'s end its name and what its days came to; how it was judged over them stands beside its name');
+    assert.deepEqual(said(markup),['+30.0% '+r.word('strategies_ahead')+' \u00b7 Trend Rebound +70.0% \u00b7 S&P 500 +40.0%','Trend Rebound','S&P 500','0.0%',''],'over it how far it is ahead and what each came to, at each line\'s end its name; how it was judged over them stands beside its name');
     assert.deepEqual(markupNodes(partOf(markup,'line')).filter(n=>hasClass(n,'plot-name')).length,1);assert.ok(words(partOf(markup,'line').split('class="plot-part"')[2].replace(/^[^>]*>/,'')).startsWith('Drawdown 0%'),'the falls have their own name over their own scale');
-    assert.deepEqual(said(await r.press('strategy-span','1Y')),['+14.4% '+r.word('strategies_ahead'),'Trend Rebound +41.7%','S&P 500 +27.3%','0.0%','Not assessed 2025-06-02 to 2026-12-22 Backtest \u00b7 after costs'],'a shorter span is judged over its own days');
-    assert.deepEqual(said(await r.press('strategy-span','ran')),['+1.0% '+r.word('strategies_ahead'),'Trend Rebound +1.2%','S&P 500 +0.2%','0.0%','Not assessed 2026-12-20 to 2026-12-22'],'the days it ran are no backtest');
+    assert.deepEqual(said(await r.press('strategy-span','1Y')),['+14.4% '+r.word('strategies_ahead')+' \u00b7 Trend Rebound +41.7% \u00b7 S&P 500 +27.3%','Trend Rebound','S&P 500','0.0%','Not assessed 2025-06-02 to 2026-12-22 Backtest \u00b7 after costs'],'a shorter span is judged over its own days');
+    assert.deepEqual(said(await r.press('strategy-span','ran')),['+1.0% '+r.word('strategies_ahead')+' \u00b7 Trend Rebound +1.2% \u00b7 S&P 500 +0.2%','Trend Rebound','S&P 500','0.0%','Not assessed 2026-12-20 to 2026-12-22'],'the days it ran are no backtest');
   });
   await check('a course is marked with its highest day and the month it went ahead of the index for good; one never behind, behind today or highest today has no such mark',async()=>{
     const marksOf=markup=>{const part=markup.split('data-part="line"')[1].split('</section>')[0];
@@ -142,6 +142,15 @@ run('workbench_strategies',async()=>{
     await r.act('strategies-compare',markupNodes(r.page()).find(n=>n.attrs['data-action']==='strategies-compare').attrs['data-value']);
     assert.deepEqual(['page','kind','chosen'].map(key=>q(r.c).get(key)),['alpha-compare','strategies','task-3,'+RUNS.key]);
   });
+  await check('from the line on how it has gone in use, and from its card, one press opens what each day came to; before a day has run there is none',async()=>{
+    for(const work of [FEW,IN_LINE]){
+      const r=reader({work:[work]}),markup=await r.open(),own=markup.split('data-part="since"')[1].split(work===FEW?'</div>':'</section>')[0];
+      assert.ok(own.includes('data-action="strategy-days"'),words(own));
+      let shown='';r.c.jumpTo=place=>{shown=place;};const days=await r.press('strategy-days');
+      assert.deepEqual(pressed(days,'strategy-by').filter(([,on])=>on==='true'),[['day','true']]);assert.equal(shown,'[data-part="periods"]');assert.ok(rowsOf(days,'day').length>1);
+    }
+    assert.ok(!(await reader({strategies:[PASSED],work:[]}).open()).includes('strategy-days'));
+  });
   await check('under the picture what each year came to beside the index; each month, and each day it ran, are a press away',async()=>{
     const r=reader(),markup=await r.open();assert.deepEqual(pressed(markup,'strategy-by'),[['year','true'],['month','false'],['day','false']]);
     assert.deepEqual(rowsOf(markup,'year'),[['2026 01-02 \u2013 12-22','+14.8%','+4.8%','+10.0%','\u221212.0%'],['2025 01-02 \u2013 12-31','+24.3%','+17.7%','+6.6%','\u221225.4%']]);
@@ -167,8 +176,9 @@ run('workbench_strategies',async()=>{
   });
   /* ---- those at work, each beside its own history ---- */
   const LOW=strategy('task-8','Low volatility 50',{state:'in_use',standing:'in use',forward:true,runs_as:'low'}),FILE_RUNS=strategy('try-9','Calm names',{state:'in_use',standing:'in use',forward:true,file:true,against:'Equal-weight benchmark',runs_as:'file.calm'});
-  const as=(one,id)=>({...one,strategy_package_id:id}),cardOf=(markup,name)=>words(partOf(markup,name).replace(/^[^>]*>/,'').replace(/<figure[^]*?<\/figure>/g,' '));
-  const lineOf=markup=>words((markup.split('<div class="page-said" data-part="since">')[1]||'').split('</div>')[0]),cards=markup=>markupNodes(markup).filter(n=>hasClass(n,'page-card')).map(n=>n.attrs['data-part']);
+  const told=markup=>markup.replace(/<button[^>]*strategy-days[^]*?<\/button>/g,''); // the way to each day apart
+  const as=(one,id)=>({...one,strategy_package_id:id}),cardOf=(markup,name)=>words(partOf(told(markup),name).replace(/^[^>]*>/,'').replace(/<figure[^]*?<\/figure>/g,' '));
+  const lineOf=markup=>words((told(markup).split('<div class="page-said" data-part="since">')[1]||'').split('</div>')[0]),cards=markup=>markupNodes(markup).filter(n=>hasClass(n,'page-card')).map(n=>n.attrs['data-part']);
   const zh=r=>{vm.runInContext("I18N.set('zh-CN');",r.c);return r;},amber=markup=>markupNodes(markup).filter(n=>hasClass(n,'state-mark')&&hasClass(n,'is-watch')).length;
   await check('two or more at work stand in one list under the course of the one in view, the one below its history before the rest with the one amber mark, each with its days, its last month in its range, its fall and its state',async()=>{
     const four=[as(IN_LINE,'low'),BELOW,as(FEW,'file.calm'),as(UNREAD,'gone')],held={strategies:[RUNS,LOW,FILE_RUNS,PASSED],work:four},markup=await reader(held).open(),table=partOf(markup,'at_work');

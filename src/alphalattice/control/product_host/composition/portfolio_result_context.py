@@ -285,21 +285,23 @@ def position_summary(
     }
 
 
-def installed_source_binding(workspace: Path, manifest: ResearchWorkspaceManifest) -> str | None:
-    """The research input the installed strategy's lifecycle authority was built on, if kept.
+def installed_source(
+    workspace: Path, manifest: ResearchWorkspaceManifest
+) -> LifecyclePortfolioAuthority | None:
+    """The installed strategy's lifecycle authority, which names the research input it was built on.
 
     Args:
         workspace: The Host's workspace.
         manifest: Its research workspace manifest.
 
     Returns:
-        The input's binding hash, or None when no installed authority is kept.
+        The authority, or None when none is kept or can be read.
     """
     try:
         installed = installed_authority(workspace, manifest)
     except (ValueError, OSError, KeyError):
         return None
-    return None if installed is None else str(installed[1].input_binding_hash)
+    return None if installed is None else installed[1]
 
 
 def installed_authority(
@@ -417,10 +419,11 @@ def installed_temporal_statements(
     Returns:
         The statements, none when the installed input or its Panel is not kept.
     """
-    binding = installed_source_binding(workspace, manifest)
-    if binding is None:
+    if (source := installed_source(workspace, manifest)) is None:
         return ()
-    scope = binding_temporal_scope(workspace, binding, window_start=start, window_end=end)
+    scope = binding_temporal_scope(
+        workspace, str(source.input_binding_hash), window_start=start, window_end=end
+    )
     return tuple(scope.get("statements", ())) if scope.get("status") == "RECORDED" else ()
 
 

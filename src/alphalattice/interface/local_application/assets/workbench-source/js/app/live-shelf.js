@@ -52,11 +52,18 @@ const LiveShelf = (() => {
   }
   const asks = (all) => lines(all.map((one) => [one, btnAttrs(icon('copy'), 'copy-text', one, 'icon-btn', html`aria-label="${say('copy')}" data-tip="${say('copy')}"`)]));
   const figure = (x) => html`<div class="plugin-figure"><div><small>${say('you_ask')}</small><p>${x.asks[0]}</p></div>${icon('arrow')}<div class="plugin-answer"><small>${say('you_get')}</small>${picture(x.picture, x.says)}</div></div>`;
+  /* Why one of the workspace's own models cannot be put to use yet: a check it fails, or no trial of it that passed. */
+  const barred = (kind, x) => kind === 'model' && x.own && !x.on && !x.switch;
+  function bar(x) {
+    const {value, error} = Researches.checked(), own = value?.models.find((one) => one.model_id === x.id), failed = own?.contract?.findings.find((one) => one.code);
+    if (error && !value) return unread(error);
+    return value ? html`<p>${!own?.contract ? say('model_unread') : failed ? say('model_fails', {check: say('check_' + failed.check)}) : say(x.trial ? 'model_trial_failed' : 'model_untried')}</p>` : Board.held();
+  }
   /* The page a part of a kind has of its own. */
   const AWAY = {strategy: 'strategies', factor: 'factor', model: 'alpha', source: 'data'};
   function facts(kind, x, days) {
     const made = x.own || kind === 'strategy' && x.file ? 'own' : ['source', 'app'].includes(kind) ? '' : 'ours', plain = ['built_in', 'own'].includes(x.state);
-    const known = [[say('kind'), say('kind_' + kind)], x.family && [say('family'), t(Board.KINDS.family.words + x.family)], x.takes?.length && [say('takes'), x.takes.map((one) => say('takes_' + one.toLowerCase())).join(I18N.zh ? '\u3001' : ', ').replace(/^./, (one) => one.toUpperCase())], made && [say('source'), say('state_' + (made === 'own' ? 'own' : 'built_in'))], x.state && !plain && [say('state'), say('state_' + x.state)], verdict(x) && [say('judged'), verdict(x)]].filter(Boolean);
+    const known = [[say('kind'), say('kind_' + kind)], x.family && [say('family'), t(Board.KINDS.family.words + x.family)], x.takes?.length && [say('takes'), x.takes.map((one) => say('takes_' + one.toLowerCase())).join(I18N.zh ? '\u3001' : ', ').replace(/^./, (one) => one.toUpperCase())], made && [say('source'), say('state_' + (made === 'own' ? 'own' : 'built_in'))], x.state && !plain && [say('state'), say('state_' + x.state)], verdict(x) && [say('judged'), verdict(x)], x.trial && [say('trial'), html`<span class="num">${LiveToday.dayOnly(x.trial.at)}</span> \u00b7 ${t('workbench.page.judged_' + (x.trial.passed ? 'passed' : 'failed'))}`]].filter(Boolean);
     const used = kind === 'tool' && x.uses !== null ? part(say('last_days', {n: count(days)}), kv([[say('used'), counted(x.uses, 'uses')]], 'side-props')) : '';
     return html`<aside class="plugin-side">${part(say('facts'), kv(known, 'side-props'))}${used}${AWAY[kind] ? link(say('to_' + kind), AWAY[kind], 'text-btn') : ''}</aside>`;
   }
@@ -75,7 +82,7 @@ const LiveShelf = (() => {
     return {};
   }
   function one({kind, x}, days, methods) {
-    const body = [x.picture && figure(x), x.asks?.length && part(say('asks'), asks(x.asks)), kind === 'factor' && !x.own && !x.capability && part(say('how'), html`<p>${LiveFactors.worked({factor: x.id})}</p>`), x.methods?.length && part(say('methods'), worked(x.methods, methods)), (x.reads || x.writes) && part(say('may'), may(x)), x.unfit && part(say('unfit'), html`<p>${x.unfit}</p>`), x.entries && part(say('contents'), entries(x.entries)), x.capability && LivePlugins.form(x.id)].filter(Boolean);
+    const body = [barred(kind, x) && part(say('barred'), bar(x)), x.picture && figure(x), x.asks?.length && part(say('asks'), asks(x.asks)), kind === 'factor' && !x.own && !x.capability && part(say('how'), html`<p>${LiveFactors.worked({factor: x.id})}</p>`), x.methods?.length && part(say('methods'), worked(x.methods, methods)), (x.reads || x.writes) && part(say('may'), may(x)), x.unfit && part(say('unfit'), html`<p>${x.unfit}</p>`), x.entries && part(say('contents'), entries(x.entries)), x.capability && LivePlugins.form(x.id)].filter(Boolean);
     return html`<div class="page-column is-thing"><div class="plugin-open"><div>${body}</div>${facts(kind, x, days)}</div></div>`;
   }
 

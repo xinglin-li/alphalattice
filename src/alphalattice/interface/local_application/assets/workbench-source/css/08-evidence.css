@@ -255,7 +255,7 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
 /* The lane in transition (2026-09-22): the same book's next reading or report is on its way and what
    is painted is the previous one -- it dims after 300 ms and takes no clicks; it never collapses. */
 .es-page .lane-main { transition: opacity var(--dur-1) var(--curve-move); }
-.es-page .lane-main[aria-busy="true"], :is(.holdings-page, .performance-page)[aria-busy="true"] { opacity: var(--opacity-faded); pointer-events: none; transition: opacity var(--dur-2) var(--curve-move) var(--dur-3); }
+.es-page .lane-main[aria-busy="true"], .holdings-page[aria-busy="true"] { opacity: var(--opacity-faded); pointer-events: none; transition: opacity var(--dur-2) var(--curve-move) var(--dur-3); }
 
 /* The Review (E2): one banner over the columns when a person must review; the findings and the
    issues as tables grouped by issuer -- a group's row names it and counts it, a row's first cell
@@ -308,8 +308,6 @@ button.question-row { width: 100%; text-align: left; } /* a question is the way 
   .es-measures > .stat:last-child { border-right: 0; }
 }
 /* the Data figures carry dates and sizes -- two a line under the narrow lane, not three */
-@container (width < 640px) {
-}
 .es-measures .meter { --meter-max: 100%; }
 /* A one-line list (rule R2): the title and its words on one line, the words cut with
    an ellipsis (the whole sentence on hover), the row 36 px; the lead sits on the line. */

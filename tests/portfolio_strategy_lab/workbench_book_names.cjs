@@ -42,7 +42,7 @@ function fixture(viewsSource = read('live-views'), saved = entries) {
     PAGES: {}, ACTIONS: {}, ROUTES: {history: ['Workspace', 'History'], books: ['Evidence', 'Books'], evidence: ['Evidence', 'Evidence']},
     Window: {render() {}, inspectorMode: () => '', openInspector: value => inspectors.push(value), focusAfterPaint() {}, clearDetailTrail() {}},
     Inspect: {resetWindow() {}, selectObservation() {}, reopenFromAddress() {}},
-    LiveResearch: {ready() {}}, LiveStudy: {pages: new Set()}, LiveTasks: {open() {}, select() {}},
+    LiveResearch: {ready() {}}, LiveStudy: {pages: new Set(), placed: () => null}, LiveTasks: {open() {}, select() {}},
     LiveActivity: {logLines: () => []}, onDesk: () => route.has('desk'), OFF_DESK: {},
     html: () => '', t: key => key,
     fetch: async url => {

@@ -37,23 +37,24 @@ const LiveStrategies = (() => {
   /* Its line beside the index over one of its spans, and the spans to choose from. Under the line stand how it was judged and
    * the days it is of, unless they are the whole and the page has said it (`said`); the days it ran are no backtest, and one with
    * an update leads to what it held. `under` is what stands in a lower field of the same days. */
-  function drawn(x, v, {under = '', said = false} = {}) {
+  function drawn(x, v, {under = '', said = false, ended = true, tall = false} = {}) {
     const ran = v?.result?.line || [], spans = [...x.spans, ...(ran.length > 1 ? [{name: say('since'), line: ran, key: RAN}] : [])];
     if (!spans.length) return null;
-    const keyOf = (span) => span.key || span.name, shown = spans.find((span) => keyOf(span) === S.span) || x.spans.at(-1) || spans[0], {line} = shown;
+    const keyOf = (span) => span.key || span.name, shown = spans.find((span) => keyOf(span) === S.span) || x.spans.at(-1) || spans[0], {line} = shown, names = [x.name, shown.key === RAN ? S.value.names[1] : x.against];
     const ways = new Map(shown.key === RAN ? (LiveHistory.ran(x.key) || []).map((one) => [one.day, one.way]) : []), go = (i) => { const [page, extra] = ways.get(line[i].date) || []; return page && {word: say('that_day'), page, extra: {...extra, list: ''}}; };
-    return {led: Chart.led(line), ends: line.at(-1), lengths: spans.length > 1 ? Board.choose(say('span'), 'strategy-span', keyOf(shown), spans.map((span) => [keyOf(span), span.name])) : '',
-      picture: Chart.lines(`${x.key}:${keyOf(shown)}:${under}`, {line, names: [x.name, shown.key === RAN ? S.value.names[1] : x.against], ...marked(line, shown.key === RAN || shown === x.spans.at(-1)), under, go, label: x.name, monthly: S.value.grain === 'month', beside: said && shown === x.spans.at(-1) ? '' : html`<span class="plot-beside">${Board.judged({...x.judged, from: line[0].date, to: line.at(-1).date})}${shown.key === RAN ? '' : html`<span>${x.basis.join(' \u00b7 ')}</span>`}</span>`})};
+    return {led: Chart.led(line), names, ends: line.at(-1), lengths: spans.length > 1 ? Board.choose(say('span'), 'strategy-span', keyOf(shown), spans.map((span) => [keyOf(span), span.name])) : '',
+      picture: Chart.lines(`${x.key}:${keyOf(shown)}:${under}`, {line, names, ended, tall, ...marked(line, shown.key === RAN || shown === x.spans.at(-1)), under, go, label: x.name, monthly: S.value.grain === 'month', beside: said && shown === x.spans.at(-1) ? '' : html`<span class="plot-beside">${Board.judged({...x.judged, from: line[0].date, to: line.at(-1).date})}${shown.key === RAN ? '' : html`<span>${x.basis.join(' \u00b7 ')}</span>`}</span>`})};
   }
-  /* Its course beside the index, with how far it stood below its own peak. */
+  /* Its course beside the index, with how far it stood below its own peak: what each came to over the span stands at the head, so its
+   * line ends on its name alone; with no card beside it, it is the picture the page is of. */
   function course(x, v, lined = true) {
-    const one = drawn(x, v, {under: 'fall', said: true});
-    return one ? Board.card('line', {name: say('returns'), lined, value: one.led, note: say('ahead'), tools: one.lengths}, one.picture) : '';
+    const one = drawn(x, v, {under: 'fall', said: true, ended: 'name', tall: lined});
+    return one ? Board.card('line', {name: say('returns'), lined, value: one.led, note: [say('ahead'), ...[one.ends.ours, one.ends.index].map((part, i) => `${one.names[i]} ${signedShare(part)}`)].join(' \u00b7 '), tools: one.lengths}, one.picture) : '';
   }
   /* Cards that share a row where both have room; one alone has the whole of it. */
   const row = (...cards) => { const there = cards.filter((one) => !isBlank(one)); return there.length ? html`<div class="page-cards is-halves">${there}</div>` : ''; };
   /* Its course, and from its twentieth day in use how it has gone since at the left of it, the two pictures at one height. */
-  function led(x, v) { const since = LiveWatch.card(x), whole = course(x, v, isBlank(since)); return isBlank(since) ? whole : html`<div class="page-cards is-led">${since}${whole}</div>`; }
+  function led(x, v) { const since = LiveWatch.card(x, eachDay(x, v)), whole = course(x, v, isBlank(since)); return isBlank(since) ? whole : html`<div class="page-cards is-led">${since}${whole}</div>`; }
   /* How steadily it was ahead: what each month came to above the index, and what the year up to each day did. */
   function steady(x) {
     const index = x.against;
@@ -73,8 +74,16 @@ const LiveStrategies = (() => {
     return [{key: 'when', word: t('workbench.page.history_day'), say: (row) => row.day, by: (row) => row.day}, ...sides(S.value.names[1], of).map((x) => ({...x, by: undefined, least: x.key === 'index' ? 1 : undefined})), ...MOVES.map(kind),
       {key: 'review', word: LiveToday.say('review'), say: (row) => row.verdict ? Board.state(TONES[row.verdict.tone], t('report.' + row.verdict.word, row.verdict.slots)) : row.waits ? LiveToday.unfinished({review: row.waits}) : ''}];
   }
+  /* The days it has run, the newest first: undefined while they are read. */
+  const settled = (x, v) => x.forward && v?.result?.days || [];
+  function daysOf(x, v) {
+    const ran = x.forward ? LiveHistory.ran(x.key) : [];
+    return ran && [...ran, ...settled(x, v).filter(({date}) => !ran.some((row) => row.day === date)).map(({date}) => ({day: date}))].sort((a, b) => b.day.localeCompare(a.day));
+  }
+  const byDay = (x, v) => { const days = x.forward ? daysOf(x, v) : []; return !days || days.length > 0; }; // not read yet, or not to be read, it is told there
+  const eachDay = (x, v) => byDay(x, v) ? btn(say('each_day'), 'strategy-days', '', 'text-btn') : '';
   function periods(x, v) {
-    const ran = x.forward ? LiveHistory.ran(x.key) : [], own = x.forward && v?.result?.days || [], days = ran && [...ran, ...own.filter(({date}) => !ran.some((row) => row.day === date)).map(({date}) => ({day: date}))].sort((a, b) => b.day.localeCompare(a.day)), kinds = [...['year', 'month'].filter((kind) => x.periods[kind].length), ...(x.forward && (!days || days.length) ? ['day'] : [])];
+    const own = settled(x, v), days = daysOf(x, v), kinds = [...['year', 'month'].filter((kind) => x.periods[kind].length), ...(byDay(x, v) ? ['day'] : [])];
     if (!kinds.length) return '';
     const kind = kinds.includes(S.by) ? S.by : kinds[0], tools = Board.choose(say('by'), 'strategy-by', kind, kinds.map((one) => [one, say('by_' + one)])), label = say('by_' + kind), card = (table) => Board.card('periods', {name: t('workbench.page.holdings_performance'), ic: 'calendar', tools}, table);
     if (kind === 'day') return card(DataTable.render('day', {label, rows: days === undefined ? null : days || [], key: (row) => row.update || row.day, plain: true, columns: dayColumns(own), open: (row) => row.way && {page: row.way[0], extra: row.way[1]}, empty: days ? '' : LiveHistory.failed()}));
@@ -159,7 +168,7 @@ const LiveStrategies = (() => {
     if (lone) return html`${head}<div class="page-column">${lone}${v ? every(v.strategies, {}) : ''}${v ? Board.lost(v.lost) : ''}${again}</div>`;
     if (!v?.strategies.length) { const working = LiveWatch.table([]); return html`${head}${working && html`<div class="page-column">${working}</div>`}${v ? Board.lost(v.lost) : ''}${again || (working ? '' : emptyState(say('none'), '', 'page-empty', '', {ask: say('none_ask')}))}`; } // one at work has its own answer
     const x = chosen(v.strategies), day = running(x), book = Data.today().loading ? {} : bookOf(x, day), held = book.value?.status === 'COMPANIES' ? book.value : book.value || book.error ? {} : null, standing = html`<span class="page-running${x.forward ? '' : ' is-still'}">${x.standing}</span>${Board.judged(x.judged)}<span>${x.basis.join(' · ')}</span>`;
-    return html`${head}<div class="page-column">${Board.title(x.name, standing, html`${others(v.strategies, x)}${holdings(x)}`)}<div class="page-said">${x.said}</div>${LiveWatch.line(x)}${Board.strip(x.opened.filter((f) => f.key !== 'turnover').map((f) => ({name: f.name, value: f.value, tone: tone(f), note: f.note, tip: f.meaning})), x.name, true)}
+    return html`${head}<div class="page-column">${Board.title(x.name, standing, html`${others(v.strategies, x)}${holdings(x)}`)}<div class="page-said">${x.said}</div>${LiveWatch.line(x, eachDay(x, day))}${Board.strip(x.opened.filter((f) => f.key !== 'turnover').map((f) => ({name: f.name, value: f.value, tone: tone(f), note: f.note, tip: f.meaning})), x.name, true)}
       ${Panel.beside(led(x, day), about(x))}${LiveWatch.table(v.strategies, x)}${row(holds(x, held), recent(x, day, held))}${steady(x)}${periods(x, day)}${every(v.strategies, x)}${Board.lost(v.lost)}${again}${Panel.follow({tables: ['holds'], read: (key) => opened(x, day, held, key)})}</div>`;
   }
   /* The strategy the first page leads with, the one its day is of, read once the day has come: undefined while on its way, null
@@ -174,6 +183,6 @@ const LiveStrategies = (() => {
   const below = () => S.value || S.error ? LiveWatch.below(S.value?.strategies || []) : []; // once the strategies are read, by whose names they are told, or cannot be
   /* All of them, as the comparison reads them. */
   const all = () => { read(); return S; };
-  return {shows, page, standing, first, below, all, failed, drawn, table, observe: () => { if (shows()) read(); }, again: () => { S.again++; patchMain(); }, span: set('span'), by: set('by'),
+  return {shows, page, standing, first, below, all, failed, drawn, table, observe: () => { if (shows()) read(); }, again: () => { S.again++; patchMain(); }, span: set('span'), by: set('by'), days: () => { set('by')('day'); jumpTo('[data-part="periods"]'); },
     choose: (key) => { S.span = ''; replaceHash({strategy: key}); patchMain(); }};
 })();

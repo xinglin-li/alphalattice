@@ -13,7 +13,6 @@ const Lab = (() => {
     // A shared PLAN beside a dirty draft is inspected, not adopted over it.
     $$('[data-action="research-adopt-shared"]').forEach((x) => (x.textContent = t('Inspect and adopt')));
     $$('[data-action="research-shared-dismiss"]').forEach((x) => (x.textContent = t('Keep my draft')));
-    if (Inspect.lens === 'declaration') Inspect.refreshLens();
     Controls.sync();
   }
   function onYamlInput(e) {

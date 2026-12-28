@@ -59,6 +59,7 @@ const Researches = (() => {
   }
   /* What AlphaLattice is made of; whether a part is in use and how often it was used move with the work. */
   const plugins = () => ask('/api/workbench/plugins?' + new URLSearchParams({language: I18N.zh ? 'zh' : 'en'}));
+  const checked = () => held('/api/models'); // the checks each model passes, which run its fits: asked for where one of them bars it
   const directions = () => ask('/api/tools/directions'); // what the person said of how research should go
   /* The last move of a work under way that has been still for so long: the Host may call it finished by now, with nothing in the feed. */
   const stilled = new Map(), still = (id) => {
@@ -149,5 +150,5 @@ const Researches = (() => {
   }
   /* How many were tried and how many of them pass, on every page in the same words. */
   const tally = (n, passed) => say('row', {n: count(n), passed: count(passed)});
-  return {QUIET, held, reading, tally, all, words, judged, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
+  return {QUIET, held, reading, tally, all, words, judged, one, tried, beside, models, factor, factors, record, directions, team, member, plugins, checked, entry, steps, step, walked, days, told, moved, again, keyOf, LOOSE, kindOf, endedAs, markOf, wordOf, yearOf, WHOLE_YEAR, stateOf, nameOf, scoreOf, alike, markSaid, share, plain, excessOf, excess, robust, month, months, years, span, biased, heading, say};
 })();

@@ -97,8 +97,7 @@ const LiveTries = (() => {
   const among = (kind) => (x) => kind === 'all' || kindOf(x) === kind;
   const kindIn = (tries) => APART.includes(S.kind) && !tries.some(among(S.kind)) ? 'all' : S.kind;
   /* A study's results stand on their own page. */
-  const PAGE_OF = {'factor.screening-development': ['factor', 'test'], 'alpha.model-development': ['alpha', 'study'], 'risk.covariance-development': ['risk', 'study']};
-  const studyOf = (x) => { const [page, key] = PAGE_OF[x.method]; return {page, extra: {[key]: x.task}}; };
+  const studyOf = (x) => { const [page, key] = LiveRecord.placeOf(x.method); return {page, extra: {[key]: x.task}}; };
   const ORDER = ['passed', 'untold', 'repeats', 'failed', 'short', 'running', 'queued', 'none', 'elsewhere', 'lost', 'stopped'];
   /* `row` is the research in view and `one` its tries; a table whose research or tries are still read holds their place. */
   function table(rows = [], row = null, one = null) {
@@ -116,7 +115,7 @@ const LiveTries = (() => {
     const research = rows.length > 1 ? picker('researchPick', rows.map((x) => ({value: Researches.keyOf(x), title: titleOf(x), meta: Researches.tally(x.tried, x.passed_today)})), {action: 'research-choose', selected: Researches.keyOf(row), label: say('research')}) : '';
     const top = one && best(one), n = (kind) => tries?.filter(among(kind)).length, kind = kindIn(tries || []), kinds = Board.choose(say('ended'), 'tries-show', kind, [['all', say('all'), n('all')], ...['passed', 'failed', ...apart(tries || []).map(([one]) => one)].map((one) => [one, t('workbench.page.judged_' + one), n(one)])]);
     return DataTable.render('tries', {label: say('name'), rows: tries && tries.filter(among(kind)), key: (x) => x.trial, columns, order: ['t'], unit: say('unit'), lead: html`${research}${kinds}`, find: {word: say('find'), of: (x) => `${nameOf(x)} ${x.idea || ''}`},
-      open: (x) => PAGE_OF[x.method] && x.task ? studyOf(x) : waits(x) ? null : {}, ink: (x) => inkOf(x, DataTable.ticked('tries'), top), ring: falls, compare: 'tries-compare', among: judged, empty: html`<p class="page-none">${say('no_such')}</p>`});
+      open: (x) => LiveRecord.placeOf(x.method) && x.task ? studyOf(x) : waits(x) ? null : {}, ink: (x) => inkOf(x, DataTable.ticked('tries'), top), ring: falls, compare: 'tries-compare', among: judged, empty: html`<p class="page-none">${say('no_such')}</p>`});
   }
   /* The one colour of a try wherever it stands: its dot's in the picture, or while it is ticked its own among the few compared. */
   const INKS = ['var(--try-1)', 'var(--try-2)', 'var(--try-3)', 'var(--try-4)', 'var(--try-5)'];

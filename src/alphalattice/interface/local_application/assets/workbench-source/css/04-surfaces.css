@@ -16,14 +16,14 @@
   color: var(--muted);
 }
 /* Stack gaps depend on neighbouring content rather than markup spacing classes; every stacking body joins this shared rule. */
-:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + * { margin-top: var(--stack-text); }
-:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading], .banner > .grow, .review-banner-words) > * + :is(.button, .text-btn, .flow, .ui-segments, .actions) { margin-top: var(--stack-control); }
-:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(* + :is([data-box], [data-stack-box], .panel, .subpanel, .verdict, .review-stage, .card-list, .table-scroll, table, .kv, .term-list, .stat-strip, .banner, .note-line, .refusal, .section-empty, .choice-list, .code-block, pre, details, .field, .form-grid, .feature-row, .list-row, .grid-2, .diff-header, .tp-identity, article, .team-current-states), :is([data-box], [data-stack-box], .panel, .subpanel, .verdict, .review-stage, .card-list, .table-scroll, table, .kv, .term-list, .stat-strip, .banner, .note-line, .refusal, .section-empty, .choice-list, .code-block, pre, details, .field, .form-grid, .feature-row, .list-row, .grid-2, .diff-header, .tp-identity, article, .team-current-states) + *) { margin-top: var(--stack-box); }
-:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + :is(h2, h3, h4, .panel-head) { margin-top: var(--stack-heading); }
+:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + * { margin-top: var(--stack-text); }
+:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading], .banner > .grow, .review-banner-words) > * + :is(.button, .text-btn, .flow, .ui-segments, .actions) { margin-top: var(--stack-control); }
+:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(* + :is([data-box], [data-stack-box], .panel, .subpanel, .verdict, .review-stage, .card-list, .table-scroll, table, .kv, .term-list, .stat-strip, .banner, .note-line, .refusal, .section-empty, .choice-list, .code-block, pre, details, .field, .form-grid, .feature-row, .list-row, .grid-2, .diff-header, .tp-identity, article, .team-current-states), :is([data-box], [data-stack-box], .panel, .subpanel, .verdict, .review-stage, .card-list, .table-scroll, table, .kv, .term-list, .stat-strip, .banner, .note-line, .refusal, .section-empty, .choice-list, .code-block, pre, details, .field, .form-grid, .feature-row, .list-row, .grid-2, .diff-header, .tp-identity, article, .team-current-states) + *) { margin-top: var(--stack-box); }
+:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + :is(h2, h3, h4, .panel-head) { margin-top: var(--stack-heading); }
 /* A part that opens with a heading takes the heading's step: what is seen under its neighbour is the heading. */
-:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + :is(section, div):not([data-box], [data-stack-box], .panel, .subpanel):has(> :is(h2, h3, h4, .panel-head):first-child) { margin-top: var(--stack-heading); }
-:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(h2, h3, h4) + * { margin-top: var(--stack-text); }
-:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .detail-section > div, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(.group-head, .panel-head, .table-toolbar, .form-label) + * { margin-top: 0; }
+:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > * + :is(section, div):not([data-box], [data-stack-box], .panel, .subpanel):has(> :is(h2, h3, h4, .panel-head):first-child) { margin-top: var(--stack-heading); }
+:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(h2, h3, h4) + * { margin-top: var(--stack-text); }
+:is(.panel-body, .panel.pad, .dialog-body, .es-page, .team-scene, .lane-main, .controls-content, .inspector-section, .subpanel, .reading-pane-body, .section-empty, .lab-guide-option, .form-group, .overview-main, .first-use, [data-overview=reading]) > :is(.group-head, .panel-head, .table-toolbar, .form-label) + * { margin-top: 0; }
 /* A figure's owner marks a caption beside a box or compound field. The marker describes
    their stack relation and gives no material to the figure or its structural wrappers. */
 figure[data-stack-caption] { row-gap: var(--stack-box); }
@@ -767,9 +767,6 @@ button.status-row:focus-visible { outline-offset: var(--focus-ring-inset); }
   line-height: var(--style-aside-leading);
   white-space: nowrap;
 }
-.performance-surface .stat-strip {
-  margin: 0;
-}
 .chart-tooltip .muted {
   font-size: var(--style-aside-size);
   line-height: var(--style-aside-leading);
@@ -830,15 +827,6 @@ button.status-row:focus-visible { outline-offset: var(--focus-ring-inset); }
   }
 .editor-statusbar>.mono {
     display: none;
-  }
-.performance-surface .stat-strip {
-    grid-template-columns: var(--grid-2);
-  }
-.performance-surface .stat {
-    border-color: var(--line);
-  }
-.performance-surface .stat-value {
-    margin-top: var(--space-05);
   }
 .stat-strip .stat:nth-child(2) {
     border-right: 0;
@@ -1025,6 +1013,8 @@ body[data-page] #main :is(.table-foot, .table-note) { padding-inline: 0; }
 :is(.c-num, .c-const) { color: var(--muted); }
 .c-cmt { color: var(--muted); }
 .data-table { width: 100%; min-width: var(--table-min); border-collapse: separate; border-spacing: 0; white-space: nowrap; font: var(--style-text-size)/var(--style-text-leading) var(--font-ui); background: transparent; }
+/* In a panel at the side it has the panel's width, and its words go on under themselves. */
+:is(#inspector, .reading-pane) .data-table { min-width: 0; }
 /* A table takes the ground it stands on, the lane or a box (the user, 2026-09-23: a table painted the
    lane's colour stood in a white box as a grey block ringed with white) */
 .data-table th { padding: var(--space-2); text-align: left; vertical-align: bottom; font: var(--weight-strong) var(--style-text-size)/var(--style-text-leading) var(--font-ui); letter-spacing: 0; text-transform: none; color: var(--text); background: transparent; border-bottom: 1px solid var(--line); }
@@ -1141,15 +1131,6 @@ body[data-page] .stat-value {
     line-height: var(--style-figure-leading);
   }
 }
-/* No nested rounded container around an existing performance summary. */
-body[data-page] .performance-surface .stat-strip {
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  margin-top: 0;
-}
 /* Theater: one composition, a crisp optical object, factual work remains in the foreground. */
 :is(.panel-head) {
   padding: var(--inset-card) var(--inset-card) 0;
@@ -1201,11 +1182,6 @@ body[data-page] .performance-surface .stat-strip {
   :nth-child(n + 2 of :not(template, script, style, [hidden]))
 ) {
   margin-top: var(--gap-block);
-}
-/* A long saved-object name or identifier breaks inside its own column, never across the next. */
-body[data-page][data-reading][data-work-first] .performance-surface .stat-strip {
-  padding-top: var(--space-4);
-  padding-bottom: var(--space-4);
 }
 /* A box after a row of controls keeps its gap, whatever page composes them (the user's reading,
    2026-09-22: a pill button sat on the verdict box; the rule was prose until now). */

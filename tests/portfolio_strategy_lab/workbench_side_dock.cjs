@@ -33,7 +33,7 @@ run('workbench_side_dock', async () => {
     const at={},lit=(page,extra='')=>{const c=localizedContext('en');c.setRoute('#page='+page+extra);c.probe.app.page=page;return drawn(c).rows.filter(r=>r.lit);};
     for(const page of Object.keys(makeContext({hash:'#page=overview'}).probe.ROUTES)){const one=lit(page);assert.equal(one.length,1,page+' lights '+JSON.stringify(one));(at[one[0].at]??=[]).push(page);}
     assert.deepEqual(at.overview,['overview']);
-    for(const [entry,pages] of Object.entries({requests:['requests','goals','tasks','history','report'],evaluation:['evaluation'],members:['members'],'portfolio-studies':['lab','compare'],alpha:['models','risk'],strategies:['performance'],portfolio:['portfolio'],evidence:['team-committee','handoff'],data:['issues'],settings:['storage','upgrade']}))
+    for(const [entry,pages] of Object.entries({requests:['requests','goals','tasks','history','report'],evaluation:['evaluation'],members:['members'],'portfolio-studies':['lab','compare'],alpha:['alpha'],strategies:['strategies'],portfolio:['portfolio'],evidence:['team-committee','handoff'],data:['issues'],settings:['storage','upgrade']}))
       for(const page of pages) assert.ok(at[entry].includes(page),page+' stands under '+entry);
     assert.equal(lit('portfolio','&list=changes')[0].at,'changes','what the day changed has its own');
     counts.placed_pages=Object.values(at).flat().length;

@@ -402,6 +402,7 @@ def _models(operations: _PortfolioOperationsCore, language: Language) -> Iterato
             "name": row["model_id"],
             "says": _word("own_model", language),
             "own": True,
+            "trial": row["trial"],
             **_switched(row["state"] == "ACTIVE", row["next_requests"]),
             **_of("own_model", language, row["model_id"], "scores", "ranks"),
         }

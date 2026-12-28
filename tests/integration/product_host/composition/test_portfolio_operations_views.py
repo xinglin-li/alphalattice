@@ -506,11 +506,11 @@ const assert=require('node:assert/strict');const {chromium}=require('playwright-
     day+': each share before and now is the one its own sealed update records');
    assert.ok(Object.keys(moved).length,day+': something changed');
    // A page of the same group keeps the day, and never shows another.
-   await page.evaluate(()=>window.AlphaLattice.navigate('performance'));
-   await page.waitForSelector('.performance-page:not([aria-busy])');
+   await page.evaluate(()=>window.AlphaLattice.navigate('compare'));
+   await page.waitForFunction(()=>window.AlphaLattice.data.raw()?.forward_holdings);
    const kept=await page.evaluate(()=>[window.AlphaLattice.data.today().value.date,
     window.AlphaLattice.data.raw().forward_holdings.entry_session]);
-   assert.deepEqual(kept,[day,day],'Performance stands at the same day');
+   assert.deepEqual(kept,[day,day],'the comparison stands at the same day');
   }
   assert.deepEqual(failures,[]);console.log('Each list tells its own day');
  } finally {await browser.close();}

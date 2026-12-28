@@ -8,8 +8,6 @@ Object.assign(ACTIONS, {
   'quick-open': () => Inspect.openQuick(),
   'quick-pick': (v) => Inspect.commandPick(v),
   'focus-toggle': () => Inspect.toggleFocus(),
-  'proof-open': (key) => Inspect.openLens(key),
-  'proof-close': () => Inspect.closeLens(true),
   context: () => navigate('settings', {row: 'settingsWorkspace'}), // the workspace is named on Settings
   'research-map': () => Inspect.researchMap(),
   'tools-menu': toolsMenu,
@@ -111,6 +109,7 @@ const PRODUCT_ACTIONS = {
     'watch-again':()=>LiveWatch.again(),
     'strategy-span':key=>LiveStrategies.span(key),
     'strategy-by':key=>LiveStrategies.by(key),
+    'strategy-days':()=>LiveStrategies.days(),
     'strategy-choose':key=>LiveStrategies.choose(key),
     'strategies-compare':keys=>navigate('alpha-compare',{kind:'strategies',chosen:keys}), // the ticked ones, the first the one the others are read against
     'record-kind':kind=>LiveRecord.kind(kind),
@@ -138,7 +137,6 @@ const PRODUCT_ACTIONS = {
     'goal-first-use-stop':()=>LiveGoals.stopFirstUse(), // the first use's one Stop
     'activation-confirm':v=>LiveActivation.confirm(v), // a strategy run forward from its book, or stopped
     'activation-commit':()=>LiveActivation.commit(),
-    'activation-read':()=>LiveActivation.read(),
     'book-controls':value=>LiveActivation.controls(value),
     'book-plan':value=>LiveTasks.previewRequest(JSON.parse(value)),
     'research-update-enable':()=>Settings.setUpdate(true), // the daily update for every strategy that runs forward
@@ -151,12 +149,6 @@ const PRODUCT_ACTIONS = {
     'ranking-order':value=>LiveRanking.order(value),
     'ranking-whole':key=>LiveRanking.whole(key), // all of a long part of a model
     'ranking-again':()=>LiveRanking.again(),
-    'model-open':id=>LiveModels.open(id), // a model's review packet
-    'models-list':()=>LiveModels.list(),
-    'models-refresh':()=>LiveModels.refresh(),
-    'models-page':way=>LiveModels.turn(way),
-    'model-confirm':value=>LiveModels.confirm(value), // a person's activation or deactivation, as the Host offers it
-    'model-commit':()=>LiveModels.commit(),
     'plugin-kind':kind=>LiveShelf.kind(kind),
     'plugin-state':state=>LiveShelf.state(state),
     'plugin-turn':key=>LiveShelf.turn(key), // asks first
@@ -191,7 +183,6 @@ const PRODUCT_ACTIONS = {
     'workspace-current':()=>LiveWorkspace.current(),
     'study-catalog':()=>LiveStudy.catalog(),
     'study-open':id=>{rememberList(id,(key)=>'experiment:'+key);objectEntry('study:'+id);return LiveStudy.open(id,app.page);},
-    'alpha-compare-open':id=>navigate('alpha-compare',{study:id,alpha_left_task:id}), // law 132: the Alpha study's `Compare with…`
     'study-export':f=>LiveStudy.exportStudy(f),
     'study-factor-detail':id=>LiveStudy.factorDetail(id),
     'study-curate-preview':()=>LiveStudy.confirm('curate'),
@@ -203,15 +194,8 @@ const PRODUCT_ACTIONS = {
     'study-foundation-open':id=>{objectEntry('foundation:'+id);return LiveStudy.foundations(id);}, // an object opened from its list: one history entry, `<-` back to the list
     'study-foundation-draft':id=>LiveStudy.foundationDraft(id),
     'study-foundation-export':id=>LiveStudy.exportFoundation(id),
-    'study-portfolio-draft':id=>LiveStudy.portfolioDraft(id),
     'study-alpha-comparison-run':()=>LiveStudy.alphaComparisonRun(),
     'study-alpha-comparison-export':()=>LiveStudy.exportAlphaComparison(),
-    'study-fold':i=>LiveStudy.fold(i),
-    'study-risk-preview':()=>LiveStudy.confirm('link'),
-    'study-risk-window-preview':()=>LiveStudy.confirm('link-window'),
-    'study-risk-links':id=>LiveStudy.links(id),
-    'study-risk-export':id=>LiveStudy.riskExport(id),
-    'study-risk-page':v=>LiveStudy.riskPage(v),
     'review-refresh':()=>LiveReview.refresh(),
     'review-current':()=>LiveReview.working(),
     'review-pin':v=>LiveReview.selectPublication(v), // a publication row pins it
@@ -381,20 +365,18 @@ const PRODUCT_ACTIONS = {
     'export-json': () => Data.exportStudy('json'),
     'export-series': () => Data.exportStudy('json'),
     'compare-export': () => Data.exportComparison(),
-    'portfolio-reports-refresh': () => Data.refreshRiskLinks(Data.subject()?.task_id),
-    'portfolio-risk-export': (hash) => LiveStudy.riskExport(hash, Data.subject()?.task_id),
     codex: () => copyText(JSON.stringify(currentContext(), null, 2) + '\n' + location.href),
 };
 // Only an addressed choice pauses the observer; automatic owner navigation stays independent.
 const NAVIGATION_ACTIONS = new Set([
-  'go', 'detail-back', 'facts', 'facts-open', 'record', 'proof-open', 'peek-open', 'inspector-tab',
-  'goal-list', 'goal-open', 'goal-evidence', 'goal-reference-retry', 'goal-continue', 'model-open', 'models-list', 'feature-research-open', 'feature-research-list',
+  'go', 'detail-back', 'facts', 'facts-open', 'record', 'peek-open', 'inspector-tab',
+  'goal-list', 'goal-open', 'goal-evidence', 'goal-reference-retry', 'goal-continue', 'feature-research-open', 'feature-research-list',
   'workspace-task', 'workspace-issue-open', 'workspace-version-open', 'workspace-current', 'workspace-stage',
-  'study-catalog', 'study-open', 'alpha-compare-open', 'study-foundations', 'study-foundation-open', 'study-factor-detail', 'study-risk-links', 'study-alpha-draft', 'study-portfolio-draft', 'study-foundation-draft',
+  'study-catalog', 'study-open', 'study-foundations', 'study-foundation-open', 'study-factor-detail', 'study-alpha-draft', 'study-foundation-draft',
   'day-report-review', 'day-report-parts', 'review-current', 'review-pin', 'review-live-item', 'review-source', 'review-step', 'review-next', 'review-use-task', 'review-role', 'review-read-cell', 'review-read-part', 'review-read-excerpts', 'review-questions', 'review-runs-all', 'review-use-packet',
   'verdict-day', 'verdict-desk',
   'tasks', 'task', 'task-result', 'task-page', 'task-scene', 'task-update-scene', 'task-review-scene', 'feature-definitions', 'feature-open-plan', 'activity-open',
-  'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'portfolio-tab', 'portfolio-performance', 'exact',
+  'team-open', 'team-select', 'team-actor', 'team-member-open', 'team-event', 'team-reveal', 'history-open', 'holding', 'exact',
   'research-inspect-shared', 'research-continue', 'research-portfolio-redraft',
 ]);
 /* What a press of these sends, or leads to and nothing else, changes the workspace: the actions, and the switches by their id. The example
@@ -402,15 +384,15 @@ const NAVIGATION_ACTIONS = new Set([
 const CHANGE_ACTIONS = new Set([
   'networkAccess', 'usageReading', 'researchUpdate', 'research-update-enable', 'storage-cap-set', 'upgrade-acknowledge',
   'goal-new', 'goal-edit', 'goal-save', 'goal-attach', 'goal-attach-save', 'goal-note', 'goal-note-save', 'goal-abandon', 'goal-abandon-commit', 'goal-first-use-stop', 'goal-first-use-stop-commit', 'goal-continue',
-  'evaluation-word', 'activation-confirm', 'activation-commit', 'model-confirm', 'model-commit', 'feature-research-confirm', 'feature-research-commit', 'plugin-run', 'plugin-answer', 'question-answer',
+  'evaluation-word', 'activation-confirm', 'activation-commit', 'feature-research-confirm', 'feature-research-commit', 'plugin-run', 'plugin-answer', 'question-answer',
   'workspace-answer', 'workspace-preview', 'workspace-issue', 'workspace-delegate', 'workspace-revoke-delegation', 'workspace-continue', 'workspace-resume-cleanup', 'workspace-delete-missing', 'workspace-commit',
-  'study-curate-preview', 'study-foundation-preview', 'study-foundation-confirm', 'study-commit', 'study-alpha-draft', 'study-foundation-draft', 'study-portfolio-draft', 'study-risk-preview', 'study-risk-window-preview', 'study-promote',
+  'study-curate-preview', 'study-foundation-preview', 'study-foundation-confirm', 'study-commit', 'study-alpha-draft', 'study-foundation-draft', 'study-promote',
   'review-prepare', 'review-select', 'review-provider', 'review-submit-preview', 'review-commit', 'review-continue', 'review-deliver', 'review-delivery', 'review-delivery-reopen', 'day-report-export',
   'task-cancel', 'task-close-unrecoverable', 'task-recovery', 'task-commit', 'task-remedy', 'task-remedy-commit', 'task-replan', 'task-replan-commit', 'book-plan',
   'feature-plan', 'feature-build', 'mode', 'research-plan', 'research-confirm', 'research-run', 'research-continue', 'research-portfolio-redraft', 'research-adopt-shared', 'research-adopt-confirm', 'research-replan-shared', 'research-guide-open',
 ]);
 /* What these open or give out a Host alone holds: a review's desk, and a file made when it is asked for. */
-const HOST_ACTIONS = new Set(['verdict-desk', 'day-report-parts', 'export-html', 'export-json', 'export-series', 'compare-export', 'goal-export', 'study-export', 'study-foundation-export', 'study-alpha-comparison-export', 'study-risk-export', 'portfolio-risk-export']);
+const HOST_ACTIONS = new Set(['verdict-desk', 'day-report-parts', 'export-html', 'export-json', 'export-series', 'compare-export', 'goal-export', 'study-export', 'study-foundation-export', 'study-alpha-comparison-export']);
 function dispatchAction(name, value) {
   try {
     if (NAVIGATION_ACTIONS.has(name) && typeof LiveActivity !== 'undefined') LiveActivity.pauseFollowing?.();

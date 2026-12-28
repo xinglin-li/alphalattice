@@ -33,7 +33,7 @@ function fixture(responses = {}, initial = '#page=evidence', inspector = '') {
     Window: {render() {}, inspectorMode: () => mode, closeInspector() {mode = ''; vm.runInContext("replaceHash({task:''});", c);}},
     Inspect: {resetWindow() {}, selectObservation() {}, reopenFromAddress() {}},
     LiveWorkspace: {dismissConfirmation() {}}, LiveFeatures: {routeContext: () => ({})},
-    LiveStudy: {pages: new Set(), routeContext: () => ({}), open: async (id, page) => {opens.push({id, page}); c.app.page = page;}},
+    LiveStudy: {pages: new Set(), routeContext: () => ({}), placed: kind => ({'factor.screening-development': ['factor', 'study']})[kind], show: async (kind, id) => {opens.push({id, kind}); c.app.page = 'factor';}},
     LiveViews: {studyFacts: () => ({}), inputState: () => ({}), savedObjectLink: () => '', existing() {}},
     Lab: {markDraftChanged() {}},
     clone: value => JSON.parse(JSON.stringify(value)),
@@ -207,13 +207,13 @@ const library=require('./workbench_library.cjs'),complete=library.guard("alpha_c
 const _appDir=require('node:path').resolve(process.argv[2]),_project=require('node:path').resolve(__dirname,'../..');
 const fs=require('fs'),vm=require('vm'),assert=require('assert/strict');
 let route=new URLSearchParams(
-  'page=alpha&study=left&alpha_left_task=left&alpha_left_candidate=left-candidate&'+
+  'page=alpha-compare&study=left&alpha_left_task=left&alpha_left_candidate=left-candidate&'+
   'alpha_right_task=old-right&alpha_right_candidate=old-candidate');
 let finishOld;
 const published=(candidate)=>({
   status:'EXPERIMENT_PUBLISHED',program:{kind:'alpha.model-development'},
   result:{candidates:[{candidate_id:candidate,status:'DEVELOPMENT_EVALUATED'}]}});
-const c={URLSearchParams,app:{page:'alpha'},closeDialog(){},render(){},
+const c={URLSearchParams,app:{page:'alpha-compare'},closeDialog(){},render(){},
   hashParams:()=>new URLSearchParams(route),
   replaceHash:(update)=>{for(const [k,v] of Object.entries(update)){
     if(v==='')route.delete(k);else route.set(k,v);}},
@@ -225,11 +225,11 @@ const c={URLSearchParams,app:{page:'alpha'},closeDialog(){},render(){},
 library.context(c);
 vm.runInContext(fs.readFileSync(require('node:path').join(_appDir,'live-study.js'),'utf8')+';globalThis.live=LiveStudy;',c);
 (async()=>{
-  await c.live.open('left','alpha');
+  await c.live.open('left','alpha-compare');
   await c.live.alphaComparisonTask('new-right','new-candidate');
   finishOld(published('old-candidate'));
   await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(JSON.parse(JSON.stringify(c.live.routeContext('alpha'))),{
+  assert.deepEqual(JSON.parse(JSON.stringify(c.live.routeContext('alpha-compare'))),{
     study:'left',alpha_left_task:'left',alpha_left_candidate:'left-candidate',
     alpha_right_task:'new-right',alpha_right_candidate:'new-candidate'});
 complete();

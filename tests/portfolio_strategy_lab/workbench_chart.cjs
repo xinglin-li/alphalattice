@@ -46,6 +46,7 @@ run('workbench_chart',async()=>{
     assert.deepEqual(ended(markup).map(([name])=>name),['IC 0.1']);assert.equal(of(marked(markup,'plot-since')[0],'left'),'75.00%');
     const peak=Chart.lines('peak',{label:'Price',draws:'level',days:days(31),lines:[{name:'Close',values:Array.from({length:31},(_,i)=>i===30?null:i===29?9:1)}],since:{at:30,name:'8-K/A'}});
     assert.deepEqual(wide(peak),[['8-K/A','after-foot']],'the dot a line ends in covers no letter of the day named at it');
+    const nowhere=called(level(31,{since:{at:8,name:'Ahead of the index since 2025-11'}}));assert.ok(nowhere.length&&nowhere.every(([,side])=>/^(?:before|after)/.test(side)),'one with room on neither side stands where the least of it is lost: '+JSON.stringify(nowhere));
     const long=Chart.lines('since',{label:'Return',days:days(5),lines:['Trend Rebound','S&P 500'].map((name,i)=>({name,values:[0,0.1,0.2,0.1,0.3+i/10]})),since:{at:2,name:'Ahead since 2025-11'}});assert.deepEqual([wide(long).length>0,called(long).filter(([,at])=>at.endsWith('is-low')).length,marked(long,'plot-key').filter(n=>hasClass(n,'is-low')&&hasClass(n,'is-mark')).length],[true,0,1],'in the least card, where neither side of its line has room for it, it is under the picture');
   });
   await check('a price stands between its own lowest and highest, and stops where a day has none',async()=>{

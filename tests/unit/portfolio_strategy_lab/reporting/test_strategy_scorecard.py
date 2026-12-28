@@ -74,6 +74,7 @@ def read(
     exported: bool = False,
     sessions: int = 2250,
     error: float | None = 0.015,
+    locale: str = "en",
     **kept: Any,
 ) -> dict[str, Any]:
     error = None if lead is None or sessions < 22 else error
@@ -85,7 +86,7 @@ def read(
         StandingResult("blake3:a", lead, error, then, now, DAY, chance),
         KeptShut(date(2026, 12, 21), exported=exported, opened=None),
         Since(date(2025, 12, 19), 1),
-        say=lambda key, **slots: filled(f"report.strategy.{key}", slots, locale="en"),
+        say=lambda key, **slots: filled(f"report.strategy.{key}", slots, locale=locale),
     )
 
 
@@ -322,6 +323,15 @@ def test_a_span_too_short_to_tell_keeps_its_measures_and_shows_no_error(
 def test_a_lead_is_said_with_what_it_needed(lead: float, meant: str) -> None:
     """The twelfth file needs more than the first, and its place is named."""
     assert read(lead, then=12, now=12)["in_words"][1] == f"Its lead is {meant}."
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize("lead", [-0.03, 0.01], ids=["behind", "ahead"])
+def test_chinese_names_an_excess_return_with_its_sign(lead: float) -> None:
+    """No sentence says that a file is ahead by a negative number."""
+    said = read(lead, then=12, now=12, locale="zh-CN")["in_words"][1]
+
+    assert said.startswith(f"策略的年化超额收益为 {100 * lead:.1f} 个百分点。")
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")

@@ -142,8 +142,6 @@
   "chart-pad-bottom",
   "chart-pad-left",
   "chart-tick-gap",
-  "chart-chip-height",
-  "chart-chip-inset",
   "chart-text-shift",
   "chart-marker",
   "chart-bar",
@@ -704,9 +702,6 @@
     "grid-4": {
      "base": "repeat(4, minmax(0, 1fr))"
     },
-    "grid-5": {
-     "base": "repeat(5, minmax(0, 1fr))"
-    },
     "grid-facts": {
      "base": "fit-content(40%) minmax(0, 1fr)"
     },
@@ -1177,12 +1172,6 @@
     "button-height": {
      "base": "var(--control-md)"
     },
-    "navigator-rail-height": {
-     "base": "var(--row-regular)"
-    },
-    "metric-open-height": {
-     "base": "var(--control-md)"
-    },
     "stage-mark-size": {
      "base": "var(--control-md)"
     },
@@ -1400,12 +1389,6 @@
     },
     "chart-tick-gap": {
      "base": "10px"
-    },
-    "chart-chip-height": {
-     "base": "16px"
-    },
-    "chart-chip-inset": {
-     "base": "4px"
     },
     "chart-text-shift": {
      "base": "3px",
@@ -1773,14 +1756,6 @@
   "component.holdings": {
    "about": "Holdings and Performance (the look review of 2026-12-22): the bands a list stands in, the risk's strips and figures, and the realized days' headline.",
    "tokens": {
-    "hold-top": {
-     "base": "10px",
-     "about": "from the top bar to the summary"
-    },
-    "band-heading": {
-     "base": "24px",
-     "about": "a heading beside another"
-    },
     "band-key": {
      "base": "28px",
      "about": "a list's own key, under its heading"
@@ -1812,10 +1787,6 @@
     },
     "risk-fact-gap": {
      "base": "8px"
-    },
-    "perf-gap": {
-     "base": "76px",
-     "about": "between the headline and the days it comes from"
     }
    }
   },

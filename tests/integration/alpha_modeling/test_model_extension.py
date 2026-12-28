@@ -329,10 +329,16 @@ def test_a_person_activates_a_sandboxed_model_and_the_workspace_catalog_installs
     assert trial.passed and not unproved.passed and not another.passed, (
         "sandbox status follows model"
     )
+    (row,) = models.standing()
+    assert (row["next_requests"], row["trial"]) == ({}, None), "never tried"
     ModelExtensionRegistry(sandboxes=(unproved, another)).write(workspace)
+    (row,) = models.standing()
+    assert (row["next_requests"], row["trial"]) == ({}, {"at": now.isoformat(), "passed": False})
     with pytest.raises(ValueError, match=re.escape(f"model_extension.sandbox_required:{MODEL}")):
         models.activate(MODEL)
     ModelExtensionRegistry(sandboxes=(trial,)).write(workspace)
+    (row,) = models.standing()
+    assert (list(row["next_requests"]), row["trial"]["passed"]) == (["activate"], True)
     packet = {value["model_id"]: value for value in models.review()["models"]}[MODEL]
     assert packet["next_requests"] == {
         "activate": {"operation": "MODEL_ACTIVATE", "model_id": MODEL}

@@ -9,6 +9,7 @@
 .is-lined .is-named > .page-plot { margin-top: calc(var(--plot-word) + 2 * var(--stack-text)); }
 /* Room over the field for the name of a line's highest place. */
 .page-picture.is-headed > .page-plot { margin-top: var(--plot-word); }
+.is-lined .is-headed > .page-plot { margin-top: calc(var(--plot-word) + var(--space-2)); }
 .page-plot { position: relative; isolation: isolate; display: grid; gap: var(--space-6); cursor: crosshair; touch-action: pan-y; user-select: none; }
 .is-still > .page-plot { cursor: auto; }
 .plot-part { position: relative; height: var(--plot-high); padding: 0 var(--plot-ends) 0 var(--plot-tick); }
@@ -42,7 +43,7 @@
 /* A name keeps its ground where something is drawn behind it. */
 .plot-called { text-shadow: 1px 0 var(--sheet), -1px 0 var(--sheet), 0 1px var(--sheet), 0 -1px var(--sheet); }
 /* Each of the three widths a picture's names are set for shows its own: the least card, one of two in a row, and one as wide as the page. */
-:is(.plot-called, .plot-key, .page-axis > span):is(.is-full, .is-mid, .is-more), .pair-scale .is-more, .page-axis > :is(.is-some, .is-half) { display: none; }
+:is(.plot-called, .plot-key):is(.is-full, .is-mid, .is-more), .pair-scale .is-more, .page-axis > :is(.is-full, .is-some, .is-half) { display: none; }
 @container picture (width >= 420px) {
   :is(.plot-called, .plot-key):is(.is-mid, .is-more), .pair-scale .is-more, .page-axis > .is-half { display: block; }
   :is(.plot-called, .plot-key, .pair-scale i).is-low { display: none; }
@@ -60,6 +61,7 @@
 .plot-mark > .at-over { bottom: 100%; }
 .plot-mark > .at-under { top: 100%; }
 .plot-since { position: absolute; inset-block: 0; width: 1px; background: repeating-linear-gradient(var(--muted) 0 var(--plot-dash), transparent 0 calc(2 * var(--plot-dash))); pointer-events: none; }
+.plot-since > .plot-called { z-index: var(--layer-sticky); } /* where it meets a dot its words are read, and the dot under the pointer stands over them */
 .plot-since > :is(.at-before, .at-before-foot) { right: var(--plot-away); }
 .plot-since > :is(.at-after, .at-after-foot) { left: var(--plot-away); }
 .plot-since > :is(.at-before-foot, .at-after-foot) { bottom: 0; }
@@ -234,5 +236,4 @@ body[data-page] .plot-tip > .plot-go { justify-self: start; min-height: 0; heigh
   .is-under .plot-names { display: flex; }
   .is-under > .page-axis:has(> small) { margin-bottom: var(--style-aside-leading); }
   .is-under > .page-axis > small { top: 100%; right: 0; left: auto; }
-  .is-lined .page-picture.is-headed > .page-plot { margin-top: calc(var(--plot-word) + var(--space-2)); } /* the choice stands over the picture */
 }

@@ -1,9 +1,7 @@
-/* A book's holdings on any day it ran or replayed, what a day it ran changed and why, and how the book did: the days it has
- * run first and its sealed report as a past replay. A day the book ran reads the Host's one value for it
+/* A book's holdings on any day it ran or replayed, and what a day it ran changed and why. A day the book ran reads the Host's one value for it
  * (`/api/workbench/today`), a replayed session the book's own dated read; no figure is computed here. One switcher
  * changes the day for the group. */
 const LiveHoldings = (() => {
-  const S = {replay: null, checks: false};
   const say = (key, slots) => t('workbench.page.holdings_' + key, slots);
   const day = (iso) => String(iso).slice(5);
   /* Whether the day on screen is one the book ran: a replayed one takes its place only once it is read. */
@@ -22,7 +20,6 @@ const LiveHoldings = (() => {
     return read && (day ? read.entry_session === day : !Data.today().loading) ? read : null;
   }
   const rowsRead = () => (ran() ? dated()?.holdings : book() && Data.holdings()) || [];
-  const tone = (points) => points > 0 ? 'gain' : points < 0 ? 'loss' : 'still';
   /* The running strategy's day, where it is this book's; the group with no book named is that strategy's. */
   function running() {
     const v = Data.today().value;
@@ -176,55 +173,10 @@ const LiveHoldings = (() => {
     return html`${named}<div class="page-column"${reading() ? ' aria-busy="true"' : ''}>${day ? LiveToday.near(day) : ''}${!changes ? holdings(v) : day ? rebalance(day) : untold(v)}</div>`;
   }
 
-  /* ---- how the book did: the days it has run as figures, their chart from five on, and its replay ---- */
-  const CHART_FROM = 5;
-  const moved = (part) => html`${signed(100 * part, 'ratio')}<span class="num-unit">%</span>`; // a column of returns keeps its decimals
-  const outcomes = () => (Data.forwardPerformance()?.available === true && Data.forwardPerformance().series) || [];
-  const PENDING = {ENTRY_SETTLED_OUTCOME_PENDING: 'pending', PROPOSAL_NOT_YET_SETTLED: 'proposed'};
-  function realized() {
-    if (!dated() || !Data.forwardPerformance()) return Data.portfolioReading() || Data.today().loading ? skeleton('rows') : ''; // the day's own read is on its way
-    const read = Data.forwardPerformance(), rows = outcomes(), open = (Data.rollingPerformance()?.open_positions || []).filter((one) => PENDING[one.status]), total = read?.selected_window_metrics?.cumulative_return, cost = read?.cost_bps_per_side;
-    const held = (from, to) => html`<span class="perf-held num"><span>${day(from)}</span>${icon('arrow')}<span>${day(to)}</span></span>`;
-    const waiting = [...open].reverse().map((one) => html`<li class="perf-row">${held(one.entry_session, one.holding_end_session)}<span class="perf-state">${say(PENDING[one.status])}</span></li>`);
-    const lines = [...waiting, ...[...rows].reverse().slice(0, CHART_FROM).map((row) => html`<li class="perf-row">${held(row.entry_session, row.holding_end_session)}<span class="num ${tone(row.net_simple_return)}">${moved(row.net_simple_return)}</span></li>`)];
-    if (!lines.length) return html`<p class="page-none">${say('none_realized')} ${LiveActivation.forwardAbsence(Data.subject()) || ''}</p>`;
-    const lead = total == null ? html`<p class="perf-none">${say('none_realized')}</p>` : html`<span class="perf-total num">${moved(total)}</span><span class="perf-days num"><b>${count(rows.length)}</b><small>${say('days', {n: rows.length})}</small></span>`;
-    return html`<section class="perf" aria-label="${say('since')}"><div class="perf-lead"><p class="perf-key">${say('since')}</p><div class="perf-figure">${lead}</div></div>
-      <div class="perf-ledger"><div class="perf-key"><span>${say('held')}</span><span>${say('return')}</span></div><ul class="page-rows">${lines}</ul><p class="caption">${cost == null ? '' : say('perf_note', {cost: num(Number(cost) / 100, 'percent')})}${rows.length < CHART_FROM ? ' ' + say('chart_from', {n: CHART_FROM}) : ''} ${rows.length ? btn(t('Underlying values'), 'chart-data', 'forward', 'text-btn') : ''}</p></div></section>${rows.length < CHART_FROM ? '' : ranChart(rows)}`;
-  }
-  /* The realized days' own chart, on its own scale and named for itself; the replay's stays in its place. */
-  function ranChart(rows) {
-    const drawn = rows.map((row) => ({date: row.holding_end_session, daily: 100 * row.net_simple_return}));
-    return html`<section class="perf-chart" aria-label="${say('daily')}"><h2>${say('daily')}</h2>${chart('daily', false, {id: 'realized', rows: drawn, lines: [{key: 'daily', daily: 'daily', cls: 'series', label: 'workbench.page.holdings_daily'}], title: say('daily'), label: say('daily'), note: say('daily_note')})}</section>`;
-  }
-  const fold = (action, value, open, word, facts = '') => btnAttrs(html`${icon('chevron')}<span class="perf-fold-name">${word}</span>${facts}`, action, value, 'perf-fold', html`aria-expanded="${open ? 'true' : 'false'}"`);
-  /* The replay stands open while the book has run too few days to draw, and on a day of its own; a reader's own
-   * choice holds for this book on days like the one it was made on. */
-  const replayPlace = () => app.book + (ran() ? ' ran' : '');
-  const replayOpen = () => S.replay?.place === replayPlace() ? S.replay.open : !ran() || outcomes().length < CHART_FROM;
-  function replay() {
-    const s = Data.sessions(), m = Data.metrics(), open = replayOpen(), fact = (word, value) => value ? html`<span class="perf-fact">${word} <b class="num">${value}</b></span>` : '';
-    const facts = html`<span class="num perf-range">${s[0]} — ${s.at(-1)}</span>${open ? '' : html`${fact(say('report_days'), count(s.length))}${m.annual == null ? fact(say('total'), num(m.total, 'percent')) : fact(t('Annualized return'), num(m.annual, 'percent'))}${fact(t('Maximum drawdown'), num(m.drawdown, 'percent'))}`}`;
-    return html`<section class="perf-replay" aria-label="${say('replay')}">${fold('portfolio-performance', open ? 'forward' : 'historical', open, say('replay'), facts)}${open ? Portfolio.report() : ''}</section>`;
-  }
-  function checks() {
-    const subject = Data.subject(), raw = book();
-    const inside = S.checks ? html`${LiveViews.portfolioDetails()}${LiveActivation.runs() ? LiveActivation.panel(subject) : ''}${standingPanel(raw?.standing)}${LiveViews.researchTiming(raw?.timing)}` : '';
-    return html`<section class="perf-checks" aria-label="${t('Diagnostics')}">${fold('portfolio-tab', 'diagnostics', S.checks, say('checks'))}${inside}</section>`;
-  }
-  function performance() {
-    queueMicrotask(ensure);
-    const named = head('workbench.page.holdings_performance'), subject = Data.subject();
-    if (!book()) return html`${named}${skeleton('rows')}`;
-    queueMicrotask(() => void LiveActivation.ensure(subject));
-    return html`${named}<div class="page-column performance-page"${reading() ? ' aria-busy="true"' : ''}>${ran() ? realized() : ''}${LiveActivation.runs() ? '' : LiveActivation.panel(subject)}${replay()}${checks()}</div>`;
-  }
   function compare() {
     queueMicrotask(ensure);
     return book() ? LiveViews.comparePage() : html`${head('workbench.page.compare')}${skeleton('body')}`;
   }
-  const showReplay = (value) => { S.replay = {place: replayPlace(), open: value === 'historical'}; patchMain(); };
-  const showChecks = () => { S.checks = !S.checks; patchMain(); };
 
   /* ---- the facts panel: every other date, window and state of the day in view; a strategy's measures stand on its own page,
    * beside whether it passed ---- */
@@ -245,5 +197,5 @@ const LiveHoldings = (() => {
   const BASES = {HISTORICAL_REPLAY: 'weights_replay', CONDITIONAL_ESTIMATE: 'weights_estimate', OBSERVED_RESEARCH_ENTRY: 'weights_entry'};
   const basisWords = (d) => BASES[d?.basis] ? say(BASES[d.basis]) : '';
 
-  return {page, noneRuns, none, performance, compare, choose, switcher, standing, showReplay, showChecks, facts};
+  return {page, noneRuns, none, compare, choose, switcher, standing, facts};
 })();

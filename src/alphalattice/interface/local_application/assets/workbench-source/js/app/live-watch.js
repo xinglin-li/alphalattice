@@ -63,25 +63,25 @@ const LiveWatch = (() => {
   }
 
   /* ---- the one in view ---- */
-  /* Until days enough are counted it is one line under its name: what came of those there are, what they are held against, and when its
-   * history begins to be. The day the schedule could not run stands there too, where no list says it. */
-  function line(x) {
+  /* Until days enough are counted it is one line under its name: what came of those there are, what they are held against, when its
+   * history begins to be, and the way to `each` of them. The day the schedule could not run stands there too, where no list says it. */
+  function line(x, each = '') {
     if (!x.forward) return '';
-    const {value, error} = read(one, x.runs_as), v = value?.[0], said = (...parts) => html`<div class="page-said" data-part="since">${parts.filter((part) => !isBlank(part)).map((part, i) => html`${i ? ' \u00b7 ' : ''}${part}`)}</div>`;
-    if (error) return said(say('not_read'), btn(t('Try again'), 'watch-again', '', 'text-btn'));
-    if (!value) return said(Board.bar());
+    const {value, error} = read(one, x.runs_as), v = value?.[0], said = (parts, end = '') => html`<div class="page-said" data-part="since">${parts.filter((part) => !isBlank(part)).map((part, i) => html`${i ? ' \u00b7 ' : ''}${part}`)}${end}</div>`;
+    if (error) return said([say('not_read'), btn(t('Try again'), 'watch-again', '', 'text-btn')]);
+    if (!value) return said([Board.bar()]);
     if (!v) return '';
     const listed = read(all).value?.length > 1, refused = listed ? '' : refusedDay(v), {days, since_work: came, fall} = v;
-    if (v.reason) return html`${refused ? said(refused) : ''}${notRead(say('unknown'), {body: v.reason})}`;
-    if (v.state !== 'TOO_FEW_DAYS') return refused ? said(refused) : '';
-    return said(say('since'), came && html`${say('excess')} <b class="num">${share(came.excess)}</b> ${against(v)}`, came && fall && html`${say('fall')} <b class="num">${share(fall.now)}</b>`,
+    if (v.reason) return html`${refused ? said([refused]) : ''}${notRead(say('unknown'), {body: v.reason})}`;
+    if (v.state !== 'TOO_FEW_DAYS') return refused ? said([refused]) : '';
+    return said([say('since'), came && html`${say('excess')} <b class="num">${share(came.excess)}</b> ${against(v)}`, came && fall && html`${say('fall')} <b class="num">${share(fall.now)}</b>`,
       days.counted ? t('workbench.page.watch_few_days', {n: count(days.counted), needed: count(days.needed)}) : say('no_days', {needed: count(days.needed)}),
-      listed || !fall ? '' : say('deepest_fall', {value: share(fall.deepest_of_history)}), uncounted(days), refused);
+      listed || !fall ? '' : say('deepest_fall', {value: share(fall.deepest_of_history)}), uncounted(days), refused], each);
   }
   const against = (v) => say('against_' + v.benchmark.toLowerCase());
   /* From then on its card stands before its backtest: its excess in the range its history gives, and under it its fall beside the deepest
    * of that history. The list knows before the days are read whether they come. */
-  function card(x) {
+  function card(x, tools = '') {
     if (!x.forward) return '';
     const {value, error} = read(one, x.runs_as), v = value?.[0], known = value ? v : read(all).value?.find((row) => row.strategy_package_id === x.runs_as), name = say('since');
     if (error || !known || SHORT.has(known.state)) return '';
@@ -90,7 +90,7 @@ const LiveWatch = (() => {
     const under = {name: say('fall_since'), unit: `${say('fall_since')} \u00b7 ${say('fall_note')}`, values: course.map((one) => one.fall), mark: {value: fall.deepest_of_history, name: say('deepest_is', {value: share(fall.deepest_of_history)})}};
     const usual = {name: say('range_word'), low: course.map((one) => one.usual.low), high: course.map((one) => one.usual.high)};
     const beside = html`<span class="plot-beside">${Chart.ground(usual.name, say('range_what'))}<span>${against(v)}</span>${rest ? html`<span>${rest}</span>` : ''}</span>`;
-    return Board.card('since', {name, ic: 'rise', value: share(came.excess), note: v.below_since ? STATES[v.state](v) : say('usual_days', {n: count(days.counted)})}, Chart.lines(`watch:${x.key}`, {days: course.map((one) => one.day), lines: [{kind: 'ours', name: say('excess'), values: course.map((one) => one.excess)}], draws: 'level', words: Chart.parts, label: name, ended: false, usual, since: at >= 0 ? {at, name: say('from', {day: v.below_since.slice(5)})} : null, under, beside}));
+    return Board.card('since', {name, ic: 'rise', tools, value: share(came.excess), note: v.below_since ? STATES[v.state](v) : say('usual_days', {n: count(days.counted)})}, Chart.lines(`watch:${x.key}`, {days: course.map((one) => one.day), lines: [{kind: 'ours', name: say('excess'), values: course.map((one) => one.excess)}], draws: 'level', words: Chart.parts, label: name, ended: false, usual, since: at >= 0 ? {at, name: say('from', {day: v.below_since.slice(5)})} : null, under, beside}));
   }
 
   /* What stands beside that card among the facts, where no list says it: its days, unless the card does, and its last month in its range. */

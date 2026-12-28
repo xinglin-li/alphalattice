@@ -1,6 +1,6 @@
 /* Backend-connected content in the supplied presentation components. No execution owner. */
 const LiveViews = (() => {
-  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'evaluation', 'members', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'models', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
+  const mapped = new Set([...TOOL_PAGES.map((x) => x.id), 'overview', 'settings', 'advanced', 'requests', 'evaluation', 'members', 'strategies', 'history', 'portfolio', 'compare', 'alpha-compare', 'plugins', 'feature-research', 'goals', 'goal', 'goal-conversation', 'goal-results', 'cases', 'books', 'inputs', 'tasks', 'lab', 'evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff','factor','foundation','alpha','risk', 'advanced', 'kit', 'features', 'upgrade', 'performance', 'portfolio-studies']);
   /* The two execution modes the service states, and its one verification policy, in words. */
   const MODES = {RESEARCH_PREPARATION: 'Research preparation: no strategy package is installed; inputs, Features and research are maintained without activation.', DEVELOPMENT_REPLAY: 'Development replay: an installed strategy package is replayed for development; nothing is activated or traded.'};
   const VERIFICATION = {DISCOVERY_ONLY_SELECTED_OPERATIONS_REVALIDATE: 'Discovery reads are not re-validated; the selected operations re-validate what they use before running.'};
@@ -390,7 +390,6 @@ const LiveViews = (() => {
     if (Data.workspaceStatus === 'error') return notRead(t('workbench.page.workspace_not_read'), Data.workspaceError, '', btn(t('Try again'), 'workspace-refresh'));
     if (LiveGoals.pages.has(app.page)) return LiveGoals.page() || '';
     if (LiveRanking.shows()) return LiveRanking.page();
-    if (LiveModels.pages.has(app.page)) return LiveModels.page() || '';
     if (LiveFeatureResearch.pages.has(app.page)) return LiveFeatureResearch.page() || '';
     if (LiveTeam.pages.has(app.page)) return html`${LiveTeam.section()}`;
     if(LiveWorkspace.pages.has(app.page))return LiveWorkspace.page();
@@ -482,7 +481,7 @@ const LiveViews = (() => {
       const clock=raw.positionClock || {}, policy=raw.bookPolicy || {};
       return [
         {title:t('Team'),body:kv(sourceRows(collaboration))},
-        {title:t('Sources'),body:html`${kv([[t('Strategy'),s.title],[t('Exact result'),html`<span class="mono">${s.result_hash}</span>`],[t('Source input'),html`<span class="mono">${s.input_hash || ''}</span>`],[t('Source status'),codeWords(src.status || '')]])}${(src.alpha_tasks || []).map(v=>feature('branch',v.component_id,html`<span class="mono">${shortRef(v.task_id)}</span>`,link(t('Open Alpha study'),'alpha','button compact',{study:v.task_id})))}${src.reason ? html`<p class="caption">${src.reason}</p>` : ''}`},
+        {title:t('Sources'),body:html`${kv([[t('Strategy'),s.title],[t('Exact result'),html`<span class="mono">${s.result_hash}</span>`],[t('Source input'),html`<span class="mono">${s.input_hash || ''}</span>`],[t('Source status'),codeWords(src.status || '')]])}${(src.alpha_tasks || []).map(v=>feature('branch',v.component_id,html`<span class="mono">${shortRef(v.task_id)}</span>`,link(t('Open Alpha study'),'alpha','button compact',{card:v.task_id})))}${src.reason ? html`<p class="caption">${src.reason}</p>` : ''}`},
         {title:t('Research timing'),body:html`${kv([[t('Input data through'),s.input_date || ''],[t('Formation date'),s.session],[t('Decision phase'),codeWords(clock.decision_phase || '')],[t('Execution session'),clock.entry_session || ''],[t('Outcome end session'),clock.holding_end_session || '']])}${temporalAll(raw.temporalScope)}<p class="caption">${t('The date selector is the formation date, not the execution date. Changing it reads saved weights and runs nothing.')}</p>`},
         {title:t('Frozen book policy'),body:html`${kv([[t('Weight rule'),weightWords(doc.weight_rule)],[t('Names per sleeve'),doc.top_k],[t('Sleeves'),doc.tranches],[t('Exit rank'),doc.exit_rank],[t('Sleeve notional'),codeWords(policy.sleeve_notional || '')],[t('Initial staging'),codeWords(policy.initial_staging || '')],[t('Review phase'),policy.review_phase ?? ''],[t('Risk role'),codeWords(raw.riskDisposition || '')]])}<p class="caption">${t('The saved HTML is the original whole report. The dated JSON contains exact weights and targets; legacy generic sleeve wording does not replace this frozen policy.')}</p>`},
         {title:t('Recorded limitations'),body:html`${(raw.limitations || []).map(v=>html`<p class="caption">${coded(v)}</p>`)}`},
@@ -502,19 +501,19 @@ const LiveViews = (() => {
     ])}`;
     const risk = 'risk_task_id' in src; // the Risk study the weights or covariance read; none for equal weight
     const sources = html`<p class="caption">${t('Recorded references only; nothing is looked up as the latest result.')}</p>${kv([
-      [t('Alpha study'), src.alpha_task_id ? html`<span class="mono">${shortRef(src.alpha_task_id)}</span> ${link(html`${t('Open Alpha study')} ${icon('arrow')}`, 'alpha', 'button compact', {study: src.alpha_task_id})}` : ''],
-      ...(risk ? [[t('Risk study'), src.risk_task_id ? html`<span class="mono">${shortRef(src.risk_task_id)}</span>${src.risk_surface_hash ? html` <span class="sub-cell">${t('surface')} <span class="mono" data-tip="${src.risk_surface_hash}">${short(src.risk_surface_hash, SHORT.hash)}</span></span>` : ''} ${link(html`${t('Open Risk study')} ${icon('arrow')}`, 'risk', 'button compact', {study: src.risk_task_id})}` : t('None · equal weight reads no Risk study')]] : []),
+      [t('Alpha study'), src.alpha_task_id ? html`<span class="mono">${shortRef(src.alpha_task_id)}</span> ${link(html`${t('Open Alpha study')} ${icon('arrow')}`, 'alpha', 'button compact', {card: src.alpha_task_id})}` : ''],
+      ...(risk ? [[t('Risk study'), src.risk_task_id ? html`<span class="mono">${shortRef(src.risk_task_id)}</span>${src.risk_surface_hash ? html` <span class="sub-cell">${t('surface')} <span class="mono" data-tip="${src.risk_surface_hash}">${short(src.risk_surface_hash, SHORT.hash)}</span></span>` : ''} ${link(html`${t('Open Risk study')} ${icon('arrow')}`, 'risk-analysis', 'button compact', {study: src.risk_task_id})}` : t('None · equal weight reads no Risk study')]] : []),
       [t('Candidate'), html`<span class="mono">${src.candidate_id || ''}</span> <span class="sub-cell" data-tip="${src.target_recipe_id || ''}">${src.target_recipe_id ? methodWords(src.target_recipe_id) : ''}</span>`],
       [t('Foundation admission'), src.foundation_admission_hash ? html`<span class="mono">${short(src.foundation_admission_hash, SHORT.hash)}</span> ${link(html`${t('Open Foundation')} ${icon('arrow')}`, 'foundation', 'button compact', {foundation: src.foundation_admission_hash})}` : t('None recorded · drafted from the development input, not a sealed Foundation')],
       [t('Exact input'), html`${s.input_id} · ${cutoffText(inputState(s.input_hash))} · <span class="mono">${short(s.input_hash || '', SHORT.hash)}</span>`],
       [t('Continued from'), src.origin_task_id ? html`<span class="mono">${shortRef(src.origin_task_id)}</span> ${link(html`${t('Open origin study')} ${icon('arrow')}`, 'portfolio', 'button compact', {book: src.origin_task_id, session: ''})}` : t('Not continued · authored directly')],
-    ])}<p class="caption">${t('Compare another saved book, open the linked reports under Diagnostics, or continue this declaration as a new draft. Neither runs research.')}</p>`;
+    ])}<p class="caption">${t('workbench.page.lab_goes_on')}</p>`;
     // the sources as one kv (each value the way to its object), the team sessions that
     // name the book, the recorded limitations, the declared facts — sections of the inspector's
     // Facts mode; the page leads with the chart.
     const rows = [
-      {icon: 'branch', label: t('Alpha study'), value: src.alpha_task_id ? html`<span class="mono">${shortRef(src.alpha_task_id)}</span>` : '', to: src.alpha_task_id ? {page: 'alpha', extra: {study: src.alpha_task_id}} : null},
-      ...(risk ? [{icon: 'branch', label: t('Risk study'), value: src.risk_task_id ? html`<span class="mono">${shortRef(src.risk_task_id)}</span>` : t('none · equal weight'), to: src.risk_task_id ? {page: 'risk', extra: {study: src.risk_task_id}} : null}] : []),
+      {icon: 'branch', label: t('Alpha study'), value: src.alpha_task_id ? html`<span class="mono">${shortRef(src.alpha_task_id)}</span>` : '', to: src.alpha_task_id ? {page: 'alpha', extra: {card: src.alpha_task_id}} : null},
+      ...(risk ? [{icon: 'branch', label: t('Risk study'), value: src.risk_task_id ? html`<span class="mono">${shortRef(src.risk_task_id)}</span>` : t('none · equal weight'), to: src.risk_task_id ? {page: 'risk-analysis', extra: {study: src.risk_task_id}} : null}] : []),
       {icon: 'cube', label: t('Candidate'), value: src.candidate_id ? html`<span class="mono" data-tip="${src.candidate_id}">${short(String(src.candidate_id).replace(/^alpha-candidate-/, ''), SHORT.id)}</span>` : '', note: src.target_recipe_id ? methodWords(src.target_recipe_id) : ''},
       {icon: 'archive', label: t('Foundation'), value: src.foundation_admission_hash ? html`<span class="mono">${short(src.foundation_admission_hash, SHORT.hash)}</span>` : t('none recorded'), to: src.foundation_admission_hash ? {page: 'foundation', extra: {foundation: src.foundation_admission_hash}} : null},
       {icon: 'cube', label: t('Exact input'), value: html`${s.input_id} · ${cutoffText(inputState(s.input_hash))}`},
@@ -523,36 +522,6 @@ const LiveViews = (() => {
     ];
     const limits = (raw.limitations || []).length ? html`<div class="card-list">${(raw.limitations || []).map((v) => objectRow({lead: statusDot('metadata', t('Recorded limitation')), name: typeof v === 'string' ? coded(v) : html`<span class="mono">${JSON.stringify(v)}</span>`, cls: 'limit-row'}))}</div>` : '';
     return [{title: t('Sources'), body: kv(sourceRows(rows))}, limits ? {title: t('Recorded limitations'), body: limits} : null, {title: t('This study'), body: facts}, {title: t('Sources and continuation'), body: sources}].filter(Boolean);
-  }
-  /* Reports already attached to, and reviews already published for, this exact book. Nothing is
-   * attached, refreshed or reviewed from here; absence is stated, never filled in. */
-  function reports() {
-    const s = Data.subject(), selector = Data.raw()?.reviewSelector, links = Data.riskLinks(s.task_id);
-    const refusedLinks=(Data.riskLinkRefusals?.(s.task_id) || []).map(r=>refusal(r,'warning',{catalog:true,more:html`<p>${t('Risk link')} ${hashCell(r.link_hash)}</p>`,next:prerequisiteWays(r.next_requests)}));
-    const sameBook = (b) => b && (s.source_kind==='INSTALLED_RESULT' ? b.result_hash===s.result_hash : b.experiment_task_id === s.task_id && b.experiment_receipt_hash === s.receipt_hash);
-    const reviews = Data.history().filter((r) => r.raw.review_publication_hash && sameBook(r.raw.book));
-    const riskBody = s.source_kind==='INSTALLED_RESULT'
-      ? html`<p>${codeWords(Data.raw()?.riskDisposition || 'NOT_RECORDED')}</p><p class="caption">${t('Risk attribution belongs to this saved path. It is not an authored-study report link or an instruction to change weights.')}</p>`
-      : links === null
-      ? (Data.riskLinksError ? notRead(t('Linked reports unavailable'), Data.riskLinksError) : skeleton('rows'))
-      : links.length
-        ? html`${links.map((v) => feature('evidence', html`${t('Risk study')} <span class="mono">${shortRef(v.risk_task_id)}</span>`, html`${v.risk_start} — ${v.risk_end} · ${t('{r} / {p} formations · risk / portfolio', {r: v.risk_formation_count, p: v.portfolio_formation_count})} · ${t('attached by')} ${v.attached_by}`, html`${link(html`${t('Open Risk study')} ${icon('arrow')}`, 'risk', 'button compact', {study: v.risk_task_id})}${btn(t('Export JSON'), 'portfolio-risk-export', v.link_hash, 'button compact')}`))}`
-        : refusedLinks.length ? '' : emptyState(html`${t('No Risk report is linked to this Portfolio task.')}${infoMark(t('An association is created from a saved Risk study with explicit confirmation; nothing is attached automatically.'))}`);
-    const reviewBody = html`${kv([[t('Book reference'), html`<span class="mono">${shortRef(s.task_id)}</span> · <span class="mono">${short(s.receipt_hash || '', SHORT.hash)}</span>`], [t('Holdings date'), selector?.portfolio_session || s.session]])}<div class="flow">${selector ? html`${link(html`${t('Working review')} ${icon('arrow')}`, 'evidence', 'button compact', {review_selector: JSON.stringify(selector), review_publication: ''})}${link(html`${t('Research report')} ${icon('arrow')}`, 'report', 'button compact', {review_selector: JSON.stringify(selector), review_publication: ''})}` : t('No review selector was published for this book.')}</div>${reviews.length ? html`<div>${reviews.map((r) => feature('review', html`${t('Saved review')} ${r.recordedAt || ''} · <span class="mono">${short(r.raw.review_publication_hash, SHORT.hash)}</span>`, html`${t('Reviewed holdings')} ${r.raw.book.portfolio_session || ''}`, link(html`${t('Open pinned review')} ${icon('arrow')}`, 'evidence', 'button compact', {review_selector: JSON.stringify(r.raw.book), review_publication: r.raw.review_publication_hash})))}</div><p class="caption">${t('A pinned review keeps its publication hash; the working review is the current eligibility state.')}</p>` : html`<p class="caption">${t('No saved CRO review for this book. Opening the working review runs no analysis, refresh or model work.')}</p>`}`;
-    return html`${refusedLinks}<div class="grid-2 detail-section" data-stack-box="section">${panel(t('Linked Risk reports'), `${t('Discovered for this Portfolio task; not a sizing input.')} ${t('Report-only references; the covariance estimates did not size this book.')}`, riskBody, btn(t('Refresh'), 'portfolio-reports-refresh', '', 'text-btn'))}${panel(t('Reviews and reports'), t('Evidence/CRO for this exact book. Working eligibility and a pinned historical review stay distinct.'), reviewBody)}</div>`;
-  }
-  /* a whole-report metric the saved report does not record says so, the owner's reason on hover
-   * (`metricAbsences`, keyed by the report's own field); nothing is estimated here. */
-  const METRIC_FIELDS = {total: 'cumulative_return', annual: 'annualized_return', vol: 'annualized_volatility', drawdown: 'maximum_drawdown', sharpe: 'sharpe', sortino: 'sortino', informationRatio: 'information_ratio', benchmarkRelative: 'benchmark_relative_return', beta: 'beta', trackingError: 'tracking_error', jensenAlpha: 'zero_cash_jensen_alpha'};
-  const metricAbsence = (key) => (Data.metricAbsences ? Data.metricAbsences() : {})?.[METRIC_FIELDS[key]] || null;
-  /* A yearly figure of a report under a year is kept out (the Host's projection): what its days came to stands instead. */
-  const underAYear = (key) => metricAbsence(key)?.reason === 'SPAN_UNDER_A_YEAR';
-  const absentMetric = (key) => { const a = metricAbsence(key); return underAYear(key) ? hint(t('workbench.page.holdings_under_a_year'), t('workbench.page.holdings_no_yearly')) : a ? hint(t('Not recorded'), a.detail ? t(a.detail) : codeWords(a.reason || a.status || '')) : ''; };
-  function portfolioDetails() {
-    const m = Data.metrics(), u = Data.universe(), s = Data.subject();
-    Data.discoverRiskLinks(s.task_id); // the report area is the consumer: discovered when shown, once per opened book
-    const has = (v) => v !== null && v !== undefined;
-    return html`<div class="grid-2 detail-section" data-stack-box="section">${panel(t('Research diagnostics'), t('The owner\'s whole-report values, net of the declared cost; not recomputed here.'), kv([[t('Information ratio'), html`${has(m.informationRatio) ? fmt(m.informationRatio) : absentMetric('informationRatio') || '—'}${infoMark(t('against the owner\'s benchmark series, whole report'))}`], [t('Return relative to benchmark'), html`${has(m.benchmarkRelative) ? num(m.benchmarkRelative, 'percent') : absentMetric('benchmarkRelative')}${infoMark(t('whole report, the owner\'s value'))}`], [t('Beta to benchmark'), has(m.beta) ? fmt(m.beta) : absentMetric('beta')], [t('Tracking error'), html`${has(m.trackingError) ? num(m.trackingError, 'percent') : absentMetric('trackingError')}${infoMark(t('annualized, whole report'))}`], [t('Jensen alpha (zero cash)'), has(m.jensenAlpha) ? num(m.jensenAlpha, 'percent') : absentMetric('jensenAlpha')], [t('One-way turnover at holdings date'), html`${num(m.turnover, 'percent')}${infoMark(t('of portfolio weight, at {date} only', {date: s.session}))}`], [t('Declared cost'), html`${num(s.cost_per_side, 'bps')}${infoMark(t('per side, the declared assumption'))}`], [t('Platform one-way cost'), html`${num(m.costBps, 'bps')}${infoMark(t('on platform one-way turnover, whole report'))}`], [t('Effective research universe'), `${u.eligible ?? ''} / ${u.total ?? ''}`], [t('Quarantined listings'), u.quarantine ?? '']]))}${panel(t('Scope'), u.definition || t('No data-quality notice recorded.'), html`${kv([[t('Support'), `${s.support?.start || ''} — ${s.support?.end || ''}`], [t('Research cutoff'), s.input_date], [t('Benchmark'), Data.series().some((r) => r.benchmark !== null) ? t('The owner\'s benchmark series published with this book; the relative return, beta and tracking error above are the owner\'s') : t('Not supplied')]])}<p class="caption">${t('A missing benchmark, sector or mapping is a stated absence, not zero. Whole-report values are not the selected session\'s; the holdings tab shows that session\'s own facts.')}</p>`)}</div>${reports()}`;
   }
   const cell = (v) => (typeof v === 'number' ? Number.isInteger(v) ? count(v) : fmt(v, 6) : v === null || v === undefined ? '' : Array.isArray(v) ? v.join(', ') : String(v));
   /* The owner's comparison, read as returned: its own position date, common support, both
@@ -624,7 +593,8 @@ const LiveViews = (() => {
       : value ? comparisonBody(value, s) : skeleton('body');
     return html`${head}<div class="grid-2" data-stack-box="section">${a}${panel(t('Study B'), t('Choose explicitly; no nearest or best match is picked.'), book(other, []))}</div>${body}`;
   }
-  function proofBody(key, observation = 0) {
+  /* What the facts of a page stand on: its draft, its study or its review, the workspace, or the book it shows. */
+  function proofBody() {
     if(LiveStudy.pages.has(app.page))return LiveStudy.proof();
     if (LiveVerdict.shows()) return LiveVerdict.proof();
     if(LiveReview.pages.has(app.page))return LiveReview.proof();
@@ -636,27 +606,14 @@ const LiveViews = (() => {
         [t('Handoff source'), handoff ? html`<span class="mono">${typeof handoff === 'string' ? handoff : JSON.stringify(handoff)}</span>` : ''],
         [t('PLAN'), c.plan_hash ? html`<span class="mono">${c.plan_hash}</span>` : t('none yet')], [t('Task on this page'), c.work_task_id ? html`<span class="mono">${c.work_task_id}</span>` : t('none')]])}<p class="caption">${t('Editing is not execution; create a PLAN to validate.')}</p>`;
     }
-    // an observation's fields in words, never the row's keys (WD2; the closing zh census found `value` and `benchmarkDaily`)
-    const OBSERVATION_WORDS = {date: 'Date', daily: 'Daily return', value: 'Study index', benchmark: 'Benchmark index', benchmarkDaily: 'Benchmark daily return'};
-    const s = Data.subject(), row = Data.series()[observation];
+    const s = Data.subject();
     // Pages that show no book describe the workspace they are in, never the last book opened.
-    if(key === 'context' && !DATA_PAGES.has(app.page)) {
+    if(!DATA_PAGES.has(app.page)) {
       const w = Data.workspaceFacts() || {}, clocks = Data.clocks();
       return html`<p class="proof-intro">${t('The workspace this page belongs to; nothing on this page is a saved book.')}</p>${kv([[t('Workspace'), Data.workspace()], [t('Manifest'), w.workspace_manifest_hash ? html`<span class="mono">${w.workspace_manifest_hash}</span>` : ''], [t('Execution mode'), coded(w.execution_mode)], [t('Market data through'), clocks.data], [t('Features through'), clocks.feature], [t('Published inputs'), t('workbench.page.count_input_versions', {n: count(Data.inputs().length)})]])}<p class="proof-footnote">${t('Read-only · no authority or review is inferred.')}</p>`;
     }
-    const provenance=Data.raw()?.metricProvenance || {};
-    const provenanceRows=[['Status',provenance.status],['Report',provenance.report_hash],['Execution ledger',provenance.execution_ledger_hash],['Economic ledger',provenance.economic_ledger_hash],['Window proof',provenance.window_hash],['Selected window',provenance.selected_start || provenance.selected_end ? `${provenance.selected_start || ''} — ${provenance.selected_end || ''}` : null],['Observations',provenance.observation_count],['Return unit',provenance.return_unit],['Annualization sessions',provenance.annualization_sessions_per_year],['Volatility degrees of freedom',provenance.volatility_degrees_of_freedom],['Sharpe cash return per session',provenance.sharpe_cash_return_per_session],['Sortino downside threshold',provenance.sortino_downside_threshold]].filter(([,v])=>v!==undefined && v!==null && v!=='').map(([k,v])=>[t(k),/Report|ledger|proof/.test(k) ? hashCell(v) : v]);
-    const rows = key === 'observation' && row ? Object.entries(row).map(([k, v]) => [OBSERVATION_WORDS[k] || k, v]) : key === 'knowledge' ? [[t('Holdings session'), viewSession()], [t('Declared as-of'), s?.input_date || ''], [t('Working data'), Data.clocks().data], [t('Evidence knowledge date'), t('Not selected')]] : key in Data.metrics() || metricAbsence(key) ? [[t('Published metric'), key], [t('Value'), Number.isFinite(Data.metrics()[key]) ? fmt(Data.metrics()[key], 6) : absentMetric(key)], [t('Unit'), ['annual', 'vol', 'drawdown'].includes(key) ? '%' : 'ratio'],...provenanceRows] : [[t('Workspace'), Data.workspace()], [t('Task'), hashCell(s?.task_id, Infinity)], ...(s?.receipt_hash ? [[t('Receipt'), hashCell(s.receipt_hash)]] : []), [t('Input binding'), hashCell(s?.input_hash)], [t('Holdings session'), viewSession()]];
-    // the book's notice and the read-only line are said once, in the context section, not in every proof section
-    return html`${key === 'context' ? html`<p class="proof-intro">${Data.notice() || t('No study selected')}</p>` : ''}${kv(rows.map(([k, v]) => [t(k), v ?? '']))}${key === 'context' ? html`<p class="proof-footnote">${t('Read-only · no authority or review is inferred.')}</p>` : ''}`;
-  }
-  function chartData(which = '') {
-    if (which==='forward') {
-      const p=Data.forwardPerformance()?.selected_window_metric_provenance || {}, rows=Data.forwardPerformance()?.series || [];
-      const content=rows.length ? html`<p class="caption">${t('Exact owner-supplied net simple returns for {from} — {to}; {n} observations.',{from:p.selected_start || '',to:p.selected_end || '',n:count(p.observation_count || 0)})} ${t('The chart shows published daily returns.')}</p>${table([t('Formation'),t('Entry'),t('Holding end'),t('Net simple return')],rows.slice(-30).map((r)=>tr([r.formation_session,r.entry_session,r.holding_end_session,r.net_simple_return==null ? '' : num(r.net_simple_return * 100,'percent')])),t('Last 30 observations shown; no cumulative performance is calculated here.'))}` : emptyState(t('No published observations'));
-      openDialog(t('Realized forward returns'),t('Underlying values'),content,html``,true); return;
-    }
-    openDialog(t('Chart · published returns'), t('Underlying values'), html`<p class="caption">${Data.raw().seriesBasis}</p>${table([t('Date'), t('Daily %'), t('Index'), t('Benchmark index')], Data.series().slice(-30).map((r) => tr([r.date, fmt(r.daily, 6), fmt(r.value, 6), fmt(r.benchmark, 6)])), t('Last 30 observations shown; export includes all published returns.'))}`, html`${btn(t('Export JSON'), 'export-json')}`, true);
+    const rows = [[t('Workspace'), Data.workspace()], [t('Task'), hashCell(s?.task_id, Infinity)], ...(s?.receipt_hash ? [[t('Receipt'), hashCell(s.receipt_hash)]] : []), [t('Input binding'), hashCell(s?.input_hash)], [t('Holdings session'), viewSession()]];
+    return html`<p class="proof-intro">${Data.notice() || t('No study selected')}</p>${kv(rows)}<p class="proof-footnote">${t('Read-only · no authority or review is inferred.')}</p>`;
   }
   /* The search names each page of the side, in its order, by its icon, its name and one line on what it holds; and, to words
    * that ask for them, the pages behind Data and Settings. A page that has left the side is not offered. */
@@ -683,6 +640,6 @@ const LiveViews = (() => {
     new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach(apply))).observe(document.body, {childList: true, subtree: true});
     apply(document.body);
   }
-  return {temporalRow, temporalAll, page, existing, bookTitle, studyLobby, savedObjectLink, studyRow, workspaceDialog, holdingDetail, bookTools, portfolioDetails, bookFactsSections, collaborationRows, comparePage, proofBody, chartData, quickEntries, bind, researchTiming,
-    studyFacts, bookWords, metricAbsence, underAYear, declaredFromReadback, cutoffText, inputState, shortRef, openerWords: (kind) => t(KIND_OPENERS[kind] || 'Open saved object'), recordRow, taskSuccessor, taskStopFacts, taskAttentionFacts, nameOf, truthOf, waiting, answerQuestion, tellNotice, questionTold, needs, runningRows, runningGroup, decisionRow, decisionRows, decisionList, reviewWay, realizationWords};
+  return {temporalRow, temporalAll, page, existing, bookTitle, studyLobby, savedObjectLink, studyRow, workspaceDialog, holdingDetail, bookTools, bookFactsSections, collaborationRows, comparePage, proofBody, quickEntries, bind, researchTiming,
+    studyFacts, declaredFromReadback, cutoffText, inputState, shortRef, openerWords: (kind) => t(KIND_OPENERS[kind] || 'Open saved object'), recordRow, taskSuccessor, taskStopFacts, taskAttentionFacts, nameOf, truthOf, waiting, answerQuestion, tellNotice, questionTold, needs, runningRows, runningGroup, decisionRow, decisionRows, decisionList, reviewWay, realizationWords};
 })();

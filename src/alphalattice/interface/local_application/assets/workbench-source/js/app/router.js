@@ -88,8 +88,21 @@ function closeDetailRoute(update) {
   replaceHash(update); // a cold detail link has no opening entry to traverse to
   return false;
 }
+/* The pages whose place another took: an address of one opens the thing it named where that stands now. A strategy is named by the
+ * Task of its book. */
+const MOVED = {
+  performance: (q) => ({page: 'strategies', strategy: q.get('strategy') || q.get('book')}),
+  models: (q) => ({page: 'plugins', ...(q.get('model') ? {card: 'model:' + q.get('model')} : {kind: 'model'})}),
+  risk: (q) => ({page: 'risk-analysis', study: q.get('study')}),
+  alpha: (q) => q.get('study') && {page: 'alpha', card: q.get('study')},
+};
 function readRoute() {
-  const q = hashParams();
+  let q = hashParams();
+  const moved = Object.hasOwn(MOVED, q.get('page')) && MOVED[q.get('page')](q);
+  if (moved) {
+    q = new URLSearchParams(Object.entries({...moved, lang: q.get('lang')}).filter(([, value]) => value)); // read in the language it was opened in
+    history.replaceState(history.state, '', '#' + q);
+  }
   let page = q.get('page');
   // Preserve old exact Team bookmarks while separating the two working surfaces.
   if (page === 'tasks' && q.get('team')) {
@@ -145,14 +158,13 @@ const OBJECT_KEYS = {
   requests: {kind: 'work', ids: ['card'], clears: ['card', 'part', 'step', 'day'], chooser: true}, // a work of the log, on a page of its own
   goals: GOAL_OBJECT, goal: GOAL_OBJECT, 'goal-conversation': GOAL_OBJECT, 'goal-results': GOAL_OBJECT, cases: GOAL_OBJECT,
   foundation: {kind: 'foundation', ids: ['foundation'], clears: ['foundation'], chooser: true},
-  factor: STUDY_OBJECT, risk: STUDY_OBJECT, alpha: {kind: 'study', ids: ['study'], clears: ['study', 'alpha_left_task', 'alpha_left_candidate', 'alpha_right_task', 'alpha_right_candidate'], chooser: true},
+  factor: STUDY_OBJECT, 'risk-analysis': STUDY_OBJECT,
   'alpha-compare': {kind: 'study', ids: ['alpha_left_task', 'study'], clears: ['study', 'alpha_left_task', 'alpha_left_candidate', 'alpha_right_task', 'alpha_right_candidate'], chooser: true},
-  portfolio: BOOK_OBJECT, performance: BOOK_OBJECT, compare: BOOK_OBJECT,
+  portfolio: BOOK_OBJECT, compare: BOOK_OBJECT,
   evidence: REVIEW_OBJECT, 'evidence-stream': REVIEW_OBJECT, 'evidence-reading': READING_OBJECT, report: REVIEW_OBJECT, handoff: REVIEW_OBJECT,
   data: {kind: 'update', ids: ['update'], clears: ['update']},
   issues: {kind: 'issue', ids: ['issue'], clears: ['issue'], chooser: true}, // F2: a data issue's page; the dock's row is the lobby
   inputs: {kind: 'version', ids: ['version'], clears: ['version', 'via'], chooser: true}, // F3: an input version's page (four levels); `via` the list it was opened from
-  models: {kind: 'model', ids: ['model'], clears: ['model'], chooser: true}, // a model's review packet; the dock's row is the list
   'feature-research': {kind: 'feature-review', ids: ['feature'], clears: ['feature'], chooser: true}, // a formula factor's review packet, `<plan hash>:<factor id>`
   features: {kind: 'feature', ids: ['feature_plan', 'feature_build'], clears: ['feature_plan', 'feature_build']}, // a saved PLAN or a build's values; the way up is the composer over the same input
 };
@@ -358,7 +370,7 @@ function restoreSurface(s, {scroll = true} = {}) {
 
 /* ---- the render pass ---- */
 /* Pages that cannot render without study data show the data state instead of their content. */
-const DATA_PAGES = new Set(['portfolio', 'performance', 'compare']);
+const DATA_PAGES = new Set(['portfolio', 'compare']);
 function dataStateView() {
   const title = pageWord(app.page).toLowerCase();
   if (Data.status === 'loading') {
@@ -410,7 +422,6 @@ function patchPage() {
   // study, review or case first paints while the workspace is loading, and the session's
   // arrival is a patch of the same page -- without this, the link never opened its object.
   if (LiveGoals.pages.has(app.page)) queueMicrotask(LiveGoals.ensure);
-  if (LiveModels.pages.has(app.page)) queueMicrotask(LiveModels.ensure);
   if (LiveFeatureResearch.pages.has(app.page)) queueMicrotask(LiveFeatureResearch.ensure);
   if (LiveReview.pages.has(app.page)) queueMicrotask(LiveReview.ensure);
   if (LiveStudy.pages.has(app.page)) queueMicrotask(LiveStudy.ensure);
@@ -506,10 +517,8 @@ function renderPage() {
     if(lastRenderedPage==='lab')LiveResearch.leaveReads();
   }
   if (pageChanged && lastRenderedPage === 'features') LiveFeatures.leave(); // its late answers no longer take the page
-  if (pageChanged && LiveModels.pages.has(lastRenderedPage)) LiveModels.leave(); // the packets are read once a visit
-  if (pageChanged && LivePlugins.pages.has(lastRenderedPage)) LivePlugins.leave(); // as Models
-  if (pageChanged && lastRenderedPage === 'alpha') { LiveModels.leave(); LivePlugins.leave(); } // its panel read both
-  if (pageChanged && LiveFeatureResearch.pages.has(lastRenderedPage)) LiveFeatureResearch.leave(); // as Models
+  if (pageChanged && LivePlugins.pages.has(lastRenderedPage)) LivePlugins.leave(); // the capabilities are read once a visit
+  if (pageChanged && LiveFeatureResearch.pages.has(lastRenderedPage)) LiveFeatureResearch.leave(); // the packets are read once a visit
   if (pageChanged && lastRenderedPage === 'team-outputs') LiveTeam.leaveOutputs(); // the session's Tasks are read once a visit
   const previousKey = Places.key();
   Places.capture();
@@ -548,7 +557,6 @@ function renderPage() {
   Places.restoreAfterRender(previousKey, pageChanged);
   if (app.page==='lab') queueMicrotask(LiveResearch.ready);
   if (LiveGoals.pages.has(app.page)) queueMicrotask(LiveGoals.ensure);
-  if (LiveModels.pages.has(app.page)) queueMicrotask(LiveModels.ensure);
   if (LiveFeatureResearch.pages.has(app.page)) queueMicrotask(LiveFeatureResearch.ensure);
   // the review reader learns of every navigation from the route it did not write itself
   if (typeof LiveReview.observeRoute==='function') LiveReview.observeRoute();

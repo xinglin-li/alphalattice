@@ -27,13 +27,10 @@ const ROUTES = {
   factor: ['Research Lab', 'Factor screening', 'lab'],
   foundation: ['Research Lab', 'Research Foundation', 'lab'],
   alpha: ['Research Lab', 'Alpha modeling', 'lab'],
-  risk: ['Research Lab', 'Risk modeling', 'lab'], // the user, 2026-09-24: 应该叫risk modeling (as Alpha modeling)
   portfolio: ['Portfolio', 'workbench.page.holdings_holdings', 'portfolio'],
-  performance: ['Portfolio', 'workbench.page.holdings_performance', 'portfolio'],
   'portfolio-studies': ['Portfolio', 'workbench.page.portfolio_studies', 'portfolio'],
   compare: ['Portfolio', 'Compare', 'portfolio'],
   'alpha-compare': ['Research Lab', 'Compare', 'lab'],
-  models: ['Research Lab', 'Models', 'lab'],
   plugins: ['plugins.label.title', 'plugins.label.title', 'plugins'], // what the product is made of
   'feature-research': ['Research Lab', 'Features', 'lab'],
   features: ['Research Lab', 'Research-local formulas', 'lab'], // the product's Local Feature (2026-09-25): reached from the Lab, a Task or its address
@@ -70,8 +67,8 @@ const HIDDEN_ROUTES = new Set(['kit', 'features', 'upgrade', 'cases', 'books']);
 /* Reading profile per page: interior typography and rhythm only; the outer frame is shared. */
 const READING_ROLES = {
   overview: 'operations', data: 'operations', issues: 'operations', inputs: 'operations', storage: 'operations',
-  strategies: 'analysis', lab: 'analysis', factor: 'analysis', foundation: 'analysis', alpha: 'analysis', risk: 'analysis', portfolio: 'analysis', performance: 'analysis', compare: 'analysis', 'portfolio-studies': 'analysis',
-  'alpha-compare': 'analysis', models: 'analysis', 'feature-research': 'analysis', goals: 'analysis', goal: 'analysis', 'goal-conversation': 'analysis', 'goal-results': 'analysis', cases: 'analysis', books: 'analysis', features: 'analysis',
+  strategies: 'analysis', lab: 'analysis', factor: 'analysis', foundation: 'analysis', alpha: 'analysis', portfolio: 'analysis', compare: 'analysis', 'portfolio-studies': 'analysis',
+  'alpha-compare': 'analysis', 'feature-research': 'analysis', goals: 'analysis', goal: 'analysis', 'goal-conversation': 'analysis', 'goal-results': 'analysis', cases: 'analysis', books: 'analysis', features: 'analysis',
   evidence: 'analysis', 'evidence-stream': 'analysis', 'evidence-reading': 'analysis', report: 'analysis', requests: 'analysis', evaluation: 'analysis', history: 'analysis', handoff: 'analysis',
   tasks: 'operations', advanced: 'operations', settings: 'operations', upgrade: 'operations',
 };
@@ -87,7 +84,7 @@ const readingRole = () => READING_ROLES[app.page] || 'operations';
 
 
 /* Pages that read back a saved object; they keep their own input and book. */
-const SAVED_VIEWS = new Set(['factor', 'foundation', 'alpha', 'risk', 'portfolio', 'performance', 'compare', 'evidence', 'report']);
+const SAVED_VIEWS = new Set(['factor', 'foundation', 'portfolio', 'compare', 'evidence', 'report']);
 
 const app = {
   page: 'overview',

@@ -108,6 +108,10 @@ def host(monkeypatch):
             "rules": {"weight_rule": "ew", "tranches": 3},
             "scores": (),
             "scope": {"survivorship_bias": task.task_id.int % 2 == 1},
+            "side": "5",
+            "fills": None,
+            "through": None,
+            "left_out": 0,
         }
 
     monkeypatch.setattr(
@@ -161,7 +165,7 @@ def host(monkeypatch):
                     SimpleNamespace(
                         strategy_package_id=book.strategy_id,
                         checkpoint_hash=sealed,
-                        runs="STRATEGY_FILE",
+                        runs=book.runs,
                         closes_after=SESSIONS[-1] if closes else None,
                     )
                     for (sealed, book), (_, closes) in zip(books.items(), bound, strict=True)
@@ -283,7 +287,18 @@ def _file_book(name, day, trial=""):
         strategy_id=f"{name}-1a2b",
         name=name,
         entry=trial or f"try-{name}",
-        activated_at=datetime(2026, 12, day, tzinfo=UTC),
+        activated_at=datetime(2026, 12, day, 12, tzinfo=UTC),
+        runs="STRATEGY_FILE",
+    )
+
+
+def _installed_book(package, day, until):
+    """The running book of an installed strategy, whose models reach to `until`."""
+    return SimpleNamespace(
+        strategy_id=package,
+        activated_at=datetime(2026, 12, day, 12, tzinfo=UTC),
+        decides=(SESSIONS[0], until),
+        runs=None,
     )
 
 
@@ -369,6 +384,39 @@ def test_a_file_stands_at_work_stopping_or_stopped_beside_its_own_list(host, jud
 
 
 @pytest.mark.proves("product_host.a_strategy_file_stands_by_its_judges_own_figures")
+def test_one_at_work_says_since_when_and_until_when_its_models_reach(host, judged):
+    """No model ends a file. An installed strategy's sealed book is read once; where it cannot be
+    read the strategy stands without its days, and is named."""
+
+    def told(own):
+        ask = read_workbench_strategies(own, {})
+        days = {"In use since", "Runs until"}
+        return ask["lost"], {
+            card["runs_as"]: [row["value"] for row in card["read"] if row["name"] in days]
+            for card in ask["strategies"]
+        }
+
+    books = (_file_book("calm", 3), _installed_book(ONE, 5, date(2027, 11, 19)))
+    own = host(_book(9, ONE), running=("calm-1a2b", ONE), bound=[(one, False) for one in books])
+    opened = own.activations.ledger.load_running_book = Mock(
+        side_effect=own.activations.ledger.load_running_book
+    )
+    said = {"calm-1a2b": ["2026-12-03"], ONE: ["2026-12-05", "2027-11-19"]}
+    assert told(own) == ([], said)
+    opened.reset_mock()
+    assert (told(own), opened.call_count) == (([], said), 1), "the file's row alone is opened again"
+    own.todays.pop(("at_work", "book-1"))
+    opened.side_effect = lambda sealed: _raise() if sealed == "book-1" else books[0]
+    lost, days = told(own)
+    assert [one["trial"] for one in lost] == [ONE]
+    assert days == said | {ONE: []}
+
+
+def _raise():
+    raise ValueError("portfolio_update.checkpoint_invalid")
+
+
+@pytest.mark.proves("product_host.a_strategy_file_stands_by_its_judges_own_figures")
 @pytest.mark.parametrize(("enough", "kind"), [(True, "none"), (False, "too_few")])
 def test_a_file_not_judged_yet_stands_and_says_why(host, judged, monkeypatch, enough, kind):
     """The example a first use began with is at work before it is judged: it shows no figure, and
@@ -415,7 +463,7 @@ def test_a_file_not_judged_yet_says_what_it_waits_for(
         tasks[-1].failure_code = judge or None
     bound = ((_file_book("first", 5), False),)
     [card] = _board(host(*tasks, running=("first-1a2b",), bound=bound))
-    [row] = card["read"]
+    [row] = [one for one in card["read"] if one["name"] != "In use since"]
     assert row["name"] == "Assessment" and row["value"].startswith(said)
 
 

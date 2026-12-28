@@ -1,11 +1,10 @@
 /* Models: whether each still ranks the returns that follow, what it looks at, and which companies it likes now. Every model trained
  * here or written as a file stands in a list, those in use first, and beside it the one that is read (`Reader`): its figures, then what stands behind
  * them, each in a part whose first line is its answer, and at the right what it is. It draws the Host's one value
- * (`/api/workbench/models`). The methods a model can be trained with, and the plugins, open from the page's menu. */
+ * (`/api/workbench/models`). The methods a model can be trained with stand among the plugins, a press of the page's menu away. */
 const LiveRanking = (() => {
   const S = {key: '', value: null, error: null, again: 0, order: 'use', whole: new Set()};
   const say = (key, slots) => t('workbench.page.model_' + key, slots);
-  const KINDS = 'kinds'; // what the menu opens in the panel
   const shows = () => app.page === 'alpha' && !hashParams().get('study');
 
   /* ---- the read: again when a Task ends, since a study trains a model and an update scores another day ---- */
@@ -81,9 +80,32 @@ const LiveRanking = (() => {
     const day = Data.today().value, x = v?.models.flatMap((m) => m.first?.rows || []).find((one) => one.ticker === ticker);
     return x && day?.holdings ? LiveToday.opened(day, ticker) || LiveCompany.opened(day, ticker, {name: LiveToday.company(x), ticker}) : null;
   }
+  /* What a study over folds compared, each by its place in it: how it ranked, and what the top tenth of its ranking earned above the
+   * bottom one before costs. The one that the figures over it are of is marked. */
+  const candidate = (i) => say('candidate', {n: count(i + 1)});
+  function candidates(m) {
+    const rows = m.candidates.map((x, i) => ({...x, name: candidate(i)})), told = rows.filter((x) => x.ic !== null);
+    if (rows.length < 2 || !told.length) return '';
+    const best = told.reduce((one, x) => x.ic > one.ic ? x : one), share = (value) => value === null ? '' : earned(value);
+    return part(say('candidates'), 'beside', {n: rows.length, value: ic(best.ic), note: say('candidate_best', {name: best.name})}, DataTable.render('model-candidates', {label: say('candidates'), rows, key: (x) => x.name, here: rows.find((x) => x.ic === m.ic)?.name, plain: true, under: (x) => x.coverage === null ? '' : html`${say('coverage')} <span class="num">${Researches.plain(x.coverage)}</span>`, columns: [
+      {key: 'name', word: say('candidate_name'), width: 'rest', say: (x) => x.name},
+      {key: 'ic', word: say('ic'), width: 'number', say: (x) => x.ic === null ? '' : ic(x.ic)},
+      {key: 'spread', word: say('spread'), sum: say('spread_said'), width: 'number', say: (x) => share(x.spread)}]}));
+  }
+  /* Of one tested over folds, what each fold learned from and how the days after it came out. */
+  function folds(m) {
+    const several = m.candidates.length > 1, all = m.candidates.flatMap((x, i) => x.folds.map((fold) => ({...fold, key: `${i}:${fold.fold}`, of: candidate(i)}))), told = all.filter((x) => x.ic !== null);
+    if (!all.length) return '';
+    const {rows, more} = few(m, 'folds', all, 6, 'every_training'), months = (from, to) => from ? html`<span class="num">${Researches.months(from, to)}</span>` : '';
+    const columns = [
+      {key: 'fold', word: say('fold'), width: 'rest', sum: say('learned'), say: (x) => html`${several ? html`${x.of} \u00b7 ` : ''}${say('fold_n', {n: count(x.fold + 1)})}`},
+      {key: 'tested', word: say('tested'), say: (x) => months(x.from, x.to)},
+      {key: 'ic', word: say('ic'), width: 'number', say: (x) => x.ic === null ? '' : ic(x.ic)}];
+    return part(say('trainings'), 'history', {n: all.length, ...(told.length ? split(told, (x) => x.ic, 'trainings_right') : {})}, html`${DataTable.render('model-folds', {label: say('trainings'), rows, key: (x) => x.key, plain: true, columns, under: (x) => months(x.start, x.end)})}${more}`);
+  }
   /* Each time it was trained: what it learned from, and how the months from it to the next training came out. */
   function trainings(m) {
-    if (!m.trainings.length) return '';
+    if (!m.trainings.length) return folds(m);
     const {rows, more} = few(m, 'trainings', m.trainings, 6, 'every_training'), told = m.trainings.filter((x) => x.ic !== null);
     const columns = [
       {key: 'month', word: say('month'), sum: say('learned'), say: (x) => html`<span class="num">${x.month}</span>`},
@@ -101,16 +123,18 @@ const LiveRanking = (() => {
   }
 
   /* ---- one model, read ---- */
-  /* Where it was made: the study that trained it, or the try a file of its own was judged in. */
-  const wayOf = (m) => { const to = (word, ...way) => link(html`${say(word)}${icon('arrow')}`, way[0], 'text-btn compact', way[1]); return m.trial ? to('its_try', 'portfolio-studies', {goal: m.goal || Researches.LOOSE, card: m.trial, part: ''}) : to('open_study', 'alpha', {study: m.task_id, card: '', part: ''}); };
+  /* Where a file of its own was judged: its try. */
+  const wayOf = (m) => m.trial ? link(html`${say('its_try')}${icon('arrow')}`, 'portfolio-studies', 'text-btn compact', {goal: m.goal || Researches.LOOSE, card: m.trial, part: ''}) : '';
   const years = ({start, end}) => Math.round((Date.parse(end) - Date.parse(start)) / 31557600e3); // of 365.25 days
   function facts(m) {
-    const r = m.record, newest = m.trainings[0], learned = newest || m;
+    const r = m.record, newest = m.trainings[0], learned = newest || m, {rule} = m;
     return [{title: say('what'), rows: [
       [say('method'), m.trial ? say('own_file') : methodWords(m.method)],
       m.trial && [say('judged'), when(m.made)],
       !m.trial && [say('features'), count(m.features)],
-      !m.trial && [say('learns'), html`${t('workbench.page.model_years', {n: count(years(learned))})} \u00b7 <span class="num">${Researches.months(learned.start, learned.end)}</span>`],
+      !m.trial && [say('learns'), html`${t('workbench.page.model_years', {n: count(years(learned))})} \u00b7 <span class="num">${Researches.months(learned.start, learned.end)}</span>${rule?.purge ? html`<br>${say('purge', {days: days(rule.purge)})}` : ''}`],
+      rule && [say('again'), say('again_said', {n: count(rule.months)})],
+      rule?.weights.length > 1 && [say('weights'), html`${say('weights_said', {n: count(rule.weights.length)})} <span class="num">${rule.weights.join(':')}</span>`],
       r && [say('ahead'), say('ahead_said', {days: days(r.horizon)})],
       (r?.trained || newest) && [say('last'), html`<span class="num">${r?.trained || newest.month}</span>`],
       r?.next && [say('next'), html`<span class="num">${r.next}</span>`],
@@ -126,27 +150,12 @@ const LiveRanking = (() => {
       r && {name: say('scored'), value: count(r.days), note: say('scored_from', {month: r.start.slice(0, 7)})}], nameOf(m));
     const missing = m.standing === 'untold' && !m.unread ? html`<p>${t('report.strategy.untold')}</p>` : m.unread ? notRead(say('records_not_read'), {body: m.unread}, '', btn(t('Try again'), 'ranking-again')) : m.standing === 'short' ? html`<p>${t('workbench.page.model_short_said', {n: count(m.sessions_missing)})}</p>` : m.standing ? '' : emptyState(say('no_record_said'), '', '', '', {ask: say('no_record_ask', {name: nameOf(m)})});
     const said = r ? html`<p>${say('said', {n: count(r.names), days: days(r.horizon)})}</p>` : '', pair = (...all) => all.some((x) => !isBlank(x)) ? html`<div class="reader-pair">${all}</div>` : '';
-    const parts = html`${r ? pair(byMonth(m), tenths(m)) : ''}${pair(leans(m), first(m))}${trainings(m)}${r ? excess(v, m) : ''}`;
+    const parts = html`${r ? pair(byMonth(m), tenths(m)) : ''}${pair(leans(m), first(m))}${candidates(m)}${trainings(m)}${r ? excess(v, m) : ''}`;
     return html`<div class="reader-parts">${missing}${said}${m.ic === null && m.excess === null ? '' : figures}${Panel.beside(parts, facts(m))}</div>`;
   }
 
-  /* ---- the methods and the plugins: what stands installed, and what a person turns on or off ---- */
-  const plain = (id) => String(id).split('.').at(-1).replaceAll('_', ' ');
-  function kinds() {
-    LiveModels.ensure(true); LivePlugins.ensure();
-    const methods = LiveModels.all(), plugins = LivePlugins.all();
-    const STATES = {INSTALLED: ['none', 'installed'], ACTIVE: ['passed', 'on'], NOT_ACTIVE: ['none', 'off']};
-    const stand = (m) => m.status === 'REFUSED' ? Board.state('failed', say('refused')) : Board.state(STATES[m.state]?.[0] || 'none', say(STATES[m.state]?.[1] || 'off'));
-    const refused = LiveModels.told();
-    const rows = (id, word, all, columns, none) => DataTable.render(id, {label: word, rows: all, key: (x) => x.key, plain: true, short: all ? 0 : 2, empty: html`<p class="page-none">${none}</p>`, columns});
-    return {name: say('kinds'), body: html`${refused}${Panel.section(say('kinds_methods'), rows('model-kinds', say('kinds_methods'), methods && methods.map((m) => ({...m, key: m.model_id})), [
-      {key: 'name', word: say('kind'), say: (m) => methodWords(m.model_id) === m.model_id ? plain(m.model_id) : methodWords(m.model_id)}, {key: 'state', word: say('stands'), width: 'state', say: stand}, ...(methods?.some((m) => m.state !== 'INSTALLED') ? [{key: 'act', word: '', say: (m) => LiveModels.act(m, 'text-btn compact')}] : [])], ''), {ic: 'nodes'})}
-      ${Panel.section(say('kinds_plugins'), rows('model-plugins', say('kinds_plugins'), plugins && plugins.map((p) => ({...p, key: p.capability})), [
-        {key: 'name', word: say('plugin'), say: (p) => plain(p.capability)}, {key: 'state', word: say('stands'), width: 'state', say: (p) => Board.state(p.state === 'ACTIVE' ? 'passed' : 'none', say(p.state === 'ACTIVE' ? 'on' : p.workspace ? 'off' : 'installed'))}], say('no_plugin')), {ic: 'blocks'})}`};
-  }
-
   /* ---- the page ---- */
-  const menu = () => [{ic: 'list', action: 'panel-part', value: KINDS, word: say('kinds')}, {ic: 'approve', action: 'go', value: 'risk', word: t('workbench.page.risk')}];
+  const menu = () => [{ic: 'blocks', action: 'plugin-kind', value: 'model', word: say('kinds_methods')}];
   /* Those in use first, or the ones that rank best; either way the newer of two alike stands first. */
   const ORDERS = {use: (m) => m.serves.length ? 1 : 0, ic: (m) => m.ic ?? -1}, MANY = 4;
   function list(v) {
@@ -160,7 +169,7 @@ const LiveRanking = (() => {
     const v = S.value, head = objectHead(t(dockWord('alpha')), '', '', '', menu());
     if (S.error) return html`${head}<div class="page-column">${Board.unread(say('not_read'), 'ranking-again')}</div>`;
     if (v && !v.models.length) return html`${head}${Board.lost(v.lost)}${emptyState(say('none'), '', 'page-empty', '', {ic: 'nodes', ask: say('none_ask')})}`;
-    Panel.follow({at: 'part', tables: ['model-first'], read: (key) => key === KINDS ? kinds() : company(v, key)});
+    Panel.follow({at: 'part', tables: ['model-first'], read: (key) => company(v, key)});
     return html`${head}<div class="page-column"${v ? '' : ' aria-busy="true"'}>${list(v)}${Board.lost(v?.lost)}</div>`;
   }
   const whole = (key) => { S.whole[S.whole.has(key) ? 'delete' : 'add'](key); patchMain(); };

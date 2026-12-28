@@ -206,35 +206,10 @@ async function aFileShowsNoOtherStrategysDay(lang) {
   if(refused)assert.ok(D.today().error&&!text(markup).includes(word('workbench.page.holdings_none')),'a read that failed is no absence');
  }
 }
-async function performanceSaysHowItDid(lang) {
- const {c,D,state,word,q,go,page,press,turn,text}=await groupPages(lang);await connect(c);await go('#page=portfolio');
- // A page of the same group keeps the book in view and its day.
- vm.runInContext('globalThis.route=routeUrl;',c);
- await turn('before');const carried=new URLSearchParams(c.route('performance').slice(1));
- assert.deepEqual([carried.get('book'),carried.get('date'),carried.get('performance'),carried.get('forward_update')],[BOOK,'2026-12-18','forward','update-18']);
- let markup=await go('#page=performance&book='+BOOK+'&performance=forward');await D.openPortfolio(BOOK,null,'performance',null,null,'forward');markup=await page();
+async function aBookSpeaksThePagesLanguage(lang) {
+ const {c,D,word,go,page,text}=await groupPages(lang);await connect(c);await go('#page=portfolio&performance=forward&book='+BOOK);await page();
  assert.equal(D.raw().notice,NOTICE);assert.equal(D.notice(),word(NOTICE));assert.equal(D.notice()===NOTICE,lang==='en','the report\'s fixed sentence reads in the page\'s language, its record as written');
- const said=()=>text(markup),none=word('workbench.page.holdings_none_realized');
- assert.ok(said().includes('+1.78% 1 '+word('workbench.page.holdings_days',{n:1}))&&said().includes(word('workbench.page.holdings_pending'))&&said().includes(word('workbench.page.holdings_proposed')),said().slice(0,600));
- assert.ok(!markup.includes('data-chart-id="realized"'),'one day is a figure, never a chart');
- // Under five days the past replay stands open under its own name, with the sealed report's own metrics.
- const fold=action=>{const tag=[...markup.matchAll(/<button[^>]*>/g)].map(m=>m[0]).find(one=>one.includes('data-action="'+action+'"')&&one.includes('perf-fold'));assert.ok(tag,action);return /aria-expanded="(\w+)"/.exec(tag)[1];};
- assert.equal(fold('portfolio-performance'),'true');assert.ok(said().includes('21.27%')&&!said().includes('79.6%'),'the continued path is never the replay\'s figure');
- assert.ok(!text(c.group.facts().map(one=>String(one.body)).join(' ')).includes('79.6%'),'nor a fact of its day: a strategy\'s measures stand on its page, beside whether it passed');
- assert.equal(fold('portfolio-tab'),'false');markup=await press('portfolio-tab','diagnostics');assert.equal(fold('portfolio-tab'),'true');
- for(const heading of ['Research diagnostics','Linked Risk reports'])assert.ok(said().includes(word(heading)),heading);
- // Four days have no chart yet: each stays in the list, whatever still waits beside them.
- state.outcomes=[1,2,3,4].map(i=>outcome('2026-12-0'+i,'2026-12-0'+(i+1),0.001*i));await D.reload();markup=await page();
- for(const value of ['+0.10%','+0.20%','+0.30%','+0.40%',word('workbench.page.holdings_pending'),word('workbench.page.holdings_proposed')])assert.ok(said().includes(value),value+' in '+said().slice(0,700));
- // From five days on their chart takes that place; a reader's own choice of the replay holds.
- state.outcomes=[1,2,3,4,5].map(i=>outcome('2026-12-0'+i,'2026-12-0'+(i+1),0.001*i));await D.reload();markup=await page();
- assert.ok(markup.includes('data-chart-id="realized"')&&!markup.includes('id="performanceChart"'));assert.equal(fold('portfolio-performance'),'false');
- markup=await press('portfolio-performance','historical');assert.ok(markup.includes('id="performanceChart"'));assert.equal(fold('portfolio-performance'),'true');
- markup=await press('portfolio-performance','forward');assert.equal(fold('portfolio-performance'),'false');
- let table;c.openDialog=(...parts)=>{table=parts.map(String).join(' ');};await press('chart-data','forward');assert.ok(table.includes('0.5')&&text(table).includes('2026-12-06'));
- // No day realized yet says so and draws nothing; a replayed day is the replay's alone.
- state.outcomes=[];await D.reload();markup=await page();assert.ok(said().includes(none)&&!markup.includes('perf-total')&&!markup.includes('data-chart-id="realized"'));
- await D.openPortfolio(BOOK,SESSIONS[0],'performance');markup=await page();assert.ok(!said().includes(none)&&markup.includes('id="performanceChart"'));
+ assert.ok(!text(c.group.facts().map(one=>String(one.body)).join(' ')).includes('79.6%'),'no fact of its day: a strategy\'s measures stand on its page, beside whether it passed');
 }
 async function compareAddsASecondBook(lang) {
  const {c,D,q,go,text}=await groupPages(lang);await connect(c);
@@ -344,109 +319,6 @@ async function overlappingPerformanceReads() {
 // the public chart binding installs the real resize/RAF path. The DOM and event
 // ports retain the painted Historical chart while the current reader requests Forward;
 // neither the private navigator function nor its data/window inputs are monkeypatched.
-function navigatorFixture(source=portfolioSource) {
-  const drawnRows=[
-    {date:'2024-08-05',value:100,benchmark:100,daily:0,benchmarkDaily:0},
-    {date:'2024-08-12',value:101,benchmark:100,daily:1,benchmarkDaily:0},
-    {date:'2024-08-19',value:102,benchmark:100,daily:1,benchmarkDaily:0},
-  ];
-  let currentRows=drawnRows, navMounted=true, plotMounted=true, ticket=0;
-  const frames=new Map(), timers=new Map(), resizeListeners=[];
-  const node=(dataset={})=>({dataset,style:{},attributes:{},textContent:'',listeners:new Map(),
-    classList:{add(){},remove(){}},
-    addEventListener(kind,listener){this.listeners.set(kind,listener);},
-    setAttribute(key,value){this.attributes[key]=String(value);},
-    getBoundingClientRect(){return {left:16,right:916,width:900};},
-  });
-  const rail=node(), win=node(), startShade=node(), endShade=node(), start=node(), end=node(), readings=node();
-  const handles=[node({handle:'start'}),node({handle:'end'})];
-  const children=new Map([
-    ['[data-rail]',rail],['[data-window]',win],['[data-shade-start]',startShade],
-    ['[data-shade-end]',endShade],['[data-window-start]',start],['[data-window-end]',end],['[data-readings]',readings],
-  ]);
-  const nav=node();
-  nav.querySelector=selector=>children.get(selector);
-  nav.querySelectorAll=selector=>selector==='[data-handle]'?handles:[];
-  const plot=node({chartId:'portfolio',chart:'indexed',width:'1000',left:'36',right:'36',top:'20',bottom:'40',height:'320',min:'90',max:'110'});
-  plot.getBoundingClientRect=()=>({left:64,right:864,width:800});
-  const tip=node(), cross=node(), marker=node(), wrap=node();
-  wrap.querySelector=selector=>({'[data-tooltip]':tip,'[data-cross]':cross,'[data-marker]':marker}[selector]);
-  plot.closest=selector=>selector==='[data-chart-wrap]'?wrap:selector==='svg'?{querySelector:()=>cross}:null;
-  const range=node({value:'all'}), charts=new Map([['portfolio',{
-    rows:drawnRows,window:[1,2],kind:'indexed',lines:[{key:'value',daily:'daily',cls:'series',label:'Study'}],
-  }]]);
-  const html=(parts,...values)=>parts.reduce((out,part,i)=>out+part+(values[i]??''),'');
-  const view={app:{page:'performance',chart:'indexed'},PAGES:{},ACTIONS:{},ON_CHANGE:{},html,t:word=>word,fmt:String,num:String,signed:String,dateRange:(a,b)=>a+b,
-    Data:{series:()=>currentRows},CHART_ROWS:charts,fitCharts:()=>0,
-    chartX:vm.runInNewContext(`(${fs.readFileSync(path.join(appDir,'components.js'),'utf8').match(/^const chartX = (.*);$/m)[1]})`), // the chart's own geometry
-    Inspect:{observation:1,window:n=>[0,Math.max(0,n-1)],
-      syncObservation(){},readingsMarkup:(rows,a,b)=>rows.slice(a,b+1).map(row=>row.date).join('|'),
-      presetActive:(_key,rows,a,b)=>a===0&&b===rows.length-1,
-    },
-    $:selector=>selector==='[data-navigator]'?navMounted?nav:null
-      :selector==='#performanceChart [data-chart]'||selector==='#performanceChart'?plotMounted?plot:null:null,
-    $$:selector=>selector==='[data-chart]'?plotMounted?[plot]:[]
-      :selector==='.performance-surface [data-action="chart-range"]'?[range]:[],
-    addEventListener:(kind,listener)=>{if(kind==='resize')resizeListeners.push(listener);},
-    requestAnimationFrame:callback=>{const id=++ticket;frames.set(id,callback);return id;},
-    cancelAnimationFrame:id=>frames.delete(id),
-    setTimeout:callback=>{const id=++ticket;timers.set(id,callback);return id;},
-    clearTimeout:id=>timers.delete(id),
-  };
-  library.context(view);
-  vm.runInContext(source,view,{filename:'pages-portfolio.js'});
-  vm.runInContext('Portfolio.bindCharts()',view);
-  const snapshot=()=>JSON.parse(JSON.stringify({start:start.textContent,end:end.textContent,
-    handles:handles.map(handle=>handle.attributes),window:win.style,rail:rail.style,
-    startShade:startShade.style,endShade:endShade.style,readings:readings.innerHTML,range:range.attributes}));
-  return {charts,drawnRows,snapshot,setCurrent:rows=>{currentRows=rows;},
-    mount:(withNav,withPlot=withNav)=>{navMounted=withNav;plotMounted=withPlot;},
-    queueResize:()=>resizeListeners.forEach(listener=>listener({type:'resize'})),
-    flushFrames:()=>{const pending=[...frames.values()];frames.clear();for(const callback of pending)callback();},
-  };
-}
-const navigatorReader=navigatorFixture(), paintedNavigator=navigatorReader.snapshot();
-assert.equal(paintedNavigator.start,'2024-08-12');
-assert.equal(paintedNavigator.end,'2024-08-19');
-assert.equal(paintedNavigator.window.left,'50.000%');
-assert.equal(paintedNavigator.window.width,'50.000%');
-assert.equal(paintedNavigator.readings,'2024-08-12|2024-08-19');
-for(const currentRows of [[],[{date:'2026-10-05',value:200},{date:'2026-10-06',value:201}]]) {
-  navigatorReader.setCurrent(currentRows);
-  navigatorReader.queueResize();
-  assert.doesNotThrow(()=>navigatorReader.flushFrames(),'a pending reader cannot break the mounted chart resize');
-  assert.deepEqual(navigatorReader.snapshot(),paintedNavigator,'dates, window, readings and range all keep the painted chart snapshot');
-}
-const acceptedRows=[{date:'2026-10-01',value:100},{date:'2026-10-02',value:101}];
-navigatorReader.charts.set('portfolio',{rows:acceptedRows,window:[0,1]});
-navigatorReader.queueResize();navigatorReader.flushFrames();
-assert.equal(navigatorReader.snapshot().start,'2026-10-01','the accepted mounted chart supplies the new first date');
-assert.equal(navigatorReader.snapshot().end,'2026-10-02');
-assert.equal(navigatorReader.snapshot().window.width,'100.000%');
-assert.equal(navigatorReader.snapshot().readings,'2026-10-01|2026-10-02');
-navigatorReader.charts.set('portfolio',{rows:[acceptedRows[0]],window:[0,0]});
-navigatorReader.queueResize();navigatorReader.flushFrames();
-assert.equal(navigatorReader.snapshot().start,navigatorReader.snapshot().end,'a single drawn observation is a valid zero-span window');
-assert.equal(navigatorReader.snapshot().window.width,'0.000%');
-const lastValidNavigator=navigatorReader.snapshot();
-for(const invalid of [undefined,{rows:[],window:[0,0]},
-  {rows:acceptedRows,window:[-1,1]},{rows:acceptedRows,window:[0,2]},
-  {rows:acceptedRows,window:[1,0]},{rows:acceptedRows,window:[0.5,1]},
-  {rows:acceptedRows},{rows:[{},acceptedRows[1]],window:[0,1]},
-  {rows:[acceptedRows[0],{}],window:[0,1]}]) {
-  if(invalid)navigatorReader.charts.set('portfolio',invalid);else navigatorReader.charts.delete('portfolio');
-  navigatorReader.queueResize();
-  assert.doesNotThrow(()=>navigatorReader.flushFrames(),'an absent or invalid drawn window has no readable navigator dates');
-  assert.deepEqual(navigatorReader.snapshot(),lastValidNavigator,'an invalid snapshot cannot partly rewrite the navigator');
-}
-navigatorReader.charts.set('portfolio',{rows:acceptedRows,window:[0,1]});
-navigatorReader.queueResize();navigatorReader.mount(false);
-assert.doesNotThrow(()=>navigatorReader.flushFrames(),'a queued resize cannot operate on an unmounted navigator');
-assert.deepEqual(navigatorReader.snapshot(),lastValidNavigator);
-navigatorReader.mount(true,false);navigatorReader.queueResize();
-assert.doesNotThrow(()=>navigatorReader.flushFrames(),'a navigator without its mounted plot cannot borrow a stale chart registration');
-assert.deepEqual(navigatorReader.snapshot(),lastValidNavigator);
-
 async function coverageAssertions() {
  const cv={mapping:'100.000%',reviewed_ending_weight:'44.000%',reviewed_absolute_change:'0.000%',selected_issuers:'100.000%'};
  let projection={explanation:'',review_attribution:[],available_actions:[],required_actions:[],issuer_rows:[],issue_cards:[],citations:[],claim_limits:[],reasons:[],rule_ids:[],gaps:[],eligible_versions:[],scope_coverage:{attainable_below_minimum:false,book_positions:2,unmapped_positions:0,minimum_required_weight:'60.000%',whole_book_reviewed_weight:'44.000%'},coverage:{...cv,nothing_filed_ending_weight:'56.000%',unreached_ending_weight:'0.000%',accounted_ending_weight:'100.000%',nothing_filed_window_days:30},task_id:null,task_lifecycle:null,book:{result_hash:H('r'),formation_session:SESSIONS[1],held_count:2},evidence_as_of:'2026-10-02T16:00:00Z',evidence_expires_at:'2026-10-03T16:00:00Z',review_publication_hash:H('p'),review_state:'COMPLETE',disposition:'NO_MATERIAL_OBJECTION',policy_version:'v1',state:'REVIEW_PUBLISHED'};
@@ -466,6 +338,6 @@ async function coverageAssertions() {
 }
 (async()=>{
  const finish=library.guard('portfolio layout');
- for(const lang of ['en','zh']){await holdingsAnswerTheDay(lang);await aDayStandsUnderItsOwnDate(lang);await aBookKeepsItsOwnDays(lang);await aFileShowsNoOtherStrategysDay(lang);await performanceSaysHowItDid(lang);await compareAddsASecondBook(lang);}
+ for(const lang of ['en','zh']){await holdingsAnswerTheDay(lang);await aDayStandsUnderItsOwnDate(lang);await aBookKeepsItsOwnDays(lang);await aFileShowsNoOtherStrategysDay(lang);await aBookSpeaksThePagesLanguage(lang);await compareAddsASecondBook(lang);}
  await transportAssertions();await overlappingPerformanceReads();await coverageAssertions();finish();
 })().catch(error=>{console.error(error);process.exitCode=1;});

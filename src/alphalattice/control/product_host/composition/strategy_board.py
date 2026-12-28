@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Final, cast
 from uuid import UUID
 
@@ -30,7 +31,7 @@ from alphalattice.control.product_host.composition.plain_refusals import (
     task_record_refusal,
 )
 from alphalattice.control.product_host.composition.portfolio_result_context import (
-    installed_source_binding,
+    installed_source,
 )
 from alphalattice.control.product_host.composition.strategy_activation_task import (
     StartedFile,
@@ -82,7 +83,13 @@ if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_operations_core import (
         _PortfolioOperationsCore,
     )
+    from alphalattice.control.product_host.composition.research_workspace import (
+        ResearchWorkspaceDecisionUpdate,
+    )
     from alphalattice.control.task_control.registry import TaskRecordBatch
+    from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        PortfolioDecisionCheckpoint,
+    )
     from alphalattice.investment.portfolio_strategy_lab.application.file_book import (
         PortfolioFileCheckpoint,
     )
@@ -90,6 +97,7 @@ if TYPE_CHECKING:
 _RECORDED: Final = {
     "annual": "annualized_return",
     "sharpe": "sharpe",
+    "sortino": "sortino",
     "drawdown": "maximum_drawdown",
     "volatility": "annualized_volatility",
 }
@@ -141,9 +149,11 @@ def standing_strategies(operations: _PortfolioOperationsCore) -> tuple[list[Stra
     stopping = {row.strategy_package_id for row in rows if row.closes_after is not None}
     other = "trial" if manifest is not None and manifest.purpose == "TRYOUT" else "saved"
     held, lost = _held(operations)
+    spans, unread = _at_work(operations, rows)
     strategies = [
         replace(
             one,
+            **spans.get(one.package, {}),
             state="in_use"
             if one.package in running
             else "stopping"
@@ -156,7 +166,38 @@ def standing_strategies(operations: _PortfolioOperationsCore) -> tuple[list[Stra
     ]
     order = ("in_use", "stopping")
     strategies.sort(key=lambda one: order.index(one.state) if one.state in order else len(order))
-    return strategies, lost
+    return strategies, [*lost, *unread]
+
+
+def _at_work(
+    operations: _PortfolioOperationsCore, rows: Sequence[ResearchWorkspaceDecisionUpdate]
+) -> tuple[dict[str, dict[str, str]], _Lost]:
+    """From when to when each installed strategy runs, by its package: the day it went to work and
+    the last session its models reach; and those whose book cannot be read."""
+    spans, lost = dict[str, dict[str, str]](), list[dict[str, Any]]()
+    for row in rows if operations.activations is not None else ():
+        if row.runs is not None:
+            continue  # a file says its own day (`_files`), and no model ends it
+        key = ("at_work", row.checkpoint_hash)  # a sealed book never changes
+        if (kept := operations.todays.get(key)) is None:
+            try:
+                book = operations.activations.ledger.load_running_book(row.checkpoint_hash)
+            except (ValueError, LookupError, OSError) as error:
+                lost.append(_unread(error) | {"trial": row.strategy_package_id})
+                continue
+            installed = cast("PortfolioDecisionCheckpoint", book)
+            at = installed.activated_at
+            kept = {
+                "began": "" if at is None else _local_day(at),
+                "until": installed.decides[1].isoformat(),
+            }
+            operations.todays[key] = kept
+        spans[row.strategy_package_id] = kept
+    return spans, lost
+
+
+def _local_day(at: datetime) -> str:
+    return at.astimezone().date().isoformat()
 
 
 def compared_strategies(
@@ -200,6 +241,7 @@ def _files(
     manifest, session = operations.workspace_manifest, operations.workspace_session
     went = started_files(session.task_control_registry, records)
     files, lost = list[Strategy](), list[dict[str, Any]]()
+    bound_since = dict[str, str]()
     for row in () if manifest is None else manifest.decision_updates or ():
         if row.runs is None:
             continue
@@ -208,6 +250,7 @@ def _files(
             book = operations.activations.ledger.load_running_book(row.checkpoint_hash)
             bound = cast("PortfolioFileCheckpoint", book)
             went[name] = StartedFile(name, bound.entry, bound.name, bound.activated_at)
+            bound_since[name] = _local_day(bound.activated_at)
         except (ValueError, LookupError, OSError) as error:
             went.pop(name, None)
             lost.append(_unread(error) | {"trial": name})
@@ -219,6 +262,7 @@ def _files(
                 "package": one.runs_as,
                 "named": one.name,
                 "saved": one.at.date().isoformat(),
+                "began": bound_since.get(one.runs_as, ""),
             }
             if (result := file_result(ledger()[0], one.trial)) is None:
                 why = _stands(records, one.trial)
@@ -333,6 +377,7 @@ def _judged_file(scorecard: Mapping[str, Any], result: StandingResult) -> Strate
         beside={name: listed.get(own) for name, own in _JUDGED.items()},
         cost=ours.get("costs_a_year"),
         against="list",
+        side=scorecard["costs"]["basis_points_a_side"],
         priced=scorecard.get("priced"),
         shut=scorecard["span"].get("prices_through", ""),
         rule=None if rule is None else {**rule, "in_words": rule_said(rule)},
@@ -455,7 +500,9 @@ def book_record(
         "scores": ()
         if installed is None
         else tuple(part.component_id for part in installed.component_plan),
-        "scope": _scope(operations, report.window_guard),
+        "side": ledgers["economics"].cost_bps_per_side,
+        "fills": None,
+        **_source(operations, report.window_guard),
     }
 
 
@@ -471,17 +518,26 @@ def saved_books(operations: _PortfolioOperationsCore) -> dict[str, UUID]:
     }
 
 
-def _scope(
+def _source(
     operations: _PortfolioOperationsCore, window: PortfolioStudyWindowGuard
 ) -> dict[str, Any]:
-    """What an installed book's own research input says of its members over its backtest."""
+    """What an installed book's own research input says of its members over its backtest (`scope`),
+    how far its data goes (`through`) and how many companies of it were left out."""
     workspace, manifest = operations.workspace_session.workspace, operations.workspace_manifest
-    binding = None if manifest is None else installed_source_binding(workspace, manifest)
-    if binding is None:
-        return {}
-    return binding_temporal_scope(
-        workspace, binding, window_start=window.selected_start, window_end=window.selected_end
+    source = None if manifest is None else installed_source(workspace, manifest)
+    if source is None:
+        return {"scope": {}, "through": None, "left_out": 0}
+    scope = binding_temporal_scope(
+        workspace,
+        str(source.input_binding_hash),
+        window_start=window.selected_start,
+        window_end=window.selected_end,
     )
+    return {
+        "scope": scope,
+        "through": None if source.qa_outcome is None else source.qa_outcome.through.isoformat(),
+        "left_out": len(source.data_exclusions),
+    }
 
 
 def study_record(operations: _PortfolioOperationsCore, task: TaskRecord) -> dict[str, Any]:
@@ -495,7 +551,11 @@ def study_record(operations: _PortfolioOperationsCore, task: TaskRecord) -> dict
         "held": sum(1 for weight in body["position"]["weights"] if weight),
         "rules": body["document"]["portfolio"],
         "scores": (),
+        "side": body["document"]["portfolio"]["cost_bps_per_side"],
+        "fills": body["timing"]["outcome"].get("entry_timing"),
         "scope": body["timing"]["temporal_scope"],
+        "through": body["document"]["experiment"]["sessions"]["as_of"]["session"],
+        "left_out": len(body["receipt"].get("data_exclusions", ())),
     }
 
 
@@ -531,6 +591,11 @@ def _strategy(
         todays_members=book["scope"].get("survivorship_bias", True),
         beside=_index_figures(line),
         cost=_yearly_cost(book["series"]),
+        side=None if book["side"] is None else float(book["side"]),
+        fills=book["fills"],
+        relative=book["figures"],
+        through=book["through"] or "",
+        left_out=book["left_out"],
     )
 
 

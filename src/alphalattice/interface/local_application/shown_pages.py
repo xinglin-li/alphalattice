@@ -101,14 +101,13 @@ OPENED: Final[Mapping[str, Mapping[str, Kind]]] = {
     "overview": _COMPANY,
     "strategies": _COMPANY,
     "portfolio": {"card": "company", "session": "day"},
-    "performance": {"card": "company", "session": "day"},
     "compare": _COMPANY,
     "evidence": {"card": "company", "part": "company"},
     "evidence-stream": {"card": "company", "part": "company"},
     "risk-analysis": _COMPANY,
 }
-"""What is opened over a page, and the saved book's day two of them show, by the page; another page
-only carries that day along."""
+"""What is opened over a page, and the day of a saved book that one of them shows, by the page;
+another page only carries that day along."""
 PAGES: Final[Mapping[str, tuple[str, str]]] = {
     "overview": ("workbench.nav.overview", "WORKSPACE_SHOW"),
     "data": ("workbench.page.data", "DATA_UPDATE_READBACK"),
@@ -120,13 +119,10 @@ PAGES: Final[Mapping[str, tuple[str, str]]] = {
     "factor": ("workbench.nav.factors", "EXPERIMENTS"),
     "foundation": ("workbench.page.foundation", "EXPERIMENT_FOUNDATIONS"),
     "alpha": ("workbench.nav.models", "EXPERIMENTS"),
-    "risk": ("workbench.page.risk", "EXPERIMENTS"),
     "portfolio": ("workbench.nav.holdings", "RESEARCH_UPDATE_READBACK"),
-    "performance": ("workbench.page.holdings_performance", "RESEARCH_UPDATE_READBACK"),
     "portfolio-studies": ("workbench.nav.backtests", "EXPERIENCE_RESEARCH"),
     "compare": ("workbench.page.compare", "RESULTS"),
     "alpha-compare": ("workbench.nav.compare", "EXPERIMENTS"),
-    "models": ("workbench.page.models", "MODEL_EXTENSIONS"),
     "plugins": ("plugins.label.title", "PLUGIN_LIST"),
     "feature-research": ("workbench.page.feature_research", "FEATURE_EXTENSIONS"),
     "features": ("Research-local formulas", "FEATURE_EXTENSIONS"),

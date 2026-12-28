@@ -1437,13 +1437,10 @@ function sourceRows(rows) {
 }
 
 /* ---- charts ---- */
-/* The rows behind each drawn chart, by id, for the pointer, keyboard and navigator readers. The
- * Portfolio chart draws the opened book's series inside the reader's window; an overlay (the
- * comparison) registers its own rows and lines. Nothing is recomputed: the published index and
- * daily returns are drawn as returned, the window only chooses which rows are in view. */
+/* The rows behind each drawn chart, by id, for the pointer and the keyboard. Nothing is recomputed: the rows are drawn as they
+ * were given. */
 const CHART_ROWS = new Map();
 const chartGeometry = (compact = false) => ({w: param(innerWidth < BREAKPOINTS.window.phone ? 'chart-width-narrow' : 'chart-width'), h: param(compact ? 'chart-module' : 'chart-featured'), pad: {l: param('chart-pad-left'), r: param('chart-pad-right'), t: param('chart-pad-top'), b: param('chart-pad-bottom')}});
-const PORTFOLIO_LINES = [{key: 'value', daily: 'daily', cls: 'series', label: 'Study'}, {key: 'benchmark', daily: 'benchmarkDaily', cls: 'benchmark', label: 'Benchmark'}];
 const finiteValue = (z) => z !== null && z !== undefined && Number.isFinite(z);
 /* An observation's place along a plot: a day's bar in the middle of its own slot, a line's point from edge
  * to edge, and one alone in the middle -- never on the axis. */
@@ -1462,14 +1459,12 @@ function niceStep(range) {
   const raw = Math.max(1e-9, range) / 4, mag = 10 ** Math.floor(Math.log10(raw));
   return [1, 2, 2.5, 5, 10].map((k) => k * mag).find((s) => s >= raw) || 10 * mag;
 }
-function chart(kind = 'indexed', compact = false, spec = null) {
+function chart(kind, compact, spec) {
   const isDaily = kind === 'daily';
   const {w, h, pad} = spec?.geometry || chartGeometry(compact); // a card may draw at its own size so its labels keep their scale
-  const id = spec?.id || 'portfolio';
-  const all = spec?.rows || Data.series();
+  const {id, rows: all, lines} = spec;
   if (!all.length) return emptyState(t('No published observations'));
-  const lines = spec?.lines || PORTFOLIO_LINES;
-  const [a, b] = spec?.window || (id === 'portfolio' && typeof Inspect !== 'undefined' ? Inspect.window(all.length) : [0, all.length - 1]);
+  const [a, b] = spec.window || [0, all.length - 1];
   CHART_ROWS.set(id, {rows: all, lines, window: [a, b], kind, tick: spec?.tick, axis: spec?.axis, value: spec?.value, note: spec?.note, title: spec?.title, label: spec?.label}); // a chart may say its own ticks, values, reading note and what it is (law 17: a variance figure is never announced as returns)
   const n = b - a + 1;
   const values = lines.map((line) => all.slice(a, b + 1).map((r) => (isDaily ? r[line.daily] : r[line.key])));
@@ -1503,15 +1498,7 @@ function chart(kind = 'indexed', compact = false, spec = null) {
       : html`<path class="${line.cls}" d="${path(values[k])}"/>${seriesMarks(line.cls, values[k], x, y)}`));
   const label = spec?.label || t('Published historical returns; read-only chart.');
   const windowed = a > 0 || b < all.length - 1;
-  // (Stocks' price label): the study's last value on the axis, in the series' ink, over a
-  // ground patch so a tick under it is not read twice; the featured indexed chart only
-  let lastLabel = '';
-  if (!compact && !isDaily && id === 'portfolio') {
-    const k = lines.findIndex((line) => line.cls !== 'benchmark'), zs = k >= 0 ? values[k] : [];
-    let i = zs.length - 1; while (i >= 0 && !finiteValue(zs[i])) i--;
-    if (i >= 0) { const ly = y(zs[i]), text = fmt(zs[i]); const chip = param('chart-tick-gap') - param('chart-chip-inset'), tall = param('chart-chip-height'); lastLabel = html`<rect class="chart-last-ground" x="${w - pad.r + chip}" y="${ly - tall / 2}" width="${pad.r - chip}" height="${tall}" rx="${param('chart-chip-inset')}"/><text class="chart-last" x="${w - pad.r + param('chart-tick-gap')}" y="${ly + param('chart-text-shift')}" text-anchor="start">${text}</text>`; }
-  }
-  return html`<div class="chart-wrap ${compact ? 'chart-module' : 'chart-featured'}" data-chart-wrap><svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">{{title_open}}${spec?.title || t('Published study and benchmark')}${windowed ? html` · ${t('{from} — {to}', {from: all[a].date, to: all[b].date})}` : ''}</title>${grid}${drawn}${lastLabel}<line class="chart-cross" data-cross x1="0" x2="0" y1="${pad.t}" y2="${h - pad.b}" opacity="0"/><circle class="chart-marker" data-marker r="${param('chart-marker')}" opacity="0"/><rect x="${pad.l}" y="${pad.t}" width="${w - pad.l - pad.r}" height="${h - pad.t - pad.b}" fill="transparent" data-chart="${kind}" data-chart-id="${id}" data-width="${w}" data-left="${pad.l}" data-right="${pad.r}" data-top="${pad.t}" data-bottom="${pad.b}" data-height="${h}" data-min="${min}" data-max="${max}" tabindex="0" role="button" aria-label="${t('Inspect published observations. Arrow keys select a date. Enter opens source details.')}"/></svg><div class="chart-tooltip" data-tooltip hidden></div></div>`;
+  return html`<div class="chart-wrap ${compact ? 'chart-module' : 'chart-featured'}" data-chart-wrap><svg class="chart-svg" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label}">{{title_open}}${spec?.title || t('Published study and benchmark')}${windowed ? html` · ${t('{from} — {to}', {from: all[a].date, to: all[b].date})}` : ''}</title>${grid}${drawn}<line class="chart-cross" data-cross x1="0" x2="0" y1="${pad.t}" y2="${h - pad.b}" opacity="0"/><circle class="chart-marker" data-marker r="${param('chart-marker')}" opacity="0"/><rect x="${pad.l}" y="${pad.t}" width="${w - pad.l - pad.r}" height="${h - pad.t - pad.b}" fill="transparent" data-chart="${kind}" data-chart-id="${id}" data-width="${w}" data-left="${pad.l}" data-right="${pad.r}" data-top="${pad.t}" data-bottom="${pad.b}" data-height="${h}" data-min="${min}" data-max="${max}" tabindex="0" role="button" aria-label="${t('workbench.page.chart_by_keys')}"/></svg><div class="chart-tooltip" data-tooltip hidden></div></div>`;
 }
 /* A chart's viewBox takes its box's aspect: the box owns the height (`--chart-module`,
  * `--chart-featured`) and the page owns the width, so after a render (and on resize) each chart
@@ -1527,7 +1514,7 @@ function fitCharts(root = document) {
     const [, , w, h] = (svg.getAttribute('viewBox') || '').split(/\s+/).map(Number);
     const width = Math.round(box.width), height = Math.round(box.height);
     if (Math.abs(width - w) <= 8 && Math.abs(height - h) <= 8) continue;
-    const id = target.dataset.chartId || 'portfolio', spec = CHART_ROWS.get(id);
+    const id = target.dataset.chartId, spec = CHART_ROWS.get(id);
     if (!spec) continue;
     const compact = wrap.classList.contains('chart-module');
     wrap.outerHTML = markupOf(chart(spec.kind, compact, {id, rows: spec.rows, lines: spec.lines, window: spec.window, tick: spec.tick, axis: spec.axis, value: spec.value, note: spec.note, title: spec.title, label: spec.label, geometry: {w: width, h: height, pad: chartGeometry().pad}}));
@@ -2504,7 +2491,7 @@ const PREREQ_KINDS = {'factor.screening-development': 'Start a Factor study on t
 function prerequisiteWays(next, input = null) {
   const ways = Object.values(next || {}).map((r) => {
     if (r.operation === 'CONTROLS') return btn(t('Portfolio controls'), 'book-controls', JSON.stringify(r), 'button compact');
-    if (r.operation === 'MODEL_EXTENSIONS') return link(t('Models'), 'models', 'button compact');
+    if (r.operation === 'MODEL_EXTENSIONS') return link(t('workbench.page.model_kinds_methods'), 'plugins', 'button compact', {kind: 'model', card: ''});
     if (r.operation === 'EXPERIMENT_CONTROLS' && PREREQ_KINDS[r.experiment_kind]) return link(t(PREREQ_KINDS[r.experiment_kind]), 'lab', 'button compact', {experiment_kind: r.experiment_kind, research_input: r.research_input_id, input_binding: r.input_binding_hash, origin: '', plan: '', draft_source: ''});
     if (r.operation === 'EXPERIMENT_CURATION') return btn(t('Curate the Factor study'), 'task-result', r.task_id, 'button compact');
     if (r.operation === 'EXPERIMENT_HANDOFF_PREVIEW') return r.curation_receipt_hash && input?.id && input?.binding
