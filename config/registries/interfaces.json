@@ -815,6 +815,31 @@
       },
       "stability": "userspace"
     },
+    "operation:ANALYZE_GAP": {
+      "conformance_suite": [],
+      "consumers": [
+        "cli:analyze gap"
+      ],
+      "description": "Does the gap between two prices close again?",
+      "implementations": [
+        "alphalattice.tools.gap.work:answer"
+      ],
+      "kind": "operation",
+      "owner": "alphalattice.tools.gap.work",
+      "schema": {
+        "answer": "alphalattice.interface.local_application.answers.AnalyzeGapAnswer",
+        "request": {
+          "allowed": [
+            "pair"
+          ],
+          "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
+          "required": [
+            "pair"
+          ]
+        }
+      },
+      "stability": "userspace"
+    },
     "operation:ANALYZE_LOOK": {
       "conformance_suite": [],
       "consumers": [

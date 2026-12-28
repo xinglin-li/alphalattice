@@ -11318,6 +11318,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "tools.a_later_open_gap_stays_open_when_it_narrows": {
+      "description": "A later wide gap that has not reached its fitted center remains open if its last observation narrows.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
     "tools.a_look_is_judged_by_the_looks_before_it": {
       "description": "If each look at what came were judged as the first one, an agent that tried enough of them would always find something, and it would be luck.",
       "owner": "alphalattice.tools",
@@ -11398,6 +11404,12 @@
     },
     "tools.a_tilt_is_the_books_mean_rank_beside_the_lists": {
       "description": "If a name without a rank counted as one, a book would be told it leans where it does not.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.gap_figures_match_the_reference_tests": {
+      "description": "The fitted ratio and price-gap statistics use the same observations and settings as their reference tests.",
       "owner": "alphalattice.tools",
       "layer": "unit",
       "seconds": 1

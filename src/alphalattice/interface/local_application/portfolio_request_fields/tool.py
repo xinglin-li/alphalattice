@@ -58,6 +58,10 @@ class RequestFields(RequestFieldModel):
         ),
         pattern="^(day|week|month)$",
     )
+    pair: tuple[str, ...] | None = Field(
+        default=None,
+        description=("Exactly two names of stocks, funds or indices, in the order to fit them."),
+    )
     names: tuple[str, ...] | None = Field(
         default=None,
         description=(

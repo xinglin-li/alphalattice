@@ -1,0 +1,121 @@
+{
+  "id": "engle-granger",
+  "version": 1,
+  "name": {
+    "en": "Engle–Granger price gap",
+    "zh": "Engle–Granger 价差检验"
+  },
+  "question": {
+    "en": "Does the gap between two prices close again?",
+    "zh": "两个标的之间的价差会收敛吗？"
+  },
+  "asks": {
+    "en": [
+      "cointegration",
+      "price gap",
+      "half-time"
+    ],
+    "zh": [
+      "协整",
+      "价差",
+      "半衰期"
+    ]
+  },
+  "gives": {
+    "en": "Whether the gap returns, its half-time and the later record at the fixed ratio.",
+    "zh": "价差是否收敛、半衰期，以及固定比例后的表现。"
+  },
+  "how": {
+    "en": "Fit the log prices in the first half by Engle and Granger. Compare the Engle–Granger, ADF and KPSS p-values with {level}. Fit a first-order gap coefficient for the half-time. In the second half count gaps beyond {wide} earlier standard deviations and closures within {closure} half-times. Flag a break if the time from the first wide observation without a center crossing reaches {closure} half-times, or {no_half_time} sessions if no half-time is available.",
+    "zh": "按 Engle 和 Granger 的方法，在前半段拟合对数价格。对照 {level} 比较 Engle–Granger、ADF 和 KPSS 的 p 值，并用一阶模型估计半衰期。后半段统计超过前半段 {wide} 倍标准差的价差，以及在 {closure} 个半衰期内收敛的次数。价差首次超出阈值后，若一直未回到中心水平，且已过去至少 {closure} 个半衰期（无法估计半衰期时为 {no_half_time} 个交易日），则提示比例失稳。"
+  },
+  "numbers": {
+    "level": "alphalattice.tools.gap.work:_LEVEL",
+    "wide": "alphalattice.tools.gap.work:_WIDE",
+    "closure": "alphalattice.tools.gap.work:_CLOSE_WITHIN",
+    "no_half_time": "alphalattice.tools.gap.work:_NO_HALF_TIME_WINDOW",
+    "least": "alphalattice.tools.gap.work:_MINIMUM_DAYS"
+  },
+  "ours": {
+    "en": "The ratio and its usual swings stay fixed for the later check. A goal counts distinct pairs it asks about. In a fixed-seed replay of independent Gaussian walks, 21 of 512 pairs were classified as returning (4.10%).",
+    "zh": "后半段沿用固定比例和前半段的波动尺度。同一目标下对每组标的只计数一次。 使用固定随机种子重放独立高斯随机游走，有 21 组被判为会收敛，共 512 组（4.10%）。"
+  },
+  "library": [
+    "statsmodels.tsa.stattools.coint",
+    "statsmodels.tsa.stattools.adfuller",
+    "statsmodels.tsa.stattools.kpss",
+    "statsmodels.regression.linear_model.OLS"
+  ],
+  "why": {
+    "en": "A ratio set before the later years gives a separate check of how the gap behaved.",
+    "zh": "比例在后半段开始前固定，后半段可独立检查价差表现。"
+  },
+  "aside": {
+    "en": "Refitting the ratio using the later prices.",
+    "zh": "使用后半段价格重新拟合比例。"
+  },
+  "assumes": {
+    "en": "Adjusted prices, a stable ratio and two names chosen before viewing the data.",
+    "zh": "价格已复权、比例稳定、两个标的在查看数据前选定。"
+  },
+  "fails": {
+    "when": {
+      "en": "The ratio shifts, or many pairs are selected after viewing prices.",
+      "zh": "比例发生变化，或查看行情后筛选了许多标的组合。"
+    },
+    "seen": {
+      "en": "A previously returning gap widens and fails to close under the original ratio, or several pairs were checked.",
+      "zh": "沿用原比例后，原先会收敛的价差扩大且没有收敛，或已经检验了多组标的。"
+    },
+    "then": {
+      "en": "Read the later figures and the number of pairs before relying on the first-half tests.",
+      "zh": "参考前半段的检验前，先看后半段的表现和已检验的标的组合数。"
+    }
+  },
+  "needs": {
+    "en": "{least} common sessions with usable prices.",
+    "zh": "至少 {least} 个有可用价格的共同交易日。"
+  },
+  "checked": [
+    {
+      "against": {
+        "en": "The fitted ratio and the three statistics and p-values match statsmodels on the same sessions.",
+        "zh": "使用同一组交易日核对拟合比例、三项统计量及其 p 值，均与 statsmodels 一致。"
+      },
+      "test": "tests/unit/tools/gap/test_work.py::test_the_fit_matches_statsmodels"
+    }
+  ],
+  "code": [
+    "alphalattice.tools.gap.work:fit",
+    "alphalattice.tools.gap.work:replay"
+  ],
+  "sources": [
+    "engle-granger87"
+  ],
+  "example": {
+    "given": {
+      "en": "A fitted half of 378 sessions, using seed 104. The first log price is 1.4 times the second plus a stationary disturbance.",
+      "zh": "用随机种子 104 生成拟合期的 378 个交易日。第一个对数价格等于第二个的 1.4 倍加上平稳扰动。"
+    },
+    "run": [
+      "from numpy import column_stack, ones",
+      "from numpy.random import default_rng",
+      "from statsmodels.regression.linear_model import OLS",
+      "from statsmodels.tsa.stattools import coint",
+      "",
+      "rng = default_rng(104)",
+      "other = rng.normal(size=378).cumsum()",
+      "own = 1.4 * other + rng.normal(size=len(other))",
+      "ratio = OLS(own, column_stack((ones(len(other)), other))).fit().params[1]",
+      "_, p_value, _ = coint(own, other, trend=\"c\", return_results=False)",
+      "print(f\"{ratio:.2f} {p_value:.3f}\")"
+    ],
+    "prints": [
+      "1.40 0.000"
+    ],
+    "means": {
+      "en": "The fitted ratio is near 1.4 and Engle–Granger rejects no cointegration. The full answer also checks the gap with ADF and KPSS.",
+      "zh": "拟合比例约为 1.4，Engle–Granger 拒绝无协整的原假设。完整结果还用 ADF 和 KPSS 检验价差。"
+    }
+  }
+}

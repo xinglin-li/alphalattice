@@ -86,6 +86,7 @@ CARRIED: Final[Mapping[str, str]] = {
     "review.published": _HERE,
     "day.concluded": _HERE,
     "outcome.looked": _HERE,
+    "pair.looked": _HERE,
     YEAR_OPENED: _HERE,
     YEAR_SHOWN: _HERE,
     "strategy_days.exported": _HERE,

@@ -770,6 +770,12 @@ alphalattice analyze foretell EXA --ahead week
 }
 ```
 
+### analyze gap
+
+Does the gap between two prices close again?
+
+- Required `<pair>`.
+
 ### analyze look
 
 How has it done, and how does it move?

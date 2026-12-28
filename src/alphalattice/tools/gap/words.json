@@ -1,0 +1,30 @@
+{
+  "returns": {
+    "en": "From {first} to {fixed}, the gap between {one} and {other} tended to close.",
+    "zh": "从 {first} 到 {fixed}，{one} 与 {other} 的价差有收敛迹象。"
+  },
+  "does_not_return": {
+    "en": "From {first} to {fixed}, there was no evidence that the gap between {one} and {other} would close.",
+    "zh": "从 {first} 到 {fixed}，没有证据表明 {one} 与 {other} 的价差会收敛。"
+  },
+  "cannot_tell": {
+    "en": "From {first} to {fixed}, it is unclear whether the gap between {one} and {other} would close.",
+    "zh": "从 {first} 到 {fixed}，无法判断 {one} 与 {other} 的价差是否会收敛。"
+  },
+  "ratio_broke": {
+    "en": "By {last}, the gap between {one} and {other} had stayed on one side of its usual level long enough to show a break in the ratio fitted from {first} to {fixed}.",
+    "zh": "截至 {last}，{one} 与 {other} 的价差曾长时间停留在常态水平的同一侧，表明用 {first} 至 {fixed} 拟合的比例后来出现失稳。"
+  },
+  "half_time_needed": {
+    "en": "A fitted gap that shrinks from one session to the next",
+    "zh": "逐日缩小的拟合价差"
+  },
+  "chosen_after_looking": {
+    "en": "The count of distinct pairs in this work is {looks}. Among twenty pairs, one can appear to return by chance. Picking names after seeing their prices can make the evidence look stronger.",
+    "zh": "这项工作已检验 {looks} 组不同的标的。每检验二十组，可能有一组仅凭偶然就显得会收敛。先看行情再挑选标的，可能夸大证据。"
+  },
+  "engle_granger_unavailable": {
+    "en": "The prices moved too closely for a reliable Engle-Granger statistic or p-value.",
+    "zh": "两者的价格走势过于接近，无法得出可靠的 Engle-Granger 统计量和 p 值。"
+  }
+}

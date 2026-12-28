@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Sequence
 from typing import (
     Any,
     Literal,
@@ -61,6 +62,7 @@ from alphalattice.interface.local_application.activity import (
 )
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
+    RequestProvenance,
     operation_schema,
 )
 from alphalattice.interface.local_application.failure_codes import (
@@ -645,6 +647,29 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
             return refused("activity.event_channel_reserved")
         with self.workspace_session.mutation_gate.hold(), self.goals.store.lock:
             return self._file_declared_event(observer, document, accepted_receipt=accepted_receipt)
+
+    def file_usage(
+        self,
+        documents: Sequence[dict[str, Any]],
+        provenance: RequestProvenance | None,
+        *,
+        stands: Callable[[], bool],
+    ) -> list[dict[str, object]]:
+        """File a Session's readings of its usage as one unit, under the goal `provenance` names:
+        the writer is held once for them, and whether their Session's binding and goal are still
+        those they were read under is asked once (`stands`)."""
+        observer = self.observer
+        if observer is None:
+            return [refused("activity.storage_unavailable")] * len(documents)
+        # The same-store RLock keeps a goal taken meanwhile from changing what an event falls to.
+        with self.workspace_session.mutation_gate.hold(), self.goals.store.lock:
+            if not stands():
+                return [refused("native_bridge.event_scope_invalid")] * len(documents)
+            token = REQUEST_PROVENANCE.set(provenance)
+            try:
+                return [self.declare_event(observer, document) for document in documents]
+            finally:
+                REQUEST_PROVENANCE.reset(token)
 
     def _file_declared_event(
         self,

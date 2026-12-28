@@ -2020,6 +2020,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "ANALYST_READS",
         "ANALYZE_COMPARE",
         "ANALYZE_FORETELL",
+        "ANALYZE_GAP",
         "ANALYZE_LOOK",
         "ANALYZE_RELATE",
         "ANALYZE_TABLE",

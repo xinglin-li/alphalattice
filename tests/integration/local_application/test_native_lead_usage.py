@@ -124,6 +124,7 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
         failure=None,
         answer={"status": "ACCEPTED"},
         last_request_goal=None,
+        filed={},
     )
 
     scene.telemetry = [_sample(scene, parent)]
@@ -156,9 +157,10 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
             return {**answer, "goal_id": str(goal.goal_id)}
         return answer
 
-    scene.publish = lambda document: publish(
-        document, RequestProvenance(vendor=host, session=parent, goal_id=scene.goal_id)
-    )
+    scene.publish = lambda documents: [
+        publish(one, RequestProvenance(vendor=host, session=parent, goal_id=scene.goal_id))
+        for one in documents
+    ]
 
     class Host:
         workspace_purpose = "RESEARCH"
@@ -182,7 +184,8 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
                 requested,
                 binding,
                 workspace_id=scene.workspace_id,
-                publish=lambda document: publish(document, native_provenance),
+                publish=lambda documents: [publish(one, native_provenance) for one in documents],
+                filed={},
                 goal_id=None if goal is None else str(goal.goal_id),
             )
 
@@ -666,6 +669,7 @@ def _read_owned_usage(scene, participant, child=None):
         binding,
         workspace_id=scene.workspace_id,
         publish=scene.publish,
+        filed=scene.filed,
         goal_id=scene.goal_id,
     )
     if result["status"] == "SKIPPED":
@@ -745,8 +749,22 @@ def test_a_child_usage_delivery_failure_is_visible_and_retry_keeps_the_same_read
     first = _read_owned_usage(scene, "child", child)
     warm = _read_owned_usage(scene, "child", child)
     assert first["status"] == "DELIVERED" and warm == first
+    asked = []
+    file, scene.publish = (
+        scene.publish,
+        lambda documents: asked.append(documents) or file(documents),
+    )
+    for _ in range(20):
+        _own_child(scene)
+    assert _read_owned_usage(scene, "child", child) == first
+    assert [len(unit) for unit in asked] == [16, 4]  # the twenty new readings, never the two filed
+    assert _read_owned_usage(scene, "child", child) == first and len(asked) == 2
     assert "bytes_read" not in warm
     assert len(_rows(scene, child)) == 1
+    scene.goal_id = open_another_goal(scene)
+    assert _read_owned_usage(scene, "child", child) == first
+    assert sum(len(unit) for unit in asked) == 20 + 22  # another goal's record has none of them
+    assert len(_rows(scene, child)) == 2  # one under each goal
 
 
 @pytest.mark.parametrize("lead_scene", ["codex"], indirect=True)

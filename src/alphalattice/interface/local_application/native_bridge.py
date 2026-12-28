@@ -16,7 +16,7 @@ import stat
 import subprocess
 import sys
 import tomllib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from itertools import islice
@@ -81,6 +81,8 @@ if TYPE_CHECKING:
     from alphalattice.protocols.plugin_contract.agent_host import QueueTransport
 
 CHILD_USAGE_BINDING_UNVERIFIED = "native_bridge.child_usage_binding_unverified"
+type PublishUsage = Callable[[Sequence[dict[str, Any]]], Sequence[Mapping[str, Any]]]
+"""Files readings of usage as one unit of the workspace's writer, answering each in its place."""
 
 
 def command_readiness(command: list[str], *, timeout: int = 30) -> dict[str, Any]:
@@ -969,6 +971,11 @@ def file_observation(
         response = publish(request)
     except Exception as error:
         return {"status": "UNAVAILABLE", "reason": owner_failure_code(error) or failure}
+    return _filing(response)
+
+
+def _filing(response: Mapping[str, Any]) -> dict[str, object]:
+    """What the observation owner's answer to one event says of its filing."""
     code = safe_failure_code(response.get("failure_code"))
     if response.get("status") in {"APPENDED", "REUSED_EXACT"} or (
         code == "observation.source_sequence_collision"
@@ -1119,42 +1126,71 @@ def deliver_accepted_answer(
         return unavailable("native_bridge.accepted_delivery_failed", "accepted_answer_delivery")
 
 
-def _deliver_usage(
+USAGE_UNIT: Final = 16
+"""How many readings are filed in one hold of the workspace's writer, which a person's own write
+waits for."""
+
+
+def _usage_documents(
     project: Path,
     binding: NativeResearchBinding,
     member: dict[str, Any],
     rows: tuple[ModelUsage, ...],
-    publish: Callable[[dict[str, Any]], dict[str, Any]],
     goal_id: str | None,
-) -> dict[str, Any]:
-    """File each model through the existing observation owner, preserving its refusal."""
+) -> list[dict[str, Any]]:
+    """One agent's usage as the events that file it, one a model."""
     child, role = member["agent_id"] != binding.session_id, member["role"]
     pins = (
         role_pin(project, binding.host, role)
         if child and role is not None and role in binding.roles
         else {}
     )
-    for row in rows:
-        usage = {
-            "session_id": binding.session_id,
-            "agent_id": member["agent_id"],
-            "role": role,
-            "host": binding.host,
-            **({"specialist_verified": member["specialist_verified"]} if child else {}),
-            **({"reference": member["reference"]} if "reference" in member else {}),
-            **asdict(row),
-            "pin_differs": pin_differs(pins, row) if child else [],
-        }
-        filed = file_observation(
+    return [
+        observation_request(
             project,
             binding,
-            {"source": "native_usage", "usage": usage},
-            publish=publish,
+            {
+                "source": "native_usage",
+                "usage": {
+                    "session_id": binding.session_id,
+                    "agent_id": member["agent_id"],
+                    "role": role,
+                    "host": binding.host,
+                    **({"specialist_verified": member["specialist_verified"]} if child else {}),
+                    **({"reference": member["reference"]} if "reference" in member else {}),
+                    **asdict(row),
+                    "pin_differs": pin_differs(pins, row) if child else [],
+                },
+            },
             usage_goal_id=goal_id,
         )
-        if filed["status"] != "DELIVERED":
-            return filed
-    return {"status": "DELIVERED", "models": len(rows)}
+        for row in rows
+    ]
+
+
+def _file_usage(
+    documents: Sequence[dict[str, Any]], publish: PublishUsage, filed: Collection[int]
+) -> dict[int, dict[str, object]]:
+    """What became of each reading, by its sequence. One `filed` before is not sent again: its
+    sequence is the digest of its content and its goal, so it is the same observation."""
+    answers: dict[int, dict[str, object]] = {}
+    owed = []
+    for document in documents:
+        if document["producer_sequence"] in filed:
+            answers[document["producer_sequence"]] = {"status": "DELIVERED"}
+        else:
+            owed.append(document)
+    for at in range(0, len(owed), USAGE_UNIT):
+        unit = owed[at : at + USAGE_UNIT]
+        try:
+            said = [_filing(response) for response in publish(unit)]
+        except Exception as error:
+            reason = owner_failure_code(error) or "native_bridge.product_contract_unavailable"
+            said = [{"status": "UNAVAILABLE", "reason": reason}] * len(unit)
+        answers.update(
+            (document["producer_sequence"], one) for document, one in zip(unit, said, strict=True)
+        )
+    return answers
 
 
 # A person's workspace switch for reading the bound Sessions' usage, beside the network's.
@@ -1223,10 +1259,15 @@ def read_session_usage(
     binding: NativeResearchBinding,
     *,
     workspace_id: str,
-    publish: Callable[[dict[str, Any]], dict[str, Any]],
+    publish: PublishUsage,
+    filed: dict[tuple[str, str], frozenset[int]],
     goal_id: str | None = None,
 ) -> dict[str, object]:
     """File the exact bound conversation's numerical OTLP through the activity owner.
+
+    `publish` files several readings as one unit and answers each in its place. `filed` holds
+    what the Host filed at each Session's last reading, by its host and id, so that a reading
+    that has not changed since costs the workspace's writer nothing.
 
     Native events are observations, never member authority. No native file is opened;
     absent exports and absent member-key evidence stay explicitly unmeasured. The
@@ -1248,9 +1289,13 @@ def read_session_usage(
     agents = sorted({agent for row in rows if (agent := identity(row))})
     if not agents:
         return {"status": "UNAVAILABLE", "reason": CHILD_USAGE_BINDING_UNVERIFIED}
-    participants = []
+    participants: list[dict[str, Any]] = []
+    documents: dict[str, list[dict[str, Any]]] = {}
+    by_agent: dict[str | None, list[dict[str, Any]]] = {}
+    for row in rows:
+        by_agent.setdefault(identity(row), []).append(row)
     for agent in agents:
-        own = [row for row in rows if identity(row) == agent]
+        own = by_agent[agent]
         reading = usage(own)
         child = agent != binding.session_id
         roles = {row["agent_role"] for row in own if row["agent_role"]}
@@ -1287,15 +1332,24 @@ def read_session_usage(
                 }
             )
             continue
-        filed = _deliver_usage(
+        documents[agent] = _usage_documents(
             project,
             binding,
             member,
             tuple(ModelUsage(**model) for model in reading["models"]),
-            publish,
             goal_id,
         )
-        participants.append({**member, **filed, "model_seconds": reading["model_seconds"]})
+        participants.append({**member, "model_seconds": reading["model_seconds"]})
+    key = (binding.host, binding.session_id)
+    answers = _file_usage(
+        [one for own in documents.values() for one in own], publish, filed.get(key, frozenset())
+    )
+    filed[key] = frozenset(at for at, said in answers.items() if said["status"] == "DELIVERED")
+    for participant in participants:
+        if (sent := documents.get(participant["agent_id"])) is not None:
+            said = [answers[one["producer_sequence"]] for one in sent]
+            refused = next((one for one in said if one["status"] != "DELIVERED"), None)
+            participant.update(refused or {"status": "DELIVERED", "models": len(sent)})
     combined = usage(rows)
     failures = [member for member in participants if member["status"] != "DELIVERED"]
     return {

@@ -4,7 +4,7 @@ types, constants and helpers every responsibility reads."""
 from __future__ import annotations
 
 import threading
-from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Hashable, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field, fields
 from datetime import date, datetime
@@ -443,6 +443,8 @@ class _PortfolioOperationsCore:
     native_projects: set[Path] = field(default_factory=set)
     """Agent projects this Host admitted a Session binding from, for a workspace kept outside
     them; found again after a restart by the next bind or milestone."""
+    usage_filed: dict[tuple[str, str], frozenset[int]] = field(default_factory=dict)
+    """The readings of usage each Session's last read left filed, by its host and id."""
     autobound: set[tuple[str, str]] = field(default_factory=set)
     """The Sessions this Host checked for a binding, once each per run (AUTOBIND)."""
     goals_named: set[tuple[str, str, str]] = field(default_factory=set)
@@ -1657,6 +1659,14 @@ class _PortfolioOperationsCore:
             *,
             accepted_receipt: GoalAcceptedAnswerReceipt | None = None,
         ) -> dict[str, object]: ...
+
+        def file_usage(
+            self,
+            documents: Sequence[dict[str, Any]],
+            provenance: RequestProvenance | None,
+            *,
+            stands: Callable[[], bool],
+        ) -> list[dict[str, object]]: ...
 
         def _file_declared_event(
             self,

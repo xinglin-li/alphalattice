@@ -611,10 +611,20 @@ def look_ahead(operations: _PortfolioOperationsCore, spans: int) -> int:
     """Count one look at returns ahead, before what it shows is known; how many this goal has
     taken, or this session outside one."""
     log, workspace, _ = _opened()
+    return tables.look(log, workspace, _looked_by(operations), spans)
+
+
+def pair_look(operations: _PortfolioOperationsCore, pair: tuple[str, str]) -> int:
+    """Count this pair once among the pairs this goal or session has asked about."""
+    log, workspace, _ = _opened()
+    return tables.pair_look(log, workspace, _looked_by(operations), pair)
+
+
+def _looked_by(operations: _PortfolioOperationsCore) -> str:
     sent = REQUEST_PROVENANCE.get()
     goal = operations.goals.attributed_goal(sent)
     session = f"{sent.vendor}:{sent.session}" if sent is not None and sent.session else "unnamed"
-    return tables.look(log, workspace, session if goal is None else str(goal.goal_id), spans)
+    return session if goal is None else str(goal.goal_id)
 
 
 def keep_table(

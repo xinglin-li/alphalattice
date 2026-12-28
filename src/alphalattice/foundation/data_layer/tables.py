@@ -26,6 +26,7 @@ from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
 
 MADE: Final = "table.made"
 LOOKED: Final = "outcome.looked"
+PAIR_LOOKED: Final = "pair.looked"
 _DEFINITIONS: Final = {
     MADE: (
         "A table was made in a workspace, by the steps its text holds.",
@@ -43,6 +44,16 @@ _DEFINITIONS: Final = {
             "work": False,
             "subject": None,
             "required": ["by", "spans"],
+            "text": "none",
+            "durable": False,
+        },
+    ),
+    PAIR_LOOKED: (
+        "A goal or session asked about the gap between two names.",
+        {
+            "work": False,
+            "subject": None,
+            "required": ["by", "first", "second"],
             "text": "none",
             "durable": False,
         },
@@ -66,6 +77,13 @@ _NEWEST: Final = (
 _LOOKS: Final = (
     "SELECT count(*) FROM event WHERE type = 'outcome.looked' AND workspace_id = ?"
     " AND json_extract(attrs, '$.by') = ? AND (? IS NULL OR recorded_us < ?)"
+)
+_PAIR_LOOKS: Final = (
+    "SELECT count(DISTINCT json_array(json_extract(attrs, '$.first'),"
+    " json_extract(attrs, '$.second'))), coalesce(max(json_extract(attrs, '$.first') = ?"
+    " AND json_extract(attrs, '$.second') = ?), 0)"
+    " FROM event WHERE type = 'pair.looked' AND workspace_id = ?"
+    " AND json_extract(attrs, '$.by') = ?"
 )
 type Read = Callable[..., list[Any]]
 
@@ -212,6 +230,22 @@ def looks(read: Read, workspace: str, by: str, *, before_us: int | None = None) 
     return int(read(_LOOKS, (workspace, by, before_us, before_us))[0][0])
 
 
+def pair_look(log: HostLog, workspace: str, by: str, pair: tuple[str, str]) -> int:
+    """Count distinct pairs over a goal or session, independent of the names' order."""
+    first, second = sorted(name.casefold() for name in pair)
+    with log.unit() as con:
+        ((count, seen),) = log.read(_PAIR_LOOKS, (first, second, workspace, by))
+        if seen:
+            return int(count)
+        define_in(
+            log, con, "event_type", PAIR_LOOKED, *_DEFINITIONS[PAIR_LOOKED], workspace=workspace
+        )
+        log.record(
+            PAIR_LOOKED, attrs={"by": by, "first": first, "second": second}, workspace=workspace
+        )
+        return int(count) + 1
+
+
 def _key(name: str) -> str:
     return name.casefold()
 
@@ -227,6 +261,7 @@ __all__ = [
     "look",
     "looks",
     "names",
+    "pair_look",
     "pin",
     "pinned",
     "require_name",

@@ -2830,41 +2830,24 @@ def _native_session_event(
         goal = operations.goals.attributed_goal(parent_provenance)
         goal_id = None if goal is None else str(goal.goal_id)
 
-        def publish(document: dict[str, Any]) -> dict[str, Any]:
-            with (
-                operations.workspace_session.mutation_gate.hold(),
-                operations.goals.store.lock,
-            ):
-                current = operations.goals.attributed_goal(parent_provenance)
-                current_id = None if current is None else str(current.goal_id)
-                caller_goal = operations.goals.attributed_goal(provenance)
-                if (
-                    current_id != goal_id
-                    or (goal_id is None and caller_goal is not None)
-                    or NativeResearchBinding.read(
-                        selected_project, session=(binding.host, binding.session_id)
-                    )
-                    != binding
-                ):
-                    return _native_session_refusal("native_bridge.event_scope_invalid")
-                token = REQUEST_PROVENANCE.set(
-                    RequestProvenance(
-                        vendor=provenance.vendor,
-                        session=provenance.session,
-                        goal_id=goal_id,
-                        delegation=provenance.delegation,
-                    )
+        def stands() -> bool:
+            current = operations.goals.attributed_goal(parent_provenance)
+            caller_goal = operations.goals.attributed_goal(provenance)
+            return (
+                (None if current is None else str(current.goal_id)) == goal_id
+                and (goal_id is not None or caller_goal is None)
+                and NativeResearchBinding.read(
+                    selected_project, session=(binding.host, binding.session_id)
                 )
-                try:
-                    return operations.execute(
-                        validate_request_document(
-                            {"operation": "EVENT_DECLARE", "event": document}
-                        ).to_operation_request(),
-                        caller="EXTERNAL_AUTOMATION",
-                    )
-                finally:
-                    REQUEST_PROVENANCE.reset(token)
+                == binding
+            )
 
+        under = RequestProvenance(
+            vendor=provenance.vendor,
+            session=provenance.session,
+            goal_id=goal_id,
+            delegation=provenance.delegation,
+        )
         # Only a milestone's read of the caller's own Session enters here.
         if request.event != {"source": "native_usage_read"} or (
             provenance.vendor,
@@ -2875,7 +2858,8 @@ def _native_session_event(
             project,
             binding,
             workspace_id=operations.workspace_manifest.workspace_id,
-            publish=publish,
+            publish=lambda documents: operations.file_usage(documents, under, stands=stands),
+            filed=operations.usage_filed,
             goal_id=goal_id,
         )
     except NativeBridgeError as error:

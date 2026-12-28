@@ -481,15 +481,16 @@ reading.serve(Path(sys.argv[1]), requests, answers)
             )
             posted = []
 
-            def publish(document):
-                posted.append(document)
-                return {"status": "APPENDED"}
+            def publish(documents):
+                posted.extend(documents)
+                return [{"status": "APPENDED"}] * len(documents)
 
             receipt = read_session_usage(
                 root,
                 NativeResearchBinding("conversation-1", root, ()),
                 workspace_id="w1",
                 publish=publish,
+                filed={},
             )
             assert receipt["status"] == "DELIVERED"
             assert receipt["member_claims"] == "UNMEASURED" and receipt["lineage"] == []

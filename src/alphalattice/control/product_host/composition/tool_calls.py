@@ -45,7 +45,15 @@ from alphalattice.kernel.identity import change_xxh3_128_hex
 from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, TableBars
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Told, told_lack
 
-from .agent_tables import bars_of, cases_of, factors_of, keep_table, look_ahead, rows_of
+from .agent_tables import (
+    bars_of,
+    cases_of,
+    factors_of,
+    keep_table,
+    look_ahead,
+    pair_look,
+    rows_of,
+)
 from .data_question import INDEX, NO_LIST, Brought, bring, is_company, lacking, needed
 from .day_facts import day_ranks, prepared_index, price_history, study_record
 from .experience_read import kept_directions
@@ -80,6 +88,7 @@ READERS: Final[Mapping[str, Callable[..., Any]]] = MappingProxyType(
         "table_cases": cases_of,
         "table_factors": factors_of,
         "table_look": look_ahead,
+        "pair_look": pair_look,
         "table_rows": rows_of,
     }
 )
@@ -92,6 +101,7 @@ WRITERS: Final[Mapping[str, str]] = MappingProxyType(
         "keep": "KEEPS_A_PREDICTION",
         "keep_table": "KEEPS_A_TABLE",
         "table_look": "KEEPS_A_TABLE",
+        "pair_look": "COUNTS_PAIR_LOOKS",
     }
 )
 """The readers that write, each by the effect a tool must declare to be handed it."""

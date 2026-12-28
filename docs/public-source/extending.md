@@ -24,6 +24,7 @@ Extend the existing declaration and execution path. A new file alone does not re
 | `analyze table` | Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it. | [table](../../src/alphalattice/tools/table/tool.json) |
 | `analyze compare` | Which did better, and is the difference real? | [compare](../../src/alphalattice/tools/compare/tool.json) |
 | `analyze foretell` | How far may it move next, and how sure is that? | [foretell](../../src/alphalattice/tools/foretell/tool.json) |
+| `analyze gap` | Does the gap between two prices close again? | [gap](../../src/alphalattice/tools/gap/tool.json) |
 | `analyze look` | How has it done, and how does it move? | [look](../../src/alphalattice/tools/look/tool.json) |
 | `analyze relate` | What does it move with, and has that changed? | [relate](../../src/alphalattice/tools/relate/tool.json) |
 <!-- /tools -->

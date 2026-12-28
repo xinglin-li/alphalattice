@@ -875,6 +875,18 @@
   "read": "abstract",
   "on": "2026-12-25"
  },
+ "engle-granger87": {
+  "authors": [
+   "Engle",
+   "Granger"
+  ],
+  "year": 1987,
+  "title": "Co-Integration and Error Correction: Representation, Estimation, and Testing",
+  "journal": "Econometrica",
+  "doi": "10.2307/1913236",
+  "read": "least-squares estimator and residual-test passages",
+  "on": "2026-12-27"
+ },
  "newey87": {
   "authors": [
    "Newey",
