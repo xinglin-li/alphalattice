@@ -1313,6 +1313,7 @@ _INFLIGHT_HOST_CASES = {
                 "incomplete_body",
                 "timeout_body",
                 "timeout_open",
+                "timeout_gone",
                 "body_deadline",
                 "reply",
                 "abort",
@@ -1339,7 +1340,9 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     if fault in _DETACHED_START_CASES:
         _check_detached_start(*_DETACHED_START_CASES[fault], tmp_path, monkeypatch, capsys)
         return
+    from alphalattice.interface.local_application.call_span import CALL_PATH
     from alphalattice.interface.local_application.cli import main
+    from alphalattice.interface.local_application.thin_cli import OPERATIONS_PATH
 
     if fault == "body_deadline":
         _check_loopback_body_deadline(monkeypatch)
@@ -1361,29 +1364,32 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
                 raise TimeoutError("private transport detail must not be printed")
             raise http.client.IncompleteRead(b"", 100)
 
-    timeouts, closed = ([], [])
+    requests, closed, connections = ([], [], [])
 
     class Connection:
         def __init__(self, host, port, *, timeout):
             assert host == "127.0.0.1"
             self.timeout = timeout
-            self.sent = False
+            self.path = None
 
         def connect(self):
-            pass  # The attachment probe opens the socket before a request is sent.
+            connections.append(self.timeout)
+            if fault == "timeout_gone" and self.timeout == 3.0:
+                raise ConnectionRefusedError("fixture listener has gone")
 
-        def request(self, *args, **kwargs):
-            self.sent = True
-            timeouts.append(self.timeout)
-            if fault == "timeout_open":
+        def request(self, method, path, **kwargs):
+            self.path = path
+            requests.append((path, self.timeout))
+            if fault in {"timeout_open", "timeout_gone"}:
                 raise TimeoutError("private transport detail must not be printed")
 
         def getresponse(self):
             return InterruptedResponse()
 
         def close(self):
-            if self.sent:
-                closed.append(True)
+            if self.path is not None:
+                closed.append(self.path)
+                self.path = None
 
     monkeypatch.setattr(http.client, "HTTPConnection", Connection)
     timeout_arguments = [] if fault == "timeout_body" else ["--request-timeout", "120"]
@@ -1393,8 +1399,16 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     )
     body = json.loads(capsys.readouterr().out)
     # A late answer asks once whether the Host is still up, and sends the work no second time.
-    assert code == 4 and closed == [True] * (2 if fault.startswith("timeout") else 1)
+    late = fault in {"timeout_body", "timeout_open"}
+    assert code == (5 if late else 4)
+    expected_requests = [(OPERATIONS_PATH, 120.0)]
+    if late:
+        expected_requests.append((CALL_PATH, 2.0))  # finish the invocation's span, never the work
+    assert requests == expected_requests
+    assert closed == [path for path, _ in expected_requests]
+    assert connections.count(3.0) == int(fault.startswith("timeout"))
     assert body["failure_code"] == "local_client.connection_lost_task_may_still_run"
+    assert body["outcome"] == ("NO_ANSWER" if late else "NO_HOST")
     assert body["transport_reason"] == (
         "HTTP_WAIT_EXPIRED" if fault.startswith("timeout") else "CONNECTION_INTERRUPTED"
     )
@@ -1433,8 +1447,9 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     )
     assert keyless.next_action == "RECONNECT_AND_INSPECT_SAME_TASK"
     assert "private transport detail" not in json.dumps(body)
-    assert timeouts == ([120.0, 1] if fault.startswith("timeout") else [120.0])  # the probe's
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
+    if fault == "timeout_gone":
+        return
     from alphalattice.evidence.alternative_evidence.publication.artifacts import (
         AlternativeEvidenceArtifactStore,
     )
@@ -1480,7 +1495,8 @@ def test_cli_reports_an_interrupted_response_body_without_retrying_work(
     )
     output = capsys.readouterr().out
     result = json.loads(output)
-    assert code == 4 and result["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION"
+    assert code == (5 if late else 4), result
+    assert result["next_action"] == "RESEND_THE_SAME_KEYED_SUBMISSION"
     assert result["operation_outcome"] == "UNKNOWN" and member["committee_key"] not in output
     assert read_only_live.session.task_control_registry.tasks() == tasks_before
 

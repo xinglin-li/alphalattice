@@ -40,7 +40,7 @@ from contextlib import contextmanager, suppress
 from functools import partial
 from pathlib import Path
 from threading import Lock
-from typing import TYPE_CHECKING, Any, BinaryIO
+from typing import TYPE_CHECKING, Any, BinaryIO, TextIO
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.capabilities.domain_contracts.host_stop import HOST_STOP_SECONDS
@@ -653,6 +653,12 @@ def workbench_step(environ: Mapping[str, str]) -> str | None:
     return str(worded("host.open_the_workbench")) if agent_session(environ) is not None else None
 
 
+def _utf8(stream: TextIO) -> None:
+    """Keep lifecycle text legible on a terminal or redirected pipe."""
+    if hasattr(stream, "reconfigure"):
+        stream.reconfigure(encoding="utf-8")
+
+
 def _served(
     arguments: argparse.Namespace,
     launch: str,
@@ -665,10 +671,7 @@ def _served(
     Workbench (the Host's bare address opens no session); say how it lives, and name the next
     step."""
     workspace = arguments.workspace.resolve()
-    stream = sys.stdout  # noqa: TID251  # bootstrap/lifecycle stream ownership
-    if hasattr(stream, "reconfigure"):
-        # Lifecycle text is UTF-8 even when Python chose a locale encoding for the pipe.
-        stream.reconfigure(encoding="utf-8")
+    _utf8(sys.stdout)  # noqa: TID251  # bootstrap/lifecycle stream ownership
     print(
         f"STARTED: a Host now serves {workspace}; the Workbench opens from the launch link below."
     )
@@ -1238,6 +1241,8 @@ def main(
 
 def _serve(arguments: argparse.Namespace, host_instance: str) -> int:
     """Run one Host and drain its work before releasing the service."""
+    _utf8(sys.stdout)  # noqa: TID251  # Host lifecycle stream ownership
+    _utf8(sys.stderr)  # noqa: TID251  # Host lifecycle stream ownership
     handed = process_config().secret(LAUNCH_KEY_VARIABLE) is not None
     trims_idle = arguments.resident or (not handed and not arguments.no_resident)
     # A detached launch's ready pipe, taken before this Host starts any child of its own.

@@ -15,7 +15,7 @@ import sys
 import sysconfig
 import threading
 import time
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import cache
@@ -966,6 +966,46 @@ def test_a_detached_host_outlives_the_turn_that_started_it(
             lines = printed.splitlines()
             assert lines[0].startswith("STARTED: a Host now serves ") and "://" not in lines[0]
             assert [w for line in lines for w in line.split() if "://" in w] == [launch.split()[-1]]
+
+            from alphalattice.capabilities.domain_contracts import spawn
+            from alphalattice.control.product_host.composition import local_web_session
+
+            monkeypatch.delenv("PYTHONIOENCODING", raising=False)
+
+            def start():
+                print(expected, file=sys.stderr)
+
+            def workbench_step(_environment):
+                session.stop_host()
+                return expected
+
+            session = SimpleNamespace(
+                start=start, stop=lambda **_: None, launch_url=launch.split()[-1], dispatcher=None
+            )
+            monkeypatch.setattr(
+                local_web_session.LocalPortfolioWebSession,
+                "from_workspace",
+                lambda *_, **__: session,
+            )
+            monkeypatch.setattr(spawn, "route_warnings", lambda: None)
+            monkeypatch.setattr(spawn, "held_memory", lambda: None)
+            monkeypatch.setattr(web_launcher, "workbench_step", workbench_step)
+            args.resident, args.port, args.stop_on_stdin = False, 0, False
+            out_read, out_write = os.pipe()
+            err_read, err_write = os.pipe()
+            with os.fdopen(out_read, "rb") as out_pipe, os.fdopen(err_read, "rb") as err_pipe:
+                with (
+                    os.fdopen(out_write, "w", encoding="cp1252") as stdout,
+                    os.fdopen(err_write, "w", encoding="cp1252") as stderr,
+                    redirect_stdout(stdout),
+                    redirect_stderr(stderr),
+                ):
+                    try:
+                        assert web_launcher._serve(args, "a" * 16) == 0
+                    except UnicodeEncodeError as error:
+                        raise AssertionError("The redirected Host must write UTF-8") from error
+                assert out_pipe.read().decode("utf-8").splitlines()[-1] == expected
+                assert err_pipe.read().decode("utf-8").splitlines() == [expected]
         finally:
             web_launcher.ANSWER_LANGUAGE.reset(token)
         return

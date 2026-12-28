@@ -1825,8 +1825,38 @@ def _shortened(
     return path in references or (not request and path not in fields and reference_field(name))
 
 
-def short_references(value: Any, key: str | None = None) -> Any:
-    """The compact display with the first twelve characters of each typed digest or UUID.
+def _reference_ledger(workspace: Path) -> str:
+    try:
+        return (workspace / "runtime" / REFERENCE_LEDGER_NAME).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def _unique_prefixes(workspace: Path) -> Callable[[str, str], bool]:
+    """Check the display against one snapshot of the ledger, only if it has references."""
+    ledger: str | None = None
+
+    def unique(full: str, prefix: str) -> bool:
+        nonlocal ledger
+        if ledger is None:
+            ledger = "\n" + _reference_ledger(workspace)
+        start = 0
+        while (at := ledger.find("\n" + prefix, start)) >= 0:
+            if not ledger.startswith(full, at + 1):
+                return False
+            start = at + len(full) + 1
+        return True
+
+    return unique
+
+
+def short_references(
+    value: Any,
+    key: str | None = None,
+    *,
+    unique: Callable[[str, str], bool] | None = None,
+) -> Any:
+    """Keep the first twelve characters of a typed digest or UUID if its prefix is unique.
     BLAKE3 references keep their tag before those twelve characters.
 
     The client reads such a beginning back as the whole value (`whole_references`), so what is
@@ -1838,6 +1868,7 @@ def short_references(value: Any, key: str | None = None) -> Any:
     Args:
         value: The display, or a part of it.
         key: The part's key, when it is a mapping's value or a list's under one.
+        unique: A check against other values recorded for the served workspace.
 
     Returns:
         The display with the references' whole hashes and UUIDs shortened.
@@ -1850,7 +1881,8 @@ def short_references(value: Any, key: str | None = None) -> Any:
 
     def shorten(match: re.Match[str]) -> str:
         full = match.group(0)
-        return full[: 12 + (len(BLAKE3_TAG) if full.startswith(BLAKE3_TAG) else 0)]
+        prefix = full[: 12 + (len(BLAKE3_TAG) if full.startswith(BLAKE3_TAG) else 0)]
+        return prefix if unique is None or unique(full, prefix) else full
 
     def shown(part: Any, path: str, name: str | None, request: bool) -> Any:
         if isinstance(part, str):
@@ -1912,12 +1944,7 @@ def whole_references(document: dict[str, Any] | list[dict[str, Any]], workspace:
 
     def wholes(short: str, path: str) -> list[str]:
         if not ledger:
-            try:
-                ledger.append(
-                    (workspace / "runtime" / REFERENCE_LEDGER_NAME).read_text(encoding="utf-8")
-                )
-            except OSError:
-                ledger.append("")
+            ledger.append(_reference_ledger(workspace))
         lines = re.findall(rf"^({short}[0-9a-f-]+)(?: (\w+))?$", ledger[0], flags=re.MULTILINE)
         kind = reference_kind(next(one for one in path.split(".")[::-1] if not one.isdigit()))
         own = {value for value, named in lines if named and named == kind}
@@ -2194,6 +2221,8 @@ def _headed(
     args: argparse.Namespace,
     messages: tuple[list[dict[str, Any]], list[str]] | None = None,
     sizes: Mapping[str, int] | None = None,
+    *,
+    short: Callable[[Any], Any] = short_references,
 ) -> dict[str, Any]:
     """The answer as its head (`answer_heads.draw`), within what the command's lines left of its
     print; its words for the person in the language of their own sentence, where it was given."""
@@ -2217,7 +2246,7 @@ def _headed(
         measure=_size,
     )
     if getattr(args, "view", None) != "summary":
-        shown = short_references(shown)
+        shown = short(shown)
     return {**shown, **way} if shown["omitted_sections"] else shown
 
 
@@ -6298,6 +6327,7 @@ def run(
         """Print the owner's answer in its envelope, ``extra`` beside it; return its exit code."""
 
         assert body is not None
+        short = partial(short_references, unique=_unique_prefixes(client.workspace))
         head = None if _is_profile(body) else command_head
         closed_goal = body.get("failure_code") == "goal.closed_open_a_follow_up"
         options = _kept_options(client, display_view, keep_goal=not closed_goal)
@@ -6421,7 +6451,7 @@ def run(
                 answer["next_templates"] = offers
             _hold_next(answer, next_share(budget))
             if repair and not listed:  # whole beside the refusal's words, or named as left out
-                around = _size(short_references({**answer, "data": None}))
+                around = _size(short({**answer, "data": None}))
                 room = budget - around - len(_FULL_RESPONSE) - 160 - _size(told)
                 fits = _listing_page({"next_templates": repair}, 0, room)[0]["next_templates"] or {}
                 answer["next_templates"] = {**(answer["next_templates"] or {}), **fits} or None
@@ -6429,22 +6459,18 @@ def run(
             # Envelope and body that fit together print whole (compact_display's test); only a
             # refusal that does not fit holds the envelope's error_info to its share.
             if isinstance(answer.get("error_info"), dict):
-                around = _size(short_references({**answer, "data": None}))
+                around = _size(short({**answer, "data": None}))
                 if around + _size(body) + len(_FULL_RESPONSE) + 160 > budget:
                     answer["error_info"] = bounded_error_info(
                         answer["error_info"], min(ERROR_INFO_BYTES, budget // 4)
                     )
         if compact and listing is not None and not selected:
-            room = max(
-                _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
-            )
+            room = max(_DATA_FLOOR_BYTES, budget - _size(short({**answer, "data": None})))
             answer["data"], answer["next_left"], omitted = _listing_page(listing, next_from, room)
             if omitted:
                 answer.update(omitted_sections=omitted, full_response=_FULL_RESPONSE)
         if compact and (selected or not viewed):
-            room = max(
-                _DATA_FLOOR_BYTES, budget - _size(short_references({**answer, "data": None}))
-            )
+            room = max(_DATA_FLOOR_BYTES, budget - _size(short({**answer, "data": None})))
             if not viewed:
                 answer.update(
                     compact_display(
@@ -6487,7 +6513,7 @@ def run(
         if head is not None:
             held = answer["data"] if isinstance(answer.get("data"), Mapping) else {}
             sizes = answer_heads.weigh(held, head, measure=_size)  # once for both layouts
-            shown = _headed(answer, head, args, messages, sizes)
+            shown = _headed(answer, head, args, messages, sizes, short=short)
             if (
                 head.kept_by
                 and shown["omitted_sections"]
@@ -6502,12 +6528,10 @@ def run(
                 _save_output(path, owned, "json", replace=True)
                 saved_output[0] = path
                 answer.update(output_fields(path))
-                shown = _headed(answer, head, args, messages, sizes)
+                shown = _headed(answer, head, args, messages, sizes, short=short)
             print(printed_json(shown, default=_json_value))
             return EXIT_CODES[answer["outcome"]]
-        shown = display_answer(
-            (short_references if compact else _same)(answer), default=_json_value
-        )
+        shown = display_answer((short if compact else _same)(answer), default=_json_value)
         if (
             display_view == "summary"
             and document.get("operation") == "ANALYST_READS_SET"
@@ -6822,7 +6846,8 @@ def run(
             **transport,
         )
         if command_head is not None and _size(failed_answer) >= answer_budget():
-            failed_answer = _headed(failed_answer, command_head, args)
+            short = partial(short_references, unique=_unique_prefixes(Path(args.workspace)))
+            failed_answer = _headed(failed_answer, command_head, args, short=short)
         print(answer_json(_within_print(failed_answer, args), default=_json_value))
         return EXIT_CODES[refusal.outcome]
     except WorkspaceDataRootRefusal:

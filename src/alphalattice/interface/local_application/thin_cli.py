@@ -1315,7 +1315,7 @@ def connect_current_host(
     workspace: Path | None,
     timeout: float,
     *,
-    mode: Literal["describe", "discover", "observe", "retire", "start", "held"] = "observe",
+    mode: Literal["describe", "discover", "late", "observe", "retire", "start", "held"] = "observe",
     root: Path | None = None,
     current_only: bool = False,
 ) -> HostContact:
@@ -1327,7 +1327,7 @@ def connect_current_host(
     """
     try:
         workspace = None if workspace is None else workspace.resolve()
-        if mode == "discover" and workspace is not None and root is None:
+        if mode in {"discover", "late"} and workspace is not None and root is None:
             root, _ = resolve_workspace_data_root(recorded_data_root(workspace))
         root = (data_root() if root is None else root).resolve()
         if workspace is None or mode == "held":
@@ -1343,6 +1343,14 @@ def connect_current_host(
         found = named.serving
         if mode == "discover":
             return named if found is None else _discover_host(*found)
+        if mode == "late":
+            if found is None:
+                return named
+            record, exchange = found
+            exchange.close()
+            if host_ended(workspace, instance=record["instance"]) is not None:
+                return HostContact("ABSENT", record)
+            return HostContact("SERVING", record)
         may_retire = mode in {"retire", "start"} and configured_residency() is not None
         pending = named.record
         if found is None and may_retire:

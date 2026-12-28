@@ -8,6 +8,7 @@
   if (typeof matchMedia === 'function') matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (app.theme === 'follow') { applyTheme(); Window.renderSide(); } }); // following the host, live
   const lang = initial.get('lang') || readPreference('lang') || 'en';
   I18N.set(lang);
+  if (Data.example) replaceHash({lang: I18N.locale}); // what the pages write into the address from here on is this language's
 
   Window.bind(() => render()); // the page's repaint, for a setting changed on the Settings page
   Geometry.bind();

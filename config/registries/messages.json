@@ -78,6 +78,11 @@
         "zh-CN": "没有其他已安装的策略包可以继续。"
       }
     },
+    "portfolio_update.checkpoint_binding_mismatch": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The active book's checkpoint no longer matches the strategy package recorded for it. Read `alphalattice strategy-book controls --package <package>` for this package to recover its activation.", "zh-CN": "当前账本的检查点与激活时记录的策略包不符。请用 `alphalattice strategy-book controls --package <package>` 查看该策略包的激活状态和恢复步骤。"}},
+    "portfolio_update.workspace_manifest_changed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The workspace settings changed after the update was planned. Run `alphalattice portfolio-update plan --package <package>` again for this package.", "zh-CN": "制订更新计划后，工作区设置有变。请为该策略包重新运行 `alphalattice portfolio-update plan --package <package>`。"}},
+    "portfolio_update.package_or_model_epoch_mismatch": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The installed strategy package or its model no longer matches the active book. Read `alphalattice strategy-book controls --package <package>` for this package before updating.", "zh-CN": "已安装的策略包或模型与当前账本所用的版本不符。更新前请用 `alphalattice strategy-book controls --package <package>` 查看该策略包的状态。"}},
+    "portfolio_update.checkpoint_lineage_mismatch": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The latest positions came from a different book checkpoint than the one held by the activation. Read `alphalattice strategy-book controls --package <package>` for this package to recover its activation.", "zh-CN": "最近一次持仓所依据的账本检查点与激活记录不符。请用 `alphalattice strategy-book controls --package <package>` 查看该策略包的激活状态和恢复步骤。"}},
+    "portfolio_update.universe_not_admitted": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The update's quality-checked research list is no longer available. Use `alphalattice data-update plan` to prepare that list again.", "zh-CN": "更新所需的研究名单没有可用的质检版本。请用 `alphalattice data-update plan` 重新准备名单。"}},
     "workspace_data.moved_after_the_plan": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

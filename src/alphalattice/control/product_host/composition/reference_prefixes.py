@@ -1,7 +1,8 @@
 """The hashes and ids the Host has answered a client with, kept for short references.
 
 The client's compact display shows each hash or UUID by its first twelve
-characters and reads such a beginning back as the whole value before a request leaves it
+characters when the ledger holds no other value with that beginning. The client
+reads the beginning back as the whole value before a request leaves it
 (`client.whole_references`), from this ledger: the Host keeps every whole hash and id it has
 answered a client with, the newest `LIMIT`, in the workspace's runtime, so a restart keeps
 them. A line is the value; where a field of its own held it, one more says what it names, as

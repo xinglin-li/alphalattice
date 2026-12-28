@@ -29,6 +29,9 @@ from alphalattice.interface.local_application.thin_cli import (
     connect_current_host,
 )
 
+LATE_HOST_PROBE_SECONDS: Final = 3.0
+"""Bound one listener check after an answer misses its deadline."""
+
 WORKSPACE_SCAN_LIMIT: Final = 64
 """Maximum project workspaces checked; overflow is reported as partial."""
 
@@ -249,7 +252,8 @@ def failure_with_hosts(
         code == DELIVERY_LOST
         and isinstance(cause, TimeoutError)
         and ((keyed := refusal.next_action == RESEND_KEYED) or "next_requests" in facts)
-        and connect_current_host(workspace, 1, mode="discover").status == "SERVING"
+        and connect_current_host(workspace, LATE_HOST_PROBE_SECONDS, mode="late").status
+        == "SERVING"
     ):
         # The Host is up and still at work: its answer is late, and nothing needs a start. A keyed
         # submission keeps its own words, which send it again as it is.

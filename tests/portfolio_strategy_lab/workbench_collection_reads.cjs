@@ -448,6 +448,12 @@ async function exampleDoor() {
   const absent=await outcome(Data.readShared('/api/workbench/company?company=MU')),write=await outcome(Data.post('/api/goals/open',{}));
   assert.deepEqual([absent,write].map(one=>one.error?.body?.refused),['example.not_recorded','example.read_only']);assert.equal(c.records.requests.length,asked);
 }
+/* Each language of the example is a workspace of its own: an address made in one opens in it, whatever its reader's browser keeps. A
+ * Host's says nothing of the language. */
+async function exampleAddress() {
+  const made=(example,lang)=>{const c=makeContext({realData:true,example});return new URLSearchParams(vm.runInContext(`I18N.set('${lang}');routeUrl('portfolio',{book:'b',lang:'fr'})`,c).slice(1)).get('lang');};
+  assert.deepEqual(['en','zh'].map(lang=>made({days:{},reads:{}},lang)),['en','zh-CN']);assert.equal(made(undefined,'zh'),null);
+}
 /* In the example a control whose press would change the workspace stands in its place and its state, unavailable, and says why, whichever
  * builder draws it; one that only reads is as anywhere. On a Host's own page neither is held. */
 async function exampleHolds() {
@@ -578,6 +584,7 @@ async function servedWire(launch) {
   await documentWireInterpretation();
   await failedTextRetry();
   await exampleDoor();
+  await exampleAddress();
   await exampleHolds();
   await mutationWireIsolation();
   finish();

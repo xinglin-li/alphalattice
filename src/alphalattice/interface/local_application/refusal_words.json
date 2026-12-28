@@ -1131,6 +1131,11 @@
   "detail": "On {subject} fewer listings are both tradable and scored than the active book selects per rebalance, so the update stopped before proposing its positions. Read that session's data issues (`alphalattice issue list`) and its scoring (`alphalattice score show`), and plan the update again once they cover enough names, or a person activates a book run with fewer names.",
   "next_action": "READ_THE_SESSIONS_DATA_AND_SCORES"
  },
+ "portfolio_update.checkpoint_binding_mismatch": {"message_id": "portfolio_update.checkpoint_binding_mismatch", "detail": "portfolio_update.checkpoint_binding_mismatch", "next_action": "READ_STRATEGY_BOOK_CONTROLS"},
+ "portfolio_update.workspace_manifest_changed": {"message_id": "portfolio_update.workspace_manifest_changed", "detail": "portfolio_update.workspace_manifest_changed", "next_action": "PLAN_THE_UPDATE_AGAIN"},
+ "portfolio_update.package_or_model_epoch_mismatch": {"message_id": "portfolio_update.package_or_model_epoch_mismatch", "detail": "portfolio_update.package_or_model_epoch_mismatch", "next_action": "READ_STRATEGY_BOOK_CONTROLS"},
+ "portfolio_update.checkpoint_lineage_mismatch": {"message_id": "portfolio_update.checkpoint_lineage_mismatch", "detail": "portfolio_update.checkpoint_lineage_mismatch", "next_action": "READ_STRATEGY_BOOK_CONTROLS"},
+ "portfolio_update.universe_not_admitted": {"message_id": "portfolio_update.universe_not_admitted", "detail": "portfolio_update.universe_not_admitted", "next_action": "PLAN_THE_DATA_UPDATE"},
  "portfolio_update.not_installed": {
   "detail": "This strategy does not run forward, so nothing binds its score inputs, its calibration or its Portfolio update. A research installation is historical until a person activates one of its reviewed books, which runs its strategy forward: then the score, the calibration and the Portfolio update read that activation.",
   "next_action": "ASK_A_PERSON_TO_ACTIVATE_A_REVIEWED_BOOK"

@@ -12,10 +12,11 @@ const historyRoute = () => Object.fromEntries(Object.entries(HISTORY_ROUTE).filt
  * `review_publication` / `review_selector`, `preparation`, `update`); `input` and `session` name
  * the research input and the holdings date; History carries its filters (`q`, `kind`, `mode`);
  * `facts=1` and `record=1` reopen the inspector's Facts or Record on that object; `theme` and
- * `lang` never travel (a viewer's own). `copyLink()` is the one writer of a shareable address. */
+ * `lang` never travel (a viewer's own), save in the example: each language of it is a workspace of its
+ * own, so its addresses name theirs. `copyLink()` is the one writer of a shareable address. */
 function copyLink() {
   const q = hashParams();
-  for (const k of ['theme', 'lang']) q.delete(k);
+  for (const k of Data.example ? ['theme'] : ['theme', 'lang']) q.delete(k);
   return copyText(location.href.split('#')[0] + '#' + q.toString(), 'Link copied');
 }
 /* The review's working desk (LiveReview) stands behind the two pages that show a review: `desk` in the address names it. */
@@ -46,7 +47,7 @@ function routeUrl(page, extra = {}) {
   // A cleared value leaves the address rather than lingering as an empty key (the rule below,
   // for links as for rewrites): a copied address stays readable, and the way up to a page's
   // list is the page's own address. The prototype's `state=normal` had no reader and went.
-  const entries = Object.entries({page, input: app.input, book: app.book, session: app.session, ...context}).filter(([, v]) => v !== '' && v !== null && v !== undefined);
+  const entries = Object.entries({page, input: app.input, book: app.book, session: app.session, ...context, ...(Data.example ? {lang: I18N.locale} : {})}).filter(([, v]) => v !== '' && v !== null && v !== undefined);
   return '#' + new URLSearchParams(entries).toString();
 }
 const hashParams = () => new URLSearchParams(location.hash.slice(1));

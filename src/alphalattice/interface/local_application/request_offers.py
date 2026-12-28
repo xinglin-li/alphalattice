@@ -114,8 +114,12 @@ def _powershell(part: str) -> str:
 
 def _powershell_native_argument(part: str) -> str:
     """Preserve one Win32 argument through PowerShell's legacy native binder."""
-    word = re.sub(r'(\\*)"', lambda match: match[1] * 2 + r"\"", part)
-    if not part or " " in part or "\t" in part:
+    wrapped = not part or " " in part or "\t" in part
+    # A pair of quotes inside the Win32 delimiters yields one literal quote. It
+    # also leaves PowerShell's quote count balanced across whitespace.
+    quote = '""' if wrapped else r"\""
+    word = re.sub(r'(\\*)"', lambda match: match[1] * 2 + quote, part)
+    if wrapped:
         # The C runtime consumes backslashes before the closing delimiter in pairs.
         trailing = len(word) - len(word.rstrip("\\"))
         word = '"' + word + "\\" * trailing + '"'
