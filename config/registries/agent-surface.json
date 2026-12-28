@@ -1,5 +1,74 @@
 {
   "corrections": {
+    "answer:EXPERIENCE_RECORD.cost_usd": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "number"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIENCE_RECORD.input_tokens": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
+    "answer:EXPERIENCE_RECORD.output_tokens": {
+      "from": {
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      },
+      "to": {
+        "required": true,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "reason": "Usage the run did not report is now null. Reported zero values stay zero.",
+      "release": "0.3.3"
+    },
     "answer:COMMITTEE_OPEN.pm_route": {
       "from": {
         "required": false,

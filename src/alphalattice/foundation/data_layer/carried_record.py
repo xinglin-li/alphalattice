@@ -602,7 +602,8 @@ class Merged:
         """Start before the first of either."""
         self.rows, self.at = rows, 0
         self.tasks = {one.task: one for one in sorted(beside, key=lambda one: one.admitted_us)}
-        self.set: dict[str, int] = {}  # where each goal was first set: a rename sets it again
+        self.set: dict[str, int] = {}
+        """Where each goal is first set: a revision sets it again."""
         for k, row in enumerate(rows):
             if row["type"] == "goal.set":
                 self.set.setdefault(row["subject_id"], k)

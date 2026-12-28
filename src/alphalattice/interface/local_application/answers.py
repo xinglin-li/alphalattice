@@ -1403,11 +1403,11 @@ class ExperienceRecordAnswer(_Answer):
     """The note, by its event id."""
     verdict: str
     """The verdict recorded: success, failure or inconclusive."""
-    input_tokens: int
+    input_tokens: int | None
     """Model input tokens the reviewed run's traces used."""
-    output_tokens: int
+    output_tokens: int | None
     """Model output tokens the reviewed run's traces used."""
-    cost_usd: float
+    cost_usd: float | None
     """The reviewed run's model cost, in US dollars."""
     seconds: float
     """The reviewed run's elapsed seconds, each trace's first start to its last end."""
@@ -1420,6 +1420,8 @@ class ExperienceRecordAnswer(_Answer):
     that this work may find something of, each with its state: verified, unverified or broken."""
     detail: str | None = None
     """What to say of the earlier lessons, where there are any."""
+    usage_notice: str | None = None
+    """Which usage figures the reviewed run did not report, where any are missing."""
 
 
 class ExperienceAboutAnswer(_Answer):

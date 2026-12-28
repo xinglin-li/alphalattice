@@ -47,7 +47,9 @@ class Host:
         self.looked: list[int] = []
         self.read: list[str] = []
 
-    def rows(self, source: str, *, roster_days=(), roster_names=(), resolve_names=()) -> TableRows:
+    def rows(
+        self, source: str, *, roster_days=(), roster_names=(), resolve_names=(), exact=True
+    ) -> TableRows:
         """A table's by its name; a file's, none dated; or a statement's, whose rows a later day
         chose where it says so."""
         self.read.append(source)
@@ -542,7 +544,7 @@ def test_describe_resolves_observed_aliases_and_names_a_repeated_listing(monkeyp
     }
     one = EVERY[FIRST : FIRST + 1]
 
-    def rows(source, *, roster_days=(), roster_names=(), resolve_names=()):
+    def rows(source, *, roster_days=(), roster_names=(), resolve_names=(), exact=True):
         names = roster_names if source == "list" else observed
         columns = {
             "day": TableColumn(np.repeat(one, len(names))),

@@ -5534,6 +5534,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_next_step_is_the_call_that_takes_it": {
+      "description": "An agent whose answer names a line where a call would do types that line, and the app asks the person about each.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_pass_says_its_limits": {
       "description": "A review reads as a bare pass only when its route passes and no filing that exists went unread, the same word in the report and on every page.",
       "owner": "alphalattice.interface.local_application",

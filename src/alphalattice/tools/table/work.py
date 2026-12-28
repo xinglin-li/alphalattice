@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date
+from decimal import Decimal
 from difflib import get_close_matches
 from functools import partial
 from typing import Any, Final
@@ -204,7 +205,7 @@ def answer(
         answers.append((made.step["do"], tell))
     kept = None
     if save_as is not None:
-        lineage = {"from": begun.steps["from"], "do": done}
+        lineage = {**begun.steps, "do": done}
         kept = keep_table(
             save_as,
             found.columns,
@@ -265,7 +266,7 @@ def _whole(host: _Host, begun: TableRows) -> tuple[Table, bool]:
         ):
             host.market_from_seq = source_seq
         return table(begun.columns, begun.sessions), False
-    first = host.rows(str(begun.steps["from"]))
+    first = host.rows(str(begun.steps["from"]), exact=begun.steps.get("exact", False))
     found, _ = _whole(host, first)
     for step in begun.steps["do"]:
         found = _done(host, found, step).found
@@ -832,6 +833,8 @@ def _plain(value: Any) -> Any:
         return str(value)
     if isinstance(value, float | np.floating):
         return float(f"{value:.6g}") if np.isfinite(value) else None
+    if isinstance(value, Decimal):
+        return int(value)
     if isinstance(value, np.bool_ | np.integer):
         return value.item()
     return str(value) if isinstance(value, str) else value

@@ -319,6 +319,8 @@ If you are building an agent app of your own and want to see each step it takes,
 
 To see the steps of a finished study in MLflow or another OpenTelemetry receiver, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` before starting the Host. See [which fields are exported and how to configure the receiver](docs/public-source/privacy.md#optional-trace-export).
 
+## 0.3.1, now
+
 ## 0.3.2, now
 
 **0.3.2 is the current release.** Ask about any US share, fund or index in an empty folder and get an answer, with no list to choose first. Your agent can put a question of its own to a whole list, run a script of its own, and go on in another app where you stopped. A backup now holds your whole research record. See the [0.3.2 release notes](docs/public-source/release-notes.md#032).

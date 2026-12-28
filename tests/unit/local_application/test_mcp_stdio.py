@@ -221,7 +221,7 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
 
     # The start and a review's answer declare themselves additive and local, so Codex admits
     # each with no approval of its own. It starts a Host for a Windows Codex client alone.
-    for name in ("serve_workspace", *mcp_stdio.ANSWERS):
+    for name in ("serve_workspace", "bundle_submit"):
         hint = mcp_stdio._ANNOTATIONS[name]
         assert (hint.destructive_hint, hint.open_world_hint) == (False, False)
     windows = os.name == "nt"

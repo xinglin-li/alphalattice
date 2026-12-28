@@ -929,11 +929,13 @@ def describe(found: Table, column: str) -> dict[str, Any]:
         for at in (0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99)
         if min(at, 1.0 - at) * len(seen) >= 5
     }
-    told["lowest"], told["highest"] = float(seen.min()), float(seen.max())
-    if found.shape is Shape.ONE and len(seen) > 1:
-        past = seen[:-1]
-        told["last"] = float(seen[-1])
-        told["last_above"] = int((past < seen[-1]).sum())
+    ordered = seen if one.whole_precision is None else one.values[np.isfinite(values)]
+    number = float if one.whole_precision is None else int
+    told["lowest"], told["highest"] = number(ordered.min()), number(ordered.max())
+    if found.shape is Shape.ONE and len(ordered) > 1:
+        past = ordered[:-1]
+        told["last"] = number(ordered[-1])
+        told["last_above"] = int((past < ordered[-1]).sum())
         told["before_it"] = len(past)
     return told
 

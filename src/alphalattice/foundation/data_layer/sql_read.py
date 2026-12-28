@@ -247,13 +247,21 @@ def take_with_tree(
 
 
 def table(
-    con: Any, *, statement: str, file: Path, at_most: int, waits: str | None = None
+    con: Any,
+    *,
+    statement: str,
+    file: Path,
+    at_most: int,
+    waits: str | None = None,
+    exact: bool = True,
 ) -> dict[str, Any]:
     """`take`'s table as Parquet for an agent's blocks to begin from, refused as `table.too_large`
     past `at_most` bytes. Told of it: each column with what `sql_known` says of it, 0 where it was
     known at its row's close and None where its form does not show it, and what misleads in it; and
     the newest day a price is held of."""
-    told, tree = take_with_tree(con, statement=statement, file=file, parquet=True, waits=waits)
+    told, tree = take_with_tree(
+        con, statement=statement, file=file, parquet=True, waits=waits, exact=exact
+    )
     if (size := file.stat().st_size) > at_most:
         raise DataError(
             f"it takes {size / 1e6:,.0f} MB, more than the {at_most / 1e6:.0f} MB a table may:"

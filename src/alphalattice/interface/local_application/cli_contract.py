@@ -2112,6 +2112,7 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "STORAGE_CAP_SHOW",
         "STORAGE_READBACK",
         "STRATEGY_CALIBRATION_READBACK",
+        "STRATEGY_LIMITS",
         "STRATEGY_SCORE_READBACK",
         "STRATEGY_WATCH",
         "TASKS",

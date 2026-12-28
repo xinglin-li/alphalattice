@@ -10,7 +10,7 @@ is `model_scorecard`.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, date, datetime
 from typing import Any, Final, NamedTuple
 
@@ -29,12 +29,8 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word impo
     Since,
     at_costs,
     lead_since,
-    since_words,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
-    REPEATS_SAID,
-    UNTOLD_SAID,
-    UNTOLD_WAY,
     Lead,
     Word,
     added_needs,
@@ -74,7 +70,12 @@ class KeptShut(NamedTuple):
 
 
 def read_scorecard(
-    scorecard: Mapping[str, Any], standing: StandingResult, shut: KeptShut, since: Since
+    scorecard: Mapping[str, Any],
+    standing: StandingResult,
+    shut: KeptShut,
+    since: Since,
+    *,
+    say: Callable[..., str],
 ) -> dict[str, Any]:
     """What a person or an agent is shown of a judged file.
 
@@ -93,12 +94,12 @@ def read_scorecard(
     )
     said: dict[str, Any] = {
         "word": then.value,
-        "in_words": _in_words(scorecard, lead, then, now, standing),
+        "in_words": _in_words(scorecard, lead, then, now, standing, say),
     }
     if lead is not None:
         beside = stands_beside(scorecard, since)
         said |= beside
-        said["in_words"][-1:-1] = _beside_words(beside)  # its last says what was not used
+        said["in_words"][-1:-1] = _beside_words(beside, say)  # its last says what was not used
     if then is Word.BETTER:
         said["only"] = ONE_LIST
     if lead is not None:
@@ -132,22 +133,27 @@ def stands_beside(scorecard: Mapping[str, Any], since: Since) -> dict[str, Any]:
     return kept | {"since_written": lead_since(scorecard, since)}
 
 
-def _beside_words(beside: Mapping[str, Any]) -> list[str]:
-    said, own = [], beside["since_written"].get("lead")
+def _beside_words(beside: Mapping[str, Any], say: Callable[..., str]) -> list[str]:
+    since = beside["since_written"]
+    said = []
     if dearer := beside.get("at_costs"):
         first, second = (
-            f"{one['basis_points_a_side']} basis points a side {_points(one['lead']['yearly'])}"
-            f" a year, give or take {_points(one['lead']['error'])}"
+            say(
+                "cost_level",
+                bps=one["basis_points_a_side"],
+                lead=_points(one["lead"]["yearly"], say),
+                error=_points(one["lead"]["error"], say),
+            )
             for one in dearer
         )
-        said.append(f"Its lead had been, with trading at {first}, and at {second}.")
-    came = None
-    if own is not None:
-        came = (
-            f"it led its list by {_points(own['over_the_span'])} in all, give or take"
-            f" {_points(own['error'])}"
-        )
-    return [*said, since_words(beside["since_written"], came)]
+        said.append(say("cost_levels", first=first, second=second))
+    known = say("since", written=since["written"], sessions=f"{since['sessions']:,}")
+    if (own := since.get("lead")) is None:
+        return [*said, say("since_short", since=known, needed=f"{since['needed']:,}")]
+    came = say(
+        "since_lead", lead=_points(own["over_the_span"], say), error=_points(own["error"], say)
+    )
+    return [*said, say("since_judged", since=known, judged=f"{since['judged']:,}", came=came)]
 
 
 def common(
@@ -390,125 +396,173 @@ def _in_words(
     then: Word,
     now: Word,
     standing: StandingResult,
+    say: Callable[..., str],
 ) -> list[str]:
     """The scorecard in a few sentences, what a person asks first said first."""
     span = scorecard["span"]
     if lead is None:
         failed = scorecard["failed"]
-        return [f"It did not run: {failed['what']}. {failed['change']}."]
+        return [say("did_not_run", what=failed["what"], change=failed["change"])]
     ran, listed = scorecard["strategy"], scorecard["held_list"]
-    needed = (
-        ""  # on a span too short to have an error, no sentence says it
-        if lead.error is None
-        else f"as {counted_as(standing.files_then)} it needed"
-        f" {_points(bar(standing.files_then, span['sessions']) * lead.error)}"
+    dates = {
+        "first": span["first"],
+        "last": span["last"],
+        "earned": f"{ran['yearly_return']:.1%}",
+        "listed": f"{listed['yearly_return']:.1%}",
+    }
+    opening = (
+        say("span_from_table", **dates, table=first_table)
+        if (first_table := span.get("begins_with"))
+        else say("span", **dates)
     )
-    meant = {
-        Word.BETTER: f"{needed}, so it is better than its list by more than luck gives, {ONE_LIST}",
-        Word.UNTOLD: f"{needed}, and it has that. {UNTOLD_SAID} {UNTOLD_WAY}"[:-1],
-        Word.REPEATS: f"{needed}, and it has that, but it cannot be told from the files judged"
-        " before it",
-        Word.WORSE: "it fell behind by more than luck gives",
-        Word.LUCK: f"{needed}, so it cannot be told from luck",
-        Word.TOO_SHORT: f"the span is {SPOKEN_FROM - span['sessions']} sessions too short to tell"
-        " what that means",
-    }[then]
-    foretold = (
-        f"Before it ran it was given a {standing.chance.given:.0%} chance to end ahead of its"
-        f" list, and it {'did' if standing.chance.came_true else 'did not'}."
-    )
-    begun = over = ""
-    if table := span.get("begins_with"):
-        begun = f", the first day the rows of the table {table} allow,"
-        over = " over the same days"
     sentences = [
-        f"From {span['first']}{begun} to {span['last']} it earned {ran['yearly_return']:.1%} a year"
-        f" after costs, and holding its list{over} {listed['yearly_return']:.1%}.",
-        f"Its lead is {_points(lead.yearly)} a year: {meant}.",
-        *_before_words(scorecard, lead, then, standing),
-        *([] if standing.chance.score is None else [foretold]),
-        f"At its deepest it fell {-ran['deepest_fall']:.0%}, its list"
-        f" {-listed['deepest_fall']:.0%}. It traded {ran['traded_a_year']:.1f} times its size a"
-        f" year, which cost {_points(ran['costs_a_year'])}.",
-        *learned_words(scorecard),
-        *read_words(scorecard),
-        *priced_words(scorecard),
-        *table_words(scorecard),
-        f"The prices after {span['prices_through']} were not used.",
+        opening,
+        say("lead", lead=_points(lead.yearly, say), meant=_meant(lead, then, standing, span, say)),
+        *_before_words(scorecard, lead, then, standing, say),
+    ]
+    if standing.chance.score is not None:
+        key = "forecast_yes" if standing.chance.came_true else "forecast_no"
+        sentences.append(say(key, chance=f"{standing.chance.given:.0%}"))
+    sentences += [
+        say(
+            "risk",
+            fall=f"{-ran['deepest_fall']:.0%}",
+            listed=f"{-listed['deepest_fall']:.0%}",
+            traded=f"{ran['traded_a_year']:.1f}",
+            cost=_points(ran["costs_a_year"], say),
+        ),
+        *learned_words(scorecard, say),
+        *read_words(scorecard, say),
+        *priced_words(scorecard, say),
+        *table_words(scorecard, say),
+        say("prices_through", through=span["prices_through"]),
     ]
     if now is not then:
         sentences.insert(
             2,
-            f"Now that {standing.files_now:,} files were tried, the same lead reads: {now.value}.",
+            say("today", number=f"{standing.files_now:,}", verdict=say(f"word_{now.name.lower()}")),
         )
     return sentences
 
 
+def _meant(
+    lead: Lead,
+    then: Word,
+    standing: StandingResult,
+    span: Mapping[str, Any],
+    say: Callable[..., str],
+) -> str:
+    if then is Word.TOO_SHORT:
+        return say("short", missing=SPOKEN_FROM - span["sessions"])
+    if then is Word.WORSE:
+        return say("worse")
+    tried = standing.files_then
+    needed = ""
+    if lead.error is not None:
+        points = _points(bar(tried, span["sessions"]) * lead.error, say)
+        needed = (
+            say("bar_first", needed=points)
+            if tried == 1
+            else say("bar_later", number=f"{tried:,}", needed=points)
+        )
+    if then is Word.UNTOLD:
+        return say("untold_met", bar=needed, untold=say("untold"), way=say("untold_way")).rstrip(
+            ".。"
+        )
+    key = "repeats_met" if then is Word.REPEATS else then.name.lower()
+    return say(key, bar=needed)
+
+
 def _before_words(
-    scorecard: Mapping[str, Any], lead: Lead, then: Word, standing: StandingResult
+    scorecard: Mapping[str, Any],
+    lead: Lead,
+    then: Word,
+    standing: StandingResult,
+    say: Callable[..., str],
 ) -> list[str]:
-    """What a lead that passed its bar adds to the files judged before it: the sentence of the
-    figures, and where they had shown it already, what nobody can tell of such a file, what can
-    and which of them was better itself."""
+    """What a lead that passed its bar adds to the files judged before it."""
     if then not in {Word.BETTER, Word.UNTOLD, Word.REPEATS}:
         return []
     adds = adds_of(scorecard)
     if adds is None:
-        return [NOT_ASKED]
+        return [say("prior_untested")]
     kept = scorecard["before_it"]
-    if not kept["against"]:
+    if not (count := kept["against"]):
         return []
     needed = added_needs(lead, adds, standing.files_then, scorecard["span"]["sessions"])
-    count = kept["against"]
-    said = (
-        f"Set against {'the file' if count == 1 else f'the {count:,} files'} judged before it on"
-        f" this list, {_points(max(0.0, adds.yearly))} of that lead are its own, give or take"
-        f" {_points(adds.error or 0.0)}, where it needed {_points(needed)}"
+    files = say("prior_one") if count == 1 else say("prior_many", count=f"{count:,}")
+    said = say(
+        "prior",
+        files=files,
+        added=_points(max(0.0, adds.yearly), say),
+        error=_points(adds.error or 0.0, say),
+        needed=_points(needed, say),
     )
-    names = [f"{one['name']} ({_points(one['yearly'])})" for one in kept["shown_by"]]
+    names = [f"{one['name']} ({_points(one['yearly'], say)})" for one in kept["shown_by"]]
     if adds.yearly > needed or not names:
-        return [f"{said}."]
-    words = [f"{said}; most of the rest was shown by {_listed(names)}.", REPEATS_SAID]
+        return [say("phrase_end", phrase=said)]
+    words = [say("prior_shown", prior=said, names=_listed(names, say)), say("repeats")]
     if better := [str(one["name"]) for one in kept["shown_by"] if one.get("better")]:
+        verb, reference = ("was", "it") if len(better) == 1 else ("were", "they_are")
         words.append(
-            f"{_listed(better)} {'was' if len(better) == 1 else 'were'} better when judged: this"
-            f" one is no better than {'it' if len(better) == 1 else 'they are'}."
+            say(
+                "prior_better", names=_listed(better, say), verb=say(verb), reference=say(reference)
+            )
         )
     return words
 
 
-def _listed(names: Sequence[str]) -> str:
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+def _listed(names: Sequence[str], say: Callable[..., str]) -> str:
+    return (
+        names[0]
+        if len(names) == 1
+        else say("joined_pair", first=", ".join(names[:-1]), last=names[-1])
+    )
 
 
-def priced_words(scorecard: Mapping[str, Any]) -> list[str]:
+def priced_words(scorecard: Mapping[str, Any], say: Callable[..., str] | None = None) -> list[str]:
     """The sentence of a list read on each day's own members: how many of their days have a price,
     and whose have not, since a company that left the market is the one a judge must not forget."""
     if (priced := scorecard.get("priced")) is None:
         return []
-    said = f"Each day was read on its own members, and {priced['share']:.1%} of their days"
     without = ", ".join(dict.fromkeys(one["ticker"] for one in priced["without"]))
+    if say is not None:
+        text = say("priced", share=f"{priced['share']:.1%}")
+        return [
+            say("prices_missing", priced=text, names=without)
+            if without
+            else say("phrase_end", phrase=text)
+        ]
+    said = f"Each day was read on its own members, and {priced['share']:.1%} of their days"
     return [f"{said} have a price" + (f"; days are missing of {without}." if without else ".")]
 
 
-def table_words(scorecard: Mapping[str, Any]) -> list[str]:
-    """Which names each kept table had no row of, on how many days, and what a rule that found too
-    few names left in cash; none for a file that read no table."""
+def table_words(scorecard: Mapping[str, Any], say: Callable[..., str]) -> list[str]:
+    """Which names lacked table rows and how much a rule left in cash."""
     days = scorecard["span"].get("sessions", 0)
     words = []
     for name, read in scorecard.get("tables", {}).items():
-        names, without = list(read["without"]), read["days_without_a_row"]
+        names = list(read["without"])
         words.append(
-            f"The table {name} had a row for every name on every day."
+            say("table_complete", table=name)
             if not names
-            else f"The table {name} had no row for {_listed(names)} on {without:,} of the {days:,}"
-            f" days, {read['share_without_a_row']:.1%} of the days of its list's members; a name"
-            " without one was not held anew."
+            else say(
+                "table_missing",
+                table=name,
+                names=_listed(names, say),
+                without=f"{read['days_without_a_row']:,}",
+                days=f"{days:,}",
+                share=f"{read['share_without_a_row']:.1%}",
+            )
         )
     if (rule := scorecard.get("rule")) and (fewer := rule["days_with_fewer_names"]):
         words.append(
-            f"On {fewer:,} days it held fewer than its {rule['names']} names, which left"
-            f" {rule['cash_they_left']:.1%} of the money more in cash on those days."
+            say(
+                "table_cash",
+                days=f"{fewer:,}",
+                target=say("table_target", count=rule["names"]),
+                cash=f"{rule['cash_they_left']:.1%}",
+            )
         )
     return words
 
@@ -518,24 +572,49 @@ def counted_as(tried: int) -> str:
     return "the first file tried here" if tried == 1 else f"file number {tried:,} tried here"
 
 
-def learned_words(scorecard: Mapping[str, Any]) -> list[str]:
+def learned_words(scorecard: Mapping[str, Any], say: Callable[..., str] | None = None) -> list[str]:
     """The sentence that says how a file learned; none for one that does not."""
     if (learned := scorecard.get("learned")) is None:
         return []
     said = _learned(learned)
     times, failed = said["times"], len(said["failed"])
+    if say is not None:
+        learned = say("learned", count=times, last=said["last"])
+        return [
+            say("learn_failed", learned=learned, failed=failed)
+            if failed
+            else say("phrase_end", phrase=learned)
+        ]
     words = f"It learned {times} time{'' if times == 1 else 's'}, the last on {said['last']}"
     if failed:
         words += f"; {failed} more failed, and what it had learned before stayed in use"
     return [f"{words}."]
 
 
-def read_words(scorecard: Mapping[str, Any]) -> list[str]:
+def read_words(scorecard: Mapping[str, Any], say: Callable[..., str] | None = None) -> list[str]:
     """The sentence that says which kind of evidence it is: what stood at the time, or what was
     fetched since; none where a judge did not count them yet."""
     if (days := scorecard.get("days_read")) is None:
         return []
     fits = scorecard.get("fits_read")
+    if say is not None:
+        text = say(
+            "evidence",
+            total=f"{sum(days.values()):,}",
+            then=f"{days['as_they_stood']:,}",
+            later=f"{days['from_history']:,}",
+        )
+        if fits is None:
+            return [say("phrase_end", phrase=text)]
+        return [
+            say(
+                "fit_evidence",
+                days=text,
+                total=sum(fits.values()),
+                then=fits["as_they_stood"],
+                later=fits["from_history"],
+            )
+        ]
     words = (
         f"Of its {sum(days.values()):,} days, {days['as_they_stood']:,} were read as they stood at"
         f" the time and {days['from_history']:,} from history fetched later"
@@ -548,8 +627,8 @@ def read_words(scorecard: Mapping[str, Any]) -> list[str]:
     return [f"{words}."]
 
 
-def _points(share: float) -> str:
-    return f"{100 * share:.1f} points"
+def _points(share: float, say: Callable[..., str]) -> str:
+    return say("point_value", value=f"{share:.1%}".removesuffix("%"))
 
 
 __all__ = [

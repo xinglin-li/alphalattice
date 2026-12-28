@@ -212,11 +212,6 @@ only read, a review's specialist hands its answer to `bundle_submit`, which need
 and the Host writes the answer file. In every app, the lead's own next steps of an open first
 use go through `wait_task`: `first-use prepare` run again, `strategy-book controls`,
 `strategy-book review` and `review continue`. That Codex session needs no approval for them.
-In Codex, `run` and `committee_submit` need no approval of the app either, as the same
-commands need none in its terminal: `tools/list` tells Codex alone that they are additive and
-local. A yes that only you can give, to the network, a data decision, a strategy put to work or
-a clearing of storage, is still yours: AlphaLattice refuses each from an agent that does not
-send your own words with it, by a tool as by a command.
 The Host takes them only from the session that leads the first use, for that first use's own
 review, until it closes or 24 hours pass; otherwise the answer gives the command, as a `run`.
 
@@ -240,9 +235,8 @@ sends, and is refused what the line is refused. The next steps of an answer are 
 A call that names a `workspace` runs, waits and reads its answer back there. Each wait
 and request it makes ends within its `deadline_seconds`.
 What needs a terminal is refused with the line to type: setup, the Host's start outside Codex on
-Windows, `demo`, `script run`, `backup restore`, `plugin library`, `problem report`, a file the
-line reads or writes, and a wait of more than 540 seconds. The tools an earlier release listed,
-one for each command of a first use, are still answered.
+Windows, a file the line reads or writes, and a wait of more than 540 seconds. The tools an
+earlier release listed, one for each command of a first use, are still answered.
 A question for the person is still
 asked in its own words and relayed with them, as the CLI's answers say. The server uses
 the workspace's existing Host and returns product refusals as

@@ -261,7 +261,7 @@ def test_an_early_call_is_told_how_far_the_install_is(monkeypatch: pytest.Monkey
 
 @pytest.mark.parametrize("client", ["claude-code", "codex-mcp-client"])
 @pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")
-def test_only_codex_is_told_that_an_answer_needs_no_approval(client: str) -> None:
+def test_only_codex_is_told_that_a_reviews_answer_needs_no_approval(client: str) -> None:
     """The start lists what its server will, the same tools for every app. The hint that admits a
     review's answer unasked is Codex's alone."""
     session = release_boot.Session(
@@ -276,11 +276,7 @@ def test_only_codex_is_told_that_an_answer_needs_no_approval(client: str) -> Non
     ]
     assert tools == served
     hinted = {tool["name"] for tool in tools if "annotations" in tool}
-    unasked = client == "codex-mcp-client"
-    assert [name in hinted for name in mcp_stdio.ANSWERS] == [unasked, unasked]
-    (run,) = (tool["annotations"] for tool in tools if tool["name"] == "run")
-    assert run["destructiveHint"] is run["openWorldHint"] is not unasked
-    assert run["readOnlyHint"] is False
+    assert ("bundle_submit" in hinted) is (client == "codex-mcp-client")
 
 
 @pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")

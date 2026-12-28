@@ -135,11 +135,13 @@ class TableColumn:
     hides: tuple[str, ...] = ()
     """What misleads in it, by the word that says so."""
     made_by: ModelOrigin | None = None
+    whole_precision: int | None = None
+    """Precision of a scale-zero decimal column kept exactly, including its missing rows."""
 
     @property
     def number(self) -> bool:
         """Whether it holds numbers."""
-        return self.values.dtype.kind in "fiub"
+        return self.whole_precision is not None or self.values.dtype.kind in "fiub"
 
 
 @dataclass(frozen=True, slots=True)

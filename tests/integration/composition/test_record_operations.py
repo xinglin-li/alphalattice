@@ -287,7 +287,7 @@ def bench(recording_history: str, tmp_path: Path) -> Iterator[Bench]:
         goal_ends=GoalEnds(store),
         judge_task=SimpleNamespace(
             under_way=lambda *_: None,  # no Task judges a try here
-            answer=lambda _trial, standing: (
+            answer=lambda _trial, standing, **_: (
                 SCORECARD | ({"failed": FAULT} if standing.lead is None else {})
             ),
         ),
@@ -756,12 +756,12 @@ def test_a_loose_file_says_that_its_list_cannot_tell_in_the_reports_words_from_o
     bench: Bench, monkeypatch: pytest.MonkeyPatch, kind: str, tongue: str, export: bool
 ) -> None:
     """Its word, its days and its judge's whole answer come from its scorecard, opened once. The
-    answer's own sentences are English; that the list cannot tell is a sentence of the catalog."""
+    strategy judge's conclusion and findings use the report's language."""
     folder = bench.host.workspace_session.workspace
     kept = {"name": "own", "file": "blake3:own", "span": SPAN} | WHOLE[kind]
     digest = strategy_documents.publish(folder, kept)
     ranked = ScoresResult(digest, 0.05, 0.01, 2247, 84, [], tells=True)
-    asked = {"en": "Do calm names lead?", "zh": "平静的股票是否领先"}[tongue]
+    asked = "Do calm names lead?"
     monkeypatch.setitem(globals(), "FILE_ENTRY", replace(FILE_ENTRY, idea=asked))
     trial = bench.file("own", None, 0.3, digest, ranked if kind == "model" else None)
     session = bench.host.workspace_session
@@ -785,6 +785,11 @@ def test_a_loose_file_says_that_its_list_cannot_tell_in_the_reports_words_from_o
     for text in (found["conclusion"], found.get("html", "")):
         assert not any(html.escape(one[other]) in text or one[other] in text for one in (said, way))
     assert not export or html.escape(said[own]) in found["html"]
+    if kind == "strategy" and tongue == "zh":
+        assert "年化收益率" in found["conclusion"]
+        assert "每年领先" in found["conclusion"]
+        assert any("最大回撤" in one for one in found["found"])
+        assert not any("At its deepest" in one for one in found["found"])
 
 
 @contextmanager
@@ -831,11 +836,11 @@ def test_a_request_opens_its_scorecard_once_and_a_removed_one_is_not_answered_fr
     between: list[Any] = []
     memory = VerifiedRun()
 
-    def answered(asked: str, standing: Any) -> dict[str, Any]:
+    def answered(asked: str, standing: Any, **words: Any) -> dict[str, Any]:
         if asked == trial and not between:
             with ThreadPoolExecutor(1) as beside:
                 between.append(beside.submit(shown, second).result())
-        return whole(asked, standing)
+        return whole(asked, standing, **words)
 
     def shown(asked: str) -> Any:
         with a_request(memory):

@@ -417,6 +417,29 @@ def test_only_the_first_request_that_could_say_the_question_is_told_so(
     assert could_first_say_it(operation, before) is asks
 
 
+@pytest.mark.proves("composition.a_research_is_read_back_whole")
+def test_the_strategy_strip_counts_strategy_files_only() -> None:
+    common = {"asked_at": "2026-12-27", "word_today": "better"}
+    files = [
+        common | {"file": "strategy", "word_today": "cannot be told from luck"},
+        common | {"file": "another strategy"},
+        common | {"file": "model", "kind": "model"},
+        common | {"method": "factor"},
+    ]
+    row = strategy_judge_task._row(
+        {
+            **dict.fromkeys(("goal_id", "title", "question", "began_at", "lesson")),
+            "tries": files,
+            "to_test": [],
+            "tried": 4,
+            "passed": 3,
+            "passed_today": 3,
+        }
+    )
+    assert (row.get("strategy_tests"), row.get("strategy_tests_passed_today")) == (2, 1)
+    assert (row["tried"], row["passed_today"]) == (4, 3)
+
+
 class TestOnOneHost:
     """Files that need no stop of their Host and leave its workspace as it was: they share one,
     which has ended before any other test begins."""

@@ -85,12 +85,13 @@
    "source": "The source, by the name it has among your plugins.",
    "known_day": "The first trading day at whose close this row was known. Judge it from that day's close; empty until that day is held here.",
    "public_at": "When the value was public: its day's close, or as its source says.",
-   "read_at": "When these figures were first read here.",
-   "corrected": "Whether the source gave other figures for this row before, its split and dividend among them. It is then known only from `read_at`.",
+   "read_at": "When the figures now shown, or their omission, were first read here.",
+   "corrected": "Whether the source changed or omitted a price, split, or dividend it previously gave. The correction is known from read_at.",
    "beside": "What else the source holds of this row, as JSON under its own names: `beside->>'vwap'`.",
-   "beside_action": "The same of the day's `split` and `dividend`, each under that name, where the source tells it apart from the price: `beside_action->'dividend'->>'record_date'`."
+   "beside_action": "The same of the day's `split` and `dividend`, each under that name, where the source tells it apart from the price: `beside_action->'dividend'->>'record_date'`.",
+   "ended_at": "When a reading omitted a price, split, or dividend it had previously given for this day. Empty if no such omission remains."
   },
-  "marks": {"day": "known_day", "unsaid": ["volume_unit", "split", "dividend", "beside", "beside_action", "corrected", "read_at", "public_at"]},
+  "marks": {"day": "known_day", "unsaid": ["volume_unit", "split", "dividend", "beside", "beside_action", "corrected", "read_at", "public_at", "ended_at"]},
   "days": ["day", "day"],
   "also": ["source_prices", "own_price", "external_price"],
   "asks": [

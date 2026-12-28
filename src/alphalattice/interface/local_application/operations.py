@@ -1159,6 +1159,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "limits",
         "Shows the owner's limits on every strategy's book, with each one's last change, and the "
         "strategies that buy nothing because of a fall.",
+        effect="reads",
     ),
     "STRATEGY_LIMITS_SET": Command(
         "strategy",

@@ -227,19 +227,29 @@ def keep(
     return found
 
 
-def read_rows(path: Path, card: Sequence[Mapping[str, Any]]) -> dict[str, TableColumn]:
-    """A kept table's columns by name, each with what its card says of it."""
+def read_rows(
+    path: Path, card: Sequence[Mapping[str, Any]], *, exact: bool = True
+) -> dict[str, TableColumn]:
+    """A kept table's columns by name, with their card and precision."""
+    import pyarrow as pa  # lazy: read only where a table is
+
     held = table_rows.read(path)
-    return {
-        one["name"]: TableColumn(
-            values_of(held.column(at)),
+    found = {}
+    for at, one in enumerate(card):
+        column = held.column(at)
+        kind = column.type
+        precision = (
+            kind.precision if exact and pa.types.is_decimal128(kind) and kind.scale == 0 else None
+        )
+        found[one["name"]] = TableColumn(
+            values_of(column) if precision is None else column.to_numpy(zero_copy_only=False),
             one["known"],
             one.get("spans", 0),
             tuple(one["hides"]),
             ModelOrigin.read(one["made_by"]) if "made_by" in one else None,
+            whole_precision=precision,
         )
-        for at, one in enumerate(card)
-    }
+    return found
 
 
 def values_of(column: pa.ChunkedArray) -> NDArray[Any]:

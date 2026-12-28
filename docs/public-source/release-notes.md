@@ -78,6 +78,12 @@ Before you upgrade, make a backup and follow the [upgrade guide](upgrading.md). 
 
 For those who build on it: `strategy reproduce`, `analyze table` with `--save-as`, `script run`, `source forget`, `plugin new --kind data`, the SQL views `source_price` and `source_value`, the tools `read` and `run`, `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `agent_apps/opencode.json`; the documents' site is built by `docs/generate_reference.py` and `docs/verify_reference.py`.
 
+## 0.3.3 (unreleased)
+
+### Corrected
+
+- `answer:EXPERIENCE_RECORD.cost_usd`, `answer:EXPERIENCE_RECORD.input_tokens`, `answer:EXPERIENCE_RECORD.output_tokens`. Usage the run did not report is now null. Reported zero values stay zero.
+
 ## 0.3.1
 
 **AlphaLattice 0.3.1 puts a strategy of your own to work, and gives your agent a tool for each small question.**

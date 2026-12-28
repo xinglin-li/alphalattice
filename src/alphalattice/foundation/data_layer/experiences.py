@@ -19,7 +19,7 @@ import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
@@ -303,7 +303,11 @@ def record_note(
             raise _refuse(
                 "fact_unresolved", f"a lesson cites {unresolved[0]}, no fact of this workspace"
             )
-        attrs = {"verdict": verdict, **aggregates(con, layer, unit)}
+        run = aggregates(con, layer, unit)
+        attrs = {
+            "verdict": verdict,
+            **{key: value for key, value in run.items() if value is not None},
+        }
         attrs |= {"trials": sorted(set(trials))} if trials else {}
         seq = log.record(
             "review.completed", (layer, unit), attrs, text=text, workspace=workspace, actor=actor
@@ -314,16 +318,21 @@ def record_note(
         return seq
 
 
+def reported(amount: int | float | None) -> int | float | Literal["not reported"]:
+    """Say whether the run reported this measure, preserving a measured zero."""
+    return "not reported" if amount is None else amount
+
+
 def aggregates(con: Any, layer: str, unit: str) -> dict[str, Any]:
     """The run a note reviews, summed over the spans of its traces: tokens, cost and seconds (each
     trace's first start to its last end), and for a trial its headline measures' place."""
     traces = _traces(con, layer, unit)
     marks = ",".join("?" * len(traces))
     row = con.execute(
-        "SELECT coalesce(sum(CAST(json_extract(attrs, '$.\"gen_ai.usage.input_tokens\"')"
-        " AS INTEGER)), 0), coalesce(sum(CAST(json_extract(attrs,"
-        " '$.\"gen_ai.usage.output_tokens\"') AS INTEGER)), 0),"
-        " coalesce(sum(json_extract(attrs, '$.cost_usd')), 0.0)"
+        "SELECT sum(CAST(json_extract(attrs, '$.\"gen_ai.usage.input_tokens\"')"
+        " AS INTEGER)), sum(CAST(json_extract(attrs,"
+        " '$.\"gen_ai.usage.output_tokens\"') AS INTEGER)),"
+        " sum(json_extract(attrs, '$.cost_usd'))"
         f" FROM event WHERE trace_id IN ({marks}) AND {_ENDED}",
         traces,
     ).fetchone()
@@ -336,7 +345,7 @@ def aggregates(con: Any, layer: str, unit: str) -> dict[str, Any]:
     found = {
         "gen_ai.usage.input_tokens": row[0],
         "gen_ai.usage.output_tokens": row[1],
-        "cost_usd": round(float(row[2]), 6),
+        "cost_usd": None if row[2] is None else round(float(row[2]), 6),
         "seconds": round(sum(span[0] or 0 for span in spans) / 1e6, 6),
     }
     return found | ({"place": _place(con, unit)} if layer == "trial" else {})
@@ -411,6 +420,9 @@ def render(
     row with its layer's scope; the same note always renders the same bytes."""
     attrs = json.loads(note["attrs"])
     known = datetime.fromtimestamp(note["occurred_us"] / 1e6, UTC).isoformat()
+    input_tokens = reported(attrs.get("gen_ai.usage.input_tokens"))
+    output_tokens = reported(attrs.get("gen_ai.usage.output_tokens"))
+    cost = reported(attrs.get("cost_usd"))
     lines = [
         f"{_NAMED}{note['subject_kind']} {note['subject_id']}",
         "",
@@ -420,8 +432,7 @@ def render(
         f"- Task: {note['task_id'] or 'none'}",
         f"- Known: {known}",
         f"- Reviewed by: {note['actor_kind']} {note['actor_id']}",
-        f"- Run: {attrs['seconds']} s, {attrs['gen_ai.usage.input_tokens']} tokens in,"
-        f" {attrs['gen_ai.usage.output_tokens']} out, {attrs['cost_usd']} USD",
+        f"- Run: {attrs['seconds']} s, {input_tokens} tokens in, {output_tokens} out, {cost} USD",
     ]
     for place in attrs.get("place", []):
         z = "no spread yet" if place["z"] is None else f"z {place['z']}"

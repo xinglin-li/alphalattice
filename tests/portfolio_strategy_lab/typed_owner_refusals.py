@@ -284,6 +284,9 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         return cls(target=day, reaching=0, total=1, minimum=1, latest=day), cls.failure_code
     if name == "ConflictingSessionRowsError":
         return cls("AAPL", date(2026, 1, 2), ("close",)), "data.conflicting_session_rows"
+    if name == "ModelReadAhead":
+        days = (date(2026, 1, 2), date(2026, 3, 2), 40, date(2026, 6, 1))
+        return cls(*days), "strategy.model_may_have_read_ahead"
     if name == "SplitBasisRevision":
         action = module.CorporateActionEvent("listing", "fixture", date(2026, 1, 2), "SPLIT", 2.0)
         return cls((), (action,)), (

@@ -94,6 +94,7 @@ def rows_of(
     roster_names: Sequence[str] = (),
     resolve_names: Sequence[str] = (),
     known_us: int | None = None,
+    exact: bool = True,
 ) -> readers.TableRows:
     """The rows a table begins from: a table's by its name, a SELECT's over the market's views, or
     a person's CSV or Parquet by its path. A SELECT reads what was known at `known_us` where that
@@ -105,7 +106,7 @@ def rows_of(
     """
     if roster_days:
         return _list_rows(operations, roster_days, roster_names, resolve_names)
-    rows = _source_rows(operations, source, known_us)
+    rows = _source_rows(operations, source, known_us, exact=exact)
     if not resolve_names:
         return rows
     market = MarketDataRepository(operations.workspace_session.workspace)
@@ -117,7 +118,7 @@ def rows_of(
 
 
 def _source_rows(
-    operations: _PortfolioOperationsCore, source: str, known_us: int | None
+    operations: _PortfolioOperationsCore, source: str, known_us: int | None, *, exact: bool
 ) -> readers.TableRows:
     """Read a held table, statement or file without resolving its symbol keys."""
     log, workspace, root = _opened()
@@ -144,7 +145,12 @@ def _source_rows(
             if tables.STATEMENT.match(source):
                 waits = partial(told, operations, source)
                 said = history.read_table(
-                    statement=source, to=to, at_most=AT_MOST, waits=waits, cutoff_us=known_us
+                    statement=source,
+                    to=to,
+                    at_most=AT_MOST,
+                    waits=waits,
+                    cutoff_us=known_us,
+                    exact=exact,
                 )
             else:
                 said = asking.read_file(_file(source), to=to, at_most=AT_MOST)
@@ -154,10 +160,12 @@ def _source_rows(
             ) from error
         if said is None:
             raise readers.NotHeld("experience.history_unavailable")
-        read = tables.read_rows(to, said["columns"])
+        read = tables.read_rows(to, said["columns"], exact=exact)
     if said["through"] is None:
         read = _by_our_names(read)
     steps = {"from": source, "do": []}
+    if any(one.whole_precision is not None for one in read.values()):
+        steps["exact"] = True
     return readers.TableRows(read, _of(read), steps, said["through"], notes=tuple(said["notes"]))
 
 
@@ -662,7 +670,16 @@ def keep_table(
         }
         for one, of in columns.items()
     ]
-    held = pa.table({one: pa.array(of.values, from_pandas=True) for one, of in columns.items()})
+    held = pa.table(
+        {
+            one: pa.array(
+                of.values,
+                type=None if of.whole_precision is None else pa.decimal128(of.whole_precision, 0),
+                from_pandas=True,
+            )
+            for one, of in columns.items()
+        }
+    )
     content = arrow_table_content_hash(held)
     right(content)
     moved = _moved(tables.held(log, root, workspace, name), content)

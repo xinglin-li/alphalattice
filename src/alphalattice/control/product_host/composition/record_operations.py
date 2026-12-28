@@ -202,7 +202,9 @@ class _Ends(Protocol):
 
 
 class _Judged(Protocol):
-    def answer(self, trial: str, standing: StandingResult, /) -> dict[str, Any]: ...
+    def answer(
+        self, trial: str, standing: StandingResult, /, *, language: Language
+    ) -> dict[str, Any]: ...
 
 
 class _Experiments(Protocol):
@@ -575,7 +577,9 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
     goal, lost = recorded(host.goals.store, entry)
     if goal is not None:
         entry = _as_recorded(entry, goal)
-    language = spoken() if not export else entry_language(_row(entry, page, spoken()))
+    language = spoken()
+    if export and entry.source != "file":
+        language = entry_language(_row(entry, page, language))
     row = _row(entry, page, language) | _by_itself(host, log, entry, page, language) | lost
     search = None if goal is None else goal_search(host.goals.store, goal)
     row |= _search_entry(goal, row, search, language)
@@ -776,7 +780,7 @@ def _file(
     standing = file_result(log, entry["id"])
     if standing is None:  # stopped by its Task, not by its own fault
         return {}, "", None
-    scorecard = host.judge_task.answer(entry["id"], standing)
+    scorecard = host.judge_task.answer(entry["id"], standing, language=language)
     lines = [untold_in(line, language) for line in scorecard["in_words"]]
     scorecard, failed = scorecard | {"in_words": lines}, scorecard.get("failed")
     said: dict[str, Any] = {"conclusion": " ".join(lines[:2]), "found": lines[2:]}

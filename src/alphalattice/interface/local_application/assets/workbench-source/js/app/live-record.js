@@ -138,11 +138,11 @@ const LiveRecord = (() => {
   function sums({rows, total}) {
     const {value, error} = Researches.record({states: 1}), tried = Researches.all().value?.researches, sum = (all, of) => all.reduce((n, one) => n + of(one), 0);
     const goals = rows?.filter((x) => x.source === 'goal') || [], walked = Researches.walked(goals), whole = goals.length && rows.length === total && !S.kind && !S.state && !S.words && !dayIn().day && goals.every((x) => x.id in walked), lost = whole ? goals.map((x) => walked[x.id]).filter((x) => x?.lost) : [];
-    const stood = value?.states, tests = tried && sum(tried, (x) => x.tried);
+    const stood = value?.states, tests = tried && sum(tried, (x) => x.strategy_tests);
     if (error || !stood) return '';
     return [
       ...['finished', 'running', ...STATES.slice(1, -1), 'reading', 'unreadable'].filter((state) => stood[state]).map((state) => `${word('state.' + state)} ${count(stood[state])}`),
-      tests ? Researches.tally(tests, sum(tried, (x) => x.passed_today)) : '',
+      tests ? Researches.tally(tests, sum(tried, (x) => x.strategy_tests_passed_today)) : '',
       lost.length ? `${steps('lost')} ${count(sum(lost, (x) => x.lost))} (${durationText(1000 * sum(lost, (x) => x.lost_seconds))})` : '',
     ].filter(Boolean).join(' \u00b7 ');
   }

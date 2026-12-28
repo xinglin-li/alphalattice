@@ -19,6 +19,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     StandingResult,
     TryResult,
 )
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
 from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import Since
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
@@ -83,6 +84,7 @@ def read(
         StandingResult("blake3:a", lead, error, then, now, DAY, chance),
         KeptShut(date(2026, 12, 21), exported=exported, opened=None),
         Since(date(2025, 12, 19), 1),
+        say=lambda key, **slots: filled(f"report.strategy.{key}", slots, locale="en"),
     )
 
 

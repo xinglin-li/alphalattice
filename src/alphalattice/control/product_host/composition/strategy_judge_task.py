@@ -19,7 +19,7 @@ from datetime import UTC, date, datetime, timedelta
 from itertools import count
 from operator import attrgetter, itemgetter
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, Self
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, Protocol, Self
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
@@ -146,6 +146,7 @@ from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, entry, worded
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.portfolio_research_fields import (
     STRATEGY_JUDGE_ENTRY_FIELDS,
 )
@@ -623,7 +624,9 @@ class StrategyJudgeCommand:
             for verb, more in ways.items()
         }
 
-    def answer(self, trial: str, standing: StandingResult) -> dict[str, Any]:
+    def answer(
+        self, trial: str, standing: StandingResult, *, language: Literal["en", "zh"] | None = None
+    ) -> dict[str, Any]:
         """The scorecard of a try that has ended, as it reads today."""
         scorecard = strategy_documents.read(self.session.workspace, standing.scorecard)
         span = scorecard["span"]
@@ -640,7 +643,13 @@ class StrategyJudgeCommand:
         if "rule" in scorecard:
             scorecard["rule"] |= {"in_words": rule_said(scorecard["rule"])}
         since = days_since(scorecard["file"])
-        read = judge.read_scorecard(scorecard, standing, shut, since)
+        locale = "zh-CN" if (language or spoken()) == "zh" else "en"
+
+        def say(key: str, **slots: object) -> str:
+            return filled(f"report.strategy.{key}", slots, locale=locale)
+
+        words = {"say": say} if judge.kind is STRATEGY else {}
+        read = judge.read_scorecard(scorecard, standing, shut, since, **words)
         if judge.kind is STRATEGY and (
             warning := _cash_warning(self.session.workspace, trial, scorecard)
         ):
@@ -651,7 +660,7 @@ class StrategyJudgeCommand:
             read["in_words"][-1:-1] = limits_words(met)  # its last says what was not used
         if (tried := said_in_scripts(ledger()[0], trial)) is not None:
             read["files_tried"]["in_scripts_as_agent_said"] = tried
-            said = str(worded("strategy_judge.said_in_scripts")).format(tried=f"{tried:,}")
+            said = filled("strategy_judge.said_in_scripts", {"tried": f"{tried:,}"}, locale=locale)
             read["in_words"] = [*read["in_words"], said]
         return {"status": "JUDGED", "trial": trial} | read
 
@@ -1176,6 +1185,7 @@ def read_researches(workspace: Path, store: GoalStore) -> dict[str, object]:
 
 def _row(found: Mapping[str, Any]) -> dict[str, Any]:
     tries = found["tries"]
+    strategies = [one for one in tries if "file" in one and one.get("kind") != MODEL.noun]
     measured = [one | one.get("measure", {}) for one in tries]
     best = max(
         (one for one in measured if one.get("t") is not None), key=itemgetter("t"), default=None
@@ -1207,6 +1217,10 @@ def _row(found: Mapping[str, Any]) -> dict[str, Any]:
         **({} if search is None else {"search": search}),
         "asked_at": max((one["asked_at"] for one in tries), default=found["began_at"]),
         "to_test": len(found["to_test"]),
+        "strategy_tests": len(strategies),
+        "strategy_tests_passed_today": sum(
+            one.get("word_today") == Word.BETTER.value for one in strategies
+        ),
         "best": None
         if best is None or (search is not None and search["owed"])
         else {name: best[name] for name in told if name in best},
@@ -1448,6 +1462,8 @@ def _research_try(workspace: Path, one: ResearchTry, files_now: int) -> dict[str
         "state": one.state,
         "number_in_all": one.files_then,
     }
+    if one.model_file:
+        said["kind"] = MODEL.noun
     if one.result is None:
         return said
     assert one.files_then is not None  # an ended try with a scorecard had started

@@ -9,15 +9,24 @@ import os
 import sqlite3
 from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import create_data_root, experiences, governance, recall
+from alphalattice.control.product_host.composition import experience_read
+from alphalattice.foundation.data_layer import (
+    create_data_root,
+    experiences,
+    governance,
+    history,
+    recall,
+)
 from alphalattice.foundation.data_layer.chain import digest
 from alphalattice.foundation.data_layer.log import HostLog, replay, uuid7
 from alphalattice.foundation.data_layer.project import differences, recipe_key
 from alphalattice.foundation.data_layer.reading import reading_session
+from alphalattice.interface.local_application.answers import ANSWERS
 from alphalattice.kernel.clock import wall_time_ns
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/experiences.py"
@@ -218,6 +227,35 @@ def test_a_note_closes_what_it_reviews_in_one_unit_with_its_aggregates(world):
     )  # the task's trace and both ended trials'
 
 
+def _check_review_usage(root, log, review, made, monkeypatch):
+    """An unanswered measure stays missing; a reported zero keeps its value."""
+    attrs = json.loads(_one(log, "SELECT attrs FROM event WHERE seq = ?", review)[0])
+    assert not USAGE.keys() & attrs.keys()
+    (body,) = _one(log, "SELECT body FROM experience_version WHERE experience_id = ?", made)
+    note = (root / "blobs" / body.removeprefix("blake3:")).read_text("utf-8")
+    usage_line = next(line for line in note.splitlines() if line.startswith("- Run:"))
+    assert usage_line.count("not reported") == len(USAGE)
+
+    asked = SimpleNamespace(
+        review_subject="task:r1",
+        review_verdict="success",
+        review_note={"hypothesis": "Input", "method": "Count", "conclusion": "Done", "lessons": []},
+    )
+    held = attrs | {
+        "note_id": str(made),
+        "lessons": [],
+        "gen_ai.usage.output_tokens": 0,
+        "cost_usd": 0.0,
+    }
+    monkeypatch.setattr(history, "record_review", lambda *_: held)
+    found = experience_read.record_experience(asked, "agent")
+    said = ANSWERS["EXPERIENCE_RECORD"].model_validate(found)
+    assert (said.input_tokens, said.output_tokens, said.cost_usd) == (None, 0, 0.0)
+    assert said.detail is None
+    assert "not reported" in said.usage_notice and "input_tokens" in said.usage_notice
+    assert "output_tokens" not in said.usage_notice and "cost_usd" not in said.usage_notice
+
+
 @pytest.mark.proves("data_layer.an_ended_trial_awaits_its_review")
 def test_an_ended_trial_with_no_note_awaits_review(world):
     """The experience view reads an ended trial with no note as awaiting review, a running one as
@@ -277,8 +315,9 @@ def test_the_host_renders_a_note_into_an_experience_it_versions_and_replaces(
                 trials=["t0"],
             )
         assert refused.value.failure.code == "data_layer.review_workspace_disagrees"
-        _review_task(log, "r1", ["t1", "t0"])
+        review = _review_task(log, "r1", ["t1", "t0"])
         (made,) = experiences.render_pending(log, root / "blobs")[-1:]
+        _check_review_usage(root, log, review, made, monkeypatch)
         assert _one(log, "SELECT experience_id FROM task WHERE task_id = 'r1'") == (made,)
         assert _one(log, "SELECT task_id FROM experience_made WHERE experience_id = ?", made) == (
             "r1",

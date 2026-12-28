@@ -14,7 +14,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.control.product_host.composition import agent_tables
-from alphalattice.foundation.data_layer import history, table_rows, tables
+from alphalattice.foundation.data_layer import history, sql_read, table_rows, tables
 from alphalattice.foundation.data_layer.log import HostLog, hold
 from alphalattice.foundation.data_layer.root import create_data_root
 from alphalattice.foundation.market_data_ops.storage.duckdb import RawMarket
@@ -22,6 +22,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
 )
+from alphalattice.kernel import storage
 from alphalattice.protocols.plugin_contract.readers import ModelOrigin, NotHeld, TableColumn
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/agent_tables.py"
@@ -108,6 +109,39 @@ def test_a_kept_table_comes_back_as_it_was_made(host, monkeypatch):
     other = dict(rows.columns)
     assert agent_tables.keep_table(host, "mine", other, rows.steps, rows.through).moved is True
     assert not list((host.root / "staging").iterdir())
+
+
+@pytest.mark.proves("product_host.a_table_goes_through_the_host_and_comes_back")
+def test_a_whole_number_beyond_double_precision_stays_whole(host, monkeypatch):
+    asked = (
+        "SELECT DATE '2026-11-25' AS day, 'KO' AS symbol, sum(n) AS whole, 1.5::DOUBLE AS plain"
+        " FROM (VALUES (9007199254740992::BIGINT), (1::BIGINT)) AS x(n)"
+    )
+
+    def sql(*, statement, to, at_most, cutoff_us=None, **options):
+        assert cutoff_us is None
+        with storage.memory() as connection:
+            return sql_read.table(
+                connection, statement=statement, file=to, at_most=at_most, **options
+            )
+
+    monkeypatch.setattr(history, "read_table", sql)
+    fresh = agent_tables.rows_of(host, asked)
+    assert int(fresh.columns["whole"].values[0]) == 9007199254740993
+    assert fresh.columns["plain"].values[0] == 1.5
+    legacy = agent_tables.rows_of(host, asked, exact=False)
+    agent_tables.keep_table(host, "older", legacy.columns, legacy.steps, legacy.through)
+    agent_tables.keep_table(host, "newer", fresh.columns, fresh.steps, fresh.through)
+    original = tables.held(*_where(), "older")
+    older = agent_tables.rows_of(host, "older")
+    newer = agent_tables.rows_of(host, "newer")
+    assert older.columns["whole"].values[0] == 9007199254740992.0
+    assert int(newer.columns["whole"].values[0]) == 9007199254740993
+    again = agent_tables.rows_of(host, older.steps["from"], exact=older.steps.get("exact", False))
+    assert not agent_tables.keep_table(
+        host, "older", again.columns, older.steps, older.through
+    ).moved
+    assert tables.held(*_where(), "older").content == original.content
 
 
 @pytest.mark.proves("product_host.a_table_goes_through_the_host_and_comes_back")

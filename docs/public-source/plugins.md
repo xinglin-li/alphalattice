@@ -395,7 +395,9 @@ data. Use these views to inspect or export the rows from a custom source.
   differently, or stand in different currencies, the answer says which is which.
 - **A row that a source corrects later** stands once, with the newest figures, `corrected`, and
   `read_at`, the reading that brought them. So does a day whose split or dividend is corrected, or
-  told only after its price was. Judge it from `known_day`.
+  told only after its price was. If a later reading covers that name and day and omits the
+  price, split, or dividend, its value is empty and `ended_at` gives the time of that reading.
+  Judge it from `known_day`.
 - **One name on two markets** is two things: `market` tells them apart.
 - **A row the form does not take** is left out, and the run's answer names it with its day, what
   it held and why. A day still open is one of them. `plugin verify` fails on a row that is the

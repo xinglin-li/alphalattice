@@ -319,6 +319,8 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 
 如需在 MLflow 或其他 OpenTelemetry 接收端查看已结束研究的步骤，请在启动 Host 前设置 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`。有关导出字段及接收端配置，见[隐私说明（英文）](docs/public-source/privacy.md#optional-trace-export)。
 
+## 0.3.1：现已提供
+
 ## 0.3.2：现已提供
 
 **当前版本为 0.3.2。** 在空文件夹里就能问任何一只美股、基金或指数，不用先选名单。AI 可以对整张名单提出自己的问题，也可以运行自己写的脚本；换一个应用或新开对话，能从上次停下的地方接着做。备份会保存全部研究记录。详见 [0.3.2 发行说明（英文）](docs/public-source/release-notes.md#032)。

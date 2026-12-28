@@ -1,11 +1,4 @@
-"""The one map from OpenBB's standard models to a source's rows, whoever the vendor is.
-
-A source that OpenBB reads needs no code of its own: its file imports `fetch` from here, and its
-`library.openbb` names the vendor's module and the model. OpenBB is a program apart, called by name
-in a process of its own (`library_run`); nothing here imports it.
-"""
-
-from __future__ import annotations
+"""Map the OpenBB standard rows a source asks for, whatever the vendor is."""
 
 import json
 from collections.abc import Mapping
@@ -14,7 +7,6 @@ from typing import Any, Final
 from alphalattice.protocols.plugin_contract.data_source import ASKS_LIBRARY, Ask, DataSource
 
 PRICES: Final = ("open", "high", "low", "close", "volume")
-_NOTHING_HELD: Final = ("EmptyDataError",)
 _RATIO: Final = ("split_ratio", "numerator", "denominator")
 _PAID: Final = ("ex_dividend_date", "amount")
 
@@ -26,10 +18,8 @@ def fetch(ask: Ask, get: Any) -> list[dict[str, Any]]:
         raise ValueError("library.openbb names the vendor's module and the model")
     asked = source.library.openbb
     if ask.part != "actions":
-        return [
-            _row(source, name, one)
-            for name, one in _rows(ask, get, asked.provider, asked.model, asked.asks)
-        ]
+        rows = _rows(ask, get, asked.provider, asked.model, asked.asks)
+        return [_row(source, name, one) for name, one in rows]
     splits = [
         _beside(one, "date", *_RATIO) | {"name": name, "day": one["date"], "split": _split(one)}
         for name, one in _rows(ask, get, asked.provider, "HistoricalSplits", {}, days=False)
@@ -40,23 +30,34 @@ def fetch(ask: Ask, get: Any) -> list[dict[str, Any]]:
         for name, one in _rows(ask, get, asked.provider, "HistoricalDividends", {})
     ]
     held: dict[Any, dict[str, Any]] = {}
-    for one in [*splits, *dividends]:  # one row for a name's day, though a vendor tells them apart
-        row = held.setdefault((one["name"], one["day"]), {"split": None, "dividend": None})
+    payments: dict[Any, list[dict[str, Any]]] = {}
+    currency = source.market.currency if source.market is not None else ""
+    for one in [*splits, *dividends]:
+        key = (one["name"], one["day"])
+        row = held.setdefault(key, {"split": None, "dividend": None})
         row |= {k if row.get(k) in (None, v) else f"next_{k}": v for k, v in one.items()}
+        if "dividend" in one:
+            payments.setdefault(key, []).append(
+                {"amount": one["dividend"], "currency": (one.get("currency") or currency).upper()}
+            )
+    for key, paid in payments.items():
+        if len(paid) > 1:
+            one_currency = len({one["currency"] for one in paid}) == 1
+            held[key].pop("next_dividend", None)
+            total = sum(float(one["amount"]) for one in paid)
+            held[key].update(dividend=total if one_currency else None, dividend_payments=paid)
     return list(held.values())
 
 
-def _values(source: DataSource, name: str, one: Mapping[str, Any]) -> dict[str, Any]:
-    if source.serves == "series":  # FRED's own model names its column by the series
-        return {"value": one["value"] if "value" in one else one[name]}
-    split = None if one.get("split_ratio") is None else _split(one)
-    acted = {"split": split, "dividend": one.get("dividend")}
-    return {name: one[name] for name in PRICES} | (acted if source.actions == "with" else {})
-
-
 def _row(source: DataSource, name: str, one: Mapping[str, Any]) -> dict[str, Any]:
-    """A row by our names, with what the vendor tells beside it under its own."""
-    own = {"name": name, "day": one["date"], **_values(source, name, one)}
+    own = {"name": name, "day": one["date"]}
+    if source.serves == "series":
+        value = one["value"] if "value" in one else one[name]
+        return _beside(one, "date", name) | own | {"value": value}
+    own.update({key: one[key] for key in PRICES})
+    if source.actions == "with":
+        split = None if one.get("split_ratio") is None else _split(one)
+        own |= {"split": split, "dividend": one.get("dividend")}
     return _beside(one, "date", name, *(_RATIO if "split" in own else ())) | own
 
 
@@ -88,7 +89,7 @@ def _rows(
         "module": "openbb_core.provider.query_executor",
         "steps": [{"name": "QueryExecutor", "with": {}}, {"name": "execute", "with": given}],
         "each": list(ask.names),
-        "absent": _NOTHING_HELD,
+        "absent": ("EmptyDataError",),
     }
     return [
         (name, one)

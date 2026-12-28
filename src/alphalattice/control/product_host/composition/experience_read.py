@@ -253,17 +253,27 @@ def record_experience(request: PortfolioResearchOperationRequest, caller: str) -
         }
     except (DataError, ValueError) as error:  # the note's or the history's own code
         return refused(public_failure(error, "experience.history_unavailable"))
+    usage = {
+        "input_tokens": held.get("gen_ai.usage.input_tokens"),
+        "output_tokens": held.get("gen_ai.usage.output_tokens"),
+        "cost_usd": held.get("cost_usd"),
+    }
+    missing = [name for name, value in usage.items() if value is None]
+    usage_notice = (
+        str(worded("experience.usage_not_reported", slots={"fields": ", ".join(missing)}))
+        if missing
+        else None
+    )
     return {
         "status": "RECORDED",
         "note_id": held["note_id"],
         "verdict": held["verdict"],
-        "input_tokens": held["gen_ai.usage.input_tokens"],
-        "output_tokens": held["gen_ai.usage.output_tokens"],
-        "cost_usd": held["cost_usd"],
+        **usage,
         "seconds": held["seconds"],
         "place": held.get("place", []),
         "trials": held.get("trials", []),
         "lessons": held["lessons"],
+        "usage_notice": usage_notice,
         **_which_fits(held["lessons"]),
     }
 

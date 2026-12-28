@@ -74,9 +74,9 @@ run('workbench_record',async()=>{
     assert.deepEqual(rows(await reader({'/api/workbench/record':listing(all)}).open()).map(row=>row[1]),['Under way 2 tests, none passed','Not assessed 5 tests, none passed, best annual excess \u22126.5%','Passed 1 test, 1 passed, annual excess +2.0%','Insufficient sample 3 tests','Undetermined 4 tests, best annual excess +14.5%','Answered D came to something.']);
   });
   await check('one quiet line beside the filters says how the works ended, how many tests they made, and what was lost where every goal is on screen',async()=>{
-    const quiet=markup=>/<p class="table-said">([^]*?)<\/p>/.exec(markup)?.[1]||'',tried={'/api/workbench/researches':{researches:[{goal_id:idOf(6),tried:13,passed_today:2},{goal_id:null,tried:2,passed_today:1}]}},r=reader(tried),markup=await r.open();
-    assert.equal(quiet(markup),'Finished 4 \u00b7 Under way 1 \u00b7 Open 1 \u00b7 Stopped 2 \u00b7 Dropped 1 \u00b7 15 tests, 3 passed \u00b7 Wasted steps 2 (54 s)');assert.ok(!markup.includes('page-strip'),'no tiles stand over the rows');
-    assert.ok(quiet(await r.press('record-kind','day')).endsWith('15 tests, 3 passed'),'a part of the works says nothing of what they all lost');
+    const quiet=markup=>/<p class="table-said">([^]*?)<\/p>/.exec(markup)?.[1]||'',tried={'/api/workbench/researches':{researches:[{goal_id:idOf(6),tried:13,passed_today:2,strategy_tests:9,strategy_tests_passed_today:1},{goal_id:null,tried:2,passed_today:1,strategy_tests:2,strategy_tests_passed_today:1}]}},r=reader(tried),markup=await r.open();
+    assert.equal(quiet(markup),'Finished 4 \u00b7 Under way 1 \u00b7 Open 1 \u00b7 Stopped 2 \u00b7 Dropped 1 \u00b7 11 tests, 2 passed \u00b7 Wasted steps 2 (54 s)');assert.ok(!markup.includes('page-strip'),'no tiles stand over the rows');
+    assert.ok(quiet(await r.press('record-kind','day')).endsWith('11 tests, 2 passed'),'a part of the works says nothing of what they all lost');
     assert.equal(quiet(await reader({...tried,'/api/workbench/record?states=':{status:'refused'}}).open()),'','without the record there is no line');
   });
   await check('no two rows bear one name: where they would, each says in grey when it was begun',async()=>{

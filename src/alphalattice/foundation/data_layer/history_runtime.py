@@ -1854,6 +1854,7 @@ def read_table(
     at_most: int,
     waits: Callable[[], str | None] = lambda: None,
     cutoff_us: int | None = None,
+    exact: bool = True,
 ) -> dict[str, Any] | None:
     """Every row of one agent SELECT over the market's views, as they stand or as they were known
     at a cutoff, written as Parquet at `to`, a file in the store's staging, by the process that
@@ -1866,6 +1867,7 @@ def read_table(
         at_most=at_most,
         waits=waits,
         cutoff_us=cutoff_us,
+        exact=exact,
     )
 
 

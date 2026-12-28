@@ -40,6 +40,7 @@ _BEGUN: Final = f"SELECT json_group_array(json_array(seq, files)) FROM ({STARTS}
 _TRIES: Final = (
     "SELECT json_group_array(json_object("
     "'trial_id', t.trial_id, 'file', json_extract(r.params, '$.file'),"
+    " 'model_file', json_extract(r.params, '$.costs') = '{}',"
     " 'label', json_extract(t.context, '$.label'), 'idea', x.text,"
     " 'parent', json_extract(t.context, '$.parent'),"
     " 'joined', h.hypothesis_id <> t.hypothesis_id, 'asked_us', e.recorded_us,"
@@ -122,6 +123,8 @@ class ResearchTry(NamedTuple):
     ended_seq: int | None = None
     search_name: str | None = None
     search_overrun_reason: str | None = None
+    model_file: bool = False
+    """A model's file has no trade costs in its recipe."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +259,7 @@ def as_known(row: Mapping[str, Any], begun: Callable[[int], int], until: int) ->
         ended_seq=row["ended_seq"] if ended else None,
         search_name=row.get("search_name"),
         search_overrun_reason=row.get("search_overrun_reason"),
+        model_file=bool(row.get("model_file")),
     )
 
 
