@@ -40,6 +40,16 @@ The [Command reference](commands.md) lists the commands from the operation table
 by help group. The CLI's top-level help also lists commands that select a
 workspace before contacting its Host.
 
+A research goal can declare its strategy search in the file passed to
+`goal open`. Set `search.versions` to the number of versions you intend to try,
+`search.lead_that_matters` to the annual lead over the comparison in percentage
+points, and `search.ends_when` to your stopping condition. The optional
+`search.names` list names the files or hashes you plan to judge. The judge reports
+the remaining versions and any named files still owed. If you go past the limit,
+give the reason with `strategy judge --search-overrun-reason`. When closing a
+search that has judged versions, put the exact try ID in the submission's
+`rests_on` field or give `none` if the conclusion rests on none of them.
+
 Ask your agent "Show me a five-minute trial.", or run `alphalattice tryout run` from your
 project yourself, to open or resume the trial in its own numbered workspace. If another
 workspace's Host holds the data root, the command reports `data_layer.host_running` with

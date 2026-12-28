@@ -956,6 +956,7 @@
   "schema_operation": "Only this operation's request schema and fields.",
   "score_plan_hash": "A score plan, by the hash its PLAN answered.",
   "score_snapshot_hash": "The scores a calibration reads, by their snapshot hash.",
+  "search_overrun_reason": "Why this goal's search needs one more version beyond its declared limit.",
   "session_limit": "The most reading sessions the continued chain may hold.",
   "since": "The day to count from, at its close (YYYY-MM-DD).",
   "source_name": "A data source of the workspace's own, by its name: plan the deletion of every row it brought, in place of the clean-up, or confirm that plan.",
@@ -2891,6 +2892,7 @@
     "changed_from",
     "file_kind",
     "person_sentence",
+    "search_overrun_reason",
     "strategy_chance",
     "strategy_change",
     "strategy_considered",
@@ -3283,6 +3285,7 @@
   "schema_operation": "schema-operation",
   "score_plan_hash": "plan",
   "score_snapshot_hash": "snapshot",
+  "search_overrun_reason": "search-overrun-reason",
   "session_limit": "session-limit",
   "since": "since",
   "source_name": "source",
@@ -5428,6 +5431,7 @@
   "goal_hash",
   "goal_id",
   "goal_submission.problems[].task_ids",
+  "goal_submission.rests_on",
   "handoff_hash",
   "history_entry_id",
   "incident_key",
@@ -5527,6 +5531,12 @@
   "goal_declaration.research.required_stages",
   "goal_declaration.research.required_stages[]",
   "goal_declaration.scope",
+  "goal_declaration.search",
+  "goal_declaration.search.ends_when",
+  "goal_declaration.search.lead_that_matters",
+  "goal_declaration.search.names",
+  "goal_declaration.search.names[]",
+  "goal_declaration.search.versions",
   "goal_declaration.target_date",
   "goal_declaration.title",
   "goal_reference.label",
@@ -5581,6 +5591,7 @@
   "goal_submission.references[].reference_id",
   "goal_submission.references[].request",
   "goal_submission.references[].stage",
+  "goal_submission.rests_on",
   "goal_submission.summary",
   "goal_submission.taught",
   "goal_submission.taught.lessons",
@@ -6211,6 +6222,9 @@
    "string"
   ],
   "score_snapshot_hash": [
+   "string"
+  ],
+  "search_overrun_reason": [
    "string"
   ],
   "session_limit": [

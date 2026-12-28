@@ -19,6 +19,7 @@ ROW = {
     "state": "failed",
     "started_seq": 20,
     "ended_seq": 30,
+    "ended_us": 31,
 }
 
 
@@ -39,6 +40,7 @@ def test_a_try_stands_as_its_events_had_left_it(
     found = as_known(ROW, begun=begun_by([[10, 1], [20, 1], [25, 1]]), until=until)
 
     assert (found.state, found.files_then) == (state, files_then)
+    assert found.ended_us == (31 if state == "failed" else None)
     assert (found.joined, found.asked_us, found.result) == (True, 7, None)
 
 

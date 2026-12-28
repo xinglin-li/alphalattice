@@ -1263,6 +1263,13 @@
       "seconds": 2,
       "lower_layer": "The command combines the dispatcher queue state with the dated owner's readback, which neither owner can prove alone."
     },
+    "composition.a_search_conclusion_names_its_judged_version": {
+      "description": "A strategy search's commands show outstanding versions and require its conclusion to choose a judged try or none.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The CLI, Goal owner, live judge and workspace ledger must agree on the same exact try."
+    },
     "composition.a_stopped_judgement_goes_on_under_its_own_try": {
       "description": "If a stop began another try, a file could be run until chance favoured it, and each stop would raise the bar for every later file.",
       "owner": "alphalattice.control.product_host.composition",
@@ -5680,6 +5687,12 @@
     },
     "local_application.a_scripts_print_is_kept_within_a_bound": {
       "description": "If a long print were kept whole it would fill the store, and if it were cut without a word its reader would take a part for all.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_search_reads_the_plan_before_the_first_result": {
+      "description": "A declared search classifies versions by recorded event order and keeps its original cap beside the revised limit.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1

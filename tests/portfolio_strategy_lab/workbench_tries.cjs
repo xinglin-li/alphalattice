@@ -114,11 +114,17 @@ run('workbench_tries',async()=>{
   });
   await check('where each version has a mark of its own it is held to that one: the best is one that passed though another came higher, else the one nearest its mark, and the line goes through them all',async()=>{
     const own=(...rows)=>rows.map(([t,mark_today,word_today=LUCK],i)=>tried(i+1,'Rule '+(i+1),{...scored(t,0.05,1.7),mark_today,word_today}));
-    const of=async(tries)=>{const row=research('winners','Momentum',tries),r=reader('#page=portfolio-studies',{'/api/workbench/researches':{researches:[row]},'/api/experience-research?goal_id=winners':whole(row,tries)}),markup=await r.open();return {markup,card:cardIn(markup,'t'),said:(word,mark)=>r.in('t')('workbench.page.tries_stands',{word,mark,n:'18'})};};
+    const of=async(tries,owed=[])=>{const row=research('winners','Momentum',tries),detail={...whole(row,tries),search:{owed}},r=reader('#page=portfolio-studies',{'/api/workbench/researches':{researches:[row]},'/api/experience-research?goal_id=winners':detail}),markup=await r.open();return {markup,card:cardIn(markup,'t'),said:(word,mark)=>r.in('t')('workbench.page.tries_stands',{word,mark,n:'18'})};};
     const {markup,card,said}=await of(own([2.6,2.9],[2.5,2.3,'better']));assert.equal(led(markup,'t'),'Best test: t 2.50 '+said('Passed','2.30'));assert.deepEqual(figuresOf(markup).slice(0,2).map(([,value])=>value),['1/2','Rule 2']);
     const top=n=>Number(/top:([\d.]+)%/.exec(n.attrs.style)[1])*3,bars=/class="plot-level" d="M([^"]*)"/.exec(card)[1].split('L').map(at=>Number(at.split(' ')[1])),[failed,passed]=dots(card);assert.ok(top(failed)>bars[1]&&top(passed)<bars[2],`${top(failed)} ${top(passed)} ${bars}`);
     assert.deepEqual([...card.matchAll(/<small class="plot-ended[^>]*>([^<]*)</g)].map(([,name])=>name),['Threshold'],'one figure would be wrong for the others');assert.deepEqual(namedIn(card),['Rule 2 2.50']);
     const none=await of(own([2.6,2.9],[2.5,2.55]));assert.equal(led(none.markup,'t'),'Best test: t 2.50 '+none.said('Failed','2.55'));
+    const waiting=await of(own([2.6,2.9],[2.5,2.3,'better']),['next.py','then.py']);
+    assert.match(words(waiting.markup),/Versions still to judge are next\.py, then\.py\./);
+    assert.doesNotMatch(words(waiting.markup),/Best test/);
+    assert.equal(rowsOf(waiting.markup,'tries').length,2);
+    assert.equal(dots(waiting.card).length,2);
+    assert.match(waiting.card,/class="plot-level"/);
   });
   await check('a model tried in the same research has its own t value and IC, and neither an excess nor books',async()=>{
     const own=tried(6,'Quiet names',{...SPAN,kind:'model',word:'better',word_today:'better',lately:0.011,measure:{metric:'ic_mean',value:0.034,horizon_sessions:21,t:3.05,mark:2.6,mark_today:2.83}}),r=reader('#page=portfolio-studies',{'/api/experience-research?goal_id=winners':whole(WINNERS,[...TRIES,own]),'/api/workbench/try?':{status:'TRY',since_written:{written:'2024-01-02',sessions:750,judged:612,needed:504,ranking:{mean:0.0214,error:0.0091}}}}),read=[];r.p.Panel.follow=(spec)=>read.push(spec);const markup=await r.open();assert.ok(!r.reads.some(url=>url.startsWith('/api/workbench/try?')),'its line needs none of it');read.at(-1).read('try-6');await settle();const panel=read.at(-1).read('try-6'),asked=()=>r.reads.filter(url=>url.startsWith('/api/workbench/try?')).length;assert.equal(asked(),1);const clock=r.in('Date'),later=clock.now()+16*6e4;clock.now=()=>later;read.at(-1).read('try-6');assert.equal(asked(),2,'a session may have closed since, though nothing ran');

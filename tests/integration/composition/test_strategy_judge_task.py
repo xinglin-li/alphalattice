@@ -105,6 +105,7 @@ from tests._support.judged_strategies import served as served
 from tests.integration.portfolio_strategy_lab.application.test_strategy_run import Answer, Child
 from tests.integration.product_host.test_accepted_answer_conversation import open_goal
 from tests.integration.task_control.test_strategy_authoring import Here
+from tests.portfolio_strategy_lab.cli_support import _inprocess_cli
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.portfolio_strategy_lab.local_web_support import _cli
 from tests.workspace_maintenance.data_update_support import data_update_session
@@ -543,7 +544,7 @@ class TestOnOneHost:
 
     @pytest.mark.proves("composition.a_tables_column_is_a_strategy_by_one_command")
     def test_a_column_is_the_same_strategy_as_the_rule_written_by_hand(
-        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """Every day of the two books is one, though one read a kept table and the other the day's
         own returns, and the scorecard says the rule in both languages."""
@@ -563,7 +564,31 @@ class TestOnOneHost:
         keep(folder / STRATEGY.checked, read_strategy(BY_HAND.encode()))
         (folder / "strategies" / "by-hand.py").write_bytes(BY_HAND.encode())
 
-        ours, theirs = sealed(live, "best"), sealed(live, "by-hand")
+        goal = asking(live, None).request(
+            {
+                "operation": "GOAL_OPEN",
+                "goal_declaration": {
+                    "title": "Try the table's ranks.",
+                    "objective": "Judge the rule on the declared rows.",
+                    "kind": "RESEARCH",
+                    "criteria": [{"criterion_id": "ranks", "text": "Read the ranks."}],
+                    "search": {
+                        "versions": 1,
+                        "lead_that_matters": 1,
+                        "ends_when": "The ranks have been judged.",
+                        "names": ["best.py"],
+                    },
+                },
+            }
+        )["goal_id"]
+        client = asking(live, goal)
+        judgment = {"operation": "STRATEGY_JUDGE", "strategy_file": "best", **ENTRY}
+        first = client.request(judgment)
+        assert first["search"]["over_limit"] == first["search"]["versions_left"] == 0
+        finished(live, first)
+        read = client.request({"operation": "STATUS", "task_id": first["task_id"]})["search"]
+        assert read["version_kind"] == "named_beforehand"
+        ours, theirs = document(live, first["trial"]), sealed(live, "by-hand")
 
         assert ours["daily"]["strategy"] == pytest.approx(theirs["daily"]["strategy"], abs=1e-12)
         assert ours["last_book"]["parts"] == theirs["last_book"]["parts"]
@@ -577,6 +602,53 @@ class TestOnOneHost:
             "rise",
         )
         assert "rule" not in theirs
+
+        # Retain changed rows under the same steps, as when a table is updated.
+        changed = ask | {
+            "rows_from": RISE.replace("round(sum", "-round(sum"),
+            "save_as": "NewRanks",
+        }
+        with monkeypatch.context() as listless:
+            listless.setattr(WorkspaceReadinessRepository, "load", lambda *_: None)
+            made = asking(live, None).request(changed)
+        assert made["status"] == "ANALYZE_TABLE", made
+        other = tables.held(log, history.data_root(), workspace, "NewRanks")
+        assert other is not None and other.body is not None and other.content is not None
+        assert other.content != kept_rows.content
+        new_body = tmp_path / "ranks.parquet"
+        shutil.copyfile(other.body, new_body)
+        tables.keep(
+            log,
+            history.data_root(),
+            workspace,
+            "Ranks",
+            source=new_body,
+            steps=kept_rows.steps,
+            card=other.card,
+            content=other.content,
+            rows=other.rows,
+            through=other.through,
+        )
+        assert _cli(live, "strategy", "check", "best")[1]["data"]["status"] == "PASSED"
+        refused = client.request(judgment)
+        assert refused.get("failure_code") == "strategy_judge.search_overrun_reason_required", (
+            refused
+        )
+
+        reason = "Check whether the opposite ranks change the result."
+        extra = client.request(judgment | {"search_overrun_reason": reason})
+        assert extra["trial"] != first["trial"]
+        assert extra["search"]["over_limit"] == 1
+        assert extra["search"]["overrun_reason"] == reason
+        finished(live, extra)
+        read = client.request({"operation": "STATUS", "task_id": extra["task_id"]})["search"]
+        assert (read["over_limit"], read["version_kind"], read["overrun_reason"]) == (
+            1,
+            "after_a_result",
+            reason,
+        )
+        search = research(live, f"goal_id={goal}")["search"]
+        assert (search["versions_left"], search["over_limit"], search["owed"]) == (0, 1, [])
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_file_made_of_two_earlier_ones_is_told_whose_lead_it_has(
@@ -1190,6 +1262,127 @@ class TestOnOneHost:
         assert (cited["stage"], done["status"]) == ("ALPHA", "COMPLETE"), done.get("missing")
         assert shown["gaps"] == after["gaps"]
         assert [gap["stage"] for gap in after["gaps"]] == ["RISK"]
+
+    @pytest.mark.proves("composition.a_search_conclusion_names_its_judged_version")
+    def test_a_search_conclusion_names_its_judged_version(
+        self,
+        live: LocalPortfolioWebSession,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A real CLI opens, judges and closes a goal against its live ledger and sealed record."""
+        answers_here(monkeypatch, equal)
+        full_span = strategy_trial.judged_span
+
+        def short_span(*args, **kwargs):
+            span = full_span(*args, **kwargs)
+            days = closed_sessions(
+                span.last - timedelta(days=20), span.last, known_us=kwargs["now_us"]
+            )
+            return replace(span, first=days[0])
+
+        monkeypatch.setattr(strategy_trial, "judged_span", short_span)
+        filename = "search-registered"
+        written(live, filename, EQUAL, above="# search declared before the file ran\n")
+        form = tmp_path / "search.json"
+        form.write_text(
+            json.dumps(
+                {
+                    "title": "Which version answered?",
+                    "objective": "Compare named versions.",
+                    "kind": "RESEARCH",
+                    "criteria": [{"criterion_id": "find", "text": "Read the version."}],
+                    "search": {
+                        "versions": 2,
+                        "lead_that_matters": 1,
+                        "ends_when": "The versions have run.",
+                        "names": [f"{filename}.py", "search-still-owed"],
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        code, opened, _ = _inprocess_cli(
+            live.workspace, "goal", "open", "--file", str(form), capsys=capsys
+        )
+        assert code == 0, opened
+        goal = opened["data"]["goal_id"]
+        code, judged, _ = _inprocess_cli(
+            live.workspace,
+            "--goal",
+            goal,
+            "strategy",
+            "judge",
+            filename,
+            "--idea",
+            "Hold them all.",
+            "--label",
+            "Equal",
+            "--chance",
+            "0.5",
+            "--considered",
+            "[]",
+            "--search-overrun-reason",
+            "The first version still fits.",
+            capsys=capsys,
+        )
+        assert (code, judged["status"]) == (3, "ADMITTED"), judged
+        sent = judged["data"]
+        assert sent["search"]["versions_left"] == 1
+        assert "overrun_reason" not in sent["search"]
+        finished(live, sent)
+        read = asking(live, goal).request({"operation": "STATUS", "task_id": sent["task_id"]})
+        assert read["search"]["owed"] == ["search-still-owed"]
+        assert read["search"]["versions_left"] == 1
+        assert read["search"]["version_kind"] == "named_beforehand"
+
+        reader = asking(live, None)
+        shown = reader.request({"operation": "GOAL_SHOW", "goal_id": goal})
+        declaration = dict(shown["goal"]["declaration"])
+        search = declaration.pop("search")
+        revised = reader.request(
+            {
+                "operation": "GOAL_REVISE",
+                "goal_id": goal,
+                "goal_hash": shown["goal"]["goal_hash"],
+                "goal_declaration": declaration,
+                "change_reason": "Restate the declaration.",
+            }
+        )
+        assert revised["status"] == "GOAL_SAVED", revised
+        current = reader.request({"operation": "GOAL_SHOW", "goal_id": goal})
+        assert current["goal"]["declaration"]["search"] == search
+        ending = current["next_requests"]["complete"]
+        submission = ending["goal_submission"]
+        (cited,) = submission["references"]
+        submission |= {
+            "outcome": "ACHIEVED",
+            "summary": "The first version was measured.",
+            "criteria": [
+                {"criterion_id": "find", "answer": "MET", "evidence": [cited["reference_id"]]}
+            ],
+            "considered": [],
+            "taught": {"nothing_new": "The first result is already known."},
+        }
+        turn = asking(live, None).request(ending)
+        (missing,) = turn["missing"]
+        assert missing["code"] == "goal.search_rests_on_required"
+        assert missing["tries"] == [{"file": filename, "trial": sent["trial"]}]
+
+        ending["goal_submission"]["rests_on"] = sent["trial"]
+        form.write_text(json.dumps(ending), encoding="utf-8")
+        code, closed, _ = _inprocess_cli(
+            live.workspace, "request", "--file", str(form), capsys=capsys
+        )
+        assert (code, closed["status"]) == (0, "COMPLETE"), closed
+        conclusion = closed["data"]["search_conclusion"]
+        assert (conclusion["rests_on"], conclusion["file"]) == (sent["trial"], filename)
+        assert conclusion["version_kind"] == "named_beforehand"
+        assert conclusion["meets_lead"] is False
+        assert filename in conclusion["sentence"]
+        saved = asking(live, None).request({"operation": "GOAL_SHOW", "goal_id": goal})
+        assert saved.get("search_conclusion") == conclusion
 
     @pytest.mark.proves("composition.a_research_is_read_back_whole")
     def test_a_try_judged_in_another_folder_is_said_to_be_there(

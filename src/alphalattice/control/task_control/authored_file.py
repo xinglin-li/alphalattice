@@ -52,7 +52,7 @@ from alphalattice.control.task_control.strategy_learning import (
 )
 from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
 from alphalattice.kernel.files import replace_with_retry
-from alphalattice.kernel.identity import blake3_digest, blake3_filename
+from alphalattice.kernel.identity import BLAKE3_TAG, blake3_digest, blake3_filename
 
 INVALID = "strategy_file.invalid"
 NOT_CHECKED = "strategy_file.not_checked"
@@ -150,7 +150,7 @@ class Kind[F: AuthoredFile]:
 
     def shown(self, name: str) -> str:
         """Where the file of a name stands in its workspace."""
-        return f"{self.folder}/{name}.py"
+        return f"{self.folder}/{file_name(name)}.py"
 
     @property
     def learn(self) -> str:
@@ -166,6 +166,11 @@ class Top(NamedTuple):
     universe: str
     said: Mapping[str, object]
     fit: ast.FunctionDef | None
+
+
+def file_name(value: str) -> str:
+    """The name a Python file is looked up by. A tagged file identity is exact."""
+    return value if value.startswith(BLAKE3_TAG) else value.removesuffix(".py")
 
 
 def refusal_words(refused: StrategyRefused, file: str, kind: Kind[Any]) -> dict[str, str]:

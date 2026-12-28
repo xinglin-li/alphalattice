@@ -1453,6 +1453,7 @@ FLAGS: Final[dict[str, str]] = {
     "strategy_trial": "trial",
     "strategy_change": "change",
     "strategy_considered": "considered",
+    "search_overrun_reason": "search-overrun-reason",
     "agent_role": "role",
     "agent_session": "session-id",
     "analysis_context_hash": "context",

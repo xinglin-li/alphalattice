@@ -16,8 +16,8 @@ import json
 import secrets
 import sqlite3
 from calendar import monthrange
-from collections.abc import Mapping
-from dataclasses import InitVar, dataclass, field
+from collections.abc import Mapping, Sequence
+from dataclasses import InitVar, dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from types import MappingProxyType
@@ -81,12 +81,21 @@ _STARTED: Final = (
     "SELECT seq, span_id, trace_id, occurred_us FROM event"
     " WHERE type = 'trial' AND subject_id = ? AND phase = 'started'"
 )
+_VERSION_KEY: Final = (
+    "json_array(json_extract(r.params, '$.file'),"
+    " json_extract(r.params, '$.tables'), s.universe_id)"
+)
+"""The counted identity of one version: the file, the held table rows and the list."""
+_TRIAL_VERSION_KEYS: Final = (
+    f"SELECT t.trial_id, {_VERSION_KEY} AS version_key FROM trial t"
+    " JOIN recipe r ON r.recipe_key = t.recipe_key"
+    " JOIN selection s ON s.selection_id = t.selection_id"
+)
 FIRST_STARTS: Final = (
     "SELECT min(b.seq) AS seq FROM recipe r JOIN trial t ON t.recipe_key = r.recipe_key"
     " JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN event b ON b.type = 'trial' AND b.subject_id = t.trial_id AND b.phase = 'started'"
-    " WHERE r.method_id = ? GROUP BY json_extract(r.params, '$.file'),"
-    " json_extract(r.params, '$.tables'), s.universe_id"
+    f" WHERE r.method_id = ? GROUP BY {_VERSION_KEY}"
 )
 """Each file once on each list and on the rows of the tables it named, at its first start: what a
 bar counts, whatever research asked."""
@@ -119,11 +128,13 @@ _WORKS_FOR: Final = (
 )
 _VERSIONS: Final = (
     "SELECT t.trial_id, t.recipe_key, json_extract(t.context, '$.label') AS label,"
+    f" {_VERSION_KEY} AS version_key,"
     " json_extract(e.attrs, '$.change') AS change,"
     " json_extract(e.attrs, '$.considered') AS considered"
     " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq"
     " LEFT JOIN trial own ON own.hypothesis_id = h.hypothesis_id"
     " JOIN trial t ON t.trial_id = coalesce(own.trial_id, json_extract(e.attrs, '$.trial_id'))"
+    " JOIN selection s ON s.selection_id = t.selection_id"
     " JOIN recipe r ON r.recipe_key = t.recipe_key WHERE r.method_id = ? AND h.goal_id = ?"
 )
 """The files judged for a goal, each with what was said beside its idea there."""
@@ -140,6 +151,10 @@ _HOW_MANY: Final = (
     " WHERE ? IN (SELECT trial_id FROM held)"
 )
 """How many files a goal has, the asked one among them."""
+_SEARCH_COUNT: Final = (
+    f"WITH held AS ({_VERSIONS})"
+    " SELECT count(DISTINCT version_key), ifnull(max(version_key = ?), 0) FROM held"
+)
 
 
 class FileFault(StrEnum):
@@ -234,6 +249,13 @@ class FilesTried(NamedTuple):
     last_us: int | None
 
 
+class SearchEntry(NamedTuple):
+    """A file's entry in a goal's declared search, with its caller's reason if it goes over."""
+
+    versions: int
+    reason: str | None
+
+
 @dataclass(frozen=True)
 class FileEntry:
     """What is written before a file's first day; one out of form is refused naming its field.
@@ -266,6 +288,9 @@ class FileEntry:
     scripts: tuple[str | None, str, int] | None = None
     """The goal and the session whose scripts read prices, and how many versions its agent said
     they compared. None where it said none."""
+    search: SearchEntry | None = None
+    file_name: str | None = None
+    """The requested name of a goal's file, even before that goal declares its search."""
     tables: Mapping[str, TableRead] = field(default_factory=dict)
     """The kept tables it is judged on: the same file on other rows is another try."""
 
@@ -322,6 +347,14 @@ def enter(log: HostLog, workspace: str, entry: FileEntry, *, actor: tuple[str, s
         if entry.tables:
             params["tables"] = {name: one.content for name, one in sorted(entry.tables.items())}
         recipe = recipe_in(log, con, METHOD, params, workspace=workspace, actor=actor)
+        if entry.search is not None:
+            version = con.execute(
+                f"SELECT {_VERSION_KEY} FROM recipe r CROSS JOIN (SELECT ? AS universe_id) s"
+                " WHERE r.recipe_key = ?",
+                (universe, recipe),
+            ).fetchone()[0]
+            if _search_overrun(con, entry.goal, version, entry.search) is None:
+                entry = replace(entry, search=None)
         _require_own_change(con, entry, recipe)
         stands = con.execute(_STANDING, (recipe, universe, workspace)).fetchone()
         if stands is not None and still_stands(
@@ -345,6 +378,8 @@ def join(
     *,
     compared: tuple[str | None, str, int] | None = None,
     actor: tuple[str, str],
+    file_name: str | None = None,
+    search: SearchEntry | None = None,
 ) -> None:
     """Make a standing try one of `goal`'s, under the idea it was entered with, and keep how many
     versions its agent said its scripts `compared`. Once both are kept, or with neither, nothing is
@@ -352,9 +387,33 @@ def join(
     with log.unit() as con:
         require_goal(con, workspace, goal)
         idea = con.execute(_IDEA, (trial,)).fetchone()["text"]
-        _join(log, con, workspace, trial, goal, idea, actor=actor)
+        overrun = None
+        if search is not None:
+            version = con.execute(
+                f"{_TRIAL_VERSION_KEYS} WHERE t.trial_id = ?",
+                (trial,),
+            ).fetchone()["version_key"]
+            overrun = _search_overrun(con, goal, version, search)
+        beside = _search_words(file_name, overrun)
+        _join(log, con, workspace, trial, goal, idea, actor=actor, beside=beside)
         _compared(log, con, workspace, trial, compared, actor=actor)
     log.flush()
+
+
+def _search_overrun(
+    con: sqlite3.Connection, goal: str | None, version: str, search: SearchEntry
+) -> str | None:
+    """Return the reason only when a new version would exceed the declared limit."""
+    method = project.lineage(con, "method", METHOD)
+    count, known = con.execute(_SEARCH_COUNT, (method, goal, version)).fetchone()
+    if known or count < search.versions:
+        return None
+    if search.reason is None:
+        raise DataError(
+            "This version exceeds the declared limit. Give a reason with --search-overrun-reason.",
+            code="strategy_judge.search_overrun_reason_required",
+        )
+    return search.reason
 
 
 def _compared(
@@ -481,6 +540,16 @@ def stated(entry: FileEntry) -> dict[str, Any]:
     said: dict[str, Any] = {} if entry.change is None else {"change": entry.change}
     if entry.considered is not None:
         said["considered"] = [one._asdict() for one in entry.considered]
+    return said | _search_words(
+        entry.file_name, None if entry.search is None else entry.search.reason
+    )
+
+
+def _search_words(file_name: str | None, overrun: str | None) -> dict[str, str]:
+    """The recorded request name and reason for an entry that exceeded its search limit."""
+    said = {} if file_name is None else {"search_name": file_name}
+    if overrun is not None:
+        said["search_overrun_reason"] = overrun
     return said
 
 
@@ -535,6 +604,16 @@ def versions(log: HostLog, goal: str, trial: str) -> int:
     """How many files `goal` has, where `trial` is one of them; none where it is not."""
     ((count,),) = log.read(_HOW_MANY, (log.lineage("method", METHOD), goal, trial))
     return int(count)
+
+
+def version_keys(log: HostLog, trials: Sequence[str]) -> dict[str, str]:
+    """Read the counted identity of each held trial in the search."""
+    return dict(
+        log.read(
+            f"{_TRIAL_VERSION_KEYS} WHERE t.trial_id IN (SELECT value FROM json_each(?))",
+            (json.dumps(trials),),
+        )
+    )
 
 
 def registration(entry: FileEntry, *, renews: str | None, **parts: str) -> dict[str, Any]:

@@ -67,6 +67,7 @@ from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.composition.strategy_scorecards import goal_search
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
 from alphalattice.control.product_host.goals import taking
 from alphalattice.control.product_host.publication.goals import (
@@ -138,6 +139,7 @@ from alphalattice.interface.local_application.questions import (
     question_codes_for,
     relayed_question,
 )
+from alphalattice.interface.local_application.record_report import spoken
 from alphalattice.kernel.config import AGENT_HOSTS
 from alphalattice.kernel.door import AnsweredQuestion, AskedQuestion, question_key
 from alphalattice.kernel.execution import EVENTS, EventDeadline
@@ -2315,6 +2317,15 @@ class GoalApplication:
             for kind in (prior.declaration.kind, declaration.kind):
                 if (fixed := journey_for(kind).revision_refusal) is not None:
                     raise ValueError(fixed)
+            if (
+                prior.state == "OPEN"
+                and declaration.search is None
+                and (search := goal_search(self.store, prior)) is not None
+                and search.first_result_seq is not None
+            ):
+                declaration = GoalDeclaration.model_validate(
+                    declaration.model_dump(mode="python") | {"search": search.plan}
+                )
             if prior.declaration.intent() != declaration.intent():
                 # The previous objective's pre-execution timing must not be attributed
                 # to a newly worded one. Its original revision remains intact.
@@ -2725,6 +2736,25 @@ class GoalApplication:
             owed=goal_history.owed(goal),
             unanswered=unanswered,
         )
+        search = goal_search(self.store, goal)
+        choices = [] if search is None else search.choices()
+        selected = submission.rests_on
+        if choices and selected is None:
+            missing.append(
+                {
+                    "code": "goal.search_rests_on_required",
+                    "detail": worded("goal.search_rests_on_required"),
+                    "tries": choices,
+                }
+            )
+        elif selected not in {None, "none"} and str(selected) not in {x["trial"] for x in choices}:
+            missing.append(
+                {
+                    "code": "goal.search_rests_on_unknown",
+                    "detail": worded("goal.search_rests_on_unknown"),
+                    "tries": choices,
+                }
+            )
         with GoalReferenceReadScope() as scope:
             added: list[GoalReference] = []
             checked: dict[str, tuple[GoalReference, dict[str, Any]]] = {}
@@ -2815,6 +2845,8 @@ class GoalApplication:
                 "claim": "Complete means the record is complete and its evidence verified, not "
                 "that the objective was met.",
             }
+            if search is not None and selected is not None:
+                result["search_conclusion"] = search.conclusion(str(selected), spoken())
             try:
                 sealed = self.store.load(str(answer["goal_hash"]))
                 body = self.readback(sealed, caller, scope=scope, verified=checked, head=sealed)
@@ -3307,12 +3339,7 @@ class GoalApplication:
                     if ancestor.declaration.intent() == goal.declaration.intent()
                     else "PRIOR_DESIGN",
                 }
-            parent = None
-            if ancestor.parent_hash is not None:
-                parent = self.store.load(ancestor.parent_hash)
-                if parent.goal_id != goal.goal_id or parent.revision != ancestor.revision - 1:
-                    raise ValueError("goal.revision_chain_invalid")
-            ancestor = parent
+            ancestor = self.store.parent(ancestor)
         return {
             "goal_id": str(goal.goal_id),
             "goal_hash": goal.goal_hash,
@@ -3514,9 +3541,17 @@ class GoalApplication:
             for s in (research.required_stages if research else ())
             if s not in available
         )
+        conclusion = {}
+        if (
+            goal.submission is not None
+            and goal.submission.rests_on is not None
+            and (search_read := goal_search(self.store, goal)) is not None
+        ):
+            conclusion = search_read.conclusion(str(goal.submission.rests_on), spoken())
         return {
             "status": "GOAL_SHOW",
             **self._saved(goal, head=head),
+            **({"search_conclusion": conclusion} if conclusion else {}),
             "references": rows,
             "verification_counts": scope.counts(),
             "gaps": missing,
@@ -3665,7 +3700,11 @@ class GoalApplication:
             "delivery_gaps": delivery_gaps,
             "verification_counts": scope.counts(),
         }
-        snapshot["entry"] = goal_entry(goal, self.workspace) if entry is None else entry
+        snapshot["entry"] = (
+            goal_entry(goal, self.workspace, goal_search(self.store, goal))
+            if entry is None
+            else entry
+        )
         rendered = render_goal(snapshot, workspace=self.workspace)
         return {
             **snapshot,

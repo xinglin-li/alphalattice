@@ -35,6 +35,7 @@ from alphalattice.control.product_host.composition.strategy_scorecards import (
     kept_file,
     kept_line,
     rule_said,
+    search_reading,
     version_names,
 )
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_JUDGE_TASK_KIND
@@ -119,6 +120,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     FileEntry,
     FileFault,
     RunningTry,
+    SearchEntry,
     enter,
     join,
     ledger,
@@ -193,7 +195,7 @@ if TYPE_CHECKING:
         TaskExecutionCompatibility,
     )
     from alphalattice.foundation.data_layer.log import HostLog
-    from alphalattice.interface.local_application.goals import GoalDeclaration
+    from alphalattice.interface.local_application.goals import Goal
 
     from .application_session import WorkspaceApplicationSession
     from .goals import GoalApplication
@@ -662,7 +664,8 @@ class StrategyJudgeCommand:
         if projection.lifecycle is TaskLifecycle.SUCCEEDED:
             standing = file_result(ledger()[0], trial)
             assert standing is not None  # the Task's one stage ends with it
-            asked = _still_asked(goals, self.session.workspace, trial)
+            goal = goals.attributed_goal(REQUEST_PROVENANCE.get())
+            asked = _still_asked(goals.store, self.session.workspace, trial, goal)
             return {"scorecard": self.answer(trial, standing)} | asked
         if projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
             return refused(projection.latest_failure_code)
@@ -769,6 +772,11 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         open_goal = operations.goals.attributed_goal(provenance)
         goal = None if open_goal is None else str(open_goal.goal_id)
         works, tried = runs.work_of(operations), request.tried_in_scripts
+        plan = None if open_goal is None else open_goal.declaration.search
+        file_name = (
+            name if open_goal is not None and open_goal.declaration.kind == "RESEARCH" else None
+        )
+        search = None if plan is None else SearchEntry(plan.versions, request.search_overrun_reason)
         idea, label, chance = (getattr(request, field) for field in STRATEGY_JUDGE_ENTRY_FIELDS)
         entered = (idea, label, chance)
         if None in entered:
@@ -776,8 +784,17 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             if trial is None or any(part is not None for part in entered):
                 return refused("strategy_judge.entry_needed")
             compared = None if tried is None else (*works, tried)
-            join(log, held, trial, goal, compared=compared, actor=actor)
-            return _went_on(operations, file, trial, file_result(log, trial))
+            join(
+                log,
+                held,
+                trial,
+                goal,
+                actor=actor,
+                compared=compared,
+                file_name=file_name,
+                search=search,
+            )
+            return _went_on(operations, file, trial, file_result(log, trial), open_goal)
         if file.universe != LIST:
             return refused("strategy_judge.list_not_held") | {
                 "detail": f"{shown} names the list {file.universe}; this workspace holds"
@@ -812,11 +829,13 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             if weighed is None
             else tuple(Considered(one.idea, one.why) for one in weighed),
             model=operations.goals.session_model(provenance),
+            search=search,
+            file_name=file_name,
             tables=tables,
         )
         made = enter(log, held, entry, actor=actor)
         standing = file_result(log, made.trial_id)
-        answer = _went_on(operations, file, made.trial_id, standing)
+        answer = _went_on(operations, file, made.trial_id, standing, open_goal)
         if standing is not None:
             return answer
         if kind is STRATEGY:
@@ -832,6 +851,8 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         return file_refused(error, shown, kind)
     except DataError as error:
         code = public_failure(error, "strategy_judge.refused")
+        if code == "strategy_judge.search_overrun_reason_required":
+            return refused(code) | {"detail": worded(code)}
         return refused(code) | {"detail": error.failure.message}
 
 
@@ -903,13 +924,18 @@ def _went_on(
     file: AuthoredFile,
     trial: str,
     standing: StandingResult | None,
+    goal: Goal | None,
 ) -> dict[str, Any]:
     """The scorecard of a try that has ended, or the Task that judges an open one."""
     command = operations.judge_task.for_try(trial, file)
     if standing is not None:
-        asked = _still_asked(operations.goals, operations.workspace_session.workspace, trial)
+        asked = _still_asked(
+            operations.goals.store, operations.workspace_session.workspace, trial, goal
+        )
         return command.answer(trial, standing) | asked
-    return sent_to_its_task(operations.dispatcher, command, trial)
+    return sent_to_its_task(operations.dispatcher, command, trial) | _search_for(
+        operations.goals.store, goal, trial
+    )
 
 
 def sent_to_its_task(dispatcher: Any, command: StrategyJudgeCommand, trial: str) -> dict[str, Any]:
@@ -933,11 +959,44 @@ def _source_of(log: HostLog, workspace: str, file: AuthoredFile) -> str | None:
     return None if source is None else newest_try(log, workspace, source)
 
 
-def _still_asked(goals: GoalApplication, workspace: Path, trial: str) -> dict[str, Any]:
+def _search_for(store: GoalStore, goal: Goal | None, trial: str) -> dict[str, Any]:
+    """A judge answer's search account, including the reason recorded with this version."""
+    if goal is None or goal.declaration.search is None:
+        return {}
+    log, workspace = ledger()
+    tries = research(log, workspace, str(goal.goal_id)).tries
+    tried = next((one for one in tries if one.trial_id == trial), None)
+    if tried is None:
+        return {}
+    search = search_reading(log, store, goal, tries)
+    assert search is not None
+    said = search.account() | search.version(tried)
+    words = [
+        str(worded("strategy_judge.search_remaining")).format(
+            left=said["versions_left"], limit=said["versions"]
+        ),
+    ]
+    if first := said.get("first_limit"):
+        words.append(str(worded("strategy_judge.search_first_limit")).format(limit=first))
+    if owed := said["owed"]:
+        words.append(str(worded("strategy_judge.search_owed")).format(names=", ".join(owed)))
+    if over := said["over_limit"]:
+        words.append(str(worded("strategy_judge.search_over_limit")).format(count=over))
+    if tried.search_overrun_reason is not None:
+        words.append(
+            str(worded("strategy_judge.search_over_limit_reason")).format(
+                reason=tried.search_overrun_reason
+            )
+        )
+    return {"search": said | {"detail": " ".join(words)}}
+
+
+def _still_asked(
+    store: GoalStore, workspace: Path, trial: str, goal: Goal | None
+) -> dict[str, Any]:
     """What the open question a version is one of asks of its agent next, wherever that agent reads
     the version: how many the question has beside what the person asked, in their own words, and
     the commands that end it. An agent that reads no guide has only this."""
-    goal = goals.attributed_goal(REQUEST_PROVENANCE.get())
     if goal is None or goal.state == "COMPLETE" or goal.declaration.kind != "RESEARCH":
         return {}
     goal_id = str(goal.goal_id)
@@ -959,7 +1018,7 @@ def _still_asked(goals: GoalApplication, workspace: Path, trial: str) -> dict[st
             "close": command_line([*entry(workspace), *show], shell()),
             "send": command_line([*entry(workspace), "request", "--file", end], shell()),
         },
-    }
+    } | _search_for(store, goal, trial)
 
 
 def file_refused(
@@ -1087,7 +1146,7 @@ def read_research(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         found = _one_research(
             operations.workspace_session.workspace,
             None if request.goal_id is None else str(request.goal_id),
-            operations.goals.store.declaration_of(request.goal_id),
+            operations.goals.store,
             None if known is None else round(datetime.fromisoformat(known).timestamp() * 1e6),
         )
     except DataError as error:  # the read's own code, or the history unavailable
@@ -1107,8 +1166,7 @@ def read_researches(workspace: Path, store: GoalStore) -> dict[str, object]:
     try:
         log, held = ledger()
         for goal in researched(log, held):
-            declared = store.declaration_of(None if goal is None else UUID(goal))
-            found = _one_research(workspace, goal, declared)
+            found = _one_research(workspace, goal, store)
             if found["tries"] or found["to_test"]:
                 rows.append(_row(found))
     except DataError as error:
@@ -1143,13 +1201,18 @@ def _row(found: Mapping[str, Any]) -> dict[str, Any]:
         "deepest_fall",
         "word_today",
     )
+    search = found.get("search")
     return {
         **{name: found[name] for name in shown},
+        **({} if search is None else {"search": search}),
         "asked_at": max((one["asked_at"] for one in tries), default=found["began_at"]),
         "to_test": len(found["to_test"]),
-        "best": None if best is None else {name: best[name] for name in told if name in best},
+        "best": None
+        if best is None or (search is not None and search["owed"])
+        else {name: best[name] for name in told if name in best},
         "tries": [
             {name: one.get(name) for name in ("number", "trial", "state", "word_today")}
+            | ({"version_kind": one["version_kind"]} if "version_kind" in one else {})
             for one in tries
         ],
     }
@@ -1158,16 +1221,30 @@ def _row(found: Mapping[str, Any]) -> dict[str, Any]:
 def _one_research(
     workspace: Path,
     goal: str | None,
-    declared: GoalDeclaration | None,
+    store: GoalStore | None,
     known_us: int | None = None,
 ) -> dict[str, Any]:
-    """The research of a goal under its question as `declared` now, or the loose tries for no goal;
+    """The research of a goal under its question as declared, or the loose tries for no goal;
     as known at an earlier moment, under the question it was opened with.
 
     The studies a goal of another kind ran, a first use's training among them, put a strategy to
     use: only those run for a stated idea are its research, and its own note is no lesson."""
     log, held = ledger()
     found = research(log, held, goal, known_us=known_us, apart={RISK_RETURN_PREPARATION_KIND})
+    revision = None
+    if store is not None and goal is not None:
+        try:
+            revision = store.head(UUID(goal))
+            if revision is not None and known_us is not None:
+                revision = store.at(revision, known_us)
+        except (ValueError, OSError):
+            revision = None  # A bad seal leaves the logged question available.
+    declared = None if revision is None else revision.declaration
+    search = (
+        None
+        if store is None or revision is None
+        else search_reading(log, store, revision, found.tries)
+    )
     asked = declared is None or declared.kind == "RESEARCH"
     title, question = (
         (found.title, found.objective)
@@ -1187,6 +1264,7 @@ def _one_research(
                 one.asked_us,
                 _research_try(workspace, one, found.files_now)
                 | {"name": name}
+                | ({} if search is None else search.version(one))
                 | _looked_before(log, held, goal, one.asked_us),
             )
             for one, name in zip(found.tries, names, strict=True)
@@ -1215,6 +1293,7 @@ def _one_research(
         "passed": sum(one.get("word") == Word.BETTER.value for one in tries),
         "passed_today": sum(one.get("word_today") == Word.BETTER.value for one in tries),
         "files_tried_in_all": found.files_now,
+        **({"search": search.account()} if search is not None else {}),
         "lesson": _lesson(
             experiences.recorded(log, workspace=held, cutoff_us=known_us)[0],
             {goal if asked else None, *_ids(found)},

@@ -106,6 +106,8 @@ class RequestFields(RequestFieldModel):
     strategy_change: str | None = Field(default=None, min_length=1, max_length=150)
     """The one thing changed from that try: what it is now and what it was before, in the language
     of the person's sentence; two versions of a research never share one."""
+    search_overrun_reason: str | None = Field(default=None, pattern=r"\S", max_length=240)
+    """Why this goal's search needs one more version beyond its declared limit."""
     strategy_considered: tuple[ConsideredIdea, ...] | None = Field(default=None, max_length=5)
     """What was considered and not run, up to five ideas, each with why; an empty list says that
     nothing was."""

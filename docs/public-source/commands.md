@@ -1100,10 +1100,11 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.
 
 - Required `<strategy-file>`.
-- Optional `--changed-from`, `--sentence`, `--change`, `--considered`, `--tried-in-scripts`.
+- Optional `--changed-from`, `--sentence`, `--search-overrun-reason`, `--change`, `--considered`, `--tried-in-scripts`.
 - `--idea`, `--label`, `--chance`. Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.
   - `--changed-from` — Use the earlier try ID, or a strategy file name for the bytes it holds now.
   - `--sentence` — The person's own sentence that asked for the work, as they typed it; never your wording.
+  - `--search-overrun-reason` — Why this goal's search needs one more version beyond its declared limit.
   - `--chance` — The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1
   - `--change` — The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.
   - `--considered` — What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.

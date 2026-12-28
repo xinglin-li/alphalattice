@@ -214,6 +214,7 @@
 "script.failed": {"owner": "alphalattice.interface.local_application", "category": "FAILED_PRECONDITION", "classification_note": "The file ended with an error of its own; what it printed says which."},
 "script.refused": {"owner": "alphalattice.interface.local_application", "category": "INTERNAL", "classification_note": "An owner refused without a code."},
 "strategy_judge.script_tries_needed": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A script of the research read prices, and only its agent knows how many versions it compared; the bar for luck counts them."},
+"strategy_judge.search_overrun_reason_required": {"owner": "alphalattice.foundation.data_layer", "category": "INVALID_ARGUMENT", "classification_note": "A new strategy version exceeds its goal's declared search limit and the request gives no reason to continue."},
 "strategy_judge.changed_from_unknown": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "Use the earlier try ID, or a strategy file name for the bytes it holds now."},
 "strategy_judge.changed_from_self": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A strategy file cannot name itself as the source of its change."},
 "strategy_judge.entry_needed": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A file is judged only once its idea, its label and the chance its writer gives it are written down; the request left one out and no try of these bytes stands."},
@@ -10273,6 +10274,21 @@
 "goal.research_of_another_goal": {
 "owner": "goal",
 "category": "INVALID_ARGUMENT"
+},
+"goal.search_rests_on_required": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT",
+"classification_note": "The submission leaves out which judged version the declared search's conclusion relies on."
+},
+"goal.search_rests_on_unknown": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT",
+"classification_note": "The submission names a try that has no judged result for this goal's search."
+},
+"goal.search_needs_research_kind": {
+"owner": "goal",
+"category": "INVALID_ARGUMENT",
+"classification_note": "A strategy search declaration belongs to a research goal."
 },
 "goal.research_without_a_judged_try": {
 "owner": "goal",

@@ -26,6 +26,8 @@ from alphalattice.control.product_host.composition.goal_ends import UNREADABLE
 from alphalattice.control.product_host.composition.local_web_query import _optional, named
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.strategy_scorecards import (
+    SearchReading,
+    goal_search,
     kept_line,
     version_names,
 )
@@ -575,11 +577,18 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
         entry = _as_recorded(entry, goal)
     language = spoken() if not export else entry_language(_row(entry, page, spoken()))
     row = _row(entry, page, language) | _by_itself(host, log, entry, page, language) | lost
+    search = None if goal is None else goal_search(host.goals.store, goal)
+    row |= _search_entry(goal, row, search, language)
+    owed = row.get("search", {}).get("owed")
     if faced:
         (row,) = _faced([(entry, row)], page)
     body = row | _rest(log, entry, goal, row, page, language, host.workspace_session.workspace)
     body |= _about(log, entry, goal, body["rests_on"], host)
-    body |= _weighed(entry, page, body["tries_list"], host.workspace_session.workspace, language)
+    body |= (
+        {"best": None}
+        if owed
+        else _weighed(entry, page, body["tries_list"], host.workspace_session.workspace, language)
+    )
     if goal is not None and not (faced or export) and (ran := scripts_of(host, goal)):
         body["scripts"] = ran
     if goal is not None:
@@ -618,7 +627,7 @@ def entry_title(work: str) -> tuple[str, str] | None:
     return here[0].subject, _title(here[0], page) or here[0].subject
 
 
-def goal_entry(goal: Goal, workspace: Path) -> dict[str, Any]:
+def goal_entry(goal: Goal, workspace: Path, search: SearchReading | None = None) -> dict[str, Any]:
     """The entry of a goal's revision, for the page the goal is exported as from its `workspace`,
     also where the log does not hold the goal."""
     opened = opened_log()
@@ -640,8 +649,24 @@ def goal_entry(goal: Goal, workspace: Path) -> dict[str, Any]:
     entry = _as_recorded(entry, goal)
     language = entry_language(_row(entry, page, "en"))
     row = _row(entry, page, language)
+    row |= _search_entry(goal, row, search, language)
     body = row | _rest(log, entry, goal, row, page, language)
     return {name: value for name, value in body.items() if name not in STAYS}
+
+
+def _search_entry(
+    goal: Goal | None, row: Mapping[str, Any], search: SearchReading | None, language: Language
+) -> dict[str, Any]:
+    """The exact file a goal's conclusion rests on and the declared versions still owed."""
+    if goal is None or search is None:
+        return {}
+    said = {"search": search.account()}
+    if goal.submission is None or goal.submission.rests_on is None:
+        return said
+    found = search.conclusion(str(goal.submission.rests_on), language)
+    if "sentence" in found:
+        said["conclusion"] = " ".join(filter(None, (row.get("conclusion"), found["sentence"])))
+    return said
 
 
 def _measured(page: EntryPage, workspace: Path) -> EntryPage:
@@ -923,7 +948,8 @@ def _faced(shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage) -> li
         day = entry.day
         named = None if day is None or day.package is None else strategy_name(day.package, language)
         errors = _errors_above(entry, page)
-        best = max(errors, key=errors.__getitem__, default=None)
+        owed = row.get("search", {}).get("owed")
+        best = None if owed else max(errors, key=errors.__getitem__, default=None)
         faced.append(
             row
             | {

@@ -44,6 +44,9 @@ _TRIES: Final = (
     " 'parent', json_extract(t.context, '$.parent'),"
     " 'joined', h.hypothesis_id <> t.hypothesis_id, 'asked_us', e.recorded_us,"
     " 'asked_seq', e.seq, 'state', t.state, 'ended_seq', t.ended_seq,"
+    " 'ended_us', (SELECT ended.recorded_us FROM event ended WHERE ended.seq = t.ended_seq),"
+    " 'search_name', json_extract(e.attrs, '$.search_name'),"
+    " 'search_overrun_reason', json_extract(e.attrs, '$.search_overrun_reason'),"
     " 'started_seq', (SELECT min(b.seq) FROM event b WHERE b.type = 'trial'"
     " AND b.subject_id = t.trial_id AND b.phase = 'started')))"
     " FROM hypothesis h JOIN event e ON e.seq = h.stated_seq JOIN event_text x ON x.seq = e.seq"
@@ -114,6 +117,11 @@ class ResearchTry(NamedTuple):
     """How many files the store had tried when it started, itself among them; None until then."""
     result: TryResult | None
     """What it came to; None while it is open, and when a person stopped it."""
+    ended_us: int | None = None
+    asked_seq: int = 0
+    ended_seq: int | None = None
+    search_name: str | None = None
+    search_overrun_reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,10 +146,12 @@ def research(
     goal: str | None,
     *,
     known_us: int | None = None,
+    through_close: bool = False,
     apart: Collection[str] = (),
 ) -> Research:
-    """The research of `goal` in `workspace`, as the log stood at `known_us`, or stands. A study
-    whose method is in `apart` answers no question and is left out.
+    """The research of `goal` in `workspace`, as the log stood at `known_us`, or stands. With
+    `through_close`, its own closing event also bounds the read. A study whose method is in
+    `apart` answers no question and is left out.
 
     Raises:
         DataError: The workspace held no such goal then.
@@ -152,6 +162,13 @@ def research(
             (known_us, known_us),
         ).fetchone()[0]
         require_goal(con, workspace, goal, until)
+        if through_close and goal is not None:
+            (closed,) = con.execute(
+                "SELECT closed_seq FROM goal WHERE goal_id = ? AND workspace_id = ?",
+                (goal, workspace),
+            ).fetchone()
+            if closed is not None:
+                until = min(until, closed)
         method = project.lineage(con, "method", METHOD)
         begun = begun_by(json.loads(con.execute(_BEGUN, (method,)).fetchone()[0]))
         asked = json.loads(con.execute(_TRIES, (goal, workspace, method, until)).fetchone()[0])
@@ -234,6 +251,11 @@ def as_known(row: Mapping[str, Any], begun: Callable[[int], int], until: int) ->
         state=row["state"] if ended else "running" if started else "registered",
         files_then=begun(row["started_seq"]) if started else None,
         result=None,
+        ended_us=row.get("ended_us") if ended else None,
+        asked_seq=row.get("asked_seq", 0),
+        ended_seq=row["ended_seq"] if ended else None,
+        search_name=row.get("search_name"),
+        search_overrun_reason=row.get("search_overrun_reason"),
     )
 
 

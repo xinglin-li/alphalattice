@@ -479,6 +479,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_change: str | None = None
     strategy_considered: tuple[ConsideredIdea, ...] | None = None
     tried_in_scripts: int | None = None
+    search_overrun_reason: str | None = None
     automation_enabled: bool | None = None
     declared_capital_usd: float | None = None
     network_enabled: bool | None = None

@@ -799,6 +799,8 @@ def completion_template(goal: Goal, references: Sequence[dict[str, Any]] = ()) -
         "  summary: <what the goal reached, in your words>",
         "  criteria:",
     ]
+    if declared.search is not None:
+        lines.insert(-1, '  rests_on: <the judged try ID this conclusion relies on, or "none">')
     for criterion in declared.criteria:
         lines += [
             f"  # {said(criterion.text)}",

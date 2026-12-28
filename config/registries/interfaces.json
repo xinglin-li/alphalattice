@@ -5813,6 +5813,7 @@
             "changed_from",
             "file_kind",
             "person_sentence",
+            "search_overrun_reason",
             "strategy_chance",
             "strategy_change",
             "strategy_considered",

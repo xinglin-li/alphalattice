@@ -690,6 +690,8 @@ class ExperienceResearchAnswer(_Answer):
     files_tried_in_all: int
     """How many files this machine had tried by then, for every research: the count a bar rises
     with."""
+    search: dict[str, Any] | None = None
+    """The declared search, including named versions still owed."""
     lesson: dict[str, Any] | None
     """The newest note saved on the research, one of its tries or the Task that ran one: its first
     lesson, else its conclusion; when it was saved, and the experience it stands in. Null when none
@@ -730,6 +732,7 @@ class RecordRow(_Answer):
     """Its goal's or its file's title; a day's strategy and session."""
     asked: str | None
     """What was asked, in the words it was asked in; null where nothing was written."""
+    search: dict[str, Any] | None = None
     conclusion: str | None
     """What it came to: its submission's summary, a day's verdict, else its review's conclusion,
     else the word its file's result gets today; null where none was written."""
@@ -1249,6 +1252,8 @@ class StrategyJudgeAnswer(_Answer):
     """That the person's own question is not kept with this work, and how to hand it over."""
     attributed_goal_id: str | None = None
     """The open goal whose research the try is one of."""
+    search: dict[str, Any] | None = None
+    """The declared search, its remaining versions, and the reason for an overrun."""
     task_id: str | None = None
     """The Task to follow while the file is judged."""
     lifecycle: str | None = None

@@ -102,7 +102,9 @@ BOOK_MEASURES: Final = tuple(name for name in _METRICS if name.startswith("book_
 _RESULT: Final = (
     "SELECT a.content_digest,"
     " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END),"
-    " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END)"
+    " max(CASE WHEN n.name IN (SELECT value FROM json_each(?)) THEN m.value END),"
+    " EXISTS(SELECT 1 FROM definition_name d WHERE d.definition_id = a.type_id"
+    " AND d.family = 'artifact_type' AND d.name = ?)"
     " FROM artifact a LEFT JOIN measure m ON m.artifact_id = a.artifact_id"
     " LEFT JOIN definition_name n ON n.definition_id = m.metric_id AND n.family = 'metric'"
     " WHERE a.trial_id = ? AND a.type_id IN (SELECT definition_id FROM definition_name"
@@ -286,6 +288,7 @@ class TryResult(NamedTuple):
     """A strategy's lead over its list, or how a model's scores ranked what followed; None, like
     the error, when its own file stopped it."""
     error: float | None
+    is_model: bool = False
 
 
 class StandingResult(NamedTuple):
@@ -653,8 +656,9 @@ def try_result(con: sqlite3.Connection, trial: str) -> TryResult | None:
     cards = SCORECARDS.values()
     named = ([card.lead for card in cards], [card.error for card in cards])
     types = json.dumps([card.type for card in cards])
-    found = con.execute(_RESULT, (*map(json.dumps, named), trial, types)).fetchone()
-    return None if found is None else TryResult(*found)
+    artifact = SCORECARDS["model"].type
+    found = con.execute(_RESULT, (*map(json.dumps, named), artifact, trial, types)).fetchone()
+    return None if found is None else TryResult(*found[:3], bool(found[3]))
 
 
 def file_result(log: HostLog, trial: str) -> StandingResult | None:
@@ -667,7 +671,9 @@ def file_result(log: HostLog, trial: str) -> StandingResult | None:
         then, now = counted(log, trial), counted(log)
     assert now.first_us is not None  # this try started
     chance = Chance(given, None if came_true is None else bool(came_true), score, unscored)
-    return StandingResult(*found, then.files, now.files, now.first_us, chance)
+    return StandingResult(
+        found.scorecard, found.lead, found.error, then.files, now.files, now.first_us, chance
+    )
 
 
 __all__ = [

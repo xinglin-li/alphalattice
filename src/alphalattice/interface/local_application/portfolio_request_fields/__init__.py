@@ -194,6 +194,7 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "strategy_change": "portfolio",
     "strategy_considered": "portfolio",
     "tried_in_scripts": "portfolio",
+    "search_overrun_reason": "portfolio",
     "automation_enabled": "portfolio",
     "network_enabled": "workspace",
     "decision_id": "workspace",

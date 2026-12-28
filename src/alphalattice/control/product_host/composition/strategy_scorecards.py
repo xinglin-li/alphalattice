@@ -7,20 +7,29 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.control.product_host.composition import strategy_documents
-from alphalattice.control.task_control.authored_file import AuthoredFile, Kind, kept
+from alphalattice.control.task_control.authored_file import AuthoredFile, Kind, file_name, kept
 from alphalattice.control.task_control.model_file import MODEL
 from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.paths import resolve_confined
+from alphalattice.foundation.data_layer.history_file_research import ResearchTry, research
+from alphalattice.foundation.data_layer.history_file_tries import version_keys
+from alphalattice.foundation.data_layer.history_runtime import opened_log
+from alphalattice.interface.local_application.goals import SearchReading, planned_search
 from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.investment.portfolio_strategy_lab.reporting import (
     model_scorecard,
     strategy_scorecard,
 )
+
+if TYPE_CHECKING:
+    from alphalattice.control.product_host.publication.goals import GoalStore
+    from alphalattice.foundation.data_layer.log import HostLog
+    from alphalattice.interface.local_application.goals import Goal, GoalStrategySearch
 
 _LINES_HELD: Final = 1024
 """How many tries' lines the Host keeps read, each a few hundred bytes of a 100 KB scorecard, a
@@ -52,6 +61,30 @@ def kept_file[F: AuthoredFile](workspace: Path, file: str | None, kind: Kind[F])
         return kept(resolve_confined(workspace, kind.checked), file, kind)
     except (OSError, WorkspaceSecurityError, StrategyRefused):
         return None
+
+
+def search_reading(
+    log: HostLog, store: GoalStore, goal: Goal, tries: Sequence[ResearchTry]
+) -> SearchReading | None:
+    """Read the search beside the sealed declaration that preceded its first result."""
+    if (plan := goal.declaration.search) is None:
+        return None
+
+    def declared_at(at: int) -> GoalStrategySearch | None:
+        then = store.at(goal, at)
+        return None if then is None else then.declaration.search
+
+    keys = version_keys(log, [one.trial_id for one in tries])
+    return planned_search(plan, tries, declared_at, file_name, keys)
+
+
+def goal_search(store: GoalStore, goal: Goal) -> SearchReading | None:
+    """Read the goal's search as of its sealed ending, or as it stands while open."""
+    if goal.declaration.search is None or (opened := opened_log()) is None:
+        return None
+    log, workspace = opened
+    found = research(log, workspace, str(goal.goal_id), through_close=goal.completion is not None)
+    return search_reading(log, store, goal, found.tries)
 
 
 def version_names(
@@ -104,4 +137,12 @@ def rule_said(rule: Mapping[str, Any]) -> dict[str, str]:
     }
 
 
-__all__ = ["kept_file", "kept_line", "rule_said", "version_names"]
+__all__ = [
+    "SearchReading",
+    "goal_search",
+    "kept_file",
+    "kept_line",
+    "rule_said",
+    "search_reading",
+    "version_names",
+]
