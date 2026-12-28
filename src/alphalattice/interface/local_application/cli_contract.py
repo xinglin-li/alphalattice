@@ -842,8 +842,14 @@ def _refusal_body_problem(body: dict[str, Any], *, label: str) -> str | None:
     manual_route = isinstance(action, str) and bool(action) and action == catalog_action
     request_routes = [
         request
-        for request in offered_requests(body).values()
+        for name, request in offered_requests(body).items()
         if _request_route_problem(request) is None
+        or (
+            code == "workspace_context.writer_busy"
+            and name == "again"
+            and request_problem(request) is None
+            and not choices(request)
+        )
     ]
     if not manual_route and not request_routes:
         lacks.append(

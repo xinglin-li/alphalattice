@@ -610,7 +610,7 @@ const LiveTasks = (() => {
     document.addEventListener('visibilitychange',()=>{if(!document.hidden&&alive())refresh();});
     window.addEventListener('pagehide',()=>clearTimeout(S.timer));
     window.addEventListener('pageshow',(e)=>{if(e.persisted&&alive())refresh();});
-    LiveActivity.bind(); void LiveActivity.refresh();
+    LiveActivity.bind();
   }
   return {follow,page,open,refresh,refreshInspector,currentGroup,subjectContext,preview,commit,previewUnrecoverable,unrecoverableActions,previewRemedy,commitRemedy,replanPreview,previewRequest,replanCommit,turnIncidents,close,openResult,bind,paintActivity:paint,standing,liveness,dismissConfirmation:()=>{S.confirming=null;},toggle:()=>navigate('tasks'),view:()=>S.view,confirming:()=>S.confirming,selected:()=>S.selected};
 })();

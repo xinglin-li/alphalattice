@@ -502,7 +502,11 @@ class LogObservations:
     def calls(
         self, items: Sequence[ObservationReadItem]
     ) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
-        """Find each observation's nearest call in the same trace, by span ancestry."""
+        """Find each observation's nearest call in the same trace, by span ancestry.
+
+        Every step reads one trace by its own index: the join runs from the spans to their events,
+        and `+` keeps the workspace's index, which holds the whole log, out of the choice.
+        """
         wanted = [
             (item.record.observation_id, item.trace_id, item.span_id)
             for item in items
@@ -518,15 +522,15 @@ class LogObservations:
                            json_extract(value, '$[2]'), 0 FROM json_each(?)
                     UNION
                     SELECT a.observation, a.trace, e.parent_span_id, a.depth + 1
-                    FROM ancestry a JOIN event e
-                      ON e.workspace_id = ? AND e.trace_id = a.trace AND e.span_id = a.span
+                    FROM ancestry a CROSS JOIN event e
+                      ON +e.workspace_id = ? AND e.trace_id = a.trace AND e.span_id = a.span
                     WHERE a.depth < 24 AND e.parent_span_id IS NOT NULL
                       AND e.parent_span_id <> a.span
                 )
                 SELECT a.observation, a.trace, e.span_id, e.phase, e.started_us, e.occurred_us,
                        e.attrs
-                FROM ancestry a JOIN event e
-                  ON e.workspace_id = ? AND e.trace_id = a.trace AND e.span_id = a.span
+                FROM ancestry a CROSS JOIN event e
+                  ON +e.workspace_id = ? AND e.trace_id = a.trace AND e.span_id = a.span
                 WHERE e.type = '{telemetry.SPAN_CLI_CALL}' OR (
                     e.type = '{telemetry.SPAN_HOST_REQUEST}'
                     AND json_extract(e.attrs, '$.{telemetry.CALL_INPUTS}') IS NOT NULL

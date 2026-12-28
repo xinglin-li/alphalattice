@@ -7,6 +7,8 @@ from collections.abc import Iterator
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 from uuid import UUID
 
 import pytest
@@ -112,12 +114,38 @@ def _draft(
     )
 
 
-@pytest.mark.proves("observation_runtime.history_reads_answer_exactly_or_refuse")
+def _steps_to_a_call(log: Any, workspace: str) -> list[str]:
+    """How SQLite goes through the log's events to find the call behind one row of the feed."""
+    asked: list[tuple[str, tuple[Any, ...]]] = []
+
+    def read(sql: str, args: tuple[Any, ...]) -> Any:
+        asked.append((sql, args))
+        return log.read(sql, args)
+
+    seen: Any = SimpleNamespace(read=read)
+    row: Any = SimpleNamespace(
+        record=SimpleNamespace(observation_id="1"), trace_id="a" * 32, span_id="b" * 16
+    )
+    assert LogObservations(seen, workspace).calls([row]) == ({}, {})
+    [(sql, args)] = asked
+    steps = [step[3] for step in log.read(f"EXPLAIN QUERY PLAN {sql}", args)]
+    return [step for step in steps if step.startswith(("SEARCH e", "SCAN e"))]
+
+
+@pytest.mark.proves(
+    "observation_runtime.history_reads_answer_exactly_or_refuse",
+    "observation_runtime.a_pages_calls_are_read_by_their_traces",
+)
 def test_a_correlated_read_follows_its_run_schema_and_whole_handle(kept) -> None:
     """An exact link follows no prefix, payload, other run or schema; a record's id is the id of
     the event that keeps it, and read by it the record is the one kept, a public *_token field
     included; a credential in one, and a kind the history keeps no event for, are refused."""
     activity, reads = kept
+    opened = history.opened_log()
+    assert opened is not None
+    assert reads.calls(reads.observations_after(None, limit=1).items) == ({}, {})  # no event yet
+    through_the_trace = "SEARCH e USING INDEX event_trace (trace_id=?)"
+    assert _steps_to_a_call(*opened) == [through_the_trace] * 2  # the workspace's index is the log
     handle = 'answer-"quoted"-\\handle'
     exact = _keep(activity, 1, correlation_ids=(handle,))
     _keep(activity, 2, run_id="other-run", correlation_ids=(handle,))

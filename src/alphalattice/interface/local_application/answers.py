@@ -963,6 +963,8 @@ class FilingSearchAnswer(_Answer):
     """What to do with it."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The request that opens the filings found, or that asks the same question again."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
 
 
 class FilingSentencesAnswer(_Answer):
@@ -991,6 +993,8 @@ class FilingSentencesAnswer(_Answer):
     """What to do with it."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The request that names the sentences, once filings are open."""
+    attributed_goal_id: str | None = None
+    """The open goal this request counted toward."""
 
 
 class StrategyDaysAnswer(_Answer):

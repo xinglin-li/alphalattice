@@ -1244,7 +1244,15 @@ def _ordinary_gate_requests(operations, gate, client, monkeypatch):
     # downstream plan exercises the real held gate and the normal update request route.
     def plan_update(package, _through):
         with gate.hold():
-            return {"status": "PLANNED", "strategy_package_id": package}
+            plan_hash = fixture_digest("busy replay update plan")
+            return {
+                "status": "PLANNED",
+                "strategy_package_id": package,
+                "update_plan_hash": plan_hash,
+                "next_requests": {
+                    "run": {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": plan_hash}
+                },
+            }
 
     monkeypatch.setattr(
         type(operations),

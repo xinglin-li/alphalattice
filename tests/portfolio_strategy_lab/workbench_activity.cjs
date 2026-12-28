@@ -8,7 +8,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),asse
 const library=require('./workbench_library.cjs'); // the library's constants and the scripts' parameters, from the source (Q2)
 const finish=library.guard('workbench_activity');
 const root=process.argv[2],reads=[],decisionReads=[],toasts=[],said=[],merged=[],timers=[],opened=[],selected=[],dialogs=[],hashes=[],inspected=[],listeners={};
-let pages=[],history=[],gate=null,dirty=false,dialogOpen=false,historyGate=null,openGate=null,extraHistory=[],knownTasks=[],goalObservations=0;
+let own=Promise.resolve(),pages=[],history=[],gate=null,dirty=false,dialogOpen=false,historyGate=null,openGate=null,extraHistory=[],knownTasks=[],goalObservations=0;
 const settled=()=>new Promise(r=>setImmediate(r));
 const on=(name,fn)=>{(listeners[name]??=[]).push(fn);},fire=(name,event={})=>{for(const fn of listeners[name]||[])fn(event);};
 const item=(ordinal,schema,payload,extra={})=>({ordinal,observation_id:'obs-'+ordinal,occurred_at:'2026-09-14T12:00:'+String(ordinal%60).padStart(2,'0')+'Z',observed_at:'2026-09-14T12:00:00Z',schema_kind:schema,source_kind:'PRODUCT_OPERATION',source_id:'local-web:i1',source_sequence:ordinal,task_id:null,run_id:null,stage_id:null,correlation_ids:[],authority:'OPERATIONAL_ASSERTION',retention_class:'TRANSIENT_OPERATIONAL',availability:'AVAILABLE',payload,...extra});
@@ -20,7 +20,7 @@ const c={Window:{renderTop(){}},console,URLSearchParams,Date,Number,Math,Set,Map
   document:{hidden:false,addEventListener:on,querySelector:()=>dialogOpen?{open:true}:null},window:{addEventListener:on},
   replaceHash:(v)=>hashes.push(v),LiveResearch:{dirty:()=>dirty,inspectShared:(hash)=>inspected.push(hash)},
   setTimeout:(fn,ms)=>{timers.push(ms);return timers.length;},clearTimeout(){},
-  Data:{refreshDecisions:async()=>{decisionReads.push(reads.length);},read:async(p)=>{reads.push(p);if(gate)await gate;const next=pages.shift();if(next instanceof Error)throw next;if(!next)throw Error('probe: no page scripted for '+p);return next;},mergeTasks:(v)=>{merged.push(...v);for(const x of v){const i=knownTasks.findIndex(k=>k.task_id===x.task_id);if(i>=0)knownTasks[i]=x;else knownTasks.push(x);}},
+  Data:{afterOwn:()=>own,refreshDecisions:async()=>{decisionReads.push(reads.length);},read:async(p)=>{reads.push(p);if(gate)await gate;const next=pages.shift();if(next instanceof Error)throw next;if(!next)throw Error('probe: no page scripted for '+p);return next;},mergeTasks:(v)=>{merged.push(...v);for(const x of v){const i=knownTasks.findIndex(k=>k.task_id===x.task_id);if(i>=0)knownTasks[i]=x;else knownTasks.push(x);}},
     history:()=>history,refreshHistory:async()=>{if(historyGate)await historyGate;history=[{id:'result:9f9f9f9f00000000'},...extraHistory];},openEntry:(id)=>opened.push(id),tasks:()=>knownTasks},
   LiveTasks:{paintActivity(){},open:(id)=>selected.push('open:'+id),openResult:async(id,wanted=()=>true)=>{if(openGate)await openGate;if(!wanted())return false;opened.push('experiment:'+id);}},
   LiveViews:{taskDock(){},savedObjectLink:(label,entry)=>label+':'+entry,nameOf:(v)=>({name:'Study '+v.task_id})},
@@ -38,7 +38,11 @@ library.context(c, root);vm.runInContext(fs.readFileSync(path.join(root,'status.
   const A=c.A;
   // 1. First read is the tail: nothing is announced for history the reader just joined.
   pages=[page('TAIL','e1',[item(1,'ProductOperationObserved',{operation:'PLAN',caller:'EXTERNAL_AUTOMATION',phase:'REQUESTED',operation_ref:'op1',subject:{}}),item(2,'ProductOperationObserved',{operation:'PLAN',caller:'EXTERNAL_AUTOMATION',phase:'RETURNED',operation_ref:'op1',status:'PLANNED',subject:{spec_hash:'abcdef0123456789'}})])];
-  await A.refresh();
+  // What the page stands on is asked first; a page left while it is asks nothing of the feed, and one come back to does.
+  let drawn;own=new Promise(r=>drawn=r);const left=A.refresh();await settled();
+  assert.equal(reads.length,0,'the page has not asked for its own part yet');
+  A.stop();drawn();await left;assert.equal(reads.length,0,'the page was left before');goalObservations=0;
+  A.resume();await A.refresh();
   assert.equal(goalObservations,1,'Goals observes the existing shared activity refresh');
   assert.deepEqual(toasts,[]);assert.equal(A.state().groups,1);assert.equal(A.state().cursor,'e1:2');
   assert.ok(!reads[0].includes('after='),'first read has no cursor');

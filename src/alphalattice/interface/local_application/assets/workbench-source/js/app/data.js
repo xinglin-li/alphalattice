@@ -103,10 +103,10 @@ const Data = (() => {
     });
   }
   /* The Host works on one answer at a time, so what a page stands on is asked for first. What the side and the head say besides
-   * waits until none of it is under way: a page asks for its next part as it draws the one before. */
+   * waits until none of it is under way: a page asks for its next part as it draws the one before. `within` is the most it waits. */
   const OWN = /^\w+:\/api\/(workbench\/|session\b|research-history\b|experiments$|data-update\b|workspace\/data-issues\b)/, PATIENCE = 6000;
-  async function afterOwn() {
-    const until = Date.now() + PATIENCE, own = () => [...reads].filter(([key]) => OWN.test(key)).map(([, wire]) => wire.pending);
+  async function afterOwn(within = PATIENCE) {
+    const until = Date.now() + within, own = () => [...reads].filter(([key]) => OWN.test(key)).map(([, wire]) => wire.pending);
     for (let waits = own(); waits.length && Date.now() < until; waits = own()) {
       let bell;
       await Promise.race([Promise.allSettled(waits), new Promise((go) => { bell = setTimeout(go, until - Date.now()); })]);

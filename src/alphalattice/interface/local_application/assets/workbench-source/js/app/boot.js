@@ -22,7 +22,7 @@
   // A zh reader's first paint waits for the dictionary the prelude asked for; an
   // English reader's does not wait for anything.
   const dictionary = I18N.ensure(lang);
-  const start = () => { render(); Data.connect(); };
+  const start = () => { render(); Data.connect(); void LiveActivity.refresh(); }; // the feed after what the page stands on
   if (dictionary) dictionary.then(start); else start();
   // An error nobody caught: the card when the page is blank, the toast when it is drawn.
   const uncaught = (error) => {

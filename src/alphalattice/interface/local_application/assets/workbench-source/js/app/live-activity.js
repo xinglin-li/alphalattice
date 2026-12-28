@@ -11,7 +11,7 @@ const LiveActivity = (() => {
   // for the most the read gives: the Team page's retained sessions are whatever that
   // tail holds; later reads continue from the cursor.
   const LIMIT = 200, VISIBLE = 50, MAX_GROUPS = 200, MAX_ITEMS = 40, MAX_PAGES = 4;
-  const INTERVAL = 3000, HIDDEN_INTERVAL = 15000, BACKOFF = 10000, CATCH_UP = 250;
+  const INTERVAL = 3000, HIDDEN_INTERVAL = 15000, BACKOFF = 10000, CATCH_UP = 250, BEHIND = 400;
   const S = {cursor: null, epoch: null, watermark: 0, groups: new Map(), tasks: {}, calls: {}, error: '', observer: null,
     notice: '', unavailable: 0, unseen: 0, primed: false, fetching: null, timer: null, cost: null, disposition: null, stopped: false,
     stale: false, following: null, paused: null, followGeneration: 0, pendingOpen: null, pendingNoticed: null, opening: null, reconciled: 0, acted: false};
@@ -551,6 +551,8 @@ const LiveActivity = (() => {
     let behind = false;
     S.fetching = (async () => {
       try {
+        // The first read is the longest: what the page stands on is asked before it, and this waits for that BEHIND ms at most.
+        if (!S.primed) { await Data.afterOwn(BEHIND); if (S.stopped) return; }
         for (let pages = 0; pages < MAX_PAGES; pages++) {
           const query = new URLSearchParams({limit: String(LIMIT)});
           if (S.cursor) query.set('after', S.cursor);

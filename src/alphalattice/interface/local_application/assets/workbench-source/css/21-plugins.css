@@ -39,7 +39,7 @@ html body[data-page] #main .plugin-part > h2 { margin-bottom: var(--space-2); }
 .plugin-side .side-props > .kv > dd { text-align: right; white-space: normal; }
 .plugin-figure { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--space-4); padding: var(--space-5); border-radius: var(--radius-block); background: var(--ground); }
 .plugin-figure small { display: block; color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); }
-.plugin-figure p { width: fit-content; margin: var(--space-1) 0 0; padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--sheet); }
+.plugin-figure p { width: fit-content; margin: var(--space-1) 0 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--sheet); }
 .plugin-figure > .icon { display: none; color: var(--muted); }
 .plugin-answer { padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--sheet); }
 .answer-picture { display: block; width: 100%; max-width: calc(6 * var(--space-16)); height: auto; margin: var(--space-2) auto 0; overflow: visible; fill: currentColor; color: var(--accent); }

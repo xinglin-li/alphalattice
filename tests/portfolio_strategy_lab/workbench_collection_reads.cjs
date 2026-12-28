@@ -342,6 +342,15 @@ async function sharedWireSubscribers() {
     assert.equal(e.requests.length,2);
   }
 }
+// What the side and the head say is asked once nothing the page stands on is under way, or after the time it may wait.
+async function besidesWaitForThePagesOwn() {
+  const e=environment(),held=e.hold('/api/workbench/fixture',{own:true}),said=[];
+  const own=e.data.readShared('/api/workbench/fixture').then(()=>said.push('own')),waits=e.data.afterOwn().then(()=>said.push('after'));
+  await entered(held);for(let n=0;n<5;n++)await tick();
+  assert.deepEqual(said,[],'nothing is asked beside it');
+  await e.data.afterOwn(0);assert.deepEqual(said,[],'a wait ends at its bound');
+  held.release();await Promise.all([own,waits]);assert.deepEqual(said,['own','after']);
+}
 async function viewerLocaleOnTheWire() {
   const e=environment(), url='/api/fixture/positions';
   await e.data.connect();
@@ -577,6 +586,7 @@ async function servedWire(launch) {
   await selectedInternalReads();
   await sharedInternalReads();
   await sharedWireSubscribers();
+  await besidesWaitForThePagesOwn();
   await viewerLocaleOnTheWire();
   await independentWireInterpretation();
   await lastWireSubscriber();

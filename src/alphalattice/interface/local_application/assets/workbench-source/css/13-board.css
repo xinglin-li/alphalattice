@@ -150,7 +150,7 @@ html body[data-page] #main .is-thing .part-holds > p { max-width: none; }
 }
 .card-held > .ph { height: 100%; }
 .card-held > .ph:first-child { width: var(--lane-names); }
-.card-none { display: grid; place-content: center; justify-items: center; gap: var(--space-2); min-height: calc(var(--plot-high) + var(--space-16) + var(--space-1)); color: var(--muted); text-align: center; }
+.card-none { display: grid; place-content: center; justify-items: center; gap: var(--stack-control); min-height: calc(var(--plot-high) + var(--space-16) + var(--space-1)); color: var(--muted); text-align: center; }
 .card-none.is-failed { color: var(--warning); }
 .card-none > p { margin: 0; }
 /* As high as the industries beside it, while it is read and once it is drawn. */

@@ -8,6 +8,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+import yaml
 from packaging.version import Version
 
 from devtools.architecture.operation_registry import (
@@ -1115,3 +1116,17 @@ def test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows(
     monkeypatch.delenv(structural.SCAN_CACHE_ENV)
     assert kept == identity_closures.closure_sites(tree)  # the tree's own answer, with extra.py
     assert "src/alphalattice/foundation/feature_engine/extra.py" in kept[0].tracked_paths
+
+
+@pytest.mark.proves("testing.the_telemetry_page_says_what_its_source_says")
+def test_the_telemetry_page_says_what_its_source_says() -> None:
+    """The page is generated, and only a tool of CI's own generates it again: a sentence changed on
+    one side alone is told here. Upstream's spans are no sentence of ours."""
+    root = SCRIPT.parents[1]
+    source = yaml.safe_load((root / "config/telemetry/signals.yaml").read_text(encoding="utf-8"))
+    page = (root / "docs/public-source/telemetry.md").read_text(encoding="utf-8")
+    said = re.findall(r"^\| `([^`]+)` \| [^|]+ \| (.+) \|$", page, re.MULTILINE)
+
+    ours = {one["key"]: one["brief"] for one in source["attributes"]}
+    ours |= {one["type"]: " ".join(one["brief"].split()) for one in source["spans"]}
+    assert {name: words for name, words in said if not name.startswith("gen_ai.")} == ours

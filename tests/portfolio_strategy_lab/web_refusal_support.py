@@ -18,6 +18,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     OPERATION_ROUTES,
 )
 from alphalattice.control.research_program.authoring import document as authoring_document
+from alphalattice.control.workspace_runtime.mutation_gate import GateBusy
 from alphalattice.interface.local_application import call_span, native_setup, workbench_assets
 from alphalattice.interface.local_application.activity import (
     ACTIVITY_MAXIMUM_LIMIT,
@@ -441,7 +442,7 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
             ("POST", "/api/experiments/declaration"): (
                 {"experiment_yaml": "{}"},
                 "load_authoring_document",
-                None,
+                "EXPERIMENT_DECLARATION_CONVERT",
             ),
             ("GET", "/api/activity"): ({}, "read", None),
             ("GET", "/api/activity/external"): ({}, "read_external", None),
@@ -647,7 +648,9 @@ def over_loopback(live: Any, probe: RouteProbe) -> tuple[int, dict[str, Any]]:
         return loopback_request(connection, live, probe)
 
 
-def assert_owner_refusal(answer: dict[str, Any], case: RefusalCase) -> None:
+def assert_owner_refusal(
+    answer: dict[str, Any], case: RefusalCase, *, retry: dict[str, Any] | None = None
+) -> None:
     """Keep every owner's code and the exact catalogue words where declared."""
     code = answer.get("failure_code") or answer.get("refused")
     assert code == case.code and not untyped_failure(str(code)), (case.name, answer)
@@ -655,7 +658,10 @@ def assert_owner_refusal(answer: dict[str, Any], case: RefusalCase) -> None:
     if words:
         assert answer.get("status") == "REFUSED", (case.name, answer)
         assert answer.get("detail") == words["detail"], (case.name, answer, words)
-        if answer.get("next_action"):
+        if retry is not None:
+            assert answer.get("next_action") == "ASK_THE_SAME_QUESTION_AGAIN", (case.name, answer)
+            assert answer.get("next_requests") == {"again": retry}, (case.name, answer)
+        elif answer.get("next_action"):
             assert answer["next_action"] == words["next_action"], (case.name, answer, words)
         else:
             # A bound owner offer is the documented alternative to a manual action.
@@ -687,6 +693,12 @@ def inject_public_refusal(
             assert activation is owner and str(task_id) == probe.fields["task_id"]
 
         patch.setattr(target, "check_admission", admit_probe)
+        if case.code == GateBusy.code:
+            # A later holder snapshot is unrelated to the refused Task.
+            gate = live.operations.workspace_session.mutation_gate
+            patch.setattr(
+                gate, "holder", lambda: {"operation": "STRATEGY_ACTIVATE", "task_id": TASK}
+            )
 
     def raise_refusal(*args: Any, **kwargs: Any) -> Any:
         if owner is not None:
@@ -724,21 +736,31 @@ def exercise_matrix(
             label = (probe.key, case.name, probe.seam)
             assert counter["calls"] == 1, (label, "owner not reached", status, answer)
             assert live.web.application.routes[probe.key].handler is original_handler, label
-            # Native setup and Task Control publish these refusals as owner answers;
-            # other raised owner refusals keep the HTTP400 boundary.
+            # The dispatcher turns its writer refusal into a retry of the operation.
+            retry = (
+                {"operation": probe.operation, **probe.fields}
+                if case.code == GateBusy.code
+                and probe.seam in ACTIVATION_SEAMS | {"configure", "load_authoring_document"}
+                else None
+            )
+            # Native setup and Task Control also publish owner answers at this boundary.
             owner_returned = (
-                probe.seam == "admitted_session_project"
-                and isinstance(case.factory(), NativeBridgeError)
-            ) or (
-                probe.seam == "load_authoring_document"
-                and case.name in RETURNED_TASK_AUTHORITY_ERRORS
+                retry is not None
+                or (
+                    probe.seam == "admitted_session_project"
+                    and isinstance(case.factory(), NativeBridgeError)
+                )
+                or (
+                    probe.seam == "load_authoring_document"
+                    and case.name in RETURNED_TASK_AUTHORITY_ERRORS
+                )
             )
             assert status == (200 if owner_returned else expected_status), (
                 label,
                 status,
                 answer,
             )
-            assert_owner_refusal(answer, case)
+            assert_owner_refusal(answer, case, retry=retry)
 
 
 def exercise_registered_handler_matrix(
@@ -827,7 +849,7 @@ def exercise_observed_owner_matrix(
         query["after"] = [page["cursor"]]
     actual = Counter((item["phase"], item["failure_code"]) for item in recorded)
     expected = Counter(
-        [("FAILED", case.code) for case in preserved]
+        [("RETURNED" if case.code == GateBusy.code else "FAILED", case.code) for case in preserved]
         + [("RETURNED", case.code) for case in canonical]
     )
     assert actual == expected, (actual, expected)
