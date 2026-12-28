@@ -27,7 +27,7 @@ import pyarrow.compute as pc
 from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import project
+from alphalattice.foundation.data_layer import project, scripts
 from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical
 from alphalattice.foundation.data_layer.history_file_results import YEAR_OPENED, YEAR_SHOWN
 from alphalattice.foundation.data_layer.history_forward_record import BOOK
@@ -76,6 +76,7 @@ CARRIED: Final[Mapping[str, str]] = {
     "trial.registered": _HERE,
     "trial": _HERE,
     "trial.kept": _HERE,
+    scripts.COMPARED: _HERE,
     "artifact.produced": f"e.subject_id IN {_ARTIFACTS}",
     "artifact.collected": f"e.subject_id IN {_ARTIFACTS}",
     "result.recorded": f"e.subject_id IN {_ARTIFACTS}",
@@ -154,6 +155,8 @@ LEFT_OUT: Final[Mapping[str, str]] = {
             "worker.call",
             "product.operation",
             "cli.call",
+            scripts.BEGUN,
+            scripts.ENDED,
             "request.refused",
             "clock.correlated",
             "experience.read",

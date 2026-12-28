@@ -55,7 +55,7 @@ from alphalattice.foundation.data_layer.arrays import (
     _writing,
 )
 from alphalattice.foundation.data_layer.chain import canonical
-from alphalattice.foundation.data_layer.governance import TABLE
+from alphalattice.foundation.data_layer.governance import SCRIPT, TABLE
 from alphalattice.foundation.data_layer.log import drop as drop_lock
 from alphalattice.foundation.data_layer.log import hold as hold_lock
 from alphalattice.foundation.data_layer.panel_catalog import PART_KIND, panel_reconciliation
@@ -109,6 +109,7 @@ _MEANING: Final = {
     INPUT: "One file of a bound Factor input, kept once by its bytes.",
     BINDING: "A bound Factor input: its binding hash and its manifest's digest.",
     TABLE: "A table an agent's blocks made, kept once by its bytes.",
+    SCRIPT: "A script an agent ran, or what one printed, kept once by its bytes.",
 }
 
 

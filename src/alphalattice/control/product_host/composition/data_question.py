@@ -23,6 +23,7 @@ from alphalattice.control.product_host.composition.company_name_display import (
 from alphalattice.control.product_host.composition.company_reports import Company, bring_reports
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.maintenance.data_update import PROFILE
+from alphalattice.control.product_host.scripts import runs
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.evidence.alternative_evidence.sources.admission import files_permitted
 from alphalattice.foundation.data_layer import history
@@ -200,7 +201,8 @@ def read_sql(
     request: PortfolioResearchOperationRequest, operations: QuestionHost
 ) -> dict[str, object]:
     """One agent SELECT over the registered views, read only (`history.read_sql`); refused by
-    name, with the reader's own words on the statement."""
+    name, with the reader's own words on the statement. A script is told each column's type, since
+    it makes a table of the rows, where a day's text and a text like a day read the same."""
     assert request.experience_statement is not None
     try:
         found = history.read_sql(
@@ -213,6 +215,8 @@ def read_sql(
         return refused("experience.history_unavailable")
     statement = request.experience_statement
     resolved_input("experience_statement", statement, statement)
+    if not runs.asks():
+        del found["types"]
     return found
 
 

@@ -245,6 +245,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "._initialization_lock",
         "interface.local_application.client._PrintAllowance._lock",
         "interface.local_application.mcp_stdio._Resources.lock",
+        "interface.local_application.script_run._Kept._lock",
         "interface.local_application.shown_pages.ShownPages._changed",
         "interface.local_application.web._Server._handler_lock",
         "kernel.config.port._startup_lock",

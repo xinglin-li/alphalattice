@@ -845,7 +845,7 @@ less than a year is never turned into a yearly one. A company's row the pointer 
 under the row or over it and never on it: its name with its kinds, why it is held or went in one sentence, and the three facts
 the list has no column for. Nothing in the card is pressed; a press on the row opens all of it. When a work was done is said
 by how long ago, with the minute on its hover. What a list came to stands on the page, one part of it a press away;
-code, logs and file names stand on none, and an id in the details of a work alone. Nothing is bought or sold on a page: a weight is new, added to, cut or
+code, logs and file names stand on none but what an agent's own script printed, in its step of a work; an id in the details of a work alone. Nothing is bought or sold on a page: a weight is new, added to, cut or
 exited. One thing is coloured and the rest is grey. A page with nothing yet says in one line what will stand there and
 gives the sentence to say to the agent.
 Overview follows the strategy's answer with one row of three: the rebalance, the review, and the agent's own work, what

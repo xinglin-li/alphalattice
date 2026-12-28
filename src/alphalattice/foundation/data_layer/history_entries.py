@@ -21,7 +21,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     SCORECARDS,
     SESSIONS,
 )
-from alphalattice.foundation.data_layer.history_file_tries import FIRST_STARTS, METHOD
+from alphalattice.foundation.data_layer.history_file_tries import METHOD, STARTS
 from alphalattice.foundation.data_layer.history_work_facts import CONCLUDED
 from alphalattice.foundation.data_layer.log import HostLog
 
@@ -158,12 +158,13 @@ _DAY: Final = (
 """The update an entry's day is: its own Task, or the one of its goal that finished last, one of the
 strategies before a saved book's."""
 _PAGE: Final = (
-    f"WITH begun AS MATERIALIZED ({FIRST_STARTS.replace('= ?', f'= {_METHOD}')}),"
+    f"WITH begun AS MATERIALIZED ({STARTS.replace('?1', _METHOD)}),"
     f" {_ENTRIES}, {_PAGED}, {_TRIED}"
     " SELECT json_object("
     "'counts', (SELECT json_group_object(kind, held) FROM"
     " (SELECT kind, count(*) AS held FROM held GROUP BY kind)),"
-    " 'total', (SELECT count(*) FROM wanted), 'files_now', (SELECT count(*) FROM begun),"
+    " 'total', (SELECT count(*) FROM wanted), 'files_now',"
+    " (SELECT coalesce(sum(files), 0) FROM begun),"
     " 'reviews', (SELECT json_group_object(session, concluded) FROM (SELECT"
     " json_extract(b.target, '$.formation_session') AS session, max(json_extract(e.attrs,"
     " '$.publication') IN (SELECT json_extract(d.attrs, '$.review') FROM event d"

@@ -257,6 +257,48 @@ opens it: a CSV with Python's own library, a Parquet file with DuckDB. Days are 
 no value. A file holds up to 5,000,000 rows in the workspace's `output/taken` folder; it is yours,
 and nothing deletes it. Factors are not here: `strategy days` writes them, up to a year ago.
 
+## Use these commands from a script of your own
+
+Your agent writes a Python file that calls these commands as functions, mixes their answers with
+any library it has, and runs it with one command:
+
+```python
+# spread.py
+from alphalattice import script
+
+prices = script.data_take(names=["JPM", "BAC", "WFC"], first_day="2022-01-03")
+closes = prices.pivot(index="day", columns="symbol", values="close")
+print(closes.pct_change().corr())
+for name in ("JPM", "BAC", "WFC"):
+    print(name, script.analyze_look(name, since="2025-01-02")["lacks"])
+```
+
+```
+alphalattice script run spread.py
+```
+
+A command's words joined by `_` are its function: `analyze look` is `script.analyze_look`, and
+its options are the arguments. `help(script.analyze_look)` lists them and `dir(script)` lists every
+function. An answer is a dict; `data_ask` and `data_take` give a pandas table, whose numbers are never
+rounded: a decimal of more than 15 digits is a `decimal.Decimal`. A refusal raises
+`script.Refused`, with its `code`, its `words` and its `next_step`. What starts work, waits, writes
+or needs your yes is no function: it is typed.
+
+The file runs on your computer as any program your agent starts there, with the libraries this
+installation has. Each call is recorded and counted as if it had been typed, a look at a return
+ahead among them, and one process makes at most 1,000. The research's page shows the run with what
+it printed.
+
+Trying many versions of an idea in a script and judging the best one is luck until it is counted.
+Where a script of a research read prices, `strategy judge` asks how many versions the scripts
+compared, and counts them among the tries:
+
+```
+alphalattice strategy judge best --idea "..." --label "..." --chance 0.3 --tried-in-scripts 500
+```
+
+The number is your agent's word, and the answer says so. It is 0 where the scripts chose nothing.
+
 ## Put a question of your own in steps
 
 `analyze table` takes the rows of one SELECT, works on them in steps, and says what came

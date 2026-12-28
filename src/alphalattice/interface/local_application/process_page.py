@@ -106,6 +106,7 @@ _DOES: Final[Mapping[str, str]] = {
         ("goal submit", "goal abandon", "goal export", "book export", "result export"), "deliver"
     ),
     "experience record": "lesson",
+    "script run": "script",
 }
 """What a call does, by its command: the name of the step it belongs to."""
 _LOOKS: Final = frozenset(
@@ -170,6 +171,7 @@ _TILE: Final[Mapping[str, str]] = {
     "finding": "note",
     "deliver": "work",
     "lesson": "note",
+    "script": "script",
     "other": "other",
 }
 """What kind of thing a step is: the tile its row carries."""
@@ -265,6 +267,8 @@ def lost_steps(calls: Iterable[Mapping[str, Any]]) -> list[Lost]:
     for call in calls:
         if call["conversation"] is None or call["ended_us"] is None:
             continue
+        if call["name"] == "script run":  # one that failed is a file being written, not refused
+            continue
         refused = runs[call["conversation"], _operation(call)]
         if call["exit_code"] in _REFUSED:
             refused.append(call)
@@ -335,7 +339,8 @@ class ProcessPage:
             language: The language of the words; an author's stay as written.
         """
         self.work, self.kept, self.told, self.language = work, kept, told, language
-        self.calls: Sequence[Mapping[str, Any]] = () if trace is None else trace["calls"]
+        calls: Sequence[Mapping[str, Any]] = () if trace is None else trace["calls"]
+        self.calls = _scripts_as_one(calls, {one["run"]: one for one in kept["scripts"]})
         self.lost = lost_steps(self.calls)
         self.at: dict[str, _Step] = {}
         self.tried = self._tried()
@@ -515,6 +520,7 @@ class ProcessPage:
             "questions": self._questions,
             "deliver": self._deliver,
             "lesson": self._lesson,
+            "script": self._scripts,
         }
         if (told := tells.get(does)) is not None:
             told(step, calls)
@@ -575,6 +581,9 @@ class ProcessPage:
         if one["chance"] is not None:
             chance = {"label": self._word("fact.chance"), "value": f"{100 * one['chance']:.0f}%"}
             facts.append(chance)
+        if one["scripts"] is not None:
+            tried = {"label": self._word("fact.scripts"), "value": _figure(one["scripts"])}
+            facts.append(tried)
         if facts:
             step.takes.append({"facts": facts})
         if one["lead"] is not None:
@@ -775,6 +784,31 @@ class ProcessPage:
                 lines = [str(one["lesson"] if isinstance(one, dict) else one) for one in held]
                 step.gives.append(self._said("\n".join(lines), self._word("agent")))
 
+    def _scripts(self, step: _Step, calls: Sequence[Mapping[str, Any]]) -> None:
+        """Each run of a file of the agent's own: how it ended, how many calls it made and what it
+        printed. Its code stands on no page: `record show` gives it to an agent."""
+        gone = None if self.work.ended_us is None else 0  # nothing runs on past its work
+        ran = {call["span_id"]: call["ended_us"] or gone for call in calls}
+        for run in self.kept["scripts"]:
+            if run["run"] not in ran:
+                continue
+            ended = run["ended_us"] or ran[run["run"]]
+            ended = None if ended is None else max(ended, run["began_us"])
+            name = str(run["name"]).removesuffix(".py")
+            one = _Step(f"{run['run']}-run", name, "script", run["began_us"], ended)
+            one.more = self._word("more.calls", n=run["calls"])
+            how = {None: "stopped", 0: "whole"}.get(run["exit_code"], "error")
+            if ended is not None and how != "whole":
+                one.state = "failed"
+            facts = {"calls": _figure(run["calls"]), "end": self._word(f"script.{how}")}
+            told = [{"label": self._word(f"fact.{k}"), "value": v} for k, v in facts.items()]
+            one.gives.append({"facts": told})
+            if run["printed"]:
+                one.gives.append({"printed": True, "text": run["printed"]})
+            elif run["exit_code"] is not None and run["printed"] is None:
+                one.gives.append(self._said(self._word("not_kept"), None))
+            step.under.append(one)
+
     def _said(self, words: str, who: str | None, *, person: bool = False) -> dict[str, Any]:
         return {"text": by_name(words), "who": who, "person": person}
 
@@ -895,6 +929,30 @@ class ProcessPage:
             step = next(one for one in every if one.key.endswith(f"-{adopted[0]}"))
             lines.append((step, self._word("next.adopted", n=len(adopted))))
         return [{"step": step.key, "said": said} for step, said in lines[:_NEXT]]
+
+
+def _scripts_as_one(
+    calls: Sequence[Mapping[str, Any]], runs: Mapping[str, Mapping[str, Any]]
+) -> list[Mapping[str, Any]]:
+    """The calls with each script's own in its one. A script that was stopped never says so: it had
+    ended once its agent went on to another call, at the last thing it is known to have done."""
+    inner: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    outer: list[Mapping[str, Any]] = []
+    for call in calls:
+        (inner[call["parent_span_id"]] if call["parent_span_id"] in runs else outer).append(call)
+    last = {call["conversation"]: call["started_us"] for call in outer}
+    found: list[Mapping[str, Any]] = []
+    for call in outer:
+        began = call["started_us"]
+        if (
+            call["span_id"] in runs
+            and call["ended_us"] is None
+            and last[call["conversation"]] > began
+        ):
+            did = [one["ended_us"] or one["started_us"] for one in inner[call["span_id"]]]
+            call = {**call, "ended_us": max([began, *did])}
+        found.append(call)
+    return found
 
 
 def _lasted(step: _Step) -> int:

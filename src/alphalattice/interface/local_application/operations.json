@@ -955,6 +955,7 @@
   "task_id": "The Task, by its id.",
   "tasks_running": "`auto`, or how many Tasks that may run beside others run at once, within the budget.",
   "tasks_waiting": "`auto`, or how many Tasks may wait behind the running one; `auto` gives one place per four processors, at least the 3 a first day's own Tasks can need at once.",
+  "tried_in_scripts": "How many versions your scripts compared before this file was chosen, 0 where they chose nothing.",
   "tryout_ranking_hash": "The five-minute trial's exact illustrative ranking, as filled by its offered request.",
   "update_plan_hash": "An update plan, by the hash its PLAN answered.",
   "update_publication_hash": "The Portfolio update's publication a book comes from.",
@@ -2847,7 +2848,8 @@
     "strategy_considered",
     "strategy_file",
     "strategy_idea",
-    "strategy_label"
+    "strategy_label",
+    "tried_in_scripts"
    ],
    "required": [
     "strategy_file"
@@ -3233,6 +3235,7 @@
   "task_id": "task",
   "tasks_running": "running",
   "tasks_waiting": "queue",
+  "tried_in_scripts": "tried-in-scripts",
   "tryout_ranking_hash": "tryout-ranking",
   "update_plan_hash": "plan",
   "update_publication_hash": "update-publication",
@@ -3364,6 +3367,10 @@
     [
      "analyze",
      "One question about a share, an index, a Sector, a strategy or the book."
+    ],
+    [
+     "script",
+     "A Python file of your own that calls these commands as functions."
     ]
    ]
   ],
@@ -3657,6 +3664,7 @@
   "status_section": "one of storage",
   "strategy_chance": "from 0 to 1",
   "table_format": "one of csv, parquet",
+  "tried_in_scripts": "from 0 to 1000000",
   "view_last_days": "from 1 to 3660",
   "wait_seconds": "above 0 to 20",
   "window_limit": "from 1 to 4096"
@@ -5177,6 +5185,11 @@
     "kind": "id"
    }
   ],
+  "tried_in_scripts": [
+   {
+    "kind": "integer"
+   }
+  ],
   "tryout_ranking_hash": [
    {
     "kind": "id"
@@ -6092,6 +6105,9 @@
   ],
   "tasks_waiting": [
    "string"
+  ],
+  "tried_in_scripts": [
+   "integer"
   ],
   "tryout_ranking_hash": [
    "string"

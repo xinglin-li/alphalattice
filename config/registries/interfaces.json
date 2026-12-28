@@ -5763,7 +5763,8 @@
             "strategy_considered",
             "strategy_file",
             "strategy_idea",
-            "strategy_label"
+            "strategy_label",
+            "tried_in_scripts"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [

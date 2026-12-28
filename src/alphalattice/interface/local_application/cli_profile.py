@@ -318,6 +318,12 @@ LOCAL_COMMANDS = (
         offline=True,
     ),
     LocalCommand(
+        ("script", "run"),
+        "Run a Python file of your own that calls these commands as functions "
+        "(`from alphalattice import script`), as one step of the work: each call is counted as if "
+        "typed, and what the file printed is kept.",
+    ),
+    LocalCommand(
         ("session", "bind"),
         "Ask the workspace Host to bind this agent session in its exact project: "
         "its commands and its own specialists' may then leave --workspace out. Hook trust and "

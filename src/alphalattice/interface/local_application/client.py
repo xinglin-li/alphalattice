@@ -387,6 +387,10 @@ class LocalResearchClient:
         """
         return self.request({"operation": "EVENT_DECLARE", "event": document})
 
+    def request_at(self, path: str, document: dict[str, Any]) -> dict[str, Any]:
+        """Send what a local command tells the Host at a route of its own."""
+        return self._exchange(path, document)[0]
+
     def workbench_link(self) -> dict[str, Any]:
         """Read the serving Host's fresh Workbench offer."""
         return self._exchange(WORKBENCH_LINK_PATH, {})[0]

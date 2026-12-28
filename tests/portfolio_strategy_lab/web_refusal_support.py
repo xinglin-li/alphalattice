@@ -28,6 +28,7 @@ from alphalattice.interface.local_application.cli_contract import (
     AGENT_VENDOR_HEADER,
     CLIENT_HEADER,
     INSTANCE_HEADER,
+    SCRIPT_PATH,
     SECTOR_DEVELOPMENT_PUBLISH_PATH,
     WORKBENCH_LINK_PATH,
     WORKBENCH_OPEN_PATH,
@@ -235,6 +236,7 @@ PUBLIC_SEAMS = frozenset(
         "today",
         "day_report",
         "listing",
+        "told",
         "token_urlsafe",
         "Owners",
         "read_compared",
@@ -454,6 +456,7 @@ def registered_route_probes(live: Any) -> tuple[RouteProbe, ...]:
                 None,
             ),
             ("POST", call_span.CALL_PATH): ({"ended_us": 2, "exit_code": 0}, "record", None),
+            ("POST", SCRIPT_PATH): ({"exit_code": 0, "printed": ""}, "told", None),
             ("POST", SECTOR_DEVELOPMENT_PUBLISH_PATH): (
                 {
                     "causal_outcome_snapshot_hash": HASH,
@@ -507,6 +510,10 @@ def public_seam(live: Any, seam: str) -> tuple[Any, str, Any | None]:
         return native_setup, seam, None
     if seam == "record":  # a CLI call's end, recorded in the Host's history
         return call_span, seam, None
+    if seam == "told":  # a script's beginning or end
+        from alphalattice.control.product_host.scripts import runs
+
+        return runs, seam, None
     if seam in {"read_workbench_companies", "read_workbench_company"}:
         from alphalattice.control.product_host.composition import company_days
 

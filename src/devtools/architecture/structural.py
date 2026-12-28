@@ -4072,8 +4072,7 @@ def _logical_module_name(module: str) -> str:
     if parts[:3] == ["alphalattice", "kernel", "resources"]:
         # The shipped product resources keep their existing logical package ID.
         parts = ["kernel_resources", *parts[3:]]
-    elif len(parts) >= 2 and parts[0] == "alphalattice" and parts[1] in {"tools", "methods"}:
-        # One package that holds every tool's folder, or every method's record, not a group.
+    elif len(parts) >= 2 and parts[0] == "alphalattice" and parts[1] in _WHOLE_PACKAGES:
         parts = parts[1:]
     elif len(parts) >= 3 and parts[0] == "alphalattice" and parts[1] in _PHYSICAL_NAMESPACE_GROUPS:
         parts = parts[2:]
@@ -4082,6 +4081,8 @@ def _logical_module_name(module: str) -> str:
     return ".".join(parts)
 
 
+_WHOLE_PACKAGES = frozenset({"tools", "methods", "script"})
+"""One package each, not a group: the tools, the methods' records and a script's functions."""
 _DEVTOOLS_PACKAGES = {
     "architecture": "playpen_governance",
     "evaluation": "evaluation",

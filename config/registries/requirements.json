@@ -1073,6 +1073,13 @@
       "layer": "integration",
       "seconds": 5
     },
+    "composition.a_file_a_script_chose_is_judged_with_the_versions_it_beat": {
+      "description": "If the best of five hundred versions were judged as the only one, luck would pass for skill.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 8,
+      "lower_layer": "A script's calls, the entry and its scorecard cross a real Host and its log."
+    },
     "composition.a_file_is_entered_judged_and_read_back_by_one_command": {
       "description": "If a file could be judged without an entry, or the same bytes be judged twice, the count that sets the bar would be wrong and luck would be called better.",
       "owner": "alphalattice.control.product_host.composition",
@@ -1943,6 +1950,12 @@
       "seconds": 10,
       "lower_layer": "Publishing a chunk admits its rows to the Host catalog, which needs an open history with its SQLite log and DuckDB lake."
     },
+    "data_layer.a_key_in_a_scripts_text_is_never_kept": {
+      "description": "A script or its print may hold a provider's key; kept as it stands, the key would be in the store and in every backup.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_lake_scan_holds_files_by_thread": {
       "description": "A DuckDB session over the lake scans a table of many small Parquet files holding open about one file per thread, never one per file, so a process stays within macOS's default 256 descriptors however many files admissions leave.",
       "owner": "alphalattice.foundation.data_layer",
@@ -2162,6 +2175,13 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 5
+    },
+    "data_layer.a_script_is_kept_with_its_print_and_settled_once": {
+      "description": "If the prices a script read could be forgotten before its agent says how many versions it compared, a pick among hundreds would be judged as one.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The run, its calls and the try that settles them are rows of a real log."
     },
     "data_layer.a_source_supersedes_only_with_a_later_write": {
       "description": "StorePort writes a closed interval's two versions and supersedes a held bar only with a source write after its value's last write, which a same-value write moves without a version.",
@@ -5545,6 +5565,19 @@
     },
     "local_application.a_saved_answer_is_searched_line_by_line": {
       "description": "If a saved answer stood on one line of megabytes, an agent's search over it would run for minutes.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_script_runs_as_one_step_of_the_work": {
+      "description": "If a script's calls were lost, or it outlived its command, nobody could say what a result rests on.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "The file, its threads and its own child are real processes that call a real Host, whose log says what each did."
+    },
+    "local_application.a_scripts_print_is_kept_within_a_bound": {
+      "description": "If a long print were kept whole it would fill the store, and if it were cut without a word its reader would take a part for all.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -10060,6 +10093,25 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "Execution and verification share real persisted return chunks, the return manifest and the Risk input binding."
+    },
+    "script.a_script_has_the_command_lines_own_functions": {
+      "description": "If a script's functions were a second list, a new command would be missing there and one that starts work or needs the person's yes could be called without either.",
+      "owner": "alphalattice.script",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "script.a_scripts_call_sends_a_request_and_gives_a_table": {
+      "description": "If a call sent a day or a name in another form than the typed command, or gave back a table cut short, a script would compute on something other than what was asked.",
+      "owner": "alphalattice.script",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "script.no_number_is_rounded_on_either_road": {
+      "description": "If a sum of volumes or a long decimal came through a float, a script would compare and rank values its question never gave, and otherwise by rows than by a file.",
+      "owner": "alphalattice.script",
+      "layer": "integration",
+      "lower_layer": "DuckDB itself gives each type and writes the file whose numbers are compared, so a unit test, which opens no engine, would prove only its own stand-in.",
+      "seconds": 1
     },
     "sector_research.every_declared_method_keeps_the_adapter_contract": {
       "description": "Every Sector method the entry points declare loads to an adapter with a BLAKE3 binding whose one frozen recipe a catalog seals.",

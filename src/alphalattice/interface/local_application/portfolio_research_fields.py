@@ -543,6 +543,7 @@ requirements = {
                 "changed_from",
                 "strategy_change",
                 "strategy_considered",
+                "tried_in_scripts",
                 "person_sentence",
             }
         ),

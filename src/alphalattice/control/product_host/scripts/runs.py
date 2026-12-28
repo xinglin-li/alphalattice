@@ -1,0 +1,71 @@
+"""What an agent's scripts leave at the Host: each run's file and print, and what it owes a judge.
+
+`alphalattice script run` tells the Host of its run before the file's first line and after its last.
+The run belongs to the goal its session works for, or else to the session, as a look ahead does."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any, Protocol
+
+from alphalattice.foundation.data_layer import history, scripts
+from alphalattice.interface.local_application.call_span import REQUEST_CALL
+from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, SCRIPT_PATH
+
+if TYPE_CHECKING:
+    from alphalattice.interface.local_application.web import LocalWebApplication
+
+
+class _Host(Protocol):
+    @property
+    def goals(self) -> Any: ...
+
+
+def work_of(host: _Host) -> tuple[str | None, str]:
+    """The goal the request works for, None where it has none, and its session."""
+    sent = REQUEST_PROVENANCE.get()
+    goal = host.goals.attributed_goal(sent)
+    named = sent is not None and sent.session
+    session = f"{sent.vendor}:{sent.session}" if named else "unnamed"
+    return None if goal is None else str(goal.goal_id), session
+
+
+def asks() -> bool:
+    """Whether the request is a call a script made: its run is what the call stands under."""
+    call, opened = REQUEST_CALL.get(), history.opened_log()
+    if call is None or call.parent is None or opened is None:
+        return False
+    return scripts.begun(*opened, call.parent)
+
+
+def serve_script_runs(web: LocalWebApplication, host: _Host) -> None:
+    """Hear of each run's beginning and end."""
+
+    @web.route("POST", SCRIPT_PATH, external_client=True)
+    def script_told(_query: Mapping[str, list[str]], payload: dict[str, Any]) -> object:
+        return told(host, payload)
+
+
+def told(host: _Host, payload: Mapping[str, Any]) -> dict[str, object]:
+    """Keep a run's beginning (`name`, `text`) or its end (`exit_code`, `printed`)."""
+    call, opened = REQUEST_CALL.get(), history.opened_log()
+    if call is None or call.command != "script run":
+        raise ValueError("local_web.call_context_missing")
+    if opened is None:
+        raise ValueError("experience.history_unavailable")
+    log, workspace = opened
+    store = log, history.data_root(), workspace, call.span
+    goal, session = work_of(host)
+    held = goal is not None
+    match payload:
+        case {"name": str(name), "text": str(text)}:
+            by = goal or session
+            scripts.begin(*store, trace=call.trace, by=by, held=held, name=name, text=text)
+        case {"exit_code": int(code), "printed": str(printed)}:
+            scripts.end(*store, held=held, code=code, printed=printed)
+        case _:
+            raise ValueError("local_web.call_end_invalid")
+    return {"status": "RECORDED"}
+
+
+__all__ = ["asks", "serve_script_runs", "told", "work_of"]

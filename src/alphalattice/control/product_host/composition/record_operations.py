@@ -30,7 +30,7 @@ from alphalattice.control.product_host.composition.strategy_scorecards import (
     version_names,
 )
 from alphalattice.control.product_host.composition.task_kinds import PORTFOLIO_UPDATE_TASK_KIND
-from alphalattice.control.product_host.composition.work_process import process_of
+from alphalattice.control.product_host.composition.work_process import process_of, scripts_of
 from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
     session_work_operation,
@@ -537,6 +537,8 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
     body = row | _rest(log, entry, goal, row, page, language, host.workspace_session.workspace)
     body |= _about(log, entry, goal, body["rests_on"], host)
     body |= _weighed(entry, page, body["tries_list"], host.workspace_session.workspace, language)
+    if goal is not None and not (faced or export) and (ran := scripts_of(host, goal)):
+        body["scripts"] = ran
     if goal is not None:
         reviews = [ref.request.get("review_publication_hash") for ref in goal.references]
         for review in dict.fromkeys(filter(None, reviews)):

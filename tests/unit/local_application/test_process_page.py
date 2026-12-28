@@ -22,7 +22,8 @@ TEST_SOURCE = "src/alphalattice/interface/local_application/process_page.py"
 
 S = 1_000_000
 NOTHING: dict[str, list[Any]] = {
-    name: [] for name in ("tasks", "tries", "answers", "handed", "asked", "notes", "refused")
+    name: []
+    for name in ("tasks", "tries", "answers", "handed", "asked", "notes", "refused", "scripts")
 }
 READS = dict.fromkeys(
     ("companies", "days", "first", "last", "ahead", "model", "held", "factors"), None
@@ -33,6 +34,7 @@ def call(name: str, began: int, ended: int | None, code: int = 0, **more: Any) -
     """One call of the program, from one second of the work to another."""
     at = f"{name} {began}"
     own = {"trace_id": at, "span_id": at, "conversation": "c1", "name": name, "steps": []}
+    own["parent_span_id"] = None
     times = {"started_us": began * S, "ended_us": None if ended is None else ended * S}
     return own | times | {"exit_code": None if ended is None else code} | more
 
@@ -51,7 +53,7 @@ def tried(name: str, began: int, ended: int, lead: float | None = 0.05) -> list[
     word = "passed" if lead else "stopped"
     named = {"name": name, "change": "Fewer names", "left": "Too little", "lead": lead}
     return [
-        {"trial": name, "state": "completed", "chance": 0.4} | times,
+        {"trial": name, "state": "completed", "chance": 0.4, "scripts": None} | times,
         {"trial": name, "word": word} | named,
     ]
 
@@ -455,3 +457,49 @@ def test_a_call_that_never_answered_runs_only_while_its_work_does(ended: int | N
     state = ("running", None) if ended is None else ("done", 4.0)
     assert (step["state"], step["seconds"]) == state
     assert root["state"] == ("running" if ended is None else "done")
+
+
+def ran(call_of: Mapping[str, Any], name: str, code: int | None, printed: str | None) -> Any:
+    """A script's run as the log keeps it, under the call that ran it."""
+    ended = None if code is None else call_of["ended_us"]
+    own = {"run": call_of["span_id"], "name": name, "code": "SECRET = 1", "calls": 2}
+    return (
+        own
+        | {"exit_code": code, "printed": printed, "began_us": call_of["started_us"]}
+        | {"ended_us": ended}
+    )
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+@pytest.mark.parametrize("ended", [100, None], ids=["the-work-ended", "the-work-goes-on"])
+def test_a_script_is_one_step_with_its_print_and_never_its_code(ended: int | None) -> None:
+    """Its calls stand in it, a refused one among them, and are no steps beside it. One that was
+    stopped ended at the last thing it did, once its agent went on."""
+    whole, bad, killed = (
+        call("script run", 10, 20),
+        call("script run", 21, 25, 2),
+        call("script run", 30, None),
+    )
+    inside = [
+        call("analyze look", 11 + at, 12 + at, at, parent_span_id=whole["span_id"])
+        for at in range(2)
+    ]
+    last = call("data ask", 40, 44, parent_span_id=killed["span_id"])
+    runs = [
+        ran(whole, "pairs.py", 0, "a  b\n1  2\n"),
+        ran(bad, "typo.py", 1, "NameError"),
+        ran(killed, "long.py", None, None),
+    ]
+    calls = [whole, *inside, bad, killed, last, call("goal note", 50, 51)]
+
+    answer = page(calls, ended=ended, scripts=runs).answer()
+
+    under = [(1, "Scripts run", 34.0, "")]
+    under += [(2, "pairs", 10.0, "calls: 2"), (2, "typo", 4.0, "calls: 2")]
+    assert tree(answer)[2:6] == [*under, (2, "long", 14.0, "calls: 2")]
+    steps = {step["name"]: step for step in answer["steps"]}
+    assert [steps[name]["state"] for name in ("pairs", "typo", "long")] == ["done"] + 2 * ["failed"]
+    ends = [steps[name]["gives"][0]["facts"][1]["value"] for name in ("pairs", "typo", "long")]
+    assert ends == ["Completed", "Ended with an error", "Not finished"]
+    assert steps["pairs"]["gives"][1:] == [{"printed": True, "text": "a  b\n1  2\n", "cut": False}]
+    assert "SECRET" not in str(answer) and answer["lost"] == []

@@ -24,6 +24,7 @@ TABLED: Final = {
     "alphalattice.foundation.data_layer.history_startup": ("STEPS", "FACTS"),
     "alphalattice.foundation.data_layer.history_work_facts": ("_DEFINITIONS",),
     "alphalattice.foundation.data_layer.log": (),  # a later version of a kind that is registered
+    "alphalattice.foundation.data_layer.scripts": ("_DEFINITIONS",),
     "alphalattice.foundation.data_layer.upgrade": ("PROGRESS", "INPUT_FACTS"),
     "alphalattice.foundation.market_data_ops.storage.world": ("UNIVERSE_EVENTS",),
 }

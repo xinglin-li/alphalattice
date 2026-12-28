@@ -1964,6 +1964,9 @@ def build_local_web_application(
         from ..workbench.shown import serve_shown_pages  # lazy: a served Host alone
 
         serve_shown_pages(web, activity, operations)
+    from ..scripts.runs import serve_script_runs  # lazy: a served Host alone
+
+    serve_script_runs(web, operations)
     _native_session_routes(web, operations)
     session = operations.workspace_session
     mount_sector_development_publish(web, session.workspace, session.mutation_gate)

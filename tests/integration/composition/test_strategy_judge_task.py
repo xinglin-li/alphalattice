@@ -26,7 +26,7 @@ from threading import Barrier
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import ANY
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import numpy as np
 import pytest
@@ -34,7 +34,9 @@ import yaml
 from threadpoolctl import threadpool_limits
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.control.product_host.composition import (
+    data_question,
     strategy_documents,
     strategy_judge_task,
 )
@@ -53,7 +55,7 @@ from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
-from alphalattice.foundation.data_layer import history, tables
+from alphalattice.foundation.data_layer import history, scripts, tables
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
@@ -315,6 +317,53 @@ class TestOnOneHost:
 
         assert (answer["status"], answer["failure_code"]) == ("REFUSED", code)
         assert "task_id" not in answer
+
+    @pytest.mark.proves("composition.a_file_a_script_chose_is_judged_with_the_versions_it_beat")
+    def test_a_file_a_script_chose_is_judged_with_the_versions_it_beat(
+        self, live: LocalPortfolioWebSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Without the number nothing is entered, and 0 is one; with it, the file is judged as
+        after so many, its answer says whose word that is, and the next file is not asked for it."""
+        session = str(uuid4())
+        monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
+        # this market's list names no source, as no real one does
+        monkeypatch.setattr(data_question, "told", lambda *_: None)
+        answers_here(monkeypatch, equal)
+        client = asking(live, None)
+        written(live, "chosen", f"    # by a script\n{EQUAL}")
+
+        def script_asked_for_prices() -> None:
+            """What a script's run and its one call leave (`test_script_run` runs such a file)."""
+            log, workspace = ledger()
+            run, trace = uuid4().hex[:16], uuid4().hex
+            whose = {"trace": trace, "by": f"claude-code:{session}", "held": False}
+            text = {"name": "search.py", "text": "script.data_ask(...)"}
+            scripts.begin(log, history.data_root(), workspace, run, **whose, **text)
+            call = {"phase": "started", "trace": trace, "parent_span": run, "workspace": workspace}
+            asked = {telemetry.COMMAND: "data ask"}
+            log.record(telemetry.SPAN_CLI_CALL, ("cli", None), asked, **call)
+
+        def judged(**more: object) -> Mapping[str, Any]:
+            asked = {"operation": "STRATEGY_JUDGE", "strategy_file": "chosen"} | ENTRY
+            return client.request(asked | more)
+
+        def tried() -> int:
+            return counted(ledger()[0]).files
+
+        before, owed = tried(), "strategy_judge.script_tries_needed"
+        script_asked_for_prices()
+        assert judged()["failure_code"] == owed and tried() == before
+        # an entry that is wrong for another reason has got past the question
+        wrong = {"strategy_label": "a label\nof two lines"}
+        assert judged(tried_in_scripts=0, **wrong)["failure_code"] != owed
+
+        status = finished(live, judged(tried_in_scripts=500))
+        assert stopped(status) is None
+        card = status["scorecard"]
+        assert card["files_tried"]["when_judged"] == before + 501 == tried()
+        assert card["files_tried"]["in_scripts_as_agent_said"] == 500
+        assert "500" in card["in_words"][-1]
+        assert judged(**wrong)["failure_code"] != owed
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_file_is_entered_judged_once_and_read_back(

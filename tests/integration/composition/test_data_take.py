@@ -6,19 +6,24 @@ A real reading process, its log and its catalog write the file, so no unit test 
 from __future__ import annotations
 
 import csv
+import json
 import os
 import threading
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
+import duckdb
+import pandas as pd
 import pytest
 
 from alphalattice.control.product_host.composition import data_question, data_take
 from alphalattice.control.product_host.composition.data_question import Brought
-from alphalattice.foundation.data_layer import create_data_root, history, history_runtime
+from alphalattice.foundation.data_layer import create_data_root, history, history_runtime, sql_read
+from alphalattice.script import tables
 from tests.integration.data_layer.test_reading import _market
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/data_take.py"
@@ -155,3 +160,43 @@ def test_a_take_stopped_while_it_writes_leaves_no_file_and_the_next_one_answers(
     history_runtime.release_log_reader()  # as a Host that starts again finds it
     answer = _take(host, experience_statement="SELECT 1 AS n")
     assert answer["rows"] == 1 and _standing(host) == [Path(answer["file"]).name]
+
+
+ODD = 2**53 + 1
+"""The first whole number a float does not hold."""
+
+
+@pytest.mark.proves("script.no_number_is_rounded_on_either_road")
+def test_no_number_is_rounded_whether_it_comes_in_rows_or_in_a_file(tmp_path: Path) -> None:
+    """Each type a SELECT gives, beside another value and beside a missing one, in value and in
+    type."""
+    whole, wide = f"{ODD}::HUGEINT", f"{2**70 + 1}::HUGEINT"
+    expected = {
+        whole: (ODD, "int64", "Int64"),
+        wide: (2**70 + 1, "object", "object"),
+        f"{ODD}::UHUGEINT": (ODD, "int64", "Int64"),
+        f"-{ODD}::BIGINT": (-ODD, "int64", "Int64"),
+        f"{2**64 - 1}::UBIGINT": (2**64 - 1, "object", "object"),
+        "'12345678901.2345'::DECIMAL(15,4)": (12345678901.2345, "float64", "float64"),
+        "'12345678901234567890.0123456789'::DECIMAL(30,10)": (
+            Decimal("12345678901234567890.0123456789"), "object", "object"),
+        f"[{whole}, NULL]": ([ODD, None], "object", "object"),
+    }  # fmt: skip
+    chosen = ", ".join(f'{one} AS "{at}"' for at, one in enumerate(expected))
+    con, file = duckdb.connect(), tmp_path / "taken.parquet"
+
+    for beside in ("1", "NULL"):
+        others = ", ".join("[1]" if one.startswith("[") else beside for one in expected)
+        statement = f"SELECT {chosen} UNION ALL SELECT {others}"
+        asked = json.loads(json.dumps(sql_read.answer(con, statement=statement, root=tmp_path)))
+        sql_read.take(con, statement=statement, file=file, parquet=True)
+        for made_of in (asked, {"file": str(file)}):
+            table = tables.table(made_of).sort_values("0", ascending=False)
+            for at, (exact, alone, missing) in enumerate(expected.values()):
+                kind = alone if beside == "1" else missing
+                column = table[str(at)]
+                first = [*column.iloc[0]] if isinstance(exact, list) else column.iloc[0]
+                assert (str(column.dtype), first) == (kind, exact), (at, beside)
+                assert type(first) is type(exact) or not isinstance(first, Decimal)
+                if at < len(expected) - 1:
+                    assert column.iloc[1] == 1 if beside == "1" else pd.isna(column.iloc[1])

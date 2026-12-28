@@ -12,16 +12,17 @@ from __future__ import annotations
 
 import json
 from bisect import bisect_right
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import dataclass
+from itertools import accumulate
 from operator import itemgetter
 from typing import Any, Final, NamedTuple
 
 from alphalattice.foundation.data_layer import project
 from alphalattice.foundation.data_layer.history_file_results import TryResult, try_result
 from alphalattice.foundation.data_layer.history_file_tries import (
-    FIRST_STARTS,
     METHOD,
+    STARTS,
     require_goal,
 )
 from alphalattice.foundation.data_layer.history_studies import Study, studies
@@ -35,7 +36,7 @@ _QUESTION: Final = (
     " LEFT JOIN event_text x ON x.seq = e.seq WHERE g.goal_id = ?"
 )
 """A goal's title and question as they stood at an event, and when it was opened."""
-_BEGUN: Final = f"SELECT json_group_array(seq) FROM ({FIRST_STARTS})"
+_BEGUN: Final = f"SELECT json_group_array(json_array(seq, files)) FROM ({STARTS})"
 _TRIES: Final = (
     "SELECT json_group_array(json_object("
     "'trial_id', t.trial_id, 'file', json_extract(r.params, '$.file'),"
@@ -152,7 +153,7 @@ def research(
         ).fetchone()[0]
         require_goal(con, workspace, goal, until)
         method = project.lineage(con, "method", METHOD)
-        begun = sorted(json.loads(con.execute(_BEGUN, (method,)).fetchone()[0]))
+        begun = begun_by(json.loads(con.execute(_BEGUN, (method,)).fetchone()[0]))
         asked = json.loads(con.execute(_TRIES, (goal, workspace, method, until)).fetchone()[0])
         known = (as_known(row, begun, until) for row in sorted(asked, key=itemgetter("asked_seq")))
         tries = tuple(
@@ -172,7 +173,7 @@ def research(
         title=title,
         objective=objective,
         began_us=began,
-        files_now=bisect_right(begun, until),
+        files_now=begun(until),
         tries=tries,
         studies=ran,
         to_test=tuple(one for one in ideas if one.text not in tested),
@@ -212,9 +213,16 @@ def parent_result(log: HostLog, workspace: str, trial: str) -> TryResult | None:
         return None if parent is None else try_result(con, parent[0])
 
 
-def as_known(row: Mapping[str, Any], begun: Sequence[int], until: int) -> ResearchTry:
-    """A try as it stood at the event `until`, before its result is read. `begun` holds where each
-    file of the store first started, in order."""
+def begun_by(starts: Iterable[Iterable[int]]) -> Callable[[int], int]:
+    """How many files a bar counts by an event, from where each start stands and what it brings."""
+    where, files = zip(*sorted(starts), strict=True) if starts else ((), ())
+    so_far = [0, *accumulate(files)]
+    return lambda until: so_far[bisect_right(where, until)]
+
+
+def as_known(row: Mapping[str, Any], begun: Callable[[int], int], until: int) -> ResearchTry:
+    """A try as it stood at the event `until`, before its result is read. `begun` counts the files
+    the store had started by an event (`begun_by`)."""
     started, ended = (
         row[seq] is not None and row[seq] <= until for seq in ("started_seq", "ended_seq")
     )
@@ -224,7 +232,7 @@ def as_known(row: Mapping[str, Any], begun: Sequence[int], until: int) -> Resear
         joined=bool(row["joined"]),
         asked_us=row["asked_us"],
         state=row["state"] if ended else "running" if started else "registered",
-        files_then=bisect_right(begun, row["started_seq"]) if started else None,
+        files_then=begun(row["started_seq"]) if started else None,
         result=None,
     )
 
@@ -234,6 +242,7 @@ __all__ = [
     "Research",
     "ResearchTry",
     "as_known",
+    "begun_by",
     "files_of",
     "goals_of",
     "parent_result",

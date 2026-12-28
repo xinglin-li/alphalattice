@@ -58,6 +58,7 @@ const LiveSteps = (() => {
   function part(one, key) {
     if (one.facts) return html`<dl class="step-given">${one.facts.map((fact) => html`<div><dt>${fact.label}</dt><dd>${fact.value}</dd></div>`)}</dl>`;
     if (one.findings) return html`${one.findings.map((x) => found(x, key))}`;
+    if (one.printed) return html`<div class="step-said"><pre class="step-printed" tabindex="0" aria-label="${say('printed')}">${one.text}</pre>${one.cut ? btn(say('whole_text'), 'step-whole', key, 'text-btn') : ''}</div>`;
     if (one.attempts) return html`<ol class="step-attempts">${one.attempts.map(attempt)}</ol>`;
     return told(one, key);
   }

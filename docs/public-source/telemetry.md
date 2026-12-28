@@ -41,7 +41,7 @@
 
 | Span type | Required attributes | Description |
 | --- | --- | --- |
-| `cli.call` | `command` | A CLI invocation recorded by the Host. |
+| `cli.call` | `command` | A CLI invocation recorded by the Host. One a script made has the script's run as its parent; the script's text and what it printed stay on this machine and are on no span. |
 | `gen_ai.execute_tool` | `gen_ai.operation.name`, `gen_ai.tool.name` | Describes tool execution span. |
 | `gen_ai.invoke_agent.internal` | `gen_ai.operation.name` | Describes an in-process GenAI agent, workflow, or framework entrypoint invocation. |
 | `gen_ai.memory.client` | `gen_ai.memory.store.id`, `gen_ai.operation.name` | Describes a memory operation, including memory store lifecycle operations and memory record operations. |

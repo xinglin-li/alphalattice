@@ -93,6 +93,9 @@ class RequestFields(RequestFieldModel):
     strategy_considered: tuple[ConsideredIdea, ...] | None = Field(default=None, max_length=5)
     """What was considered and not run, up to five ideas, each with why; an empty list says that
     nothing was."""
+    tried_in_scripts: int | None = Field(default=None, strict=True, ge=0, le=1_000_000)
+    """How many versions your scripts compared before this file was chosen, 0 where they chose
+    nothing. Needed once a script of the research has read prices; it joins the files tried."""
     automation_enabled: bool | None = Field(default=None, strict=True)
     """true lets the daily research update run by itself; false stops it."""
     automation_package_ids: tuple[str, ...] | None = None

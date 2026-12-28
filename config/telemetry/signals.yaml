@@ -176,7 +176,7 @@ spans:
   name:
     templates:
     - cli.call
-  brief: A CLI invocation recorded by the Host.
+  brief: A CLI invocation recorded by the Host. One a script made has the script's run as its parent; the script's text and what it printed stay on this machine and are on no span.
   stability: development
   attributes:
   - ref_group: alphalattice.context

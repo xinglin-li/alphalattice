@@ -621,6 +621,7 @@ def test_an_agent_statement_is_answered_through_the_cli(
         assert (code, body["outcome"]) == (0, "OK"), body
         read = {key: body["data"][key] for key in ("columns", "rows", "truncated", "notes")}
         assert read == {"columns": ["trials"], "rows": [[0]], "truncated": False, "notes": []}
+        assert "types" not in body["data"], "a script alone is told them"
         code, body, _ = ask(*asked, "SELECT folder FROM log.workspace")
         assert body["failure_code"] == "experience.sql_off_the_surface", body
         assert body["data"]["statement_error"] in body["detail"], "what to change is read first"

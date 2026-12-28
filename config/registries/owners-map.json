@@ -5041,6 +5041,16 @@
         "alphalattice.capabilities.knowledge.methods"
       ],
       "folds_in": []
+    },
+    "script": {
+      "description": "Owns the commands as functions for a file of an agent's own.",
+      "covers": "the function each command has, what one call sends and gives back, and the refusal a file can catch; the run of a file is the local application's and its record the data layer's",
+      "owner": "alphalattice.script",
+      "defined_by": [
+        "alphalattice.script"
+      ],
+      "folds_in": [],
+      "note": "A name of the package's own root, since an agent's file imports it: from alphalattice import script."
     }
   }
 }

@@ -859,6 +859,8 @@ class ExperienceSqlAnswer(_Answer):
     model_config = ConfigDict(extra="forbid")
     columns: list[str]
     """The statement's column names, in order."""
+    types: list[str] | None = None
+    """Each column's type as DuckDB names it, told to a script alone."""
     rows: list[list[Any]]
     """Its first rows, at most 1,000, each cell in JSON's types."""
     truncated: bool

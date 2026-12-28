@@ -44,6 +44,8 @@ last reference where that is later: log.sql's rule, so a result a caller has not
 survives its producer's next steps, and one just let go its last reader."""
 TABLE: Final = "block_table"
 """The type of a table an agent's blocks made (data_layer.tables)."""
+SCRIPT: Final = "script_text"
+"""The type of a script's text and of what it printed (data_layer.scripts)."""
 TABLES_CAP_BYTES: Final = 2_000_000_000
 """What all such tables that no pin holds may take together."""
 REMOVED_GRACE: Final = timedelta(days=30)
@@ -220,6 +222,7 @@ __all__ = [
     "BODY_HANDLES",
     "COPYING",
     "REMOVED_GRACE",
+    "SCRIPT",
     "TABLE",
     "TABLES_CAP_BYTES",
     "UNHELD",

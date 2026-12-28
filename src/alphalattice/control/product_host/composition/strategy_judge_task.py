@@ -44,6 +44,7 @@ from alphalattice.control.product_host.publication.goals import (
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
+from alphalattice.control.product_host.scripts import runs
 from alphalattice.control.task_control.authored_file import (
     AuthoredFile,
     Kind,
@@ -81,7 +82,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
 )
 from alphalattice.control.workspace_runtime.paths import make_confined_parents, resolve_confined
-from alphalattice.foundation.data_layer import experiences, history
+from alphalattice.foundation.data_layer import experiences, history, scripts
 from alphalattice.foundation.data_layer.history_entries import studies as finished_studies
 from alphalattice.foundation.data_layer.history_file_research import (
     Research,
@@ -114,6 +115,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     enter,
     join,
     ledger,
+    said_in_scripts,
     start,
     versions,
 )
@@ -615,6 +617,10 @@ class StrategyJudgeCommand:
             warning := _cash_warning(self.session.workspace, trial, scorecard)
         ):
             read["warnings"] = [*read.get("warnings", ()), warning]
+        if (tried := said_in_scripts(ledger()[0], trial)) is not None:
+            read["files_tried"]["in_scripts_as_agent_said"] = tried
+            said = str(worded("strategy_judge.said_in_scripts")).format(tried=f"{tried:,}")
+            read["in_words"] = [*read["in_words"], said]
         return {"status": "JUDGED", "trial": trial} | read
 
     def status(
@@ -711,13 +717,15 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
         open_goal = operations.goals.attributed_goal(provenance)
         goal = None if open_goal is None else str(open_goal.goal_id)
+        works, tried = runs.work_of(operations), request.tried_in_scripts
         idea, label, chance = (getattr(request, field) for field in STRATEGY_JUDGE_ENTRY_FIELDS)
         entered = (idea, label, chance)
         if None in entered:
             trial = newest_try(log, held, file.hash)
             if trial is None or any(part is not None for part in entered):
                 return refused("strategy_judge.entry_needed")
-            join(log, held, trial, goal, actor=actor)
+            compared = None if tried is None else (*works, tried)
+            join(log, held, trial, goal, compared=compared, actor=actor)
             return _went_on(operations, file, trial, file_result(log, trial))
         if file.universe != LIST:
             return refused("strategy_judge.list_not_held") | {
@@ -729,8 +737,11 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         ahead = file.ahead if isinstance(file, ModelFile) else 0
         span = strategy_trial.judged_span(workspace, file.learns, now_us=now_us, ahead=ahead)
         weighed = request.strategy_considered
+        if tried is None and scripts.unsaid(log.read, held, *works):
+            return refused("strategy_judge.script_tries_needed")
         entry = replace(
             _entry(entered, file, span, now_us, goal),
+            scripts=None if tried is None else (*works, tried),
             parent=request.changed_from or _source_of(log, held, file),
             change=request.strategy_change,
             considered=None

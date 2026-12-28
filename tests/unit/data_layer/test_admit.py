@@ -7,12 +7,19 @@ import json
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.admit import admit, without_places
+from alphalattice.foundation.data_layer.admit import (
+    admit,
+    lines_without_secrets,
+    without_places,
+    without_secrets,
+)
 from alphalattice.foundation.data_layer.chain import digest
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/admit.py"
 OPTIONAL = {"required": [], "text": "optional"}
 KEY = "sk-" + "a" * 24
+CUT = "-----BEGIN RSA " + "PRIVATE KEY-----\nMIIEabc\n+/def==\n"
+PEM = CUT + "-----END RSA " + "PRIVATE KEY-----"
 
 
 def _row(type_="note", attrs=None, text=None, **more):
@@ -146,3 +153,16 @@ def test_a_place_on_somebodys_machine_is_taken_out_of_a_sentence(said: str, left
     """A name may hold spaces, so all after a path begins goes with it, to its line's end or its
     double quotes', in each form a person writes one; what stands before it stays."""
     assert without_places(said) == left
+
+
+@pytest.mark.proves("data_layer.a_key_in_a_scripts_text_is_never_kept")
+def test_a_key_is_taken_out_of_a_text_and_the_rest_stays():
+    """Each one whole, wherever it stands, and a private key from its first line to its last, or to
+    the text's end; the same when the text comes a line at a time."""
+    text = f"key = {KEY!r}\nprint('NVDA', 0.153)\n{PEM}\nafter\n{PEM!r} and {PEM!r}\n# {KEY}\n{CUT}"
+    kept = (
+        "key = '[redacted]'\nprint('NVDA', 0.153)\n[redacted]\nafter\n"
+        "'[redacted]' and '[redacted]'\n# [redacted]\n[redacted]"
+    )
+    assert without_secrets(text) == kept and without_secrets(kept) == kept
+    assert "".join(lines_without_secrets(text.splitlines(keepends=True))) == kept

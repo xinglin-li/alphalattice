@@ -2440,6 +2440,18 @@
     "那次运行的分数快照给我看看。"
    ]
   },
+  "script run": {
+   "en": [
+    "Loop over these twenty companies and work out something your tools don't have.",
+    "Write a script that takes the prices and fits my own regression.",
+    "Run this Python file on the data in the workspace."
+   ],
+   "zh": [
+    "把这二十家公司逐个算一遍，现成工具里没有的指标你自己写。",
+    "写个脚本取出行情，做一个我自己的回归。",
+    "用工作区的数据跑一下这个 Python 文件。"
+   ]
+  },
   "serve": {
    "en": [
     "Start the workbench so I can open it in my browser.",
@@ -3376,6 +3388,7 @@
   "schema": "It gives a request's form; what a study may choose on your data is `study controls`.",
   "score": "It scores an installed package's models; whether a model's scores are worth anything is `model judge` or `study plan`.",
   "serve": "It starts the service and the Workbench; a link into one that runs is `workbench link`.",
+  "script": "It runs a file of yours beside these commands; a strategy or a model you wrote is judged by `strategy judge`, and one question about prices is `data ask` or `analyze look`.",
   "session": "It ties this conversation to a workspace; the research it works on is `goal take`.",
   "source": "It deletes what a data source of the person's own brought; writing one is `plugin new`, running it is `plugin run`, and freeing other disk space is `storage reclaim`.",
   "storage": "It shows and frees disk space; computing cores are `cpu-budget set`, and a copy to keep is `backup run`.",
@@ -3847,6 +3860,11 @@
      "asks": "Which data does my own script need: every close of a list, or a table of more than 1,000 rows?",
      "route": "`alphalattice data take --list SP500 --fields close --first-day 2016-12-27`",
      "note": "Writes the whole table to one CSV file and prints the line of Python that opens it; never page through `data ask` or cut its JSON apart for one. `--names \"NVDA, KO\"` takes companies in place of a list, and one SELECT over the market's views does for any other table. Repeat its `notes`: which companies have no price here, and that a list is today's. The last year stands in it, so a strategy chosen on such a table has seen the year that judges it: say so."
+    },
+    {
+     "asks": "Can you work out something for these twenty companies that none of the tools has, or mix the tools with a library in one program?",
+     "route": "`alphalattice script run <file.py>`",
+     "note": "Write a Python file that calls the commands as functions (`from alphalattice import script`; `script.data_take(...)` gives a pandas table), then run it. Each call is counted as if you had typed it. Never start `python` on such a file yourself, and never loop over the shell for it. When a script read prices and you then judge a file, `strategy judge` asks for `--tried-in-scripts`: every version your scripts compared, not the ones you liked."
     },
     {
      "asks": "How often did each method appear in earlier work?",

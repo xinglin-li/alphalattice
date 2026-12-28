@@ -88,16 +88,17 @@ def bring(con: Any, root: Path, kept: Iterable[tuple[str, str, str]] | None) -> 
 def answer(
     con: Any, *, statement: str, root: Path, rows: int = ROWS, waits: str | None = None
 ) -> dict[str, Any]:
-    """The columns and first `rows` rows of one SELECT on the locked session `con`, and whether
-    more were cut. Refused by name as `_admitted` refuses it; `experience.sql_refused` when
-    DuckDB refuses or fails it; `experience.sql_names_a_path` when its answer holds a path of
-    this machine."""
+    """The columns, their `types` as DuckDB names them and the first `rows` rows of one SELECT on
+    the locked session `con`, and whether more were cut. Refused by name as `_admitted` refuses
+    it; `experience.sql_refused` when DuckDB refuses or fails it; `experience.sql_names_a_path`
+    when its answer holds a path of this machine."""
     import duckdb  # lazy: the reading process holds the data extra
 
     named, tree = _admitted(con, statement)
     try:
         result = con.execute(statement)
         columns = [column[0] for column in result.description]
+        types = [str(column[1]) for column in result.description]
         found = result.fetchmany(rows + 1)
     except duckdb.Error as error:
         raise _refused(error, "experience.sql_refused", statement, named) from None
@@ -109,6 +110,7 @@ def answer(
         )
     return {
         "columns": columns,
+        "types": types,
         "rows": table,
         "truncated": len(found) > rows,
         "notes": _notes(con, tree, named, waits) + _not_here(con, tree, named),
@@ -137,7 +139,13 @@ def take(
             does not take the file. What was written of it is the caller's to remove.
     """
     told, _ = take_with_tree(
-        con, statement=statement, file=file, parquet=parquet, waits=waits, requested=requested
+        con,
+        statement=statement,
+        file=file,
+        parquet=parquet,
+        waits=waits,
+        requested=requested,
+        exact=parquet,
     )
     return told
 
@@ -150,8 +158,10 @@ def take_with_tree(
     parquet: bool,
     waits: str | None,
     requested: str | None = None,
+    exact: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """What `take` says of the file it wrote, and the statement's parse tree."""
+    """What `take` says of the file it wrote, and the statement's parse tree. An `exact` Parquet
+    file holds a sum of whole numbers as the decimal it is, and each column's type by its name."""
     import duckdb  # lazy: the reading process holds the data extra
 
     named, tree = _admitted(con, statement)
@@ -167,9 +177,13 @@ def take_with_tree(
         with storage.transaction(con):
             con.execute(f"CREATE OR REPLACE TEMP VIEW taken AS {statement}").complete()
             table = con.sql("FROM taken")
-            kinds = zip(table.columns, table.types, strict=True)
+            kinds = [*zip(table.columns, map(str, table.types), strict=True)]
+            chosen = _whole(kinds) if exact else "FROM taken"
+            if exact:
+                named_types = json.dumps([kind for _, kind in kinds]).replace("'", "''")
+                form += f", KV_METADATA {{types: '{named_types}'}}"
             (rows,) = storage.first(
-                con.execute(f"COPY (FROM taken LIMIT {TAKEN_ROWS + 1}) TO '{path}' ({form})")
+                con.execute(f"COPY ({chosen} LIMIT {TAKEN_ROWS + 1}) TO '{path}' ({form})")
             )
             if rows > TAKEN_ROWS:
                 raise DataError(
@@ -267,6 +281,18 @@ def table(
         else None,
         "notes": told["notes"],
     }
+
+
+def _whole(kinds: Iterable[tuple[str, str]]) -> str:
+    """The rows of `taken`, each column of 128-bit whole numbers as a decimal of 38 digits: to a
+    Parquet file DuckDB writes one as a float. A number of more digits is refused by DuckDB."""
+    wide = [
+        f'"{quoted}"::{re.sub(r"U?HUGEINT", "DECIMAL(38,0)", kind)} AS "{quoted}"'
+        for name, kind in kinds
+        if re.fullmatch(r"U?HUGEINT(\[\d*\])*", kind)
+        for quoted in [name.replace('"', '""')]
+    ]
+    return f"SELECT * REPLACE ({', '.join(wide)}) FROM taken" if wide else "FROM taken"
 
 
 _FORMS: Final = {

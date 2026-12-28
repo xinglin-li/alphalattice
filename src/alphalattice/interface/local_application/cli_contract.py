@@ -449,6 +449,10 @@ WORKSPACE_FROM: ContextVar[WorkspaceSource] = ContextVar(
 """How the command chose its workspace, as the answer's `context` records."""
 
 WORKBENCH_LINK_PATH: Final = "/api/client/workbench/link"
+SCRIPT_PATH: Final = "/api/client/script"
+"""Where `script run` tells the Host of a run's beginning and end."""
+SCRIPT_WORKSPACE: Final = "ALPHALATTICE_SCRIPT_WORKSPACE"
+"""The workspace a script's calls go to, in the environment `script run` gives its file."""
 WORKBENCH_SHOW_PATH: Final = "/api/client/workbench/show"
 WORKBENCH_OPEN_PATH: Final = "/api/client/workbench/open"
 WORKBENCH_OFFER: ContextVar[dict[str, Any] | None] = ContextVar("cli_workbench_offer", default=None)
@@ -1958,6 +1962,7 @@ def client_refusal(code: str) -> ClientRefusal:
         "agent_bundle.not_prepared",
         "example.port_taken",
         "example.unreadable",
+        "script.file_unreadable",
         "workspace_backup.generation_before_blake3",
         "market_data_ops.backup_prices_newer",
         "data_layer.carried_version_conflict",

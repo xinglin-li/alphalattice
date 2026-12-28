@@ -1709,7 +1709,10 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
     ),
     (
         "Small questions, answered in seconds",
-        (("analyze", "One question about a share, an index, a Sector, a strategy or the book."),),
+        (
+            ("analyze", "One question about a share, an index, a Sector, a strategy or the book."),
+            ("script", "A Python file of your own that calls these commands as functions."),
+        ),
     ),
     (
         "Portfolio",

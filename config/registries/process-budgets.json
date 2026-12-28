@@ -18,6 +18,11 @@
       "tree_memory_bytes": "lease",
       "description": "One guarded child per user or agent plugin run, whose tree's memory is the plugin's lease and whose Windows Job holds one process."
     },
+    "agent_script": {
+      "owner": "src/alphalattice/interface/local_application/script_run.py",
+      "tree_memory_bytes": "undeclared",
+      "description": "One child per `alphalattice script run`: an agent's own file, in its agent's shell and never the Host's, ended with the command."
+    },
     "strategy_child": {
       "owner": "src/alphalattice/control/task_control/strategy_child.py",
       "tree_memory_bytes": "lease",

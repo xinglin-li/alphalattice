@@ -142,3 +142,26 @@ def test_a_call_found_by_one_of_its_rows_is_whole_and_belongs_to_one_goal() -> N
 
     (call,) = goal_trace(whole_calls("g1", [rows[0]], rows), [])["calls"]
     assert (call["ended_us"], call["exit_code"]) == (5 * S, 3)
+
+
+@pytest.mark.proves("data_layer.goal_trace_breaks_down_a_goals_time")
+def test_a_scripts_calls_are_told_under_it_and_their_time_once() -> None:
+    """The time its calls took is part of its own: neither counted again nor said to be unknown,
+    and none of them is a wait of the agent's."""
+    who = {"gen_ai.conversation.id": "s1"}
+    ask = who | {"command": "data ask", "parent": "run"}
+    calls = [
+        _row("cli.call", "run", "completed", 0, 10 * S, command="script run", **who),
+        _row("cli.call", "one", "completed", S, 4 * S, **ask),
+        _row(
+            "cli.call", "two", "completed", 6 * S, 10 * S, command="data ask", parent="run", **who
+        ),
+        _row("cli.call", "next", "completed", 12 * S, 13 * S, command="goal note", **who),
+    ]
+
+    trace = goal_trace(calls, [])
+
+    assert trace["breakdown"]["call_seconds"] == 11
+    assert [gap["seconds"] for gap in trace["agent"]] == [2.0]
+    run, one, *_ = trace["calls"]
+    assert (run["untraced_seconds"], one["parent_span_id"]) == (3.0, "run")

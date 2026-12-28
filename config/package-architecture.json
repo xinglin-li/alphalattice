@@ -674,6 +674,19 @@
       "physical_namespace_target": "alphalattice.kernel.ledger"
     },
     {
+      "package_id": "script",
+      "product_area": "script",
+      "capability_owner": "Local Application Service",
+      "role": "COMPOSITION_ROOT",
+      "dependency_level": 4,
+      "authority_kind": "LOCAL_PRODUCT_BOUNDARY",
+      "allowed_peer_dependencies": [
+        "local_application"
+      ],
+      "artifact_writer": false,
+      "physical_namespace_target": "alphalattice.script"
+    },
+    {
       "package_id": "tools",
       "product_area": "tools",
       "capability_owner": "Tools",
@@ -757,6 +770,9 @@
     "xxhash": "identity"
   },
   "deferred_imports": {
+    "alphalattice.foundation.data_layer.taken": "Load the reader of a taken file only when a script asks for a table.",
+    "alphalattice.control.product_host.scripts.runs": "Load what keeps a script's run when the first run of a script reaches the Host.",
+    "alphalattice.interface.local_application.script_run": "Load the owner of a script's child process only for the command that runs one.",
     "alphalattice.foundation.data_layer.admit": "Scan credentials at the Host's input-recording boundary without importing the history admission code in the CLI.",
     "alphalattice.interface.local_application.lookup": "Load the product's declared texts only when a sentence is asked of them, not with every command.",
     "alphalattice.foundation.data_layer.passages": "Load NumPy and SQLite only at a process's first sentence.",

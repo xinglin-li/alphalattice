@@ -1094,7 +1094,7 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 Judges a checked strategy or model file, reads the latest scorecard on a bare repeat, accepts a declared span ending at least a month later, and resumes a stopped run.
 
 - Required `<strategy-file>`.
-- Optional `--changed-from`, `--sentence`, `--change`, `--considered`.
+- Optional `--changed-from`, `--sentence`, `--change`, `--considered`, `--tried-in-scripts`.
 - `--idea`, `--label`, `--chance`. Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.
   - `--changed-from` — The try this file was changed from, by the id its scorecard shows; a copy that `strategy new <strategy_name> --like <strategy_file>` made of a judged file needs none.
   - `--sentence` — The person's own sentence that asked for the work, as they typed it; never your wording.
@@ -1104,6 +1104,7 @@ Judges a checked strategy or model file, reads the latest scorecard on a bare re
   - `<strategy-file>` — The file to judge: its name in the workspace's folder of its kind, without .py.
   - `--idea` — The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.
   - `--label` — A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.
+  - `--tried-in-scripts` — How many versions your scripts compared before this file was chosen, 0 where they chose nothing. from 0 to 1000000
 
 - Use it — Enter a checked strategy for judgement or read its existing judgement.
 - Other cases — Use strategy check to validate the file before entering it.

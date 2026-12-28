@@ -639,6 +639,14 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
         )
         child.add_argument("--person-said", help="With --confirm, the person's own approval.")
         child.add_argument("--asked", help="With --confirm, the question as asked to the person.")
+    elif noun == "script":
+        child.add_argument("script_file", type=Path, metavar="FILE", help="The Python file.")
+        child.add_argument(
+            "script_arguments",
+            nargs=argparse.REMAINDER,
+            metavar="ARGS",
+            help="What the file reads as its own arguments.",
+        )
     elif noun == "problem":
         child.add_argument(
             "--sentence", help="Safe template: Report the <OPERATION> problem to the developers."
@@ -3185,6 +3193,13 @@ def _command(
         return _plugin(args, started, plugin)
     if getattr(args, "client_command", None) == ("session", "bind"):
         return _bind(args, started)
+    if getattr(args, "client_command", None) == ("script", "run"):
+        from alphalattice.interface.local_application import script_run  # lazy: its child's owner
+
+        note_loaded(script_run.__name__)
+        return script_run.run(
+            args.script_file, args.script_arguments, Path(args.workspace), args.request_timeout
+        )
     if getattr(args, "client_command", None) == ("session", "exporters"):
         return _exporters(args, started)
     if getattr(args, "client_command", None) == ("problem", "report"):
