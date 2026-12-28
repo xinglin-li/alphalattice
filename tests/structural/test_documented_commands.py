@@ -671,6 +671,7 @@ def test_every_documented_command_line_parses(
             ".codex/agents",
             ".claude/agents",
             "docs/public-source",
+            "docs/site/prose/zh/guide",
         )
     )
     paths = []

@@ -119,6 +119,7 @@ zh = "相关性与风险来源"
 ids = [
   "daily-correlation", "market-beta", "slopes-over-time", "factor-tilts",
   "principal-directions", "correlation-groups", "when-the-market-falls", "lead-and-lag",
+  "engle-granger",
 ]
 
 [groups.what-may-come]
