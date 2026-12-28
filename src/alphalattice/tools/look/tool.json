@@ -39,7 +39,7 @@
         },
         "minItems": 1,
         "maxItems": 5,
-        "description": "One to five of: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`. A company no index list here holds is fetched from Yahoo as it is asked about, where the workspace's network allows it."
+        "description": "One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`. A name is read once the SEC's file of companies is here. A company no index list here holds is fetched from Yahoo as it is asked about, where the workspace's network allows it."
       },
       "since": {
         "type": "string",
@@ -187,6 +187,7 @@
     "courses",
     "last_filings"
   ],
+  "listed": "Use when asked how one to five companies or books have done, and how they move.",
   "shelf": {
     "does": {
       "en": "Returns, volatility and drawdown of a stock, sector, index or strategy.",

@@ -5,11 +5,14 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import os
-from collections.abc import Callable, Mapping
+import sys
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future
-from contextlib import AbstractContextManager, suppress
+from contextlib import AbstractContextManager, nullcontext, suppress
 from contextvars import copy_context
+from functools import partial
 from importlib import import_module
 from math import isfinite
 from pathlib import Path
@@ -38,9 +41,8 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.kernel.execution import ThreadWork, execution_port
 
-from . import answer_heads, call_span, cli_invocation
+from . import answer_heads, call_span, cli_invocation, tool_forms, tool_lines
 from .cli import _workspace, needs, workspace_data_root_refusal
-from .cli import main as run_command
 from .cli_contract import (
     CONTROL_OPERATIONS,
     MCP_APP,
@@ -52,11 +54,16 @@ from .cli_contract import (
     command_table,
     entry,
     error_projection,
+    join,
     operation_schema,
+    outcome_of,
     refusal_code,
     refusal_words,
+    shell,
+    tool_name,
     worded,
 )
+from .cli_invocation import command_prefix
 from .cli_profile import SENTENCE_CHARACTERS
 from .client import (
     COMPACT_UUID_REFERENCE,
@@ -65,7 +72,10 @@ from .client import (
     _bundle_directory,
     attached,
     compact_display,
+    delivered_messages,
     delivery_record,
+    member_cursor,
+    own_wait,
     pages_apart,
     report_page,
     saved_answer_bytes,
@@ -74,14 +84,16 @@ from .client import (
 )
 from .failure_codes import LocalResearchClientError, client_recovery_fields, host_contact_error
 from .host_lookup import workspace_absence_recovery
-from .lead_steps import STEP_SCHEMA, take
-from .operations import tool_name
+from .lead_steps import NOT_COVERED, STEP_SCHEMA, STEPS, take
+from .native_usage import HOST_CODEX, native_profile
 from .portfolio_research import request_document_schema
 from .thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
     FIRST_USE_NOTICE,
+    WORKSPACE_OPTION,
     HostStartOutcome,
     HostStartRefusal,
+    agent_session_values,
     caller_settings,
     host_contact_lifetime,
     one_command,
@@ -130,7 +142,7 @@ _WAIT_SCHEMA = _schema(("task_id",), required=frozenset({"task_id"}))
 _WAIT_SCHEMA["properties"]["deadline_seconds"] = {
     "type": "number",
     "exclusiveMinimum": 0,
-    "maximum": 540,
+    "maximum": tool_lines.WAIT_SECONDS,
     "description": "The caller's remaining tool deadline in seconds. The wait returns before it.",
 }
 _WAIT_SCHEMA["required"].append("deadline_seconds")
@@ -147,8 +159,8 @@ _SERVE_SCHEMA: dict[str, Any] = {
             "type": "string",
             "minLength": 1,
             "maxLength": 4096,
-            "description": "The research workspace folder inside the folder the agent opened: "
-            "absolute, or relative to it. A new folder is initialized without preparing data; "
+            "description": "The research workspace folder, inside the folder the agent opened. It "
+            "is absolute, or relative to it. A new folder is initialized without preparing data; "
             "this server chooses its data root as the CLI does. Omit it once the project's first "
             "use has completed: this server serves the research workspace it recorded then.",
         },
@@ -156,16 +168,12 @@ _SERVE_SCHEMA: dict[str, Any] = {
             "type": "integer",
             "minimum": 0,
             "maximum": 65535,
-            "description": "Only as a refused start's mcp_tool arguments name it.",
+            "description": "Only as an answer's call names it.",
         },
-        "resident": {
-            "type": "boolean",
-            "description": "Only as a refused start's mcp_tool arguments name it.",
-        },
+        "resident": {"type": "boolean", "description": "Only as an answer's call names it."},
         "no_resident": {
             "type": "boolean",
-            "description": "Only as a refused start's mcp_tool arguments name it; never with "
-            "resident.",
+            "description": "Only as an answer's call names it. Never with resident.",
         },
     },
     "additionalProperties": False,
@@ -198,12 +206,33 @@ _ISSUE_SCHEMA["properties"]["task_id"]["description"] = (
 _ISSUE_SCHEMA["properties"]["data_issue_grant_hash"]["description"] = (
     "The person's grant for this choice, which carries its own Task scope."
 )
-for _tool_schema in (_WAIT_SCHEMA, _STEP_WAIT_SCHEMA, _ISSUE_SCHEMA):
+_CALL_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "command": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "The command's words, as `study show`.",
+        },
+        "fields": {
+            "type": "object",
+            "description": "What it takes, by name, as `lookup` of its words gives them.",
+        },
+        "deadline_seconds": {
+            **_WAIT_SCHEMA["properties"]["deadline_seconds"],
+            "description": "How long your call may take, for a command that waits.",
+        },
+    },
+    "required": ["command"],
+    "additionalProperties": False,
+}
+for _tool_schema in (_WAIT_SCHEMA, _STEP_WAIT_SCHEMA, _ISSUE_SCHEMA, _CALL_SCHEMA):
     _tool_schema["properties"]["workspace"] = {
         "type": "string",
         "minLength": 1,
         "maxLength": 4096,
-        "description": "The exact workspace named by the server's corrected retry, if given.",
+        "description": "Only as an answer's call names it.",
     }
 _COMPOSED_RETRIES = frozenset({"wait_task", "resolve_data_issue"})
 _SUMMARY_BYTES = 8 * 1024
@@ -223,26 +252,42 @@ _SUMMARY_FIELDS: Final = (
     "receipt_hash",
     "case_token",
     "report_page",
+    "next_command",
+    "next_requests",
+    "next_left",
 )
 """What a result too long to print whole keeps at its top, beside its `summary`."""
+_SMALLEST: Final = ("status", "failure_code", "next_requests", "representation", "resource_uri")
+"""What the smallest form of any answer keeps."""
+_STEP_BYTES: Final = 1024
+"""What the next steps of a bounded answer take."""
+_RULE_CHARACTERS: Final = 200
+"""What a refused call is told of the rule its field breaks."""
+_TOGETHER: Final = {
+    "wait_task": "Invalid arguments: give `task_id` or `step`, one of them",
+    "serve_workspace": "Invalid arguments: give `resident` or `no_resident`, not both",
+}
+"""What a tool's fields must be together, where its schema does not say it."""
+_LOGGER: Final = logging.getLogger(__name__)
 _RESOURCE_SLOTS = 8
 _RESOURCE_NOT_FOUND = -32002
 
 
 def _journey() -> dict[str, tuple[str, str, dict[str, Any]]]:
-    """Each operation of the registry's journey as a tool named by its command, with the
-    command's purpose and the request's own fields, the required ones required."""
+    """Each listed operation, and each of the journey's, as a tool named by its command, with when
+    to use it or its command's purpose, and the request's own fields, the required ones required."""
     table = command_table()
     named = {op: line for line, ops in table["commands"].items() for op in ops}
     tools: dict[str, tuple[str, str, dict[str, Any]]] = {}
-    for operation in table["journey"]:
+    for operation in sorted({*table["journey"], *table["listed"]}):
         contract = table["fields"][operation]
         schema = _schema(
             tuple(contract["allowed"]),
             required=frozenset(contract["required"]),
             operation=operation,
         )
-        tools[tool_name(named[operation])] = (operation, table["purposes"][operation], schema)
+        words = table["listed"].get(operation) or table["purposes"][operation]
+        tools[tool_name(named[operation])] = (operation, words, schema)
     return tools
 
 
@@ -250,10 +295,23 @@ TOOLS = {
     **_journey(),
     "lookup": (
         "LOOKUP",
-        "Say in a sentence, in any words, what you want to do or know, or paste a refusal: the "
-        "nearest commands, way out or knowledge, and where another question goes. Ask it first "
-        "when an answer offers no next step.",
+        "Use when an answer offers no next step, or before a command you have not called. A "
+        "sentence or a refusal finds the nearest commands or way out; a command's words give its "
+        "fields, what comes back and an example call.",
         _LOOKUP_SCHEMA,
+    ),
+    "read": (
+        "READ",
+        "Use to read anything here by its command's words and fields: studies, factors, risk, "
+        "filings, records. `answer show` reads a part an answer left out: `file` is that answer's "
+        "`resource_uri`, `section` the part's path.",
+        _CALL_SCHEMA,
+    ),
+    "run": (
+        "RUN_COMMAND",
+        "Use to start, record, change or export something, by its command's words and fields. "
+        "What only the person may decide needs their own words, in `person_confirmation`.",
+        _CALL_SCHEMA,
     ),
     "workbench_show": (
         "WORKBENCH_SHOW",
@@ -263,7 +321,7 @@ TOOLS = {
     ),
     "wait_task": (
         "STATUS",
-        "Wait within the caller's tool deadline and read the Task's latest state.",
+        "Use to wait for a Task to end, or to take a next step an answer gives with a `step`.",
         _STEP_WAIT_SCHEMA,
     ),
     "resolve_data_issue": (
@@ -273,26 +331,49 @@ TOOLS = {
     ),
     "serve_workspace": (
         "SERVE",
-        "Start or reuse the workspace's Host from this server, outside the agent's sandbox, "
-        "and return its launch line or its refusal. The Host ends with this agent session.",
+        "Use when an answer says no Host serves the workspace. It starts or reuses one, which ends "
+        "with this agent session, and returns its launch line.",
         _SERVE_SCHEMA,
     ),
 }
-"""The journey's tools, and five composed ones: the product asked in a sentence, what the person
-has open, a bounded wait on a Task's status, a data-issue choice that asks for the person's
-grant when it needs one, and the Host's start from this server, which its agent runs outside
-the turn's sandbox (`serve_held`)."""
+"""Every name this server answers: the listed operations, the journey's, and the composed ones, by
+which any command is read or run, the product is asked in a sentence, what the person has open is
+told, a Task is waited on, a data-issue choice asks for the person's grant when it needs one, and
+the Host starts from this server, outside its agent's sandbox (`serve_held`)."""
+LISTED: Final = (
+    "lookup",
+    "read",
+    "run",
+    "wait_task",
+    "serve_workspace",
+    *(name for name, (op, _, _) in TOOLS.items() if op in command_table()["listed"]),
+)
+"""The tools every app is shown, the same for each. Any other name of `TOOLS` is still answered: an
+older session or a saved step calls it."""
+
+
+type Line = Callable[[list[str]], int]
+"""Runs one command line in this process, as the installed entry composes it."""
+
+
+class _SchemaError(Protocol):
+    absolute_path: Iterable[str | int]
+    validator: str
+    validator_value: object
+    message: str
 
 
 class _ArgumentsValidator(Protocol):
     def is_valid(self, instance: object, /) -> bool: ...
+
+    def iter_errors(self, instance: object, /) -> Iterable[_SchemaError]: ...
 
 
 class _ValidatorFactory(Protocol):
     FORMAT_CHECKER: object
 
     def __call__(
-        self, schema: dict[str, Any], *, format_checker: object
+        self, schema: dict[str, Any], *, format_checker: object = None
     ) -> _ArgumentsValidator: ...
 
 
@@ -438,6 +519,15 @@ def _issue_result(
     }, None
 
 
+_OUTPUTS: Final = {
+    name: tool_forms.output_schema(op if op in command_table()["listed"] else None)
+    for name in LISTED
+    for op in (TOOLS[name][0],)
+}
+_GIVES: Final = {name: _draft_validator(schema) for name, schema in _OUTPUTS.items()}
+"""What checks each listed tool's answer before it is sent."""
+
+
 class _OwnerReply(NamedTuple):
     """The owner's projection, its original bytes and the authenticated workspace scope."""
 
@@ -446,6 +536,12 @@ class _OwnerReply(NamedTuple):
     workspace_key: str | None = None
     whole: bytes | None = None
     """A step's whole answer, beside the bounded one its command printed."""
+    door: tool_lines.Door = tool_lines.Door()
+    """Where its next steps go, as calls."""
+    asked: Path | None = None
+    """The workspace its call named, in which its saved answer is read again."""
+    sent: Mapping[str, Any] | None = None
+    """The request a committee member's own wait goes on from, once what it is shown is known."""
 
 
 def _read_workspace(
@@ -467,41 +563,171 @@ def _read_workspace(
         return _workspace(recorded, directory)[0], True
 
 
+def _session_settings(thread: str | None) -> dict[str, str]:
+    """The settings of the calling session alone, whichever one this server was started in."""
+    settings = caller_settings()
+    if thread is None:
+        return settings
+    named = {native_profile(v).session_variable: "" for v in agent_session_values(settings)}
+    return {**settings, **named, native_profile(HOST_CODEX).session_variable: thread}
+
+
+def _refusal(code: str, **facts: Any) -> dict[str, Any]:
+    return {"status": "REFUSED", "failure_code": code, **refusal_words(code), **facts}
+
+
+def _for_a_terminal(why: str, line: Sequence[str]) -> _OwnerReply:
+    """The refusal of what no call can do, with the line for the person to type."""
+    refused = _refusal(tool_lines.TERMINAL_ONLY, next_command=join([*line], shell()))
+    return _OwnerReply({**refused, "detail": str(refused["detail"]).format(why=why)})
+
+
+def _program(workspace: str | Path | None) -> Sequence[str]:
+    """What a line for the person starts with, naming the workspace where one is said."""
+    return command_prefix() if workspace is None else entry(workspace, full=True)
+
+
+def _command_words(arguments: Mapping[str, Any]) -> str:
+    """The command a `read` or `run` names, by its words alone."""
+    return " ".join(str(arguments["command"]).split()).removeprefix("alphalattice ")
+
+
+def _asked_workspace(arguments: Mapping[str, Any], named: Path | None) -> Path | None:
+    """The workspace a call goes to: the one it names, there or as its line does, else this
+    connection's."""
+    said = arguments.get("workspace") or (arguments.get("fields") or {}).get("workspace")
+    return Path(str(said)) if said else named
+
+
+def _command_call(
+    name: str,
+    arguments: Mapping[str, Any],
+    named: Path | None,
+    bind: Callable[[Path], AbstractContextManager[None]],
+    *,
+    line: Line,
+    thread: str | None,
+    served: Path | None,
+    arrived: float,
+    resources: _Resources | None = None,
+) -> _OwnerReply:
+    """Run the command a `read` or a `run` names as the calling session's own line, or answer with
+    the call or the line that does it where this one may not. An answer this server keeps is read
+    from `resources`, as its line reads one from a file, and goes on in the workspace and for the
+    goal its own call named."""
+    words = _command_words(arguments)
+    fields = tool_lines.settled(words, arguments.get("fields") or {})
+    chosen = _asked_workspace(arguments, None)
+    fields.pop("workspace", None)
+    deadline = arguments.get("deadline_seconds")
+    known = words in tool_lines.names()
+    if known and (why := tool_lines.only_terminal(words, fields)):
+        program = _program(chosen or named)
+        return _for_a_terminal(why, [*program, *tool_lines.line_of(words, fields, None)])
+    if step := tool_lines.SETUP.get(words):
+        line_of_it = [sys.executable, "-m", f"{__package__}.native_setup", step]
+        return _for_a_terminal("it sets this machine up", line_of_it)
+    if not known or (unknown := tool_lines.unknown_fields(words, fields)):
+        look = {"name": "lookup", "arguments": {"sentence": words[:SENTENCE_CHARACTERS]}}
+        ways = {"lookup": {"mcp_tool": {"server": tool_lines.SERVER, **look}}}
+        facts = {"fields": unknown} if known else {"command": words}
+        return _OwnerReply(_refusal(tool_lines.CALL_INVALID, **facts, next_requests=ways))
+    goal, kept = fields.get("goal"), b""
+    if resources is not None and "saved_answer" in fields:
+        try:
+            uri = str(fields["saved_answer"])
+            kept, issued = resources.read(uri, named, served=served, chosen=chosen)
+        except MCPError as error:
+            return _OwnerReply(_refusal(error.error.message))
+        chosen, goal = chosen or issued.asked, goal or issued.goal
+    try:
+        at = _read_workspace(chosen or named, served=served)
+        if isinstance(at, dict):
+            return _OwnerReply(at)
+        workspace: Path | None = at[0]
+    except LocalResearchClientError as error:
+        if str(error) != _UNBOUND:
+            asked_at = chosen or named
+            return _OwnerReply(_local_refusal(error, {"operation": "WORKSPACE_SHOW"}, asked_at))
+        workspace = None  # the line itself says what it needs one for
+    door = tool_lines.Door(workspace, None if chosen else workspace, goal=goal)
+    call = tool_lines.call_named(words, fields)["mcp_tool"]
+    if name == "read" and tool_lines.effect_of(words) != "reads":
+        ways = {"run": {"mcp_tool": {**call, "name": "run", "arguments": {**arguments}}}}
+        return _OwnerReply(_refusal(tool_lines.CALL_BY_RUN, next_requests=ways), door=door)
+    if call["name"] == "wait_task" and deadline is None and "objective" not in fields:
+        told = str(worded("local_client.mcp_call_with_a_deadline"))
+        ways = {"next": {"mcp_tool": call}}
+        return _OwnerReply(
+            {"status": "CALL_WITH_A_DEADLINE", "detail": told, "next_requests": ways}, door=door
+        )
+    if kept:
+        fields = {**fields, "saved_answer": tool_lines.turned(json.loads(kept), door)}
+    with TemporaryDirectory(prefix="alphalattice-line-") as scratch, one_command():
+        typed = tool_lines.line_of(words, fields, Path(scratch))
+        if workspace is not None:
+            typed = [WORKSPACE_OPTION, str(workspace), *typed]
+        try:
+            with nullcontext() if workspace is None else bind(workspace):
+                answer, whole = tool_lines.run_line(
+                    typed, _session_settings(thread), line, deadline=deadline, arrived=arrived
+                )
+                key = None if workspace is None else workspace_connection_key(workspace)
+        except WorkspaceDataRootRefusal as error:
+            return _OwnerReply(workspace_data_root_refusal(error), door=door)
+    # Without the workspace's key no resource can be read back, so none is saved.
+    return _OwnerReply(answer, b"" if key else None, key, whole if key else None, door, chosen)
+
+
 def _lead_step(
     named: Path | None,
     bind: Callable[[Path], AbstractContextManager[None]],
     arguments: dict[str, Any],
     *,
-    thread: str,
+    line: Line,
+    thread: str | None,
     served: Path | None,
+    arrived: float,
 ) -> _OwnerReply:
-    """Run a first use's next step in this server as the calling session's own command."""
-
-    def refuse_serve(_arguments: list[str]) -> int:
-        raise ValueError("a lead's step starts no Host")
-
+    """Run a next step of several requests in this server as the calling session's own command."""
+    step = arguments["step"]
+    if step["command"] not in STEPS:  # a wait, which an open first use has no part in
+        fields = {key: value for key, value in step.items() if key != "command"}
+        asked = {**arguments, "command": step["command"], "fields": fields}
+        return _command_call(
+            "read",
+            asked,
+            named,
+            bind,
+            line=line,
+            thread=thread,
+            served=served,
+            arrived=arrived,
+        )
     document = {"operation": "GOAL_SHOW"}
     workspace: Path | None = None
     whole: list[bytes] = []
     with one_command():
         try:
-            selected = _read_workspace(named, served=served)
+            selected = _read_workspace(_asked_workspace(arguments, named), served=served)
             if isinstance(selected, dict):
                 return _OwnerReply(selected)
             workspace, _ = selected
             with bind(workspace):
                 answer = take(
-                    arguments["step"],
+                    step,
                     workspace,
-                    thread,
-                    float(arguments["deadline_seconds"]) * 0.8,
-                    caller_settings(),
+                    float(arguments["deadline_seconds"]),
+                    _session_settings(thread),
+                    arrived=arrived,
                     read=LocalResearchClient(workspace, require_current_build=True).request,
-                    run=lambda line: run_command(line, serve=refuse_serve),
+                    run=line,
                     whole=whole,
                 )
                 key = workspace_connection_key(workspace)
-                return _OwnerReply(answer, workspace_key=key, whole=whole[0] if whole else None)
+                covered = NOT_COVERED not in (answer.get("failure_code"), answer.get("refused"))
+                door = tool_lines.Door(workspace, unasked=covered, goal=step.get("goal"))
+                return _OwnerReply(answer, None, key, whole[0] if whole else None, door)
         except WorkspaceDataRootRefusal as error:
             return _OwnerReply(workspace_data_root_refusal(error))
         except LocalResearchClientError as error:
@@ -530,7 +756,11 @@ def _request(
     or the one the project recorded, without starting a Host."""
     workspace: Path | None = None
     recorded_read = False
-    retry = tool[1].get("workspace") if tool is not None and tool[0] in _COMPOSED_RETRIES else None
+    retry = None
+    if tool is not None and tool[0] in tool_lines.GOES_WHERE_NAMED:
+        named = _asked_workspace(tool[1], named)
+    elif tool is not None and tool[0] in _COMPOSED_RETRIES:
+        retry = tool[1].get("workspace")
     with one_command():
         try:
             # A specialist's submit is routed by its bundle, as the CLI routes it: the bundle's
@@ -586,6 +816,13 @@ def _request(
                         page = report_page(workspace, document, answer)
                         answer, unwritten = pages_apart(workspace, document, answer, page)
                         answer |= page
+                        waits = own_wait(document, outcome_of(answer), answer, argparse.Namespace())
+                        if waits:  # as its command's answer offers it
+                            onward = join([*entry(workspace), *waits], shell())
+                            answer["next_commands"] = {
+                                "wait": onward,
+                                **(answer.get("next_commands") or {}),
+                            }
                         if unwritten:  # the owner's outcome stands, its page's failure beside it
                             refusal = client_refusal(PAGE_REFUSED)
                             answer["local_failure"] = {
@@ -593,7 +830,9 @@ def _request(
                                 "detail": refusal.detail,
                                 "next_action": refusal.next_action,
                             }
-                return _OwnerReply(answer, raw, workspace_connection_key(workspace))
+                key = workspace_connection_key(workspace)
+                door = tool_lines.Door(workspace)
+                return _OwnerReply(answer, raw, key, door=door, sent=document)
         except HostStartRefusal as error:
             if error.contact is None:
                 return _OwnerReply(error.answer)
@@ -622,6 +861,10 @@ class _SavedResource(NamedTuple):
     path: Path
     size: int
     digest: str
+    asked: Path | None = None
+    """The workspace its call named; else the connection's own."""
+    goal: str | None = None
+    """The goal its call named, which its own next steps keep."""
 
 
 def _resource_refusal(code: str) -> MCPError:
@@ -645,21 +888,35 @@ class _Resources:
 
         assert reply.workspace_key is not None
         key = str(uuid4())
-        uri = f"alphalattice://answers/{key}"
+        uri = f"{tool_lines.ANSWERS_AT}{key}"
         path = self.root / f"{key}.json"
         payload = reply.whole or saved_answer_json(reply.answer)
         digest = write_sealed_file(path, payload)
-        resource = _SavedResource(reply.workspace_key, path, len(payload), digest)
+        resource = _SavedResource(
+            reply.workspace_key, path, len(payload), digest, reply.asked, reply.door.goal
+        )
         with self.lock:
             self.issued[uri] = resource
             if len(self.issued) > _RESOURCE_SLOTS:
                 self.issued.pop(next(iter(self.issued))).path.unlink(missing_ok=True)
         return uri
 
-    def read(self, uri: str, named: Path | None, *, served: Path | None = None) -> bytes:
-        """Read an issued snapshot through the saved-answer owner in its original scope."""
+    def read(
+        self,
+        uri: str,
+        named: Path | None,
+        *,
+        served: Path | None = None,
+        chosen: Path | None = None,
+    ) -> tuple[bytes, _SavedResource]:
+        """Read an issued snapshot through the saved-answer owner in its original scope: the
+        workspace its reader has `chosen`, else the one its own call named, else this connection's.
+        With it, what it was issued as."""
+        with self.lock:
+            issued = self.issued.get(uri)
+        scope = chosen or (None if issued is None else issued.asked) or named
         try:
-            selected = _read_workspace(named, served=served)
+            selected = _read_workspace(scope, served=served)
         except (LocalResearchClientError, WorkspaceDataRootRefusal) as error:
             raise _resource_refusal("local_client.workspace_mismatch") from error
         if isinstance(selected, dict):
@@ -672,7 +929,8 @@ class _Resources:
             if workspace_connection_key(workspace) != resource.workspace_key:
                 raise _resource_refusal("local_client.workspace_mismatch")
             try:
-                return saved_answer_bytes(resource.path, size=resource.size, digest=resource.digest)
+                body = saved_answer_bytes(resource.path, size=resource.size, digest=resource.digest)
+                return body, resource
             except LocalResearchClientError as error:
                 raise _resource_refusal(str(error)) from error
 
@@ -687,7 +945,11 @@ def _head(name: str, document: Mapping[str, Any]) -> answer_heads.Head | None:
 
 
 def _tool_result(
-    reply: _OwnerReply, resources: _Resources, head: answer_heads.Head | None = None
+    reply: _OwnerReply,
+    resources: _Resources,
+    head: answer_heads.Head | None = None,
+    *,
+    name: str = "",
 ) -> types.CallToolResult:
     answer = delivery_record(reply.answer)
     if reply.whole is not None:
@@ -696,10 +958,16 @@ def _tool_result(
     if code:
         words = refusal_words(code)
         answer = {**words, **error_projection(answer), **answer, "failure_code": code}
+    answer = tool_lines.turned(answer, reply.door)
+    if reply.whole is not None:
+        answer = _with_replies(answer, reply)
+    if answer.get("status") is None:
+        answer["status"] = "OK"  # an owner's plain read says none
+    leads = head.leads if head else ()
+    if reply.raw is not None and (head or len(_text(answer)) > _SUMMARY_BYTES):
+        answer = tool_lines.fitted(answer, leads, _STEP_BYTES)
     if head and reply.raw is not None:
-        top: dict[str, Any] = {
-            key: answer[key] for key in (*_SUMMARY_FIELDS, "next_requests") if key in answer
-        }
+        top: dict[str, Any] = {key: answer[key] for key in _SUMMARY_FIELDS if key in answer}
         drawn = answer_heads.draw(
             {**top, "representation": _SUMMARY, "data": answer},
             head,
@@ -708,25 +976,70 @@ def _tool_result(
         answer = {"summary" if key == "data" else key: part for key, part in drawn.items()}
         if drawn["omitted_sections"]:
             answer["resource_uri"] = resources.save(reply)
-    rendered = json.dumps(answer, ensure_ascii=False)
-    if not head and reply.raw is not None and len(rendered.encode("utf-8")) > _SUMMARY_BYTES:
-        uri = resources.save(reply)
+    if not head and reply.raw is not None and len(_text(answer)) > _SUMMARY_BYTES:
+        uri = answer.pop("resource_uri", None) or resources.save(reply)
         summary: dict[str, Any] = {
             **{key: answer[key] for key in _SUMMARY_FIELDS if key in answer},
             "representation": _SUMMARY,
             "resource_uri": uri,
         }
-        compact = compact_display(answer, budget=_SUMMARY_BYTES - 1024)
+        body = {key: value for key, value in answer.items() if key not in summary}
+        compact = compact_display(body, budget=_SUMMARY_BYTES - len(_text(summary)) - 256)
         answer = {**summary, "summary": compact["data"]}
-        rendered = json.dumps(answer, ensure_ascii=False)
-        if len(rendered.encode("utf-8")) > _SUMMARY_BYTES:
+        if len(_text(answer)) > _SUMMARY_BYTES:
             answer = summary
-            rendered = json.dumps(answer, ensure_ascii=False)
+    answer = _goes_on_from_what_it_shows(answer, reply)
+    answer = {key: value for key, value in answer.items() if value is not None}
+    if name in _GIVES and not _GIVES[name].is_valid(answer):
+        # The app raises where an answer breaks its tool's schema, and the answer is lost to it.
+        _LOGGER.error("mcp_answer_breaks_its_schema: %s", name)
+        answer = {key: answer[key] for key in _SMALLEST if key in answer}
+        answer["status"] = str(answer["status"])
     return types.CallToolResult(
         is_error=code is not None,
         structured_content=answer,
-        content=[types.TextContent(type="text", text=rendered)],
+        content=[types.TextContent(type="text", text=json.dumps(answer, ensure_ascii=False))],
     )
+
+
+def _goes_on_from_what_it_shows(answer: dict[str, Any], reply: _OwnerReply) -> dict[str, Any]:
+    """A committee member's answer whose next wait starts before the first message it was not shown
+    whole, as the command's own print has it."""
+    wait = (answer.get("next_requests") or {}).get("wait") or {}
+    step = wait.get("mcp_tool", {}).get("arguments", {}).get("step") or {}
+    if reply.sent is None or "seen" not in step:
+        return answer
+    part = next((answer[key] for key in ("summary", "data") if key in answer), answer)
+    asked = int(reply.sent.get("committee_seen") or 0)
+    seen = member_cursor(asked, reply.answer, delivered_messages(part, reply.answer))
+    call = {**wait["mcp_tool"], "arguments": {**wait["mcp_tool"]["arguments"]}}
+    call["arguments"]["step"] = {**step, "seen": str(seen)}
+    ways = {**answer["next_requests"], "wait": {**wait, "mcp_tool": call}}
+    return {**answer, "next_requests": ways}
+
+
+def _with_replies(answer: dict[str, Any], reply: _OwnerReply) -> dict[str, Any]:
+    """A command's printed answer with what its print left out, as this server gives it: the calls
+    only its whole answer holds, and where each other part is read."""
+    assert reply.whole is not None
+    told = {**answer}
+    ways = told.get("next_requests") or {}
+    if (not ways or b'"relay"' in reply.whole) and told.get(
+        "failure_code"
+    ) != tool_lines.TERMINAL_ONLY:
+        more = tool_lines.unprinted(json.loads(reply.whole), reply.door, bool(ways))
+        told["next_requests"] = {**ways, **more} or None
+        if more and isinstance(left := told.get("omitted_sections"), list):
+            told["omitted_sections"] = [
+                one for one in left if not one.endswith((".relay", ".yes_but"))
+            ]
+    if "summary_detail" in told:
+        told["summary_detail"] = worded("local_client.mcp_whole_answer")
+    return told
+
+
+def _text(answer: Mapping[str, Any]) -> bytes:
+    return json.dumps(answer, ensure_ascii=False).encode("utf-8")
 
 
 _INSTALLATION: Final = Path(__file__).resolve().parents[2]
@@ -874,7 +1187,7 @@ def member_session(
     """The session a keyed call or a lead's step comes from: Codex starts one server for a session
     and its agents, whose environment names none of them, and gives the thread with each call."""
     thread = (metadata or {}).get("threadId")
-    if not {"committee_key", "step"} & arguments.keys() or not isinstance(thread, str):
+    if not {"committee_key", "step", "command"} & arguments.keys() or not isinstance(thread, str):
         return None
     return ("codex", thread) if (client or "").lower().startswith("codex") else None
 
@@ -890,6 +1203,9 @@ def _looked_up(
     connection reads, where it has one that opens, adds its lessons."""
     from alphalattice.interface.local_application import lookup  # lazy: the first question
 
+    words = " ".join(sentence.split()).removeprefix("alphalattice ")
+    if (one := tool_forms.described(words)) is not None:
+        return one
     with suppress(LocalResearchClientError, WorkspaceDataRootRefusal):
         at = _read_workspace(named, served=served)
         if not isinstance(at, dict):
@@ -950,6 +1266,20 @@ def _record_tool_refusal(
                 call_span.CALL.reset(token)
 
 
+def _not_taken(name: str, arguments: dict[str, Any]) -> str:
+    """Which field of a refused call is wrong and the rule it breaks, since the list a client reads
+    says no field's limits. The value is not repeated."""
+    if name not in _VALIDATORS:
+        return "No such tool. `lookup` finds the call for what you want."
+    for error in _VALIDATORS[name].iter_errors(arguments):
+        if error.validator in ("required", "additionalProperties"):
+            return f"Invalid arguments: {error.message}"
+        field = ".".join(str(part) for part in error.absolute_path) or "the call"
+        rule = json.dumps(error.validator_value)[:_RULE_CHARACTERS]
+        return f"Invalid arguments: {field} breaks {error.validator} {rule}"
+    return _TOGETHER.get(name, "Invalid arguments")
+
+
 def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     """Check tool input and prepare its registered workspace operation."""
     validator = _VALIDATORS.get(name)
@@ -957,13 +1287,13 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         validator is None
         or not validator.is_valid(arguments)
         or type(arguments.get("limit", 1)) is not int
-        or (name == "wait_task" and not isfinite(arguments["deadline_seconds"]))
+        or not isfinite(arguments.get("deadline_seconds", 1))
         or (name == "wait_task" and ("task_id" in arguments) == ("step" in arguments))
         or (
             name == "serve_workspace" and arguments.get("resident") and arguments.get("no_resident")
         )
     ):
-        raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
+        raise MCPError(types.INVALID_PARAMS, _not_taken(name, arguments))
     operation = TOOLS[name][0]
     document = {"operation": operation, **arguments}
     if operation == "ACTIVITY_LIST":
@@ -986,6 +1316,9 @@ _ANNOTATIONS: Final = {
     ),
     "reflection_read": types.ToolAnnotations(read_only_hint=True),
     "lookup": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
+    "read": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
+    # Marked as the heaviest command it takes, so an app asks as it would for that one's line.
+    "run": types.ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True),
     "workbench_show": types.ToolAnnotations(read_only_hint=True, open_world_hint=False),
     # It starts a loopback Host or reuses one and initializes only an empty workspace: an
     # additive change on this machine alone, which a client may admit without asking.
@@ -998,34 +1331,42 @@ _ANNOTATIONS: Final = {
         read_only_hint=False, destructive_hint=False, open_world_hint=False
     ),
 }
-"""What a tool tells its client about its effects, for the client's approval of each call."""
+"""What a tool tells its client about its effects, for the client's approval of each call. A listed
+operation with none here is told by its effect (`_effect_hint`)."""
+
+
+def _effect_hint(operation: str) -> types.ToolAnnotations | None:
+    """What an operation's own effect says of its tool; None leaves its client to ask."""
+    table = command_table()
+    if operation in table["adds"]:
+        return types.ToolAnnotations(
+            read_only_hint=False, destructive_hint=False, open_world_hint=False
+        )
+    return types.ToolAnnotations(read_only_hint=True) if operation in table["reads"] else None
 
 
 def tool_list() -> list[types.Tool]:
-    """Every tool of this release, as Codex on Windows reads it. The hosts' start command carries
-    this list too, and answers from it before this server is installed."""
+    """The tools of this release, the same for every app. The hosts' start command carries this
+    list too, and answers from it before this server is installed."""
     return [
         types.Tool(
             name=name,
-            description=description,
-            input_schema=schema,
-            annotations=_ANNOTATIONS.get(name),
+            description=TOOLS[name][1],
+            input_schema=tool_forms.input_schema(TOOLS[name][2]),
+            output_schema=_OUTPUTS[name],
+            annotations=_ANNOTATIONS.get(name) or _effect_hint(TOOLS[name][0]),
         )
-        for name, (_, description, schema) in TOOLS.items()
+        for name in LISTED
     ]
 
 
 def tools_for(client: str | None) -> list[types.Tool]:
-    """The tools a client is offered: the start to Codex on Windows alone, and to Codex alone the
-    hint that admits a review's answer unasked and a first use's steps, which it is offered."""
-    codex, serves = (client or "").lower().startswith("codex"), serves_from_here(client)
-    listed = [tool for tool in tool_list() if tool.name != "serve_workspace" or serves]
+    """The tools a client is offered: the same for every app, with the hint that admits a review's
+    answer unasked for Codex alone."""
+    listed = tool_list()
     for tool in listed:
-        if tool.name == "bundle_submit" and not codex:
+        if tool.name == "bundle_submit" and not (client or "").lower().startswith("codex"):
             tool.annotations = None
-        if tool.name == "wait_task" and not codex:
-            tool.input_schema = _WAIT_SCHEMA
-            tool.annotations = types.ToolAnnotations(read_only_hint=True)
     return listed
 
 
@@ -1089,6 +1430,7 @@ class ConnectionGrant:
 def _server(
     named: Path | None,
     bind: Callable[[Path], AbstractContextManager[None]],
+    line: Line,
     resources: _Resources,
     grant: ConnectionGrant,
 ) -> Server:
@@ -1116,7 +1458,7 @@ def _server(
             uri = str(AnyUrl(params.uri))
         except ValidationError as error:
             raise MCPError(types.INVALID_PARAMS, "Invalid resource URI") from error
-        payload = await grant.run(resources.read, uri, named, served=served)
+        payload, _issued = await grant.run(resources.read, uri, named, served=served)
         content = types.TextResourceContents(
             uri=uri, mime_type="application/json", text=payload.decode("utf-8")
         )
@@ -1128,32 +1470,56 @@ def _server(
         nonlocal served
         name, arguments = params.name, params.arguments or {}
         can_serve = serves_from_here(client(context))
-        document = tool_request(name if name != "serve_workspace" or can_serve else "", arguments)
+        document = tool_request(name, arguments)
+
+        async def result(
+            reply: _OwnerReply, head: answer_heads.Head | None = None, *, control: bool = True
+        ) -> types.CallToolResult:
+            return await grant.run(finished, reply, head, control=control)
+
+        def finished(reply: _OwnerReply, head: answer_heads.Head | None) -> types.CallToolResult:
+            default: Path | None = None
+            with suppress(LocalResearchClientError, WorkspaceDataRootRefusal):
+                at = _read_workspace(named, served=served)
+                default = None if isinstance(at, dict) else at[0]
+            door = reply.door._replace(default=default)
+            asked = (
+                _asked_workspace(arguments, None) if name in tool_lines.GOES_WHERE_NAMED else None
+            )
+            reply = reply._replace(door=door, asked=asked or reply.asked)
+            return _tool_result(reply, resources, head, name=name)
+
+        if name == "serve_workspace" and not can_serve:
+            # A Host this server started here would end with its agent's session.
+            why = tool_lines.TERMINAL["serve"]
+            program = _program(arguments.get("workspace"))
+            return await result(_for_a_terminal(why, [*program, "serve"]))
         if name == "serve_workspace":
             answer = await grant.run(serve_workspace, arguments, cwd=Path.cwd())
             if answer.get("status") in _SERVING and isinstance(answer.get("workspace"), str):
                 served = Path(answer["workspace"])  # the unbound wait's fallback, never a choice
-            return await grant.run(_tool_result, _OwnerReply(answer), resources, control=True)
+            return await result(_OwnerReply(answer))
         if name == "lookup":
             told = await grant.run(
                 _looked_up, named, bind, arguments["sentence"], served=served, control=True
             )
-            return await grant.run(_tool_result, _OwnerReply(told), resources, control=True)
+            return await result(_OwnerReply(told))
         if name == "workbench_show":
             shown = await grant.run(_shown_to, named, bind, served=served, control=True)
-            return await grant.run(_tool_result, shown, resources, control=True)
-        if "step" in document:
-            if not (codex := member_session(client(context), context.meta, arguments)):
-                raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
-            stepped = await grant.run(
-                _lead_step,
-                named,
-                bind,
-                arguments,
-                thread=codex[1],
-                served=served,
-            )
-            return await grant.run(_tool_result, stepped, resources, control=True)
+            return await result(shown)
+        if name in ("read", "run") or "step" in document:
+            codex = member_session(client(context), context.meta, arguments)
+            thread = codex[1] if codex else None
+            if "step" in document:
+                if thread is None and (client(context) or "").lower().startswith("codex"):
+                    raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
+                call = partial(_lead_step, named, bind, arguments)
+            else:
+                call = partial(_command_call, name, arguments, named, bind, resources=resources)
+            stops = "step" not in document and tool_lines.stops(_command_words(arguments))
+            call = partial(call, arrived=monotonic())  # its wait for a place is of its deadline
+            ran = await grant.run(call, control=stops, line=line, thread=thread, served=served)
+            return await result(ran)
         control = document["operation"] in CONTROL_OPERATIONS
         deadline = None
         progress = None
@@ -1204,8 +1570,7 @@ def _server(
                     )
                 finally:
                     active = False
-            head = _head(name, document)
-            return await grant.run(_tool_result, reply, resources, head, control=control)
+            return await result(reply, _head(name, document), control=control)
         except Exception as error:
             raise MCPError(types.INTERNAL_ERROR, "Unable to read the workspace") from error
 
@@ -1250,8 +1615,9 @@ async def _serve(server: Server, protocol: TextIO) -> None:
         await server.run(incoming, outgoing, options)
 
 
-def run(protocol: TextIO, bind: Callable[[Path], AbstractContextManager[None]]) -> int:
-    """Serve on the descriptor the installed entry reserved, until stdin ends."""
+def run(protocol: TextIO, bind: Callable[[Path], AbstractContextManager[None]], line: Line) -> int:
+    """Serve on the descriptor the installed entry reserved, until stdin ends. ``line`` runs one
+    command line in this process."""
     parser = argparse.ArgumentParser(prog="alphalattice-mcp")
     parser.add_argument(
         "--workspace", type=Path, help="Workspace to serve. Defaults to the current agent binding."
@@ -1261,7 +1627,7 @@ def run(protocol: TextIO, bind: Callable[[Path], AbstractContextManager[None]]) 
     with TemporaryDirectory(prefix="alphalattice-mcp-") as scratch:
         work = execution_port().open_threads("mcp-stdio", workers=CONNECTION_WIDTH + 1)
         try:
-            server = _server(named, bind, _Resources(Path(scratch)), ConnectionGrant(work))
+            server = _server(named, bind, line, _Resources(Path(scratch)), ConnectionGrant(work))
             asyncio.run(_serve(server, protocol))
         finally:
             work.close()

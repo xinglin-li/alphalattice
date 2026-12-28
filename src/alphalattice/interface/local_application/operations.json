@@ -1,4 +1,8 @@
 {
+ "adds": [
+  "ANALYZE_FORETELL",
+  "ANALYZE_TABLE"
+ ],
  "alternatives": {
   "EXPERIMENT_DECLARATION_CONVERT": [
    [
@@ -874,7 +878,7 @@
   "limit": "The most a page reads: 1 to 200 rows of the activity feed, 1 to 50 recent groups.",
   "model_id": "An Alpha model, by the id its declaration names (`model list` lists them).",
   "model_lifecycle": "A component's model lifecycle: `LIGHT`, the default, or `FULL` by name.",
-  "names": "One to five of: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.",
+  "names": "One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.",
   "network_enabled": "true lets this workspace reach the network; false keeps it offline.",
   "observed_through": "The last session the update observes, as YYYY-MM-DD.",
   "opening_asks": "true asks for a first use's opening questions to put to the person now; granted once.",
@@ -3668,6 +3672,18 @@
   "view_last_days": "from 1 to 3660",
   "wait_seconds": "above 0 to 20",
   "window_limit": "from 1 to 4096"
+ },
+ "listed": {
+  "AGENT_ANSWER_SUBMIT": "Use when you hold a review bundle, to hand in the answer it asks for.",
+  "ANALYZE_COMPARE": "Use when asked which of several did better, and whether the difference is real.",
+  "ANALYZE_FORETELL": "Use when asked how far something may move next, and how sure that is.",
+  "ANALYZE_LOOK": "Use when asked how one to five companies or books have done, and how they move.",
+  "ANALYZE_RELATE": "Use when asked what a company or book moves with, and whether that has changed.",
+  "COMMITTEE_SUBMIT": "Use in the committee, to say your member's stance, reply, ruling or verdict.",
+  "DATA_ASK": "Use for any figure one read-only SELECT can give, over what `data show` lists; 1,000 rows at most.",
+  "GOAL_SHOW": "Use to see where the research goal stands and what it still lacks.",
+  "RESEARCH_UPDATE_READBACK": "Use to read a research date's update: its state, and the book it published.",
+  "WORKSPACE_SHOW": "Use first in a session, to see what the workspace holds, runs and waits for."
  },
  "person_only": [
   "ANALYST_READS_SET",

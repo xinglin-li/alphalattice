@@ -22,11 +22,12 @@ def main() -> int:
 
         from .entry import (  # lazy: startup diagnostics go to stderr
             _agent_host_profile,
+            run_line,
             workspace_read_binding,
         )
 
         with native_host_scope(_agent_host_profile):
-            return run(protocol, workspace_read_binding)
+            return run(protocol, workspace_read_binding, run_line)
 
 
 if __name__ == "__main__":

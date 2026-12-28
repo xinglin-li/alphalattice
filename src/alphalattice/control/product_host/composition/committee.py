@@ -114,6 +114,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     schema_request,
     shell,
+    tool_name,
     worded,
 )
 from alphalattice.interface.local_application.failure_codes import public_failure
@@ -121,7 +122,6 @@ from alphalattice.interface.local_application.goals import is_first_use
 from alphalattice.interface.local_application.labels import by_name
 from alphalattice.interface.local_application.labels import label as installed_label
 from alphalattice.interface.local_application.native_bridge import SUBJECT_VALUE_CHARACTERS
-from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )

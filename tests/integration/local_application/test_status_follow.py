@@ -79,6 +79,7 @@ from alphalattice.interface.local_application.questions import (
 )
 from alphalattice.interface.local_application.review_evidence import REVIEW_DETAIL
 from alphalattice.interface.local_application.thin_cli import HostContact
+from alphalattice.interface.local_application.tool_lines import Door, turned
 from alphalattice.kernel.config import AGENT_HOSTS, AgentHost
 from alphalattice.protocols.actor_execution.bundles import (
     AgentBundleRecord,
@@ -3501,6 +3502,15 @@ def _take_the_road(
     said = answer["first_use"]["ask_now"]
     assert [item["kind"] for item in said] == codes, case
     assert all("512" in item["relay"][0][1] for item in said)
+    # As the server gives it, its next step and each reply to its question are calls, and no line.
+    told = turned(answer, Door())
+    ways, replies = (part.get("next_requests") or {} for part in (told, told["first_use"]))
+    if answer.get("next_command"):
+        assert told["next_command"] is None and "mcp_tool" in ways["next"], (case, told)
+    assert not any("relay" in item for item in told["first_use"]["ask_now"]), case
+    assert not said or {"relay_yes", "relay_no"} <= replies.keys(), (case, replies)
+    if case == "several-intents":  # the end of a preparation goes on by the wait, unasked
+        assert ways["next"]["mcp_tool"]["name"] == "wait_task", ways["next"]
 
 
 @pytest.mark.proves("local_application.delegated_preparation_takes_offered_evidence_steps")

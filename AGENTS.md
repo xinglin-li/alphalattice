@@ -12,6 +12,7 @@ AlphaLattice computes and records local quantitative research, and finds which
 companies say something in their SEC filings. State the question, follow its
 `next_action` and `next_requests`, and explain the evidence. A nested hint applies
 only to its own part.
+Where your app lists alphalattice's tools, a command here is its `read` or `run`.
 
 ## Read the person's layer
 
@@ -70,8 +71,7 @@ question, the Evidence Analyst and CRO cards for their bundles
 Give an executor the exact workspace, permitted operations, references, goal and
 budget. For a stage role, submit its answer with the preparation's `submit_command`.
 Evidence Analysts, CROs and committee members submit through their own keyed routes.
-The Host checks shape and bindings, never scientific correctness. A wait is one call,
-never a poll.
+The Host checks shape and bindings, never scientific correctness.
 
 ## Interrupt and report
 
@@ -81,7 +81,7 @@ lost connection, read the known Task rather than resubmitting its run. Deliberat
 stopped work uses `goal abandon <goal-id> --reason <reason>`.
 Before following a Task, the client prints its id and executable `read`; if the
 tool window ends, send that read. With structured `--output`, it also saves the
-admission and names `output_file` before stage progress; without it, no file is saved.
+admission and names `output_file` before stage progress.
 
 Complete a goal by the versioned [procedure](.agents/skills/alphalattice-research/references/goals.md)
 with actual criterion answers (yours, from the recorded evidence, never the person's),

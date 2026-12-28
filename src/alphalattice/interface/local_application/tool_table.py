@@ -218,10 +218,10 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "minItems": 1,
         "maxItems": 5,
         "description": (
-            "One to five of: a company by its symbol, or by its name once the "
-            "SEC's file of companies is here, `SPY`, `book` (the strategy at "
-            "work), `strategy:<name>`, `sector:<name>`. A company no index list "
-            "here holds is fetched from Yahoo as it is asked about, where the "
+            "One to five: a company's symbol or name, `SPY`, `book` (the strategy "
+            "at work), `strategy:<name>`, `sector:<name>`. A name is read once "
+            "the SEC's file of companies is here. A company no index list here "
+            "holds is fetched from Yahoo as it is asked about, where the "
             "workspace's network allows it."
         ),
     },
@@ -791,6 +791,19 @@ EFFECTS: Final[dict[str, str]] = {
     "ANALYZE_FORETELL": "KEEPS_A_PREDICTION",
 }
 """What an operation leaves behind; no other is handed a reader that writes."""
+LISTED: Final[dict[str, str]] = {
+    "ANALYZE_COMPARE": (
+        "Use when asked which of several did better, and whether the difference is real."
+    ),
+    "ANALYZE_FORETELL": ("Use when asked how far something may move next, and how sure that is."),
+    "ANALYZE_LOOK": (
+        "Use when asked how one to five companies or books have done, and how they move."
+    ),
+    "ANALYZE_RELATE": (
+        "Use when asked what a company or book moves with, and whether that has changed."
+    ),
+}
+"""When to use each of theirs that every app's list of tools has."""
 FIGURES: Final[dict[str, dict[str, str]]] = {
     "ANALYZE_COMPARE": {
         "return": "fraction",

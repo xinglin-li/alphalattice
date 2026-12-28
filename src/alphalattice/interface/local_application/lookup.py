@@ -102,7 +102,7 @@ def commands(needs: Needs = dict) -> dict[str, dict[str, Any]]:
     for words, row in profile.local.items():
         found[" ".join(words)] = {
             "does": row.purpose,
-            "changes": row.changes,
+            "changes": row.effect != "reads",
             "decides": "person" if row.asks else "agent",
         }
     for words, operations in profile.operations.items():

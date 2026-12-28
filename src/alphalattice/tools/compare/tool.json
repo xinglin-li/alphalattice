@@ -80,6 +80,7 @@
   "readers": [
     "courses"
   ],
+  "listed": "Use when asked which of several did better, and whether the difference is real.",
   "shelf": {
     "does": {
       "en": "Compares returns and volatility over the same period, and tests whether the difference is significant.",

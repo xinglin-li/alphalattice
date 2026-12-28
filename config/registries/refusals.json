@@ -10585,6 +10585,21 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "The alphalattice MCP server starts no Host while its own installation lies inside the folder its agent opened, whose code the turn can write."
 },
+"local_client.call_invalid": {
+"owner": "local_client",
+"category": "INVALID_ARGUMENT",
+"classification_note": "A call names a command that is none, or a field its command does not take."
+},
+"local_client.call_by_run": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "`read` is admitted unasked, so it takes only a command that leaves nothing behind."
+},
+"local_client.terminal_only": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "No call does what holds a terminal or names a file on the command line."
+},
 "local_client.workspace_outside_project": {
 "owner": "local_client",
 "category": "FAILED_PRECONDITION",

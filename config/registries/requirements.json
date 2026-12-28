@@ -5153,6 +5153,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_call_is_its_commands_line": {
+      "description": "A call that sent, refused or answered other than its command's own line would give an agent a second product, with rules of its own.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "Every command is asked of one live Host by both ways, through the command line's own entry and tables."
+    },
     "local_application.a_capability_command_takes_its_schemas_options": {
       "description": "A command that runs a capability makes each scalar property of its input schema, or array of scalars, an option with its type, sends any other property through --params, which the options extend, and lists them in its help.",
       "owner": "alphalattice.interface.local_application",
@@ -5447,6 +5454,12 @@
     },
     "local_application.a_named_source_reads_its_declared_coverage": {
       "description": "Lookup and the public reference use the same complete bilingual source declarations and show the newest recorded check with its age.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_next_step_is_the_call_that_takes_it": {
+      "description": "An agent whose answer names a line where a call would do types that line, and the app asks the person about each.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -5766,6 +5779,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.an_app_is_given_a_few_tools_that_say_what_they_give": {
+      "description": "A long list costs every session its room, and an answer that breaks its tool's own schema is thrown away by the app, so the agent never reads it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 15,
+      "lower_layer": "The list is made of the product's own declaration files and the SDK's schema check."
     },
     "local_application.an_ended_host_is_answered_by_its_breach": {
       "description": "A command whose Host its memory budget ended answers spawn.tree_memory_limit in the one envelope, NO_HOST by its exit, with words that name the budget and the Task to read; the stopped Task's words say the same.",
@@ -6145,6 +6165,21 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.offered_calls_walk_a_first_use_and_the_next_day": {
+      "description": "An agent with the listed tools alone stops where an answer offers no call for its next step, so a first use, its review or the next day ends unfinished.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "e2e",
+      "seconds": 477,
+      "lower_layer": "Each turn from a line to a call has its own case; that no answer on the way lacks its next call shows only when one follower goes the whole way.",
+      "exception": {
+        "kinds": [
+          "journey",
+          "large"
+        ],
+        "why": "Each step's answer offers the next, so a missing offer shows only on the whole way from the person's sentence to the next day's completed goal, over a real Host and the server an app starts",
+        "decided": "2026-12-27: granted: the whole journey, nightly only; a walk by hand found six missing offers that every focused test had passed"
+      }
     },
     "local_application.offered_commands_parse_as_printed": {
       "description": "Shell parsers accept complete commands and preserve named choices, nested fields and confirmation placeholders as single arguments.",

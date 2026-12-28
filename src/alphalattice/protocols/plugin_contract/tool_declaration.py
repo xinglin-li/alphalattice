@@ -78,6 +78,10 @@ class ToolCommand(DomainModel):
     says: ToolSentences
 
 
+type ListedWords = Annotated[str, StringConstraints(pattern=r"^Use .+\.$", max_length=120)]
+"""The first sentence of a listed tool: when to use it."""
+
+
 class ToolWords(DomainModel):
     """Words a person reads, each written in its own language."""
 
@@ -184,6 +188,9 @@ class ToolSpec(DomainModel):
     works it out as the update ends, keeps it with that day and reads it from then on. An input
     `beside` names a second update, whose own answer the Host puts under that name."""
     page: ToolPage | None = None
+    listed: ListedWords | None = None
+    """When to use it, for one that every app's list of tools has, under its verb. Another is asked
+    by its command."""
     answer_words: bool = False
     """Register the answer's localized words even when this tool has no page."""
     shelf: ToolShelf
@@ -219,6 +226,7 @@ class QuestionSpec(DomainModel):
     readers: tuple[ShortString, ...] = ()
     route: Annotated[str, StringConstraints(pattern=r"^/api/[a-z0-9/-]+$")] | None = None
     page: ToolPage | None = None
+    listed: ListedWords | None = None
     shelf: ToolShelf
 
     def whole(self, folder: str) -> ToolSpec:
@@ -237,7 +245,15 @@ class QuestionSpec(DomainModel):
                 {
                     **{
                         key: own[key]
-                        for key in ("name", "input_schema", "route", "readers", "page", "shelf")
+                        for key in (
+                            "name",
+                            "input_schema",
+                            "route",
+                            "readers",
+                            "page",
+                            "listed",
+                            "shelf",
+                        )
                     },
                     "operation": f"ANALYZE_{folder.upper()}",
                     "effect_mode": self.effect_mode,

@@ -291,7 +291,7 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(
 ) -> None:
     """The cut writes the plugin, its marketplace entry and Codex's server from the cut wheel:
     its version from PyPI, its tag's runtime files by the sha256 of the wheel's own copies,
-    keeping Codex's tool policy."""
+    keeping Codex's timeout."""
     monkeypatch.setattr(install_smoke, "release_tools", lambda: b"[]")
     installed = {"command": "alphalattice-mcp", "args": []}
     market = {"plugins": [{"name": "alphalattice", "version": "0"}]}
@@ -337,7 +337,6 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(
         "args": args,
         "startup_timeout_sec": server["startup_timeout_sec"],
         "tool_timeout_sec": server["tool_timeout_sec"],
-        "enabled_tools": server["enabled_tools"],
         "env_vars": server["env_vars"],
     }
     assert args[boot + 1] == "alphalattice==9.8.7" and "--python" in args[:boot]
@@ -349,8 +348,15 @@ def test_the_cut_pins_the_checkout_to_its_wheels_published_release(
     assert args[boot + 3 :: 2] == [
         hashlib.sha256(f"{name} bytes".encode()).hexdigest() for name in install_smoke.SIDECARS
     ]
-    policy = (server["enabled_tools"], server["tool_timeout_sec"])
-    assert policy == ([*install_smoke.CODEX_TOOLS], 540)
+    # An older declaration enabled three tools by name; the cut leaves every app the one list.
+    assert server.keys() == {
+        "command",
+        "args",
+        "startup_timeout_sec",
+        "tool_timeout_sec",
+        "env_vars",
+    }
+    assert server["tool_timeout_sec"] == 540
     assert (codex["grace_ms"], codex["after"]) == (7, {"kept": 1})
     assert codex["agents"]["a"]["config_file"] == "agents/a.toml"
     assert server["startup_timeout_sec"] == install_smoke.NATIVE_STARTUP_SECONDS <= 600

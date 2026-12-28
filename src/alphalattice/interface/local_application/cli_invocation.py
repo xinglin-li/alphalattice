@@ -12,7 +12,8 @@ import tempfile
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from pathlib import Path
-from typing import NamedTuple, TextIO
+from time import monotonic
+from typing import Final, NamedTuple, Self, TextIO
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspacePurpose,
@@ -29,6 +30,12 @@ from alphalattice.interface.local_application.thin_cli import (
 )
 from alphalattice.kernel.config import current as process_config
 
+WAIT_SECONDS: Final = 540
+"""The longest an app gives one call."""
+SHORT_WAIT: Final = 45
+"""How long a command that waits does so in a call that gives no deadline: under the minute the
+strictest app gives a call."""
+
 
 class Call(NamedTuple):
     """State specific to the forwarded command, isolated from other requests."""
@@ -40,6 +47,18 @@ class Call(NamedTuple):
     workspace_purpose: WorkspacePurpose | None = None
     whole: list[bytes] | None = None
     """Where a caller that prints no file keeps what `--output` would have saved."""
+    wait_until: float | None = None
+    """When its waits end, so that what they waited for is still read and sent in time."""
+    answer_by: float | None = None
+    """When its last request ends, where its caller gave a deadline."""
+
+    def within(self, deadline: float | None, arrived: float) -> Self:
+        """This command as a call that `arrived` then and gives it `deadline` seconds."""
+        if deadline is None:
+            return self._replace(wait_until=arrived + SHORT_WAIT)
+        return self._replace(
+            wait_until=arrived + deadline * 0.8, answer_by=arrived + deadline * 0.9
+        )
 
 
 CLI_CALL: ContextVar[Call | None] = ContextVar("cli_invocation", default=None)
@@ -95,6 +114,14 @@ def unused_answer() -> Path:
     while saved.exists():
         saved, number = saved.with_name(f"answer-{number}.json"), number + 1
     return saved
+
+
+def time_left(seconds: float, *, waiting: bool = False) -> float:
+    """What one request, or a wait, may take: the `seconds` it asks for or usually has, or what is
+    left of its call's deadline where that is less. A line typed at a terminal has no deadline."""
+    call = CLI_CALL.get()
+    ends = None if call is None else call.wait_until if waiting else call.answer_by
+    return seconds if ends is None else max(0.0, min(seconds, ends - monotonic()))
 
 
 def whole_answer() -> list[bytes] | None:

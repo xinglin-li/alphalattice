@@ -91,11 +91,13 @@ def test_agent_guides_are_checked_against_the_current_release() -> None:
 
 
 def _launch_mismatches(
-    root: Path, version: str, series: str, runtime: list[bytes]
+    root: Path, version: str, series: str, runtime: list[bytes], script: str | None = None
 ) -> dict[str, object]:
     """Each field of the native launchers and both READMEs under `root` that does not name the
     published release `version`: its PyPI selector, its tag's runtime files and their pins from
-    `runtime`, the rendered boot with the wheel's Python `series` and PyPI's index."""
+    `runtime`, the rendered boot with the wheel's Python `series` and PyPI's index, which is
+    `script` where a cut has just written it. Between two cuts it stays the published release's:
+    it says that release's tools, which a changed tree's list would not be."""
     from scripts.release import install_smoke
 
     plugin = json.loads((root / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
@@ -114,19 +116,11 @@ def _launch_mismatches(
     expected: dict[str, object] = {
         "plugin.json version": version,
         "marketplace.json version": version,
-        "plugin.json server": {
-            "command": "uv",
-            "args": args,
-            "startup_timeout_sec": server["startup_timeout_sec"],
-            "tool_timeout_sec": server["tool_timeout_sec"],
-            "enabled_tools": server["enabled_tools"],
-            "env_vars": server["env_vars"],
-        },
+        "plugin.json server": server,
         "config.toml command": "uv",
         "config.toml launch": launch,
-        "config.toml boot": install_smoke.boot_script(series),
+        "config.toml boot": script or rendered,
         "config.toml boot rendered": True,
-        "config.toml enabled tools": [*install_smoke.CODEX_TOOLS],
         "config.toml wheel": f"alphalattice=={version}",
         "config.toml runtime files": assets,
         "config.toml runtime pins": [install_smoke.sha256(data) for data in runtime],
@@ -140,7 +134,6 @@ def _launch_mismatches(
         "config.toml launch": args[:boot],
         "config.toml boot": rendered,
         "config.toml boot rendered": f"main({series!r}, {install_smoke.PYPI!r}, " in rendered,
-        "config.toml enabled tools": server["enabled_tools"],
         "config.toml wheel": args[boot + 1],
         "config.toml runtime files": args[boot + 2 :: 2],
         "config.toml runtime pins": args[boot + 3 :: 2],
@@ -226,7 +219,8 @@ def test_a_correct_first_published_cut_passes_parity(tmp_path: Path) -> None:
 
     install_smoke.pin_checkout(tmp_path, wheel)
 
-    assert _launch_mismatches(tmp_path, version, "3.14", runtime) == {}
+    script = install_smoke.boot_script("3.14")
+    assert _launch_mismatches(tmp_path, version, "3.14", runtime, script) == {}
 
 
 @pytest.mark.proves("pipeline.a_later_session_starts_with_the_network_away")

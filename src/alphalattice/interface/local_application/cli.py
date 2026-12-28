@@ -130,6 +130,7 @@ from alphalattice.interface.local_application.host_lookup import (
     workspace_absence_recovery,
 )
 from alphalattice.interface.local_application.read_views import summary_display
+from alphalattice.interface.local_application.request_offers import STAND_IN
 from alphalattice.interface.local_application.thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
     OPENING,
@@ -217,6 +218,8 @@ _PARSER_LINE: ContextVar[tuple[argparse.ArgumentParser, list[str], bool] | None]
 class _ParsedCall:
     command: str = "unknown"
     fields: set[str] = dataclass_field(default_factory=set)
+    as_written: bool = False
+    """Whether a path, and a place a printed line leaves to fill, stay the text they are."""
 
 
 _PARSED_CALL: ContextVar[_ParsedCall | None] = ContextVar("parsed_call", default=None)
@@ -272,6 +275,9 @@ class _Parser(argparse.ArgumentParser):
             and (action.option_strings or arg_strings)
         ):
             observed.fields.add(action.dest)
+            stays = action.type is Path or any(STAND_IN.fullmatch(one) for one in arg_strings)
+            if observed.as_written and arg_strings and stays:
+                return arg_strings if action.nargs in ("*", "+") else arg_strings[0]
         value = super()._get_values(action, arg_strings)
         if observed is not None and isinstance(action, argparse._SubParsersAction):
             observed.command = action.choices[value[0]].prog.removeprefix("alphalattice ")
@@ -334,6 +340,38 @@ class _Parser(argparse.ArgumentParser):
         if (said := REFUSAL_SAID.get()) is not None:  # the envelope gave its code alone
             said[:] = [f"{code}:{','.join(fields)}"]
         raise SystemExit(EXIT_CODES[refusal.outcome])
+
+
+def read_line(words: Sequence[str]) -> dict[str, Any] | None:
+    """What a printed line says to its command, as the parser that runs it reads it: each field by
+    its own name and of its request's type, a path and a place left to fill as they are written.
+    None for a line the command does not take, or that reads a file. Nothing runs or is printed."""
+    if {"-h", "--help"} & set(words):
+        return None
+    parser, line = command_parser(_named(words)), floor_numbers(words)
+    observed = _ParsedCall(as_written=True)
+    said, held = _PARSED_CALL.set(observed), _PARSER_LINE.set((parser, line, True))
+    try:
+        read = vars(parser.parse_args(line))
+        return {name: _written(name, read[name]) for name in read if name in observed.fields}
+    except (ValueError, SystemExit):  # `LocalResearchClientError` is a ValueError
+        return None
+    finally:
+        _PARSER_LINE.reset(held)
+        _PARSED_CALL.reset(said)
+
+
+def _written(field: str, value: Any) -> Any:
+    """A value the parser read, of the type the request has it in."""
+    if isinstance(value, float) and value.is_integer():
+        return int(value)
+    # The person's relayed words and a document are text here; their own owners read them.
+    apart = field in ("person_confirmation", "primary_file")
+    if not isinstance(value, str) or apart or STAND_IN.fullmatch(value):
+        return value
+    if value.startswith("@") and not value.startswith("@@"):
+        raise ValueError(field)  # it names a file
+    return _value(field, value)
 
 
 def _ours(parser: argparse.ArgumentParser, message: str) -> list[str]:

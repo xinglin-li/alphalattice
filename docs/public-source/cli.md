@@ -199,18 +199,35 @@ uv's cache and needs no network. AlphaLattice's specialist subagents always send
 routes through the CLI: a subagent working in the background cannot ask you to approve
 an MCP tool, so its call would be refused. One case differs: in a Codex session that may
 only read, a review's specialist hands its answer to `bundle_submit`, which needs no approval,
-and the Host writes the answer file. There, too, the lead's own next steps of an open first use go
-through `wait_task` with no approval: `first-use prepare` run again, `strategy-book controls`,
-`strategy-book review` and `review continue`. The Host takes them only from the session that
-leads the first use, for that first use's own review, until it closes or 24 hours pass; otherwise
-the answer gives the command.
-One tool, `lookup`, takes a sentence and answers as the command of that name does. The
-server's other tools are a first use's own requests, each
-named by its command (`workspace show` is `workspace_show`, `road run` is
-`road_run`, `bundle submit` is `bundle_submit`), with the command's fields. The
-commands the client composes stay the CLI's: those that send several requests
-(`first-use prepare`, `review continue`, `committee wait`), and `bundle prepare`,
-which writes the folder a specialist reads. A question for the person is still
+and the Host writes the answer file. In every app, the lead's own next steps of an open first
+use go through `wait_task`: `first-use prepare` run again, `strategy-book controls`,
+`strategy-book review` and `review continue`. That Codex session needs no approval for them.
+The Host takes them only from the session that leads the first use, for that first use's own
+review, until it closes or 24 hours pass; otherwise the answer gives the command, as a `run`.
+
+The server offers every app the same fifteen tools:
+
+| Tool | Use it |
+| --- | --- |
+| `lookup` | To find the command for a wish or the way out of a refusal. A command's own words give its fields, what comes back and an example call |
+| `read`, `run` | For any command, by its words and its fields: `read` what reads, `run` what starts, records, changes or exports |
+| `wait_task` | To wait for a Task, or to take a step of several requests that an answer gives |
+| `look`, `compare`, `relate`, `foretell` | For a question about companies and books |
+| `data_ask` | For any figure one SELECT can give |
+| `workspace_show`, `goal_show`, `research_update_show` | To see where the workspace, a goal or a date stands |
+| `bundle_submit`, `committee_submit` | To hand in a specialist's answer or a committee member's words |
+| `serve_workspace` | To start the workspace's Host |
+
+`alphalattice study show <id>` is `read` with
+`{"command": "study show", "fields": {"task_id": "<id>"}}`. A call sends what its command's line
+sends, and is refused what the line is refused. The next steps of an answer are calls too, under
+`next_requests`; `to_give` names what is still to fill, and whether you or the person says it.
+A call that names a `workspace` runs, waits and reads its answer back there. Each wait
+and request it makes ends within its `deadline_seconds`.
+What needs a terminal is refused with the line to type: setup, the Host's start outside Codex on
+Windows, a file the line reads or writes, and a wait of more than 540 seconds. The tools an
+earlier release listed, one for each command of a first use, are still answered.
+A question for the person is still
 asked in its own words and relayed with them, as the CLI's answers say. The server uses
 the workspace's existing Host and returns product refusals as
 tool results with the original code and available next steps. A blocked or
@@ -219,9 +236,9 @@ and diagnostics appear on stderr. Closing the client's input ends the stdio
 session and releases any pending Host read connection. Task state stays with
 the Host.
 
-On Windows, the server offers Codex one more tool. `serve_workspace` starts or
+For Codex on Windows, `serve_workspace` starts or
 reuses the Host of a workspace inside the folder Codex opened and returns the
-launch line. Codex runs its MCP servers outside a turn's sandbox and each command
+launch line; any other app is given the line to start it. Codex runs its MCP servers outside a turn's sandbox and each command
 a turn runs inside it, so a Codex session's own `serve` is refused before launch
 and names this tool and its arguments. The server chooses the data root as the
 CLI does, and a Host it starts ends with the Codex session. Once the project's first use
@@ -245,17 +262,17 @@ If you have done both, the server could not start: check the network, then open 
 
 To run Portfolio research through ordinary MCP tools:
 
-1. Call `strategy_book_run` with a `spec`. Save the returned `task_id` when
+1. Call `run` with the command `strategy-book run` and its `spec`. Save the returned `task_id` when
    the Host admits work. An exactly reused result returns its `result_hash`.
 2. Call `wait_task` with that ID and `deadline_seconds` (up to 540), the time remaining
    before your client's tool timeout. The tool bounds its wait below that
    deadline and returns the latest Host status. Clients that send an MCP
    progress token receive progress as the Host starts and verifies work.
-3. After a timeout or disconnect, use `task_show` with the same ID to read
-   the retained Task. Call `task_cancel` to request cancellation explicitly.
-   If the Host is stopped, use `task_show` to attach before retrying `wait_task`.
+3. After a timeout or disconnect, `read` the command `task show` with the same ID to see
+   the retained Task. `run` the command `task cancel` to request cancellation explicitly.
+   If the Host is stopped, read `task show` to attach before retrying `wait_task`.
 
-Use `issue_list` to find a blocked preparation's exact remediation
+Use the command `issue list` to find a blocked preparation's exact remediation
 choices. `resolve_data_issue` returns `PENDING_APPROVAL` with the person's
 workspace-specific `issue delegate` command when the Host offers that grant.
 Use the blocked preparation's `task_id` to request approval. After the person
@@ -272,7 +289,9 @@ and adds the workspace the server found in this project.
 Large tool replies have a summary of up to 8 KiB and a `resource_uri`. Read the
 URI with `resources/read` in the workspace that received it. The resource is
 the original saved JSON answer, including its UTF-8 bytes. A `step` prints what its
-command prints and always gives its whole answer this way. The stdio session
+command prints and always gives its whole answer this way. In an app that reads no
+resource, `read` gives one part: the command `answer show`, with the `resource_uri` as
+`file` and a path that `omitted_sections` names as `section`. The stdio session
 keeps its eight newest result resources, which expire when that session ends.
 
 ## Answers and refusals

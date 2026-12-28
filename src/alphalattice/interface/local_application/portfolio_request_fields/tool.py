@@ -60,10 +60,10 @@ class RequestFields(RequestFieldModel):
     names: tuple[str, ...] | None = Field(
         default=None,
         description=(
-            "One to five of: a company by its symbol, or by its name once the "
-            "SEC's file of companies is here, `SPY`, `book` (the strategy at "
-            "work), `strategy:<name>`, `sector:<name>`. A company no index list "
-            "here holds is fetched from Yahoo as it is asked about, where the "
+            "One to five: a company's symbol or name, `SPY`, `book` (the strategy "
+            "at work), `strategy:<name>`, `sector:<name>`. A name is read once "
+            "the SEC's file of companies is here. A company no index list here "
+            "holds is fetched from Yahoo as it is asked about, where the "
             "workspace's network allows it."
         ),
         min_length=1,

@@ -304,7 +304,9 @@ class LocalResearchClient:
         `require_current_build` to verify discovery without changing the serving Host."""
         self.workspace = workspace.resolve()
         if answering:
-            contact = connect_current_host(self.workspace, timeout, mode="start")
+            contact = connect_current_host(
+                self.workspace, cli_invocation.time_left(timeout), mode="start"
+            )
             self.connection = LocalResearchConnection._contact_descriptor(contact)
         elif require_current_build:
             self.connection = LocalResearchConnection.read(
@@ -511,6 +513,7 @@ class LocalResearchClient:
         # is an answer, never followed.
         port = urlsplit(connection.url).port
         wait = self.timeout if timeout is None else max(0.0, min(self.timeout, timeout))
+        wait = cli_invocation.time_left(wait)
         deadline = time.monotonic() + wait
         exchange = loopback_connection(port, wait, deadline)
         named = document or {}
@@ -1168,7 +1171,7 @@ def _request_fields(
         if key in result and result[key] is not None:
             if isinstance(result[key], dict) and isinstance(value, dict):
                 result[key] = _request_fields(result[key], value, field)
-            elif _one_reference(str(key), result[key], value):
+            elif one_reference(str(key), result[key], value):
                 result[key] = max(result[key], value, key=len)  # the whole spelling
             elif result[key] != value:
                 raise LocalResearchClientError("local_client.bound_reference_override:" + field)
@@ -1177,7 +1180,7 @@ def _request_fields(
     return result
 
 
-def _one_reference(key: str, bound: object, given: object) -> bool:
+def one_reference(key: str, bound: object, given: object) -> bool:
     """Whether two spellings name one reference: a whole value and the beginning the compact
     view shows of it, in a field the contract types as a hash or an id."""
     if key not in command_table()["references"] or not (
@@ -2234,11 +2237,12 @@ def _headed(
     # A first use's long sentence may make its command too long for the print: its template instead.
     line = answer.get("next_command")
     template = stand_in(line, str(said), "sentence", shell()) if line and said else None
+    language = language_of(str(said)) if said else ANSWER_LANGUAGE.get()
     shown = answer_heads.draw(
         answer,
         head,
         room=answer_budget() - _size(way) - 1,
-        language=language_of(str(said)) if said else ANSWER_LANGUAGE.get(),
+        language=language,
         messages=messages,
         asked_already=(allowance := _PRINT.get()) is not None and allowance.asked,
         template={"first_use": template} if template else None,
@@ -2247,6 +2251,11 @@ def _headed(
     )
     if getattr(args, "view", None) != "summary":
         shown = short(shown)
+    if cli_invocation.whole_answer() is not None and "ask_now" not in shown:
+        # A call is given this answer alone: neither the line that asked nor the room it lacked
+        # may cost it the question, whose replies it is offered.
+        _path, words = answer_heads.asked(answer.get("data") or {}, language)
+        shown |= {"ask_now": words} if words else {}
     return {**shown, **way} if shown["omitted_sections"] else shown
 
 
@@ -3080,7 +3089,7 @@ waits on, since the Task it waits for runs on under Task Control (WK)."""
 
 def _deadline(max_wait: float | None) -> float:
     """A waiter's deadline; one that is reached ends MAX_WAIT_REACHED, its work continuing."""
-    return time.monotonic() + _max_wait(max_wait)
+    return time.monotonic() + cli_invocation.time_left(_max_wait(max_wait), waiting=True)
 
 
 def _max_wait(given: float | None) -> float:
@@ -6082,19 +6091,22 @@ def _member_wait(
         return None
     member = [str(value) for value in given]
     asked = int(document.get("committee_seen") or getattr(args, "committee_seen", 0) or 0)
-    seen = int(body.get("seen") or asked)
-    if delivered is not None:
-        held = [
-            int(name[1:])
-            for name in body.get("for_you") or ()
-            if name not in delivered and int(name[1:]) > asked
-        ]
-        seen = max(asked, min(held) - 1) if held else seen
+    seen = member_cursor(asked, body, delivered)
     flags = ("--update", "--role", "--key")
     named = [part for flag, value in zip(flags, member, strict=True) for part in (flag, value)]
     session = agent_session(cli_invocation.environment())
     seconds = longest_wait(session[0] if session else None, MEMBER_MAX_WAIT)
     return (*named, "--seen", str(seen), "--max-wait", str(seconds))
+
+
+def member_cursor(asked: int, body: Mapping[str, Any], delivered: frozenset[str] | None) -> int:
+    """Where a member's next wait goes on: the floor's own cursor, or, given the messages its
+    answer shows whole, before the first addressed one it does not."""
+    held = [int(name[1:]) for name in body.get("for_you") or () if name not in (delivered or ())]
+    left = [at for at in held if at > asked]
+    if delivered is None or not left:
+        return int(body.get("seen") or asked)
+    return max(asked, min(left) - 1)
 
 
 def _shown_question(body: Mapping[str, Any], operation: str | None) -> str | None:
@@ -6107,7 +6119,22 @@ def _shown_question(body: Mapping[str, Any], operation: str | None) -> str | Non
     return next((str(q["question_id"]) for q in shown if q.get("on_the_page") is True), None)
 
 
-def _delivered(shown: Any, body: Mapping[str, Any]) -> frozenset[str]:
+def own_wait(
+    document: Mapping[str, Any], outcome: str, body: dict[str, Any], args: argparse.Namespace
+) -> tuple[str, ...]:
+    """The wait the sender of a request goes on by, as its command's words: for the answer's
+    Task, a committee member's next message, or the question the open Workbench shows."""
+    member = _member_wait(args, document, body)
+    operation = document.get("operation")
+    if offers_task_wait(operation, outcome, body, args, member=bool(member)):
+        return ("activity", "wait", "--task", str(body["task_id"]))
+    if member:
+        return ("committee", "wait", *member)
+    question = _shown_question(body, operation)
+    return ("decision", "wait", "--decision", question) if question else ()
+
+
+def delivered_messages(shown: Any, body: Mapping[str, Any]) -> frozenset[str]:
     """The floor messages a printed answer's data shows whole: one whose text the compact
     display cut (`_omitted`), or one past the list it kept, is not delivered. A `--section` that
     read one message's words has delivered that one."""
@@ -6342,16 +6369,8 @@ def run(
             commands["complete"] = join([*entry(client.workspace, options), *sent], shell())
         task_id = body.get("task_id")
         member_wait = _member_wait(args, document, body)
-        if isinstance(task_id, str) and offers_task_wait(
-            document.get("operation"), outcome, body, args, member=bool(member_wait)
-        ):
-            wait = (*entry(client.workspace, options), "activity", "wait", "--task", task_id)
-            commands = {"wait": join(list(wait), shell()), **(commands or {})}
-        if member_wait:
-            wait = (*entry(client.workspace, options), "committee", "wait", *member_wait)
-            commands = {"wait": join(list(wait), shell()), **(commands or {})}
-        if question := _shown_question(body, document.get("operation")):
-            wait = (*entry(client.workspace, options), "decision", "wait", "--decision", question)
+        if onward := own_wait(document, outcome, body, args):
+            wait = (*entry(client.workspace, options), *onward)
             commands = {"wait": join(list(wait), shell()), **(commands or {})}
         next_command = body.get("next_command")
         if body.get("next_action") == _STILL_RUNNING["next_action"]:
@@ -6497,7 +6516,7 @@ def run(
                 shown = {"messages": messages[0]}
             elif display_view == "summary" and render is not None:
                 shown = render(answer, default=_json_value)["data"]
-            if printed := _member_wait(args, document, body, _delivered(shown, body)):
+            if printed := _member_wait(args, document, body, delivered_messages(shown, body)):
                 wait = (*entry(client.workspace, options), "committee", "wait", *printed)
                 # The words left of a message that alone is too long are what the next wait reads.
                 left = messages[1] if messages is not None else []
@@ -6509,7 +6528,12 @@ def run(
                 by_server,
             )
 
-            answer = by_server(answer, first_use=args.command == "first-use")
+            answer = by_server(
+                answer,
+                first_use=args.command == "first-use",
+                workspace=client.workspace,
+                goal=client.goal,
+            )
         if head is not None:
             held = answer["data"] if isinstance(answer.get("data"), Mapping) else {}
             sizes = answer_heads.weigh(held, head, measure=_size)  # once for both layouts

@@ -15,7 +15,7 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
     REQUESTS_RESOURCE,
     runtime_json,
 )
-from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.cli_contract import Effect, command_table
 from alphalattice.kernel.identity import identity_blake3, tagged_blake3
 
 COMMAND_EXAMPLES: Final = "src/alphalattice/interface/local_application/command-examples.json"
@@ -103,8 +103,8 @@ class LocalCommand(NamedTuple):
     fields: tuple[tuple[str, str], ...] = ()
     follows: bool = True
     """Whether an agent's step follows Tasks, so it takes their timer and wake options."""
-    changes: bool = True
-    """Whether it writes, starts or runs anything; a read or a wait does not."""
+    effect: Effect = "changes"
+    """What it leaves behind; a wait reads."""
     asks: bool = False
     """Whether it goes on only at the person's yes."""
     needs: str = ""
@@ -121,36 +121,35 @@ LOCAL_COMMANDS = (
         ("answer", "show"),
         "Read a saved full answer locally, without a Host or fresh verification.",
         offline=True,
-        changes=False,
+        effect="reads",
     ),
     LocalCommand(
         ("schema", "show"),
         "A command's request schema (each branch of a two-operation command), "
         "its answer's and a YAML template.",
         offline=True,
-        changes=False,
+        effect="reads",
     ),
     LocalCommand(
         ("workbench", "link"),
         "Get a fresh single-use link from the serving Host.",
-        changes=False,
+        effect="adds",
     ),
     LocalCommand(
         ("workbench", "show"),
         "What the person has open in the Workbench, in words and by ID: read it first when they "
         "say it, this or these two and name nothing.",
-        changes=False,
+        effect="reads",
     ),
     LocalCommand(
         ("workbench", "open"),
         "Show the person a record on their open Workbench page, by its ID or a strategy's name; "
         "where they are busy there, the page offers it.",
-        changes=False,
     ),
     LocalCommand(
         ("activity", "wait"),
         "Wait, with no timer, for a Task or a goal's work to end or need you.",
-        changes=False,
+        effect="reads",
         needs="--task or --goal",
     ),
     LocalCommand(
@@ -175,7 +174,7 @@ LOCAL_COMMANDS = (
             ("--key", "committee_key"),
             ("--seen", "committee_seen"),
         ),
-        changes=False,
+        effect="reads",
     ),
     LocalCommand(
         ("decision", "wait"),
@@ -184,7 +183,7 @@ LOCAL_COMMANDS = (
         agent="decision-wait",
         fields=(("--decision", "decision_id"),),
         follows=False,
-        changes=False,
+        effect="reads",
     ),
     LocalCommand(
         ("tryout", "run"),

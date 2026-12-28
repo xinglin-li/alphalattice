@@ -357,7 +357,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             if not attended:
                 return refused("door.person_unavailable")
             if provenance is None or not provenance.vendor or not provenance.session:
-                return refused("person_confirmation.session_required")
+                return worded_refusal(refused("person_confirmation.session_required"))
             ((_, question, _),) = queued
             issued_id = self.goals.ask_daily(question, provenance.session)
             asked = offered_question(question, issued_id, on_the_page=self.page_open())

@@ -7286,6 +7286,62 @@
         "zh-CN": "alphalattice 安装位于 {installation}，在代理打开的文件夹 {project} 之内，因此本服务器不启动 Host：代理的回合可以改写这些代码，而 Host 会以你自己的令牌运行它们。请按指南把产品安装在项目之外；开发者从自己的终端启动检出版本的 Host。"
       }
     },
+    "local_client.call_invalid.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No command takes this call as it stands. The `lookup` call in `next_requests` gives the command's fields and one example.",
+        "zh-CN": "没有命令接受这样的调用。`next_requests` 中的 `lookup` 调用会给出该命令的字段和一个示例。"
+      }
+    },
+    "research_experiment.one_document_required.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A study is planned from one declaration, as a document or as its YAML text: send one of them.",
+        "zh-CN": "一项研究只能由一份声明来规划，可以是文档，也可以是其 YAML 文本：请只提交其中一种。"
+      }
+    },
+    "local_client.call_by_run.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This command leaves something behind, so `read` does not take it. The `run` call in `next_requests` does.",
+        "zh-CN": "此命令会留下改动，因此 `read` 不接受。请使用 `next_requests` 中的 `run` 调用。"
+      }
+    },
+    "local_client.terminal_only.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "why"
+      ],
+      "words": {
+        "en": "Only a terminal can do this: {why}. Give the person the line in `next_command` to run there.",
+        "zh-CN": "此操作只能在终端中进行：{why}。请把 `next_command` 中的命令行交给用户，在终端中运行。"
+      }
+    },
+    "local_client.mcp_call_with_a_deadline": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This command sends several requests and waits on them. Make the call in `next_requests`, with the seconds your own call may take as its `deadline_seconds`.",
+        "zh-CN": "此命令会发送多个请求并等待结果。请执行 `next_requests` 中的调用，并把你单次调用允许的秒数填入 `deadline_seconds`。"
+      }
+    },
+    "local_client.mcp_whole_answer": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Read a part omitted_sections names with `read`: the command `answer show`, `file` set to this `resource_uri` and `section` to the part's path.",
+        "zh-CN": "omitted_sections 列出未显示的各部分。请用 `read` 读取：命令为 `answer show`，`file` 填本答复的 `resource_uri`，`section` 填该部分的路径。"
+      }
+    },
     "local_client.workspace_outside_project.detail": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

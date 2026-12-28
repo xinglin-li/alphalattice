@@ -14,7 +14,7 @@ import json
 import os
 import re
 import sys
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 from typing import Any, Final
 
@@ -52,10 +52,10 @@ GUIDE: Final = "docs/public-source/extending.md"
 READS: Final = "src/alphalattice/interface/local_application/cli_contract.py"
 _MARKS: Final = {
     GUIDE: ("<!-- tools: written from their declarations -->\n", "<!-- /tools -->\n"),
-    READS: ("        # tools: written from their declarations\n", "        # /tools\n"),
+    READS: ("        # reads: written from each command's effect\n", "        # /reads\n"),
 }
-"""The files kept by hand that hold the tools' rows between two marks. Every command loads
-`READS` as it starts, so it holds their names alone and never loads their table."""
+"""The files kept by hand that hold rows written here between two marks. Every command loads
+`READS` as it starts, so it holds the names of what reads alone, and never loads the tables."""
 _WRITE: Final = "python -m devtools.architecture.operation_registry --write"
 _KINDS: Final = {"string": "str", "integer": "int", "number": "float", "boolean": "bool"}
 _EACH: Final = _KINDS | {"object": "dict[str, Any]"}
@@ -294,6 +294,7 @@ def rows(tools: dict[str, ToolSpec], front: dict[str, set[str]]) -> dict[str, An
             "WORK",
             "KEPT",
             "EFFECTS",
+            "LISTED",
         )
     }
     for tool, spec in tools.items():
@@ -358,6 +359,8 @@ def rows(tools: dict[str, ToolSpec], front: dict[str, set[str]]) -> dict[str, An
         out["WORK"][op] = (tool, spec.readers)
         if spec.effect_mode != "READ_ONLY":
             out["EFFECTS"][op] = spec.effect_mode
+        if spec.listed:
+            out["LISTED"][op] = _Words(spec.listed)
         if spec.kept is not None:
             if "task_id" not in required:
                 raise ToolRefused(
@@ -531,6 +534,7 @@ def table_text(found: dict[str, Any], questions: Mapping[str, QuestionSpec] | No
         "WORK": "dict[str, tuple[str, tuple[str, ...]]]",
         "KEPT": "dict[str, str]",
         "EFFECTS": "dict[str, str]",
+        "LISTED": "dict[str, str]",
     }
     says = {
         "COMMANDS": "Each operation's noun, verb, purpose and positional field.",
@@ -541,6 +545,7 @@ def table_text(found: dict[str, Any], questions: Mapping[str, QuestionSpec] | No
         "WORK": "Each operation's folder and the Host's readers it is handed.",
         "KEPT": "What each operation's answer is kept with, where it is.",
         "EFFECTS": "What an operation leaves behind; no other is handed a reader that writes.",
+        "LISTED": "When to use each of theirs that every app's list of tools has.",
     }
     answers = dict(found["ANSWERS"])
     if ours := tuple(questions or ()):
@@ -768,6 +773,18 @@ def _asked_text(root: Path, tools: dict[str, ToolSpec]) -> str:
     return json.dumps(held, ensure_ascii=False, indent=1) + "\n"
 
 
+def _reads(ours: Iterable[str]) -> list[str]:
+    """Every operation that changes nothing: a tool, and one held by hand by its `effect`."""
+    from alphalattice.interface.local_application import (  # lazy: the front, for a write alone
+        operations,
+        tool_table,
+    )
+
+    by_hand = operations.GRAMMAR.keys() - tool_table.COMMANDS.keys()
+    held = {name for name in by_hand if operations.GRAMMAR[name].effect != "changes"}
+    return sorted(held | {*ours})
+
+
 def written(root: Path) -> dict[str, str]:
     """Each file the declarations write, by its path, as it should read."""
     tools, questions = declared(root), declared_questions(root)
@@ -783,7 +800,7 @@ def written(root: Path) -> dict[str, str]:
         INPUTS: inputs_text(found),
         GUIDE: _between_marks(root, GUIDE, _guide_table(tools)),
         READS: _between_marks(
-            root, READS, "".join(f'        "{name}",\n' for name in found["COMMANDS"])
+            root, READS, "".join(f'        "{name}",\n' for name in _reads(found["COMMANDS"]))
         ),
         PAGES: _pages_text(root, tools),
         WORDS: _words_text(root, tools, questions),

@@ -697,7 +697,7 @@ Which did better, and is the difference real?
 
 - Required `<names>`.
 - Optional `--since`.
-  - `<names>` — One to five of: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `<names>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
 
 - Use it — Compare returns and risk for several subjects on a shared period.
@@ -738,7 +738,7 @@ How far may it move next, and how sure is that?
 - Required `<names>`.
 - Optional `--ahead`.
   - `--ahead` — How far: `day` (the next session), `week` (5 sessions) or `month` (21); left out, `day`.
-  - `<names>` — One to five of: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `<names>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
 
 - Use it — Measure what the workspace can support about a named subject’s forward returns.
 - Other cases — Use analyze look to review observed performance.
@@ -777,7 +777,7 @@ How has it done, and how does it move?
 - Required `<names>`.
 - Optional `--amount`, `--since`.
   - `--amount` — Dollars put in at that close, to say what they are worth now. above 0
-  - `<names>` — One to five of: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `<names>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
 
 - Use it — Inspect a share’s returns and recent price movement.
@@ -821,7 +821,7 @@ What does it move with, and has that changed?
 
 - Required `<names>`.
 - Optional `--since`.
-  - `<names>` — One to five of: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
+  - `<names>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
 
 - Use it — Check how daily returns have moved together.

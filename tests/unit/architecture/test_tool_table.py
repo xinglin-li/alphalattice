@@ -99,8 +99,10 @@ def test_a_declaration_brings_its_rows_to_the_front_and_takes_them_with_it() -> 
         "WORK": {"BOOK_COST": ("tool_0", ("book_day",))},
         "KEPT": {},
         "EFFECTS": {},
+        "LISTED": {},
     }
     assert _rows({"kept": "update"})["KEPT"] == {"BOOK_COST": "update"}
+    assert _rows({"listed": "Use for a cost."})["LISTED"] == {"BOOK_COST": "Use for a cost."}
     assert not any(_rows().values())
 
 

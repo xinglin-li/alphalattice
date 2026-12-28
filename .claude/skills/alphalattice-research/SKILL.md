@@ -41,6 +41,14 @@ download delegation or the person's consent, as its `before` says. Check recalle
 against the cited results; a `STALE` hit names each cited fact that no longer stands, so do
 not reuse its lesson as current.
 
+Where your app lists the alphalattice server's tools, work by them and type no command: a line
+in these guides is the call of the same command. `alphalattice study show <id>` is `read`
+with `command: "study show"` and `fields: {"task_id": "<id>"}`; `run` takes one that starts, records,
+changes or exports. Make each call in an answer's `next_requests` as it stands, and fill only what
+its `to_give` names, the person's part in their own words. `lookup` with a command's words gives
+its fields. Type a line where the tools are not listed, where an answer says only a terminal can
+do it, and as a specialist whose card names its commands.
+
 Act on each product command's printed answer: it leads with its step (`status`, `next_action`, `detail`, whom a wait waits on, and the exact `next_commands`). Run an offered command as printed before opening `--help` or a schema. Where none is offered, or you meet a refusal or an unknown term, ask `alphalattice lookup "<sentence>"` for what you want: it needs no Host, changes nothing and names the command that fits, or where that question goes instead. For a command under `next_templates`, fill its choices or wait for its stated condition before running it. Never save an answer to read it back, never cut it with `head`, `tail` or `cut`, and never parse it with a script; `--output` keeps a record. On Claude Code, run every command in the foreground: give one that may run long `--max-wait 540` and the Bash call a `timeout` of 600000, and when it answers at its cap, run the command it offers, the same wait. On Codex, give a product command `max_output_tokens: 10000`, so its print (at most 29,000 bytes) shows whole; start a long one with `yield_time_ms` at 30000 and, while it runs, read its session with one `write_stdin` (`chars: ""`, `yield_time_ms: 300000`) at a time; in code mode, when `exec` answers `Script running with cell ID`, call `wait` once with that `cell_id` and `yield_time_ms: 600000`, and give the `wait_task` tool (`tools.mcp__alphalattice__wait_task`) `deadline_seconds: 540`. Never poll every 30 seconds. Never end a turn only to say a step still runs. Never end one to say what is not done yet: a turn ends with the answer the person asked for, or with a question only they can answer. A refused command is no end; its `repair` or its `next_commands` is your next step. See [waits and return visits](references/operating.md) for Codex goal waits.
 
 Before the first research of a workspace, read one done well: `alphalattice demo show` prints it

@@ -1320,6 +1320,11 @@
   "detail": "The input holds fewer listings than the study needs ({subject}, held below needed); widen the universe, or plan on an input with more listings.",
   "next_action": "EDIT_DECLARATION_AND_PLAN"
  },
+ "research_experiment.one_document_required": {
+  "message_id": "research_experiment.one_document_required.detail",
+  "detail": "A study is planned from one declaration, as a document or as its YAML text: send one of them.",
+  "next_action": "EDIT_DECLARATION_AND_PLAN"
+ },
  "research_experiment.outcomes_after_declared_cutoff": {
   "detail": "The study's outcomes run past the declaration's cutoff ({subject}, last outcome after the cutoff), so it would read past what it may know; end the evaluation or the holding period before the cutoff, or move the cutoff.",
   "next_action": "EDIT_DECLARATION_AND_PLAN"
@@ -1589,6 +1594,21 @@
   "message_id": "local_client.installation_inside_project.detail",
   "detail": "The alphalattice installation at {installation} lies inside {project}, the folder the agent opened, so this server starts no Host: the agent's turns can write that code, and the Host would run it with your own token. Have the product installed outside the project, as the guide installs it; a developer starts a checkout's Host from their own terminal.",
   "next_action": "INSTALL_THE_PRODUCT_OUTSIDE_THE_PROJECT"
+ },
+ "local_client.call_invalid": {
+  "message_id": "local_client.call_invalid.detail",
+  "detail": "No command takes this call as it stands. The `lookup` call in `next_requests` gives the command's fields and one example.",
+  "next_action": "LOOK_THE_COMMAND_UP"
+ },
+ "local_client.call_by_run": {
+  "message_id": "local_client.call_by_run.detail",
+  "detail": "This command leaves something behind, so `read` does not take it. The `run` call in `next_requests` does.",
+  "next_action": "CALL_RUN"
+ },
+ "local_client.terminal_only": {
+  "message_id": "local_client.terminal_only.detail",
+  "detail": "Only a terminal can do this: {why}. Give the person the line in `next_command` to run there.",
+  "next_action": "GIVE_THE_PERSON_THE_LINE"
  },
  "local_client.workspace_outside_project": {
   "message_id": "local_client.workspace_outside_project.detail",

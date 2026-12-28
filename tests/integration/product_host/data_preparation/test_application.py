@@ -47,6 +47,7 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.native_usage import native_host_scope
 from alphalattice.interface.local_application.portfolio_research import validate_request_document
+from alphalattice.interface.local_application.tool_lines import Door, turned
 from tests._support import nasdaq_100
 from tests._support.development_universe import OBSERVED_AT
 from tests.alternative_evidence_desk.planted_corpus import review_store
@@ -493,6 +494,13 @@ def test_one_sentence_ends_in_reviewed_positions(
     assert [question["kind"] for question in journey.opened["first_use"]["ask_now"]] == [
         "network.daily_updates"
     ]
+    offered = turned(journey.opened, Door())  # as the server gives that answer: by calls alone
+    replies = offered["first_use"]["next_requests"]
+    assert [*replies][:2] == ["relay_yes", "relay_no"]
+    assert replies["relay_yes"]["to_give"] == {
+        "person_confirmation": "the person, in their own words"
+    }
+    assert "mcp_tool" in offered["next_requests"]["run"] and not offered.get("next_templates")
     assert steps[-3:] == ["start", "start_task", "dated_update"]
     assert journey.tasks == {
         "workspace_preparation": 1,

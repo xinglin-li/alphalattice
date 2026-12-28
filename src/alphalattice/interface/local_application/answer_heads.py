@@ -181,7 +181,7 @@ HEADS: Final[Mapping[tuple[str, str], Head]] = {
 """The commands whose answers the recorded runs read most, each with the facts their agents took
 from its answer by a script."""
 
-_ASKS: Final = ("first_use.ask_now", "checkpoint.ask_now", "ask_now")
+ASKS: Final = ("first_use.ask_now", "checkpoint.ask_now", "ask_now")
 """Where an answer holds what the person is asked, its own first."""
 _STEP: Final = ("status", "next_action", "detail")
 _OFFERED: Final = ("next_requests", "next_templates")
@@ -223,7 +223,7 @@ def _put(shown: dict[str, Any], path: str, value: object) -> None:
 
 def asked(body: Mapping[str, Any], language: Literal["en", "zh"]) -> tuple[str, list[Any]]:
     """What the person is asked now: its path, and the words alone in the person's language."""
-    for path in _ASKS:
+    for path in ASKS:
         if asks := at(body, path):
             other = "prompt" if language == "zh" else "prompt_zh"
             return path, [
@@ -335,7 +335,7 @@ def weigh(
     measure = size if measure is None else measure
     sizes: dict[str, int] = {}
     for part, value in body.items():
-        _weigh(value, str(part), {*head.facts, *_ASKS}, sizes, measure)
+        _weigh(value, str(part), {*head.facts, *ASKS}, sizes, measure)
     return sizes
 
 

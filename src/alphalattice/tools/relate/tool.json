@@ -92,6 +92,7 @@
   "readers": [
     "courses"
   ],
+  "listed": "Use when asked what a company or book moves with, and whether that has changed.",
   "shelf": {
     "does": {
       "en": "How closely it follows the market or a sector, and how it behaves when the market falls hard.",

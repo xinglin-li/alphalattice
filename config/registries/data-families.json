@@ -3801,7 +3801,7 @@
       "summary": "local client answer bundles, chained writes and session-scoped MCP result snapshots",
       "class": "cache-scratch",
       "tier": 4,
-      "retire": "the Host verifies and moves staged files before registration, and recovery collects orphans. The MCP session keeps eight result snapshots in its temporary directory and releases them on eviction or exit",
+      "retire": "the Host verifies and moves staged files before registration, and recovery collects orphans. The MCP session keeps eight result snapshots in its temporary directory and releases them on eviction or exit; a call's document of text stands in a temporary directory while its line runs",
       "location": "host-home",
       "bytes": null,
       "writers": [
@@ -3811,6 +3811,7 @@
         "local_application.client:_write_new",
         "local_application.client:publish_whole",
         "local_application.mcp_stdio:_Resources",
+        "local_application.tool_lines:line_of",
         "product_host.composition.host_answer_submission:_keep_answer",
         "product_host.composition.host_answer_submission:_placed_first"
       ],

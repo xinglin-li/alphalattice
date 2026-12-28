@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import ast
 import asyncio
-import base64
-import bz2
 import io
 import json
 import os
@@ -27,7 +24,7 @@ from uuid import UUID, uuid4
 import pytest
 from mcp import types
 from mcp.types import CONNECTION_CLOSED
-from scripts.release import release_boot
+from scripts.release import install_smoke, release_boot
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -37,7 +34,9 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
 )
 from alphalattice.capabilities.domain_contracts.telemetry_names import EVENT_ARTIFACT_VERIFIED
 from alphalattice.control.product_host.composition import committee, mcp_entry
+from alphalattice.control.product_host.composition.entry import run_line
 from alphalattice.control.product_host.composition.evidence_road import EVIDENCE_REVIEW
+from alphalattice.control.product_host.composition.first_use_road import first_use_again
 from alphalattice.control.product_host.composition.portfolio_operations_core import (
     ArtifactReference,
 )
@@ -52,6 +51,7 @@ from alphalattice.interface.local_application import (
     mcp_stdio,
     native_bridge,
     plain_agents,
+    tool_lines,
 )
 from alphalattice.interface.local_application.answer_heads import PRINT_BYTES
 from alphalattice.interface.local_application.cli_contract import (
@@ -59,7 +59,6 @@ from alphalattice.interface.local_application.cli_contract import (
     DELIVERY_LOST,
     REQUEST_PROVENANCE,
     RequestProvenance,
-    command_table,
 )
 from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
@@ -84,7 +83,6 @@ from alphalattice.interface.local_application.native_bridge import (
     BINDING_NAME,
     NativeResearchBinding,
 )
-from alphalattice.interface.local_application.operations import tool_name
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
@@ -126,12 +124,12 @@ raise SystemExit(main())
 """
 
 ROOT = Path(__file__).resolve().parents[3]
-_JOURNEY = command_table()["journey"]
 _TOOLS = {
-    tool_name(line) for line, ops in command_table()["commands"].items() if set(ops) & set(_JOURNEY)
-} | {"wait_task", "resolve_data_issue", "lookup", "workbench_show"}
-"""The registry's journey, each operation's command as a tool, and the four composed tools every
-client is offered; a Windows Codex client is also offered `serve_workspace`."""
+    *("lookup", "read", "run", "wait_task", "serve_workspace", "workspace_show", "data_ask"),
+    *("look", "compare", "relate", "foretell", "goal_show", "research_update_show"),
+    *("bundle_submit", "committee_submit"),
+}
+"""What every app is offered."""
 
 
 class _Wire:
@@ -234,17 +232,17 @@ async def _connected(command, workspace, diagnostic, **launch):
 
 async def _read_workspace(wire, live):
     tools = (await wire.call("tools/list"))["result"]["tools"]
-    # The wire is a Codex client's: only on Windows does it run turns in a sandbox the Host
-    # must not share, and only there is it offered the start.
-    assert {tool["name"] for tool in tools} == _TOOLS | (
-        {"serve_workspace"} if os.name == "nt" else set()
-    )
-    assert all(tool["inputSchema"]["additionalProperties"] is False for tool in tools)
-    assert {tool["name"] for tool in tools if tool.get("annotations", {}).get("readOnlyHint")} == {
-        "reflection_read",  # Codex's `wait_task` also takes a first use's steps
-        "lookup",
-        "workbench_show",
-    }
+    assert {tool["name"] for tool in tools} == _TOOLS
+    changing = {"run", "wait_task", "serve_workspace", "foretell"}  # what adds or changes
+    changing |= {"bundle_submit", "committee_submit"}
+    read_only = {t["name"] for t in tools if t.get("annotations", {}).get("readOnlyHint")}
+    assert read_only == _TOOLS - changing
+    ((_, opened),) = [
+        (tool["name"], hint)
+        for tool in tools
+        if (hint := tool.get("annotations", {})).get("openWorldHint")
+    ]
+    assert opened["destructiveHint"] is True  # `run`, marked as the heaviest command it takes
     told = await wire.tool("lookup", sentence="How much could I lose with these positions?")
     assert "portfolio" in [one.get("family") for one in told["found"]]
     malformed = await wire.call("tools/call", name="task_show", arguments={})
@@ -270,7 +268,8 @@ async def _read_workspace(wire, live):
     reason = refusal["structuredContent"]
     assert reason["failure_code"] == "task_control.task_not_found"
     assert reason["next_action"] == "DISCOVER_TASK_IN_CURRENT_WORKSPACE"
-    assert reason["next_requests"]["tasks"] == {"operation": "TASKS"}
+    listing = {"server": "alphalattice", "name": "read", "arguments": {"command": "task list"}}
+    assert reason["next_requests"]["tasks"] == {"mcp_tool": listing}
     # A journey tool sends its own operation and answers the owner's refusal with its words.
     unknown = {"road_id": str(UUID(int=9))}
     road = (await wire.call("tools/call", name="road_run", arguments=unknown))["result"]
@@ -394,6 +393,12 @@ async def _task_controls(wire, live, monkeypatch, reconnect):
                     queued_wait.clear()
                     await follow(held_task, number)
                     await queued_wait.wait()
+            # The waits fill the connection's width; what stops work, asked by its command's words,
+            # is answered all the same.
+            stop = {"command": "road cancel", "fields": {"road_id": str(uuid4())}}
+            async with asyncio.timeout(8):
+                stopped = await wire.call("tools/call", name="run", arguments=stop)
+            assert stopped["result"]["structuredContent"]["failure_code"], stopped
             await wire.close_pending(observers)
 
             async with reconnect() as resumed:
@@ -640,6 +645,16 @@ async def _large_saved_result(wire, live, monkeypatch):
         assert resource["uri"] == uri
         assert resource["mimeType"] == "application/json"
         assert resource["text"].encode("utf-8") == saved_answer_json(full)
+    # A part the head left out is read by a call too, for an app that reads no resource.
+    part = {"command": "answer show", "fields": {"file": uri, "section": "record"}}
+    shown = await wire.tool("read", **part)
+    assert json.loads(json.dumps(shown["data"]["value"])) == full["record"], shown
+    elsewhere = {**part, "fields": {"file": str(live.workspace / "kept.json")}}
+    refused = (await wire.call("tools/call", name="read", arguments=elsewhere))["result"]
+    assert refused["structuredContent"]["failure_code"] == "local_client.terminal_only"
+    gone = {**part, "fields": {"file": f"{uri}0"}}
+    refused = (await wire.call("tools/call", name="read", arguments=gone))["result"]
+    assert refused["structuredContent"]["failure_code"] == "local_client.document_missing"
 
     # A date's report reaches the person through a tool as through the command: a page of its own.
     page = "<!doctype html><p>" + "held " * 3000 + "</p>"
@@ -660,7 +675,53 @@ async def _large_saved_result(wire, live, monkeypatch):
     assert saved.read_text("utf-8") == page and "full path" in told["report_page"]["detail"]
     invalid = await wire.call("resources/read", uri="relative/path")
     assert invalid["error"]["code"] == -32602, invalid
-    return uri
+    return uri, goal_id
+
+
+def _offers(answer):
+    """Every call an answer offers with nothing left to give, wherever in it the call stands."""
+    if isinstance(answer, list):
+        return [one for part in answer for one in _offers(part)]
+    if not isinstance(answer, dict):
+        return []
+    if "mcp_tool" in answer:
+        return [] if "to_give" in answer else [answer]
+    return [one for part in answer.values() for one in _offers(part)]
+
+
+async def _elsewhere(wire, live, goal_id):
+    """From a connection bound to another workspace: a call that names its own reads, waits and
+    opens its saved answer there, and one that names none does not."""
+    here = {"workspace": str(live.workspace)}
+
+    async def said(name, **arguments):
+        turn = {"threadId": "reader-thread"}
+        reply = await wire.call("tools/call", name=name, arguments=arguments, _meta=turn)
+        return reply["result"]["structuredContent"]
+
+    kept = await said("read", command="goal show", fields={"goal_id": goal_id}, **here)
+    assert "resource_uri" in kept, kept
+    opened = await wire.call("resources/read", uri=kept["resource_uri"])
+    assert goal_id in opened["result"]["contents"][0]["text"]  # by its address alone
+    part = {"command": "answer show", "fields": {"file": kept["resource_uri"], "section": "data"}}
+    assert goal_id in json.dumps(await said("read", **part, **here))
+    part["fields"]["section"] = "next_requests"
+    answer = await said("read", **part)  # by its address alone it goes on where it was read
+    offers = [one["mcp_tool"] for one in _offers(answer)]
+    named = {one["arguments"].get("workspace") for one in offers if one["name"] in ("read", "run")}
+    assert named == {str(live.workspace)}, answer
+    first = next(one for one in offers if one["name"] == "read")
+    assert goal_id in json.dumps(await said("read", **first["arguments"]))
+    waits = {"deadline_seconds": 3}
+    steps = {"step": {"command": "strategy-book controls", "package": "NONE"}, **waits}
+    for arguments, there in (
+        ({"task_id": str(uuid4()), **waits}, "task_control.task_not_found"),
+        (steps, "goal.lead_step_not_covered"),
+    ):
+        told = await said("wait_task", **arguments, **here)
+        assert told["failure_code"] == there, told
+        told = await said("wait_task", **arguments)
+        assert told["failure_code"] == "research_workspace.data_root_missing", told
 
 
 async def _end_pending_read(wire, live, monkeypatch):
@@ -746,7 +807,7 @@ def test_the_start_answers_each_opening_question_as_the_server_does(
 ) -> None:
     """What the hosts' start command says before the server stands is, answer for answer, what
     this release's server says: its version, capabilities, protocol and the whole tool list the
-    checked-in command packs. Only the server's own wire shows that answer as a host reads it."""
+    cut packs. Only the server's own wire shows that answer as a host reads it."""
     asked = []
     for method, params in [*opening, *_LISTS]:
         if method == "initialize":
@@ -756,10 +817,7 @@ def test_the_start_answers_each_opening_question_as_the_server_does(
             params = {"_meta": _CLAUDE}
         asked.append((method, params))
     ((_, version),) = package_versions(("alphalattice",))
-    plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_bytes())
-    launch = plugin["mcpServers"]["alphalattice"]["args"]
-    given = ast.literal_eval(launch[launch.index("-c") + 1].rpartition("\nmain")[2])
-    tools = json.loads(bz2.decompress(base64.urlsafe_b64decode(given[2])))
+    tools = json.loads(install_smoke.release_tools())
     session = release_boot.Session(io.BytesIO(), version, tools)
 
     async def replay() -> None:
@@ -832,7 +890,7 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
             await _read_workspace(wire, live)
             await _person_grant_roundtrip(wire, live)
             await _history_of_wait_arguments(wire)
-            resource_uri = await _large_saved_result(wire, live, monkeypatch)
+            resource_uri, goal_id = await _large_saved_result(wire, live, monkeypatch)
             # A specialist's submit is routed by its bundle, as the CLI routes it.
             bundle = tmp_path / "bundle"
             bundle.mkdir()  # its locator as the CLI writes it, beside the bundle's README
@@ -849,6 +907,7 @@ def test_mcp_stdio_speaks_only_protocol_through_workspace_reads(live, tmp_path, 
             assert codes == ["agent_bundle.not_prepared", "local_client.workspace_context_mismatch"]
             denied = await wire.call("resources/read", uri=resource_uri)
             assert denied["error"]["message"] == "local_client.workspace_mismatch"
+            await _elsewhere(wire, live, goal_id)
             refused = (await wire.call("tools/call", name="workspace_show"))["result"]
             assert refused["isError"]
             assert (
@@ -1047,8 +1106,10 @@ def test_a_first_use_that_ends_between_two_requests_stops_its_step_there(live, m
             live.workspace,
             lambda _: nullcontext(),
             {"step": {"command": "first-use prepare"}, "deadline_seconds": 60},
+            line=run_line,
             thread="lead-thread",
             served=None,
+            arrived=monotonic(),
         ).answer
 
     answer = step()
@@ -1065,10 +1126,54 @@ def test_a_first_use_that_ends_between_two_requests_stops_its_step_there(live, m
 
 
 @pytest.mark.proves("local_application.a_first_uses_steps_run_under_its_yes")
+def test_a_step_names_the_goal_it_is_for_and_no_other_is_taken_for_it(live, monkeypatch):
+    """The open first use's own line is offered as a step that names its goal. For another session
+    it is the person's to allow, with the goal's own words; a goal that is no first use has none."""
+    goals = live.operations.goals
+    monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    goal = goals.store.head(_led_first_use(goals, goals.clock()))
+    line = first_use_again(live.workspace, goal)
+    offered = tool_lines.as_call(line, tool_lines.Door(live.workspace, live.workspace))
+    call = offered["mcp_tool"]["arguments"]
+    assert call["step"] == {"command": "first-use prepare", "goal": str(goal.goal_id)}
+
+    def refused(given):
+        arguments = {"step": given, "deadline_seconds": 60}
+        reply = mcp_stdio._lead_step(
+            live.workspace,
+            lambda _: nullcontext(),
+            arguments,
+            line=run_line,
+            thread="reader-thread",
+            served=None,
+            arrived=monotonic(),
+        )
+        assert reply.answer["failure_code"] == "goal.lead_step_not_covered", reply.answer
+        return tool_lines.turned(reply.answer, reply.door).get("next_requests") or {}
+
+    way = refused(call["step"])["next"]["mcp_tool"]
+    assert way["name"] == "run"
+    assert (
+        way["arguments"]["fields"].items()
+        >= {
+            "goal": str(goal.goal_id),
+            "objective": goal.declaration.objective,
+            "target_date": str(goal.declaration.target_date),
+        }.items()
+    )
+    declaration = {**DECLARATION, "title": "Another question"}
+    other = goals.operate(
+        Request(operation="GOAL_OPEN", goal_declaration=declaration), "EXTERNAL_AUTOMATION"
+    )
+    assert refused({**call["step"], "goal": other["goal_id"]}) == {}
+
+
+@pytest.mark.proves("local_application.a_first_uses_steps_run_under_its_yes")
 def test_a_step_whose_wait_ran_out_goes_on_by_the_call_that_gives_the_whole_answer(
     live, monkeypatch
 ):
-    """Its continuation asks for the answer's file; the call keeps that answer for its reader."""
+    """Its continuation asks for the answer's file; the call keeps that answer for its reader, and
+    a question an earlier line of the command asked stands in the one answer a call is given."""
     goals = live.operations.goals
     monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
     for owner in (lead_steps, plain_agents):
@@ -1086,7 +1191,13 @@ def test_a_step_whose_wait_ran_out_goes_on_by_the_call_that_gives_the_whole_answ
     def step(given, seconds):
         arguments = {"step": given, "deadline_seconds": seconds}
         return mcp_stdio._lead_step(
-            live.workspace, lambda _: nullcontext(), arguments, thread="lead-thread", served=None
+            live.workspace,
+            lambda _: nullcontext(),
+            arguments,
+            line=run_line,
+            thread="lead-thread",
+            served=None,
+            arrived=monotonic(),
         )
 
     ran_out = step({"command": "first-use prepare"}, 2).answer
@@ -1096,14 +1207,15 @@ def test_a_step_whose_wait_ran_out_goes_on_by_the_call_that_gives_the_whole_answ
     silent[0] = False
     call = ran_out["next_requests"]["again"]["mcp_tool"]["arguments"]
     reply = step(call["step"], 60)
-    assert json.loads(reply.whole)["first_use"]["ask_now"], reply.answer
+    asked = json.loads(reply.whole)["first_use"]["ask_now"]
+    assert [one["kind"] for one in reply.answer["ask_now"]] == [one["kind"] for one in asked] != []
 
 
 @pytest.mark.proves("local_application.a_first_uses_steps_run_under_its_yes")
 def test_the_server_sends_what_the_leads_own_command_sends(live, tmp_path, monkeypatch, capsys):
     """One record by either way: the Host is sent the same requests in the same order, under the
     same session and goal, and gives the same answer, printed and whole. Only the server's say
-    nobody was asked."""
+    nobody was asked, and go on by its own calls."""
     goals = live.operations.goals
     monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
     for vendor in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
@@ -1121,7 +1233,7 @@ def test_the_server_sends_what_the_leads_own_command_sends(live, tmp_path, monke
     words = ["--sentence", goal.declaration.objective, "--date", str(goal.declaration.target_date)]
     named = ["--package", "NO_SUCH_PACKAGE"]
     for command, step, typed in (
-        ("first-use prepare", {}, [*words, "--max-wait", "48"]),
+        ("first-use prepare", {}, words),
         ("strategy-book controls", {"package": named[1]}, ["--goal", str(goal.goal_id), *named]),
     ):
         head = typed[:2] if typed[0] == "--goal" else []
@@ -1129,7 +1241,9 @@ def test_the_server_sends_what_the_leads_own_command_sends(live, tmp_path, monke
         for _ in range(2):  # a session's first answer also opens the Workbench, once
             sent.clear()
             cli.main(["--workspace", str(live.workspace), *line], serve=lambda _: 99)
-            by_command, asked = json.loads(capsys.readouterr().out), [*sent]
+            printed = capsys.readouterr()
+            by_command, asked = json.loads(printed.out), [*sent]
+        lines = [json.loads(line) for line in printed.err.splitlines() if line.startswith("{")]
         kept = tmp_path / f"{command}.json"
         saved = [*line, "--output", str(kept)]
         cli.main(["--workspace", str(live.workspace), *saved], serve=lambda _: 99)
@@ -1139,14 +1253,16 @@ def test_the_server_sends_what_the_leads_own_command_sends(live, tmp_path, monke
             live.workspace,
             lambda _: nullcontext(),
             {"step": {"command": command, **step}, "deadline_seconds": 60},
+            line=run_line,
             thread="lead-thread",
             served=None,
+            arrived=monotonic(),
         )
         whole = [json.loads(each) for each in (reply.whole, kept.read_bytes())]
         for each in whole:  # the machine at that moment, where shown
             each.pop("resource_estimate", None)
         assert whole[0] == whole[1]
-        assert sent.pop(0)[0].operation == "GOAL_SHOW"  # which goal the step is for
+        assert sent.pop(0)[0].operation == "GOAL_SHOW"  # which goal the step is for, no part of it
         assert [each[:4] for each in sent] == [each[:4] for each in asked] != []
         assert {each[4] for each in sent} == {True} and {each[4] for each in asked} == {False}
         for told in (by_command, reply.answer):
@@ -1154,6 +1270,12 @@ def test_the_server_sends_what_the_leads_own_command_sends(live, tmp_path, monke
             for own in ("request_id", "timing", "session_launches", "output_file"):
                 told.pop(own, None)
             told["data"].pop("resource_estimate", None)  # the machine at that moment, where shown
+            for part in (told, told["data"]):  # a line for the one, a call for the other
+                for way in ("next_command", "next_commands", "next_requests"):
+                    part.pop(way, None)
+        # What the command asks on a line before its answer stands in the call's one answer.
+        said = [line["ask_now"] for line in lines if "ask_now" in line]
+        assert [reply.answer.pop(key) for key in ("ask_now",) if key in reply.answer] == said
         assert reply.answer == by_command
         sent.clear()
 
@@ -1199,9 +1321,13 @@ def test_a_first_uses_lead_sends_its_steps_through_the_server_under_the_open_goa
                 return reply["result"]["structuredContent"] if "result" in reply else reply
 
             ran = await step("lead-thread", **controls)
-            assert ran.get("failure_code") != "goal.lead_step_not_covered", ran
+            assert ran.get("failure_code") != "goal.lead_step_not_covered" and sent, ran
             assert [operation for operation, _ in sent] == ["GOAL_SHOW", "CONTROLS"]
-            assert {(p.session, p.lead_step) for _, p in sent} == {("lead-thread", True)}
+            # Which goal the step is for is a read like any other; what it does is judged.
+            assert [(p.session, p.lead_step) for _, p in sent] == [
+                ("lead-thread", False),
+                ("lead-thread", True),
+            ]
             reply = await wire.call("resources/read", uri=ran["resource_uri"])
             whole = json.loads(reply["result"]["contents"][0]["text"])
             assert whole["failure_code"] == ran["failure_code"], whole
@@ -1224,9 +1350,11 @@ def test_a_first_uses_lead_sends_its_steps_through_the_server_under_the_open_goa
                     now[0] += timedelta(hours=FIRST_USE_HOURS)  # the yes ends with its hours
                 refused = await step(thread, **controls)
                 assert refused["failure_code"] == "goal.lead_step_not_covered", refused
-                assert refused["next_command"].endswith(
-                    "strategy-book controls --package NO_SUCH_PACKAGE"
-                )
+                way = refused["next_requests"]["next"]["mcp_tool"]["arguments"]
+                assert way == {  # today's command, as the call the app asks the person about
+                    "command": "strategy-book controls",
+                    "fields": {"strategy_package_id": "NO_SUCH_PACKAGE"},
+                }
 
     asyncio.run(replay())
 

@@ -1995,44 +1995,52 @@ def client_refusal(code: str) -> ClientRefusal:
     return _OTHER
 
 
+type Effect = Literal["reads", "adds", "changes"]
+"""What a command leaves behind: nothing; a note of its own on this machine that replaces nothing (a
+kept forecast, a kept table); or anything more."""
+
 READ_OPERATIONS: frozenset[str] = frozenset(
     {
-        "RESEARCH_STRATEGY_READBACK",
-        "FEATURE_CATALOG_CONTROLS",
-        "FEATURE_CATALOG_READBACK",
-        "FEATURE_CATALOG_BUILD_READBACK",
-        "FEATURE_TRIAL_READBACK",
-        "FEATURE_TRIALS",
-        "RESEARCH_STRATEGY_CONTROLS",
-        "GOAL_SCHEMA",
-        "GOAL_LIST",
-        "GOAL_SHOW",
-        "GOAL_NARRATIVE",
-        "REFLECTION_READ",
-        "GOAL_PROFILE",
-        "GOAL_REFERENCE",
-        "GOAL_EXPORT",
-        "GOAL_CONTINUE",
+        # reads: written from each command's effect
+        "ACTIVITY_LIST",
+        "ACTIVITY_RECENT",
+        "ACTIVITY_REFUSALS",
+        "ANALYST_READS",
+        "ANALYZE_COMPARE",
+        "ANALYZE_FORETELL",
+        "ANALYZE_LOOK",
+        "ANALYZE_RELATE",
+        "ANALYZE_TABLE",
+        "BOOK_RISK",
+        "COMMITTEE_READ",
         "COMPARE",
         "CONTROLS",
+        "CPU_BUDGET_SHOW",
         "CRO_REVIEW_DOSSIER",
         "CRO_REVIEW_FINDING",
+        "DATA_ASK",
         "DATA_ISSUES",
+        "DATA_SHOW",
         "DATA_UPDATE_READBACK",
-        "COMMITTEE_READ",
-        "PLUGIN_LIST",
-        "ROAD_PROPOSE",
+        "DIRECTION_LIST",
+        "EVIDENCE_CONSENT",
         "EVIDENCE_CRO",
         "EVIDENCE_CRO_EXPORT",
         "EVIDENCE_DOCUMENTS",
         "EVIDENCE_LEDGER",
         "EVIDENCE_PACKET",
+        "EXPERIENCE_BRIEF",
+        "EXPERIENCE_CLASS",
+        "EXPERIENCE_READ",
+        "EXPERIENCE_RECALL",
+        "EXPERIENCE_RESEARCH",
+        "EXPERIENCE_SQL",
         "EXPERIMENTS",
-        "EXPERIMENT_COMPARE",
         "EXPERIMENT_ALPHA_COMPARE",
+        "EXPERIMENT_COMPARE",
         "EXPERIMENT_CONTROLS",
-        "EXPERIMENT_DECLARATION_CONVERT",
         "EXPERIMENT_CURATION",
+        "EXPERIMENT_DECLARATION_CONVERT",
         "EXPERIMENT_DELIVERY_EXPORT",
         "EXPERIMENT_DRAFT",
         "EXPERIMENT_EXPORT",
@@ -2044,72 +2052,69 @@ READ_OPERATIONS: frozenset[str] = frozenset(
         "EXPERIMENT_PORTFOLIO_DRAFT",
         "EXPERIMENT_PREVIEW_READBACK",
         "EXPERIMENT_READBACK",
-        "EXPERIMENT_SUMMARY",
         "EXPERIMENT_REPLAY",
         "EXPERIMENT_RISK_EXPORT",
         "EXPERIMENT_RISK_LINKS",
+        "EXPERIMENT_SUMMARY",
         "EXPORT",
+        "FEATURE_CATALOG_BUILD_READBACK",
+        "FEATURE_CATALOG_CONTROLS",
+        "FEATURE_CATALOG_READBACK",
+        "FEATURE_EXTENSIONS",
+        "FEATURE_REVIEW",
+        "FEATURE_TRIALS",
+        "FEATURE_TRIAL_READBACK",
         "FINALIZATION",
-        "PORTFOLIO_UPDATE_READBACK",
+        "GOAL_CONTINUE",
+        "GOAL_EXPORT",
+        "GOAL_LIST",
+        "GOAL_NARRATIVE",
+        "GOAL_PROFILE",
+        "GOAL_REFERENCE",
+        "GOAL_SCHEMA",
+        "GOAL_SHOW",
+        "MODEL_EXTENSIONS",
+        "MODEL_TRAINING_INPUT_READBACK",
+        "NETWORK_ACCESS",
+        "OPERATION_LIST",
+        "PENDING_DECISIONS",
+        "PLUGIN_LIST",
         "PORTFOLIO_READBACK",
-        "REPORT",
-        "RESEARCH_HISTORY",
+        "PORTFOLIO_UPDATE_READBACK",
+        "PREPARATION_PREVIEW",
         "RECORD_LIST",
         "RECORD_SHOW",
-        "EXPERIENCE_READ",
-        "EXPERIENCE_BRIEF",
-        "EXPERIENCE_CLASS",
-        "EXPERIENCE_RECALL",
-        "EXPERIENCE_RESEARCH",
-        "STRATEGY_WATCH",
-        "EXPERIENCE_SQL",
-        "DATA_SHOW",
-        "DATA_ASK",
+        "REFLECTION_READ",
+        "REPORT",
+        "RESEARCH_HISTORY",
         "RESEARCH_INPUTS",
         "RESEARCH_INPUT_READBACK",
-        "MODEL_TRAINING_INPUT_READBACK",
+        "RESEARCH_STRATEGY_CONTROLS",
+        "RESEARCH_STRATEGY_READBACK",
         "RESEARCH_UPDATE_AUTOMATION_READBACK",
         "RESEARCH_UPDATE_READBACK",
         "RESULTS",
+        "ROAD_PROPOSE",
         "STATUS",
         "STORAGE_CAP_SHOW",
         "STORAGE_READBACK",
-        "TASK_RECOVERY",
-        "TASK_GUARDIAN",
-        "TASK_INCIDENTS",
         "STRATEGY_CALIBRATION_READBACK",
         "STRATEGY_SCORE_READBACK",
+        "STRATEGY_WATCH",
         "TASKS",
+        "TASK_GUARDIAN",
+        "TASK_INCIDENTS",
+        "TASK_RECOVERY",
         "UPGRADE_OVERVIEW",
-        "NETWORK_ACCESS",
-        "EVIDENCE_CONSENT",
         "USAGE_READING",
-        "ANALYST_READS",
-        "PENDING_DECISIONS",
-        "WORKSPACE_PREPARE_READBACK",
-        "PREPARATION_PREVIEW",
-        "ACTIVITY_REFUSALS",
-        "ACTIVITY_LIST",
-        "ACTIVITY_RECENT",
-        "CPU_BUDGET_SHOW",
         "WORKSPACE_BACKUPS",
-        "MODEL_EXTENSIONS",
-        "FEATURE_EXTENSIONS",
-        "FEATURE_REVIEW",
-        "OPERATION_LIST",
+        "WORKSPACE_PREPARE_READBACK",
         "WORKSPACE_SHOW",
-        # tools: written from their declarations
-        "BOOK_RISK",
-        "DIRECTION_LIST",
-        "ANALYZE_TABLE",
-        "ANALYZE_COMPARE",
-        "ANALYZE_FORETELL",
-        "ANALYZE_LOOK",
-        "ANALYZE_RELATE",
-        # /tools
+        # /reads
     }
 )
-"""Operations that change nothing and are never recorded as activity.
+"""Operations whose `effect` is no change (operations.py), never recorded as activity. Written
+from it here, since every command loads this module as it starts and none of them that table.
 
 The browser polls several of these every few seconds; recording them would fill
 the ledger with the observer's own reads. A refused read is still not activity:
@@ -2554,6 +2559,13 @@ def _zh() -> Mapping[str, str]:
     )
 
 
+def tool_name(line: str) -> str:
+    """A command's MCP tool name: its words joined by underscores (`bundle submit`,
+    `bundle_submit`), so a tool reads as the command an agent already knows; a question's is its
+    verb alone (`analyze look`, `look`)."""
+    return line.removeprefix("analyze ").replace("-", "_").replace(" ", "_")
+
+
 def worded(detail: str | None, *, slots: Mapping[str, object] | None = None) -> str | None:
     """An answer's detail in the command's language (`ANSWER_LANGUAGE`, U19).
 
@@ -2949,11 +2961,13 @@ def first_use_command(
     *,
     new_research: bool = False,
     starts_on: str | None = None,
+    goal: str | None = None,
 ) -> str:
     """The first use's command for a sentence and date, quoted through the shared CLI grammar. It
     names the list (`starts_on`) for a new first use on the large one alone: a new one starts on
-    the Nasdaq-100, and one taken up again keeps its own."""
-    fields = ["first-use", "prepare", "--sentence", objective, "--date", named]
+    the Nasdaq-100, and one taken up again keeps its own, by its `goal`."""
+    fields = ["--goal", goal] if goal else []
+    fields += ["first-use", "prepare", "--sentence", objective, "--date", named]
     fields += ["--list", LARGE_LIST] if starts_on == LARGE_LIST else []
     fields += ["--new-research"] if new_research else []
     return join([*entry(workspace, tuple(fields), full=True)], shell())
