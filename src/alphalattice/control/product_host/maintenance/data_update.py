@@ -1206,13 +1206,19 @@ class WorkspaceDataUpdateApplication:
         """A cancelled Task's orphaned membership, back to its Panel's own.
 
         A plan proves an unnamed bind's owner by `derived`; a cancel restores named ones only.
+        One that is owed is written under the workspace's writer, read again there: two plans
+        that find it owed return it once.
         """
         from ...data_platform.maintenance.orphaned_bind import (  # lazy: not at start
             restore_orphaned_membership,
+            restore_owed,
         )
 
-        tasks = self.session.task_control_registry
-        return restore_orphaned_membership(self._registry(), tasks, self.clock(), derived)
+        tasks, registry = self.session.task_control_registry, self._registry()
+        if not restore_owed(registry, tasks, derived):
+            return {}
+        with self.session.mutation_gate.hold():
+            return restore_orphaned_membership(registry, tasks, self.clock(), derived)
 
     def _planned(self, fresh: bool, recovery_task_id: UUID | None) -> dict[str, object]:
 

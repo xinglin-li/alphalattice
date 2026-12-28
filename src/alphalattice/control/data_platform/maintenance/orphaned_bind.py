@@ -49,6 +49,16 @@ class _Tasks(Protocol):
     def task(self, task_id: UUID) -> Any: ...
 
 
+def restore_owed(
+    registry: DuckDbWorkspaceMaintenanceRegistry,
+    tasks: _Tasks,
+    derived: Callable[[str], str | None] | None = None,
+) -> bool:
+    """Whether `restore_orphaned_membership` has a cancelled Task's membership to return."""
+    owed = _unpublished_bind(registry, derived)
+    return owed is not None and _lifecycle(tasks, owed.owner) == "CANCELLED"
+
+
 def restore_orphaned_membership(
     registry: DuckDbWorkspaceMaintenanceRegistry,
     tasks: _Tasks,

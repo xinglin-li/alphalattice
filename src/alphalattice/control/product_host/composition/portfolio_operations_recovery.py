@@ -501,8 +501,7 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
     ) -> dict[str, object]:
         """Persist each actual filled admission request and carry its exact source pair."""
         next_requests = body.get("next_requests")
-        # A plan made in the Task's place has written which run goes on, and may have ended it.
-        if next_requests is None or body.get("replaces_task_id") == str(source.task_id):
+        if next_requests is None:
             return body
         rewritten, matches = self._rewrite_admission_offer(
             next_requests,
@@ -513,9 +512,13 @@ class PortfolioOperationsRecovery(_PortfolioOperationsCore):
         if not matches:
             return body
         registry = self.workspace_session.task_control_registry
+        asked = [self._normalized_replan_request(match) for match in matches]
+        # A plan made in the Task's place has written which run goes on, and may have ended it.
+        written = [link.admission_request for link in registry.recovery_links(source.task_id)]
+        if "replaces_task_id" in body and all(request in written for request in asked):
+            return body
         try:
-            for match in matches:
-                admission_request = self._normalized_replan_request(match)
+            for admission_request in asked:
                 registry.record_recovery_link(
                     source_task_id=source.task_id,
                     source_record_hash=source.record_hash,

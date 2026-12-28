@@ -3218,6 +3218,10 @@
   "detail": "This function could not read what it needs, and nothing was changed. Ask again; if it is refused again, report the command and this code.",
   "next_action": "RETRY_THEN_REPORT"
  },
+ "research_update.day_changing": {
+  "detail": "Another plan is changing this strategy's day right now, so this one was not made. Nothing is lost; send the same request again.",
+  "next_action": "PLAN_THE_UPDATE_AGAIN"
+ },
  "research_update.source_changed_before_admission": {
   "detail": "The workspace's data has moved on since this plan was made, as it does once the daily update has begun. Plan the same strategy again and run the new plan; an update already under way is joined, never repeated.",
   "next_action": "PLAN_THE_UPDATE_AGAIN"

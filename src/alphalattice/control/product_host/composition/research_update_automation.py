@@ -1600,6 +1600,10 @@ def dated_plan(
         code = str(error)
         if code == "research_update.target_before_publication":
             return {**refused(code), "next_requests": latest}
+        if code == "research_update.day_changing":
+            fields = {k: getattr(request, k) for k in ("observed_through", "positions_date")}
+            same = {**offer, **{k: v for k, v in fields.items() if v is not None}}
+            return {**refused(code), "next_requests": {"plan": same}}
         if named is None or code != "research_update.target_not_completed":
             raise
         timing: dict[str, object] = {

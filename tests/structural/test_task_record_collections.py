@@ -17,11 +17,13 @@ PREPARATION = "control/product_host/data_preparation/"
 STRICT_READERS = {
     COMPOSITION + "decision_advancement.py": (
         "DecisionAdvancementApplication",
-        # Admission reads thrice: the same day's update under way, this plan's own ended Task, and
-        # the stopped ones whose day it does, each of which must name it.
-        "_plan admit admit admit _stopped _completed_input reusable publication_task readback "
-        "_cycle_owner expected_minutes running _day_to_plan_again day_done did_instead "
-        "_ended_as_done",
+        # Admission reads four times: this plan's own update that stopped for good, the same day's
+        # update under way, this plan's own ended Task, and the stopped ones whose day it does.
+        # A plan ends stopped updates only on complete reads: before a list is given back, before
+        # it takes the writer, and there before and after the ends.
+        "plan _plan admit admit admit admit _stopped _completed_input reusable publication_task "
+        "readback _cycle_owner expected_minutes running _ended_the_stopped _ended_the_stopped "
+        "_ended_the_stopped _still_owed day_done did_instead _ended_as_done",
     ),
     COMPOSITION + "evidence_review_application.py": (
         "EvidenceReviewApplication",

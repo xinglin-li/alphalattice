@@ -68,7 +68,7 @@
   {
    "role": "product_host.conditional_decision_advancement",
    "predecessor": "blake3:737b85f2ff1583ed9ddbce5ff4bb6ad41b7081f0b3b73da64a56862363a259ca",
-   "successor": "blake3:d7ce79a903be9bde350a2a349b68a45cf5fa6f4d14a53ea0173ecd760bd69212",
+   "successor": "blake3:5a0e45dbac6ee36b5fdb0ade6d29665d1c2def7872adabe63c8619c68803512e",
    "change": "a step of 0.3.3",
    "reason": "the version's cards land one commit a card"
   },
