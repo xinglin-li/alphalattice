@@ -24,7 +24,7 @@
   </picture>
 </p>
 
-<p align="center">AlphaLattice stores its data and computes every weight on your computer. Your agent reads the filings.<br>It covers large US companies. It never trades, and nothing it says is investment advice.</p>
+<p align="center">AlphaLattice stores its data and computes every weight on your computer. Your agent reads the filings.<br>It covers the S&P 500 and Nasdaq-100. You can also ask about US-listed shares and ETFs by ticker. It never trades, and nothing it says is investment advice.</p>
 
 <p align="center"><strong>Strategies judged against luck · Custom factors &amp; models · Cited filings · Recorded dissent · Saved corrections · English &amp; Chinese · Open source</strong></p>
 
@@ -158,13 +158,15 @@ Do last month's biggest gainers keep rising?
 
 AlphaLattice checks what happened 1, 5 or 21 trading days later using data on your computer. It shows the evidence and flags missing or inconclusive results. You can review every attempt.
 
+You can start with a stock question in an empty folder. Ask your agent “How has NVDA done lately?” and approve network access if it needs to fetch prices.
+
 ### Judge a strategy of your own
 
 ```text
 Does buying the past year's biggest winners beat holding every large US company? Try eight versions, changing one thing at a time.
 ```
 
-Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the run at the top of this page all eight versions beat the list, and none by enough to rule out luck. Say yes to one that was judged, and it runs every trading day with your daily update, its results beside the range its own past leads you to expect.
+Your agent writes each version as one Python file. AlphaLattice backtests it day by day over past prices, compares it with holding every stock in its universe at equal weight, and says whether its excess return can be told from luck. Every version you test raises the bar. In the 2017–2025 run at the top of this page all eight versions beat the list, and none by enough to rule out luck. Say yes to one that was judged, and it runs on its own trading days with your daily update, its results beside the range its own past leads you to expect.
 
 ### Add a factor of your own
 
@@ -174,13 +176,15 @@ Add a factor: the share of rising days in the last 20. Then test whether it help
 
 AlphaLattice includes 53 factors. For a new one, your agent writes the formula, checks for look-ahead bias and tests it on historical data. You can also [add your own models](docs/public-source/extending.md).
 
+To inspect prices or series from your own CSV, a web endpoint, OpenBB, AKShare or CCXT, ask your agent to add a [data source](docs/public-source/plugins.md#add-a-source-of-data). The saved rows are available to query.
+
 ### Look up earlier research
 
 ```text
 Have we tried momentum before? What did we conclude?
 ```
 
-Your workspace keeps every study, the ones that failed included, and the lessons you asked the agent to remember. Find them on the **Research log** page by name or ID, or pick one up in a new session or with a different agent.
+Your workspace keeps every study, the ones that failed included, and the lessons you asked the agent to remember. Find them on the **Research log** page by name or ID. To continue an open study in another app, open the same workspace and ask the agent to take up that study by its ID.
 
 ## What a report holds
 
@@ -245,6 +249,8 @@ See the [design principles](docs/public-source/design-principles.md) for details
 
 In the Claude Code and Codex desktop apps, the Workbench opens in the built-in browser, beside your conversation. In a terminal, your agent gives you a link to open in your own browser. In [Orca](docs/public-source/agent-apps.md#what-we-saw-in-each-app), run Claude Code in its terminal and open that link in Orca's browser. It speaks English and Chinese.
 
+[OpenCode, VS Code and Cursor](docs/public-source/agent-apps.md#what-we-saw-in-each-app) have app-specific setup. The OpenCode first-use check on Windows used a script in place of a model.
+
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/overview-en-dark.webp">
@@ -255,7 +261,7 @@ In the Claude Code and Codex desktop apps, the Workbench opens in the built-in b
 
 | Page | What you’ll find |
 | --- | --- |
-| **Overview** | Your strategy beside the S&P 500, the work your agent completes each day, the day’s rebalance and review, and any decision waiting for you |
+| **Overview** | Your strategy beside its benchmark, the S&P 500 or the stock list it picks from. See the day’s rebalance and review, completed work and pending decisions. The page calls out a running strategy below its historical range. |
 | **Backtests** | Every test of a strategy and the threshold its t value has to clear, which rises with each test |
 | **Factor tests** | The factors tested, the t value of each and which ones clear the threshold |
 | **Models** | The strategies each model serves and whether its scores agreed with later returns |
@@ -295,7 +301,7 @@ The background service has a 10 GB memory budget. See the [release notes](docs/p
 ## What it cannot tell you
 
 - **The built-in strategy is an example.** It illustrates the full workflow without recommending the strategy or proving it profitable.
-- **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file that does not learn is judged on the companies the index held on each day; one that learns, a model and a study read today's list, and the result says so.
+- **Survivorship bias inflates historical results.** On the S&P 500 list, studies start from today's companies, which omits those that failed or dropped out earlier, so a result that would have passed there reads Undetermined. On the Nasdaq-100 a strategy file that does not learn is judged on the companies the index held on each day; one that learns reads today's list, and the result says so. Factor and model studies start in an S&P 500 workspace.
 - **The S&P 500 list requires about ten years of price history,** because its models learn from it. That excludes newer companies such as Palantir, CrowdStrike and Arm. The Nasdaq-100 list requires two years.
 - **Reviews cover SEC filings only.** They exclude news and cap the number of filings. Files over 20 MB are skipped. The report names the affected companies.
 - **These holdings are for research only.** They are neither investment advice nor orders. AlphaLattice never trades.
@@ -309,6 +315,8 @@ A tracker shows you what your agent did. AlphaLattice gives it the data, checks 
 Try thirty versions and one will look good. A tracker records all thirty and will not tell you that the best one was chance. AlphaLattice counts every try, and the more there are, the higher the bar.
 
 If you are building an agent app of your own and want to see each step it takes, a tracker is the better tool for that.
+
+To see the steps of a finished study in MLflow or another OpenTelemetry receiver, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` before starting the Host. See [which fields are exported and how to configure the receiver](docs/public-source/privacy.md#optional-trace-export).
 
 ## 0.3.1, now
 
@@ -340,11 +348,10 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 
 Still to come:
 
-- **Ask first, choose a list later.** Questions about any US stock in an empty folder, your own file or web address kept as a table, and a research begun in one app and taken up in another.
-- **Your agents in view.** Who does the work, with which prompts and skills, and how well it goes.
-- **A wider search.** Several strategies tried in one request, where a return came from, and when a strategy stopped working.
-- **More choices.** Your own stock universe, schedule and risk model.
-- **Later:** company financials, macroeconomic data as first published (ALFRED), news with your consent and several strategies in one portfolio.
+- **Next: each strategy brings its own list.** An index, an industry, tickers you write down or the most traded names; many versions judged in one request with the app closed; a strategy made from a score in a table; and limits you set on its positions.
+- **More markets.** Hong Kong first, then others.
+- **Where a return came from.** The market, the industry or the choice of stocks, and when a strategy stopped working.
+- **Later:** news with your consent and several strategies in one portfolio.
 
 Requests in [issues](https://github.com/xinglin-li/alphalattice/issues) set the priorities. New features appear first on the `next` branch.
 

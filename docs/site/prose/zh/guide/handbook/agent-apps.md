@@ -13,3 +13,5 @@
 ## 在新会话中验证接入 {#check-it-then-try-it}
 
 在测试工作区开启新会话，检查工作区绑定、任务等待、中断恢复和用户授权。保存应用实际显示的回答，注明哪些行为可以复现、哪些尚未验证。应用用量的读取范围见[隐私和用量](privacy.md)。
+
+OpenCode 2.6.7 已在 Windows 上完成首次使用验证。投委会成员各自在独立会话中工作，应用重启后可继续原会话。验证时由测试程序代替模型。VS Code 的原生接入使用 Copilot 智能体。Cursor 已核对终端调用方式，首次使用流程仍待验证。具体的启动与等待方式见[应用接入说明](https://alphalattice.dev/docs/guide/handbook/agent-apps/#what-we-saw-in-each-app)。

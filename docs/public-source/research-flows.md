@@ -32,6 +32,8 @@ your script compared before presenting a result for a formal verdict.
 
 ## Choose the research question
 
+Use the Nasdaq-100 workspace for strategy-file tests. To start a factor or model study, open a new research workspace and ask for the S&P 500.
+
 Preparation and updates can publish immutable inputs. Each study retains its input, evaluated sessions, decision cutoff, method and execution bounds; newer data does not revise an earlier result. Controls show completed prerequisites, gaps and offered choices. An available study is not automatically the selected one.
 
 | Question | Required evidence and expected answer |
@@ -211,12 +213,12 @@ questions already put to it. `data ask` answers one SELECT over them:
 alphalattice data ask "SELECT symbol, name FROM company WHERE name ILIKE '%berkshire%'"
 ```
 
-A company in none of your index lists has no prices here until you ask about it. Every
-`analyze` command and `data take --names` then bring them by themselves, as `data fetch`
-does, and the answer says that no list holds the company, since when it has prices and
-what is not known of it. A SELECT fetches nothing: its `notes` name a symbol that is not
-here with the command that brings it. `data fetch` brings ten years of days from Yahoo
-for up to 20 companies or funds, each by its symbol:
+A symbol outside your index lists can be fetched on demand. A price question such as
+`analyze look` or a named export with `data take --names` can fetch the missing prices
+when the workspace allows it. The answer reports the dates covered and any missing
+data. A SELECT reads stored data. Its `notes` can name a missing symbol and give the
+command to fetch it. `data fetch` requests ten years of daily prices from Yahoo for up
+to 20 US-listed symbols, including shares and ETFs:
 
 ```
 alphalattice data fetch RKLB

@@ -26,7 +26,7 @@ The US profile uses `yfinance`, USD, the `XNYS_XNAS` calendar and split-adjusted
 
 | Acquired | Provider call | Timing |
 | --- | --- | --- |
-| Daily OHLCV, adjusted-close observations and corporate actions are acquired for admitted listings. | `yfinance.Ticker(...).history(...)` supplies observations. Hydration also reads adjustment history. | Acquisition occurs during first preparation and maintenance when required history is absent or stale. |
+| Daily OHLCV, adjusted-close observations and corporate actions are acquired for admitted listings. The same provider serves requests for other US-listed symbols when it has data for them. | `yfinance.Ticker(...).history(...)` supplies observations and adjustment history. | The Host fetches during preparation and maintenance, or when asked for a symbol whose prices are missing. The workspace must allow network access. |
 | SPY prices and adjustment history provide the market reference. | The market-reference maintainer uses the same provider. | Acquisition occurs when the required reference is not verified. |
 | Current Sector labels use `sector` and `sectorKey`. | `yfinance.Ticker(...).get_info()` supplies the labels. | Acquisition occurs when the Sector reference is absent or its refresh is due. |
 

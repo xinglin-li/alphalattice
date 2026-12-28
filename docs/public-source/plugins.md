@@ -381,7 +381,9 @@ alphalattice --workspace "<dir>" data ask "SELECT source, symbol, day, close, cu
 | `source_value` | A source, a series, a day and a release: the value, its unit, when it was public and when a later release replaced it. |
 | `source_row` | A row that no form describes, in the source's own columns as JSON. |
 
-`look`, `compare` and `data take` begin from the same SELECT. `data show` lists every column.
+Use the same SELECT with `data take` to export the rows. `data show` lists the columns.
+Factor, model and strategy studies continue to use the workspace's prepared market
+data. Use these views to inspect or export the rows from a custom source.
 
 - **What a source has beyond these columns** stands in `beside`, under its own names, and in
   `beside_action`, by `split` and `dividend`, for one told apart from the price. What it lacks is
