@@ -19,7 +19,7 @@ After twenty days, 2.9% of the 8% would be left.
 
 Read the verdict first: only when all three tests agree that the gap returns does the half-time mean anything. Then see whether the ratio held in the second half. Test enough pairs and some will seem to return by chance, so choose the two before looking at their prices.
 
-## In the English example
+## In the example
 
 In the [example workspace](../../ask/price-gap.md), the ratio between Coca-Cola and Pepsi was fitted on the first five years and broke in the next. The gap was wide on 636 of the 1,258 trading days that followed.
 

@@ -75,7 +75,7 @@
 <td>t 值超过临界值，但回测用今天的成分股回溯历史。</td>
 </tr>
 <tr>
-<td><strong>未超出先前文件</strong></td>
+<td><strong>旧策略已能解释</strong></td>
 <td>t 值超过临界值，但此前检验过的策略已能解释这部分超额收益。</td>
 </tr>
 <tr>
@@ -84,7 +84,7 @@
 </tr>
 </tbody>
 </table>
-<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>在<a href="../../../examples/momentum-trials/">第一项研究</a>中，八个版本里最好的一个年化超额收益为 15.71 个百分点，标准误为 6.21 个百分点。t 值 2.53 低于临界值 2.54，因此未通过。</p>
 <h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>年化超额收益是策略与原股票池等权组合每日收益率之差的平均值，按全年 252 个交易日折算。两者都已扣除交易成本。</p>
@@ -170,7 +170,7 @@ for files, cutoff in enumerate(cutoffs, start=1):
     print(files, f"{cutoff:.5f}", f"{statistic:.5f}", f"{cutoff * error:.2f}")</code></pre>
 <pre class="highlight"><code class="language-text">1 1.71387 1.71519 2.71
 2 2.06240 1.71519 3.26</code></pre>
-<pre class="highlight"><code class="language-python">lead(strategy: FloatArray, held_list: FloatArray) -&gt; Lead
+<pre class="highlight"><code class="language-python">lead(strategy: FloatArray, held_list: FloatArray, *, annual_sessions: float = 252.0) -&gt; Lead
 added_needs(found: Lead, adds: Lead, files: int, sessions: int) -&gt; float
 word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays_members: bool, together: int = 21) -&gt; Word</code></pre>
 <p>只检验一次时，t 值 1.71519 略高于临界值 1.71387。累计检验两次后，临界值升至 2.06240，同一个 t 值就低于临界值了。</p>
@@ -183,7 +183,7 @@ word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays
 </ul>
 <div class="nextcards"><a href="../../../methods/glossary/"><small>上一页</small>词汇表</a><a class="after" href="../block-error/"><small>下一页</small>区块标准误</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

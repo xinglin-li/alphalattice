@@ -18,7 +18,7 @@ What it moves beyond that is its own.
 
 The share explained says how much of the daily movement comes from the market and the industry. A slope is worth reading only when it is well over twice its standard error. The market and an industry often move together, so their two slopes can shift between them.
 
-## In the English example
+## In the example
 
 In the [example workspace](../../ask/moves-with.md), the S&P 500 explains 4.5% of ExxonMobil's daily movement, and the energy industry a further 66.8%.
 

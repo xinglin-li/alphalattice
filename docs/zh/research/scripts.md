@@ -39,6 +39,6 @@
 - 每次运行最多调用 1,000 次 AlphaLattice 命令。
 - 脚本只输出计算结果，不附检验结论。要下结论，请[检验信号](signal.md)或[检验策略](strategy.md)。
 
-函数和参数见[研究流程](../guide/handbook/research-flows.md)。
+命令及其参数见[命令参考](https://alphalattice.dev/docs/zh/guide/handbook/commands/)。
 
 0.3.2 起提供。

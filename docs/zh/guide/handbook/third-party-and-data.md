@@ -2,16 +2,20 @@
 
 AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留其条款。[NOTICE](https://github.com/xinglin-li/alphalattice/blob/main/NOTICE) 列出所含的材料，以及单独安装的模型许可证。
 
+## 公司可以使用吗
+
+可以。Apache-2.0 许可证允许任何人把 AlphaLattice 用于商业用途，也可以修改和再分发，不收费用，但须保留许可证和其中的声明。许可证不包含数据的使用权：Yahoo Finance 等每个来源都有自己的条款，不一定允许商业使用，请先阅读。
+
 ## 网络与安装
 
 [智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md)规定首次使用的授权，以及[由你决定的事项](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)。
 
-- 取数默认关闭。设置 `ALPHALATTICE_NETWORK_DISABLED=1` 会强制离线。
+- 取数默认关闭。[点名提问](privacy.md#a-question-that-names-its-companies)时例外：只为这一次提问读取所点名称的公开数据。设置 `ALPHALATTICE_NETWORK_DISABLED=1` 会强制离线。
 - 计算始终不联网。
 - 安装时的 `--network` 同意与工作区的授权彼此独立，上述覆盖设置仍会使下载保持离线。
 - 本地导入只接受已持有且固定版本的文件。
 
-每个对外请求都有超时时间，并有针对各数据源的 HTTPS 主机清单。请求经过重定向时，连接前会先检查新的目的地。该清单涵盖现有的 Yahoo Finance、Wikipedia、SEC EDGAR 和 Hugging Face 数据源，包括 Hub 的文件分发主机。对外网络关闭时，产品的本地服务（Host）仍可访问。
+每个对外请求都有超时时间，并有针对各数据源的 HTTPS 主机清单。请求经过重定向时，连接前会先检查新的目的地。该清单涵盖Yahoo Finance、Market History、Wikipedia、SEC EDGAR 和 Hugging Face 数据源，包括 Hub 的文件分发主机。对外网络关闭时，产品的本地服务（Host）仍可访问。
 
 ## 本地检索模型
 
@@ -45,6 +49,12 @@ AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留�
 
 板块标签是当前的观测值，而不是历史的 GICS。当前的成员名单和历史回补，都不能构成无幸存者偏差、按当时可知（point in time）的股票池。
 
+## Market History
+
+Yahoo Finance 暂时无法回答美股价格问题时，Host 会向 `getmarkethistory.com` 发送所问的证券代码，不发送其他内容。与 Yahoo 一样，点名提问即可；关闭联网后不会发送。
+
+这项请求无需密钥，最多读取最近 100 个交易日的行情。Host 会把收盘价单独保存。收盘价取常规交易时段的最后一笔成交，可能与官方收盘价相差零点几个百分点，次日上午提供。[Market History 的数据条款](https://getmarkethistory.com/docs/can-i/) 允许保存数据并用于个人研究。原始数据不可转发。
+
 ## Wikipedia membership
 
 准备和到期的维护，会使用 `httpx` 获取三张当前表格的并集。就绪检查只读取，不获取任何内容。
@@ -63,14 +73,17 @@ AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留�
 
 已准入的实时证据使用 `httpx` 读取以下地址：`https://www.sec.gov/files/company_tickers.json`，`https://data.sec.gov/submissions/CIK<10-digit-CIK>.json`，以及 `https://www.sec.gov/Archives/edgar/data/` 下选定的正文。
 
-- 公告检索（`evidence search`）读取 SEC 自己的全文检索 `https://efts.sec.gov/LATEST/search-index`。地址中含有你问题的短语、日期和公司编号，并读取每份找到的公告的标题部分。`evidence quote` 最多读取其中 25 份。
+- 之后的每次审阅先按公司编号和日期查询 SEC 自己的全文检索，确认哪些公司在上次读取公告列表后提交过公告，并只读取这些公司的列表。
+- 公告检索（`evidence search`）读取同一全文检索 `https://efts.sec.gov/LATEST/search-index`。地址中含有你问题的短语、日期和公司编号，并读取每份找到的公告的标题部分。`evidence quote` 最多读取其中 25 份。
 - 明确的 XBRL 请求使用 `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`。
+
+公司改设新的母公司或迁册后，会以新编号申报，更早的年份仍留在旧编号下。安装包附有[这类变更的清单](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/evidence/alternative_evidence/sources/issuer-successions.json)，逐条列明日期和 SEC 公告。公司的财务数据、报告和公告检索都按清单衔接：埃克森美孚 2026 年 7 月以前的年份仍归它自己。清单取自 SEC 代码表中最大的 1,500 家公司，未收录的变更会使该公司缺少更早的年份。每日公告审阅会读取公司在 30 天窗口内用过的每个编号。
 
 请求使用[项目声明的 SEC 联系方式](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json)。需要不同联系方式的运维人员，可将 `SEC_USER_AGENT` 设为含 `@` 的联系方式。
 
 向 SEC 的请求每秒最多发起五次，两次发起之间至少间隔 0.2 秒；该限速按每个主机计算，同一进程中的所有客户端共用。另外适用响应与尝试次数的上限、对 429 及服务器错误的延迟重试，以及允许路径的检查。
 
-实时准入需要数据源的同意和工作区的网络授权。否则，Evidence 离线使用其已记录的包。复用的公告无需重新获取。一次审查采用在读取截止日之前已被 SEC 接受的公告。AlphaLattice 不向用户提供的官方文件授予任何许可。
+实时准入需要数据源的同意和工作区的网络授权。点名问到公司披露的内容时，只读取 SEC 的公告目录和财务数据文件，不读取公告正文。否则，Evidence 离线使用其已记录的包。复用的公告无需重新获取。一次审查采用在读取截止日之前已被 SEC 接受的公告。AlphaLattice 不向用户提供的官方文件授予任何许可。
 
 ## 费用与范围
 

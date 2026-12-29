@@ -52,7 +52,7 @@
 <p>The portfolio's volatility is 21.8%. The second stock holds half of the money and 63% of the risk.</p>
 <h2 id="verdicts">How to read the result<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
 <p>Compare each share of risk with its weight. A company or sector whose share of risk is far above its weight drives the portfolio. The model sees only sectors, so two companies of different sectors that depend on the same business look more independent than they are.</p>
-<h2 id="examples">In the English example<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">In the example<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>In the example workspace, one sector holds 28.6% of the money and carries 44.7% of the risk. Movements shared across stocks account for 94% of the portfolio's variance.</p>
 <h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>Each stock's daily log returns are divided by its own changing volatility, clipped at extremes and centered. The mean of each sector is a factor, and what a stock does beyond its sector is its own. Both are estimated over 504 trading days and scaled to today's volatility.</p>
@@ -84,7 +84,7 @@
 book_risk(model: FactorIdiosyncraticRiskSurface, weights: NDArray[np.float64]) -&gt; BookRisk</code></pre>
 <div class="nextcards"><a href="../worst-days-and-months/"><small>Previous</small>Worst days and months</a><a class="after" href="../past-falls/"><small>Next</small>Historical market decline scenarios</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#verdicts">How to read the result</a><a href="#examples">In the English example</a><a href="#calculation">The calculation</a><a href="#notes">Notes and limits</a><a href="#in-alphalattice">In AlphaLattice</a><a href="#python">In Python</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#verdicts">How to read the result</a><a href="#examples">In the example</a><a href="#calculation">The calculation</a><a href="#notes">Notes and limits</a><a href="#in-alphalattice">In AlphaLattice</a><a href="#python">In Python</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

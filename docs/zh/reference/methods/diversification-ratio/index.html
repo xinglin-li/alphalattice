@@ -52,7 +52,7 @@
 <p>两只股票的分散效果只相当于 1.33 只互不相关的股票。如果两者完全同步，这个数字为 1。</p>
 <h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
 <p>数值远低于持仓数量，说明大部分股票受相同因素影响。继续买入相似的股票，几乎不会提高这个数值。市场暴跌时相关性上升，分散效果恰好在最需要时减弱。</p>
-<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>示例工作区中，当前组合持有 114 家公司，分散效果相当于 5.2 只互不相关的股票。</p>
 <h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>把各只股票的波动率按权重相加，再与整个组合的波动率比较。</p>
@@ -92,7 +92,7 @@ print(f"{(weights @ swings / book) ** 2:.2f}")</code></pre>
 </ul>
 <div class="nextcards"><a href="../risk-model-check/"><small>上一页</small>风险模型事后检验</a><a class="after" href="../daily-correlation/"><small>下一页</small>日收益率相关系数</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

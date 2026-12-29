@@ -19,7 +19,7 @@ So the two cannot be told apart yet. The gap would have to be 6.0 points a year.
 
 A significant difference means that chance alone would rarely give a gap this large. One that is not significant does not mean the two are equal, only that the data cannot tell. The test misleads if one of them was chosen because it had already risen: count from the day you chose it.
 
-## In the English example
+## In the example
 
 In [JPMorgan and Bank of America](../../ask/compare.md), ten years of shared history show a gap of 4.8 points a year with a standard error of 4.2 points. It would take 8.3 points to rule out chance.
 

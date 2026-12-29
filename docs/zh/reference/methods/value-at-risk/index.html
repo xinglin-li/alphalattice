@@ -54,7 +54,7 @@
 <p>一年 252 个交易日中，预期约有 13 天的亏损超过 2.0%。</p>
 <h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
 <p>把它与你在普通的坏日子里能接受的亏损比较。实际收益率的极端情形多于正态分布，因此它会低估暴跌的风险。这类情形要看<a href="../expected-shortfall/">预期尾部损失</a>和<a href="../past-falls/">历史下跌情景</a>。</p>
-<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>示例工作区中，当前组合的单日波动率为 1.28%，风险价值为 2.10%。按同一持仓回溯过去一年，最差的二十分之一交易日亏损超过 1.35%。</p>
 <h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>用风险模型给出的单日波动率乘以 1.6449，即正态分布中二十分之一概率对应的分位数。</p>
@@ -93,7 +93,7 @@ print(f"{quantile * volatility:.2%}")</code></pre>
 </ul>
 <div class="nextcards"><a href="../maximum-drawdown/"><small>上一页</small>最大回撤</a><a class="after" href="../expected-shortfall/"><small>下一页</small>单日预期尾部损失（95% ES）</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

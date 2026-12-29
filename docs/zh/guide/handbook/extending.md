@@ -1,6 +1,6 @@
 # 扩展研究能力
 
-让智能体修复运行中的缺陷，或提出一个策略、Alpha 模型或特征。可编辑的源码检出目录就是你的工作区，改动在这里进行。先说明预期的行为，再检查改动后的约定、研究证据和启用资格，最后决定是否启用。代码恢复由[研究智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#change-the-checkout)负责，[只能由你本人决定的事项](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)列在其中。
+让智能体修复运行中的缺陷，或提出一个策略、Alpha 模型或特征。可编辑的源码检出目录就是你的工作区，改动在这里进行。先说明预期的行为，再检查改动后的约定、研究证据和启用资格，最后决定是否启用。代码恢复由[研究智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/docs/agents/change-the-checkout.md)负责，[只能由你本人决定的事项](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)列在其中。
 
 要做一个工作区因子，请读[插件指南](plugins.md)：用已安装的命令行工具搭建并验证它，再启用通过验证的指纹。记录下来的结果，须经你同意后才能使用。
 
@@ -187,8 +187,8 @@ alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day
 | 写法 | 名单 |
 |---|---|
 | `"index: SP500"` | 每天指数的成分股，即你的存储当时所知的成分。大名单含 `SP500`、`NASDAQ100` 和 `DJIA`。 |
-| `"industry: Healthcare"` | 某一行业的公司，按每天所知的情况。 |
-| `"names: AAPL, MSFT, NVDA, ..."` | 你写下的公司，每天都相同：30 到 400 家。 |
+| `"industry: Technology"` | 某一行业的公司，按每天所知的情况。 |
+| `names:` | 你写下的公司，每天都相同：30 到 400 家。 |
 | `"largest: 200"` | 每天，取其前 21 个交易日成交额最大的 200 家公司。 |
 
 - **领先是相对于同一批名称而言的。** 文件按等份持有该名单，与之比较。
@@ -201,6 +201,27 @@ alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day
 - **在纳斯达克 100 工作区中**，一行可以取该指数自身公司的行业、名称或最大的公司，不能取其他指数的。对于工作区尚未见过该指数的日子，每家公司最早已知的行业替代其行业。
 
 这样的名单上的文件，与其他文件一样可以[投入使用](#put-it-to-work)。`strategy days` 只导出工作区自身名单的日子。
+
+#### 香港股票
+
+工作区准备好港股名单后，可在 `names:` 后填入股票代码，如 `0700.HK` 和 `0005.HK`。
+同一份名单只能包含同一个市场的股票。工作区要有名单的行情和因子、交易所公布的每手股数和
+印花税适用情况，以及 `2800.HK` 的行情。检验时，基准按等份持有同一份名单，另列
+`2800.HK` 供参照。
+
+模拟组合从 100 万港元开始，买入时凑整手，并报告因此留下多少现金。成交价用交易所记录的
+开盘价，按成交当日的规则计算费用和印花税。卖出后，要到第二个香港交收日才能动用这笔钱。
+截至 2027 年 1 月 28 日，半日市可以成交，当天不办理交收。我们查到最早的交易所通告
+是 2007 年发布的，更早的回放也按这条规则计算。自 2027 年 1 月 29 日起，半日市也计为
+交收日。
+[2007 年香港结算通告](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2007/cc305_2007.pdf)
+[2027 年交收安排](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2026/ce_HKSCC_SET_044_2026.pdf)
+
+2024 年 9 月 23 日之前，交易所因台风、强降水等情况休市时，当天不成交，也不办理交收。
+自这天起，台风和强降水期间照常交易和交收。
+[港交所应对台风和强降水的安排](https://www.hkex.com.hk/News/Market-Communications/2024/240618news?sc_lang=zh-HK)
+
+历史回放采用今天公布的每手股数。这些股票在此不提供监管申报文件，也不进入投委会审阅。
 
 ### 对照自己的名单检验
 
@@ -273,7 +294,7 @@ alphalattice --workspace "<dir>" strategy judge my-idea --vary HOLD=10,20,40 --v
 - **你之前检验过的版本** 不会重新运行：其行显示它已有的记分卡，以及当时所对照的标准。
 - **检查拒绝的版本** 会在表格中列出，并给出原因。它没有看到任何价格，因此不会抬高标准。若某个版本在之后的某天停止，只有它自己结束，然后运行下一个版本。
 - **你可以提前结束。** 已运行的版本保留其结果和标准；从未开始的版本，不计入之后你检验的内容。再次提出同样的版本，它会接着运行尚未完成的部分。
-- **每个版本在其自身文件所命名的名单上运行，** 并与该名单比较。`--vary "universe=index: SP500,industry: Energy"` 可以在多个名单上尝试同一规则。此时表格会增加一列显示名单，且不评出领先者，因为不同名单上的领先不属于同一场比较。某个名单的价格不在本机，是该版本自身的拒绝；其他版本照常运行。手写的名称须放在独立的文件中。
+- **每个版本在其自身文件所命名的名单上运行，** 并与该名单比较。`--vary "universe=index: SP500,industry: Technology"` 可以在多个名单上尝试同一规则。此时表格会增加一列显示名单，且不评出领先者，因为不同名单上的领先不属于同一场比较。某个名单的价格不在本机，是该版本自身的拒绝；其他版本照常运行。手写的名称须放在独立的文件中。
 - **预先说明会尝试多少版本的研究，会对这一组版本设限。** 若某组版本数超过此数，整组都会被拒绝，并给出还剩多少个可以尝试。你可以少列几个，或用 `--search-overrun-reason` 说明理由。
 - **同样的版本是同一组，** 无论你以什么顺序列出。多一个版本，则形成另一组。
 
@@ -406,7 +427,7 @@ def scores(day):
 
 ### 写一份方法记录，说明数字如何算出
 
-记录说明一个数字如何算出。每个结果对应 [methods](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/__init__.py) 中的一个 JSON 文件，无论有多少工具给出它，同一配方只写一份。**插件页面**会在使用它的每个工具下打开它。`alphalattice lookup "VaR"` 也用它来回答，无论提问的是数字的名称，还是人的口语。[value-at-risk](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/value-at-risk.json) 是可以照抄的范例，[`methods.py`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/knowledge/methods.py) 说明每个字段的含义。
+记录说明一个数字如何算出。每个结果对应 [methods](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/__init__.py) 中的一个 JSON 文件，无论有多少工具给出它，同一配方只写一份。**插件页面**会在使用它的每个工具下打开它。`alphalattice search docs "VaR"` 也用它来回答，无论提问的是数字的名称，还是人的口语。[value-at-risk](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/value-at-risk.json) 是可以照抄的范例，[`methods.py`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/knowledge/methods.py) 说明每个字段的含义。
 
 - **给它一个 `id`，** 即其文件名。工具的声明、另一份记录和问题都按它引用，因此文字改变时它保持不变。
 - **用两种语言写，** 写法与专业报告一致。

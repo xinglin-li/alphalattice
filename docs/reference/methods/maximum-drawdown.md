@@ -19,9 +19,9 @@ A fall of 25.0% takes a rise of 33.3% to make good.
 
 Ask whether you could have held on through a fall of that size. Compare drawdowns only over the same dates, because a longer period has had more chances to fall. A short or calm period understates what may still come.
 
-## In the English example
+## In the example
 
-In the [first study](../../examples/momentum-trials.md), the best version fell 38.0% at its deepest, against 36.2% for its list.
+In the [first study](../../examples/momentum-trials.md), the best version fell 39.2% at its deepest, against 36.2% for its list.
 
 ## The calculation
 

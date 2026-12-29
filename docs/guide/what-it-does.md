@@ -8,6 +8,13 @@ For a first look, tell your agent: "Show me a five-minute trial."
 
 ![The Workbench: a strategy beside the S&P 500, and the day's work.](../assets/overview-dark.webp)
 
+## Whom it is for
+
+- **Private investors.** You ask in your own words and need no code, since your agent writes it.
+- **Professionals.** Every rule, figure and step can be opened and checked, and you can add strategies, factors and models of your own.
+
+Each workspace belongs to one person on one computer. There is no shared account for a team. A company may use AlphaLattice too: see [Commercial use](handbook/third-party-and-data.md#commercial-use).
+
 ## Ask a question
 
 | Function | What it does | Since |
@@ -51,6 +58,7 @@ For a first look, tell your agent: "Show me a five-minute trial."
 | Function | What it does | Since |
 | --- | --- | --- |
 | [Research log](../record/log.md) | Conclusion, evidence, steps | 0.3.0 |
+| [Activity](../record/counts.md) | What finished, stopped, was refused | 0.3.4 |
 | [Evaluation](../record/evaluation.md) | Your word on finished work | 0.3.3 |
 | [Lessons](../record/lessons.md) | What the next study reads first | 0.3.1 |
 | [Go on](../record/go-on.md) | In another app or conversation | 0.3.2 |
@@ -58,20 +66,22 @@ For a first look, tell your agent: "Show me a five-minute trial."
 
 ## Add your own
 
-| Part | What it is |
-| --- | --- |
-| [Strategy](handbook/extending.md) | One Python file, run each day |
-| [Factor](handbook/formula-factors.md) | Your formula, sample and test |
-| [Model](handbook/extending.md) | A file that scores every stock |
-| [Data](handbook/data-sources.md) | Prices or figures from elsewhere |
+| Part | What it is | Since |
+| --- | --- | --- |
+| [Strategy](../extend/strategy.md) | One Python file, run each day | 0.3.0 |
+| [Factor](../extend/factor.md) | A formula of prices and volume | 0.1.0 |
+| [Model](../extend/model.md) | A file that scores every stock | 0.3.1 |
+| [Data](../extend/data-source.md) | Prices or series from elsewhere | 0.3.2 |
 
 ## What it does not do
 
 - It connects to no broker and places no order. Nothing here is investment advice.
-- It has daily data of the US market only, and holds long positions only.
-- Factors, models and strategies do not read a data source of your own yet.
+- It does not promise to beat the market. See [Is this better than an index fund?](index-fund.md)
+- Studies and strategies use daily data of the US market, and hold long positions only. Other markets can be [asked about](../ask/performance.md#markets), and their shares [compared](../ask/compare.md#markets).
+- Factors, models and strategies do not read a data source of your own yet. A file of your own scores [can be tested](../extend/data-source.md#scores).
 - Factor and model studies do not run on the Nasdaq-100 yet.
 - A filing larger than 20 MB is not read, and the report names the company.
+- It writes in English and Chinese only. See [which language it writes in](#languages).
 
 ## Apps and systems
 
@@ -82,7 +92,15 @@ For a first look, tell your agent: "Show me a five-minute trial."
 | DeepSeek Harness, OpenCode | With a script in the model's place |
 | VS Code, Cursor | Can be set up; not tested whole |
 
-Windows is supported. On macOS and Linux, installation and an offline first run are tested. AlphaLattice is free. Your agent app charges for its model under your own account.
+Windows is supported. On macOS and Linux, installation and an offline first run are tested. A Mac needs Apple silicon and macOS 14 or later; AlphaLattice does not install on an Intel Mac. AlphaLattice is free. Your agent app charges for its model under your own account.
+
+In DeepSeek Harness your agent works by commands, since setup cannot list AlphaLattice's tools there. See [Agent apps](handbook/agent-apps.md#what-we-saw-in-each-app).
+
+## Which language it writes in
+
+AlphaLattice writes in English and Chinese. In the conversation, your agent answers in the language you write in. A report you save is in the language of your question; longer notes on a filing may stay in English.
+
+The Workbench opens in English. Choose the language in **Settings**, and its pages follow. What you and your agent wrote stays as it was written. After the service restarts, you may have to choose again.
 
 ## Time and cost
 
@@ -97,4 +115,4 @@ The list was the Nasdaq-100.
 
 ## Where your data stays
 
-The workspace, prices, research and backups are on your computer. Your questions, and what your agent reads, go to that app's model. See [Data and care](handbook/data-and-care.md) and [Privacy](handbook/privacy.md).
+The workspace, prices, research and backups are on your computer. Your questions, and what your agent reads, go to that app's model. A question that names a company, a fund or an index reads its public data for that question alone; a list, a first use and the daily update ask you first. You can turn the network off at any time. See [Data and care](handbook/data-and-care.md) and [Privacy](handbook/privacy.md).

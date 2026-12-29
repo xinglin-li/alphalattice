@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>编写公式因子 · AlphaLattice Docs</title>
+<title>编写并检验公式因子 · AlphaLattice Docs</title>
 <link rel="canonical" href="https://alphalattice.dev/docs/zh/guide/handbook/formula-factors/">
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/guide/handbook/formula-factors.md">
 <link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/guide/handbook/formula-factors/">
@@ -37,108 +37,32 @@
 <a href="../../../reference/methods/">研究方法</a>
 
 <a href="../../../reference/commands/">参考</a>
-</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">AlphaLattice 是什么</a><a href="../../what-it-does/">功能总览</a><a href="../install/">安装并启动</a><a href="../getting-started/">开始使用</a><a href="../../../examples/momentum-trials/">第一项研究</a></details><details open><summary>提问<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../ask/which/">可以问什么</a><a href="../../../ask/performance/">表现如何</a><a href="../../../ask/compare/">哪个更好，差异是否真实</a><a href="../../../ask/moves-with/">和哪些资产一起涨跌</a><a href="../../../ask/range/">接下来可能波动多大</a><a href="../../../ask/price-gap/">价差会不会收敛</a><a href="../../../ask/company-figures/">公司赚了多少</a><a href="../../../ask/filings/">公告里怎么说</a><a href="../../../ask/sql/">用 SQL 查数据</a></details><details open><summary>检验想法<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../research/which/">选择研究方式</a><a href="../../../research/signal/">检验一个信号</a><a href="../../../research/strategy/">检验一个策略</a><a href="../../../research/versions/">一次比较多个版本</a><a href="../../../research/lists/">选择股票池</a><a href="../../strategy-lead/">读懂检验结论</a><a href="../../spanning/">扣除旧策略后还剩多少超额收益</a><a href="../../../research/factors/">检验因子，训练模型</a><a href="../../../research/scripts/">写脚本研究</a><a href="../../../research/mistakes/">常见错误</a></details><details open><summary>每日持仓<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../positions/first/">第一份持仓</a><a href="../../../positions/daily-update/">每个交易日自动更新</a><a href="../../../positions/review/">公告审查与投委会</a><a href="../../../positions/own-strategy/">启用自己的策略</a></details><details open><summary>风险与上限<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../risk/analysis/">风险分析</a><a href="../../../risk/limits/">你设定的上限</a></details><details open><summary>记录与经验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../record/log/">研究记录</a><a href="../../../record/evaluation/">采纳、重做或弃用</a><a href="../../../record/lessons/">带到下次研究的经验和要求</a><a href="../../../record/go-on/">换一个应用继续</a><a href="../../../record/team/">智能体的分工</a></details><details open><summary>加入自己的内容<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">编写公式因子</a><a href="../plugins/">编写和验证插件</a></details><details open><summary>数据、隐私与升级<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">管理数据与工作区</a><a href="../data-sources/">数据来源</a><a href="../privacy/">隐私、网络与用量</a><a href="../upgrading/">升级工作区</a></details></nav>
+</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../..">AlphaLattice 是什么</a><a href="../../what-it-does/">功能总览</a><a href="../../tasks/">研究任务与流程</a><a href="../../index-fund/">会比买指数基金更好吗</a><a href="../install/">安装与启动</a><a href="../getting-started/">开始使用</a><a href="../../../examples/momentum-trials/">第一项研究</a></details><details open><summary>提问<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../ask/which/">可以问什么</a><a href="../../../ask/performance/">表现如何</a><a href="../../../ask/compare/">哪个更好，差异是否真实</a><a href="../../../ask/moves-with/">和哪些资产一起涨跌</a><a href="../../../ask/range/">接下来可能波动多大</a><a href="../../../ask/price-gap/">价差会不会收敛</a><a href="../../../ask/company-figures/">公司赚了多少</a><a href="../../../ask/filings/">公告里怎么说</a><a href="../../../ask/sql/">用 SQL 查数据</a></details><details open><summary>检验想法<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../research/which/">选择研究方式</a><a href="../../../research/signal/">检验一个信号</a><a href="../../../research/strategy/">检验一个策略</a><a href="../../../research/versions/">一次比较多个版本</a><a href="../../../research/lists/">选择股票池</a><a href="../../strategy-lead/">读懂检验结论</a><a href="../../spanning/">扣除旧策略后还剩多少超额收益</a><a href="../../../research/factors/">检验因子，训练模型</a><a href="../../../research/scripts/">写脚本研究</a><a href="../../../research/mistakes/">常见错误</a></details><details open><summary>每日持仓<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../positions/first/">第一份持仓</a><a href="../../../positions/daily-update/">每个交易日自动更新</a><a href="../../../positions/review/">公告审查与投委会</a><a href="../../../positions/own-strategy/">启用自己的策略</a></details><details open><summary>风险与上限<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../risk/analysis/">风险分析</a><a href="../../../risk/limits/">你设定的上限</a></details><details open><summary>记录与经验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../record/log/">研究记录</a><a href="../../../record/counts/">运行与使用统计</a><a href="../../../record/evaluation/">采纳、重做或弃用</a><a href="../../../record/lessons/">带到下次研究的经验和要求</a><a href="../../../record/go-on/">换一个应用继续</a><a href="../../../record/team/">智能体的分工</a></details><details open><summary>加入自己的内容<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../extend/">可以加入什么</a><a href="../../../extend/strategy/">加入策略</a><a href="../../../extend/factor/">加入因子</a><a href="./" class="now" aria-current="page">编写并检验公式因子</a><a href="../../../extend/model/">加入模型</a><a href="../../../extend/data-source/">接入数据源</a><a href="../plugins/">编写和验证插件</a></details><details open><summary>数据、隐私与升级<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../data-and-care/">管理数据与工作区</a><a href="../data-sources/">数据来源</a><a href="../privacy/">隐私、网络与用量</a><a href="../upgrading/">升级</a></details><details open><summary>遇到问题<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../help/when-it-stops/">研究中断或被拒绝时</a></details></nav>
 <main>
 <div class="ln"><div class="crumb"><a href="../../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>加入自己的内容</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../formula-factors.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../formula-factors.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
-<h1 id="编写公式因子">编写公式因子<a class="headerlink" href="#编写公式因子" title="Permanent link">#</a></h1>
-<p class="lede">你可以请智能体写一个已声明的表达式，用在合格的研究输入上，并明确写出预处理方式。例如：「用收盘价的 21 日动量做一个因子，做行业中性化处理，检验它是否值得保留。」</p>
-<p>智能体先规划，再构建，然后检验和复核。内核负责解析和计算；规划、构建、检验和复核说明它的含义，以及它能支持什么结论。是否在<strong>特征</strong>页上激活，是另一项决定，见<a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides">研究智能体指南</a>。本页说明数值契约。</p>
-<h2 id="formula-and-preprocessing">公式和预处理<a class="headerlink" href="#formula-and-preprocessing" title="Permanent link">#</a></h2>
-<p>控制项提供一份可编辑的声明，以及权威的 <code>formula_language.operators</code>。声明中要写明：</p>
+<h1 id="编写并检验公式因子">编写并检验公式因子<a class="headerlink" href="#编写并检验公式因子" title="Permanent link">#</a></h1>
+<p class="lede">可将价格或成交量方面的设想写成因子，检验它对研究结果的影响。提交给智能体的示例问题见<a href="https://alphalattice.dev/docs/zh/extend/factor/">新增因子</a>。</p>
+<p><a id="formula-and-preprocessing"></a></p>
+<h2 id="what-can-a-formula-use">公式可以使用哪些数据？<a class="headerlink" href="#what-can-a-formula-use" title="Permanent link">#</a></h2>
+<p>公式按上市标的计算，可组合使用价格和成交量。完整窗口含当日及滞后期，最多读取该标的的 276 条记录。</p>
 <ul>
-<li>表达式；</li>
-<li>家族（<code>family</code>）；</li>
-<li>经济上的跳过期（<code>lag_sessions</code>）；</li>
-<li>文献依据（<code>literature</code>）；</li>
-<li>容差（<code>tolerances</code>）、轨道（<code>track</code>）和方案（<code>recipe</code>）。</li>
+<li>使用拆股调整后的数据时，因子值应在股份换算基准改变后保持一致。比率或收益率可以满足此要求，单独使用价格水平无法满足。</li>
+<li>如按各交易日当时的股份基准重建数据，公式可使用价格水平。解读结果时请核对<a href="../temporal-statements/#sector-and-price-history">价格口径</a>。</li>
+<li>输入缺失或计算无定义时，例如除数为零，该值记为缺失。</li>
 </ul>
-<p>规划会规范化表达式，并推导出它的字段、窗口、最少观察数和收益率约定。已保留因子的容差，不能通过这条路径修改。</p>
-<p>基础字段有 <code>open</code>、<code>high</code>、<code>low</code>、<code>close</code>、<code>volume</code> 和 <code>adjusted_close</code>。</p>
-<ul>
-<li>数据提供方的价格和成交量，采用当前的拆股口径。</li>
-<li><code>adjusted_close</code> 由已存储的收盘价和现金股息计算：某一天的总收益率为 <code>close / (previous close - dividend)</code>。</li>
-<li>由 0.2.15.2 或更早版本生成的工作区，保留数据提供方自己的复权收盘价。</li>
-<li>价格和成交量的指数必须一致，<code>adjusted_close</code> 的指数必须为零。这样，之后的拆股和分红不会改变尺度。</li>
-<li>比率和收益率可以通过尺度不变性检验。原始价格水平及其对数不能通过。</li>
-</ul>
-<p><code>open_pit</code>、<code>high_pit</code>、<code>low_pit</code>、<code>close_pit</code> 和 <code>volume_pit</code> 会重建为按当时实际成交的数值，并换算到公式的交易日。</p>
-<ul>
-<li>价格使用复权比率，成交量使用拆股。</li>
-<li>提供方在小数复权之前的成交量行为，无法离线核实。控制项会披露这一假设。</li>
-<li>这些字段允许使用价位数值。混合的公式仍遵守拆股口径的尺度规则。</li>
-</ul>
-<p>运算符包括算术、比较、逻辑、<code>abs</code>、<code>log</code>、<code>sqrt</code>、<code>sign</code>、<code>clip</code>、<code>min</code>、<code>max</code>、<code>where</code>、<code>lag</code>、<code>delta</code>、<code>ts_*</code> 统计量和 <code>ewm</code>。</p>
-<ul>
-<li>每个时间序列窗口只计算某个标的自己的行，不读取之后的行。</li>
-<li>派生窗口与经济跳过期合计，必须在 276 行之内，并包含公式本身的那一行。</li>
-<li>缺失的输入、除以零，以及超出 <code>log</code> 或 <code>sqrt</code> 定义域的数值，都得到缺失值。</li>
-<li>横截面的 <code>rank</code>、<code>zscore</code>、<code>demean</code>、<code>sector_demean</code> 和 <code>winsorize</code> 属于预处理。</li>
-<li>语法不允许导入 Python 模块，也不允许调用 Python 可调用对象。</li>
-</ul>
-<p>声明必须指定下表中的一种预处理方案。</p>
-<table>
-<thead>
-<tr>
-<th>预处理方案</th>
-<th>处理方式</th>
-<th>每日准入</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>ROBUST_SECTOR_NEUTRAL_Z</code></td>
-<td>对结构性行业水平做中位数和 MAD 缩尾、等权行业去均值，再做全局稳健 Z 标准化。</td>
-<td>其他检查通过时，可获得每日准入。</td>
-</tr>
-<tr>
-<td><code>ROBUST_UNIVERSE_Z</code></td>
-<td>做稳健的全市场变换，保留收益和价格变动中的行业成分。</td>
-<td>拒绝每日准入。仍作为研究叠加层。</td>
-</tr>
-<tr>
-<td><code>TIME_SERIES_ABSOLUTE_STATE_ROBUST</code></td>
-<td>把每个标的与它过去一年的数值比较，做标准化。</td>
-<td>拒绝每日准入。仍作为研究叠加层。</td>
-</tr>
-</tbody>
-</table>
-<p>非公式因子保留已安装的预处理。<code>sector_return</code> 是按各交易日的行业分类计算的等权行业对数收益率。</p>
-<ul>
-<li>行业收益公式只用于研究，直到每日构建包含行业子项为止。</li>
-<li>不含该子项、但按当时可知的公式，在采用获准方案时可以符合条件。</li>
-<li>市场收益字段和已注册因子字段被排除在外。</li>
-<li>请阅读<a href="../temporal-statements/">时间限制</a>。</li>
-</ul>
-<h2 id="trial-and-review">检验和复核<a class="headerlink" href="#trial-and-review" title="Permanent link">#</a></h2>
-<p>构建会生成一个精确的输入叠加层。预处理后的数值保留在本地研究工件中。</p>
-<p>检验需要以下两者之一：</p>
-<ul>
-<li>一项兼容的、已完成的 Alpha 研究，它与同一输入上的因子证据交接；</li>
-<li>基于该 Alpha 构建的组合。</li>
-</ul>
-<p>只有因子研究、没有 Alpha 的，需要先完成整理和交接。</p>
-<p>检验依次运行筛选、整理、按现有规模计算的基线 Alpha，以及已声明的组合政策。它复用已完成的确切工作，并保留自己的任务。</p>
-<p>结果按比较、执行、契约、证据和激活五项状态阅读。</p>
-<ul>
-<li><code>COMPLETED</code> 不等于激活。</li>
-<li><code>NOT_COMPARED</code> 不主张任何变化。</li>
-<li>筛选被拒绝时，不能支持任何后续改进的说法。</li>
-</ul>
-<p>复核涵盖：声明和方案、独立的参考值检查、容差、身份绑定、覆盖范围、缺失比例，以及按工作区和目标统计的检验与搜索次数。</p>
-<p><a id="daily"></a></p>
-<p>每日激活的条件如下。</p>
-<ul>
-<li>契约已通过；</li>
-<li>检验已完成；</li>
-<li>方案已获准。</li>
-</ul>
-<p>不要求比较已完成，也不要求效果为正。决定之前，请查看复核中的每日准入和激活状态。</p>
-<p>激活会记录数据包、方法和检验。下一次数据更新会重建每日面板，但不改变内核标识。停用会移除激活项。已封存的面板和研究保留它们的定义和数值。</p>
-<div class="nextcards"><a href="../../../record/team/"><small>上一页</small>智能体的分工</a><a class="after" href="../plugins/"><small>下一页</small>编写和验证插件</a></div>
+<p>公式计算后可对结果进行标准化。可消除行业差异、保留行业差异，或按各标的近期历史进行标准化。后两种方式仅用于研究。</p>
+<p><a id="trial-and-review"></a></p>
+<h2 id="how-do-i-interpret-a-trial">如何解读公式试验？<a class="headerlink" href="#how-do-i-interpret-a-trial" title="Permanent link">#</a></h2>
+<p>使用同一批研究输入，以已完成因子筛选和模型检验的结果为基准，也可与该模型生成的组合比较。请核查公式的计算结果和有效观测数量，再确认比较是否得出结论。</p>
+<p><a id="daily-use"></a></p>
+<h2 id="when-is-a-formula-included-in-the-daily-update">公式何时纳入每日更新？<a class="headerlink" href="#when-is-a-formula-included-in-the-daily-update" title="Permanent link">#</a></h2>
+<p>计算检验通过、试验完成，且输入及预处理方式符合每日更新要求后，方具备启用资格。上述方式中，行业中性处理可满足预处理要求。启用资格与是否测得改善分别判断。</p>
+<p>可在<strong>特征</strong>页面查看复核结果并决定是否启用。试验完成后，原有每日计算仍按原设置进行。</p>
+<div class="nextcards"><a href="../../../extend/factor/"><small>上一页</small>加入因子</a><a class="after" href="../../../extend/model/"><small>下一页</small>加入模型</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#formula-and-preprocessing">公式和预处理</a><a href="#trial-and-review">检验和复核</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#what-can-a-formula-use">公式可以使用哪些数据？</a><a href="#how-do-i-interpret-a-trial">如何解读公式试验？</a><a href="#when-is-a-formula-included-in-the-daily-update">公式何时纳入每日更新？</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

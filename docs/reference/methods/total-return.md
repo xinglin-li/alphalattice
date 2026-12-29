@@ -18,7 +18,7 @@ By price alone it is 4.00%. Over many years the difference grows large.
 
 Compare total returns with total returns, over the same dates. An index quoted without dividends looks weaker than it was. A strategy's return is after trading costs and a stock's is not.
 
-## In the English example
+## In the example
 
 In the [example workspace](../../ask/performance.md), Nvidia returned -24.7% over the last 252 trading days, and the S&P 500 8.8%.
 

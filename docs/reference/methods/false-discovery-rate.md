@@ -18,7 +18,7 @@ The first p-value, 0.001, is within its limit and passes. The second, 0.020, is 
 
 The adjusted p-value of a factor is what to compare with 5%. A factor that fails may still have a weak effect, since the rule is strict. It works only if every factor you tested is counted.
 
-## In the English example
+## In the example
 
 In the example workspace, 53 factors were tested against the next month's return and 0 passed. The strongest had an adjusted p-value of 1.00.
 

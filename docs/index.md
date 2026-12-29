@@ -6,7 +6,7 @@ You’ve backtested several versions of a strategy. Is the best result statistic
 
 Your agent fetches the data, writes the strategy and backtests each version. AlphaLattice records each step and adjusts the threshold for the number of tries. The Workbench opens in the browser beside your conversation and shows each version's verdict and the evidence behind it.
 
-![The conversation is on the left and the test results are on the right. All eight versions beat the equally weighted list in the 2017–2025 study, and none passed the test.](assets/cover-en-dark.webp)
+![A question to the agent, and the result in the Workbench. Seven of the eight versions beat the equally weighted list over 2017–2025, and none passed the test.](assets/cover-en-dark.webp)
 
 ## Start a study
 

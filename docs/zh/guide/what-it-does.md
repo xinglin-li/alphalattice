@@ -8,6 +8,13 @@ AlphaLattice 能做什么，做到什么程度。
 
 ![工作台总览页：策略与标普 500 对照，以及当天完成的工作。](../assets/overview-dark.webp)
 
+## 适合谁用
+
+- **个人投资者：** 用自己的话提问即可，不需要会编程，代码由智能体编写。
+- **专业人士：** 每条规则、每个数字和每一步都可以打开核对，也可以加入自己的策略、因子和模型。
+
+每个工作区归一个人在一台电脑上使用，没有供团队共用的账号。公司也可以使用，见[公司可以使用吗](handbook/third-party-and-data.md#commercial-use)。
+
 ## 提问
 
 | 功能 | 说明 | 版本 |
@@ -51,6 +58,7 @@ AlphaLattice 能做什么，做到什么程度。
 | 功能 | 说明 | 版本 |
 | --- | --- | --- |
 | [研究记录](../record/log.md) | 每项研究的结论、证据和步骤 | 0.3.0 |
+| [运行统计](../record/counts.md) | 完成、中断和被拒绝的次数 | 0.3.4 |
 | [审阅](../record/evaluation.md) | 审阅完成的研究，留下意见 | 0.3.3 |
 | [经验和要求](../record/lessons.md) | 下一项相近的研究会先读到 | 0.3.1 |
 | [跨应用继续](../record/go-on.md) | 在新对话里接着做之前的研究 | 0.3.2 |
@@ -58,20 +66,22 @@ AlphaLattice 能做什么，做到什么程度。
 
 ## 加入自己的内容
 
-| 内容 | 说明 |
-| --- | --- |
-| [策略](handbook/extending.md) | 一个 Python 文件，可以每天运行 |
-| [因子](handbook/formula-factors.md) | 自己的公式，附样例和测试 |
-| [模型](handbook/extending.md) | 每天给股票评分的文件 |
-| [数据源](handbook/data-sources.md) | 其他来源的行情或财务数据 |
+| 内容 | 说明 | 版本 |
+| --- | --- | --- |
+| [策略](../extend/strategy.md) | 一个 Python 文件，可以每天运行 | 0.3.0 |
+| [因子](../extend/factor.md) | 用价格和成交量写成的公式 | 0.1.0 |
+| [模型](../extend/model.md) | 每天给股票评分的文件 | 0.3.1 |
+| [数据源](../extend/data-source.md) | 其他来源的行情或经济数据 | 0.3.2 |
 
 ## 现在做不到的
 
 - 不接券商，不下单，结果不构成投资建议。
-- 只有美国市场的日频数据，只能做多。
-- 自己接入的数据还不能用于因子、模型和策略。
+- 不承诺跑赢市场。见[会比买指数基金更好吗](index-fund.md)。
+- 研究和策略只用美国市场的日频数据，只能做多。其他市场[可以查询报价](../ask/performance.md#markets)，其中的股票[可以比较](../ask/compare.md#markets)。
+- 接入的数据源还不能用于因子、模型和策略。自己的评分文件可以[用来检验](../extend/data-source.md#scores)。
 - 因子与模型研究还不能在纳斯达克 100 上运行。
 - 超过 20 MB 的公告不会读取，报告会写明是哪家公司。
+- 只支持中文和英文。见[使用哪种语言](#languages)。
 
 ## 支持的应用和系统
 
@@ -82,7 +92,15 @@ AlphaLattice 能做什么，做到什么程度。
 | DeepSeek Harness、OpenCode | 用脚本代替模型测试 |
 | VS Code、Cursor | 可以配置，尚未完整测试 |
 
-支持 Windows。macOS 和 Linux 已测试安装和离线的首次运行。AlphaLattice 免费，模型费用由智能体应用按你的账号收取。
+支持 Windows。macOS 和 Linux 已测试安装和离线的首次运行。Mac 需要 Apple 芯片和 macOS 14 或更新版本，Intel 芯片的 Mac 无法安装。AlphaLattice 免费，模型费用由智能体应用按你的账号收取。
+
+在 DeepSeek Harness 中，设置程序无法接入 AlphaLattice 的工具，智能体通过命令完成工作。见[智能体应用](handbook/agent-apps.md#what-we-saw-in-each-app)。
+
+## 使用哪种语言
+
+AlphaLattice 支持中文和英文。对话中，你用哪种语言提问，智能体就用哪种语言回答。保存的报告使用你提问时的语言，其中较长的公告说明可能仍是英文。
+
+工作台打开时是英文，在**设置**中选择中文后，各页面随之切换。你和智能体写下的内容保持原文。服务重启后，可能需要重新选择。
 
 ## 用时和费用
 
@@ -97,4 +115,4 @@ AlphaLattice 能做什么，做到什么程度。
 
 ## 数据留在哪里
 
-工作区、行情、研究记录和备份都在你的电脑上。你的问题和智能体读到的文字会发给该应用的模型。详见[管理数据与工作区](handbook/data-and-care.md)和[隐私](handbook/privacy.md)。
+工作区、行情、研究记录和备份都在你的电脑上。你的问题和智能体读到的文字会发给该应用的模型。提问时只读取所点名称的公开数据；准备股票池、首次使用和每日更新会先问你，联网随时可以关闭。详见[管理数据与工作区](handbook/data-and-care.md)和[隐私](handbook/privacy.md)。

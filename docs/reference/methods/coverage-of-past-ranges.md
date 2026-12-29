@@ -18,7 +18,7 @@ About 40 were due, so the method did well for this stock.
 
 A share far below the aim means that the ranges were too narrow. Far above it, they were too wide to be of use. With few periods, such as months, a single one moves the share by several points.
 
-## In the English example
+## In the example
 
 In the [example workspace](../../ask/range.md), Apple's weekly ranges held in 345 of 439 past weeks, or 79%.
 

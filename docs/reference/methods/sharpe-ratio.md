@@ -19,9 +19,9 @@ Each point of volatility was paid with 0.79 points of return.
 
 Compare it with the index or the list over the same dates. Below zero, the strategy lost money. A high value misleads when large losses are rare and none has happened yet, or when the best of many versions is shown.
 
-## In the English example
+## In the example
 
-In the [first study](../../examples/momentum-trials.md), the best version had a Sharpe ratio of 0.91, against 0.87 for its list. It still failed its test.
+In the [first study](../../examples/momentum-trials.md), the best version had a Sharpe ratio of 1.04, against 0.87 for its list. It still failed its test.
 
 ## The calculation
 

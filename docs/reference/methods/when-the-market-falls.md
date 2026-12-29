@@ -18,7 +18,7 @@ The standard error is 0.6 points, so five days give only a rough idea.
 
 Compare it with the market's own mean on the same days. A stock that falls less gives some protection. A calm sample has mild worst days, and says little about a crash.
 
-## In the English example
+## In the example
 
 In the [example workspace](../../ask/moves-with.md), ExxonMobil returned 0.1% on average on the 13 worst days of the S&P 500, which itself lost 2.3%.
 

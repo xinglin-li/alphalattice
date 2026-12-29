@@ -18,11 +18,11 @@ Once a lead passes its test, AlphaLattice fits the new strategy with a fixed mix
 | --- | --- | --- |
 | Fails | Not tested | Failed |
 | Passes | Passes | Passed |
-| Passes | Fails | Not beyond earlier files |
+| Passes | Fails | Explained by earlier ones |
 
 Both tests use the same threshold. The second is the stricter one: a gain that is steady but very small, such as a slight saving in costs, does not count as a new source of return.
 
-If the verdict is **Not beyond earlier files**, new trading days can still tell the strategies apart once it runs.
+If the verdict is **Explained by earlier ones**, new trading days can still tell the strategies apart once it runs.
 
 ## A simple example
 

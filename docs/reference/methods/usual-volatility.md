@@ -18,7 +18,7 @@ It moved 1.5 times as much as in its median month, and more than in 88% of them.
 
 A high place means that something has changed lately, not in which direction the price will go. Calm months tend to follow calm ones, and wild ones wild. For a company that has changed its business, its early years are a poor guide.
 
-## In the English example
+## In the example
 
 In the [example workspace](../../ask/performance.md), Nvidia's volatility over the last 21 trading days was 69.5%. That is 1.76 times its median of 39.4%, and more than in 88% of earlier periods.
 

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>接入数据源 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/extend/data-source/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/extend/data-source.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/extend/data-source/">
+<link rel="stylesheet" href="../../assets/site.css">
+
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/extend/data-source/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">AlphaLattice 是什么</a><a href="../../guide/what-it-does/">功能总览</a><a href="../../guide/tasks/">研究任务与流程</a><a href="../../guide/index-fund/">会比买指数基金更好吗</a><a href="../../guide/handbook/install/">安装与启动</a><a href="../../guide/handbook/getting-started/">开始使用</a><a href="../../examples/momentum-trials/">第一项研究</a></details><details open><summary>提问<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../ask/which/">可以问什么</a><a href="../../ask/performance/">表现如何</a><a href="../../ask/compare/">哪个更好，差异是否真实</a><a href="../../ask/moves-with/">和哪些资产一起涨跌</a><a href="../../ask/range/">接下来可能波动多大</a><a href="../../ask/price-gap/">价差会不会收敛</a><a href="../../ask/company-figures/">公司赚了多少</a><a href="../../ask/filings/">公告里怎么说</a><a href="../../ask/sql/">用 SQL 查数据</a></details><details open><summary>检验想法<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../research/which/">选择研究方式</a><a href="../../research/signal/">检验一个信号</a><a href="../../research/strategy/">检验一个策略</a><a href="../../research/versions/">一次比较多个版本</a><a href="../../research/lists/">选择股票池</a><a href="../../guide/strategy-lead/">读懂检验结论</a><a href="../../guide/spanning/">扣除旧策略后还剩多少超额收益</a><a href="../../research/factors/">检验因子，训练模型</a><a href="../../research/scripts/">写脚本研究</a><a href="../../research/mistakes/">常见错误</a></details><details open><summary>每日持仓<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../positions/first/">第一份持仓</a><a href="../../positions/daily-update/">每个交易日自动更新</a><a href="../../positions/review/">公告审查与投委会</a><a href="../../positions/own-strategy/">启用自己的策略</a></details><details open><summary>风险与上限<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../risk/analysis/">风险分析</a><a href="../../risk/limits/">你设定的上限</a></details><details open><summary>记录与经验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../record/log/">研究记录</a><a href="../../record/counts/">运行与使用统计</a><a href="../../record/evaluation/">采纳、重做或弃用</a><a href="../../record/lessons/">带到下次研究的经验和要求</a><a href="../../record/go-on/">换一个应用继续</a><a href="../../record/team/">智能体的分工</a></details><details open><summary>加入自己的内容<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../">可以加入什么</a><a href="../strategy/">加入策略</a><a href="../factor/">加入因子</a><a href="../../guide/handbook/formula-factors/">编写并检验公式因子</a><a href="../model/">加入模型</a><a href="./" class="now" aria-current="page">接入数据源</a><a href="../../guide/handbook/plugins/">编写和验证插件</a></details><details open><summary>数据、隐私与升级<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/data-and-care/">管理数据与工作区</a><a href="../../guide/handbook/data-sources/">数据来源</a><a href="../../guide/handbook/privacy/">隐私、网络与用量</a><a href="../../guide/handbook/upgrading/">升级</a></details><details open><summary>遇到问题<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../help/when-it-stops/">研究中断或被拒绝时</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>加入自己的内容</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../data-source.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../data-source.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="接入数据源">接入数据源<a class="headerlink" href="#接入数据源" title="Permanent link">#</a></h1>
+<p class="lede">读取自己的文件、数据库或其他来源的行情和经济数据。</p>
+<pre class="highlight say"><code class="language-text">读取我电脑上的行情文件，然后列出每只股票最近一天的收盘价。</code></pre>
+<p>说明数据在哪里、每一列是什么，智能体会写好说明文件，先取一小份样本核对，再请你确认是否启用。</p>
+<table>
+<thead>
+<tr>
+<th>来源</th>
+<th>需要提供</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CSV 文件</td>
+<td>文件位置和各列的含义</td>
+</tr>
+<tr>
+<td>SQLite、PostgreSQL 或 MySQL 数据库</td>
+<td>一条只读查询</td>
+</tr>
+<tr>
+<td>OpenBB、CCXT 或 AKShare 支持的来源</td>
+<td>来源名称，可能需要密钥</td>
+</tr>
+<tr>
+<td>其他网站的接口</td>
+<td>接口地址和说明</td>
+</tr>
+</tbody>
+</table>
+<p>已经核验过的来源见<a href="../../guide/handbook/data-sources/">数据来源</a>。</p>
+<h2 id="database">读取自己的数据库<a class="headerlink" href="#database" title="Permanent link">#</a></h2>
+<pre class="highlight say"><code class="language-text">我的行情存在 PostgreSQL 数据库里，直接从那里读取。</code></pre>
+<ul>
+<li><strong>只读取。</strong> 智能体写一条查询，不会向你的数据库写入任何内容。SQLite 文件会先复制一份，再读取副本。</li>
+<li><strong>密码留在你手里。</strong> 由你在电脑上设置，不要写进对话。</li>
+<li><strong>连接加密。</strong> 数据库在本机时除外。如果你的数据库不支持加密，会先征求你的同意。</li>
+<li><strong>一次最多 10 万行</strong>，不超过 16 MB 和两分钟。超出时，这次读取的内容都不保存。</li>
+</ul>
+<p>使用 PostgreSQL 和 MySQL 前需要下载一个小组件，会先告诉你大小，由你确认。SQLite 和 PostgreSQL 已经实测，MySQL 还没有在真实服务器上试过。0.3.4 起可以读取数据库。</p>
+<h2 id="scores">检验自己的评分<a class="headerlink" href="#scores" title="Permanent link">#</a></h2>
+<p>如果已经为每只股票算好了评分，不用接入数据源：</p>
+<pre class="highlight say"><code class="language-text">用这份 CSV 里的评分检验一下，每行是一只股票在一天的评分。</code></pre>
+<p>文件需要写明股票、日期，以及评分在什么时候已经知道。它可以<a href="../../research/signal/">作为信号检验</a>，也可以写成策略检验。读取文件的策略不能每天运行，因为文件不会自动更新。</p>
+<h2 id="checks">怎样保证数据可靠<a class="headerlink" href="#checks" title="Permanent link">#</a></h2>
+<ul>
+<li><strong>原样保存。</strong> 缺失的数据留空，不会自动填补。</li>
+<li><strong>注明口径。</strong> 写明价格是否已调整拆股和分红，以及使用的货币。</li>
+<li><strong>记录公开时间。</strong> 之后更正的数字会注明何时更正。</li>
+<li><strong>说明被排除的行。</strong> 不符合格式的行不会保存，回答会列出是哪些行、为什么。</li>
+</ul>
+<h2 id="key">联网和密钥<a class="headerlink" href="#key" title="Permanent link">#</a></h2>
+<p>启用前会列出需要访问的网站，由你确认。密钥由你在电脑上设置，只发送给对应的网站，来源的代码读不到。</p>
+<h2 id="forget">删除<a class="headerlink" href="#forget" title="Permanent link">#</a></h2>
+<pre class="highlight say"><code class="language-text">删除这个数据源和它带来的全部数据。</code></pre>
+<p>确认后，工作区和备份中的相应数据都会删除。</p>
+<h2 id="limits">适用范围<a class="headerlink" href="#limits" title="Permanent link">#</a></h2>
+<ul>
+<li>目前只能查询和导出，不能用于因子、模型和策略。</li>
+<li>行情只接受日频数据。</li>
+<li>使用数据前，请确认提供方的条款允许你的用途。</li>
+</ul>
+<p>编写方法见<a href="../../guide/handbook/plugins/">编写插件</a>。</p>
+<p>0.3.2 起提供。</p>
+<div class="nextcards"><a href="../model/"><small>上一页</small>加入模型</a><a class="after" href="../../guide/handbook/plugins/"><small>下一页</small>编写和验证插件</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#database">读取自己的数据库</a><a href="#scores">检验自己的评分</a><a href="#checks">怎样保证数据可靠</a><a href="#key">联网和密钥</a><a href="#forget">删除</a><a href="#limits">适用范围</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

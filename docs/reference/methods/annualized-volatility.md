@@ -19,9 +19,9 @@ Five days are too few to rely on. They only show how the figure is worked out.
 
 Compare it with the volatility of the index over the same days. It misleads after a calm stretch, since calm periods end, and it does not tell a steady climb with one crash from an even path. Look at the maximum drawdown as well.
 
-## In the English example
+## In the example
 
-In the [first study](../../examples/momentum-trials.md), the best version had a volatility of 27.1% a year, against 19.0% for its list.
+In the [first study](../../examples/momentum-trials.md), the best version had a volatility of 30.8% a year, against 19.0% for its list.
 
 ## The calculation
 

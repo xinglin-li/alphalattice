@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Research dependencies and results · AlphaLattice Docs</title>
+<title>Plan and follow a research study · AlphaLattice Docs</title>
 <link rel="canonical" href="https://alphalattice.dev/docs/guide/handbook/research-flows/">
 <link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/guide/handbook/research-flows.md">
 <link rel="alternate" hreflang="zh-CN" href="https://alphalattice.dev/docs/zh/guide/handbook/research-flows/">
@@ -37,425 +37,41 @@
 <a href="../../../reference/methods/">Methods</a>
 
 <a href="../../../reference/commands/" class="on" aria-current="true">Reference</a>
-</div><details open><summary>Command index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">Command index</a><a href="../commands/">Command reference</a></details><details open><summary>For agents and engineers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agents/">Work with research agents</a><a href="../cli/">Use the CLI</a><a href="../agent-apps/">Add your agent app</a><a href="./" class="now" aria-current="page">Research dependencies and results</a><a href="../extending/">Change and extend the workspace</a><a href="../where-a-change-goes/">Where a change goes</a><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../temporal-statements/">Read a result's temporal statement</a><a href="../telemetry/">Telemetry conventions</a></details><details open><summary>Releases and earlier cases<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">AlphaLattice release notes</a><a href="../third-party-and-data/">Downloads, data sources and terms</a><a href="../../../examples/0.2.13/">Example reports from 0.2.13</a><a href="../../../examples/0.2.13/positions-2026-12-08/">Positions and review for December 8, 2026</a><a href="../">All guides</a></details><details open><summary>Query and export data<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>Analyze and compare stocks<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>Test a strategy<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>Portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>Research records<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
+</div><details open><summary>Command index<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/">Command index</a><a href="../../../reference/answers/">Answers, exit codes and refusals</a><a href="../commands/">Command reference</a></details><details open><summary>For agents and engineers<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../agents/">Work with research agents</a><a href="../cli/">Use the command line</a><a href="../agent-apps/">Add your agent app</a><a href="./" class="now" aria-current="page">Plan and follow a research study</a><a href="../extending/">Change and extend the workspace</a><a href="../where-a-change-goes/">Where a change goes</a><a href="../architecture/">AlphaLattice architecture</a><a href="../design-principles/">Design principles</a><a href="../temporal-statements/">Check which dates a result uses</a><a href="../telemetry/">Telemetry conventions</a></details><details open><summary>Releases and earlier cases<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../release-notes/">AlphaLattice release notes</a><a href="../third-party-and-data/">Downloads, data sources and terms</a><a href="../../../examples/0.2.13/">Example reports from 0.2.13</a><a href="../../../examples/0.2.13/positions-2026-12-08/">Positions and review for December 8, 2026</a><a href="../">All guides</a></details><details open><summary>Query and export data<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/workspace-show/">workspace show</a><a href="../../../reference/commands/data-show/">data show</a><a href="../../../reference/commands/data-ask/">data ask</a><a href="../../../reference/commands/data-take/">data take</a><a href="../../../reference/commands/analyze-table/">analyze table</a></details><details open><summary>Analyze and compare stocks<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/analyze-look/">analyze look</a><a href="../../../reference/commands/analyze-compare/">analyze compare</a><a href="../../../reference/commands/analyze-relate/">analyze relate</a><a href="../../../reference/commands/analyze-foretell/">analyze foretell</a></details><details open><summary>Test a strategy<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/strategy-new/">strategy new</a><a href="../../../reference/commands/strategy-check/">strategy check</a><a href="../../../reference/commands/strategy-judge/">strategy judge</a><a href="../../../reference/commands/strategy-watch/">strategy watch</a></details><details open><summary>Portfolio risk<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/portfolio-risk/">portfolio risk</a></details><details open><summary>Research records<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../../reference/commands/record-list/">record list</a><a href="../../../reference/commands/record-show/">record show</a></details></nav>
 <main>
 <div class="ln"><div class="crumb"><a href="../../..">Docs</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>For agents and engineers</span></div>
 <div class="pagecopy"><button id="copyMd" data-md="../research-flows.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../research-flows.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
-<h1 id="research-dependencies-and-results">Research dependencies and results<a class="headerlink" href="#research-dependencies-and-results" title="Permanent link">#</a></h1>
-<p class="lede">Last checked: 2026-12-28 against 0.3.3 at develop <code>92931ecdad2b8684efcf76f305608dbb3f691273</code></p>
-<p>State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#choose-the-path-by-intent">research-agent guide</a> owns the steps your agent takes from <code>workspace show</code> and each answer's offered requests.</p>
-<p>Factor studies screen returns over 1, 5 or 21 trading sessions, with 1 as the default.
-To study a roughly monthly holding period, set <code>factor.prediction_horizon_sessions</code>
-to <code>21</code> in the declaration from <code>alphalattice study controls</code>. The report uses that
-horizon, accounts for overlapping returns and adjusts for the full factor family.</p>
-<p>The studies follow one another, and each reads what the one before it published:</p>
-<ol>
-<li><strong>Research input:</strong> the prices, members and sectors of the list, fixed for the study.</li>
-<li><strong>Factor:</strong> which signals predicted the returns that followed.</li>
-<li><strong>Curation and handoff:</strong> which of them go on, and why.</li>
-<li><strong>Alpha:</strong> a model of the factors kept.</li>
-<li><strong>Portfolio:</strong> holdings from the model's scores.</li>
-<li><strong>Evidence and CRO:</strong> the holdings against their companies' filings.</li>
-</ol>
-<p><strong>Risk</strong> reads the same input beside them. Portfolio reads Risk where its allocation asks for it.</p>
-<h2 id="before-writing-a-research-script">Before writing a research script<a class="headerlink" href="#before-writing-a-research-script" title="Permanent link">#</a></h2>
-<p>Use the Python environment from the AlphaLattice install. Consult the
-<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/foundation/resources/script-libraries.json">script library list</a>
-for a library's import name and purpose. This is the list checked in the installed release.</p>
-<table>
-<thead>
-<tr>
-<th>Import</th>
-<th>Use</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>numpy</code></td>
-<td>Numerical arrays, linear algebra and result checks.</td>
-</tr>
-<tr>
-<td><code>pandas</code></td>
-<td>Table transformations and dated comparisons.</td>
-</tr>
-<tr>
-<td><code>pyarrow</code></td>
-<td>Read and exchange typed Arrow tables.</td>
-</tr>
-<tr>
-<td><code>scipy</code></td>
-<td>Statistical tests, distributions and numerical methods.</td>
-</tr>
-<tr>
-<td><code>statsmodels</code></td>
-<td>Statistical modeling, diagnostics and inference.</td>
-</tr>
-<tr>
-<td><code>sklearn</code></td>
-<td>Preprocessing and held-out model comparisons.</td>
-</tr>
-<tr>
-<td><code>cvxpy</code></td>
-<td>Describe and diagnose constrained optimization problems.</td>
-</tr>
-<tr>
-<td><code>optuna</code></td>
-<td>Search a declared parameter space on training data.</td>
-</tr>
-<tr>
-<td><code>lightgbm</code></td>
-<td>Fit and inspect gradient-boosted tree models on training data.</td>
-</tr>
-</tbody>
-</table>
-<p>Keep the tool calls and outputs needed to reproduce your work. Report how many variants
-your script compared before presenting a result for a formal verdict.</p>
-<h2 id="choose-the-research-question">Choose the research question<a class="headerlink" href="#choose-the-research-question" title="Permanent link">#</a></h2>
-<p>A first use on the Nasdaq-100 covers that list alone. A new research workspace covers the S&amp;P 500, the Nasdaq-100 and the Dow (DJIA) together.</p>
-<p>Preparation and updates can publish immutable inputs. Each study retains its input, evaluated sessions, decision cutoff, method and execution bounds; newer data does not revise an earlier result. Controls show completed prerequisites, gaps and offered choices. An available study is not automatically the selected one.</p>
-<table>
-<thead>
-<tr>
-<th>Question</th>
-<th>Required evidence and expected answer</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>Does this Factor warrant further study?</td>
-<td>Research input; coverage, screening and factor evidence</td>
-</tr>
-<tr>
-<td>Does its Alpha candidate predict?</td>
-<td>Curated Factor evidence and its handoff; scores, folds, support, comparisons and limits</td>
-</tr>
-<tr>
-<td>What Risk does the input support?</td>
-<td>The same research input, alongside Factor and Alpha; diagnostics and support</td>
-</tr>
-<tr>
-<td>What book does this candidate produce?</td>
-<td>Completed Factor-handoff Alpha and an explicit candidate; compatible Risk when the allocation rule reads it</td>
-</tr>
-<tr>
-<td>What challenges that book?</td>
-<td>Completed book; cited Evidence findings followed by a CRO assessment</td>
-</tr>
-<tr>
-<td>Does a formula change the research result?</td>
-<td>Compatible completed Factor-handoff Alpha, or a Portfolio built on it; a <a href="../formula-factors/#trial-and-review">formula trial</a></td>
-</tr>
-</tbody>
-</table>
-<p>Read Factor coverage, evidence class and <code>reason_codes</code> before curation, and Alpha's support before drafting a book. The reason code <code>DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED</code> always means positive direction without confirmation at the study's false-discovery threshold. Newly classified evidence puts it in <code>DIRECTIONAL_NOT_CONFIRMED</code> and keeps <code>POSITIVE_OOS_EVIDENCE</code> for confirmed direction; a study saved before that class keeps it under <code>POSITIVE_OOS_EVIDENCE</code>. The curation receipt and exact Factor Task remain in the handoff lineage; this research does not activate the daily factor catalog. Family qualification covers the declared development family and nominated candidates, preserving other attempts. A favorable study alone does not qualify an installed strategy.</p>
-<p>Alpha family qualification includes a positive direction in <code>POSITIVE_OOS_EVIDENCE</code>
-only with Holm confirmation. <code>DIRECTIONAL_NOT_CONFIRMED</code> retains the directional
-evidence and leaves the candidate outside the positive and development-admissible sets.
-An earlier sealed assessment can show the same direction in the former positive
-class with the reason <code>DIRECTIONALLY_POSITIVE_NOT_HOLM_CONFIRMED</code>.</p>
-<p>An activated agent model can be qualified with its declared family. Its current refit seals the state produced by its own adapter and binds the numerical configuration and projection. For kinds other than <code>LINEAR</code> and <code>TREE</code>, stability compares training error and the current scores' mean, spread and coverage with the development folds. An agent-projected tree is refused as <code>ALPHA_CURRENT_REFIT_AGENT_TREE_UNSUPPORTED</code>. The <a href="../extending/#alpha-model-extension">model extension path</a> describes its contract, sandbox and activation requirements.</p>
-<p>Risk can run in parallel on the same input. An allocation that reads Risk requires a compatible completed study in <code>portfolio.risk_task_id</code>; the equal-weight tranche rule refuses that field. A report-only Risk link can describe an equal-weight book without recalculating its weights or claiming covariance-based sizing. Compare books on compatible support and read metric units with values.</p>
-<h2 id="say-how-research-should-go">Say how research should go<a class="headerlink" href="#say-how-research-should-go" title="Permanent link">#</a></h2>
-<p>Tell your agent what you want of research from now on, as in "stay away from
-the very volatile ones" or "look at small companies more". It keeps the sentence
-in your own words and says so in one line. Every later research is handed up to the
-newest five of your directions before anything else, fewer when its answer has no room for all five, whichever agent does it, and says at its end
-which it followed, or why not. Say that one no longer holds and your agent takes
-it back.</p>
-<p>The Research log shows them at its head. A direction chooses what is studied: it
-gives no permission and changes no verdict. A wish for one piece of work is for
-that work alone and is not kept. Your directions stay on this computer: a backup
-has them, and no report, export or trace does.</p>
-<pre class="highlight"><code class="language-powershell">alphalattice direction keep --said "Look at small companies more."
-alphalattice direction list</code></pre>
-<h2 id="say-what-becomes-of-a-finished-research">Say what becomes of a finished research<a class="headerlink" href="#say-what-becomes-of-a-finished-research" title="Permanent link">#</a></h2>
-<p>A research, a factor test or a backtest that came to a result is listed on the
-Workbench's <strong>Evaluation</strong> page for 30 days, and takes your word by its id after
-that. Read its conclusion there and adopt
-it, ask for it again or drop it, with a sentence if you like. You can also tell
-your agent, which passes on your words and never a judgment of its own. A daily
-update does not wait there.</p>
-<p>Your agent is told once, in your words, with the next command it runs, in a session
-that is open already too. A research that does the work again names the first as its
-parent, and the page then links the two. A later research
-on something near a work you dropped is shown that work first, with your sentence.</p>
-<p>Your word changes no result, count or threshold, and adopting a research puts
-nothing to work. You can change it later: both words stay in the record, and a
-backup has them. A work's report leaves them out.</p>
-<h2 id="know-which-instructions-a-research-ran-under">Know which instructions a research ran under<a class="headerlink" href="#know-which-instructions-a-research-ran-under" title="Permanent link">#</a></h2>
-<p>Your agents work from files in your project: the guide, each member's card, the
-skills, and what you added in <code>.alphalattice/user</code>. When a research opens, a
-daily update is admitted or a review begins, AlphaLattice keeps each of these
-files that changed as a new version, whether you, your agent or an upgrade
-changed it. The work does not wait for this: AlphaLattice looks right after it
-began, and the work names the versions that stood at that look. Where a file, or
-a folder that holds them, was written to in between, the work's record says
-<code>later</code>, since it may have begun under the text before. Nothing is written into
-your project.</p>
-<p>The texts stay on this computer: a backup has them, and no report, export or
-trace does. A file with a credential in it is kept as its fingerprint alone. A
-file over 256 KB, and what a project has beyond 200 files or 2 MB, is named and
-not kept. The agents and skills in your home folder are not read.</p>
-<p>The <strong>Team</strong> page shows each member and skill with what it does and, where its
-part is recorded, how many studies it took part in. Open one to read what it is
-told, to compare two of its versions word by word, and to see the studies done
-under each. The page changes nothing: its menu copies a request, for a change or
-for an earlier version, that you paste into the chat with your agent.</p>
-<h2 id="reuse-lessons-from-research">Reuse lessons from research<a class="headerlink" href="#reuse-lessons-from-research" title="Permanent link">#</a></h2>
-<p>A new research starts with what earlier ones found. As your agent opens it, the
-answer hands over up to three earlier works nearest its question, those you
-dropped first, with your sentence, then those that failed: what each asked, what
-it taught, what it came to and the next steps it left open. They are earlier conclusions, never a reason for a strategy
-to pass. A research also ends with what it taught: the product asks for one to three lessons, each
-with the tries it rests on, or for why there was nothing new. Work that
-ended without a review is not found this way, and the answer counts it.</p>
-<p>To search by another sentence, use <code>experience recall</code> in the
-served workspace. Recall returns the text of similar experiences and their linked
-trial classes. Until the retrieval model packs are installed it matches words alone,
-and its <code>vector_half</code> names the missing models and the command that installs them. Use what they show
-about earlier methods, failures and lessons to decide what to test.</p>
-<pre class="highlight"><code class="language-powershell">alphalattice experience recall --query "momentum after costs" --limit 5</code></pre>
-<p>Record an experience after reviewing an ended trial or Task, or after reviewing
-a goal. Use <code>experience record</code> for the hypothesis, method, conclusion,
-lessons and verdict. A lesson can cite the facts it was learned from, by the
-<code>event_id</code> of an event or the <code>artifact_id</code> of an artifact in the workspace;
-the experience shows each lesson beside those facts, and marks a lesson that
-cites none as uncited. It can also say what it is <code>about</code>, each thing a <code>kind</code>
-and a <code>name</code>, such as an <code>instrument</code>, a <code>factor</code> or a <code>filing</code>. One about an
-entry of what is known takes the two halves of its name (<code>trap/best-of-many</code> is
-the kind <code>trap</code>), and <code>lookup</code> tells it beside that entry. The answer then
-names up to three earlier lessons about the same; <code>experience about</code> corrects
-what a lesson is about. A later goal records what it
-found of an earlier lesson with <code>experience weigh</code>: whether a later lesson says the same (<code>same</code>) or stands apart after all (<code>apart</code>), and whether the lesson holds (<code>holds</code>) or fails (<code>fails</code>). Until a later goal bears it out, a lesson is unverified; a
-brief relies on verified lessons, offers at most one unverified to test, and
-leaves out a broken one. Find saved experiences in <code>experience list</code> alongside
-trials and notes. The list shows the reviewed subject, verdict, lessons,
-facts and whether those facts still stand. A Goal's <code>experience brief</code>
-reads its experiences before those of other Goals of the same kind and
-counts any left out by the budget. Use the brief's <code>--known-at</code> for an
-earlier cutoff. <code>experience research</code> reads the strategy files and studies
-tried for a Goal, in order, with what each came to and the newest lesson saved;
-without <code>--goal</code> it reads those tried for none. <code>data ask</code> reads
-the same history in one read-only SELECT.</p>
-<h2 id="ask-how-something-has-done">Ask how something has done<a class="headerlink" href="#ask-how-something-has-done" title="Permanent link">#</a></h2>
-<p><code>analyze look</code> answers in seconds how a share, an industry, the S&amp;P 500, a strategy or your
-book has done, how much it swings and what its bad days have cost:</p>
-<pre class="highlight"><code>alphalattice analyze look NVDA --since 2026-09-22 --amount 10000</code></pre>
-<p>A new folder answers too, before any first use and with no list prepared: the command opens the
-workspace named there and says so once. What only a list gives, a company's industry or its place
-among others, is told as missing.</p>
-<p>It takes up to five names and sets them side by side over the days all of them have: a
-symbol, <code>SPY</code>, <code>book</code>, <code>strategy:&lt;name&gt;</code> or <code>sector:&lt;name&gt;</code>. With no day named it counts the
-last 252 sessions, about a year, and tells the year so far beside them. Each number says which
-days it rests on. The answer also says when it deceives and what those days cannot tell. It is no
-advice and no forecast.</p>
-<p><code>analyze compare</code> sets things side by side and says how sure the difference is:</p>
-<pre class="highlight"><code>alphalattice analyze compare JPM BAC --since 2023-12-22</code></pre>
-<p>Each name's yearly lead over the first comes with its error and one word: better, worse, not
-told apart, or too short. Where two are not told apart, it says how many more years would tell.
-With no day named, the returns are of the last 252 sessions and the lead is of all the days they
-share, since a difference takes years to show.</p>
-<p><code>analyze relate</code> says what one thing moves with:</p>
-<pre class="highlight"><code>alphalattice analyze relate XOM</code></pre>
-<p>It sets a company beside the market, then beside its industry without the company itself, then
-beside up to three more names of yours. It tells how much each explains, how far the company
-moves for each 1% of the market, whether that has changed over the last 63 sessions, and what
-the market's worst days did to it.</p>
-<h2 id="ask-whether-a-price-gap-closes">Ask whether a price gap closes<a class="headerlink" href="#ask-whether-a-price-gap-closes" title="Permanent link">#</a></h2>
-<p>Use <a href="../commands/#analyze-gap"><code>analyze gap</code></a> for two named securities on shared dates. It fits
-a relationship between adjusted prices on the first half and reads the second half against
-that fixed fit. Read the fitted dates, omitted sessions, later recrossings and any sign of a
-break. The result describes those prices and dates. It does not establish a trading edge.</p>
-<h2 id="ask-how-far-something-may-move">Ask how far something may move<a class="headerlink" href="#ask-how-far-something-may-move" title="Permanent link">#</a></h2>
-<p><code>analyze foretell</code> answers in seconds where a share, an industry or the S&amp;P 500 will likely end
-the next day, week or month:</p>
-<pre class="highlight"><code>alphalattice analyze foretell AAPL --ahead week</code></pre>
-<p>It gives a range meant to hold 8 times in 10, the price at both ends, how large the swing is and
-how much money may trade. Beside it stands how often such ranges held over the last ten years, or
-as far back as prices are held here, each worked out from the days before it alone. It never says
-whether a price will rise or fall: from a share's own past, that came out right on 51% of days.</p>
-<p>Each range is written down once and marked when its day has come, so the next time you ask, the
-answer says what it told you before and whether that held. Once the market has opened again after
-the last close held here, a range is still given but not written down, and the answer says so. It
-knows past prices and no news, and it is no advice.</p>
-<h2 id="ask-the-market-in-one-sentence-of-sql">Ask the market in one sentence of SQL<a class="headerlink" href="#ask-the-market-in-one-sentence-of-sql" title="Permanent link">#</a></h2>
-<p><code>data show</code> lists what stands here: each day's prices and returns, the companies,
-the index lists and the filings, with a line for every column, the days covered and
-questions already put to it. <code>data ask</code> answers one SELECT over them:</p>
-<pre class="highlight"><code>alphalattice data ask "SELECT symbol, name FROM company WHERE name ILIKE '%berkshire%'"</code></pre>
-<p>A symbol outside your index lists can be fetched on demand. A price question such as
-<code>analyze look</code> or a named export with <code>data take --names</code> can fetch the missing prices
-when the workspace allows it. The answer reports the dates covered and any missing
-data. A SELECT reads stored data. Its <code>notes</code> can name a missing symbol and give the
-command to fetch it. <code>data fetch</code> requests ten years of daily prices from Yahoo for up
-to 20 companies or funds:</p>
-<pre class="highlight"><code>alphalattice data fetch RKLB</code></pre>
-<p>Ask by the symbol. A company's name is understood once the workspace has the SEC's file of
-companies, which a research's filings bring; before that, the answer asks for the symbol. Where
-Yahoo has no price of a symbol, the answer says so.</p>
-<p>It needs the workspace's network, and asks you once where nobody has turned it on. What
-is here already is not asked for again, and a later fetch brings the days that are
-missing. No list, strategy or daily update reads these companies. When one of your
-index lists takes such a company in, the prices you fetched stay in their own store, apart from the list's prices.</p>
-<p>A price is in today's shares and stands under today's symbol. <code>total_return</code> holds
-dividends. The <code>close</code> excludes them. Each return counts from <code>since</code>'s day: from that day's close, or from the last close before it when the day has none; a basis that runs open to open counts from the first open after it.
-An index list is known from the day your copy first saw
-it, and the answer says so. A statement it cannot answer is told what to change.
-Questions are answered one at a time, each within 20 seconds, 1 GB and an answer of
-4 MB. One that needs more is stopped, no page waits for it, and the answer says how to
-make it smaller. A long answer shows its first rows, each with every column, and the
-count of all; <code>--section rows.26:</code> reads on from the 27th, and <code>--output</code> keeps them all. The last year's prices are open here, and a strategy test still judges
-a file without that year. See the <a href="../commands/">command reference</a>.</p>
-<p><code>data ask</code> gives at most 1,000 rows inside its answer. <code>data take</code> writes the whole table to one
-CSV file, for a script or a spreadsheet:</p>
-<pre class="highlight"><code>alphalattice data take --list SP500 --fields close --first-day 2016-12-27
-alphalattice data take "SELECT day, avg(total_return) AS market FROM price GROUP BY day ORDER BY day"</code></pre>
-<p><code>--names "NVDA, Coca-Cola"</code> takes companies in place of a list, and <code>--as parquet</code> writes Parquet.
-The answer names any requested company with no rows in the requested dates. It gives the
-file, what each column holds, the SELECT behind it and a line of Python that
-opens it: a CSV with Python's own library, a Parquet file with DuckDB. Days are in ISO form, numbers are in full and an empty field is
-no value. A file holds up to 5,000,000 rows in the workspace's <code>output/taken</code> folder; it is yours,
-and nothing deletes it. Factors are not here: <code>strategy days</code> writes them, up to a year ago.</p>
-<h2 id="use-these-commands-from-a-script-of-your-own">Use these commands from a script of your own<a class="headerlink" href="#use-these-commands-from-a-script-of-your-own" title="Permanent link">#</a></h2>
-<p>Your agent writes a Python file that calls these commands as functions, mixes their answers with
-any library it has, and runs it with one command:</p>
-<pre class="highlight"><code class="language-python"># spread.py
-from alphalattice import script
-
-prices = script.data_take(names=["JPM", "BAC", "WFC"], first_day="2022-01-03")
-closes = prices.pivot(index="day", columns="symbol", values="close")
-print(closes.pct_change().corr())
-for name in ("JPM", "BAC", "WFC"):
-    print(name, script.analyze_look(name, since="2025-01-02")["lacks"])</code></pre>
-<pre class="highlight"><code>alphalattice script run spread.py</code></pre>
-<p>A command's words joined by <code>_</code> are its function: <code>analyze look</code> is <code>script.analyze_look</code>, and
-its options are the arguments. <code>help(script.analyze_look)</code> lists them and <code>dir(script)</code> lists every
-function. An answer is a dict; <code>data_ask</code> and <code>data_take</code> give a pandas table, whose numbers are never
-rounded: a decimal of more than 15 digits is a <code>decimal.Decimal</code>. A refusal raises
-<code>script.Refused</code>, with its <code>code</code>, its <code>words</code> and its <code>next_step</code>. What starts work, waits, writes
-or needs your yes is no function: it is typed.</p>
-<p>The file runs on your computer as any program your agent starts there, with the libraries this
-installation has. Each call is recorded and counted as if it had been typed, a look at a return
-ahead among them, and one process makes at most 1,000. The research's page shows the run with what
-it printed.</p>
-<p>Trying many versions of an idea in a script and judging the best one is luck until it is counted.
-Where a script of a research read prices, <code>strategy judge</code> asks how many versions the scripts
-compared, and counts them among the tries:</p>
-<pre class="highlight"><code>alphalattice strategy judge best --idea "..." --label "..." --chance 0.3 --tried-in-scripts 500</code></pre>
-<p>The number is your agent's word, and the answer says so. It is 0 where the scripts chose nothing.</p>
-<h2 id="put-a-question-of-your-own-in-steps">Put a question of your own in steps<a class="headerlink" href="#put-a-question-of-your-own-in-steps" title="Permanent link">#</a></h2>
-<p><code>analyze table</code> takes the rows of one SELECT, works on them in steps, and says what came
-after. It answers for one share, a few, or the whole list:</p>
-<pre class="highlight"><code>alphalattice analyze table "SELECT day, symbol, sector, total_return FROM price" --steps "@steps.json" --save-as losers</code></pre>
-<p>with <code>steps.json</code> holding the question. This one asks whether last month's largest losers come
-back:</p>
-<pre class="highlight"><code class="language-json">[
-  {"do": "transform", "new": {"past": "ts_sum(log(1 + total_return), 21)"}},
-  {"do": "sort", "by": "past", "outcome": "after_21", "groups": 10}
-]</code></pre>
-<p>The next question begins from the table it left: <code>alphalattice analyze table losers --steps ...</code>.
-A table is kept for seven days, or for good with <code>--keep-always true</code>. The rows may also come from
-a CSV or Parquet file of yours, by its full path.</p>
-<table>
-<thead>
-<tr>
-<th>A step's <code>do</code></th>
-<th>What it takes</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td><code>transform</code></td>
-<td><code>new</code>: a name and its formula, in the language factor files use. <code>left</code>: what is left of a <code>column</code> once the columns <code>of</code> are taken out, a day at a time, called <code>new</code>; <code>size</code>, the money traded over 21 days, and <code>beta</code> are worked out where asked for. <code>groups</code>: a <code>column</code> in <code>count</code> groups, called <code>new</code>. <code>join</code>: <code>columns</code> of another <code>table</code>, each from the day it was known. <code>after</code>: a list of how many sessions ahead, with <code>"less": "market"</code> to take SPY out. <code>known</code>: for a file's own columns, how many sessions after its day each was public; until it is said of one, nothing of the file is a signal</td>
-</tr>
-<tr>
-<td><code>describe</code></td>
-<td><code>columns</code>: how each is spread, and for one share where its last value stands among those before</td>
-</tr>
-<tr>
-<td><code>check</code></td>
-<td><code>columns</code> names what the question uses, or all columns if omitted. <code>expected</code> takes the same list, symbols or dated roster as <code>describe</code>. It checks expected rows, price gaps, open data issues, suspicious prices and the columns' timing. It takes no look at returns ahead.</td>
-</tr>
-<tr>
-<td><code>sort</code></td>
-<td><code>by</code> one signal or two crossed, the <code>outcome</code>, and how many <code>groups</code>. <code>beyond_our_factors</code> also says what is left of the signal once the factors held here are taken out</td>
-</tr>
-<tr>
-<td><code>regress</code></td>
-<td><code>on</code> a numeric signal, <code>beside</code> the controls, and the forward <code>outcome</code>. It compares daily cross-sectional slopes with and without the controls on the same usable rows. Read the number of omitted days, the slope's uncertainty and its threshold.</td>
-</tr>
-<tr>
-<td><code>test</code></td>
-<td><code>when</code> a condition holds, such as <code>rank(past) &lt; 0.1</code>, and the <code>outcome</code>. Of 2 to 29 shares, <code>moves_first</code> with <code>total_return</code> says whether one's day tells anything of another's next</td>
-</tr>
-</tbody>
-</table>
-<p>A signal or a condition is a column or a formula. An outcome can name a saved forward return, or <code>after_21</code> for the next
-21 sessions with dividends. <code>after_21_less_market</code> subtracts the market return.</p>
-<p>When a language model supplied a score in a file or a script, declare it in a <code>transform</code>
-step with <code>{"do": "transform", "made_by": {"score": {"model": "ExampleReader",
-"knowledge_ends": "2023-12-31"}}}</code>. Give both fields. A derived column inherits the
-latest date among its inputs. <code>sort</code> and <code>test</code> show the sample through that date apart
-from the later sessions. Read the verdict from the later sample alone. If that span is too
-short, the answer gives the missing sessions instead of a verdict. The strategy judge also
-uses only later sessions for a file that reads such a score. For <code>regress</code>, restrict the
-input to those later dates before running the step.</p>
-<p>What keeps an answer honest:</p>
+<h1 id="plan-and-follow-a-research-study">Plan and follow a research study<a class="headerlink" href="#plan-and-follow-a-research-study" title="Permanent link">#</a></h1>
+<p class="lede">Choose what to test, review the evidence, and decide what to do with the result.</p>
+<p><a id="choose-the-research-question"></a></p>
+<h2 id="where-do-i-start">Where do I start?<a class="headerlink" href="#where-do-i-start" title="Permanent link">#</a></h2>
+<p>Start with the decision you want to inform.</p>
 <ul>
-<li>Each column says when its value was known. One that a later day may have entered, such as a
-  <code>LEAD</code> in the SELECT, can be described and is refused as a signal. So is every column of a table
-  whose rows a later day may have chosen. A formula reads no later day.</li>
-<li>A row is set beside what is like it: a share's days beside its other days, the names of a day
-  beside each other.</li>
-<li>A difference comes with its error and with the bar it must pass. The bar counts every look at
-  what came after that this goal has taken, and each look raises it for the next; a question that
-  is refused takes none. Under thirty months of days no word is given.</li>
-<li>Read what the answer says would mislead. Today's list omits companies that have left it.
-  When using recorded historical membership, read the dates it actually covers.</li>
-<li>Read <code>warnings</code> for overlapping returns, work done outside the Host's look counter, and
-  kept tables made before a later market admission. In <code>checks</code>, <code>not_run</code> means an
-  applicable check was skipped or lacked the data it needed.</li>
+<li>To check whether a signal predicted later returns, <a href="https://alphalattice.dev/docs/research/factors/">test the factor</a>. To compare complete sets of trading rules, <a href="https://alphalattice.dev/docs/research/versions/">test strategy versions</a>.</li>
+<li>To ask about a company or price without setting up a study, <a href="https://alphalattice.dev/docs/ask/which/">start with a data question</a>. For an analysis you need to write yourself, see <a href="https://alphalattice.dev/docs/research/scripts/">Research with a script</a>.</li>
 </ul>
-<h2 id="find-any-earlier-work">Find any earlier work<a class="headerlink" href="#find-any-earlier-work" title="Permanent link">#</a></h2>
-<p>Everything done in a workspace stands in one list: each research, each backtest,
-each factor screen and each day's positions. <code>record list</code> shows them all, the
-last moved first, with what was asked, the conclusion, what it taught and how it
-stands. Tell your agent which one by its name, as in "go on with the low
-volatility study", and <code>record show</code> opens it whole by its ID.</p>
-<pre class="highlight"><code class="language-powershell">alphalattice record list --kind research --words "low volatility"
-alphalattice record show 3f9a21bc --export</code></pre>
-<p>A page and a report show the last eight characters of the ID, and those are
-enough for the command. If two works end in the same eight, the command names
-both.</p>
-<p><code>--export</code> writes the entry's report as one page in the workspace's <code>output</code>
-folder. Every report has the same parts: the question, the conclusion, what it
-rests on, what was not done, what it taught and the next steps. Work that
-stopped or was dropped has one too, which says where it stopped, why, and what
-to tell your agent to go on. A day's positions keep their own report.</p>
-<p>Some things are known only while the work happens, so they are kept as it
-happens: the sentence you typed, which program did the work and the model it
-reported, what was considered and not run, what was changed from an earlier
-strategy file, and which next step a later work took up. A day in the list says
-what its review came to, or that it was not reviewed. Your own sentence, which
-the Workbench shows on this computer as the question, and when you first opened a work there, go
-into no report that is handed on. What an earlier version did not keep reads as not known.</p>
-<p>Work done before this version is in the list too. For a while after an upgrade, a goal from
-before this version may show as still being read, until AlphaLattice has read its record.</p>
-<h2 id="read-an-installed-strategys-book-and-positions">Read an installed strategy's book and positions<a class="headerlink" href="#read-an-installed-strategys-book-and-positions" title="Permanent link">#</a></h2>
-<p>A date's positions are reviewed on their own publication. Take the review the published date offers: <code>strategy-book review</code>, with the package in <code>--package</code>, its folder in <code>--dir</code> and the date's Task in <code>--update</code>, starts it or joins the open one. Then follow the directory and next step in the answer. The Host carries the review through Analysts and the CRO to publication and answers at each checkpoint. For historical evidence, the whole-support book's review replays the complete supported interval. <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#review-the-dates-positions">Review guide</a></p>
-<p>An open first-use goal delegates activation within 24 hours of opening, and activation admits the first update for the first use's date in the same act; the <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#run-the-first-use-from-the-persons-sentence">guide</a> explains the delegation and the person's decisions. The person stops it by telling their agent, which runs <code>alphalattice strategy deactivate</code>; <strong>Daily update</strong> in Settings turns the automatic updates off. Activation of an installed strategy binds the component models, required calibration and sealed last book state; it performs no fit and publishes no future result, and a changed package needs a new whole book and activation. A judged file starts another way: the year kept from the judge is run first, then its first day.</p>
-<p>Before activation, inspect <code>strategy_dates.information_cutoff</code> and the conditional <code>first_actionable_session</code>. The cutoff combines required component information; an unknown cutoff stays <code>null</code>, with sources, detail and a known lower bound. The first forward decision can precede actionability. The first actionable session is the planned entry strictly after activation, or after the current clock in a conditional offer. Earlier forward sessions through the cutoff are causal replay inside the research window, never out-of-sample evidence.</p>
-<p>The activation offer's <code>review_holdings</code> are the book's last sealed holdings with their decision and entry sessions (<code>BOOK_LAST_HOLDINGS_NOT_NEXT_POSITIONS</code>); read its <code>review_standing</code> separately. The first forward update publishes the next positions. A published review stands for its day's positions until the next day's take their place, however many hours pass; its readback says to what hour its filings were read (<code>filings_read_to</code>), and the book's Evidence preview reads what was filed since when you ask for it. Hold positions only from the first actionable session; read each publication's basis, dates and <code>claim</code>, with its Risk and CRO status. These are research positions, never orders or advice. Read the <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#run-an-installed-strategy-forward">guide's forward path</a> for updates and the returned horizon, about eleven months after the latest completed session at activation. A newer book is needed beyond it. A first-use yes enables Daily for the running strategy when first use closes. Change or stop it in <strong>Settings</strong> or through your agent. A separate daily-network yes remains the person's permission after the first-use delegation ends; each admitted network step names that permission in its answer and in activity when observation is available. See <a href="../privacy/#workspace-network-and-consent">Privacy</a> for the exact question, default SEC budget and how to stop it.</p>
-<p>For the daily road, name the date on which the positions will be entered. A plan's <code>positions_for</code> distinguishes that trade date from the preceding formation close; follow its offered run and read the published positions before preparing their review. The workspace data rule can decide an update's data cases and dividend-related history audits within the authority and bounds described in <a href="../data-and-care/#updates-and-data-issues">Data and care</a>.</p>
-<p>On later days, Analysts receive the new filings alone; what was read before is carried forward where its recorded inputs still match, and is no new evidence to cite. A day on which nobody filed anything new still has its review, which says what was carried forward, for which companies it found nothing new within what it reads, and up to what hour it read. Changed inputs require a fresh selection, and coverage gaps remain explicit.</p>
-<p>When the admitted SEC filings include an amendment for the same report period, typed disclosures read each section from the latest filing that carries it. A Part III amendment leaves the original's financial sections effective. The packet identifies the filing for each typed observation and records the amendment's declared scope alongside it. Both filings remain available in source history.</p>
-<h2 id="read-review-standing-and-claim-limits">Read review standing and claim limits<a class="headerlink" href="#read-review-standing-and-claim-limits" title="Permanent link">#</a></h2>
-<p>Evidence preparation reports admitted source scope and gaps. Analysts provide cited issuer findings; the CRO separately challenges the exact book against them. Both give judgment on the given weights. A company objection has one reason, up to eight English words or fourteen Chinese characters. Approved bundles preserve source restrictions. Read review standing, contrary evidence, citations and coverage together: a published review may be incomplete.</p>
-<p>Result standing separates comparison, execution, contract, evidence and activation. A completed study is not activation. Its <a href="../temporal-statements/">temporal statement</a> distinguishes evaluation, earlier input history, membership backfill, survivorship, Sector treatment and price basis. Pre-T0 history is not complete point-in-time membership or Sector history; fixed costs are not a capacity model. Development comparisons, qualification and publication establish no future returns or trading service.</p>
+<p><a id="from-signal-to-positions"></a></p>
+<h2 id="how-does-a-signal-become-a-set-of-positions">How does a signal become a set of positions?<a class="headerlink" href="#how-does-a-signal-become-a-set-of-positions" title="Permanent link">#</a></h2>
+<ol>
+<li>Choose the list of companies, evaluation dates and holding period. Factor studies can look 1, 5 or 21 trading sessions ahead.</li>
+<li>Test the factors. Check which results have enough evidence to carry into model training, and look at how the model performed on days outside its training data.</li>
+<li>Choose a candidate and allocation rules. If sizing uses a risk estimate, use a risk study based on the same inputs.</li>
+<li><a href="https://alphalattice.dev/docs/positions/review/">Review the positions</a> to check what the companies' filings say and what risks the review found.</li>
+</ol>
+<p><a id="read-an-installed-strategys-book-and-positions"></a>
+For daily or historical holdings of an installed strategy, see the <a href="../commands/#strategy-book-review">position review commands</a>.</p>
+<p><a id="change-what-your-agents-are-told"></a></p>
+<h2 id="can-i-change-what-an-agent-is-told">Can I change what an agent is told?<a class="headerlink" href="#can-i-change-what-an-agent-is-told" title="Permanent link">#</a></h2>
+<p>Yes. Describe the change in your conversation with the agent.</p>
+<pre class="highlight say"><code class="language-text">Have the chief risk officer look harder at customer concentration.</code></pre>
+<p>Your instructions apply from the next conversation. Upgrades preserve your own instructions. In <a href="https://alphalattice.dev/docs/record/team/">Team</a>, open the specialist to see its instructions, earlier versions and the studies recorded under each.</p>
+<p><a id="follow-up"></a></p>
+<h2 id="how-do-i-follow-up-on-earlier-work">How do I follow up on earlier work?<a class="headerlink" href="#how-do-i-follow-up-on-earlier-work" title="Permanent link">#</a></h2>
+<p>Use <a href="https://alphalattice.dev/docs/record/lessons/">Lessons and directions</a> to recall what a study taught or set a standing preference. Use <a href="https://alphalattice.dev/docs/record/evaluation/">Evaluation</a> to adopt, redo or drop a result. To resume in another conversation, see <a href="https://alphalattice.dev/docs/record/go-on/">Go on in another app</a>.</p>
 <div class="nextcards"><a href="../agent-apps/"><small>Previous</small>Add your agent app</a><a class="after" href="../extending/"><small>Next</small>Change and extend the workspace</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#before-writing-a-research-script">Before writing a research script</a><a href="#choose-the-research-question">Choose the research question</a><a href="#say-how-research-should-go">Say how research should go</a><a href="#say-what-becomes-of-a-finished-research">Say what becomes of a finished research</a><a href="#know-which-instructions-a-research-ran-under">Know which instructions a research ran under</a><a href="#reuse-lessons-from-research">Reuse lessons from research</a><a href="#ask-how-something-has-done">Ask how something has done</a><a href="#ask-whether-a-price-gap-closes">Ask whether a price gap closes</a><a href="#ask-how-far-something-may-move">Ask how far something may move</a><a href="#ask-the-market-in-one-sentence-of-sql">Ask the market in one sentence of SQL</a><a href="#use-these-commands-from-a-script-of-your-own">Use these commands from a script of your own</a><a href="#put-a-question-of-your-own-in-steps">Put a question of your own in steps</a><a href="#find-any-earlier-work">Find any earlier work</a><a href="#read-an-installed-strategys-book-and-positions">Read an installed strategy's book and positions</a><a href="#read-review-standing-and-claim-limits">Read review standing and claim limits</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#where-do-i-start">Where do I start?</a><a href="#how-does-a-signal-become-a-set-of-positions">How does a signal become a set of positions?</a><a href="#can-i-change-what-an-agent-is-told">Can I change what an agent is told?</a><a href="#how-do-i-follow-up-on-earlier-work">How do I follow up on earlier work?</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

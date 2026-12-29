@@ -19,7 +19,7 @@ In a year of 252 trading days, about 13 should lose more than 2.0%.
 
 Compare it with a loss you could accept on an ordinary bad day. It understates the risk of a crash, because real returns have more extreme days than the normal curve. For those days, look at [expected shortfall](expected-shortfall.md) and at [past market falls](past-falls.md).
 
-## In the English example
+## In the example
 
 In the example workspace, the portfolio's daily volatility is 1.28%, so its value at risk is 2.10%. Over the past year, the same holdings would have lost more than 1.35% on one day in twenty.
 

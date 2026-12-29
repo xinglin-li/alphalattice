@@ -16,7 +16,7 @@ Stay away from the very volatile ones.
 
 Your agent keeps the sentence in your own words. Every later study reads the newest five first and says at its end which it followed. Tell your agent when one no longer holds, and it is withdrawn.
 
-The **Research log** shows your directions at its head.
+**Experience** lists each direction with the day it began and how many studies were given it.
 
 ## Limits
 

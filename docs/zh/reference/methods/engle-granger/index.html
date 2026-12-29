@@ -54,7 +54,7 @@
 <p>二十个交易日后，8% 的价差还剩 2.9%。</p>
 <h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
 <p>先看结论：只有三项检验都认为价差会收敛，半衰期才有意义。再看比例在后半段是否仍然成立。检验的组合多了，总有一些会碰巧显得收敛，因此应在查看价格之前选定两个标的。</p>
-<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>在<a href="../../../ask/price-gap/">示例工作区</a>中，可口可乐与百事的比例用前五年数据拟合，之后不再成立：后续 1,258 个交易日中，有 636 个的价差超过两倍标准差。</p>
 <h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>用前半段数据拟合两者的价格比例，并检验围绕它的价差是否会收敛。之后保持比例不变，在后半段继续跟踪。</p>
@@ -114,7 +114,7 @@ replay(model: Fit, log_prices: FloatArray, places: Places) -&gt; Replay</code></
 </ul>
 <div class="nextcards"><a href="../lead-and-lag/"><small>上一页</small>领先与滞后检验</a><a class="after" href="../own-past-range/"><small>下一页</small>基于历史收益的单日区间</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#see-also">另见</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#see-also">另见</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

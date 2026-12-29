@@ -18,7 +18,7 @@ Two directions of equal weight would give 2.
 
 Close to 1 means that one force, usually the market, drives nearly everything. That is normal for a portfolio of stocks alone. Compare the two halves of the history to see whether it has changed.
 
-## In the English example
+## In the example
 
 In the example workspace, the portfolio of 114 companies has 1.04 effective directions. The largest accounts for 98% of its variance.
 

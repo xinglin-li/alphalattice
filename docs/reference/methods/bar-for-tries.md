@@ -19,9 +19,9 @@ Without the correction, 8 versions without any merit would produce a pass about 
 
 A higher threshold does not make a strategy worse. It asks for more evidence, because more was tried. It misleads if some tests were left out of the count, such as versions you tried elsewhere.
 
-## In the English example
+## In the example
 
-The [first study](../../examples/momentum-trials.md) tested eight versions, so its threshold is 2.54. The best of them reached 1.66.
+The [first study](../../examples/momentum-trials.md) tested eight versions, so its threshold is 2.54. The best of them reached 2.53.
 
 ## The calculation
 

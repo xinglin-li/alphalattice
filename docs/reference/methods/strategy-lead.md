@@ -24,12 +24,12 @@ A high t value means the lead stands well clear of its own uncertainty. Near zer
 | **Passed** | The t value is above the threshold for every test run so far, the list is the one known on each day, and earlier strategies do not already explain the lead. |
 | **Failed** | The t value is not above the threshold, whichever list was used. A strategy that clearly trails is counted here too. |
 | **Undetermined** | The t value is above the threshold, but the backtest applied today’s companies to past years. |
-| **Not beyond earlier files** | The t value is above the threshold, but strategies tested earlier already explain the lead. |
+| **Explained by earlier ones** | The t value is above the threshold, but strategies tested earlier already explain the lead. |
 | **Too short to tell** | The backtest has fewer than 504 trading days. |
 
-## In the English example
+## In the example
 
-In the [first study](../../examples/momentum-trials.md), the best of eight versions led by 8.11 points a year with a standard error of 4.89 points. Its t value of 1.66 is below the threshold of 2.54, so it failed.
+In the [first study](../../examples/momentum-trials.md), the best of eight versions led by 15.71 points a year with a standard error of 6.21 points. Its t value of 2.53 is below the threshold of 2.54, so it failed.
 
 ## The calculation
 
@@ -132,7 +132,7 @@ for files, cutoff in enumerate(cutoffs, start=1):
 ```
 
 ```python
-lead(strategy: FloatArray, held_list: FloatArray) -> Lead
+lead(strategy: FloatArray, held_list: FloatArray, *, annual_sessions: float = 252.0) -> Lead
 added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float
 word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays_members: bool, together: int = 21) -> Word
 ```

@@ -6,7 +6,7 @@
 - 在 Codex 中，在该文件夹新开一个会话，服务随之启动。
 - 会话在首次操作工作区时自动绑定。
 
-智能体指南负责安装、委派和由你决定的事项。它的[研究技能](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/SKILL.md)负责研究流程。
+智能体指南列出只能由你决定的事项，并为每项工作指明对应的页面。[研究技能](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/SKILL.md)说明一个研究问题从提出到得出结论的步骤。
 
 拿到复核过的持仓后，可以直接问：
 

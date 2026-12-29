@@ -30,6 +30,7 @@ Exxon followed energy, hardly the market. It even held steady on the days the S&
 - Moving together is not a cause. To test whether one thing predicts another, [test a signal](../research/signal.md).
 - A sector is made of the companies on today's list. Those that left are missing, so its past looks better than it was.
 - The two need at least 60 trading days in common. A recent change needs 315.
+- For [two shares in different markets](compare.md#markets), closes are paired by the hour, and the answer gives their correlation alone.
 
 ## Ask next
 

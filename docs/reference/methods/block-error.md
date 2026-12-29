@@ -19,9 +19,9 @@ Counting each day on its own would give 0.78, which is too confident.
 
 Read it beside the average it belongs to. An average several standard errors away from zero is hard to put down to chance. The error is too small when good and bad stretches last longer than a block, so check whether the lead comes from a single period.
 
-## In the English example
+## In the example
 
-In the [first study](../../examples/momentum-trials.md), the best version led by 8.11 points a year, with a standard error of 4.89 points.
+In the [first study](../../examples/momentum-trials.md), the best version led by 15.71 points a year, with a standard error of 6.21 points.
 
 ## The calculation
 

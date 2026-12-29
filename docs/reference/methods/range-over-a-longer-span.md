@@ -18,7 +18,7 @@ Over 5 days, the lower end of the range is a return of -3.9%.
 
 The range is for the close on the last day; on the way there, the price can leave it and come back. The further ahead, the wider it gets. It assumes that volatility stays as it is now.
 
-## In the English example
+## In the example
 
 In the [example workspace](../../ask/range.md), Apple's range for the following week ran from -3.6% to 3.9%.
 

@@ -50,7 +50,22 @@ alphalattice --workspace "<dir>" plugin verify my-factor
 - **通过**（`PASSED`）：回答含有 `fingerprint`，以及 `passed` 中列出的检查项。
 - **未通过**（`FAILED`）：回答在 `failed.check`、`failed.code`、`failed.what` 和 `failed.change` 中给出第一个失败。修改后再次验证。
 
+## 在训练期为模型调参
+
+`alphalattice model new NAME --like tuned-ranker` 会写出一个岭回归排序模型，使用
+scikit-learn 的 `RandomizedSearchCV` 选参。`day.folds(n)` 按完整交易日划分行索引，
+训练期逐步扩展，验证期始终在其后。标签用到的最后一个价格是该行之后第 `ahead + 1` 个
+交易日的开盘价，必须早于训练或验证的边界。模板默认三折、单线程和固定随机种子。
+
+调参只使用首个检验日之前的数据。检验期内重新拟合时沿用 `day.fixed_settings`，并报告参数的
+选定日期。日常运行中的每次计划拟合可以重新调参。每次拟合最多保留 4 KB 调参记录，包括尝试
+次数、所选与初始参数的验证得分，以及模板列出的最多三组其他参数。每个文件计为一次尝试。
+用 `model show --trial ID` 或 `strategy show --trial ID` 查看已保存的记录。若达到耗时或内存上限，请调低 `n_iter`
+（模板中的 `TRIES`）。
+
 ## 自定义因子怎样被研究调用
+
+把因子放进文件夹，AlphaLattice 并不会自动使用它。只有写进工作区 `plugins.toml` 的名称才会运行，每个名称都要附上验证时返回的指纹，见[启用插件并批准它](#enable-and-approve)。能写成公式的因子不需要插件，写[公式](formula-factors.md)即可。
 
 研究用 `formula_ref` 设为 `factor.plugin.my-factor` 来引用这个因子。它对一次构建的整个交易日和股票切片只运行一次。清单必须声明 `READ_ONLY`；输入中要求 `dates` 和 `symbols`；输出中要求 `dates` 和 `values`。
 
@@ -311,6 +326,84 @@ alphalattice --workspace "<dir>" data ask "SELECT source, symbol, day, close, cu
 - **同一名称出现在两个市场**是两件不同的事，`market` 用来区分它们。
 - **表单不接受的行**会被排除。本次运行的回答会写明该行的日期、它所含的内容和原因。尚未结束的交易日也在其中。若错误出在数据源自身，`plugin verify` 会失败。
 - **一条行情记录（bar）只代表一天。** 更短的记录暂不支持：日期带小时的价格，或 `bar` 不是 `1d` 的价格，会被排除并注明原因。
+
+### 接入自己的数据库
+
+“我的行情存在自己的数据库里，能直接读吗？”
+
+数据库来源通过声明中的一条只读 SELECT 语句，从 SQLite、PostgreSQL 或 MySQL 读取行情或序列。
+读到的行进入原有的数据来源流程。每份声明对应一种记录。下面的 `source` 声明读取 SQLite 数值序列。
+
+~~~json
+{
+  "serves": "series",
+  "names": "按请求的名称",
+  "public_on": 1,
+  "may_change": "versions",
+  "database": {
+    "engine": "sqlite",
+    "file": "D:/data/rates.sqlite",
+    "select": "SELECT ticker, CAST(observed_on AS DATE) AS day, rate FROM source.main.rates WHERE ticker = ANY($names) AND CAST(observed_on AS DATE) BETWEEN $first_day AND $last_day"
+  },
+  "columns": { "name": "ticker", "value": "rate" }
+}
+~~~
+
+插件模块只需这一行：
+
+~~~python
+from alphalattice.protocols.plugin_contract.database_source import fetch
+~~~
+
+查询使用 `source` 目录。SQLite 的模式名为 `main`，PostgreSQL 通常为 `public`。
+使用 `ANY($names)` 绑定名称，用 `$first_day` 和 `$last_day` 绑定日期。若三个参数都不用，
+需在声明中写明 `"whole": true`。需要优化扫描时，请在自己的数据库中为名称和日期建索引。
+上限约束运行和返回结果。默认上限为 100,000 行、16 MiB 和 120 秒。录制时只保留声明的列。
+超过任一上限，本次不保存任何记录。如果单个值超过字节上限，提示会指出该列。
+
+Host 只读取至多 4 GiB 的 SQLite 文件副本。若日志仍在使用，请先关闭写入程序，或在自己的 SQLite
+连接中执行 `VACUUM INTO 'source-copy.sqlite'`。文件过大时，可只导出查询所需的表。
+
+接入 PostgreSQL 或 MySQL 时，将 `file` 换成 `host`、`port` 和 `database`，
+并将 `engine` 设为 `postgres` 或 `mysql`。在 Host 的进程环境中设置该主机对应的密钥变量，
+值为 `user:password`。变量名按上文的主机密钥命名规则生成。
+请勿将值写入插件、命令行或对话。远程连接默认使用 TLS 并验证证书。本机回环连接默认不用 TLS。
+若要为远程主机设置 `"encrypted": false`，需由本人确认。MySQL 将 `localhost` 作为
+`127.0.0.1` 连接。
+
+对 PostgreSQL 或 MySQL，先用 `plugin library NAME` 查看扫描器的版本和下载大小，本人确认后安装。
+SQLite 已带扫描器。运行 `plugin record NAME`，由本人确认此指纹的请求，再次运行录制命令。
+`plugin verify NAME` 从录制的样本离线验证。数据仍可通过原有的来源表查询，并用 `source forget` 删除。
+
+查询可返回日期、数值或文本。SELECT 和数据库会话使用行情市场的时区或序列的 `zone`，
+带时区时间也按该时区换算成日期。
+若时间未注明时区，可用 `CAST(clock AS DATE)` 返回已有的业务日期，或用
+`clock AT TIME ZONE 'America/New_York'` 指定实际时区。序列的发布时间保留其原有时刻。
+
+SQLite 和 PostgreSQL 已用本地数据库验证。MySQL 尚未连接真实服务器验证。可用软件包中的 MySQL 5.5 早于所需的只读事务模式。
+
+#### 数据库读取受拒时
+
+| 拒绝代码 | 处理方式 |
+| --- | --- |
+| `task_control.source_database_file` | 在 `database.file` 中填写可读取的本机 SQLite 文件的完整路径。 |
+| `task_control.source_database_format` | 将声明指向有效的独立 SQLite 数据库文件。 |
+| `task_control.source_database_snapshot` | 关闭写入程序，或用 `VACUUM INTO` 生成独立副本供来源读取。 |
+| `task_control.source_database_copy_limit` | 只导出查询所需的表，使 SQLite 文件不超过 4 GiB。 |
+| `task_control.source_database_parameters` | 绑定参数只可使用 `$names`、`$first_day` 和 `$last_day`。 |
+| `task_control.source_database_whole` | 绑定名称或日期。确需读取整表时，在声明中写明 `"whole": true`。 |
+| `task_control.source_database_statement` | 在 `database.select` 中填写一条有效的 `SELECT` 语句。 |
+| `task_control.source_database_surface` | 查询 `source` 目录中的表，使用普通的 SELECT 表达式和类型转换。 |
+| `task_control.source_database_password` | 检查服务进程的密钥环境变量，确认其中的数据库登录信息正确。 |
+| `task_control.source_database_tls` | 确认服务器提供受信任的证书，而且证书与声明中的主机名一致。 |
+| `task_control.source_database_table` | 检查所声明数据库中的模式名和表名。 |
+| `task_control.source_database_column` | 为查询结果中的列指定明确且唯一的名称，并在 `columns` 中填写对应的列名。 |
+| `task_control.source_database_types` | 在 SELECT 中将结果列转换为日期、数值或文本。 |
+| `task_control.source_database_naive` | 用 `CAST(clock AS DATE)` 返回已有的业务日期，或用 `AT TIME ZONE` 为时间戳指定其实际时区。 |
+| `task_control.source_database_day_zone` | 声明序列的 `zone`，或让 SELECT 直接返回 `DATE`。 |
+| `task_control.source_database_secret_result` | 调整查询，排除含登录凭据的结果值和列别名。 |
+| `task_control.source_database_limit` | 缩小名称或日期范围。提示指出某一列过大时，请缩短该列中的内容或去掉该列。 |
+| `task_control.source_database_read` | 检查声明所指向的数据库和 SELECT 语句，再重试。 |
 
 ### 删除一个来源
 

@@ -6,7 +6,7 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 
 这些文件位于文件夹 `src/alphalattice/control/product_host/plugins/agent_apps/`。最简单的文件只有七行。[Claude Code 的文件](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json)有 83 行，[Codex 的文件](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/codex.json)有 157 行，因为安装时还要写入它们的设置，并读取它们的 token 用量。
 
-在[源码检出](getting-started.md#first-run-from-a-source-checkout)中编写新应用的文件。Codex、Claude Code、VS Code、Cursor、DeepSeek Harness 和 OpenCode 都已有各自的文件。任何能读取 `AGENTS.md` 并运行 shell 命令的智能体，都可以使用通用的 `--host agent`。
+在[源码检出](https://github.com/xinglin-li/alphalattice/blob/main/CONTRIBUTING.md#first-run-from-a-source-checkout)中编写新应用的文件。Codex、Claude Code、VS Code、Cursor、DeepSeek Harness 和 OpenCode 都已有各自的文件。任何能读取 `AGENTS.md` 并运行 shell 命令的智能体，都可以使用通用的 `--host agent`。
 
 ## 应用必须具备的能力
 
@@ -30,6 +30,7 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
   "title": "My Agent",
   "session_variable": "MY_AGENT_SESSION_ID",
   "configuration": ".my-agent/settings.json",
+  "first_request": {"guidance": "unmeasured", "tools": "unmeasured"},
   "follow": "on My Agent, run this command in the foreground with --max-wait 90 and act on its printed answer; at its cap, run the continuation it prints"
 }
 ```
@@ -43,6 +44,8 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 | `follow` | 应用如何等待长时间的工作，用一句话写明。智能体每次等待时都会读取它。写明命令在该应用中最长可运行的时间，并把 `--max-wait` 设为低于它的值。等待结束后，工作仍会继续。 |
 
 文件中没有 `start_member` 时，这一个智能体会自己完成每位专员的工作。下文第 4 步是能看出整个过程的首次使用：从提问到经过复核的报告。
+
+首次请求项记录智能体何时收到项目指南和工具。没有录制记录时，填入 `unmeasured`。
 
 ## 文件还能声明什么
 
@@ -63,27 +66,107 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 | `continuation` | 辅助智能体的卡片只在会话启动时读取。这里写的是在该文件夹中开启新会话的命令。 |
 | `home_variable`, `default_home`, `session_directory` | 应用把设置和会话记录保存在一个主目录中。这三项分别是：移动该目录的变量、它的常用名称，以及其中记录所在的文件夹。 |
 | `local_settings` | 项目中另有一个仅属于本机的设置文件。 |
+| [`patch`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/deepseek-harness.json) | 安装需要写入 Cordis 项目配置。DeepSeek Harness 使用 `cordis`，路径见首次请求项。 |
 | `setup`, `toml` | 安装需要写入应用的设置文件。参照 Claude Code 的文件（JSON）或 Codex 的文件（TOML）。 |
 | `provider`, `telemetry`, `usage_channel`, `producer_id`, `exporter_fields` | 应用通过 OpenTelemetry 导出其 token 用量，而你可能希望把它显示出来。 |
 | `supports_wake`, `wake_transport`, `queue_reach`, `rollout` | 其他程序可以把一行内容放进正在运行的会话，因此服务可以在工作结束时唤醒该会话。 |
 
 每个字段及其类型见 [`HostProfile`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/protocols/plugin_contract/agent_host.py)。
 
+可选的 `behavior` 对象沿用 `agent.json` 的设置，只写需要改的项；没有声明的应用也使用这份通用设置。`display_message` 填消息目录中的编号，决定应用在工作台里显示的名称。应用引用的消息必须有中英文两种文本，且不带参数。
+
+| `behavior` 的字段 | 作用 |
+| --- | --- |
+| `windows_server_start`、`windows_loopback_failure` | 在 Windows 上由应用的 MCP 服务器启动服务时的说明，以及回环连接失败时的拒绝说明 |
+| `windows_shell_precedence` | 同时设置了多个会话变量时，指明哪一个是外层终端 |
+| `mcp_client_prefixes`、`mcp_session_tools` | 识别 MCP 客户端报告的名称；启用带会话标记的 MCP 请求 |
+| `native_answers`、`helper_sessions`、`track_session_requests` | 说明应用保留哪些会话记录。声明 `supports_wake` 时，须同时启用 `track_session_requests`：会话已经读过结果，就不再发送完成通知 |
+| `streams_shell_output` | 命令结束之前，应用是否显示它的输出 |
+| `workspace_binding` | 应用无法写入项目标记时，允许由工作区保存绑定 |
+| `first_use_message`、`first_use_launch_message`、`background_notice`、`question_form` | 选用哪段中英文引导语，以及提问用简单选项还是带说明的选项 |
+| `usage_notice_form`、`skip_unobserved_goal_usage` | 用量提示写在回答里还是诊断输出里；应用不提供的观察不予记录 |
+| `cached_input_in_total`、`usage_request_events`、`usage_completion_events`、`producer_aliases` | 用量记录的计数方式，以及对旧名称的识别 |
+| `noninteractive_mcp_hints` | 客户端无法在调用前询问时，工具使用的标注。服务仍会检查命令的权限 |
+
 ## 各应用的情况
 
-先看各应用验证到哪一步。下表依据产品的发行说明和各应用的说明，“完整首次使用”指从一句话走到经过复核的报告：
+先看各应用验证到哪一步。
 
-| 应用 | 验证到的程度 |
-|---|---|
-| Codex | 发行说明的耗时表中有 Codex 配合 GPT-6 Luna 的完整首次使用。 |
-| Claude Code | 发行说明的耗时表中有 Claude Code 配合 Haiku 的完整首次使用。 |
-| Orca | 2026-12-26，在 Windows 上使用 Orca 1.4.323，Claude Code 配合 Haiku 完成了一次真实的首次使用。Codex 在那里尚未运行。 |
-| DeepSeek Harness | 用脚本代替模型，走查过完整流程。尚无真实模型的首次使用记录。 |
-| OpenCode | 2026-12-27，在 Windows 上使用 OpenCode 2.6.7，用脚本代替模型完成了一次完整首次使用。尚无真实模型的首次使用，也未在 macOS 或 Linux 上运行。 |
-| VS Code | 已完成设置：文件、文件夹和专员卡片都已写好。尚未在真实模型下完成首次使用，也没有用脚本走查的记录。 |
-| Cursor | 已用一条命令完成设置。命令的行为是在 3.29.15 版本中核对的，并未实际运行。尚未在真实模型下完成首次使用。 |
+| 应用 | 接入标识 | 验证范围 | 日期 |
+| --- | --- | --- | --- |
+| aiassistant | `aiassistant` | 暂无验证记录 | — |
+| aiderdesk | `aiderdesk` | 暂无验证记录 | — |
+| amp | `amp` | 暂无验证记录 | — |
+| antigravity-cli | `antigravity-cli` | 暂无验证记录 | — |
+| antigravity-ide | `antigravity-ide` | 暂无验证记录 | — |
+| augmentcode | `augmentcode` | 暂无验证记录 | — |
+| bb | `bb` | 暂无验证记录 | — |
+| bob | `bob` | 暂无验证记录 | — |
+| Claude Code | `claude-code` | 已安装, 以测试脚本验证启动和调用 | 2026-12-27 |
+| codebuddy | `codebuddy` | 暂无验证记录 | — |
+| codewhale | `codewhale` | 暂无验证记录 | — |
+| Codex | `codex` | 已安装 | 2026-12-27 |
+| commandcode | `commandcode` | 暂无验证记录 | — |
+| continue | `continue` | 已安装 | 2026-12-27 |
+| copilotcli | `copilotcli` | 暂无验证记录 | — |
+| crush | `crush` | 暂无验证记录 | — |
+| Cursor | `cursor` | 已安装 | 2026-12-27 |
+| deepagents | `deepagents` | 暂无验证记录 | — |
+| deepcode | `deepcode` | 暂无验证记录 | — |
+| DeepSeek Harness | `deepseek-harness` | 暂无验证记录 | — |
+| devin | `devin` | 暂无验证记录 | — |
+| factorydroid | `factorydroid` | 暂无验证记录 | — |
+| gajaecode | `gajaecode` | 暂无验证记录 | — |
+| gitlabduo | `gitlabduo` | 暂无验证记录 | — |
+| goose | `goose` | 暂无验证记录 | — |
+| grokbuild | `grokbuild` | 暂无验证记录 | — |
+| jcode | `jcode` | 暂无验证记录 | — |
+| junie | `junie` | 暂无验证记录 | — |
+| kilo | `kilo` | 暂无验证记录 | — |
+| kimchi | `kimchi` | 暂无验证记录 | — |
+| kimi-code | `kimi-code` | 暂无验证记录 | — |
+| kiro | `kiro` | 暂无验证记录 | — |
+| kiro-cli | `kiro-cli` | 暂无验证记录 | — |
+| kiro-ide | `kiro-ide` | 暂无验证记录 | — |
+| maki | `maki` | 暂无验证记录 | — |
+| mimocode | `mimocode` | 暂无验证记录 | — |
+| omp | `omp` | 暂无验证记录 | — |
+| OpenCode | `opencode` | 以测试脚本代替模型完成首次使用, 关闭应用后可恢复 | 2026-12-27 |
+| Orca | 插件 | 使用真实模型完成首次使用, 关闭应用后 Host 继续运行 | 2026-12-26 |
+| pi | `pi` | 暂无验证记录 | — |
+| pool | `pool` | 暂无验证记录 | — |
+| qoder | `qoder` | 暂无验证记录 | — |
+| qodercn | `qodercn` | 暂无验证记录 | — |
+| qwencode | `qwencode` | 暂无验证记录 | — |
+| reasonix | `reasonix` | 暂无验证记录 | — |
+| roo | `roo` | 暂无验证记录 | — |
+| rovodev | `rovodev` | 暂无验证记录 | — |
+| tabnine | `tabnine` | 暂无验证记录 | — |
+| theia | `theia` | 暂无验证记录 | — |
+| trae | `trae` | 暂无验证记录 | — |
+| vibe | `vibe` | 暂无验证记录 | — |
+| VS Code | `vs-code` | 暂无验证记录 | — |
+| warp | `warp` | 暂无验证记录 | — |
+| xum | `xum` | 暂无验证记录 | — |
+| zcode | `zcode` | 暂无验证记录 | — |
+| zed | `zed` | 暂无验证记录 | — |
+| zoocode | `zoocode` | 暂无验证记录 | — |
+
+### 安装后的首个请求
+
+| 应用 | 版本 | 查询指引 | MCP 工具 |
+| --- | --- | --- | --- |
+| Claude Code | 2.1.358 | 从项目指南载入 | 录制的请求未包含 |
+| Codex | 0.180.0 | 从项目指南载入 | 随首个请求提供 |
+| Cursor | 3.29.15 | 未测量 | 未测量 |
+| DeepSeek Harness | 0.4.0-alpha.1 | 从项目指南载入 | 从附加的项目配置载入 (`dsh --patch .dsh/alphalattice-mcp.patch.yml`) |
+| OpenCode | 2.6.7 | 从项目指南载入 | 从发布启动程序提供 |
+| VS Code | — | 未测量 | 未测量 |
+| Orca | 1.4.323 | 由 Orca 启动的应用提供 | 由 Orca 启动的应用提供 |
 
 以下是各应用需要知道的事。
+
+在 Claude Code 和 Codex 中，AlphaLattice 的工具随插件接入。在其他应用中，由设置程序写入项目里该应用的配置，例如 Cursor 的 `.cursor/mcp.json` 和 VS Code 的 `.mcp.json`。DeepSeek Harness 没有项目级的配置，智能体在其中通过 AlphaLattice 的命令完成工作。
 
 | 应用 | 需要知道的事 |
 |---|---|
@@ -115,7 +198,7 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 
 ## 检查后再试用
 
-请在源码检出中工作，并使用它的[锁定环境](getting-started.md#first-run-from-a-source-checkout)。
+请在源码检出中工作，并使用它的[锁定环境](https://github.com/xinglin-li/alphalattice/blob/main/CONTRIBUTING.md#first-run-from-a-source-checkout)。
 
 1. 在你编写文件的任何位置检查该文件。检查不会安装任何东西。
 

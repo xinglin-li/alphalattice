@@ -54,7 +54,7 @@
 <p>如果逐日计算，标准误只有 0.78，低估了误差。</p>
 <h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
 <p>标准误要与对应的均值一起看。均值与零相差好几个标准误时，很难用偶然解释。如果好坏行情持续的时间比区块更长，标准误会偏小，因此还要查看领先是否集中在某一时段。</p>
-<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>在<a href="../../../examples/momentum-trials/">第一项研究</a>中，领先最多的版本年化超额收益为 15.71 个百分点，标准误为 6.21 个百分点。</p>
 <h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>把样本切成每一段连续 21 个交易日，根据各段均值的分散程度计算误差。检验后续收益时，区块长度不短于持有期的 4 倍。</p>
@@ -86,7 +86,7 @@ kept_together(ahead: int) -&gt; int</code></pre>
 </ul>
 <div class="nextcards"><a href="../strategy-lead/"><small>上一页</small>相对持有原股票池的超额收益</a><a class="after" href="../bar-for-tries/"><small>下一页</small>多重检验的临界值（Šidák 校正）</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

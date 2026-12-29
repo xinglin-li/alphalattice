@@ -19,7 +19,7 @@ Four days are too few to rely on. AlphaLattice uses the last year.
 
 A high beta means that market falls hit harder. A low beta does not mean low risk: a portfolio can swing for reasons of its own. It misleads when the holdings have changed a great deal within the year.
 
-## In the English example
+## In the example
 
 In the example workspace, the portfolio's beta to the S&P 500 is 0.97.
 

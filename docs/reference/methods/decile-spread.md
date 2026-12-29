@@ -16,7 +16,7 @@ $$
 
 Read it beside the rank correlation, which uses every stock. A large spread with a correlation near zero means that a few stocks at the ends made the difference. No costs are taken off.
 
-## In the English example
+## In the example
 
 In the example workspace, the strongest factor's spread for the next month was 0.51%.
 

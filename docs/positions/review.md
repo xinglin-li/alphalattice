@@ -17,5 +17,6 @@ A first use holds one committee. After that it convenes when you ask, or every d
 - A committee gives its view and changes no number of the portfolio.
 - By default it reads at most 3 filings a company, 600 in all and 3 GB.
 - A filing larger than 20 MB is not read, and the report names the company.
+- When a company moved to a new SEC number in the last 30 days, its filings under the earlier one are read as well.
 
 Available since 0.2.0.

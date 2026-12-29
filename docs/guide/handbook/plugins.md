@@ -1,6 +1,4 @@
 # Write and verify a plugin
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
-
 AlphaLattice supports workspace factor plugins, workspace sources of data and
 installed Evidence source plugins. A provider whose answers need code of your
 own to read is under [Add a source of data](#add-a-source-of-data). The first
@@ -59,7 +57,28 @@ directly, so you can run it before enabling or approving the plugin. A
 `FAILED` answer gives the first failure in `failed.check`, `failed.code`,
 `failed.what` and `failed.change`. Make the change and verify again.
 
+## Tune a model on its training days
+
+`alphalattice model new NAME --like tuned-ranker` writes a ridge ranker that tunes with
+scikit-learn's `RandomizedSearchCV`. `day.folds(n)` gives row indices for expanding training and
+validation blocks of whole sessions. A label ends at the open `ahead + 1` sessions after its row.
+Its last price must precede the training or validation boundary. The starter uses three folds,
+one thread and a fixed seed.
+
+The search uses data from before the first judged session. Judged refits use the same
+`day.fixed_settings` and report when those settings were chosen. Each scheduled live fit can
+search again. The fit keeps up to 4 KB describing the settings it tried, the chosen and first
+settings' validation scores, and up to three alternatives from the starter. The judge counts one
+try for the file. Read the saved reports with `model show --trial ID` or
+`strategy show --trial ID`. If the search reaches its time or memory limit, lower `n_iter`
+(`TRIES` in the starter).
+
 ## The custom-factor slot
+
+AlphaLattice does not pick up a factor because its folder is there. It runs only the names you list in the
+workspace's `plugins.toml`, each with the fingerprint that Verify returned: see
+[Enable and approve](#enable-and-approve). A factor that is a formula needs no plugin, only a
+[formula](formula-factors.md).
 
 Research refers to this factor with `formula_ref` set to
 `factor.plugin.my-factor`. It runs once over the build's whole session and
@@ -370,6 +389,69 @@ column left out goes by our own name, and `null` says that a file has no volume.
 year first, `2026-08-03`. The file stands on this computer. On Windows a file on a
 network share is not read; elsewhere a folder you have joined counts as this computer's.
 
+### Read a database of your own
+
+“My prices are in my own database. Can you read them for me?”
+
+A database source runs one declared, read-only SELECT against SQLite, PostgreSQL or MySQL.
+It records prices or series rows through the usual data source workflow. Use one declaration
+per kind of row. For example, put this in the source section of a data plugin manifest.
+
+~~~json
+{
+  "serves": "series",
+  "names": "as asked",
+  "public_on": 1,
+  "may_change": "versions",
+  "database": {
+    "engine": "sqlite",
+    "file": "D:/data/rates.sqlite",
+    "select": "SELECT ticker, CAST(observed_on AS DATE) AS day, rate FROM source.main.rates WHERE ticker = ANY($names) AND CAST(observed_on AS DATE) BETWEEN $first_day AND $last_day"
+  },
+  "columns": { "name": "ticker", "value": "rate" }
+}
+~~~
+
+The plugin module has one line.
+
+~~~python
+from alphalattice.protocols.plugin_contract.database_source import fetch
+~~~
+
+Use the `source` catalog in the SELECT. For SQLite its schema is `main`. PostgreSQL commonly uses
+`public`. Bind names with `ANY($names)` and dates with `$first_day` and `$last_day`. If the SELECT
+has none of those parameters, it needs `"whole": true`. Give the database an index on name and day
+if scans need it. The limits apply to the run and returned rows, not to the engine’s scan. The
+defaults are 100,000 rows, 16 MiB and 120 seconds. Only the declared row columns are recorded.
+A run that crosses a bound publishes no rows. If a single cell exceeds the byte limit, the
+refusal names its column.
+
+The Host reads a copy of a standalone SQLite file up to 4 GiB and never opens the original in
+SQLite. Close the writer or export from your own SQLite connection with
+`VACUUM INTO 'source-copy.sqlite'` if a journal is active. Export just the needed tables when the
+file is too large.
+
+For PostgreSQL or MySQL, replace `file` with `host`, `port` and `database`, and set `engine` to
+`postgres` or `mysql`. Set the Host key variable for that host to `user:password` in its process
+environment. Keep that value out of the plugin, command line and conversation. Use the host-variable naming rule above. Remote connections verify TLS by default.
+Use `"encrypted": false` only when the person approves an unencrypted connection. Loopback
+connections default to no TLS. MySQL uses `127.0.0.1` when the declaration says `localhost`.
+
+Run `plugin library NAME` for PostgreSQL or MySQL. It plans just the matching scanner wheel and
+gives the person its size before installation. SQLite already has its scanner. Run
+`plugin record NAME`, have the person answer the request for this fingerprint, then repeat
+`plugin record NAME` and use `plugin verify NAME`. Verification reads the recording offline.
+The usual source tables and `source forget` work with these rows.
+
+Return dates, numbers or text. The SELECT and the database session use the price market’s zone
+or the series’ declared `zone`. That zone also determines the day of a zoned timestamp.
+For a timestamp without a zone, return the intended day with
+`CAST(clock AS DATE)` or attach its actual zone with `clock AT TIME ZONE 'America/New_York'`.
+A publication timestamp in a series keeps its instant.
+
+SQLite and PostgreSQL were exercised against local databases. The MySQL path has no live-server
+verification. The packaged MySQL 5.5 server predates the required read-only transaction mode.
+
 ### Ask what your sources brought
 
 Whatever brought them, prices are asked by the same columns, and so are series:
@@ -483,6 +565,24 @@ strategy reads any of them.
 | `task_control.source_row_not_asked` | Return only the names and days in `ask`. |
 | `task_control.source_rows_invalid` | Return each row with the columns it must have, once for each name and day. Correct what the answer names, or which column `columns` says is which. |
 | `task_control.source_file_unread` | Name in `file` a CSV that stands here, by its whole path. |
+| `task_control.source_database_file` | Give `database.file` the full path to a readable local SQLite file. |
+| `task_control.source_database_format` | Point the declaration to a valid, standalone SQLite database. |
+| `task_control.source_database_snapshot` | Close the writer, or give the source a standalone copy made with `VACUUM INTO`. |
+| `task_control.source_database_copy_limit` | Export the required tables to a SQLite file no larger than 4 GiB. |
+| `task_control.source_database_parameters` | Use only `$names`, `$first_day` and `$last_day` as bind parameters. |
+| `task_control.source_database_whole` | Bind names or dates. Declare `"whole": true` if you intend to read the whole table. |
+| `task_control.source_database_statement` | Give `database.select` one valid `SELECT` statement. |
+| `task_control.source_database_surface` | Query tables in the `source` catalog using ordinary SELECT expressions and conversions. |
+| `task_control.source_database_password` | Check the database login in the Host key environment variable. |
+| `task_control.source_database_tls` | Check that the server presents a trusted certificate for the declared hostname. |
+| `task_control.source_database_table` | Check the schema and table in the declared database. |
+| `task_control.source_database_column` | Give each selected column an unambiguous name and match it in the `columns` map. |
+| `task_control.source_database_types` | Convert the result columns to dates, numbers or text in the SELECT. |
+| `task_control.source_database_naive` | Return the existing business date with `CAST(clock AS DATE)`, or assign the timestamp its actual zone with `AT TIME ZONE`. |
+| `task_control.source_database_day_zone` | Declare the series' `zone` or return a `DATE` from the SELECT. |
+| `task_control.source_database_secret_result` | Exclude results that contain the login credential, including any column aliases containing it. |
+| `task_control.source_database_limit` | Request fewer names or days. If the refusal names an oversized column, shorten or omit it. |
+| `task_control.source_database_read` | Check the declared database and SELECT, then retry the read. |
 | `task_control.source_market_unknown` | Give `market.calendar` a code the package has. |
 | `plugin_verify.source_empty` | Name something the provider holds in `sample.json`, then record again. |
 | `plugin_verify.changed_form_accepted` | Read what must be there by its name, never with a default. |

@@ -16,7 +16,7 @@ $$
 
 Compare the loss with that of the index over the same days. If your holdings lost more, they are more exposed to that kind of fall. Every fall has its own cause, so a portfolio that stood up well in one may not in the next.
 
-## In the English example
+## In the example
 
 In the deepest fall of the index on record in the example workspace, the index lost 32.1%. The portfolio's holdings of today would have lost 36.4%.
 

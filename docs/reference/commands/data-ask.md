@@ -1,6 +1,6 @@
 # data ask
 
-Read a bounded result from a read-only SQL query.
+Ask prices, factor values, companies, lists and filings in one read-only SQL query, with a bounded result.
 
 ## In AlphaLattice
 

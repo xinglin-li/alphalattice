@@ -43,8 +43,7 @@
 <div class="pagecopy"><button id="copyMd" data-md="../methods.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">Copy page</span></button><button class="more" aria-expanded="false" aria-label="More"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
 <div class="menu" hidden><button data-copy-page>Copy page<small>As Markdown, to paste to an agent</small></button><a href="../methods.md">View as Markdown<small>Open the plain text of this page</small></a></div></div></div>
 <h1 id="how-we-research-and-how-we-test">How we research, and how we test<a class="headerlink" href="#how-we-research-and-how-we-test" title="Permanent link">#</a></h1>
-<p class="lede">Last checked: 2026-12-28 against 0.3.3 at develop <code>92931ecdad2b8684efcf76f305608dbb3f691273</code></p>
-<p>A number is worth what its making is worth. This page says what AlphaLattice does at each step and which way of fooling yourself it guards against. Each row of the method tables links to the code that does it.</p>
+<p class="lede">A number is worth what its making is worth. This page says what AlphaLattice does at each step and which way of fooling yourself it guards against. Each row of the method tables links to the code that does it.</p>
 <p>In five lines:</p>
 <ul>
 <li><strong>The more you try, the higher the bar.</strong> Every strategy tried is counted, and the one you pick has to beat the best that luck alone would give among that many.</li>
@@ -54,7 +53,7 @@
 <li><strong>"We cannot tell" is an answer.</strong> A result no different from luck says so.</li>
 </ul>
 <h2 id="find-a-testing-method">Find a testing method<a class="headerlink" href="#find-a-testing-method" title="Permanent link">#</a></h2>
-<p>Ask <code>alphalattice lookup "When should I use a paired t test or a block bootstrap?"</code> before
+<p>Ask <code>alphalattice search docs "When should I use a paired t test or a block bootstrap?"</code> before
 designing a comparison. The <code>method</code> entry names the test's assumptions, what its result supports
 and which commands can help, if any. The Workbench shows Testing methods under Knowledge in
 Plugins. Both read the <a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/knowledge/known.py">packaged catalog</a>.</p>

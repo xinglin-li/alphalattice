@@ -24,10 +24,10 @@ t 值越高，领先越不容易用偶然解释。接近零时，领先与随机
 | **通过** | t 值高于按累计检验次数计算的临界值，股票池为逐日成分，并且超额收益不能由此前的策略解释。 |
 | **未通过** | t 值未超过临界值，与使用哪种股票池无关。明显落后的策略也归入此类。 |
 | **无法判断** | t 值超过临界值，但回测用今天的成分股回溯历史。 |
-| **未超出先前文件** | t 值超过临界值，但此前检验过的策略已能解释这部分超额收益。 |
+| **旧策略已能解释** | t 值超过临界值，但此前检验过的策略已能解释这部分超额收益。 |
 | **样本期限不足** | 回测不足 504 个交易日。 |
 
-## 中文示例中的结果
+## 示例中的结果
 
 在[第一项研究](../../examples/momentum-trials.md)中，八个版本里最好的一个年化超额收益为 15.71 个百分点，标准误为 6.21 个百分点。t 值 2.53 低于临界值 2.54，因此未通过。
 
@@ -132,7 +132,7 @@ for files, cutoff in enumerate(cutoffs, start=1):
 ```
 
 ```python
-lead(strategy: FloatArray, held_list: FloatArray) -> Lead
+lead(strategy: FloatArray, held_list: FloatArray, *, annual_sessions: float = 252.0) -> Lead
 added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float
 word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays_members: bool, together: int = 21) -> Word
 ```

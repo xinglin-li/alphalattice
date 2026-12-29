@@ -18,7 +18,7 @@ About 12.5 such days were due, and 20 came. This model understated the risk.
 
 More days than expected, or a realized volatility above the expected one, means that the risk was understated. Over 250 days, a few more or fewer than expected can be chance, and the page gives no verdict. In calm times almost any model looks right.
 
-## In the English example
+## In the example
 
 In the example workspace, the model expected a volatility of 23.0% over the last 250 trading days, and 24.0% came. It expected 12.5 days beyond the value at risk, and 11 came.
 

@@ -18,7 +18,7 @@ That is above 0.4, so the two groups become one.
 
 Look at the share of risk of each group and at the industries in it. A group that crosses industries shows a link the labels hide. Groups come from the last year alone and can change.
 
-## In the English example
+## In the example
 
 In the example workspace, the largest group holds 17 companies. It has 19.4% of the money and 32.4% of the risk.
 

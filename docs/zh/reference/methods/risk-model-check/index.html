@@ -52,7 +52,7 @@
 <p>预期约有 12.5 天，实际为 20 天，说明这个模型低估了风险。</p>
 <h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
 <p>超出的天数多于预期，或实际波动率高于预期波动率，说明风险被低估。 250 个交易日内相差几天可能出于偶然，因此这里只列出数字，不作判定。行情平稳时，几乎任何模型看起来都准确。</p>
-<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>示例工作区中，最近 250 个交易日的预期波动率为 23.0%，实际为 24.0%。预期有 12.5 天的亏损超过风险价值，实际为 11 天。</p>
 <h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>把模型在每个交易日之前的估计与之后的实际结果比较，对象为当前持仓所依据的研究组合。</p>
@@ -79,7 +79,7 @@
 <pre class="highlight"><code class="language-python">model_record(record: StudyRecord) -&gt; dict[str, object]</code></pre>
 <div class="nextcards"><a href="../past-falls/"><small>上一页</small>历史下跌情景</a><a class="after" href="../diversification-ratio/"><small>下一页</small>等效独立持仓数</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

@@ -4,6 +4,10 @@ The words of the Workbench and the reports, each explained in one sentence and l
 
 The Workbench, the reports and your agent's answers use the same words, each with one meaning. A word leads to how it is worked out, or to where it is used.
 
+```text
+What does "undetermined" mean?
+```
+
 ## Returns
 
 
@@ -26,7 +30,7 @@ The Workbench, the reports and your agent's answers use the same words, each wit
 | [Backtest](../research/strategy.md) | A strategy's rules replayed over past days, with only what was known on each of them. | Backtests |
 | [Version](../research/versions.md) | One exact form of a strategy. Any change makes another version, and every version tested is counted. | Backtests |
 | [t value](../guide/strategy-lead.md) | A result divided by its standard error. The further from zero, the harder it is to explain by chance. | Backtests, <br>Factor tests |
-| [Standard error](../reference/methods/block-error.md) | How far an average may lie from the true value because the sample is limited. | — |
+| [Standard error](../reference/methods/block-error.md) | How far an average may lie from the true value because the sample is limited. |  |
 | [Threshold](../reference/methods/bar-for-tries.md) | The t value a result must exceed to pass. It rises with every further version or factor tested. | Backtests, <br>Factor tests |
 | [Passed](../guide/strategy-lead.md) | The result exceeds its threshold, and no other test takes it away. | Backtests, <br>Factor tests |
 | [Failed](../guide/strategy-lead.md) | The evidence is not strong enough to rule out chance. It does not prove that the idea is worthless. | Backtests, <br>Factor tests |
@@ -35,7 +39,7 @@ The Workbench, the reports and your agent's answers use the same words, each wit
 | [Out of sample](../positions/own-strategy.md) | The trading days after a file last changed. It could not have been fitted to them. | Backtests |
 | [Prior confidence](../reference/methods/chance-score.md) | The probability of success stated before the test. It is recorded and cannot be changed afterwards. | Research log |
 | [Survivorship bias](../research/mistakes.md) | Testing on companies that are still here leaves out those that failed, and makes the past look better. | Backtests |
-| [Look-ahead bias](../research/mistakes.md) | A test that uses a figure before it was public. Its result could not have been had at the time. | — |
+| [Look-ahead bias](../research/mistakes.md) | A test that uses a figure before it was public. Its result could not have been had at the time. |  |
 
 
 ## Factors and models
@@ -73,6 +77,7 @@ The Workbench, the reports and your agent's answers use the same words, each wit
 | [Rebalance](../positions/daily-update.md) | The purchases and sales that bring the holdings to what the strategy now asks for. | Rebalance |
 | [Committee](../positions/review.md) | Several agents that question the holdings from different sides and give one opinion. It changes no position. | Report, <br>Team |
 | [Evidence](../record/log.md) | The filing, figure or test that a statement rests on. Every one can be opened. | Research log, <br>Report |
+| [Lessons](../record/lessons.md) | What a finished study found, with the tests behind it. The next similar study reads it first. | Experience |
 
 
 For any other figure, see the [list of methods](../guide/handbook/methods.md). The symbols in the formulas are under [Notation](notation.md).

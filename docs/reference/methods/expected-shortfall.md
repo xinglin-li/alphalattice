@@ -17,7 +17,7 @@ $$
 
 It is always larger than value at risk. When the figure from past returns is far above the one from the normal model, the past year held falls that the model does not expect. A calm year makes the figure from past returns too low.
 
-## In the English example
+## In the example
 
 In the example workspace, the normal model gives 2.63%. The same holdings over the past year give 1.95%.
 

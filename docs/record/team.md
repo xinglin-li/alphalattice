@@ -17,6 +17,7 @@ Have the chief risk officer look harder at customer concentration.
 ## Limits
 
 - The instructions are files in your project folder. Every change leaves a version.
+- Your changes stand in [files of your own](../guide/handbook/research-flows.md#change-what-your-agents-are-told), which no upgrade writes in. They hold from the next conversation on.
 - Their text stays on your computer. No report or export holds it.
 
 Available since 0.3.2.

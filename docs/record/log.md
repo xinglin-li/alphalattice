@@ -16,6 +16,8 @@ Every study, backtest, factor test and daily update leaves a record.
 | Steps | Each step's input, output and time, and the steps that were refused |
 | Tests | Each version's result, and the threshold when it was tested |
 
+How much finished and what stopped is counted under [Activity and usage](counts.md).
+
 Find one by its name or ID. Records stay on your computer.
 
 Available since 0.3.0.

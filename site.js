@@ -252,7 +252,7 @@ $('#ideas').innerHTML = [...new Set([1, 2, 3, study.best, 4])].map((i) => tests[
 $('#lesson').classList.toggle('long', study.lesson.length > (zh ? 60 : 130)); $('#lesson').innerHTML = `<p>${safe(study.lesson)}</p><small>${tile('research')}<b>${safe(study.title)}</b><code>${safe(study.id)}</code></small>`;
 $('#days').innerHTML = `<li class="next" style="--n:0"><i></i><b>${safe(day.daily[1].split(' · ')[1] || day.daily[1])}</b><span>${safe(day.daily[0])} ${safe(day.daily[1].split(' · ')[0])}</span></li>` + day.before.map((x, i) => `<li style="--n:${i + 1}"><i></i><b>${safe(x.date)}</b><span>${safe(x.told)}</span></li>`).join('');
 $$('.cards>article').forEach((card) => seen(card, .35, () => card.classList.add('seen')));
-$('.hosts').onchange = () => { const claude = $('.hosts input:checked').value === 'claude'; $('#codex').hidden = claude; $('#claude').hidden = !claude; };
+$('.hosts').onchange = () => { const at = $('.hosts input:checked').value; for (const one of ['codex', 'claude', 'terminal']) $('#' + one).hidden = one !== at; };
 $('#start').onclick = async (e) => {
 const button = e.target.closest('[data-copy]'); if (!button) return;
 const words = button.previousElementSibling; let done = false;

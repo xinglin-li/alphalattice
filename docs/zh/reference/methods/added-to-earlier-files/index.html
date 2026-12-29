@@ -51,10 +51,10 @@
 <p>记新策略的超额收益为 <span class="keep"><span class="tex">&#92;one{L}</span>，</span>旧策略的超额收益为 <span class="keep"><span class="tex">L&#95;1</span>，</span>权重为 <span class="keep"><span class="tex">&#92;hat&#92;beta&#95;1</span>。</span>旧策略无法解释的部分为：</p>
 <div class="math"><div><div class="tex">\hat a = \one{L} - \two{\hat\beta_1 L_1}</div><div class="tex">\hat a = \one{6.0} - \two{0.6 \times 8.0} = 1.2</div></div></div>
 
-<p>如果标准误为 1.5 个百分点，余下的 1.2 个百分点对应的 t 值为 0.8，远低于临界值 2.54。结论是“未超出先前文件”。</p>
+<p>如果标准误为 1.5 个百分点，余下的 1.2 个百分点对应的 t 值为 0.8，远低于临界值 2.54。结论是旧策略已能解释。</p>
 <h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
 <p>余下的部分较大且 t 值较高，说明策略带来了新的收益来源。接近零时，它只是重复了已有的策略。检验只考虑这里记录过的策略，无法计入在别处试过的策略。</p>
-<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p><a href="../../../examples/momentum-trials/">第一项研究</a>的八个版本全部计入后，没有一个超过临界值，因此无须再作这项检验。判定过程见<a href="../../../guide/spanning/">扣除旧策略后还剩多少超额收益</a>。</p>
 <h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>以同一股票池上旧策略的日超额收益，对新策略的日超额收益作回归。优先纳入相关性最高的旧策略，每 10 个交易日最多一个。截距就是旧策略无法解释的部分。</p>
@@ -101,7 +101,7 @@ print(f"{slope:.2f}", f"{file.mean():.2f}", f"{file.mean() - slope * earlier.mea
 </ul>
 <div class="nextcards"><a href="../bar-for-tries/"><small>上一页</small>多重检验的临界值（Šidák 校正）</a><a class="after" href="../lead-between-two/"><small>下一页</small>收益率差异检验</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#see-also">另见</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#see-also">另见</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

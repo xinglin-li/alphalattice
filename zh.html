@@ -66,7 +66,7 @@
 </header>
 <main id="main">
   <section class="hero" aria-labelledby="heading">
-    <p class="kicker"><span>智能体量化研究室</span><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">0.3.3 新功能<svg><use href="#chevron"/></svg></a></p>
+    <p class="kicker"><span>智能体量化研究室</span><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">0.3.3.1 新功能<svg><use href="#chevron"/></svg></a></p>
     <h1 id="heading"><span>你提出问题，</span><span>AI 完成研究。</span></h1>
     <p class="lead">策略试得多了，总有一个碰巧好看。AlphaLattice 负责验证是否有效，每一步都有据可查。支持 Claude Code 和 Codex。</p>
     <div class="actions">
@@ -135,17 +135,23 @@
   </section>
   <section class="setup" id="start" aria-labelledby="startHeading">
     <h2 id="startHeading">安装之后，直接提问。</h2>
-    <div class="hosts" role="group" aria-label="选择应用"><label><input type="radio" name="host" value="codex" checked><span>Codex</span></label><label><input type="radio" name="host" value="claude"><span>Claude Code</span></label></div>
+    <div class="hosts" role="group" aria-label="选择应用"><label><input type="radio" name="host" value="codex" checked><span>Codex</span></label><label><input type="radio" name="host" value="claude"><span>Claude Code</span></label><label><input type="radio" name="host" value="terminal"><span>终端</span></label></div>
     <ol class="messages" id="codex">
-      <li><p>在 Codex 里打开一个新建的空文件夹，发送这条消息。</p><div><code>按 https://github.com/xinglin-li/alphalattice 的 README 里 "For AI agents" 一节，在这个文件夹里装好 AlphaLattice。</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
-      <li><p>Codex 确认装好后，<b>在同一文件夹里新开会话</b>。如提示是否信任该文件夹，选择信任，然后提问。问一只美股，不用先选名单，也不用准备数据。</p><div><code>Rocket Lab 今年表现如何？</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><p>在终端中运行以下两条命令，也可以交给 Codex 运行。</p><div><code>codex plugin marketplace add xinglin-li/alphalattice</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><div><code>codex plugin add alphalattice@alphalattice-tools</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><p>在 Codex 里打开一个新的空文件夹，<b>新建会话</b>后提问。询问一只美股，无需先选名单，也无需准备数据。</p><div><code>Rocket Lab 今年表现如何？</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
     </ol>
     <ol class="messages" id="claude" hidden>
       <li><p>在 Claude Code（2.1.275 或更高版本）里打开一个新建的空文件夹，依次发送以下消息。</p><div><code>/plugin install alphalattice --marketplace xinglin-li/alphalattice</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
       <li><div><code>/alphalattice:start</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
-      <li><p>第二条之后如果收到终端命令，先在这个文件夹里运行。然后提问：问一只美股，不用先选名单，也不用准备数据。</p><div><code>Rocket Lab 今年表现如何？</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><p>第二条消息之后如收到终端命令，请先在此文件夹中运行，然后提问。询问一只美股，无需先选名单，也无需准备数据。</p><div><code>Rocket Lab 今年表现如何？</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
     </ol>
-    <p class="terms">需要先安装 <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>，免费。正式支持 Windows；macOS 和 Linux 已测试安装和离线首次使用。需要复核过的持仓，就说“给我 2026 年 12 月 22 日的持仓，要复核过的。”这样的首次使用实测（纳斯达克 100，版本 0.3.3）：Claude Code（Haiku）9.6 分钟，$0.48；Codex（GPT-6 Luna）17.0 分钟，$0.15。 </p>
+    <ol class="messages" id="terminal" hidden>
+      <li><p>Windows（PowerShell）</p><div><code>irm https://alphalattice.dev/install.ps1 | iex</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><p>macOS 与 Linux</p><div><code>curl -LsSf https://alphalattice.dev/install.sh | sh</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+      <li><p>打开新的终端，进入一个新的空文件夹并启动，工作台随即在浏览器中打开。</p><div><code>alphalattice serve</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>复制</span></button></div></li>
+    </ol>
+    <p class="terms">两种插件需要先安装 <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>（免费）；使用终端命令安装时，uv 会一并安装。正式支持 Windows；macOS 和 Linux 已测试安装和离线首次使用。如需经过复核的持仓，可发送“给我 2026 年 12 月 22 日的持仓，要复核过的。”该流程首次使用的实测结果（纳斯达克 100，版本 0.3.3）：Claude Code（Haiku）9.6 分钟，$0.48；Codex（GPT-6 Luna）17.0 分钟，$0.15。 </p>
     <p id="copied" role="status"></p>
   </section>
 </main>

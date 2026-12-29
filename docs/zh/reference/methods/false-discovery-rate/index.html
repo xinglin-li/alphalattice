@@ -52,7 +52,7 @@
 <p>第一个 p 值 0.001 在界限以内，因此通过。第二个 0.020 超过界限，其余两个也未通过。</p>
 <h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
 <p>判断时，把因子校正后的 p 值与 5% 比较。这一规则较为严格，未通过的因子仍可能有微弱的作用。只有把检验过的因子全部计入，结论才成立。</p>
-<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>示例工作区中，用未来一个月的收益检验了 53 个因子，通过的有 0 个。最强的因子校正后的 p 值为 1.00。</p>
 <h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>把全部受检因子的 p 值由小到大排列，每个 p 值与其排名对应的界限比较。无论检验之间如何相关，这一规则都成立。组间收益差不参与这项计算。</p>
@@ -97,7 +97,7 @@ print([round(float(one), 3) for one in adjusted])</code></pre>
 </ul>
 <div class="nextcards"><a href="../mean-over-overlapping-days/"><small>上一页</small>重叠收益的均值检验（Newey–West）</a><a class="after" href="../walk-forward/"><small>下一页</small>滚动样本外检验（含隔离期和预留样本）</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#see-also">另见</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#see-also">另见</a><a href="#python">用 Python 计算</a><a href="#sources">出处</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

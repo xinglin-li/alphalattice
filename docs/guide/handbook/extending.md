@@ -1,7 +1,5 @@
 # Change and extend the workspace
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
-
-Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The [research-agent guide](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#change-the-checkout) owns code recovery and the [person's decisions](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides).
+Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The [research-agent guide](https://github.com/xinglin-li/alphalattice/blob/main/docs/agents/change-the-checkout.md) owns code recovery and the [person's decisions](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides).
 
 Use the [plugin author guide](plugins.md) to scaffold and verify a workspace factor with the installed CLI, then enable the verified fingerprint and obtain the person's approval for recorded results.
 
@@ -147,8 +145,8 @@ The `universe` line can name a list taken from your workspace's own. Nothing is 
 | Line | The list |
 |---|---|
 | `"index: SP500"` | The members of an index on each day, as your store knew them. The large list holds `SP500`, `NASDAQ100` and `DJIA`. |
-| `"industry: Healthcare"` | The companies of one industry, as known on each day. |
-| `"names: AAPL, MSFT, NVDA, ..."` | The companies you write, the same on every day: 30 to 400 of them. |
+| `"industry: Technology"` | The companies of one industry, as known on each day. |
+| `names:` | The companies you write, the same on every day: 30 to 400 of them. |
 | `"largest: 200"` | On each day, the 200 companies most money was traded in over the 21 sessions before it. |
 
 - **The lead is over the same names.** The file is set beside holding that list in equal shares.
@@ -162,6 +160,32 @@ The `universe` line can name a list taken from your workspace's own. Nothing is 
 - **On the Nasdaq-100 workspace** a line takes an industry, names or the largest from the index's own companies, and no other index. For the days before your workspace saw the index, the first industry known of each company stands in.
 
 A file on such a list [goes to work](#put-it-to-work) like any other. `strategy days` exports the days of your workspace's own list alone.
+
+#### Hong Kong names
+
+For a prepared Hong Kong list, use `names:` followed by its tickers, such as
+`0700.HK` and `0005.HK`. Keep every name on the same market. The workspace
+needs the list's prices and factors, the exchange's current board lots and
+stamp-duty flags, and `2800.HK` prices. The strategy is judged against its
+own list held in equal shares. `2800.HK` is shown alongside it.
+
+The paper book starts with HKD 1,000,000. It buys in whole board lots and says
+what that left in cash. It uses the exchange's recorded open, applies each fee
+and stamp-duty rate in force that day, and releases sale proceeds on the second
+Hong Kong settlement day after the trade. Half days traded without settling
+through 28 January 2027. The earliest exchange notice we verified is from
+2007, and the replay applies the same rule to earlier dates. Half days
+count for settlement starting 29 January 2027.
+[2007 CCASS notice](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2007/cc305_2007.pdf)
+[2027 rule change](https://www.hkex.com.hk/-/media/HKEX-Market/Services/Circulars-and-Notices/Participant-and-Members-Circulars/HKSCC/2026/ce_HKSCC_SET_044_2026.pdf)
+
+Before 23 September 2024, days the exchange closed for severe weather counted
+for neither trading nor settlement. Starting on that date, trading and
+settlement continue during severe weather.
+[HKEX severe weather arrangements](https://www.hkex.com.hk/News/Market-Communications/2024/240618news?sc_lang=en)
+
+Historical fills use today's published board lots. Filings and Committee
+review are unavailable for these listings.
 
 ### Judge it beside its own list
 
@@ -219,7 +243,7 @@ alphalattice --workspace "<dir>" strategy judge my-idea --vary HOLD=10,20,40 --v
 - **A version you judged before** is not run again: its row shows the scorecard it has, with the bar it was held to then.
 - **A version its check refuses** stands in the table with the reason. It saw no price, so it raises no bar. One that stops on a later day ends alone, and the next goes on.
 - **You can end it early.** Those that ran keep their results and their bar; those that never began count for nothing in what you judge later. Ask for the same versions again and it goes on with the rest.
-- **Each version runs on the list its own file names,** and is measured against that list. `--vary "universe=index: SP500,industry: Energy"` tries one rule on several lists. The table then has a column for the list and names no leader, since leads over different lists are not one contest. A list whose prices are not here is that version's own refusal; the others go on. Names written by hand go in a file of their own.
+- **Each version runs on the list its own file names,** and is measured against that list. `--vary "universe=index: SP500,industry: Technology"` tries one rule on several lists. The table then has a column for the list and names no leader, since leads over different lists are not one contest. A list whose prices are not here is that version's own refusal; the others go on. Names written by hand go in a file of their own.
 - **A research that said how many versions it will try holds a set to it.** A set that would pass the number is refused whole, with how many are left; leave some out, or say why with `--search-overrun-reason`.
 - **The same versions are one set,** in whatever order you name them. One more version makes another set.
 
@@ -354,7 +378,7 @@ A tool is one folder under [tools](https://github.com/xinglin-li/alphalattice/bl
 
 ### A record of a method
 
-A record says how a number is worked out: one JSON file in [methods](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/__init__.py) for each result reached by one recipe, however many tools give it. The **Plugins** page opens it under each tool that uses it, and `alphalattice lookup "VaR"` answers with it, as it does when asked by the number's name or in a person's own words. [value-at-risk](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/value-at-risk.json) is the one to copy, and [`methods.py`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/knowledge/methods.py) says each field.
+A record says how a number is worked out: one JSON file in [methods](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/__init__.py) for each result reached by one recipe, however many tools give it. The **Plugins** page opens it under each tool that uses it, and `alphalattice search docs "VaR"` answers with it, as it does when asked by the number's name or in a person's own words. [value-at-risk](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/value-at-risk.json) is the one to copy, and [`methods.py`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/knowledge/methods.py) says each field.
 
 - **Give it an `id`,** which is its file's name. A tool's declaration, another record and a question name it by that, so it stays when the words change.
 - **Write it in both languages,** as a professional report would say it.

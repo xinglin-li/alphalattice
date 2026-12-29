@@ -1,8 +1,49 @@
 # AlphaLattice release notes
 
-Last checked: 2026-12-28 against 0.3.3
+Latest released version: [0.3.3.1](#0331). Earlier measurements describe their own versions.
 
-Latest released version: [0.3.3](#033). Earlier measurements describe their own versions.
+## 0.3.3.1
+
+**AlphaLattice 0.3.3.1 answers your first question. Install it, open an empty folder, ask how a share has done, and the answer comes with its figures.**
+
+**One rule has changed, so read this first: asking is the yes.**
+- Up to 0.3.3, AlphaLattice asked once before it read anything from the network. Now a question that names its companies, funds or indexes is itself the yes to read their public data, for that question alone: daily prices from Yahoo Finance and, where it asks what a company has reported or filed, that company's reported figures and its list of filings from the SEC.
+- What goes out is the names, symbols and dates of the question. The permission is not saved, and no daily update or background work runs on it. The answer says what was read.
+- A network you turned off stays off, and so does one where you had answered no. A first use, a whole list, the daily update, a source that needs a key and anything of yours that would be sent out are asked as before.
+- To stop all of it, tell your agent to turn AlphaLattice's network off. It stays off until you turn it on again.
+- [Privacy](privacy.md) says what leaves your computer, to whom, when nothing does, and how to turn it all off.
+
+0.3.3 promised this and did not keep it on Claude Code: the agent searched the web instead, or was refused and sent you to a terminal. A slow first start could also leave a whole session without our tools.
+
+**Your first question.**
+- Your agent now learns at the start of a session what AlphaLattice is for, and shows five tools from the start: a share's course, a comparison, how names move together, a range ahead, and `search_docs`.
+- A question about a share, a fund or an index opens its own folder and answers. Nothing is set up first, and nothing is asked first.
+- Where something is still asked, your yes is passed on in one step. Before, an agent could be refused many times while it relayed it.
+- The first start may take its time. Before, one slower than about three seconds broke every tool of that session.
+
+**One line installs it, one command starts it.**
+- On Windows: `irm https://alphalattice.dev/install.ps1 | iex`. On a Mac or Linux: `curl -LsSf https://alphalattice.dev/install.sh | sh`. It brings everything it needs, asks nothing, and replaces an older version only when nothing of it runs.
+- Then `alphalattice serve` in a new, empty folder makes the workspace there and opens the Workbench. Before, this took a command of some twenty lines.
+- The [install page](install.md) and the [upgrade page](upgrading.md) now hold the steps of a user alone.
+
+**Ask the product about itself.**
+- The tool `lookup` is now called `search_docs` (`alphalattice search docs "..."`), and it reads the documents too, in English and Chinese. Your agent finds the page that answers "what can this do" or "where is my data kept", quotes it and gives its address.
+- Every guide your agent reads begins with where to ask.
+- The documents answer what a newcomer asks first: whom it is for, which computers it runs on, whether a business may use it, what it does about other markets, and [whether it beats an index fund](https://alphalattice.dev/docs/guide/index-fund/). It needs an Apple silicon Mac; an Intel Mac cannot install it.
+
+**Mended.**
+- The backup before each day's update no longer grows with the days. On a small workspace it read 12.5 GB on day 14 in 0.3.3 and reads 1.0 GB now; 0.3.2 has the same fault. No data was at risk.
+- A day's update no longer waits for the backup of the one before it, so a question about its progress is answered within seconds.
+- A first use that was interrupted during its first update goes on. Before, its next step was refused and named itself again.
+- A review of filings goes on after AlphaLattice restarts. Before, its own folder could be taken for a changed one, and the review stopped there.
+- A plan asked for while that day's update is running is answered with that update. Before, it could say the update had changed.
+- Two agents that save the same report's name at the same moment on Windows both get their file.
+- A research log names each step by what it did, and every row says something when it is opened.
+
+**Known limits.**
+- In VS Code, Cursor and DeepSeek Harness your agent works through AlphaLattice's commands: setup does not connect its tools there yet. 0.3.4 does.
+- A company that moved its figures to a second number at the SEC is still read under one of them. 0.3.4 mends it.
+- After a backup that failed, the next day's update takes it again first. Until it ends, a question about that update's progress can take half a minute or ask you to try again. Nothing is lost. 0.3.4 mends it.
 
 ## 0.3.3
 
@@ -296,7 +337,7 @@ You talk to Claude Code or Codex as before. What your agent finishes now stands 
 - A filing larger than 20 MB is not read, and the report names the company.
 - The longer notes on a filing, which open under a headline, may still be in English in a Chinese report.
 
-0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-0216).
+0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0216).
 
 **For those who build on it**
 
@@ -432,7 +473,7 @@ This release is about reaching the end, and it is not faster than 0.2.15. The ne
 
 **On PyPI,** the project page now shows its pictures, and its links open the release you are looking at.
 
-0.2.15.2 opens a 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-02151).
+0.2.15.2 opens a 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-02151).
 A finished 0.2.15 or 0.2.15.1 workspace opens in place, and its next daily update runs without replanning or retraining.
 
 ## 0.2.15.1
@@ -442,7 +483,7 @@ A finished 0.2.15 or 0.2.15.1 workspace opens in place, and its next daily updat
 - Your yes to the daily question now covers both things it asks for, the network and the default SEC budget. 0.2.15's notes said the Daily no longer asks again for SEC filings; that held only when the agent had recorded your yes for each one, and otherwise the next Daily asked again. A workspace that already holds your yes needs nothing from you.
 - Your answer about who reads the filings counts in whatever language the agent asked you. Before, an agent that asked in Chinese could have your answer refused, and first use stopped there.
 
-0.2.15.1 opens a 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](upgrading.md#upgrade-from-0215). The measurements in the 0.2.15 notes below were taken with 0.2.15.
+0.2.15.1 opens a 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0215). The measurements in the 0.2.15 notes below were taken with 0.2.15.
 
 ## 0.2.15
 
@@ -461,7 +502,7 @@ These runs used the 0.2.15 release candidate on 2026-12-21, for the trade date 2
 Memory: read with one sampler on both versions, first use's peak committed memory is no higher than 0.2.14's (9.59 GB against 9.57 GB), and 0.2.15 keeps it within the Host's 10 GB budget by starting only the study workers that fit beside what the Host already holds; this release's measured first use peaked at 7.44 GB of sampled resident memory with Claude Code. 0.2.14's table printed 5.2 GB and 4.9 GB from a reading whose records are gone.
 
 AlphaLattice 0.2.15 opens a 0.2.14 or 0.2.13 data root and research workspace in place.
-See [Upgrading](upgrading.md#upgrade-from-0214) for the steps.
+See [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0214) for the steps.
 
 ### What changed for you
 
@@ -534,7 +575,7 @@ See [Upgrading](upgrading.md#upgrade-from-0214) for the steps.
 These runs used release-candidate builds of 0.2.14, online, in a new folder, with no outside help, one host at a time on a machine also running other work (processors 29 to 38% busy on average). Both hosts keep their reasoning effort as shipped.
 
 AlphaLattice 0.2.14 opens a 0.2.13 or 0.2.12 data root and research workspace in place.
-See [Upgrading](upgrading.md#upgrade-from-0213) for the steps.
+See [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0213) for the steps.
 
 ### What changed for you
 
@@ -601,7 +642,7 @@ See [Upgrading](upgrading.md#upgrade-from-0213) for the steps.
 These runs used release-candidate builds of 0.2.13, online, in a new folder, with no outside help. Choose Claude Code with Haiku for speed, or Codex with GPT-6 Luna for price; both keep their reasoning effort as shipped.
 
 AlphaLattice 0.2.13 opens a 0.2.12 or 0.2.11 data root and research workspace in place.
-See [Upgrading](upgrading.md#upgrade-from-0212) for the steps.
+See [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212) for the steps.
 
 ### What changed for you
 
@@ -686,7 +727,7 @@ Both runs ended with the committee's PROCEED_WITH_NOTES. In run 1, three Analyst
 - Evidence still parses each SEC filing twice, once for the download summary and once for the reviewed document, about 50 s of a first day. Combining them changes stored seals, so it waits for 0.2.13.
 - This release's full-scale runs used Claude Code. The Codex run was not repeated; 0.2.10's notes give its last measurement.
 
-**Upgrade in place.** 0.2.12 opens a 0.2.11 or 0.2.10 data root and workspace as they are; no data moves. Stop the old Host, install 0.2.12, and start it on the same workspace; see [Upgrading](upgrading.md#upgrade-from-0211).
+**Upgrade in place.** 0.2.12 opens a 0.2.11 or 0.2.10 data root and workspace as they are; no data moves. Stop the old Host, install 0.2.12, and start it on the same workspace; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0211).
 
 ## 0.2.11
 
@@ -733,7 +774,7 @@ The run ended with 80 positions and the committee's PROCEED_WITH_NOTES. AlphaLat
 - This release's full-scale run used Claude Code. The Codex run was not repeated; 0.2.10's notes give its last measurement.
 - When Claude Haiku waits on a subagent, it can schedule its next check later than needed; in this run that idled about 9 minutes of the 40.7.
 
-**Upgrade in place.** 0.2.11 opens a 0.2.10 data root and workspace as they are; no data moves. Stop the 0.2.10 Host, install 0.2.11, and start it on the same workspace; see [Upgrading](upgrading.md#upgrade-from-0210).
+**Upgrade in place.** 0.2.11 opens a 0.2.10 data root and workspace as they are; no data moves. Stop the 0.2.10 Host, install 0.2.11, and start it on the same workspace; see [Upgrading](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0210).
 
 ## 0.2.10
 

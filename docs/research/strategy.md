@@ -5,21 +5,21 @@ Run a rule day by day over the past and test whether it beats its list.
 Describe what to buy and when to trade. Your agent writes the rule as one Python file. AlphaLattice runs it day by day over the past, beside holding the whole list in equal parts, and tests whether the lead is significant.
 
 ```text
-Does buying the 35 stocks that rose most over the past year, always fully invested, beat holding the whole list?
+Does buying the 20 stocks that rose most over the past year, and selling each once it drops out of the first 20, beat holding the whole list?
 ```
 
 ![Results by year: the lead, the strategy's return and the return of the equal-weight benchmark.](../assets/research-years-dark.webp)
 
-This rule beat the benchmark in six years of eight and led by 8.1 points a year. It still failed its test. [Your first study](../examples/momentum-trials.md) shows why, step by step.
+This rule beat the benchmark in seven years of eight and led by 15.7 points a year. It still failed its test. [Your first study](../examples/momentum-trials.md) shows why, step by step.
 
 ## Rules you can set
 
 | Rule | For example |
 | --- | --- |
-| What to buy | The 35 stocks that rose most over the past year |
+| What to buy | The 20 stocks that rose most over the past year |
 | When to trade | Every day, week or month |
-| When to sell | Once a stock drops out of the first 70 |
-| Largest share | No stock above 6% |
+| When to sell | Once a stock drops out of the first 40 |
+| Largest share | No stock above 5% |
 | Cash | Keep half in cash while the market is rough |
 | The list | [An index, an industry or companies you name](lists.md) |
 

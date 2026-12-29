@@ -1,6 +1,6 @@
 # Ask the data in SQL
 
-One read-only query over the prices, companies, index members, filings and figures on your computer.
+One read-only query over the prices, factor values, companies, index members, filings and figures on your computer.
 
 ```text
 How many companies on my list are in each sector?
@@ -35,6 +35,7 @@ These are the first five rows from the example workspace.
 | `member` | A company's time in an index |
 | `filing` | An SEC filing |
 | `figure` | A reported figure and its period |
+| `factor` | A company's factor values on a trading day, as this workspace uses them |
 
 Your own past studies can be queried too. Data you add from another source stands in tables of its own.
 

@@ -18,7 +18,7 @@ Without the correction, the t value would be 2.0, and the result would look sign
 
 The further the t value is from zero, the harder the mean is to put down to chance. The longer the returns look ahead, the fewer separate periods the sample holds, and with few of them the test still passes too often.
 
-## In the English example
+## In the example
 
 In the example workspace, the strongest of 53 factors for the next month's return had a t value of 2.71, against a threshold of 3.71.
 

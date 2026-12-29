@@ -18,7 +18,7 @@ The portfolio's volatility is 21.8%. The second stock holds half of the money an
 
 Compare each share of risk with its weight. A company or sector whose share of risk is far above its weight drives the portfolio. The model sees only sectors, so two companies of different sectors that depend on the same business look more independent than they are.
 
-## In the English example
+## In the example
 
 In the example workspace, one sector holds 28.6% of the money and carries 44.7% of the risk. Movements shared across stocks account for 94% of the portfolio's variance.
 

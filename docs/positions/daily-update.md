@@ -16,7 +16,9 @@ After one yes, AlphaLattice updates prices each trading day while it runs, and t
 ## Limits
 
 - The update starts about two hours after the close, around 18:00 Eastern Time, once the day's prices are complete.
-- AlphaLattice has to be running, and your agent app may be closed. Nothing is updated while the computer is off.
+- AlphaLattice has to be running, and your agent app may be closed.
+- If the computer is asleep at that time, the update begins once it wakes. If it was off, tell your agent: "Bring my positions up to date." One update works out every trading day that was missed.
+- Positions finished after the market has opened for them are marked as not in time, and do not count in [how the strategy has done since it began](https://alphalattice.dev/docs/positions/own-strategy/#watch).
 - Say "stop the daily update" at any time, or turn it off in **Settings**.
 - An update changes research positions only. It places no order.
 

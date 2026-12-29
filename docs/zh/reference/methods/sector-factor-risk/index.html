@@ -52,7 +52,7 @@
 <p>组合波动率为 21.8%。第二只股票只占一半资金，却承担了 63% 的风险。</p>
 <h2 id="verdicts">结果怎样判读<a class="headerlink" href="#verdicts" title="Permanent link">#</a></h2>
 <p>把每项风险占比与其权重对照。风险占比明显高于权重的公司或行业，主导着组合的波动。模型只识别行业，因此业务相互依赖、但分属不同行业的公司，看起来会比实际更独立。</p>
-<h2 id="examples">中文示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<h2 id="examples">示例中的结果<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
 <p>示例工作区中，风险最集中的行业占组合权重的 28.6%，承担了 44.7% 的风险。组合方差中有 94% 来自股票之间的共同变动。</p>
 <h2 id="calculation">计算方法<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>先把每只股票的日对数收益率除以自身随时间变化的波动率，截去极端值并减去均值。每个行业的平均值作为一个因子，个股偏离行业的部分作为自身风险。两者均用 504 个交易日估计，再按当前波动率还原。</p>
@@ -84,7 +84,7 @@
 book_risk(model: FactorIdiosyncraticRiskSurface, weights: NDArray[np.float64]) -&gt; BookRisk</code></pre>
 <div class="nextcards"><a href="../worst-days-and-months/"><small>上一页</small>单日大跌与最差月份</a><a class="after" href="../past-falls/"><small>下一页</small>历史下跌情景</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">中文示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#verdicts">结果怎样判读</a><a href="#examples">示例中的结果</a><a href="#calculation">计算方法</a><a href="#notes">说明与限制</a><a href="#in-alphalattice">在 AlphaLattice 中使用</a><a href="#python">用 Python 计算</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

@@ -2,7 +2,7 @@
 
 AlphaLattice 由几个部分组成。本地 Web 工作台和命令行经过同一批负责计算、权限、任务和发布的模块。外部的 Claude Code 或 Codex 智能体负责解释证据、提出选择，角色卡本身不增加任何权限。
 
-研究步骤由[智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md)负责，[需要你决定的选择](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)列在其中。
+[智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md)为每个研究步骤指明对应的页面，并列出[需要你决定的选择](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)。
 
 ## 每一部分由谁负责
 

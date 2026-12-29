@@ -27,6 +27,7 @@ When gaps did close, the answer also says how many trading days they took to hal
 
 - Choose the two names before you look at their prices. Out of twenty pairs, about one looks right by chance. The answer counts the pairs tried in the same piece of work.
 - The two need 756 trading days in common, about three years. A new workspace may hold less for the companies on its list, and then the answer says how much is missing.
+- The two may be [listed in different markets](compare.md#markets), such as 0700.HK and TCEHY. Their prices are then compared in US dollars.
 - It is a test of the past. It gives no trade and allows for no trading costs.
 
 ## Ask next

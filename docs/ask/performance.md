@@ -41,11 +41,30 @@ Both answers come from the example workspace.
 
 Name up to five stocks, sectors or strategies at once.
 
+## Quotes from other markets
+
+```text
+Where did 0700.HK close last?
+```
+
+Ask by the symbol, and you get the price of the last complete day, in the market's own money and with its date:
+
+| Market | Symbols such as |
+| --- | --- |
+| Hong Kong | 0700.HK |
+| Shanghai and Shenzhen | 600519.SS, 000001.SZ |
+| London and Tokyo | VOD.L, 7203.T |
+| Cryptocurrencies | BTC-USD, whose day ends at midnight UTC |
+| Currencies | EURUSD=X, an indicative rate |
+| Futures | ES=F, a chain of several contracts |
+
+These can be asked about since 0.3.4. Two shares from different markets [can be compared](compare.md#markets). Cryptocurrencies, currencies and futures give a quote alone. None of them can be tested or held by a strategy yet.
+
 ## Limits
 
 - It describes the past and forecasts nothing. For the next days, ask [how far it may move](range.md).
 - Under 63 trading days, a return says little, and the answer tells you so.
-- A company outside your lists is fetched from Yahoo Finance when you ask, if the workspace may use the network.
+- A company outside your lists is fetched from Yahoo Finance when you ask, unless you turned the network off. When Yahoo has a temporary failure, Market History can answer a price-only question about US shares if it covers the full period. It provides up to 100 sessions, with the last regular-session trade as the close and the price available the following morning. Returns exclude dividends.
 
 ## Ask next
 

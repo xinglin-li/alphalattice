@@ -75,7 +75,7 @@
 <td>The t value is above the threshold, but the backtest applied today’s companies to past years.</td>
 </tr>
 <tr>
-<td><strong>Not beyond earlier files</strong></td>
+<td><strong>Explained by earlier ones</strong></td>
 <td>The t value is above the threshold, but strategies tested earlier already explain the lead.</td>
 </tr>
 <tr>
@@ -84,8 +84,8 @@
 </tr>
 </tbody>
 </table>
-<h2 id="examples">In the English example<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
-<p>In the <a href="../../../examples/momentum-trials/">first study</a>, the best of eight versions led by 8.11 points a year with a standard error of 4.89 points. Its t value of 1.66 is below the threshold of 2.54, so it failed.</p>
+<h2 id="examples">In the example<a class="headerlink" href="#examples" title="Permanent link">#</a></h2>
+<p>In the <a href="../../../examples/momentum-trials/">first study</a>, the best of eight versions led by 15.71 points a year with a standard error of 6.21 points. Its t value of 2.53 is below the threshold of 2.54, so it failed.</p>
 <h2 id="calculation">The calculation<a class="headerlink" href="#calculation" title="Permanent link">#</a></h2>
 <p>The annualized lead is the average daily difference between the strategy and its equally weighted list, over 252 sessions a year. Both are measured after trading costs.</p>
 <p><strong>Annualized lead</strong></p>
@@ -170,7 +170,7 @@ for files, cutoff in enumerate(cutoffs, start=1):
     print(files, f"{cutoff:.5f}", f"{statistic:.5f}", f"{cutoff * error:.2f}")</code></pre>
 <pre class="highlight"><code class="language-text">1 1.71387 1.71519 2.71
 2 2.06240 1.71519 3.26</code></pre>
-<pre class="highlight"><code class="language-python">lead(strategy: FloatArray, held_list: FloatArray) -&gt; Lead
+<pre class="highlight"><code class="language-python">lead(strategy: FloatArray, held_list: FloatArray, *, annual_sessions: float = 252.0) -&gt; Lead
 added_needs(found: Lead, adds: Lead, files: int, sessions: int) -&gt; float
 word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays_members: bool, together: int = 21) -&gt; Word</code></pre>
 <p>After one test, the t value of 1.71519 is just above the threshold of 1.71387. After two tests the threshold rises to 2.06240, and the same t value falls below it.</p>
@@ -183,7 +183,7 @@ word(found: Lead | None, files: int, sessions: int, *, adds: Lead | None, todays
 </ul>
 <div class="nextcards"><a href="../../../methods/glossary/"><small>Previous</small>Glossary</a><a class="after" href="../block-error/"><small>Next</small>Block standard error of the mean</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#verdicts">How to read the result</a><a href="#examples">In the English example</a><a href="#calculation">The calculation</a><a href="#notes">Notes and limits</a><a href="#in-alphalattice">In AlphaLattice</a><a href="#python">In Python</a><a href="#sources">Sources</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#verdicts">How to read the result</a><a href="#examples">In the example</a><a href="#calculation">The calculation</a><a href="#notes">Notes and limits</a><a href="#in-alphalattice">In AlphaLattice</a><a href="#python">In Python</a><a href="#sources">Sources</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

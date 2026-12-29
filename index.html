@@ -67,7 +67,7 @@
 </header>
 <main id="main">
   <section class="hero" aria-labelledby="heading">
-    <p class="kicker"><span>A quant lab for your AI agent</span><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">New in 0.3.3<svg><use href="#chevron"/></svg></a></p>
+    <p class="kicker"><span>A quant lab for your AI agent</span><a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md">New in 0.3.3.1<svg><use href="#chevron"/></svg></a></p>
     <h1 id="heading"><span>You ask the question.</span> <span>Your agent runs the research.</span></h1>
     <p class="lead">Try enough strategies and one will look good by chance. AlphaLattice checks whether it was skill or luck, and keeps every step on record. Works in Claude Code and Codex.</p>
     <div class="actions">
@@ -136,17 +136,23 @@
   </section>
   <section class="setup" id="start" aria-labelledby="startHeading">
     <h2 id="startHeading">Install, then ask.</h2>
-    <div class="hosts" role="group" aria-label="Choose an app"><label><input type="radio" name="host" value="codex" checked><span>Codex</span></label><label><input type="radio" name="host" value="claude"><span>Claude Code</span></label></div>
+    <div class="hosts" role="group" aria-label="Choose an app"><label><input type="radio" name="host" value="codex" checked><span>Codex</span></label><label><input type="radio" name="host" value="claude"><span>Claude Code</span></label><label><input type="radio" name="host" value="terminal"><span>Terminal</span></label></div>
     <ol class="messages" id="codex">
-      <li><p>Open a new, empty folder in Codex and send this message.</p><div><code>Set up AlphaLattice in this folder as "For AI agents" in the README of https://github.com/xinglin-li/alphalattice says.</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
-      <li><p>Once Codex confirms setup, <b>start a new session in the same folder</b>. Trust the folder if prompted, then ask. A question about a US stock needs no list and nothing prepared.</p><div><code>How has Rocket Lab done this year?</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
+      <li><p>Run these two commands in a terminal, or give them to Codex and ask it to run them.</p><div><code>codex plugin marketplace add xinglin-li/alphalattice</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
+      <li><div><code>codex plugin add alphalattice@alphalattice-tools</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
+      <li><p>Open a new, empty folder in Codex, <b>start a new session there</b> and ask. A question about a US stock needs no list and nothing prepared.</p><div><code>How has Rocket Lab done this year?</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
     </ol>
     <ol class="messages" id="claude" hidden>
       <li><p>Open a new, empty folder in Claude Code (2.1.275 or later) and send these in order.</p><div><code>/plugin install alphalattice --marketplace xinglin-li/alphalattice</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
       <li><div><code>/alphalattice:start</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
       <li><p>If Claude Code gives you a terminal command after the second message, run it in this folder first. Then ask: a question about a US stock needs no list and nothing prepared.</p><div><code>How has Rocket Lab done this year?</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
     </ol>
-    <p class="terms">Needs <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>, a free installer. We support Windows; on macOS and Linux, we’ve tested installation and an offline first run. For a reviewed portfolio, ask “Positions for December 22, 2026, reviewed.” On the Nasdaq-100, that first use took 9.6 minutes and $0.48 with Claude Code (Haiku), and 17.0 minutes and $0.15 with Codex (GPT-6 Luna), measured on 0.3.3.</p>
+    <ol class="messages" id="terminal" hidden>
+      <li><p>Windows, in PowerShell</p><div><code>irm https://alphalattice.dev/install.ps1 | iex</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
+      <li><p>Mac and Linux</p><div><code>curl -LsSf https://alphalattice.dev/install.sh | sh</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
+      <li><p>Open a new terminal, go into a new, empty folder and start it. The Workbench opens in your browser.</p><div><code>alphalattice serve</code><button type="button" data-copy><svg aria-hidden="true"><use href="#copyIcon"/></svg><span>Copy</span></button></div></li>
+    </ol>
+    <p class="terms">The two plugins need <a href="https://docs.astral.sh/uv/getting-started/installation/" target="_blank" rel="noreferrer">uv</a>, a free installer; the line for a terminal brings it. We support Windows; on macOS and Linux, we’ve tested installation and an offline first run. For a reviewed portfolio, ask “Positions for December 22, 2026, reviewed.” On the Nasdaq-100, that first use took 9.6 minutes and $0.48 with Claude Code (Haiku), and 17.0 minutes and $0.15 with Codex (GPT-6 Luna), measured on 0.3.3.</p>
     <p id="copied" role="status"></p>
   </section>
 </main>

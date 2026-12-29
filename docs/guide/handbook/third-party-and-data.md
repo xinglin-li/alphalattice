@@ -1,13 +1,17 @@
 # Downloads, data sources and terms
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
-
 AlphaLattice is Apache-2.0. Software, models and data retain their terms; [NOTICE](https://github.com/xinglin-li/alphalattice/blob/main/NOTICE) lists included material and separately installed model licenses.
+
+## Commercial use
+
+Yes. The Apache-2.0 license lets anyone use AlphaLattice for commercial work, change it and pass it on, free of
+charge, as long as the license and its notices stay with it. It gives no right to the data. Yahoo Finance and
+every other source have their own terms, which may not allow commercial use, so read them first.
 
 ## Network and installation
 
-The [agent guide](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md) owns first-use authority and [your choices](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides). Acquisition starts closed; `ALPHALATTICE_NETWORK_DISABLED=1` forces it offline; calculations stay offline. Installation's `--network` consent is separate from workspace authority, and the override still holds the download offline. Local import accepts held pinned files.
+The [agent guide](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md) owns first-use authority and [your choices](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides). Acquisition starts closed, except that a [question that names its companies](privacy.md#a-question-that-names-its-companies) reads their public data for that question alone; `ALPHALATTICE_NETWORK_DISABLED=1` forces it offline; calculations stay offline. Installation's `--network` consent is separate from workspace authority, and the override still holds the download offline. Local import accepts held pinned files.
 
-Each outbound request has a timeout and a source-specific list of HTTPS hosts. When a request follows a redirect, it checks the new destination before connecting. The list covers the existing Yahoo Finance, Wikipedia, SEC EDGAR, and Hugging Face sources, including the Hub's file-delivery hosts. The product's local Host remains reachable while outbound networking is disabled.
+Each outbound request has a timeout and a source-specific list of HTTPS hosts. When a request follows a redirect, it checks the new destination before connecting. The list covers Yahoo Finance, Market History, Wikipedia, SEC EDGAR, and Hugging Face sources, including the Hub's file-delivery hosts. The product's local Host remains reachable while outbound networking is disabled.
 
 ## Local retrieval models
 
@@ -26,11 +30,17 @@ The US profile uses `yfinance`, USD, the `XNYS_XNAS` calendar and split-adjusted
 
 | Acquired | Provider call | Timing |
 | --- | --- | --- |
-| Daily OHLCV, adjusted-close observations and corporate actions are acquired for admitted listings. The same provider serves requests for other US-listed symbols when it has data for them. | `yfinance.Ticker(...).history(...)` supplies observations and adjustment history. | The Host fetches during preparation and maintenance, or when asked for a symbol whose prices are missing. The workspace must allow network access. |
+| Daily OHLCV, adjusted-close observations and corporate actions are acquired for admitted listings. The same provider serves requests for other US-listed symbols when it has data for them. | `yfinance.Ticker(...).history(...)` supplies observations and adjustment history. | The Host fetches during preparation and maintenance, or when asked for a symbol whose prices are missing. Preparation and maintenance need the workspace's network; a question that names the symbol is enough for its own prices, unless you have turned the network off. |
 | SPY prices and adjustment history provide the market reference. | The market-reference maintainer uses the same provider. | Acquisition occurs in maintenance, when the SPY reference is refreshed. |
 | Current Sector labels use `sector` and `sectorKey`. | `yfinance.Ticker(...).get_info()` supplies the labels. | Acquisition occurs when the Sector reference is absent or its refresh is due. |
 
 Yahoo's own terms apply to the data. Observations are stored in your workspace. Sector labels are current observations rather than historical GICS. Current membership and historical backfill do not establish a survivorship-free point-in-time universe.
+
+## Market History
+
+When Yahoo Finance temporarily fails on a price question about US shares, the Host sends the requested symbol, and nothing else, to `getmarkethistory.com`. A question that names the share is enough for this, as it is for Yahoo; with the network off, nothing is sent.
+
+This keyless request retrieves up to 100 recent daily bars. The Host keeps their closes separately. A close is the last regular-session trade, can differ from the official close by a few tenths of a percent, and arrives the following morning. [Market History's data terms](https://getmarkethistory.com/docs/can-i/) allow storage and private research. Raw data may not be redistributed.
 
 ## Wikipedia membership
 
@@ -48,11 +58,13 @@ Records keep the URL, retrieval time, response hash and membership evidence. Wik
 
 ## SEC EDGAR filings
 
-Admitted live Evidence uses `httpx` to read `https://www.sec.gov/files/company_tickers.json`, `https://data.sec.gov/submissions/CIK<10-digit-CIK>.json` and selected bodies under `https://www.sec.gov/Archives/edgar/data/`. A search of filings (`evidence search`) reads the SEC's own full-text search at `https://efts.sec.gov/LATEST/search-index`, with the phrases, dates and company numbers of your question in the address, and each found filing's header; `evidence quote` reads at most 25 of those filings. Explicit XBRL requests use `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`.
+Admitted live Evidence uses `httpx` to read `https://www.sec.gov/files/company_tickers.json`, `https://data.sec.gov/submissions/CIK<10-digit-CIK>.json` and selected bodies under `https://www.sec.gov/Archives/edgar/data/`. A later review first asks the SEC's own full-text search, by company number and date, which of its companies filed since their lists were last read, and reads the lists of those companies only. A search of filings (`evidence search`) reads the same full-text search at `https://efts.sec.gov/LATEST/search-index`, with the phrases, dates and company numbers of your question in the address, and each found filing's header; `evidence quote` reads at most 25 of those filings. Explicit XBRL requests use `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`.
+
+A company that moves under a new parent or to another state files under a new number, and its earlier years stay under the old one. The [list of such moves](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/evidence/alternative_evidence/sources/issuer-successions.json) ships with the release, each with its day and the SEC's notice, and the company's figures, reports and filing searches follow it: ExxonMobil's years before July 2026 are its own. The list comes from the 1,500 largest companies of the SEC's ticker file; a move it lacks leaves that company's earlier years out. The review of a day's filings reads each number the company used in its 30 days.
 
 Requests use the [project's declared SEC contact](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json). An operator who needs a different contact can set `SEC_USER_AGENT` to a contact containing `@`. Requests to the SEC start at most five per second, with at least 0.2 seconds between starts; the limit applies per host across all clients in one process. Response and attempt caps, delayed retries for 429 and server errors, and allowed-path checks apply.
 
-Live admission requires source consent and workspace network authority. Otherwise Evidence uses its recorded package offline. Reused filings require no fresh acquisition. A review takes the filings the SEC had accepted by its reading cutoff. AlphaLattice grants no license to user-supplied official documents.
+Live admission requires source consent and workspace network authority. The SEC's list of a company's filings and its file of reported figures are read when a question names the company and asks what it has reported or filed; the text of a filing is not. Otherwise Evidence uses its recorded package offline. Reused filings require no fresh acquisition. A review takes the filings the SEC had accepted by its reading cutoff. AlphaLattice grants no license to user-supplied official documents.
 
 ## Cost and scope
 

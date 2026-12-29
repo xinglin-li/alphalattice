@@ -1,6 +1,4 @@
 # Add your agent app
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
-
 AlphaLattice runs inside the agent app a person already uses. Each app is one file that says how
 that app works. Adding one is writing its file: no Python, and no list of names to extend. This
 page is for the person, or the agent, who adds an app.
@@ -15,7 +13,7 @@ seven lines. [Claude Code's file](https://github.com/xinglin-li/alphalattice/blo
 has 83 and [Codex's](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/codex.json) 157,
 because setup also writes into their settings and reads their token use.
 
-Write a new app's file in a [source checkout](getting-started.md#first-run-from-a-source-checkout).
+Write a new app's file in a [source checkout](https://github.com/xinglin-li/alphalattice/blob/main/CONTRIBUTING.md#first-run-from-a-source-checkout).
 Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any agent that
 reads `AGENTS.md` and runs shell commands can use the general one, `--host agent`.
 
@@ -43,6 +41,7 @@ Save this as `my-agent.json`, the file's name being the app's id:
   "title": "My Agent",
   "session_variable": "MY_AGENT_SESSION_ID",
   "configuration": ".my-agent/settings.json",
+  "first_request": {"guidance": "unmeasured", "tools": "unmeasured"},
   "follow": "on My Agent, run this command in the foreground with --max-wait 90 and act on its printed answer; at its cap, run the continuation it prints"
 }
 ```
@@ -54,6 +53,10 @@ Save this as `my-agent.json`, the file's name being the app's id:
 | `session_variable` | The environment variable that holds the session's id. |
 | `configuration` | The app's settings file inside the project. Setup leaves its mark in that file's folder. For an app that declares `setup`, `toml` or `server`, it also writes its own entries into that file and keeps every other setting. |
 | `follow` | How this app waits for long work, in one sentence the agent reads with each wait. Name the longest a command may run there, and set `--max-wait` below it. The work goes on when a wait ends. |
+
+The first request entry records how the model gets the guide and tool definitions, and the
+app version used to check them. Use `unmeasured` when there is no recording. If the app
+needs a project patch to load the tools, give its path.
 
 Without `start_member`, the one agent does each specialist's part itself. Step 4 below is the first
 use that shows the whole run, from the question to the reviewed report.
@@ -77,14 +80,118 @@ Leave out what the app does not do. Each field adds one thing:
 | `continuation` | A helper's card is read only when a session starts: the command that opens a new session in the folder. |
 | `home_variable`, `default_home`, `session_directory` | The app keeps its settings and its sessions' records in a home folder: the variable that moves it, its usual name, and the records' folder inside it. |
 | `local_settings` | It has a second settings file in the project for this computer alone. |
+| [`patch`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/deepseek-harness.json) | Setup writes a Cordis project patch. DeepSeek Harness uses `cordis` with the path recorded for the first request. |
 | `setup`, `toml` | Setup has to write into the app's settings file. Follow Claude Code's file (JSON) or Codex's (TOML). |
 | `provider`, `telemetry`, `usage_channel`, `producer_id`, `exporter_fields` | The app exports its token use by OpenTelemetry, and the person may want it shown. |
 | `supports_wake`, `wake_transport`, `queue_reach`, `rollout` | Another program can put a line into a running session, so the Host can wake it when work ends. |
+
+An app can set `display_message` to a message catalog ID to choose its Workbench name.
+The app's message IDs must name bilingual messages that take no arguments.
+The optional `behavior` object inherits the settings in `agent.json`. A client name that
+matches no declared app uses the same generic settings.
+
+- `windows_server_start` is the message for starting a Host from the app's MCP server.
+  `windows_loopback_failure` is the corresponding loopback refusal.
+  `windows_shell_precedence` identifies an outer shell when multiple session variables are set.
+- `mcp_client_prefixes` identifies reported MCP client names. `mcp_session_tools` enables
+  session-tagged MCP requests. `native_answers`, `helper_sessions`, and
+  `track_session_requests` describe the app's retained session records.
+  Set `track_session_requests` for an app that declares `supports_wake`. The Host uses
+  it to settle a wake when that session has already read the result.
+  `streams_shell_output` says whether the app shows a shell command's output before it exits.
+- `workspace_binding` permits a workspace-held binding when the app cannot write its project mark.
+- `first_use_message`, `first_use_launch_message`, and `background_notice` select bilingual
+  guidance. `question_form` selects simple choices or choices with descriptions.
+- `usage_notice_form` selects whether a usage notice appears in the answer or on the
+  diagnostic stream. `skip_unobserved_goal_usage` omits an observation the app does not make.
+  `cached_input_in_total`, `usage_request_events`, and `usage_completion_events` describe
+  the recorded counts. `producer_aliases` recognizes earlier names in saved activity.
+- `noninteractive_mcp_hints` selects the tool annotations for clients that cannot ask
+  before a call. The Host still checks permission for the command.
 
 Every field and its type is in
 [`HostProfile`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/protocols/plugin_contract/agent_host.py).
 
 ## What we saw in each app
+
+The setup host selects the files for your app. An app that has no behavior declaration uses
+the general research session. The date records the verification shown in that row.
+
+| App | Setup host | Verified use | Date |
+| --- | --- | --- | --- |
+| aiassistant | `aiassistant` | No recorded verification | — |
+| aiderdesk | `aiderdesk` | No recorded verification | — |
+| amp | `amp` | No recorded verification | — |
+| antigravity-cli | `antigravity-cli` | No recorded verification | — |
+| antigravity-ide | `antigravity-ide` | No recorded verification | — |
+| augmentcode | `augmentcode` | No recorded verification | — |
+| bb | `bb` | No recorded verification | — |
+| bob | `bob` | No recorded verification | — |
+| Claude Code | `claude-code` | Setup files installed, Walked with a scripted model | 2026-12-27 |
+| codebuddy | `codebuddy` | No recorded verification | — |
+| codewhale | `codewhale` | No recorded verification | — |
+| Codex | `codex` | Setup files installed | 2026-12-27 |
+| commandcode | `commandcode` | No recorded verification | — |
+| continue | `continue` | Setup files installed | 2026-12-27 |
+| copilotcli | `copilotcli` | No recorded verification | — |
+| crush | `crush` | No recorded verification | — |
+| Cursor | `cursor` | Setup files installed | 2026-12-27 |
+| deepagents | `deepagents` | No recorded verification | — |
+| deepcode | `deepcode` | No recorded verification | — |
+| DeepSeek Harness | `deepseek-harness` | No recorded verification | — |
+| devin | `devin` | No recorded verification | — |
+| factorydroid | `factorydroid` | No recorded verification | — |
+| gajaecode | `gajaecode` | No recorded verification | — |
+| gitlabduo | `gitlabduo` | No recorded verification | — |
+| goose | `goose` | No recorded verification | — |
+| grokbuild | `grokbuild` | No recorded verification | — |
+| jcode | `jcode` | No recorded verification | — |
+| junie | `junie` | No recorded verification | — |
+| kilo | `kilo` | No recorded verification | — |
+| kimchi | `kimchi` | No recorded verification | — |
+| kimi-code | `kimi-code` | No recorded verification | — |
+| kiro | `kiro` | No recorded verification | — |
+| kiro-cli | `kiro-cli` | No recorded verification | — |
+| kiro-ide | `kiro-ide` | No recorded verification | — |
+| maki | `maki` | No recorded verification | — |
+| mimocode | `mimocode` | No recorded verification | — |
+| omp | `omp` | No recorded verification | — |
+| OpenCode | `opencode` | First use with a scripted model, Resumed after the app closed | 2026-12-27 |
+| Orca | Plugin | First use with a real model, Host continued after the app closed | 2026-12-26 |
+| pi | `pi` | No recorded verification | — |
+| pool | `pool` | No recorded verification | — |
+| qoder | `qoder` | No recorded verification | — |
+| qodercn | `qodercn` | No recorded verification | — |
+| qwencode | `qwencode` | No recorded verification | — |
+| reasonix | `reasonix` | No recorded verification | — |
+| roo | `roo` | No recorded verification | — |
+| rovodev | `rovodev` | No recorded verification | — |
+| tabnine | `tabnine` | No recorded verification | — |
+| theia | `theia` | No recorded verification | — |
+| trae | `trae` | No recorded verification | — |
+| vibe | `vibe` | No recorded verification | — |
+| VS Code | `vs-code` | No recorded verification | — |
+| warp | `warp` | No recorded verification | — |
+| xum | `xum` | No recorded verification | — |
+| zcode | `zcode` | No recorded verification | — |
+| zed | `zed` | No recorded verification | — |
+| zoocode | `zoocode` | No recorded verification | — |
+
+### First request after setup
+
+| App | Version | Where to ask | MCP tools |
+| --- | --- | --- | --- |
+| Claude Code | 2.1.358 | From the project guide | Absent from the recorded request |
+| Codex | 0.180.0 | From the project guide | In the first request |
+| Cursor | 3.29.15 | Unmeasured | Unmeasured |
+| DeepSeek Harness | 0.4.0-alpha.1 | From the project guide | From the project patch (`dsh --patch .dsh/alphalattice-mcp.patch.yml`) |
+| OpenCode | 2.6.7 | From the project guide | From the release boot |
+| VS Code | — | Unmeasured | Unmeasured |
+| Orca | 1.4.323 | From the app Orca launches | From the app Orca launches |
+
+Claude Code and Codex have AlphaLattice's tools from the plugin. In the other apps setup lists them in the
+app's settings in your project, such as `.cursor/mcp.json` for Cursor and `.mcp.json` for VS Code. DeepSeek
+Harness keeps no such settings in a project: your agent works by AlphaLattice's commands there.
 
 | App | What to know |
 |---|---|
@@ -93,7 +200,7 @@ Every field and its type is in
 | DeepSeek Harness | On Windows its sandbox cannot start the Host: approve the command it shows you, or run that command in your own terminal. It leaves a Low integrity label on a folder it has opened, and a Python inside that folder, such as a source checkout's own `.venv`, then cannot write your research records, outside the app too: install AlphaLattice outside the folder you open, or start it from there. |
 | Cursor | Its app declaration tells the agent to use `block_until_ms` for a long command and how to resume if it moves to the background. Cursor 3.29.15 moves commands to the background after 30 seconds unless the agent asks for longer. The command behavior was inspected in that version. A first-use run remains unverified. |
 | OpenCode | Three specialists may run only [AlphaLattice's own commands](#what-opencodes-cards-allow). Your own permission rules for folders and files hold for what a specialist reads and writes with its own tools; OpenCode does not hold what a shell command writes to them. Its shell ends what a finished command left running, so AlphaLattice's own server runs there as a command that OpenCode keeps going: it ends when OpenCode does, and the next session starts it again. A command that goes on beside comes back by itself and starts the agent's next turn, one of eleven minutes too. Setup lists AlphaLattice's tools in `.opencode/opencode.json`, beside the app's own. On 2026-12-27, with OpenCode 2.6.7 on Windows, a script in the model's place took a first use on the Nasdaq-100 there, from the sentence to the reviewed report, with each specialist in a session of its own. OpenCode was then closed, and the same conversation went on after it was opened again. Not run yet: a first use there with a real model, and OpenCode on macOS or Linux. |
-| Orca | It needs no file: it runs Claude Code and Codex in its own terminals, and each is set up as itself. On 2026-12-26, with Orca 1.4.323 on Windows, Claude Code ran a first use on the Nasdaq-100 in its terminal, from the sentence to the reviewed report, and the Workbench opened in Orca's browser by the launch link. The Host went on after the tab and Orca itself were closed. The same day we walked both agents there without a model: each kept its shell, its session's name and its helpers, and Orca's hooks went into their user settings and left the project's settings as setup wrote them. The first use ran without those hooks. A task on a plain folder works in that same folder. A task on a Git project gets a worktree of its own, and deleting the task deletes what was kept in it: setup and the opening question say so and name a lasting folder. Leave Orca's one server for all sessions off: AlphaLattice's finds its workspace by the folder it starts in, and refuses there by name. Not run yet: a first use with Codex there, Orca on macOS or Linux, and Orca's own window, since we drove it by its command line. |
+| Orca | It needs no file: it runs Claude Code and Codex in its own terminals, and each is set up as itself. On 2026-12-26, with Orca 1.4.323 on Windows, Claude Code ran a first use on the Nasdaq-100 in its terminal, from the sentence to the reviewed report, and the Workbench opened in Orca's browser by the launch link. The Host went on after the tab and Orca itself were closed. The same day we walked both agents there without a model: each kept its shell, its session's name and its helpers, and Orca's hooks went into their user settings and left the project's settings as setup wrote them. The first use ran without those hooks. A task on a plain folder works in that same folder. A task on a Git project gets a worktree of its own, and deleting the task deletes what was kept in it: setup and the opening question say so and name a lasting folder. Leave Orca's global server off. The AlphaLattice plugin offers its server to the agents you select and starts it in their project folder. Not run yet: a first use with Codex there, Orca on macOS or Linux, and Orca's own window, since we drove it by its command line. |
 
 ### What OpenCode's cards allow
 
@@ -122,7 +229,7 @@ finish its review. Tried on 2026-12-27 with OpenCode 2.6.7 on Windows.
 
 ## Check it, then try it
 
-Work in a source checkout with its [locked environment](getting-started.md#first-run-from-a-source-checkout).
+Work in a source checkout with its [locked environment](https://github.com/xinglin-li/alphalattice/blob/main/CONTRIBUTING.md#first-run-from-a-source-checkout).
 
 1. Check the file from wherever you wrote it. Nothing is installed.
 

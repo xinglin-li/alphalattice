@@ -18,7 +18,7 @@ Two stocks spread the risk only as well as 1.33 unrelated ones. If they moved in
 
 A number far below the count of holdings means that most of them move for the same reasons. Adding similar stocks hardly raises it. In a crash, correlations rise and the number falls just when it matters.
 
-## In the English example
+## In the example
 
 In the example workspace, the portfolio holds 114 companies. They spread the risk as well as 5.2 unrelated ones.
 

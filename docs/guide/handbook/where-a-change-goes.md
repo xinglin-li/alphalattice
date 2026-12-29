@@ -1,9 +1,7 @@
 # Where a change goes
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
-
 Find what you want to add or change, open the example, copy its form and run the check. This page is for the person, or the agent, who changes AlphaLattice. To use it, read the [request index](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/intents.md).
 
-A strategy, a model, a factor or a source of data of your own needs no change of the product: it stands in your workspace. Everything else is changed in a source checkout with its [locked environment](getting-started.md#first-run-from-a-source-checkout).
+A strategy, a model, a factor or a source of data of your own needs no change of the product: it stands in your workspace. Everything else is changed in a source checkout with its [locked environment](https://github.com/xinglin-li/alphalattice/blob/main/CONTRIBUTING.md#first-run-from-a-source-checkout).
 
 | To add or change | Where it stands | Copy | Run | What refuses a mistake |
 |---|---|---|---|---|

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 开始研究前，确认当前工作区及其已有内容。 | [workspace show](workspace-show.md) |  |
 | 查看工作区提供的市场数据视图与字段。 | [data show](data-show.md) |  |
-| 通过只读 SQL 获取有限行数的查询结果。 | [data ask](data-ask.md) |  |
+| 用一条只读 SQL 查询价格、因子值、公司、名单和公告，结果行数有限。 | [data ask](data-ask.md) |  |
 | 将市场数据查询结果写入 CSV 或 Parquet。 | [data take](data-take.md) |  |
 | 对带日期的记录依次执行分析步骤。 | [analyze table](analyze-table.md) | [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) |
 

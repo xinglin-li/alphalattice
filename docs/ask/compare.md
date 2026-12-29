@@ -39,6 +39,18 @@ The verdict uses every day the two share. If you name a starting day, the return
 
 You can compare two to five at once. The more you compare, the larger a lead each one needs.
 
+## Two shares in different markets
+
+```text
+Which returned more this year, 7203.T or Ford?
+```
+
+Name one share from each market, by its symbol. Hong Kong, Shanghai, Shenzhen, London, Tokyo and New York can be compared, since 0.3.4.
+
+- **Each return is given twice**, in the share's own currency and in US dollars. If a day's exchange rate is missing, the dollar figure is left out.
+- **The closes are paired by the hour.** Each close of the first share meets the latest close of the second that was known by then. The markets close at different hours, so moves on the same date did not happen together.
+- **The answer gives no verdict** on whether the difference is more than chance.
+
 ## Limits
 
 - It does not say which will do better next.

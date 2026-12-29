@@ -10,10 +10,10 @@ Explain the verdict on this strategy.
 
 | Figure | What it means | Example |
 | --- | --- | --- |
-| Annual excess | What it earned each year above the benchmark, after costs | +8.1% |
-| t value | How many standard errors fit into that lead; it must be above the threshold | 1.66, threshold 2.72 |
-| Sharpe | Return for each unit of volatility | 0.91, benchmark 0.87 |
-| Max drawdown | The deepest fall from a high | -38.0%, benchmark -36.2% |
+| Annual excess | What it earned each year above the benchmark, after costs | +15.7% |
+| t value | How many standard errors fit into that lead; it must be above the threshold | 2.53, threshold 2.72 |
+| Sharpe | Return for each unit of volatility | 1.04, benchmark 0.87 |
+| Max drawdown | The deepest fall from a high | -39.2%, benchmark -36.2% |
 
 The benchmark holds every company on the same list equally. Read the verdict first, then the size of the lead, then whether you could live with the fall.
 
@@ -24,7 +24,7 @@ The benchmark holds every company on the same list equally. Read the verdict fir
 | **Passed** | The lead is large enough to rule out chance | Consider [putting it to work](../positions/own-strategy.md), and keep watching it |
 | **Failed** | The lead is too small, or it trailed | Keep the lesson and try another idea |
 | **Undetermined** | The lead is large enough, but the backtest used today's companies | Test again on the [Nasdaq-100 as it was each day](../research/lists.md) |
-| **Not beyond earlier files** | The lead is large enough, but earlier strategies already have it | Watch how it does once it runs, or try another idea |
+| **Explained by earlier ones** | The lead is large enough, but earlier strategies already have it | Watch how it does once it runs, or try another idea |
 | **Too short to tell** | The backtest has fewer than 504 trading days | Use a longer history |
 
 ## Why there are two thresholds

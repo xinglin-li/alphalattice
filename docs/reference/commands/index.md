@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Confirm the workspace and see what it holds before starting research. | [workspace show](workspace-show.md) |  |
 | See which market views and columns the workspace offers. | [data show](data-show.md) |  |
-| Read a bounded result from a read-only SQL query. | [data ask](data-ask.md) |  |
+| Ask prices, factor values, companies, lists and filings in one read-only SQL query, with a bounded result. | [data ask](data-ask.md) |  |
 | Write a market-data query result to CSV or Parquet. | [data take](data-take.md) |  |
 | Run a sequence of analysis steps on dated rows. | [analyze table](analyze-table.md) | [scipy.stats.spearmanr](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats.spearmanr.html) · [numpy.linalg.lstsq](https://numpy.org/doc/stable/reference/generated/numpy.linalg.lstsq.html) · [statsmodels.stats.sandwich_covariance.cov_hac](https://www.statsmodels.org/stable/generated/statsmodels.stats.sandwich_covariance.cov_hac.html) |
 

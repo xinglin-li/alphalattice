@@ -19,7 +19,7 @@ With a standard error of 1.5 points, 1.2 points come to a t value of 0.8, far be
 
 A large remainder with a high t value means the strategy adds something new. Near zero, it repeats what you had. The test knows only the strategies recorded here, and it cannot see one you tried elsewhere.
 
-## In the English example
+## In the example
 
 Once all eight versions of the [first study](../../examples/momentum-trials.md) are counted, none exceeds the threshold, so this test was not needed. [Explained by earlier strategies](../../guide/spanning.md) shows how the verdict is reached.
 

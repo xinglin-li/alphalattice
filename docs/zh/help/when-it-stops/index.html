@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>研究中断或被拒绝时 · AlphaLattice Docs</title>
+<link rel="canonical" href="https://alphalattice.dev/docs/zh/help/when-it-stops/">
+<link rel="alternate" type="text/markdown" href="https://alphalattice.dev/docs/zh/help/when-it-stops.md">
+<link rel="alternate" hreflang="en" href="https://alphalattice.dev/docs/help/when-it-stops/">
+<link rel="stylesheet" href="../../assets/site.css">
+
+<script>try{var m=localStorage.getItem("al.docs.mode");if(m==="light")document.documentElement.classList.add("light")}catch(e){}</script>
+</head>
+<body data-base="../.." data-zh="1">
+<header><div class="top">
+<button class="ic" id="hamb" aria-expanded="false" aria-label="章节目录"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M3 6h18M3 12h18M3 18h18"></path></svg></button>
+<a class="brand" href="https://alphalattice.dev/zh.html"><svg stroke="#f5f4ed" stroke-width="1.3" stroke-linecap="round" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" data-mark-spec="octagram-20-v1" aria-hidden="true"><line data-edge="1-2" x1="16" y1="2" x2="25.89949" y2="6.10051" opacity="1"></line><line data-edge="1-4" x1="16" y1="2" x2="25.89949" y2="25.89949" opacity="0.6"></line><line data-edge="1-5" x1="16" y1="2" x2="16" y2="30" opacity="0.6"></line><line data-edge="1-6" x1="16" y1="2" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="1-8" x1="16" y1="2" x2="6.10051" y2="6.10051" opacity="1"></line><line data-edge="2-3" x1="25.89949" y1="6.10051" x2="30" y2="16" opacity="1"></line><line data-edge="2-5" x1="25.89949" y1="6.10051" x2="16" y2="30" opacity="0.6"></line><line data-edge="2-6" x1="25.89949" y1="6.10051" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="2-7" x1="25.89949" y1="6.10051" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-4" x1="30" y1="16" x2="25.89949" y2="25.89949" opacity="1"></line><line data-edge="3-6" x1="30" y1="16" x2="6.10051" y2="25.89949" opacity="0.6"></line><line data-edge="3-7" x1="30" y1="16" x2="2" y2="16" opacity="0.6"></line><line data-edge="3-8" x1="30" y1="16" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="4-5" x1="25.89949" y1="25.89949" x2="16" y2="30" opacity="1"></line><line data-edge="4-7" x1="25.89949" y1="25.89949" x2="2" y2="16" opacity="0.6"></line><line data-edge="4-8" x1="25.89949" y1="25.89949" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="5-6" x1="16" y1="30" x2="6.10051" y2="25.89949" opacity="1"></line><line data-edge="5-8" x1="16" y1="30" x2="6.10051" y2="6.10051" opacity="0.6"></line><line data-edge="6-7" x1="6.10051" y1="25.89949" x2="2" y2="16" opacity="1"></line><line data-edge="7-8" x1="2" y1="16" x2="6.10051" y2="6.10051" opacity="1"></line></svg>AlphaLattice</a>
+
+<nav class="leftlinks" aria-label="文档分类">
+<a href="../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</nav>
+<div class="utility">
+<button id="theme" class="ic" aria-label="切换明暗"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"></path></svg></button>
+<a id="language" class="ic" href="/docs/help/when-it-stops/">EN</a>
+<a id="gh" class="ic" aria-label="GitHub" href="https://github.com/xinglin-li/alphalattice"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" fill="currentColor"><path d="M12 .7a11.55 11.55 0 0 0-3.65 22.51c.58.1.79-.25.79-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.7.08-.7 1.16.09 1.78 1.2 1.78 1.2 1.03 1.77 2.7 1.26 3.36.97.1-.74.4-1.25.74-1.54-2.57-.29-5.27-1.28-5.27-5.72 0-1.27.45-2.3 1.19-3.11-.12-.29-.52-1.47.11-3.07 0 0 .97-.31 3.18 1.19a11 11 0 0 1 5.8 0c2.21-1.5 3.18-1.19 3.18-1.19.63 1.6.23 2.78.11 3.07a4.48 4.48 0 0 1 1.19 3.11c0 4.45-2.71 5.42-5.29 5.71.42.36.79 1.07.79 2.16v3.15c0 .31.21.67.8.56A11.55 11.55 0 0 0 12 .7Z"></path></svg></a>
+<a class="go" href="https://alphalattice.dev/zh.html#start">安装</a>
+</div></div></header>
+<div id="navmask"></div>
+<div class="shell">
+<nav class="rail"><button id="searchBtn" aria-label="搜索文档"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M16 16l5 5M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Z"></path></svg><span>搜索文档</span><kbd>Ctrl K</kbd></button><div class="rail-tabs">
+<a href="../.." class="on" aria-current="true">使用指南</a>
+
+<a href="../../reference/methods/">研究方法</a>
+
+<a href="../../reference/commands/">参考</a>
+</div><details open><summary>入门<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../..">AlphaLattice 是什么</a><a href="../../guide/what-it-does/">功能总览</a><a href="../../guide/tasks/">研究任务与流程</a><a href="../../guide/index-fund/">会比买指数基金更好吗</a><a href="../../guide/handbook/install/">安装与启动</a><a href="../../guide/handbook/getting-started/">开始使用</a><a href="../../examples/momentum-trials/">第一项研究</a></details><details open><summary>提问<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../ask/which/">可以问什么</a><a href="../../ask/performance/">表现如何</a><a href="../../ask/compare/">哪个更好，差异是否真实</a><a href="../../ask/moves-with/">和哪些资产一起涨跌</a><a href="../../ask/range/">接下来可能波动多大</a><a href="../../ask/price-gap/">价差会不会收敛</a><a href="../../ask/company-figures/">公司赚了多少</a><a href="../../ask/filings/">公告里怎么说</a><a href="../../ask/sql/">用 SQL 查数据</a></details><details open><summary>检验想法<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../research/which/">选择研究方式</a><a href="../../research/signal/">检验一个信号</a><a href="../../research/strategy/">检验一个策略</a><a href="../../research/versions/">一次比较多个版本</a><a href="../../research/lists/">选择股票池</a><a href="../../guide/strategy-lead/">读懂检验结论</a><a href="../../guide/spanning/">扣除旧策略后还剩多少超额收益</a><a href="../../research/factors/">检验因子，训练模型</a><a href="../../research/scripts/">写脚本研究</a><a href="../../research/mistakes/">常见错误</a></details><details open><summary>每日持仓<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../positions/first/">第一份持仓</a><a href="../../positions/daily-update/">每个交易日自动更新</a><a href="../../positions/review/">公告审查与投委会</a><a href="../../positions/own-strategy/">启用自己的策略</a></details><details open><summary>风险与上限<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../risk/analysis/">风险分析</a><a href="../../risk/limits/">你设定的上限</a></details><details open><summary>记录与经验<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../record/log/">研究记录</a><a href="../../record/counts/">运行与使用统计</a><a href="../../record/evaluation/">采纳、重做或弃用</a><a href="../../record/lessons/">带到下次研究的经验和要求</a><a href="../../record/go-on/">换一个应用继续</a><a href="../../record/team/">智能体的分工</a></details><details open><summary>加入自己的内容<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../extend/">可以加入什么</a><a href="../../extend/strategy/">加入策略</a><a href="../../extend/factor/">加入因子</a><a href="../../guide/handbook/formula-factors/">编写并检验公式因子</a><a href="../../extend/model/">加入模型</a><a href="../../extend/data-source/">接入数据源</a><a href="../../guide/handbook/plugins/">编写和验证插件</a></details><details open><summary>数据、隐私与升级<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="../../guide/handbook/data-and-care/">管理数据与工作区</a><a href="../../guide/handbook/data-sources/">数据来源</a><a href="../../guide/handbook/privacy/">隐私、网络与用量</a><a href="../../guide/handbook/upgrading/">升级</a></details><details open><summary>遇到问题<svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></summary><a href="./" class="now" aria-current="page">研究中断或被拒绝时</a></details></nav>
+<main>
+<div class="ln"><div class="crumb"><a href="../..">文档</a><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg><span>遇到问题</span></div>
+<div class="pagecopy"><button id="copyMd" data-md="../when-it-stops.md"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2M3 16V5a2 2 0 0 1 2-2h10"></path></svg><span class="copyword">复制本页</span></button><button class="more" aria-expanded="false" aria-label="更多"><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65" stroke="currentColor" fill="none"><path d="m9 6 6 6-6 6"></path></svg></button>
+<div class="menu" hidden><button data-copy-page>复制本页<small>Markdown 格式，可粘贴给智能体</small></button><a href="../when-it-stops.md">查看 Markdown<small>在浏览器中打开本页的纯文本</small></a></div></div></div>
+<h1 id="研究中断或被拒绝时">研究中断或被拒绝时<a class="headerlink" href="#研究中断或被拒绝时" title="Permanent link">#</a></h1>
+<p class="lede">常见的中断原因，以及怎样继续。</p>
+<p>先问智能体：</p>
+<pre class="highlight say"><code class="language-text">刚才为什么停了？接着做。</code></pre>
+<p>每次中断都会写明原因和下一步，已完成的部分会保留。</p>
+<h2 id="stopped">研究停住了<a class="headerlink" href="#stopped" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>情况</th>
+<th>原因</th>
+<th>怎么做</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>关闭应用后没有收到结果</td>
+<td>研究仍在后台运行</td>
+<td>回到对话，问“刚才的结果呢？”</td>
+</tr>
+<tr>
+<td>重启电脑后没有继续</td>
+<td>后台服务已停止</td>
+<td>让智能体重新启动并继续</td>
+</tr>
+<tr>
+<td>行情暂时读取不到</td>
+<td>Yahoo Finance 繁忙或没有响应</td>
+<td>五分钟后再试</td>
+</tr>
+<tr>
+<td>提示磁盘空间不足</td>
+<td>剩余空间不够保存结果</td>
+<td>清理磁盘后继续</td>
+</tr>
+<tr>
+<td>提示内存不足</td>
+<td>多项研究同时运行</td>
+<td>等其他研究结束后继续</td>
+</tr>
+</tbody>
+</table>
+<h2 id="permission">等待你的同意<a class="headerlink" href="#permission" title="Permanent link">#</a></h2>
+<p>以下操作只有你能决定，智能体不能代替你同意：</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>联网</td>
+<td>新工作区默认不联网，仅可为提问读取其中点名对象的公开数据；可随时全部关闭</td>
+</tr>
+<tr>
+<td>为整份股票池读取 SEC 公告和财务数据</td>
+<td>首次读取前询问一次</td>
+</tr>
+<tr>
+<td>启用策略</td>
+<td>每个策略文件单独询问</td>
+</tr>
+<tr>
+<td>删除数据</td>
+<td>列出要删除的内容后再询问</td>
+</tr>
+</tbody>
+</table>
+<p>可以在工作台的<strong>总览</strong>页回答，也可以在对话中回答。以先给出的回答为准，之后在另一处的回答不会被接受。</p>
+<h2 id="verdict">没有得到结论<a class="headerlink" href="#verdict" title="Permanent link">#</a></h2>
+<table>
+<thead>
+<tr>
+<th>提示</th>
+<th>原因</th>
+<th>怎么做</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>样本期限不足</td>
+<td>参与检验的不足 504 个交易日</td>
+<td>使用更早的行情，共约四年</td>
+</tr>
+<tr>
+<td>无法判断</td>
+<td>用今天的成分股回测历史</td>
+<td><a href="../../research/lists/">改用逐日成分</a></td>
+</tr>
+<tr>
+<td>超出计划的版本数</td>
+<td>检验次数超过事先约定</td>
+<td>说明理由，或者先得出结论</td>
+</tr>
+<tr>
+<td>找不到这家公司</td>
+<td>名称有误，或尚未取得公司名录</td>
+<td>改用股票代码</td>
+</tr>
+<tr>
+<td>没有这只股票的价格</td>
+<td>代码有误，或已经退市</td>
+<td>核对代码</td>
+</tr>
+</tbody>
+</table>
+<h2 id="not-offered">不提供的功能<a class="headerlink" href="#not-offered" title="Permanent link">#</a></h2>
+<p>实时行情、做空、期权和下单都不提供，见<a href="../../guide/what-it-does/#not-yet">现在做不到的</a>。</p>
+<h2 id="report">仍未解决<a class="headerlink" href="#report" title="Permanent link">#</a></h2>
+<pre class="highlight say"><code class="language-text">把这次故障整理成一份问题报告，去掉我的私人信息。</code></pre>
+<p>检查内容后，提交到 <a href="https://github.com/xinglin-li/alphalattice/issues">GitHub</a>。恢复数据的方法见<a href="../../guide/handbook/data-and-care/">数据保存与备份</a>。</p>
+<div class="nextcards"><a href="../../guide/handbook/upgrading/"><small>上一页</small>升级</a><a class="after" href="../../reference/methods/"><small>下一页</small>方法索引</a></div>
+</main>
+<aside class="side"><strong>本页内容</strong><a href="#stopped">研究停住了</a><a href="#permission">等待你的同意</a><a href="#verdict">没有得到结论</a><a href="#not-offered">不提供的功能</a><a href="#report">仍未解决</a></aside>
+</div>
+<dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
+<script src="../../assets/site.js" defer></script>
+</body></html>

@@ -18,7 +18,7 @@ Real scores are far weaker. A mean of a few hundredths, kept up over many days, 
 
 Judge the mean over many days together with its t value, never a single day. A high figure misleads if the relation holds only at one end of the ranking, or among stocks too small to trade.
 
-## In the English example
+## In the example
 
 In the example workspace, the strongest factor for the next month's return had a mean rank correlation of 0.020.
 
