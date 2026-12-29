@@ -13,7 +13,7 @@ const STEPS=[
   step('read',ID,'filing','2 analysts read the filings',10,90,{more:'findings: 1'}),
   step('one','read','agent','Analyst 1',10,40,{more:'findings: 1',takes:[{facts:[{label:'Read',value:'Occidental'}]}],gives:[{findings:[FINDING]}]}),
   step('two','read','agent','Analyst 2',10,90,{more:'nothing found',gives:[said('Long wor\u2026',null,{cut:true})]}),
-  step('meet',ID,'review','The committee',100,200,{gives:[{attempts:[{at:at(100),ok:false},{at:at(104),ok:true}]}]}),
+  step('meet',ID,'review','The committee',100,200,{gives:[{attempts:[{at:at(100),ok:false,said:'Not in the form.'},{at:at(104),ok:true,said:'The form was corrected.'}]}]}),
   step('m1','meet','agent','Risk officer \u00b7 a challenge',100,150,{gives:[said('No.','Risk officer',{rests_on:['A fact.']})]}),
   step('m2','m1','review','Portfolio manager \u00b7 adopted',150,200,{takes:[said('No.','Risk officer',{rests_on:['A fact.']})],gives:[said('Adopted.','Portfolio manager',{rests_on:[]})]}),
 ];
@@ -52,7 +52,7 @@ run('workbench_steps',async()=>{
     const r=reader({},'&step=one'),markup=await r.open(),text=words(one(markup));
     assert.deepEqual(parts(markup),['Input','Output']);assert.ok(text.includes('Read Occidental ')&&text.includes('Occidental OXY Against Debt It owes.'),text);
     const ruled=await r.press('step-open','m2');assert.deepEqual(parts(ruled),['Input','Output']);assert.ok(words(one(ruled)).includes(r.in('t')('workbench.page.steps_rests_on',{n:'1'})+' A fact.'));
-    const meeting=await r.press('step-open','meet');assert.deepEqual(parts(meeting),['Output','Sub-steps 1']);assert.ok(/Submission 1: rejected .* Submission 2: accepted/.test(words(one(meeting))));
+    const meeting=await r.press('step-open','meet');assert.deepEqual(parts(meeting),['Output','Sub-steps 1']);assert.ok(/Submission 1: rejected .* Not in the form\. Submission 2: accepted .* The form was corrected\./.test(words(one(meeting))));
     const shut=await r.press('step-shut','came');assert.ok(!words(one(shut)).includes('Submission 1'),'a part is folded');
   });
   await check('a text that was cut is read whole when it is asked for, and not before',async()=>{

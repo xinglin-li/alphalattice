@@ -54,7 +54,7 @@ const LiveSteps = (() => {
     return one.who ? card(html`${Board.tile('step', one.person ? 'person' : 'agent')}<b>${one.who}</b>`, html`${words(one, key)}${rests}`) : html`<div class="step-said">${words(one, key)}</div>`;
   }
   const found = (one, key) => card(html`${Board.tile('step', one.ticker ? 'filing' : 'review')}<b>${one.name}</b>${one.ticker ? html`<small>${one.ticker}</small>` : ''}${one.says ? tag(one.says, WAYS[one.way]) : ''}${one.topic ? tag(one.topic, 'grey') : ''}`, html`${words(one, key)}${one.next ? html`<p class="page-next"><b>${t('workbench.board.next')}</b> ${one.next}</p>` : ''}`);
-  const attempt = (one, i) => html`<li>${Board.state(one.ok ? 'passed' : 'failed', say(one.ok ? 'taken' : 'refused', {n: count(i + 1)}))}<small class="num">${clock(one.at)}</small></li>`;
+  const attempt = (one, i) => html`<li>${Board.state(one.ok ? 'passed' : 'failed', say(one.ok ? 'taken' : 'refused', {n: count(i + 1)}))}<small class="num">${clock(one.at)}</small><p>${one.said}</p></li>`;
   function part(one, key) {
     if (one.facts) return html`<dl class="step-given">${one.facts.map((fact) => html`<div><dt>${fact.label}</dt><dd>${fact.value}</dd></div>`)}</dl>`;
     if (one.findings) return html`${one.findings.map((x) => found(x, key))}`;

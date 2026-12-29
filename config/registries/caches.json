@@ -4813,6 +4813,25 @@
         "path_expression": "In-memory method_uses in tool_shelf"
       },
       "description": "Holds, for each method, the commands and the fields of their answers that rest on it."
+    },
+    "src/alphalattice/interface/local_application/tool_shelf.py::tools_by_command::each-commands-tool": {
+      "owner": "alphalattice.interface.local_application",
+      "defined_by": [
+        "src/alphalattice/interface/local_application/tool_shelf.py::tools_by_command"
+      ],
+      "definition_line": 65,
+      "key": "No argument: the product's own tools",
+      "dependency_coverage": "The name, the words and the first command each shipped tool declares",
+      "invalidation_rule": "A new process reads the declarations again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the declarations again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory tools_by_command in tool_shelf"
+      },
+      "description": "Holds each shipped tool by the command it is asked with, for the names of a research log's steps."
     }
   }
 }

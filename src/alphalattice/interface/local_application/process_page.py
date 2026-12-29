@@ -4,8 +4,8 @@ in and what came of it, how long it lasted, and what was lost on the way.
 A step is a run of calls that do one thing: the Tasks begun in them, the files tried, the answers
 of the readers and what the committee said stand under it. A call is known by its command from one
 table (`_DOES`); reading what is kept already is no step, and a command the table does not know is
-counted. Nothing here decides anything and nothing is recorded: the log says when, the owners'
-own records say what, and the words are the catalogue's.
+a step of its own, by its own name. Nothing here decides anything and nothing is recorded: the log
+says when, the owners' own records say what, and the words are the catalogue's.
 """
 
 from __future__ import annotations
@@ -13,16 +13,18 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
+from itertools import groupby
 from operator import itemgetter
 from typing import Any, Final, NamedTuple
 
-from alphalattice.interface.local_application.cli_contract import EXIT_CODES
+from alphalattice.interface.local_application.cli_contract import EXIT_CODES, command_table
 from alphalattice.interface.local_application.labels import by_name
-from alphalattice.interface.local_application.message_catalog import filled
+from alphalattice.interface.local_application.message_catalog import catalog_words, filled
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.record_report import step_word, why_said
 from alphalattice.interface.local_application.strategy_lines import change_said, titled
 from alphalattice.interface.local_application.strategy_page import model_name, worded
+from alphalattice.interface.local_application.tool_shelf import tools_by_command
 
 STEPS: Final = 500
 """The most steps one read gives; the rest are counted."""
@@ -64,6 +66,7 @@ _DOES: Final[Mapping[str, str]] = {
             "committee daily",
             "committee ask-daily",
             "automation set",
+            "decision answer",
         ),
         "questions",
     ),
@@ -116,13 +119,17 @@ _LOOKS: Final = frozenset(
         "attach",
         "bind",
         "brief",
+        "cap",
         "class",
         "compare",
+        "continue",
         "controls",
+        "convert",
         "documents",
         "dossier",
         "draft",
         "ledger",
+        "limits",
         "link",
         "list",
         "narrative",
@@ -134,12 +141,15 @@ _LOOKS: Final = frozenset(
         "prepare",
         "preview",
         "profile",
+        "propose",
+        "read",
         "readback",
         "recall",
         "recent",
         "reference",
         "refusals",
         "research",
+        "review",
         "revise",
         "schema",
         "show",
@@ -155,6 +165,8 @@ _LOOKS: Final = frozenset(
 of its own."""
 _BARE: Final = frozenset({"update", "check"})
 """What is a step only where something stands under it."""
+_MANY: Final = 5
+"""From how many on the calls of one command in a row are one step, with their number."""
 _TAKES_IN: Final = frozenset({"reading", "risks"})
 """The steps whose Tasks take an answer in: the answer stands there, never its Task."""
 _TILE: Final[Mapping[str, str]] = {
@@ -284,23 +296,23 @@ def lost_steps(calls: Iterable[Mapping[str, Any]]) -> list[Lost]:
 
 
 def _operation(call: Mapping[str, Any]) -> str:
-    """What a call asked for: its command, or the operation a bare request carried."""
+    """What a call asked for: its command, or that of the operation a bare request carried."""
     if call["name"] != "request":
         return str(call["name"])
     inside = (one["name"] for one in call["steps"] if one["type"] == "product.operation")
-    return str(next(inside, "request")).lower().replace("_", " ")
+    carried, table = next(inside, None), command_table()["commands"]
+    return next((command for command, names in table.items() if carried in names), "request")
 
 
-def _does(call: Mapping[str, Any], reader: str | None, tried: bool) -> str | None:
-    """The step a call belongs to; None for one that only looks. A refused look that was asked
-    again (`tried`) is shown among the others, since it cost the work its time."""
+def _does(call: Mapping[str, Any], reader: str | None) -> str | None:
+    """The step a call belongs to; None for one that only looks."""
     operation = _operation(call)
     if operation == "bundle submit" and reader == _CRO:
         return "risks"
     if (step := _DOES.get(operation)) is not None:
         return step
     looks = operation.rpartition(" ")[2] in _LOOKS or operation == "strategy new"
-    return None if looks and not tried else "other"
+    return None if looks else "other"
 
 
 class _Step:
@@ -314,6 +326,8 @@ class _Step:
         self.takes: list[dict[str, Any]] = []
         self.gives: list[dict[str, Any]] = []
         self.under: list[_Step] = []
+        self.asks = ""
+        """What was asked, by its key among the catalogue's words (`_asked_for`)."""
         self.ran: list[tuple[int, int]] = [] if ended is None else [(began, ended)]
 
     def spans(self) -> list[tuple[int, int]]:
@@ -407,9 +421,14 @@ class ProcessPage:
         work = self.work
         root = _Step(work.id, self._word("whole"), "work", work.opened_us, work.ended_us)
         asked = _Step("asked", self._word("asked"), "person", work.opened_us, work.opened_us)
+        asked.asks = "asked"
         if work.asked:
             asked.gives.append(self._said(work.asked, self._word("you"), person=True))
         root.under = [asked, *sorted(self._groups(), key=lambda one: (one.began, one.ended or 0))]
+        for lost in self.lost:  # a refused look is no step: it is told at the one it stood before
+            first = lost.refused[0]
+            after = (one for one in root.under if one.began >= first["started_us"])
+            self.at.setdefault(first["span_id"], next(after, root.under[-1]))
         if work.asked:
             root.takes.append(self._said(work.asked, self._word("you"), person=True))
         if work.conclusion:
@@ -421,7 +440,33 @@ class ProcessPage:
         if work.ended_us is not None:
             root.ended = max(work.ended_us, *(end for _, end in spans))
         root.ran = [] if root.ended is None else [(root.began, root.ended)]
+        self._say_what_was_asked(root)
         return root
+
+    def _say_what_was_asked(self, step: _Step) -> None:
+        """A step that nothing is told of but its attempts says what was asked: none opens empty."""
+        if not (step.takes or step.under or any("attempts" not in one for one in step.gives)):
+            step.takes.append(self._said(self._asked_for(step.asks), None))
+        for one in step.under:
+            self._say_what_was_asked(one)
+
+    def _asked_for(self, what: str) -> str:
+        """What a command, a step or a Task is asked for, in a sentence."""
+        key = f"asks.{_key(what)}"
+        if f"report.process.{key}" in catalog_words():
+            return self._word(key, title=self.work.title)
+        tool = tools_by_command().get(what)
+        does = self._word("asks.task") if tool is None else getattr(tool.shelf.does, self.language)
+        return str(does)
+
+    def _named(self, command: str) -> str:
+        """What a command that has no kind of step did: its own name, else its tool's."""
+        key = f"did.{_key(command)}"
+        if f"report.process.{key}" in catalog_words():
+            return self._word(key)
+        tool = tools_by_command().get(command)
+        name = self._word("did.unknown") if tool is None else getattr(tool.name, self.language)
+        return str(name)
 
     def _one_session_did_all(self) -> bool:
         """Whether the filings, the risks and the verdict were each accepted, and every answer
@@ -450,28 +495,26 @@ class ProcessPage:
         readers = {
             one["trace"]: one["by"] for one in self.kept["handed"] if one["kind"] == "answer"
         }
-        again = {call["span_id"] for one in self.lost for call in one.refused}
-        does = [
-            (call, _does(call, readers.get(call["trace_id"]), call["span_id"] in again))
-            for call in self.calls
-        ]
+        again = {call["span_id"]: one for one in self.lost for call in (*one.refused, one.taken)}
+        does = [(call, _does(call, readers.get(call["trace_id"]))) for call in self.calls]
         named = [(call, step) for call, step in does if step is not None]
         tasks, tries = self._homes(named, self.own_tasks), self._homes(named, self.tried)
         groups: list[tuple[str, list[Mapping[str, Any]]]] = []
         for call, step in named:
-            if step in _BARE and not tasks[call["span_id"]] and call["span_id"] not in again:
+            lost = again.get(call["span_id"])
+            if step in _BARE and not tasks[call["span_id"]] and lost is None:
                 continue
-            if step == "other":
-                known = next((calls for name, calls in groups if name == "other"), None)
-                if known is not None:
-                    known.append(call)
-                    continue
-            if groups and groups[-1][0] == step:
-                groups[-1][1].append(call)
-            else:
+            if step != "other":
+                same = groups[-1][1] if groups and groups[-1][0] == step else None
+            else:  # each a step of its own, but one refused and the one then taken
+                tried = (calls for _, calls in groups if lost and calls[0] is lost.refused[0])
+                same = next(tried, None)
+            if same is None:
                 groups.append((step, [call]))
+            else:
+                same.append(call)
         return [
-            *(self._group(step, calls, tasks, tries) for step, calls in groups),
+            *(self._group(step, calls, tasks, tries) for step, calls in _gathered(groups)),
             *map(self._task, tasks[None]),
             *map(self._try, tries[None]),
         ]
@@ -516,19 +559,19 @@ class ProcessPage:
         # a call whose program was stopped never says that it ended; the work's own end does
         still = None in ends and self.work.ended_us is None
         ended = None if still else max(filter(None, ends), default=calls[-1]["started_us"])
-        first = calls[0]
-        step = _Step(
-            first["span_id"],
-            self._word(does, n=len(calls)),
-            _TILE[does],
-            first["started_us"],
-            ended,
-        )
+        first, other = calls[0], does == "other"
+        asks = _operation(first) if other else does
+        name = self._named(asks) if other else self._word(does)
+        step = _Step(first["span_id"], name, _TILE[does], first["started_us"], ended)
+        step.asks = asks
         step.ran = [(call["started_us"], call["ended_us"]) for call in calls if call["ended_us"]]
         own = [call["span_id"] for call in calls]
         refused = [call for call in calls if call["exit_code"] in _REFUSED]
         if refused and calls[-1]["exit_code"] in _REFUSED:
             step.state = "failed"
+        again = {call["span_id"] for one in self.lost for call in one.refused}
+        if never := [call for call in refused if call["span_id"] not in again]:
+            step.gives.append({"attempts": [self._attempt(call) for call in never]})
         if does not in _TAKES_IN:
             step.under += [self._task(one) for call in own for one in tasks[call]]
         step.under += [self._try(one) for call in own for one in tries[call]]
@@ -545,10 +588,14 @@ class ProcessPage:
             told(step, calls)
         for one in self.lost:
             if one.refused[0]["span_id"] in own:
-                tries_of = [*((call, False) for call in one.refused), (one.taken, True)]
-                attempts = [{"at": _moment(call["started_us"]), "ok": ok} for call, ok in tries_of]
+                attempts = [
+                    *map(self._attempt, one.refused),
+                    self._attempt(one.refused[-1], one.taken),
+                ]
                 step.gives.insert(0, {"attempts": attempts})
                 step.more = step.more or self._word("more.attempts", n=len(attempts))
+        if other and (n := sum(call not in again for call in own)) >= _MANY:
+            step.more = self._word("more.calls", n=n)
         self.at |= dict.fromkeys(own, step)
         if step.under:
             step.under.sort(key=lambda one: one.began)
@@ -567,6 +614,7 @@ class ProcessPage:
         began = task["began_us"] or task["asked_us"]
         ended = (task["ended_us"] or began) if task["lifecycle"] in _ENDED else None
         step = _Step(task["id"], name, kind, began, ended)
+        step.asks = task["kind"]
         step.state = _ENDED.get(task["lifecycle"], "running")
         reads = {name: value for name, value in task["reads"].items() if value is not None}
         if (model := reads.pop("model", None)) is not None:
@@ -918,11 +966,36 @@ class ProcessPage:
         }
 
     def _lost(self, lost: Lost) -> str:
-        step, n = self.at[lost.refused[0]["span_id"]], len(lost.refused)
-        kinds = {one["trace"]: one["category"] for one in self.kept["refused"]}
-        why = {_reason(call, kinds.get(call["trace_id"])) for call in lost.refused}
+        why = {self._reason(call) for call in lost.refused}
         key = why.pop() if len(why) == 1 else "plain"
-        return self._word(f"lost.{key}", step=step.name, nth=n + 1)
+        return self._word(f"lost.{key}", step=self._lost_at(lost), nth=len(lost.refused) + 1)
+
+    def _lost_at(self, lost: Lost) -> str:
+        """What was refused, by its step's name; a look, by the step it made ready, or the work."""
+        step = self.at[lost.refused[0]["span_id"]]
+        if _does(lost.taken, None) is not None:
+            return step.name
+        return self._word("opening" if step.key == "asked" else "before", step=step.name)
+
+    def _reason(self, call: Mapping[str, Any]) -> str:
+        """What a refusal was about: how the request was written, or that its time had not come. By
+        the call's own code; a trace, which may hold many calls, tells it only of one without."""
+        if call["exit_code"] == EXIT_CODES["INVALID_INPUT"]:
+            return "wrong"
+        code = call.get("failure_code")
+        by, value = ("code", code) if code else ("trace", call["trace_id"])
+        kinds = {one[by]: one["category"] for one in self.kept["refused"]}
+        return {"INVALID_ARGUMENT": "wrong", "FAILED_PRECONDITION": "early"}.get(
+            kinds.get(value) or "", "plain"
+        )
+
+    def _attempt(
+        self, refused: Mapping[str, Any], taken: Mapping[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """One submission: why it was refused, or what had changed when it was `taken`."""
+        said = self._word(f"{'why' if taken is None else 'changed'}.{self._reason(refused)}")
+        at = _moment((taken or refused)["started_us"])
+        return {"at": at, "ok": taken is not None, "said": said}
 
     def later(self) -> list[dict[str, str]]:
         """At most three lines the next agent reads before it begins: what was refused more than
@@ -930,8 +1003,8 @@ class ProcessPage:
         lines = []
         lost = max(self.lost, key=lambda one: len(one.refused), default=None)
         if lost is not None and (n := len(lost.refused)) > 1:
-            step = self.at[lost.refused[0]["span_id"]]
-            lines.append((step, self._word("next.refused", step=step.name, n=n, of=n + 1)))
+            step, name = self.at[lost.refused[0]["span_id"]], self._lost_at(lost)
+            lines.append((step, self._word("next.refused", step=name, n=n, of=n + 1)))
         every = [step for step, _ in self.steps()]
         kept = {task["id"] for task in self.kept["tasks"] if task["kind"] in _KEPT}
         long = max((s for s in every if s.key in kept and s.ended), key=_lasted, default=None)
@@ -978,13 +1051,21 @@ def _lasted(step: _Step) -> int:
     return (step.ended or step.began) - step.began
 
 
-def _reason(call: Mapping[str, Any], category: str | None) -> str:
-    """What a refusal was about: how the request was written, or that its time had not come."""
-    if call["exit_code"] == EXIT_CODES["INVALID_INPUT"]:
-        return "wrong"
-    return {"INVALID_ARGUMENT": "wrong", "FAILED_PRECONDITION": "early"}.get(
-        category or "", "plain"
-    )
+def _gathered(
+    groups: Iterable[tuple[str, list[Mapping[str, Any]]]],
+) -> Iterable[tuple[str, list[Mapping[str, Any]]]]:
+    """The steps, those of one command as one where they are many in a row."""
+    for (does, _), run in groupby(groups, lambda one: (one[0], _operation(one[1][0]))):
+        same = list(run)
+        if does == "other" and len(same) >= _MANY:
+            yield does, [call for _, calls in same for call in calls]
+        else:
+            yield from same
+
+
+def _key(name: str) -> str:
+    """A command's, a step's or a Task's name as the catalogue's keys spell it."""
+    return name.replace(" ", "_").replace("-", "_").replace(".", "_")
 
 
 def _said_at(line: Mapping[str, Any]) -> int:

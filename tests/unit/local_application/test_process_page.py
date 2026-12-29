@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from alphalattice.interface.local_application.cli_contract import command_table
 from alphalattice.interface.local_application.process_page import (
     FEWEST,
     STEPS,
@@ -17,9 +18,11 @@ from alphalattice.interface.local_application.process_page import (
     Work,
     lost_steps,
 )
+from alphalattice.interface.local_application.tool_shelf import tools_by_command
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/process_page.py"
 
+COMMANDS, TOOLS = list(command_table()["commands"]), tools_by_command()  # both read once, here
 S = 1_000_000
 NOTHING: dict[str, list[Any]] = {
     name: []
@@ -102,8 +105,8 @@ def test_calls_that_do_one_thing_are_one_step_with_what_ran_under_them() -> None
         call("strategy judge", 100, 110, 3),
         call("strategy judge", 111, 200),
         call("goal submit", 300, 310),
-        call("a new command", 320, 321),
-        call("a new command", 330, 331),
+        call("backup run", 320, 321),
+        call("a command no longer here", 330, 331),
     ]
     tries = [tried("20 names", 101, 140), tried("50 names", 112, 190, None)]
 
@@ -118,9 +121,10 @@ def test_calls_that_do_one_thing_are_one_step_with_what_ran_under_them() -> None
         (2, "20 names", 39.0, "annual excess +5.0%"),
         (2, "50 names", 78.0, ""),
         (1, "Conclusion submitted", 10.0, ""),
-        (1, "Other operations (2)", 11.0, ""),
+        (1, "Workspace backup", 1.0, ""),
+        (1, "Operation of another version", 1.0, ""),
     ]
-    assert (shown["total"], shown["more"], shown["busy"], shown["lost"]) == (9, 0, 208.0, [])
+    assert (shown["total"], shown["more"], shown["busy"], shown["lost"]) == (10, 0, 199.0, [])
     assert [line["said"] for line in shown["next"]] == [
         "First data download: 1 min. The result is retained and can be reused.",
         "Variants tested: 2, passed: 1. Refer to these results before adding a variant.",
@@ -274,6 +278,81 @@ def test_a_lost_step_says_what_refused_it_and_each_attempt(
     assert (lost["step"], lost["seconds"], step["more"]) == (step["key"], 10.0, "submissions: 3")
     assert said in lost["said"]
     assert [one["ok"] for one in step["gives"][0]["attempts"]] == [False, False, True]
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_what_has_no_kind_of_step_is_a_row_by_its_own_name_until_there_are_many() -> None:
+    """Four questions of one command are four rows, the second with its first try in it; five in a
+    row are one, with their number. The request sent bare is the command it stood for."""
+    export = [{"type": "product.operation", "name": "EXPERIMENT_DELIVERY_EXPORT"}]
+    asked = [call("data ask", at, at + 1) for at in (10, 14, 16, 18)]
+    calls = [
+        call("strategy judge", 1, 9, conversation="c2"),
+        asked[0],
+        call("data ask", 12, 13, 2),
+        *asked[1:],
+        call("request", 20, 21, steps=export),
+        *(call("analyze look", at, at + 1) for at in range(30, 40, 2)),
+    ]
+    shown = page(calls, ended=50).answer()
+
+    assert tree(shown)[3:] == [
+        (1, "SQL query", 1.0, ""),
+        (1, "SQL query", 3.0, "submissions: 2"),
+        (1, "SQL query", 1.0, ""),
+        (1, "SQL query", 1.0, ""),
+        (1, "Conclusion submitted", 1.0, ""),
+        (1, "Performance", 9.0, "calls: 5"),
+    ]
+    assert shown["total"] == len(shown["steps"])
+
+
+@pytest.mark.proves("local_application.only_a_refused_step_taken_later_is_lost")
+def test_a_refused_look_is_no_row_and_is_told_at_the_step_it_stood_before() -> None:
+    """One before the work was opened is told at its request, as the work's own beginning."""
+    calls = [
+        call("goal open", -3, -2, 2),
+        call("goal open", -1, 0),
+        call("study plan", 1, 2, 2, failure_code="study.plan_invalid"),
+        call("study plan", 4, 5),
+        call("strategy judge", 10, 20, 2, failure_code="strategy_judge.list_too_short"),
+        call("goal submit", 30, 31),
+    ]
+    refused = [
+        {"trace": "one for all", "code": code, "category": category}
+        for code, category in (
+            ("study.plan_invalid", "INVALID_ARGUMENT"),
+            ("strategy_judge.list_too_short", "FAILED_PRECONDITION"),
+        )
+    ]
+    shown = page(calls, refused=refused).answer()
+
+    assert [row[1] for row in tree(shown)[2:]] == ["Backtests", "Conclusion submitted"]
+    (opened, lost), judged = shown["lost"], shown["steps"][2]
+    assert (opened["step"], opened["said"].partition(":")[0]) == ("asked", "Creating the task")
+    assert lost["step"] == judged["key"]
+    assert lost["said"] == (
+        "Preparation for \u201cBacktests\u201d: format error, accepted on submission 2"
+    )
+    (tries,) = judged["gives"]
+    assert [one["said"] for one in tries["attempts"]] == [
+        "A condition for the request was not met."
+    ]
+
+
+@pytest.mark.proves("local_application.a_works_steps_are_told_as_they_ran")
+def test_every_command_and_task_has_a_name_and_none_opens_empty() -> None:
+    """Nothing is kept of any of them but that it ran."""
+    calls = [call(name, 10 * at, 10 * at + 9) for at, name in enumerate(COMMANDS, 1)]
+    kinds = ("strategy_judge", "evidence_install", "a_kind_no_longer_here")
+    tasks = [task(10 * at + 1, 10 * at + 2, kind) for at, kind in enumerate(kinds, 1)]
+    held = page(calls, tasks=tasks, ended=None)
+    steps = [step for step, _ in held.steps()]
+
+    assert len(steps) > len(TOOLS) and not [
+        step.name for step in steps if not (step.takes or step.gives or step.under)
+    ]
+    assert "Operation of another version" not in {step.name for step in steps}
 
 
 def answered(bundle: str, at: int, by: str, **said: Any) -> dict[str, list[dict[str, Any]]]:
