@@ -264,7 +264,7 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
         )
 
     def _take_backup_admitted(self) -> None:
-        # Refused once the Host stops: its next start or the next update takes the backup.
+        # Refused once the Host stops: its next start takes the backup.
         self.dispatcher.admit_idle(self._take_backup)
 
     def _tasks_start_now(self) -> bool:
