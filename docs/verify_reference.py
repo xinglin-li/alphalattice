@@ -140,7 +140,16 @@ def public_pages(site: Path) -> Iterator[tuple[Path, Path]]:
         yield folder, file
 
 
-def verify(site: Path, root: str) -> None:
+def check_told(html: dict[str, Page], told: list[str]) -> None:
+    """Every address the product gives for a section opens that section on the built site."""
+    for address in told:
+        link = urlsplit(address)
+        page = html.get(unquote(link.path).removeprefix("/"))
+        if page is None or (link.fragment and unquote(link.fragment) not in page.ids):
+            raise ValueError(f"lookup gives an address no page has: {address}")
+
+
+def verify(site: Path, root: str, told: list[str]) -> None:
     """Read the built pages, internal links, anchors and Markdown twins."""
     html = {}
     for folder, source in public_pages(site):
@@ -162,6 +171,7 @@ def verify(site: Path, root: str) -> None:
         if formulas != page.math:
             raise ValueError(f"{source}: expected {formulas} MathML blocks, read {page.math}")
 
+    check_told(html, told)
     for path, page in html.items():
         if path.startswith("docs/zh/") or path in AS_WRITTEN:
             continue
@@ -225,7 +235,8 @@ def main() -> None:
     shutil.copytree(stage / "html" / "zh", public / "docs" / "zh")
     shutil.copytree(stage / "markdown", public, dirs_exist_ok=True)
     config = yaml.safe_load((stage / "mkdocs.en.yml").read_text(encoding="utf-8"))
-    verify(public, config["site_url"].removesuffix("docs/"))
+    told = json.loads((stage / "lookup.json").read_text(encoding="utf-8"))
+    verify(public, config["site_url"].removesuffix("docs/"), told)
 
 
 if __name__ == "__main__":

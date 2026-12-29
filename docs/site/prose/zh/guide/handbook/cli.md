@@ -107,6 +107,7 @@ alphalattice lookup "how much could I lose with these positions"
 
 回答最多列出三项，最接近的在前。它可能是：
 
+- 文档中的一节；
 - 一组命令，附其中最接近的几条的完整说明；
 - 某个拒绝的解决办法；
 - 一条知识条目。
@@ -119,6 +120,14 @@ alphalattice lookup "how much could I lose with these positions"
 
 ```powershell
 alphalattice lookup "trap/best-of-many"
+```
+
+### 询问产品本身
+
+有关 AlphaLattice 的问题，例如“我的数据会被传出去吗”，会找到文档中回答它的那一节，语言与提问一致。文档随安装的版本提供，查询时不需要联网。`says` 是这一节的原文，`address` 是它的网址，`version` 是对应的版本。内容较长时，按 `rest_by_lookup` 继续查询：
+
+```powershell
+alphalattice lookup "https://alphalattice.dev/docs/zh/guide/handbook/privacy/#workspace-network-and-consent"
 ```
 
 ### 查看知识目录
@@ -254,7 +263,7 @@ AlphaLattice 插件通过 uv 启动这个服务器，安装前不需要任何额
 
 | 工具 | 用途 |
 |---|---|
-| `lookup` | 查找对某个需求的命令，或某个拒绝的解决办法。命令自身的词语给出它的字段、返回内容和调用示例。 |
+| `lookup` | 询问有关 AlphaLattice 的任何问题，查找对某个需求的命令，或某个拒绝的解决办法。命令自身的词语给出它的字段、返回内容和调用示例。 |
 | `read`、`run` | 用于任何命令，按它的词语和字段调用。`read` 用于读取，`run` 用于启动、记录、改动或导出。 |
 | `wait_task` | 等待一项任务，或执行回答给出的多步请求中的一步。 |
 | `look`、`compare`、`relate`、`foretell` | 关于公司和持仓的问题。在新文件夹中，提问会自动打开 `workspaces/my-research`，`data_ask` 也一样。 |

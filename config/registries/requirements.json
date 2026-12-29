@@ -5245,6 +5245,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "knowledge.a_page_is_told_in_its_own_words": {
+      "description": "If a section of the documentation were cut inside a sentence, a table's row or its code, or lost its address, a reader would be told what the page does not say.",
+      "owner": "alphalattice.capabilities.knowledge",
+      "layer": "unit",
+      "seconds": 1
+    },
     "knowledge.a_shipped_factor_has_one_entry": {
       "description": "If a shipped factor had no entry or two, an agent that asks about it by name would learn nothing of its limits, or two things that disagree.",
       "owner": "alphalattice.capabilities.knowledge",
@@ -5624,6 +5630,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_page_leads_an_answer_only_when_it_is_near": {
+      "description": "A page that led every answer would push the command a person asked for out of its first place, so only a near one leads and a less near one stands last.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_pass_says_its_limits": {
       "description": "A review reads as a bare pass only when its route passes and no filing that exists went unread, the same word in the report and on every page.",
       "owner": "alphalattice.interface.local_application",
@@ -5648,6 +5660,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_question_about_the_product_finds_its_page": {
+      "description": "If a question about the product found a command in place of the page that answers it, an agent would guess what AlphaLattice does or search the web for it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "The search is SQLite's own full text and the installed encoder over every declared text, which no unit test may open.",
+      "seconds": 4
     },
     "local_application.a_question_chooses_among_no_workspaces": {
       "description": "If a question opened a folder beside a workspace that stands, or picked one of several, a person's research would be split between two and neither would hold it whole.",
@@ -6227,6 +6246,12 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 10
+    },
+    "local_application.every_page_is_searched_or_left_out_by_name": {
+      "description": "A page of the documentation that joins the site and is not searched, or what people ask of a section that is gone, would leave a question without its answer.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "contract",
+      "seconds": 1
     },
     "local_application.every_press_answers_the_pointer": {
       "description": "If something that can be pressed did not change under the pointer, a person would not know that it can be pressed.",
@@ -7481,6 +7506,12 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The check reads the shipped guide files for both agent hosts against the tracked project version."
+    },
+    "pipeline.an_agent_is_told_first_where_to_ask": {
+      "description": "An agent that is not told first that lookup answers guesses, reads the code or searches the web for how the product works.",
+      "owner": "devtools.pipeline",
+      "layer": "contract",
+      "seconds": 1
     },
     "pipeline.code_health_reports_every_row": {
       "description": "The daily code-health report reads sizes, boundaries, growers, dead code, dependencies and complexity from the tree, reuses an unchanged tree's rows, and reads a failed row as unmeasured, never zero.",

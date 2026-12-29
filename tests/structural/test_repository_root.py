@@ -2,6 +2,7 @@
 loose, and no local file of the checkout it was started from."""
 
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -125,6 +126,36 @@ PROTECTED = (
     b"With a goal, use the Codex wait below.",
     b"criterion answers (yours, from the recorded evidence, never the person's)",
 )
+
+
+def _text_lines(path: str) -> list[str]:
+    """The lines an agent reads in one of its files, without its front matter, its headings, the
+    note of what it was made from and empty lines."""
+    text = (ROOT / path).read_text(encoding="utf-8")
+    if path.endswith(".toml"):
+        text = tomllib.loads(text)["developer_instructions"]
+    elif text.startswith("---\n"):
+        text = text.split("\n---\n", 1)[1]
+    return [line for line in text.splitlines() if line.strip() and line[0] not in "#<"]
+
+
+@pytest.mark.proves("pipeline.an_agent_is_told_first_where_to_ask")
+@pytest.mark.parametrize(
+    ("files", "least"),
+    [
+        pytest.param("AGENTS.md", 1, id="the guide"),
+        pytest.param(".agents/skills/*/SKILL.md", 2, id="the Skills of Codex"),
+        pytest.param(".claude/skills/*/SKILL.md", 2, id="the Skills of Claude Code"),
+        pytest.param(".codex/agents/*.toml", 9, id="the specialists of Codex"),
+        pytest.param(".claude/agents/*.md", 9, id="the specialists of Claude Code"),
+    ],
+)
+def test_an_agent_reads_first_where_to_ask(files, least) -> None:
+    """Each file an agent works under names `lookup` before its role, its steps and its rules."""
+    paths = [path.relative_to(ROOT).as_posix() for path in sorted(ROOT.glob(files))]
+    assert len(paths) >= least
+    late = [path for path in paths if "lookup" not in " ".join(_text_lines(path)[:10])]
+    assert late == [], f"say first, in one sentence, that `lookup` answers: {late}"
 
 
 def _guide_faults(guide: bytes) -> list[str]:

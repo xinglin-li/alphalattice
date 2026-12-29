@@ -604,6 +604,108 @@ How can the next researcher see an honest history of candidate choices?
 """Development or held-out partition, expected entries, and the same question in both languages."""
 
 
+PRODUCT = """\
+what-it-does | what can this thing actually do
+what-it-does | Does AlphaLattice place trades for me?
+what-it-does | Does it work with Codex or only Claude Code?
+what-it-does | can it pull live intraday prices or only daily?
+what-it-does | What's the limit of what it can do? like can it do options or crypto
+what-it-does | Does this work on Linux too or just mac
+privacy | does anything get uploaded when I run a backtest
+privacy | Can I turn off the internet completely and still use it?
+privacy | Does it keep logs of what I search for
+privacy | what gets sent back to your servers, if anything
+privacy | is my portfolio visible to anyone else
+privacy | Does the agent app see my research data or just the tool outputs?
+install | how do I install this on windows 11
+install | install on mac with homebrew?
+install | How do I uninstall it completely
+install | stop the server, how
+install | Can I install it into Codex instead of Claude Code
+install | Install fails on Linux with a python error, what now
+getting-started | where do I start
+getting-started | what should I type first
+getting-started | What happens the first time I run it
+getting-started | What can the agent do for me without asking
+getting-started | walk me through a normal trading day with this
+getting-started | hi, new here, what do i say to it
+upgrading | how do I update to the newest version
+upgrading | Will my old research be lost after upgrading?
+upgrading | can I go back to the previous version if the new one breaks
+upgrading | Upgrading broke my workbench page, help
+upgrading | Do I need to reinstall everything for the update?
+upgrading | what changed between versions when I upgrade
+data-and-care | Where does AlphaLattice store my files?
+data-and-care | how do i back up my data
+data-and-care | Moving my data to a new laptop, how?
+data-and-care | how much disk space does the price data take
+data-and-care | how to clean up old cache files
+data-and-care | How do I refresh the price data to today's close
+third-party-and-data | where does the price data come from
+third-party-and-data | Do I need to pay for the SEC filings or are they free?
+third-party-and-data | How much does this cost per month
+release-notes | what's new in this version
+release-notes | What changed in the latest release?
+release-notes | release notes please
+plugins | How do I add my own data source to AlphaLattice?
+plugins | Can I write my own factor and plug it in
+plugins | why was my plugin rejected
+methods | How does it avoid overfitting in backtests?
+methods | how is a backtest judged, what counts as a good result
+methods | is the backtest result trustworthy, how do you check it
+what-it-does | 这个能干嘛
+what-it-does | 你们这个软件能自动下单吗
+what-it-does | 只能看美股日线数据吗，有没有分钟级的
+what-it-does | 能不能在 Codex 里用，还是只支持 Claude Code
+what-it-does | 支持期权和加密货币吗
+what-it-does | 这东西到底能做到什么程度，有什么做不了的
+privacy | 跑回测的时候数据会不会传到外面去
+privacy | 能不能断网用，完全离线可以吗
+privacy | 会不会记录我用了什么功能、问了什么问题
+privacy | 除了我的电脑，还有哪些地方会收到我的数据
+privacy | 我的持仓别人能看到吗
+privacy | 你们收集我的使用数据吗
+install | Windows 上怎么装
+install | mac 能装吗，用 brew 怎么装
+install | 怎么卸载干净
+install | 装完怎么停掉服务
+install | 在 Codex 里怎么装，跟 Claude Code 一样吗
+install | 安装报错了，python 版本不对怎么办
+getting-started | 第一次用该说什么
+getting-started | 刚装好，接下来干啥
+getting-started | 第一次运行会发生什么
+getting-started | agent 能帮我做哪些事，会不会乱动我文件
+getting-started | 一个正常的交易日是怎么用的
+getting-started | 小白求教，怎么开始
+upgrading | 新版本怎么升级
+upgrading | 升级之后我以前的研究还在吗
+upgrading | 新版本有问题能退回旧版本吗
+upgrading | 升级完 Workbench 页面打不开了
+upgrading | 更新要不要重新装一遍
+upgrading | 升级会不会改掉我的设置
+data-and-care | 数据文件存在哪个文件夹
+data-and-care | 怎么备份，备份哪些东西
+data-and-care | 换电脑了，数据怎么迁移过去
+data-and-care | 占多少硬盘空间，磁盘快满了怎么办
+data-and-care | 缓存能不能删，删了会怎样
+data-and-care | 价格数据怎么更新到最新
+third-party-and-data | 股价数据是从哪来的
+third-party-and-data | SEC 的财报要花钱买吗
+third-party-and-data | 用这个要花钱吗，一个月多少钱
+release-notes | 这个版本有什么新东西
+release-notes | 最新版更新了啥
+release-notes | 更新日志在哪看
+plugins | 我想加自己的数据源，怎么弄
+plugins | 能不能自己写个因子插进去
+plugins | 插件为什么被拒绝了
+methods | 回测结果怎么判断好不好
+methods | 你们怎么防止过拟合的
+methods | 回测结果是怎么验证的，会不会自欺欺人
+"""  # noqa: RUF001
+"""What a newcomer asks of the product, half of it in Chinese, each after the page that answers it.
+Its writer saw no page and no sentence the search reads."""
+
+
 FRONT = [
     asked
     for page in ("README.md", "README.zh-CN.md")
@@ -687,6 +789,7 @@ def test_the_right_family_is_among_the_first_three(
         told = lookup.answer(asked, cli.needs)
         ways.add(told["searched_by"])
         assert len(json.dumps(told, ensure_ascii=False).encode()) <= 2_048
+        assert "page" not in (told["found"] or [{}])[0], asked
         if not {*families.split()} & {entry.get("family") for entry in told["found"]}:
             missed.append(asked)
     (way,) = ways
@@ -748,6 +851,8 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
 
     questions = [line.split(" | ") for line in ASKED.splitlines()]
     assert len(questions) == 20
+    for _, asked in questions:
+        assert "page" not in lookup.answer(asked, cli.needs)["found"][0], asked
     misses = [
         asked for name, asked in questions if any(name not in names(rows) for rows in read(asked))
     ]
@@ -801,6 +906,40 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
             assert all(rows[0].get(part) for part in ("instead", "fails", "against", "sources")), (
                 asked
             )
+
+
+@pytest.mark.proves("local_application.a_question_about_the_product_finds_its_page")
+@pytest.mark.parametrize(
+    ("store", "least"),
+    [
+        pytest.param("the run's", {"words and meaning": 89, "words alone": 86}, id="as-installed"),
+        pytest.param("none", {"words alone": 86}, id="words-alone"),
+    ],
+)
+def test_a_question_about_the_product_is_told_its_page(
+    store: str, least: dict[str, int], request: pytest.FixtureRequest
+) -> None:
+    """Of ninety-six questions by a writer who saw no page, eighty-nine are told the page that
+    answers them, eighty-six where no model is installed, most of them first; so is one that only
+    a page answers."""
+    if store == "none":
+        request.getfixturevalue("no_model")
+    exam = [line.split(" | ", 1) for line in PRODUCT.splitlines()]
+    assert len(exam) == 96
+    missed, first, ways = [], 0, set()
+    for page, asked in exam:
+        told = lookup.answer(asked, cli.needs)
+        ways.add(told["searched_by"])
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= 2_048
+        at = [f"/{page}/" in one.get("address", "") for one in told["found"]]
+        first += at[:1] == [True]
+        if not any(at):
+            missed.append(asked)
+    (way,) = ways
+    assert len(exam) - len(missed) >= least[way], missed
+    assert first >= least[way] - 5
+    told = lookup.answer("What does ALPHALATTICE_RETENTION_DAYS do?", cli.needs)["found"][0]
+    assert "/docs/guide/handbook/" in told["address"] and "RETENTION_DAYS" in told["says"]
 
 
 @pytest.mark.proves("local_application.a_lookup_takes_one_said_sentence")

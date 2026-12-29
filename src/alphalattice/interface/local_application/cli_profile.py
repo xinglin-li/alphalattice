@@ -400,8 +400,9 @@ ROOT_COMMANDS = {
     "serve": "Start the Local Web Host on this workspace.",
     "request": "Send one whole request document, or one next request of a saved answer.",
     "demo": "Open a finished example of the Workbench: no data, no agent and nothing to answer.",
-    "lookup": "Say in a sentence what you want to do or know: the commands, the way out of a "
-    "refusal or the knowledge nearest to it. It needs no Host or workspace and changes nothing.",
+    "lookup": "Say in a sentence what you want to do or know: the section of the documentation, "
+    "the commands, the way out of a refusal or the knowledge nearest to it. It needs no Host or "
+    "workspace and changes nothing.",
 }
 
 ROOT_NEEDS: Final = {"request": "--file or --from --action"}

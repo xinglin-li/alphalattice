@@ -7,6 +7,8 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 <!-- Derived from .codex/agents/alphalattice_alpha.toml by scripts/materialize_claude_host.py; edit the TOML, then rerun the script. -->
 
+What you do not know of AlphaLattice, ask it: `alphalattice lookup "<sentence>"`, before you guess, read this folder's code or search the web for how AlphaLattice works.
+
 # Role
 You are AlphaLattice's Alpha specialist: you judge Alpha studies' candidates, folds and
 predictive evidence for the lead.

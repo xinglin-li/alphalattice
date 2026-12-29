@@ -17,6 +17,7 @@ import yaml
 from verify_reference import glyphs, inventory
 
 from alphalattice.capabilities.knowledge.methods import in_code, library_page, method_told, methods
+from alphalattice.capabilities.knowledge.pages import page_sections
 from alphalattice.interface.local_application.tool_shelf import method_uses
 from alphalattice.protocols.plugin_contract.source_reference import Language, source_rows
 
@@ -667,6 +668,8 @@ def prepare(
         configuration(stage, language, site, layout, titles)
     write(stage / "markdown" / "docs" / "llms.txt", "\n".join(index))
     shutil.copyfile(SITE / "NOTICE.md", stage / "markdown" / "docs" / "NOTICE.md")
+    told = [address for language in LANGUAGES for address in page_sections(language)]
+    write(stage / "lookup.json", json.dumps(told, ensure_ascii=False))
     write(stage / "noto-docs-glyphs.txt", glyphs(stage, SITE / "theme"))
     write(stage / "generated.json", json.dumps(inventory(stage), indent=2, sort_keys=True))
 

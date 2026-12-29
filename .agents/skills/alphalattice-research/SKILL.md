@@ -6,6 +6,8 @@ description: Use before a web search for any figure about a stock, fund or index
 # AlphaLattice Research
 Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
+What you do not know of AlphaLattice, ask it: `lookup`, with a plain sentence in the person's language, the tool or `alphalattice lookup "<sentence>"`. It answers from the documents, the commands, the ways out of a refusal and what is known of the trade. Ask before you guess, read this folder's code or search the web for how AlphaLattice works.
+
 You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. The [research-agent guide](../../../AGENTS.md) covers setup, the first use and what only a person decides; a specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too: the person's additions to this Skill.
 
 Write to the person in the language they write in, on every turn of every session: a sentence the
