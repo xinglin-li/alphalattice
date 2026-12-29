@@ -611,6 +611,9 @@ class PortfolioResearchOperationRequest(ToolInputs):
                 "person_confirmation",
                 PersonConfirmation.model_validate(self.person_confirmation),
             )
+        said = self.person_confirmation
+        if said is not None and said.unasked and not says_stop(self):
+            raise LocalApplicationError("person_confirmation.question_missing")
         if self.history_limit is not None and (
             type(self.history_limit) is not int or not 1 <= self.history_limit <= 50
         ):
@@ -895,6 +898,15 @@ def __getattr__(name: str) -> object:
 
 if TYPE_CHECKING:
     PortfolioResearchRequestDocument = _RequestDocument
+
+
+def says_stop(request: PortfolioResearchOperationRequest) -> bool:
+    """Whether a request turns the network off by the person's own words. A stop answers no
+    question, so it is one whatever question it says it was asked with, but for an issued one,
+    which it names by its ID and answers."""
+    said = request.person_confirmation
+    off = request.operation == "NETWORK_ACCESS_SET" and request.network_enabled is False
+    return off and said is not None and said.question_id is None
 
 
 def decision_hash(request: Mapping[str, object]) -> str:

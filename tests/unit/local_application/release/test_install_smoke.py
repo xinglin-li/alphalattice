@@ -230,14 +230,14 @@ def test_the_smoke_launches_its_wheel_on_the_python_that_wheel_declares(
             for shell in ("powershell", "bash")
         }
         root = tmp_path / "tree"
-        guide = root / "docs/public-source/install.md"
+        guide = root / "scripts/release/launchers.md"
         guide.parent.mkdir(parents=True)
         guide.write_text(
             "".join(f"```{shell}\n{line}\n```\n\n" for shell, line in lines.items()),
             encoding="utf-8",
         )
         for name in ("README.md", "README.zh-CN.md"):
-            (root / name).write_text(f"```powershell\n{lines['powershell']}\n```\n", "utf-8")
+            (root / name).write_text("irm https://alphalattice.dev/install.ps1 | iex\n", "utf-8")
         monkeypatch.setattr(install_smoke, "ROOT", root)
         with pytest.raises(SystemExit, match=rf"install_smoke\.{refusal}"):
             install_smoke.documented_launcher(wheel=wheel)
@@ -268,7 +268,7 @@ def test_a_release_folder_twin_is_not_read_as_the_published_launcher(
         " ".join(["uvx --isolated --python 3.14", *files, launch]).format(where, where, where)
         for where in ("https://x/", "./")
     )
-    guide = tmp_path / "docs/public-source/install.md"
+    guide = tmp_path / "scripts/release/launchers.md"
     guide.parent.mkdir(parents=True)
     guide.write_text(
         "".join(
@@ -279,7 +279,7 @@ def test_a_release_folder_twin_is_not_read_as_the_published_launcher(
         encoding="utf-8",
     )
     for name in ("README.md", "README.zh-CN.md"):
-        (tmp_path / name).write_text(f"```powershell\n{published}\n```\n", "utf-8")
+        (tmp_path / name).write_text("irm https://alphalattice.dev/install.ps1 | iex\n", "utf-8")
     monkeypatch.setattr(install_smoke, "ROOT", tmp_path)
     argv, _ = install_smoke.documented_launcher()
     assert argv[argv.index("--from") + 1] == "https://x/a.whl"

@@ -2025,7 +2025,7 @@ def test_a_failed_backup_stops_the_next_update_by_name_and_its_rerun_resumes(
     qualified, tmp_path, monkeypatch
 ):
     """Control: Failed backup stops next update by name and its rerun resumes."""
-    from alphalattice.control.product_host.storage.backup import defer_automatic_backup
+    from alphalattice.control.product_host.storage.backup import record_backup_failure
 
     workspace = tmp_path / "workspace"
     shutil.copytree(qualified, workspace)
@@ -2034,7 +2034,7 @@ def test_a_failed_backup_stops_the_next_update_by_name_and_its_rerun_resumes(
     wall = tmp_path / "wall"
     wall.write_text("a file, not a directory", encoding="utf-8")
     monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(wall / "store"))
-    defer_automatic_backup(workspace, at=NOW)
+    record_backup_failure(workspace, OSError("the disk was full"), at=NOW)
     service = data_update_session(workspace, manifest)
     service.start()
     try:

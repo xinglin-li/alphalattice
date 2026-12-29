@@ -21,7 +21,7 @@ class RequestFields(RequestFieldModel):
     """Whose bundle to prepare: `ANALYST`, `CRO`, `ALPHA`, `DATA`, `FACTOR`,
     `PORTFOLIO` or `RISK`. The five research specialists name a retained Task."""
     bundle_directory: str | None = Field(default=None, min_length=1, max_length=1024)
-    """Where the agent's bundle is written, and its answer read back."""
+    """Where the agent's bundle is written. Its answer is read back there."""
     agent_answer: dict[str, Any] | None = None
     """An answer to the named bundle as written. Analyst and CRO retain their
     domain schemas; the other specialists supply bounded `text` and exact

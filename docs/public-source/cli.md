@@ -1,5 +1,5 @@
 # Use the CLI
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 Use `alphalattice <noun> <verb>`. Global `--workspace`, `--view`,
 `--goal` and `--lang` options work before the noun or after the action. Most
@@ -66,16 +66,25 @@ stays `ACTIVATED`. The
 When you know what you want and not its command, say it:
 
 ```powershell
-alphalattice lookup "how much could I lose with these positions"
+alphalattice search docs "how much could I lose with these positions"
 ```
 
-The answer names at most three things, the nearest first: a family of commands with its nearest
-ones in full, the way out of a refusal, or an entry of knowledge. Each command says what it needs,
+The answer names at most three things, the nearest first: a section of this documentation, a family
+of commands with its nearest ones in full, the way out of a refusal, or an entry of knowledge. Each command says what it needs,
 whether it changes anything and who decides it, and each family says what it does not answer and
 where that goes instead. English and Chinese both work, and so does a refusal's code. In a
 workspace whose Host already serves, up to two of its own lessons come with it, each marked
 verified or unverified. Beside an entry of knowledge they are the ones about the same subject, and
 one that a later piece of work bore out is told before the entry.
+
+A question about AlphaLattice itself, such as "is my data sent anywhere", finds the section that
+answers it, in the language you ask in. The pages come with the installed version, so it needs no
+network. `says` holds the section's own words, `address` where a reader opens it, and `version` the
+release it was written for. Where there is more, `rest_by_search` is what to ask next:
+
+```powershell
+alphalattice search docs "https://alphalattice.dev/docs/guide/handbook/privacy/#workspace-network-and-consent"
+```
 
 The product ships a [catalog of knowledge](../../src/alphalattice/capabilities/knowledge/known.py).
 Its testing methods explain which test fits a question, how to interpret the result and where
@@ -88,7 +97,7 @@ with the measurement or the papers that claim rests on, or as its name in `more`
 name to read the whole.
 
 ```powershell
-alphalattice lookup "trap/best-of-many"
+alphalattice search docs "trap/best-of-many"
 ```
 
 How a number of a tool is worked out is told too. Ask by its name in the answer
@@ -104,7 +113,7 @@ It needs no Host and no workspace, starts nothing, changes nothing and sends not
 machine. It searches by words and by meaning; until the retrieval model is installed it searches
 by words alone, and `searched_by` says which.
 
-When lookup returns a method record, `library_reference` can give a passage from the installed
+When the search returns a method record, `library_reference` can give a passage from the installed
 library's API documentation or the particular upstream guide section named by that record.
 Guide references identify their source revision. API passages identify the version installed.
 A named API reply keeps the method's assumptions, failure conditions, alternatives and prerequisites
@@ -209,9 +218,10 @@ use go through `wait_task`: `first-use prepare` run again, `strategy-book contro
 `strategy-book review` and `review continue`. That Codex session needs no approval for them.
 In Codex, `run` and `committee_submit` need no approval of the app either, as the same
 commands need none in its terminal: `tools/list` tells Codex alone that they are additive and
-local. A yes that only you can give, to the network, a data decision, a strategy put to work or
+local. A yes that only you can give, to the workspace's network, a data decision, a strategy put to work or
 a clearing of storage, is still yours: AlphaLattice refuses each from an agent that does not
-send your own words with it, by a tool as by a command.
+send your own words with it, by a tool as by a command. A question a tool's answer puts to you
+carries each answer as a whole call, `on_yes` and `on_no`: the agent fills in your words alone.
 The Host takes them only from the session that leads the first use, for that first use's own
 review.
 
@@ -219,10 +229,10 @@ The server offers every app the same fifteen tools:
 
 | Tool | Use it |
 | --- | --- |
-| `lookup` | To find the command for a wish or the way out of a refusal. A command's own words give its fields, what comes back and an example call |
+| `search_docs` | To ask anything about AlphaLattice, find the command for a wish or the way out of a refusal. A command's own words give its fields, what comes back and an example call |
 | `read`, `run` | For any command, by its words and its fields: `read` what reads, `run` what starts, records, changes or exports |
 | `wait_task` | To wait for a Task, or to take a step of several requests that an answer gives |
-| `look`, `compare`, `relate`, `foretell` | For a question about companies and books |
+| `look`, `compare`, `relate`, `foretell` | For a question about companies and books. In a new folder the question opens `workspaces/my-research` by itself, as `data_ask` does |
 | `data_ask` | For any figure one SELECT can give |
 | `workspace_show`, `goal_show`, `research_update_show` | To see where the workspace, a goal or a date stands |
 | `bundle_submit`, `committee_submit` | To hand in a specialist's answer or a committee member's words |
@@ -234,8 +244,7 @@ sends, and is refused what the line is refused. The next steps of an answer are 
 `next_requests`; `to_give` names what is still to fill, and whether you or the person says it.
 A call that names a `workspace` runs, waits and reads its answer back there. Each wait
 and request it makes ends within its `deadline_seconds`.
-What needs a terminal is refused with the line to type: setup, the Host's start outside Codex on
-Windows, `demo`, `script run`, `backup restore`, `plugin library`, `problem report`, `tryout run`, a file the
+What needs a terminal is refused with the line to type: setup, `demo`, `script run`, `backup restore`, `plugin library`, `problem report`, `tryout run`, a file the
 line reads or writes, and a wait of more than 540 seconds. The tools an earlier release listed,
 one for each command of a first use, are still answered.
 A question for the person is still
@@ -247,12 +256,16 @@ and diagnostics appear on stderr. Closing the client's input ends the stdio
 session and releases any pending Host read connection. Task state stays with
 the Host.
 
-For Codex on Windows, `serve_workspace` starts or
-reuses the Host of a workspace inside the folder Codex opened and returns the
-launch line; any other app is given the line to start it. Codex runs its MCP servers outside a turn's sandbox and each command
+In every app, `serve_workspace` starts or
+reuses the Host of a workspace inside the folder the app opened and returns the
+launch line. Its `lives` says how long the Host goes on: where the system lets it leave the app, it
+works on after the app is closed, as one started from a terminal does; where nothing may leave the
+app, and always for Codex on Windows, it stops when the session or the app closes, and the next
+question starts it again. A daily update runs only while a Host works.
+Codex on Windows runs its MCP servers outside a turn's sandbox and each command
 a turn runs inside it, so a Codex session's own `serve` is refused before launch
 and names this tool and its arguments. The server chooses the data root as the
-CLI does, and a Host it starts ends with the Codex session. From a source checkout, an already
+CLI does. From a source checkout, an already
 serving workspace returns `ALREADY_SERVING` with its Workbench link. If the server refuses a start
 because its installation lies inside the project, run the command in its reply from your own
 terminal. Once the project's first use
@@ -647,7 +660,7 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 
 `--date` names the entry session for the positions, not the formation session or the last downloaded date. A non-refused plan answer carries `positions_for.trade_date`, `positions_for.as_of_session`, `positions_for.as_of_close_at` and its `reading`: positions entered at that session's open are decided at the preceding session's close. Without `--date`, the plan uses the next session after the latest completed formation close. Invalid or unavailable dates return their own refusal and offered way on; `--date` and `--through` cannot be combined.
 
-`alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A person's setting wins over a delegation; the operator's offline switch and a research run's offline hold win over either.
+`alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A question that names its companies, funds or indexes needs neither: it reads their public data for itself alone and changes no setting ([Privacy](privacy.md#a-question-that-names-its-companies)). A person's setting wins over a delegation and over such a question; the operator's offline switch and a research run's offline hold win over either.
 
 The first-use opening asks one question, in `ask_now`: may AlphaLattice keep the workspace up
 to date each day, with up to three helpers reading the filings. In an app that starts no
@@ -726,7 +739,7 @@ Write a strategy of your own with `strategy new` and `strategy check`, export th
 
 Start `strategy-book review` with a new or empty bundle directory. A call for a book and update an open road already reviews joins that road instead: the road keeps its own Analyst bundle folder, whatever `--dir` names, while a joined call's `--cro-dir` still sets or changes the CRO folder until the road takes it at its analyses step. Follow the checkpoint's `analyst_packs` and `cro_bundle` paths. When the recorded sources fall short and official acquisition requires consent, the review gives the consent step before it starts preparing.
 
-`strategy-book review` starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. A first use on the Nasdaq-100 starts a strategy file, which has no historical book: its road starts on the date's update and briefs every holding. On the large list a first use's road, which the Host starts on the activated book at its activation and hands the date's update once admitted, prepares the book's Evidence while the update runs or is held. Once the date's positions and Evidence are ready, the road offers the book and dated Analyst bundles together. It carries readings into the dated review where the same listings and filings are covered, and briefs any readings still needed before the CRO judges the dated positions. It reads only the book the strategy's activation names (`road.subject_not_activated` otherwise), and an issuer the date holds by a listing the book did not hold, or with a new filing, is read again whole, never carried in part. At `JUDGEMENT`, follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, start one fresh Analyst per pack in `checkpoint.analyst_packs`, in order and with at most three active. Start the next Analyst as one finishes. Each reads its pack's bundles one after another, each whole, and submits each bundle's own answer. For `READ_EACH_BUNDLE_HERE`, read each whole bundle in this session and submit its answer by its route. For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`. `PERSON_DECISION` gives the person a question. `ENDED` gives the published review with its `next_action` and `next_requests`, except an `ENDED` whose `outcome` is `REFUSED_AT_START`, which published nothing and offers only `replan` (below), or `REFUSED`, which published nothing and offers `review`, the start that goes on: the preparation it was given was made for a day that a later day of the same update replaced. An update that made several days' positions is reviewed on its newest, and the road's first answer names that day and those it replaced. When Evidence stops a book review, the command surfaces the owner's `status`, `failure_code` and any offered next step. The generic `road run` reports `REFUSED` and includes the owner's answer in `checkpoint`. A Task the road waits on that blocks, such as an Evidence install with no network, answers `REFUSED` at once with its `failure_code`; its `next_requests` name the step owed first, `network` to read how the person allows it, then the run, which tries the step once more. A Task the Host handed the road that was refused at its start for good, such as a first use's update whose plan the workspace moved past before it could start (`research_update.binding_changed`), ends the road `REFUSED_AT_START` with that `failure_code`: its `next_requests` offer only `replan`, which plans the update again, and the new update's review is a road of its own. Each reader's answer reaches the road as its route accepts it, so a `JUDGEMENT` answer's `next_requests` name its run request, `alphalattice road run --road-id <road> --road-checkpoint <n>`, which answers at the next checkpoint once the held question is settled or those answers are in. A road call waits only while the Host moves the road next; a run that names a checkpoint still waiting on the caller's own step answers `REFUSED` `road.caller_step_owed` with only the steps owed, each answer still missing as `answer_<n>`, sent from its folder. `strategy-book review --cro-dir`, on the call that starts the road or one that joins it, names the CRO's bundle folder until the road takes it at its analyses step; otherwise it goes beside the road's own bundle folder, the `--dir` of the call that started it, and once taken the road refuses another folder (`road.input_used`, whose `checkpoint` names the one used). An Analyst reading question advances after the offered relay is accepted. For other checkpoints, `--decision @<file>` records the decision supplied by the caller. The run reads in bounded requests through a Host restart up to `--max-wait`, and answers `STILL_RUNNING` only there. `alphalattice road propose` lists a road's steps, and `alphalattice road cancel <road>` ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. `review continue` sends the answers still owed from a road's folder, then continues the road. For a standalone collection in the selected workspace, it submits and follows the answers to their next step. Its `remaining_bundles` field counts Analyst bundles still offered. Before opening an answer, the CLI checks the selected workspace's sealed bundle binding or asks its Host to confirm the folder.
+`strategy-book review` starts the Host's evidence-review road: the Host runs the book, the Evidence preparation, the Analysts' bundles, the filing of their answers, the CRO's bundle and the publication itself, and the call answers at the road's next checkpoint. A first use on the Nasdaq-100 starts a strategy file, which has no historical book: its road starts on the date's update and briefs every holding. On the large list a first use's road, which the Host starts on the activated book at its activation and hands the date's update once admitted, prepares the book's Evidence while the update runs or is held. Once the date's positions and Evidence are ready, the road offers the book and dated Analyst bundles together. It carries readings into the dated review where the same listings and filings are covered, and briefs any readings still needed before the CRO judges the dated positions. It reads only the book the strategy's activation names (`road.subject_not_activated` otherwise), and an issuer the date holds by a listing the book did not hold, or with a new filing, is read again whole, never carried in part. At `JUDGEMENT`, follow `checkpoint.next_action`. For `DISPATCH_ANALYSTS`, start one fresh Analyst per pack in `checkpoint.analyst_packs`, in order and with at most three active. Start the next Analyst as one finishes. Each reads its pack's bundles one after another, each whole, and submits each bundle's own answer. For `READ_EACH_BUNDLE_HERE`, read each whole bundle in this session and submit its answer by its route. For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`. `PERSON_DECISION` gives the person a question. `ENDED` gives the published review with its `next_action` and `next_requests`, except an `ENDED` whose `outcome` is `REFUSED_AT_START`, which published nothing and offers only `replan` (below), or `REFUSED`, which published nothing and offers `review`, the start that goes on: the preparation it was given was made for a day that a later day of the same update replaced. An update that made several days' positions is reviewed on its newest, and the road's first answer names that day and those it replaced. When Evidence stops a book review, the command surfaces the owner's `status`, `failure_code` and any offered next step. The generic `road run` reports `REFUSED` and includes the owner's answer in `checkpoint`. A Task the road waits on that blocks, such as an Evidence install with no network, answers `REFUSED` at once with its `failure_code`; its `next_requests` name the step owed first, `network` to read how the person allows it, then the run, which tries the step once more. An update that was interrupted names the run first: `road run` resumes it and goes on once it ends. One that stopped for another reason names its own way on in `next_requests`, and the run stands under `next_templates` with what it waits for. A Task the Host handed the road that was refused at its start for good, such as a first use's update whose plan the workspace moved past before it could start (`research_update.binding_changed`), ends the road `REFUSED_AT_START` with that `failure_code`: its `next_requests` offer only `replan`, which plans the update again, and the new update's review is a road of its own. Each reader's answer reaches the road as its route accepts it, so a `JUDGEMENT` answer's `next_requests` name its run request, `alphalattice road run --road-id <road> --road-checkpoint <n>`, which answers at the next checkpoint once the held question is settled or those answers are in. A road call waits only while the Host moves the road next; a run that names a checkpoint still waiting on the caller's own step answers `REFUSED` `road.caller_step_owed` with only the steps owed, each answer still missing as `answer_<n>`, sent from its folder. `strategy-book review --cro-dir`, on the call that starts the road or one that joins it, names the CRO's bundle folder until the road takes it at its analyses step; otherwise it goes beside the road's own bundle folder, the `--dir` of the call that started it, and once taken the road refuses another folder (`road.input_used`, whose `checkpoint` names the one used). An Analyst reading question advances after the offered relay is accepted. For other checkpoints, `--decision @<file>` records the decision supplied by the caller. The run reads in bounded requests through a Host restart up to `--max-wait`, and answers `STILL_RUNNING` only there. `alphalattice road propose` lists a road's steps, and `alphalattice road cancel <road>` ends a road and asks its running Task to stop at its safe point; finished steps stay for a later road. `review continue` sends the answers still owed from a road's folder, then continues the road. For a standalone collection in the selected workspace, it submits and follows the answers to their next step. Its `remaining_bundles` field counts Analyst bundles still offered. Before opening an answer, the CLI checks the selected workspace's sealed bundle binding or asks its Host to confirm the folder.
 
 If `review continue` says an accepted first-use answer never reached its review and is no longer in its folder, follow its `cancel` request before its `review` request. The new review uses the data already saved in the workspace.
 

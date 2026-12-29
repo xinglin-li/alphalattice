@@ -25,6 +25,9 @@ from alphalattice.kernel.config import DATA_ROOT_ENV
 TEST_SOURCE = "src/alphalattice/capabilities/domain_contracts/project_layout.py"
 
 
+_RUNNING = (str(layout.own_launcher()),)
+
+
 @pytest.mark.proves("domain_contracts.uv_tool_folder_read_as_uv_reads_it")
 def test_the_tool_folder_follows_uvs_order_and_a_relative_override_is_the_callers(tmp_path):
     """A nonempty UV_TOOL_BIN_DIR counts relative to the caller's directory; XDG only absolute."""
@@ -213,16 +216,16 @@ def test_a_uvx_launch_is_its_command_line_cut_before_this_processs_arguments(
     [
         pytest.param(json.dumps(UVX), "data", tuple(UVX), id="uvx with a data root"),
         pytest.param(json.dumps(UVX), "", tuple(UVX), id="uvx on the default data root"),
-        pytest.param(None, "data", ("alphalattice",), id="the tool with a data root"),
-        pytest.param("[]", "", ("alphalattice",), id="an unreadable launch names the tool"),
+        pytest.param(None, "data", _RUNNING, id="no launch with a data root"),
+        pytest.param("[]", "", _RUNNING, id="an unreadable launch names the running program"),
         pytest.param(
-            json.dumps(PRIVATE), "", ("alphalattice",), id="a forwarded credential names the tool"
+            json.dumps(PRIVATE), "", _RUNNING, id="a forwarded credential names the running program"
         ),
         pytest.param(
             json.dumps(["uvx", "--from", "https://p.example/w.whl?sig=s", "alphalattice"]),
             "data",
-            ("alphalattice",),
-            id="a forwarded signed URL names the tool",
+            _RUNNING,
+            id="a forwarded signed URL names the running program",
         ),
     ],
 )
@@ -234,6 +237,23 @@ def test_an_offered_command_is_the_callers_launch_and_data_root(tmp_path, launch
     with override(Change("test", {DATA_ROOT_ENV: str(tmp_path / root) if root else None})):
         offered = command_prefix(environment=settings, cwd=tmp_path)
     assert offered == prefix
+
+
+@pytest.mark.parametrize("found", ["the-program", "a-copy-of-it", "another's"])
+@pytest.mark.proves("domain_contracts.a_command_is_named_after_the_running_program")
+def test_the_name_alone_is_offered_only_where_it_starts_the_running_program(
+    found: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """uv copies a tool's command on Windows, so a copy is the program."""
+    own, tools, name = tmp_path / "own", tmp_path / "tools", layout.own_launcher().name
+    for folder, text in ((own, b"ours"), (tools, b"dead" if found == "another's" else b"ours")):
+        folder.mkdir()
+        (program := folder / name).write_bytes(text)
+        program.chmod(0o755)
+    monkeypatch.setattr(layout.sys, "executable", str(own / "python"))
+    offered = command_prefix(environment={"PATH": str(own if found == "the-program" else tools)})
+    whole = (str(own / name),)
+    assert offered == (whole if found == "another's" else ("alphalattice",))
 
 
 @pytest.mark.proves("domain_contracts.offered_commands_start_with_the_persons_launch")
@@ -303,7 +323,9 @@ def test_bundle_routes_use_the_serving_installations_launcher(tmp_path, monkeypa
     monkeypatch.setattr(layout.shutil, "which", discovered)
     action = ("bundle", "submit")
     with override(Change("test", {"UV_TOOL_BIN_DIR": str(tools)})):
-        assert command_prefix() == (str(stale),)
+        # Another installation's command is never handed out for the program that runs.
+        named = stale if state == "missing launcher" else release
+        assert command_prefix() == (str(named),)
         if state != "paired launcher":
             with pytest.raises(ValueError, match=r"^local_client\.bundle_launcher_unavailable$"):
                 command_prefix(action=action)

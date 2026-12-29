@@ -3728,7 +3728,7 @@ def test_a_first_use_opens_nothing_while_its_agent_setup_is_missing(
         )
     assert not (codex / "config.toml").exists()
     assert not (tmp_path / ".codex").exists()
-    program, *rooted = command_prefix()
+    program, *rooted = command_prefix(tool=True)
     assert program == shutil.which("alphalattice", path=str(held))
     assert rooted == []
     posix = command({"operation": "STORAGE_CAP_SHOW"}, quoting="posix")

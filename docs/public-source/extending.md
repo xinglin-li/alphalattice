@@ -1,5 +1,5 @@
 # Change and extend the workspace
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 Ask your agent to fix a runtime defect or propose a strategy, Alpha model or Feature. The editable checkout is your workspace to change. Explain the intended behavior and inspect the resulting contract, research evidence and eligibility before deciding on activation. The [research-agent guide](../../AGENTS.md#change-the-checkout) owns code recovery and the [person's decisions](../../AGENTS.md#what-only-a-person-decides).
 
@@ -354,7 +354,7 @@ A tool is one folder under [tools](../../src/alphalattice/tools/__init__.py), an
 
 ### A record of a method
 
-A record says how a number is worked out: one JSON file in [methods](../../src/alphalattice/methods/__init__.py) for each result reached by one recipe, however many tools give it. The **Plugins** page opens it under each tool that uses it, and `alphalattice lookup "VaR"` answers with it, as it does when asked by the number's name or in a person's own words. [value-at-risk](../../src/alphalattice/methods/value-at-risk.json) is the one to copy, and [`methods.py`](../../src/alphalattice/capabilities/knowledge/methods.py) says each field.
+A record says how a number is worked out: one JSON file in [methods](../../src/alphalattice/methods/__init__.py) for each result reached by one recipe, however many tools give it. The **Plugins** page opens it under each tool that uses it, and `alphalattice search docs "VaR"` answers with it, as it does when asked by the number's name or in a person's own words. [value-at-risk](../../src/alphalattice/methods/value-at-risk.json) is the one to copy, and [`methods.py`](../../src/alphalattice/capabilities/knowledge/methods.py) says each field.
 
 - **Give it an `id`,** which is its file's name. A tool's declaration, another record and a question name it by that, so it stays when the words change.
 - **Write it in both languages,** as a professional report would say it.

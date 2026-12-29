@@ -1,7 +1,7 @@
 """What a person says for each command, checked, and the skill's requests page made from it.
 
 ``requests.json`` is the one home of both. ``operation_registry`` writes the page and says what is
-missing: `lookup` finds a command by these sentences, so one without them would never be found.
+missing: `search_docs` finds a command by these sentences, so one without them would never be found.
 """
 
 from __future__ import annotations
@@ -72,9 +72,9 @@ def page(declared: Mapping[str, Any], commands: Sequence[str]) -> str:
 
 
 def _read(root: Path) -> tuple[dict[str, Any], list[str]]:
-    from alphalattice.interface.local_application import lookup  # lazy: the live commands
+    from alphalattice.interface.local_application import search_docs  # lazy: the live commands
 
-    return json.loads((root / DECLARED).read_text(encoding="utf-8")), [*lookup.commands()]
+    return json.loads((root / DECLARED).read_text(encoding="utf-8")), [*search_docs.commands()]
 
 
 def problems(root: Path) -> list[str]:

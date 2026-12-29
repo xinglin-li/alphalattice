@@ -25,7 +25,7 @@ const LiveActivity = (() => {
   /* The declared Team event kinds the feed can name in words; any other kind is shown as declared.
    * The raw kind and payload stay in the row's exact observations. */
   // Whose setting let admitted work reach the network: the Host names it on the answer and the row.
-  const NETWORK_USE = {PERSON: 'Network on by your setting', RELAYED_YES: 'Network on by your daily yes', FIRST_USE_DELEGATION: "Network on by the first use's delegation", TRYOUT_DELEGATION: 'Network on by your trial'};
+  const NETWORK_USE = {PERSON: 'Network on by your setting', ASKED: 'network_use.asked', RELAYED_YES: 'Network on by your daily yes', FIRST_USE_DELEGATION: "Network on by the first use's delegation", TRYOUT_DELEGATION: 'Network on by your trial'};
   const DECLARED_KINDS = {NATIVE_COORDINATION_MESSAGE: 'Team message', NATIVE_SUBAGENT_START_HOOK: 'Team hook · start', NATIVE_SUBAGENT_STOP_HOOK: 'Team hook · stop'};
   const declaredWords = (p) => { const kind = p?.event_kind; if (!DECLARED_KINDS[kind]) return {operation: kind || 'DECLARED', state: kind || 'DECLARED'}; const s = p.subject || {}; return {operation: t(DECLARED_KINDS[kind]), state: kind === 'NATIVE_COORDINATION_MESSAGE' ? (s.message_kind || t('message kind not declared')) : (s.native_hook_event || t('hook event not declared'))}; };
   const mayChange = (life) => stateMoving(life) || stateHeld(life);

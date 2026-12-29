@@ -49,6 +49,7 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "._backup_lock",
         "foundation.data_layer.history_runtime._lifecycle",
         "foundation.data_layer.history_runtime._opening",
+        "interface.local_application.mcp_stdio._server.opening",
     ),
     "one change of a Goal, a review, a trial or a schedule at a time, which reads and records it": (
         "control.product_host.composition.answer_turns.bounded_answer_turn.turn",
@@ -153,7 +154,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "foundation.data_layer.result_receipts.ResultReceiptFrontier.lock",
         "foundation.market_data_ops.storage.market_snapshots._READ_LOCK",
         "interface.local_application.company_names.CompanyNames._lock",
-        "interface.local_application.lookup._BUILDING",
+        "interface.local_application.search_docs._BUILDING",
         "investment.alpha_research.experiments.development_chunk_identity._VERIFIED_CHUNK_LOCK",
         "investment.alpha_research.scores.heterogeneous_replay"
         ".AdmittedHeterogeneousCurrentClosure._array_lock",

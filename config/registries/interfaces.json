@@ -1437,7 +1437,7 @@
       "consumers": [
         "cli:data fetch"
       ],
-      "description": "Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo under the workspace's network setting, and each company's filings and dated figures from the SEC once the person has agreed to filings; what is held already is not asked for again.",
+      "description": "Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo, and each company's list of filings and dated figures from the SEC; naming them is the yes, unless the person has the network off; what is held already is not asked for again.",
       "implementations": [
         "alphalattice.control.product_host.composition.data_question:route"
       ],
@@ -4442,7 +4442,7 @@
       "consumers": [
         "cli:network set"
       ],
-      "description": "Turns this workspace's network access on or off.",
+      "description": "Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said \"<their words>\"`.",
       "implementations": [
         "alphalattice.control.product_host.composition.portfolio_research_operations:route_host"
       ],

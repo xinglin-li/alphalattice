@@ -147,6 +147,20 @@ def read_replaced(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def read_held(path: Path) -> bytes:
+    """The bytes of a file just written, which a virus scanner may hold for a moment.
+
+    The read is made again after each of `DURABLE_REPLACE_DELAYS`; a refusal that outlasts them is
+    raised as the system said it.
+    """
+    for delay in DURABLE_REPLACE_DELAYS:
+        try:
+            return path.read_bytes()
+        except PermissionError:
+            pause(delay)
+    return path.read_bytes()
+
+
 def publish_new(source: Path, target: Path) -> None:
     """Give a complete sibling its target name only if the name is still free.
 
@@ -154,7 +168,7 @@ def publish_new(source: Path, target: Path) -> None:
     exclusive rename so a competing reader has no empty reservation to mistake for a file.
     """
     if os.name == "nt":
-        retry_held(lambda: source.rename(target), target)
+        retry_held(lambda: source.rename(target), target, delays=DURABLE_REPLACE_DELAYS)
         return
     try:
         target.hardlink_to(source)

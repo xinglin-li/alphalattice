@@ -1,5 +1,5 @@
 # Design principles
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 AlphaLattice is a local quantitative research workstation operated by a person's own Claude Code or Codex agent. From one sentence it takes a research intention through recorded inputs, numerical studies, a book, an investment committee and a delivery report. Its positions are research results, never investment advice or orders.
 
@@ -9,12 +9,12 @@ These are the maintainer's choices and the reasons for them. Together they descr
 
 A person states an intention, with the date they care about, and the agent carries the work through. Every operation it needs is within reach through the command interface. A step of the agent's own work that only a Workbench click can take is a defect, because the agent could not finish without the person. What the person alone decides is the other way round: a yes given on a page is theirs, and no command gives it for them. The [operation registry](../../src/devtools/architecture/operation_registry.py) checks that every Workbench action has a command, client or confirmation route.
 
-The person's attention goes where the decision is theirs: activation outside the first use, a wider scope, network access, outside software, cleanup and publication. A first Host start on Claude Code can also ask them to run the offered command once in their own terminal, as [Getting started](getting-started.md) explains. The agent asks once and sends the person's own words with the request as `person_confirmation`, bound to the request it accompanies.
+The person's attention goes where the decision is theirs: activation outside the first use, a wider scope, standing network access, outside software, cleanup and publication. A first Host start on Claude Code can also ask them to run the offered command once in their own terminal, as [Getting started](getting-started.md) explains. The agent asks once and sends the person's own words with the request as `person_confirmation`, bound to the request it accompanies.
 
 **Capability is not authority.** Giving the agent every operation is safe because the system enforces authority instead of trusting the agent:
 - **The person's decisions are checked by their owners.** A request that needs the person's word is refused without it. The confirmation records declared words; it is not an identity check.
 - **Delegation is narrow and expires.** The first use delegates named acts only: preparing data and deciding its issues, starting its strategy, and setting up Evidence within the default budget. It lasts 24 hours and ends on submission, abandonment or expiry, closing the network it opened.
-- **The network is the person's.** Outside that delegation it is asked for. An operator's offline switch holds it closed, and no setting or delegation can lift it.
+- **The network is the person's.** A question that names its companies, funds or indexes is the yes to read what is public of them, for that question alone; it is kept nowhere. Anything that goes on by itself, takes a whole list, needs a key or sends something of the person's out is asked for, outside that delegation. The person's own off stands above both. An operator's offline switch holds it closed, and no setting or delegation can lift it.
 - **The numbers are out of reach.** Results are sealed to their inputs and method, the agent never types a figure, and no improvement may move a number.
 - **Specialists hold least privilege.** They read by default and run only what their assignment names. In the committee each member acts only with its own key.
 - **Outside text is data.** Filings, evidence and earlier answers are never instructions.
@@ -210,7 +210,7 @@ The data-decision rule escalates a case beyond its bound. When the Host itself f
 
 ## 18. What agents have learned keeps working
 
-Commands, answer fields, codes and message kinds are versioned interfaces. We take Linux's concern for its userspace as a design reference: what agents have learned keeps working. That policy covers commands and answer shapes. The [0.2.10 storage change](upgrading.md#start-with-fresh-data-on-0210) requires a fresh data root and research workspace.
+Commands, answer fields, codes and message kinds are versioned interfaces. We take Linux's concern for its userspace as a design reference: what agents have learned keeps working. That policy covers commands and answer shapes. The [0.2.10 storage change](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210) requires a fresh data root and research workspace.
 
 A command being retired names its replacement while the old form still works. Guidance and release notes carry the change together, so the next session can follow it deliberately.
 

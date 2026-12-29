@@ -19,8 +19,6 @@ import itertools
 import json
 import os
 import re
-import shutil
-import sys
 from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -2156,15 +2154,8 @@ def add_residency_options(parser: ArgumentParser) -> None:
 
 def _terminal_prefix(workspace: Path | None) -> list[str]:
     """What a command for a terminal starts with: this installation's own, on this workspace."""
-    prefix = command_prefix()
-    if prefix[0] == "alphalattice" and shutil.which("alphalattice") is None:
-        sibling = Path(sys.executable).with_name(
-            "alphalattice.exe" if os.name == "nt" else "alphalattice"
-        )
-        if sibling.is_file():
-            prefix = (str(sibling.absolute()), *prefix[1:])
     named = "<dir>" if workspace is None else str(workspace.resolve())
-    return [*prefix, "--lang", ANSWER_LANGUAGE.get(), "--workspace", named]
+    return [*command_prefix(), "--lang", ANSWER_LANGUAGE.get(), "--workspace", named]
 
 
 def terminal_restore_command(workspace: Path, generation: str) -> list[str]:
@@ -2225,7 +2216,7 @@ def _no_host_recovery(
     """Offer the existing start, followed by the read of admitted work or the original line."""
     checked = workspace.resolve()
     root = data_root().resolve()
-    prefix = list(entry(checked, ("--data-root", str(root)), full=True, recover_host=True))
+    prefix = list(entry(checked, ("--data-root", str(root)), full=True))
     argv = [*prefix, "serve", "--no-browser", "--detach"]
     session = agent_session(cli_invocation.environment())
     requests: dict[str, Any] = {}
@@ -2950,7 +2941,6 @@ def entry(
     *,
     full: bool = False,
     action: tuple[str, ...] = (),
-    recover_host: bool = False,
 ) -> tuple[str, ...]:
     """The client's own root command for one workspace, as a printed command starts.
 
@@ -2964,12 +2954,11 @@ def entry(
         options: The global options the caller gave besides the workspace.
         full: Keep the explicit as-given workspace for another workspace's initial phase.
         action: A bundle's command with the role's tool and the Host's workspace.
-        recover_host: Use the tool installation when a checkout shadows it.
 
     Returns:
         The command, the workspace flag with its value unless bound, and the options.
     """
-    prefix = command_prefix(recover_host=True) if recover_host else command_prefix(action=action)
+    prefix = command_prefix(action=action)
     if full:
         return (*prefix, "--workspace", str(workspace), *options)
     resolved = Path(workspace).resolve()

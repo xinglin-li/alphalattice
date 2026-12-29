@@ -4,7 +4,7 @@
   "next_action": "NAME_1_TO_20_COMPANIES"
  },
  "asked_names.in_no_list": {
-  "detail": "No index list here holds this company, so its Sector, its place among others and its filings are not kept here: its prices alone are.",
+  "detail": "No index list here holds this company, so its Sector and its place among others are not known here. Its filings and reported figures are read when `data ask` names it by its `symbol`.",
   "next_action": "SAY_WHAT_IS_NOT_KNOWN_OF_IT"
  },
  "asked_names.list_lacks": {
@@ -16,7 +16,7 @@
   "next_action": "ASK_AGAIN_IN_A_MINUTE"
  },
  "asked_names.network_not_allowed": {
-  "detail": "The prices of a company in no list come from Yahoo over the network, which this workspace does not allow; a person allows it (`network set`), then ask again.",
+  "detail": "Nothing was read from the network: the person has it off here, by their setting or an earlier no, or this came from a script or a source that is always asked for. Put the question in `person_questions` to the person now, and after their yes, which turns it on (`network set`), ask again; figures from the web do not stand in for these.",
   "next_action": "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
  },
  "asked_names.not_a_company": {
@@ -1637,7 +1637,7 @@
  },
  "local_client.call_invalid": {
   "message_id": "local_client.call_invalid.detail",
-  "detail": "No command takes this call as it stands. The `lookup` call in `next_requests` gives the command's fields and one example.",
+  "detail": "No command takes this call as it stands. The `search_docs` call in `next_requests` gives the command's fields and one example.",
   "next_action": "LOOK_THE_COMMAND_UP"
  },
  "local_client.call_by_run": {
@@ -2596,6 +2596,11 @@
   "detail": "These words say no person gave them, so they relay no decision and nothing was done. Ask the person in one line and relay their own words; without them, leave the decision undone and say so.",
   "next_action": "ASK_THE_PERSON_THEN_RELAY_THEIR_YES"
  },
+ "person_confirmation.contradicts": {
+  "message_id": "person_confirmation.contradicts",
+  "detail": "person_confirmation.contradicts",
+  "next_action": "SEND_THE_ANSWER_THE_PERSON_GAVE"
+ },
  "person_confirmation.decision_mismatch": {
   "detail": "The person's yes answers another request than this one, so nothing was done. Ask them about this decision in one line, and relay that yes with this request.",
   "next_action": "ASK_THE_PERSON_ABOUT_THIS_DECISION"
@@ -2950,6 +2955,16 @@
   "message_id": "road.update_held",
   "detail": "road.update_held",
   "next_action": "RUN_THE_ROAD"
+ },
+ "local_application.network_off_needs_words": {
+  "message_id": "local_application.network_off_needs_words",
+  "detail": "local_application.network_off_needs_words",
+  "next_action": "SEND_THE_PERSONS_OWN_WORDS"
+ },
+ "road.file_in_the_way": {
+  "message_id": "road.file_in_the_way",
+  "detail": "road.file_in_the_way",
+  "next_action": "MOVE_THE_FILE_OUT_OF_THE_FOLDER"
  },
  "road.folder_outside_workspace": {
   "message_id": "road.folder_outside_workspace",

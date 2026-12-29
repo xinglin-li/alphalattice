@@ -41,6 +41,7 @@ from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
     DEPLOY_QUESTION,
     HOST_WORDED,
+    NETWORK_QUESTION,
     AnalystReadLimit,
     network_question,
     offered_question,
@@ -219,6 +220,19 @@ def waiting_by_goal(host: _Host) -> dict[str, list[tuple[str, str]]]:
     return found
 
 
+def network_asked(host: _Host) -> dict[str, Any]:
+    """The question about the network the reading agent's own session asked last and that still
+    waits, as an answer carries it: what it asked the person for, and nothing wider."""
+    reader, about = REQUEST_PROVENANCE.get(), SETTING_QUESTIONS["network.workspace_access"]
+    asked = [one for one in _open(host) if one.code in about and host.goals.asked(one, reader)]
+    if not asked:
+        return {}
+    last = max(asked, key=lambda one: UUID(one.id).int)
+    return {
+        "person_questions": [offered_question(last.request, last.id, on_the_page=host.page_open())]
+    }
+
+
 def _opens_a_first_use(asked: AskedQuestion) -> bool:
     """Whether it is the one question a first use opens with."""
     return bool(
@@ -367,7 +381,7 @@ def answer(host: _Host, request: PortfolioResearchOperationRequest) -> dict[str,
             )
         except DoorRefusal as error:
             return refused(error.failure_code)
-        body = _write(host, asked, answers[choice])
+        body = _write(host, asked, answers[choice] or _written_no(asked.code, choice), relayed)
         if refusal_code(body) is not None:
             decisions.reopen_asked(settled)
             return body
@@ -396,8 +410,14 @@ def answer(host: _Host, request: PortfolioResearchOperationRequest) -> dict[str,
     }
 
 
+def _written_no(code: str, choice: str) -> tuple[dict[str, Any], ...]:
+    """What a no is written as beside its own question: one to turning the network on turns it
+    off, as the person does in Settings, so that no question they ask later opens it either."""
+    return (dict(DAILY_REQUESTS[4][1]),) if (code, choice) == (NETWORK_QUESTION, "decline") else ()
+
+
 def _write(
-    host: _Host, asked: AskedQuestion, requests: tuple[dict[str, Any], ...]
+    host: _Host, asked: AskedQuestion, requests: tuple[dict[str, Any], ...], relayed: bool
 ) -> dict[str, object]:
     """Send what the choice means to its owner, as the person's own request: none, one, or the
     daily yes's three, up to the first one refused."""
@@ -409,7 +429,9 @@ def _write(
         if issued.get("first_use_analyst_question"):
             issued = {**issued, "analyst_review": f"first-use:{asked.goal}"}
         limit = AnalystReadLimit.from_question(issued)
-    token = REQUEST_PROVENANCE.set(RequestProvenance(analyst_read_limit=limit, answers=asked.id))
+    token = REQUEST_PROVENANCE.set(
+        RequestProvenance(analyst_read_limit=limit, answers=asked.id, relayed=relayed)
+    )
     try:
         return _in_turn(host, *requests)
     finally:
@@ -425,19 +447,19 @@ def _in_turn(host: _Host, request: dict[str, Any], *after: dict[str, Any]) -> di
 def network_set(host: _Host, *, enabled: bool | None) -> None:
     """The person set the workspace's network, themselves or by words an agent relayed: earlier
     answers about it stand no longer, and the one this carries stands from here. Set on the
-    page, it also answers what is still open about it, but for the daily question's yes, which
-    covers more than the network."""
+    page, or turned off by words that answer no question, it also answers what is still open about
+    it, but for the daily question's yes, which covers more than the network."""
     provenance = REQUEST_PROVENANCE.get()
     decisions = host.goals.store.decisions
     about = SETTING_QUESTIONS["network.workspace_access"]
     decisions.end_standing(about, but=provenance.answers if provenance else None)
     answers = tuple(one for one in about if one != "network.daily_updates") if enabled else about
-    if (provenance is None or not provenance.relayed) and any(
-        asked.code in answers for asked in decisions.asked()
-    ):
+    said = provenance is not None and provenance.relayed
+    stops = provenance is not None and provenance.answers is None and not enabled
+    if (not said or stops) and any(asked.code in answers for asked in decisions.asked()):
         for each in decisions.settle_asked(
             "approve" if enabled else "decline",
-            road="page",
+            road="conversation" if said else "page",
             at=host.dispatcher.clock().isoformat(),
             codes=answers,
             stands=True,

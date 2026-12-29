@@ -2291,8 +2291,8 @@ def defer_automatic_backup(workspace: Path, *, at: datetime) -> None:
 
     The update publishes without it; `take_automatic_backup` takes it once no Task runs or may
     start now (a deferred Task, or one queued behind a held place, writes nothing until its own
-    command runs), and the next update's first stage settles one still waiting or failed
-    (`settle_automatic_backup`).
+    command runs), in this Host or the next. No later update waits for it; one that failed is
+    taken by the next update's first stage (`settle_automatic_backup`).
 
     Args:
         workspace: The workspace directory.
@@ -2365,13 +2365,13 @@ def take_automatic_backup(
 def settle_automatic_backup(
     workspace: Path, *, clock: Callable[[], datetime], gate: WorkspaceMutationGate
 ) -> str | None:
-    """Take the last update's backup if it still waits or failed, with one retry, in an update.
+    """Take the last update's backup again, in an update, where it had failed.
 
-    A waiting backup gets its one retry here; a failed one has had its first attempt in the
-    Host's idle time. The copy gives way between files to each who waits for the gate, then goes
-    on with what it stored: the update waits for its end. Each turn reads the tables again before
-    its first new file, so it gives way only once it has copied for as long as that took: however
-    many ask, the whole costs about twice what it costs when nobody does.
+    One that still waits is left to the Host's idle time: no update waits for a copy that nothing
+    has refused. The copy gives way between files to each who waits for the gate, then goes on
+    with what it stored: the update waits for its end. Each turn reads the tables again before its
+    first new file, so it gives way only once it has copied for as long as that took: however many
+    ask, the whole costs about twice what it costs when nobody does.
 
     Args:
         workspace: The workspace directory.
@@ -2379,17 +2379,16 @@ def settle_automatic_backup(
         gate: The workspace's mutation gate.
 
     Returns:
-        The failure code the backup still ends with; None when it succeeded or none was due.
+        The failure code the backup still ends with; None when it succeeded or none had failed.
 
     Raises:
-        HostStopping: The Host stops; the backup is left at its next file and still waits.
+        HostStopping: The Host stops; the backup is left at its next file and still owed.
         ExecutionStopped: The update is cancelled; the backup is left as at a stop.
     """
-    status = (last_automatic_attempt(workspace) or {}).get("status")
-    if status not in {"PENDING", "FAILED"}:
+    if (last_automatic_attempt(workspace) or {}).get("status") != "FAILED":
         return None
     stored: Stored = {}
-    before, tries = 0, 2 if status == "PENDING" else 1
+    before = 0
     began: float | None = None
     first: float | None = None  # when this turn's first new file was stored
 
@@ -2403,28 +2402,27 @@ def settle_automatic_backup(
             first = now
         return first is not None and now - first >= first - began and gate.has_waiters()
 
-    failure = None
-    while tries:
+    def turn() -> str | None:
+        nonlocal before, began, first
         before, began, first = len(stored), None, None
-        failure = _take(
+        return _take(
             workspace,
             clock=clock,
             gate=gate,
             stop=gives_way,
             wait_seconds=30.0,
-            due=frozenset({"PENDING", "FAILED"}),
+            due=frozenset({"FAILED"}),
             stored=stored,
         )
-        if failure is None:
-            return None
-        if failure is not _YIELDED:
-            tries -= 1
-            continue
+
+    outcome = turn()
+    while outcome is _YIELDED:  # each turn stores more, so it ends with the last file
         if (reason := stop_reason()) is not None:
             raise ExecutionStopped(reason)
         checkpoint()
         gate.let_in(1.0)  # who waited takes the free gate before this asks for it again
-    return failure
+        outcome = turn()
+    return outcome
 
 
 class _Stopped(Exception):

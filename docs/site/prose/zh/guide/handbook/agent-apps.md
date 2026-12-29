@@ -6,7 +6,7 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 
 这些文件位于文件夹 `src/alphalattice/control/product_host/plugins/agent_apps/`。最简单的文件只有七行。[Claude Code 的文件](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json)有 83 行，[Codex 的文件](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/codex.json)有 157 行，因为安装时还要写入它们的设置，并读取它们的 token 用量。
 
-在[源码检出](getting-started.md#first-run-from-a-source-checkout)中编写新应用的文件。Codex、Claude Code、VS Code、Cursor、DeepSeek Harness 和 OpenCode 都已有各自的文件。任何能读取 `AGENTS.md` 并运行 shell 命令的智能体，都可以使用通用的 `--host agent`。
+在[源码检出](https://github.com/xinglin-li/alphalattice/blob/main/CONTRIBUTING.md#first-run-from-a-source-checkout)中编写新应用的文件。Codex、Claude Code、VS Code、Cursor、DeepSeek Harness 和 OpenCode 都已有各自的文件。任何能读取 `AGENTS.md` 并运行 shell 命令的智能体，都可以使用通用的 `--host agent`。
 
 ## 应用必须具备的能力 {#what-the-app-must-do}
 
@@ -85,6 +85,8 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 
 以下是各应用需要知道的事。
 
+在 Claude Code 和 Codex 中，AlphaLattice 的工具随插件接入；在 OpenCode 中，由设置程序接入。在 VS Code、Cursor 和 DeepSeek Harness 中，设置程序还不会接入任何工具，智能体通过 AlphaLattice 的命令完成工作。
+
 | 应用 | 需要知道的事 |
 |---|---|
 | Codex | 它的卡片无法把辅助智能体的 shell 限制为一条命令。卡片的文字指明应运行哪条命令，而套件的密钥只接受该套件的回答。 |
@@ -115,7 +117,7 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 
 ## 检查后再试用 {#check-it-then-try-it}
 
-请在源码检出中工作，并使用它的[锁定环境](getting-started.md#first-run-from-a-source-checkout)。
+请在源码检出中工作，并使用它的[锁定环境](https://github.com/xinglin-li/alphalattice/blob/main/CONTRIBUTING.md#first-run-from-a-source-checkout)。
 
 1. 在你编写文件的任何位置检查该文件。检查不会安装任何东西。
 

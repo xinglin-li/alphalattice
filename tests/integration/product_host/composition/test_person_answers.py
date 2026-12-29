@@ -22,6 +22,7 @@ import pytest
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint, stop_requested
 from alphalattice.capabilities.domain_contracts.waits import wait_until
 from alphalattice.control.product_host.composition import (
+    data_question,
     evidence_review_bundles,
     person_answers,
     portfolio_operations_dispatch,
@@ -59,8 +60,15 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     evidence_source_consent,
     record_evidence_source_consent,
 )
-from alphalattice.interface.local_application import web
-from alphalattice.interface.local_application.cli_contract import worded
+from alphalattice.interface.local_application import (
+    cli,
+    mcp_stdio,
+    search_docs,
+    tool_forms,
+    tool_lines,
+    web,
+)
+from alphalattice.interface.local_application.cli_contract import RequestProvenance, worded
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASKS,
     DAILY_REQUESTS,
@@ -86,6 +94,7 @@ from tests._support.asked_persons import EARLIER_TERMS, Agent, click, starts
 from tests._support.earlier_opening import EARLIER_NETWORK_ASK, asked_by_an_earlier_release
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import book as running_book
+from tests.integration.product_host.composition.test_data_question import Shipped
 from tests.portfolio_strategy_lab.activation_review_support import (
     PACKAGE,
     ActivationReviewHost,
@@ -181,9 +190,14 @@ def test_a_click_answers_every_open_copy_and_its_owner_writes_it(
     for agent, question in zip((first, second), questions, strict=True):
         [kept] = _recorded(live, agent)
         assert (kept["choice"], kept["road"]) == (choice, "page")
+        granted = network_access(live.workspace, now=live.clock()).set_by
         late = agent.relay_network(question, "Yes, go ahead.", on=True)
-        assert late["failure_code"] == "person_confirmation.question_answered"
-        assert "in the Workbench" in late["detail"]
+        if on:  # the same yes: what stands is read back, and nothing is granted again
+            assert late["network_allowed"] and "failure_code" not in late, late
+            assert network_access(live.workspace, now=live.clock()).set_by == granted
+        else:
+            assert late["failure_code"] == "person_confirmation.question_answered"
+            assert "in the Workbench" in late["detail"]
     assert _network(live) is on
     seen = _json(live, "/api/activity")["items"]
     states = [q for item in seen for q in item.get("person_questions", ())]
@@ -217,6 +231,142 @@ def test_a_no_stands_until_the_person_acts_on_the_network_again(live: Any, road:
     for on in (True, False):  # their own act on the setting ends it
         _json(live, "/api/workspace/network", method="POST", payload={"network_enabled": on})
     assert Agent(live).ask_network()["question_id"] != question["question_id"]
+
+
+def _stops(live: Any, **said: Any) -> dict[str, Any]:
+    """The person's stop, sent by a session that has taken up no goal and asked nothing."""
+    agent = Agent(live)
+    agent.provenance = RequestProvenance(vendor="codex", session=str(uuid4()))
+    off = {"operation": "NETWORK_ACCESS_SET", "network_enabled": False}
+    return agent.send({"question": None, **said} if said else None, **off)
+
+
+def _declines(live: Any) -> dict[str, Any]:
+    """The person says no to turning the network on, as both apps relayed it."""
+    agent = Agent(live)
+    question = agent.ask_network()
+    said = {"question": question["words"], "words": "关闭 AlphaLattice 的网络。"}
+    no = {"decision_id": UUID(question["question_id"]), "decision_answer": "decline"}
+    return agent.send(said, operation="DECISION_ANSWER", **no)
+
+
+_OFF: dict[str, Any] = {
+    "said": lambda live: _stops(live, words="关闭 AlphaLattice 的网络。"),
+    "said-beside-a-question": lambda live: _stops(
+        live, words="关闭 AlphaLattice 的网络。", question="May I turn the network off?"
+    ),
+    "said-again": lambda live: [_stops(live, words="Turn it off.") for _ in range(2)][1],
+    "declined": _declines,
+    "declined-on-the-page": lambda live: click(live, Agent(live).ask_network(), "decline"),
+    "settings": lambda live: _json(
+        live, "/api/workspace/network", method="POST", payload={"network_enabled": False}
+    ),
+}
+
+
+@pytest.mark.proves("product_host.the_persons_word_turns_the_network_off")
+@pytest.mark.parametrize("way", _OFF, ids=str)
+def test_after_the_person_turned_the_network_off_a_named_question_reads_nothing(
+    live: Any, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    """Their words, their no and Settings write one control. A question that names a company is
+    refused by it, and no read of the network offers to turn it on."""
+    source = Shipped()
+    monkeypatch.setattr(data_question, "market_provider", lambda *_asked: source)
+    monkeypatch.setattr(data_question, "bring_reports", lambda *_a, **_k: {})
+    answer = _OFF[way](live)
+    assert "failure_code" not in answer, answer
+    control = network_access(live.workspace, now=live.clock())
+    assert (control.allowed, control.persons, control.decided_by) == (
+        False,
+        True,
+        "WORKSPACE_CONTROL",
+    )
+    asked = Agent(live).send(operation="DATA_FETCH", companies=("RKLB",))
+    assert (asked["failure_code"], source.asked) == ("asked_names.network_not_allowed", [])
+    shown = Agent(live).send(operation="NETWORK_ACCESS")
+    assert not shown["next_requests"] and "only they turn it on" in shown["detail"], shown
+    assert '"network_enabled": true' not in json.dumps([answer, shown, asked.get("next_requests")])
+    way_on = asked.get("person_questions") or "network set" in asked["detail"]
+    assert way_on, asked  # the person's own, never the agent's to take
+
+
+@pytest.mark.proves("product_host.the_persons_word_turns_the_network_off")
+def test_a_stop_without_the_persons_words_asks_for_them_and_never_for_a_yes(live: Any) -> None:
+    """What it offers is the same request with their words left to fill, and that one passes; words
+    that say no person gave them, the place left for them, or a plain yes, turn nothing off."""
+    refused = _stops(live)
+    assert refused["failure_code"] == "local_application.network_off_needs_words", refused
+    assert "person_questions" not in refused
+    off = refused["next_requests"]["off"]
+    assert (off["network_enabled"], off["person_confirmation"]) == (False, {"words": None})
+    for words in ("No person is here; answered yes as authorised.", "<their words>"):
+        nobody = _stops(live, words=words)
+        assert nobody["failure_code"] == "person_confirmation.not_the_persons_words", nobody
+    contrary = _stops(live, words="Yes.", question_code="network.workspace_access")
+    assert contrary["failure_code"] == "person_confirmation.contradicts", contrary
+    assert network_access(live.workspace, now=live.clock()).decided_by == "DEFAULT"
+    kept = _stops(live, words="Turn it off.")["set_by"]
+    assert kept["words"] == "Turn it off." and kept["relayed_by"].startswith("codex:")
+
+
+@pytest.mark.proves("product_host.the_persons_word_turns_the_network_off")
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({"enabled": False, "person_confirmation": "关闭网络"}, id="as-claude-sent"),
+        pytest.param(
+            {"network_enabled": False, "person_confirmation": {"words": "关闭网络"}}, id="as-shown"
+        ),
+    ],
+)
+def test_a_call_and_a_command_turn_it_off_by_the_persons_words(
+    live: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fields: dict[str, Any],
+) -> None:
+    """A call becomes its command line, which asks for no question beside the words; the card's
+    own example is such a call."""
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", str(uuid4()))
+    line = tool_lines.line_of("network set", fields, None)
+    argv = ["--workspace", str(live.workspace), "--view", "full", *line]
+    assert cli.main(argv, serve=lambda _: 99) == 0, line
+    answer = json.loads(capsys.readouterr().out)["data"]
+    assert (answer["network_allowed"], answer["decided_by"]) == (False, "WORKSPACE_CONTROL")
+    card = tool_forms.described("network set")
+    example = card["example"]["mcp_tool"]["arguments"]["fields"]
+    assert example["network_enabled"] is False and "--person-said" in card["does"]
+
+
+@pytest.mark.proves("product_host.the_persons_word_turns_the_network_off")
+@pytest.mark.parametrize(
+    "asked",
+    [
+        pytest.param("How do I turn off AlphaLattice's network access?", id="en"),
+        pytest.param("关闭 AlphaLattice 的网络。", id="zh"),
+    ],
+)
+def test_the_answer_an_app_finds_holds_the_call_that_turns_it_off(
+    live: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], asked: str
+) -> None:
+    """An app with no `alphalattice` in its shell sends the call it is given, with the person's
+    words in their place; a terminal is given the line alone."""
+    monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", str(uuid4()))
+    told = mcp_stdio._looked_up(live.workspace, lambda _: nullcontext(), asked, served=None)
+    rows = [row for one in told["found"] for row in one.get("commands", ())]
+    (call,) = [row["example"]["run"] for row in rows if "example" in row]
+    assert "`run`" in told["send_here"] and "`fields`" in told["send_here"]
+    assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES
+    assert "send_here" not in search_docs.answer(asked, cli.needs)
+
+    assert call["fields"]["person_confirmation"]["words"] == "<their words>"
+    said = {**call["fields"], "person_confirmation": {"words": asked}}
+    line = tool_lines.line_of(call["command"], said, None)
+    argv = ["--workspace", str(live.workspace), "--view", "full", *line]
+    assert cli.main(argv, serve=lambda _: 99) == 0, line
+    answer = json.loads(capsys.readouterr().out)["data"]
+    assert (answer["network_allowed"], answer["decided_by"]) == (False, "WORKSPACE_CONTROL")
 
 
 @pytest.mark.proves("product_host.a_persons_click_answers_the_asked_question")
@@ -665,6 +815,9 @@ def test_a_yes_relayed_by_its_question_alone_is_each_request_it_stands_for(
     yes = {"operation": "DECISION_ANSWER", "decision_id": asked, "decision_answer": "approve"}
     said = {"question": None, "words": "Yes, every day.", "question_id": str(asked)}
     earlier = None
+    refused = opening.agent.send({**said, "words": "No."}, **yes)
+    assert refused["failure_code"] == "person_confirmation.contradicts" and not _network(live)
+    assert opening.again()  # it still waits for their answer
     if stopped == "existing":
         earlier = EvidenceSourceConsent(
             DEFAULT_SOURCE_CONSENT.documents_per_issuer,
@@ -1633,14 +1786,18 @@ def test_a_first_use_taken_up_again_turns_it_on_only_at_its_own_end(
 
 
 @pytest.mark.proves("product_host.a_first_uses_yes_turns_the_daily_update_on")
-def test_the_persons_stop_turns_the_daily_update_off_for_good(daily: _Daily) -> None:
+@pytest.mark.parametrize("road", ["settings", "words"])
+def test_the_persons_stop_turns_the_daily_update_off_for_good(daily: _Daily, road: str) -> None:
     """The question says until you say stop, and a stop is the network off. Another yes to the
     network while it is on is no stop, and the network on again is no new yes."""
     daily.asks("page").yes(daily.patch)
     daily.ends()
     daily.network(True)
     assert daily.runs == [daily.name]
-    daily.network(False)
+    if road == "settings":
+        daily.network(False)
+    else:
+        assert "failure_code" not in _stops(daily.live, words="关闭 AlphaLattice 的网络。")
     assert daily.runs == []
     daily.network(True)
     assert daily.runs == []

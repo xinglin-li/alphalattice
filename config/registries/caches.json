@@ -15,7 +15,10 @@
       "bound_scope": "Process",
       "eviction": "LRU",
       "safe_to_drop": "Yes. The next read validates the declarations again.",
-      "location": {"scope": "Process", "path_expression": "In-memory declarations in source_reference"},
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory declarations in source_reference"
+      },
       "description": "Holds the validated bilingual source facts for the installed package."
     },
     "src/alphalattice/protocols/plugin_contract/source_reference.py::latest_checks": {
@@ -31,7 +34,10 @@
       "bound_scope": "Process",
       "eviction": "LRU",
       "safe_to_drop": "Yes. The next read projects the latest receipt again.",
-      "location": {"scope": "Process", "path_expression": "In-memory latest_checks in source_reference"},
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory latest_checks in source_reference"
+      },
       "description": "Holds the latest aggregate check per source without retaining its display age."
     },
     "src/alphalattice/kernel/execution/loops.py::<module>._FAILING::failing-loops": {
@@ -4698,6 +4704,26 @@
       "source_commit": "23a571a18",
       "description": "Keeps the packaged table of the sources that entries and formulas name after its first reading."
     },
+    "src/alphalattice/capabilities/knowledge/pages.py::page_sections::packaged-documentation-pages": {
+      "owner": "alphalattice.capabilities.knowledge",
+      "defined_by": [
+        "src/alphalattice/capabilities/knowledge/pages.py::page_sections"
+      ],
+      "definition_line": 161,
+      "key": "the language, English or Chinese",
+      "dependency_coverage": "Exact: the documentation's pages the installation carries, read whole",
+      "invalidation_rule": "none needed: the pages change with their installation, and the process with it",
+      "size_bound": "2 values a process, lru_cache maxsize 2, one a language",
+      "bound_scope": "per process",
+      "eviction": "LRU at two",
+      "safe_to_drop": "Yes: read again from the installed pages",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.lru_cache of page_sections"
+      },
+      "source_commit": "162adb387",
+      "description": "Keeps the sections of the installed documentation after their first reading, so a question reads no page again."
+    },
     "src/alphalattice/foundation/feature_engine/catalog/papers.py::factor_formulas::packaged-factor-formula-table": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [
@@ -4718,10 +4744,10 @@
       "source_commit": "23a571a18",
       "description": "Keeps the packaged table that says which paper or person each installed formula has after its first reading."
     },
-    "src/alphalattice/interface/local_application/lookup.py::_built::sentence-search-of-the-product": {
+    "src/alphalattice/interface/local_application/search_docs.py::_built::sentence-search-of-the-product": {
       "owner": "alphalattice.interface.local_application",
       "defined_by": [
-        "src/alphalattice/interface/local_application/lookup.py::_built"
+        "src/alphalattice/interface/local_application/search_docs.py::_built"
       ],
       "definition_line": 200,
       "key": "the encoder's folder, whether it is installed, and the reader of what each command needs",
@@ -4737,6 +4763,26 @@
       },
       "source_commit": "23a571a18",
       "description": "Keeps the search over what the product offers after the first question, and builds it anew once the encoder is there."
+    },
+    "src/alphalattice/interface/local_application/search_docs.py::_paged::documentation-search-of-the-product": {
+      "owner": "alphalattice.interface.local_application",
+      "defined_by": [
+        "src/alphalattice/interface/local_application/search_docs.py::_paged"
+      ],
+      "definition_line": 253,
+      "key": "the encoder's folder, whether it is installed, the reader of what each command needs, and the language",
+      "dependency_coverage": "Exact: what is declared in the installed package and its pages; the encoder's arrival makes another key",
+      "invalidation_rule": "another key, once the encoder is installed",
+      "size_bound": "2 entries, lru_cache maxsize 2, one a language",
+      "bound_scope": "per process",
+      "eviction": "LRU at two",
+      "safe_to_drop": "Yes: built again at the next question",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.lru_cache of _paged"
+      },
+      "source_commit": "162adb387",
+      "description": "Keeps the pages of a language beside the search over what the product offers, after the first question asked in it."
     },
     "src/alphalattice/capabilities/knowledge/methods.py::methods::method-records": {
       "owner": "alphalattice.capabilities.knowledge",
@@ -4813,6 +4859,25 @@
         "path_expression": "In-memory method_uses in tool_shelf"
       },
       "description": "Holds, for each method, the commands and the fields of their answers that rest on it."
+    },
+    "src/alphalattice/interface/local_application/tool_shelf.py::tools_by_command::each-commands-tool": {
+      "owner": "alphalattice.interface.local_application",
+      "defined_by": [
+        "src/alphalattice/interface/local_application/tool_shelf.py::tools_by_command"
+      ],
+      "definition_line": 65,
+      "key": "No argument: the product's own tools",
+      "dependency_coverage": "The name, the words and the first command each shipped tool declares",
+      "invalidation_rule": "A new process reads the declarations again",
+      "size_bound": "1 entry",
+      "bound_scope": "1 entry per process",
+      "eviction": "Process exit",
+      "safe_to_drop": "Yes. The next call reads the declarations again.",
+      "location": {
+        "scope": "Process",
+        "path_expression": "In-memory tools_by_command in tool_shelf"
+      },
+      "description": "Holds each shipped tool by the command it is asked with, for the names of a research log's steps."
     }
   }
 }

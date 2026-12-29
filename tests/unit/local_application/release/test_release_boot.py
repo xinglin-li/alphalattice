@@ -18,6 +18,7 @@ from alphalattice.interface.local_application import mcp_stdio
 TEST_SOURCE = "scripts/release/release_boot.py"
 VERSION = {"io.modelcontextprotocol/protocolVersion": release_boot.MODERN}
 CLAUDE = {**VERSION, "io.modelcontextprotocol/clientInfo": {"name": "claude-code"}}
+ME = {"name": "claude-code", "version": "2.1.358"}
 TOOLS = [
     {"name": name, "inputSchema": {"properties": {}}}
     for name in ("workspace_show", "wait_task", "serve_workspace")
@@ -30,7 +31,7 @@ def _line(method: str, key: object = None, **params: Any) -> bytes:
 
 
 def _session() -> release_boot.Session:
-    return release_boot.Session(io.BytesIO(), "9.8.7", TOOLS)
+    return release_boot.Session(io.BytesIO(), "9.8.7", TOOLS, "Ask us first.")
 
 
 def _said(session: release_boot.Session) -> list[dict[str, Any]]:
@@ -178,6 +179,66 @@ def test_an_opening_is_answered_once_and_always_reaches_the_server(
     assert len(_said(session)) == (heard == "as-it-stands")
 
 
+_META = "io.modelcontextprotocol/protocolVersion"
+_NEWER = {**CLAUDE, "io.modelcontextprotocol/clientCapabilities": {"roots": {"listChanged": True}}}
+_CODEX = {**_NEWER, "io.modelcontextprotocol/clientInfo": {"name": "codex-mcp-client"}}
+_PROBE = _line("server/discover", "server-discover-probe-1", _meta=_NEWER)
+_CALLS = [_line("tools/list", 1), _line("tools/call", 2, name="look", _meta={"progressToken": 2})]
+_OLDER = [
+    _line("initialize", 0, protocolVersion="2025-11-25", capabilities={}, clientInfo=ME),
+    _line("notifications/initialized"),
+    *_CALLS,
+]
+
+
+def _newer(meta: dict[str, Any]) -> list[bytes]:
+    return [_line("tools/list", 1, _meta=meta), _line("tools/call", 2, name="look", _meta=meta)]
+
+
+@pytest.mark.parametrize("road", ["through-the-start", "straight-to-the-server"])
+@pytest.mark.parametrize(
+    "lines",
+    [
+        pytest.param([_PROBE, *_newer(_NEWER)], id="claude-answered-in-time"),
+        pytest.param([_PROBE, *_newer(_CODEX)], id="codex-answered-in-time"),
+        pytest.param([_PROBE, *_OLDER], id="answered-late"),
+        pytest.param(
+            [
+                _PROBE,
+                _line("notifications/cancelled", requestId="server-discover-probe-1"),
+                *_OLDER,
+            ],
+            id="not-answered",
+        ),
+        pytest.param(_OLDER, id="older-alone"),
+        pytest.param(_newer(_NEWER), id="newer-alone"),
+    ],
+)
+@pytest.mark.proves("local_application.an_app_is_served_in_the_protocol_it_goes_on_in")
+def test_every_call_is_answered_in_the_protocol_the_app_goes_on_in(
+    road: str, lines: list[bytes]
+) -> None:
+    """The lines are Claude Code 2.1.358's and Codex 0.180's own, on their first install, where all
+    of them stand before the server does. The SDK refuses a request of another protocol than its
+    connection's first."""
+    calls = {1, 2}
+    if road == "through-the-start":
+        session, stands = _session(), _server({"id": 0, "result": {}})
+        for line in lines:
+            session.take(line)
+        calls -= {said["id"] for said in _said(session)}
+        session.stand(stands)
+        lines = _closed(session, stands).replace(b"}{", b"}\n{").splitlines()
+    openings, connections = mcp_stdio.Openings(), list[list[dict[str, Any]]]()
+    for line in lines:
+        if openings.opens(SimpleNamespace(**(said := json.loads(line)))):
+            connections.append([])
+        connections[-1].append(said)
+    for one in connections:
+        assert len({_META in str(said["params"]) for said in one if "id" in said}) == 1
+    assert {said["id"] for said in connections[-1] if "id" in said} >= calls
+
+
 @pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")
 def test_a_call_the_host_takes_back_is_dropped_only_while_it_waits() -> None:
     """After the server stands too: one that waits never reaches it, and one it is being given
@@ -264,9 +325,8 @@ def test_an_early_call_is_told_how_far_the_install_is(monkeypatch: pytest.Monkey
 def test_only_codex_is_told_that_an_answer_needs_no_approval(client: str) -> None:
     """The start lists what its server will, the same tools for every app. The hint that admits a
     review's answer unasked is Codex's alone."""
-    session = release_boot.Session(
-        io.BytesIO(), "9.8.7", json.loads(install_smoke.release_tools().decode())
-    )
+    us, listed = json.loads(install_smoke.release_tools())
+    session = release_boot.Session(io.BytesIO(), "9.8.7", listed, us)
     session.take(_line("initialize", 0, clientInfo={"name": client}))
     session.take(_line("tools/list", 1))
     tools = _said(session)[1]["result"]["tools"]
@@ -285,10 +345,10 @@ def test_only_codex_is_told_that_an_answer_needs_no_approval(client: str) -> Non
 
 @pytest.mark.proves("local_application.the_start_answers_before_its_server_stands")
 def test_a_server_that_ends_before_it_answers_is_refused_by_name() -> None:
-    """A held call is never given to a server that has not answered its opening."""
+    """A held call is never given to a server that has not answered its handshake."""
     session = _session()
-    session.take(_line("server/discover", "a", _meta=CLAUDE))
-    session.take(_line("tools/call", "b", name="workspace_show", _meta=CLAUDE))
+    session.take(_line("initialize", "a", clientInfo={"name": "claude-code"}))
+    session.take(_line("tools/call", "b", name="workspace_show"))
     with pytest.raises(release_boot.Refused, match=r"release_boot\.server_failed.* code 3"):
         session.stand(_server())
     assert list(session.held) == ["b"]

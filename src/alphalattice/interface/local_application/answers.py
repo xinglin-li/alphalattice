@@ -954,6 +954,12 @@ class ExperienceSqlAnswer(_Answer):
     """Whether the statement had more rows than were given."""
     notes: list[str]
     """What the answer must be read with, such as from when a list is known."""
+    network_use: dict[str, Any] | None = None
+    """Only where something was read from the network for this question: `words`, the one line that
+    says what and from whom, and `under`, whose yes it was read by; `ASKED` is the question's own,
+    for this call alone."""
+    person_questions: list[dict[str, Any]] | None = None
+    """Where the network is off for a company the statement names, the question that turns it on."""
 
 
 class AskedPricesAnswer(_Answer):
@@ -972,6 +978,10 @@ class AskedPricesAnswer(_Answer):
     came."""
     note: str
     """What the prices of a company in no list are, and are not, part of."""
+    network_use: dict[str, Any] | None = None
+    """Only where something was read from the network for this question: `words`, the one line that
+    says what and from whom, and `under`, whose yes it was read by; `ASKED` is the question's own,
+    for this call alone."""
 
 
 class TakenTableAnswer(_Answer):
@@ -1000,6 +1010,10 @@ class TakenTableAnswer(_Answer):
     lacks: list[dict[str, Any]] | None = None
     """Each company asked that nothing stands of here, or not its newest days: `why`, its `detail`
     and the `next_step`, in the form of every tool's `lacks`."""
+    network_use: dict[str, Any] | None = None
+    """Only where something was read from the network for this question: `words`, the one line that
+    says what and from whom, and `under`, whose yes it was read by; `ASKED` is the question's own,
+    for this call alone."""
     open_with: str
     """A line of Python that opens it; a CSV with the standard library alone, a row at a time,
     each cell text."""

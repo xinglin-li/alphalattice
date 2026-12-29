@@ -17,6 +17,7 @@ import yaml
 from verify_reference import glyphs, inventory
 
 from alphalattice.capabilities.knowledge.methods import in_code, library_page, method_told, methods
+from alphalattice.capabilities.knowledge.pages import page_sections
 from alphalattice.interface.local_application.tool_shelf import method_uses
 from alphalattice.protocols.plugin_contract.source_reference import Language, source_rows
 
@@ -295,7 +296,7 @@ def command(
 
 
 def data_sources(language: Language) -> tuple[dict[str, str], str]:
-    """The public list, using the same source facts as the Workbench and lookup."""
+    """The public list, using the same source facts as the Workbench and the search."""
     if language == "en":
         title = "Data sources"
         description = "What AlphaLattice reads, how to start, and what the last check found."
@@ -494,8 +495,9 @@ def manuscript(
             raise ValueError(f"{source}: missing first-level title")
         front = {"title": title[1]}
     text = text.lstrip("\n")
-    if language == "zh":  # a repository page's own first lines, written for its English reader
-        text = re.sub(r"^(?:Last checked: .*|\[English]\(.*\))\n\n?", "", text, flags=re.M)
+    # A repository page's own first lines: the stamp for who keeps it, and the way to its English.
+    kept = r"Last checked: .*" if language == "en" else r"Last checked: .*|\[English]\(.*\)"
+    text = re.sub(rf"^(?:{kept})\n\n?", "", text, flags=re.M)
     if old:
         return front, legacy_links(text, old, path, routes)
     prefix = re.escape(PUBLIC_SITE + PREFIXES[language])
@@ -667,6 +669,8 @@ def prepare(
         configuration(stage, language, site, layout, titles)
     write(stage / "markdown" / "docs" / "llms.txt", "\n".join(index))
     shutil.copyfile(SITE / "NOTICE.md", stage / "markdown" / "docs" / "NOTICE.md")
+    told = [address for language in LANGUAGES for address in page_sections(language)]
+    write(stage / "search.json", json.dumps(told, ensure_ascii=False))
     write(stage / "noto-docs-glyphs.txt", glyphs(stage, SITE / "theme"))
     write(stage / "generated.json", json.dumps(inventory(stage), indent=2, sort_keys=True))
 

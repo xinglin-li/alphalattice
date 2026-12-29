@@ -44,6 +44,7 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.roads import (
+    FILE_IN_THE_WAY,
     FILING,
     READS_ONLY,
     WAITING,
@@ -825,7 +826,13 @@ def _folder_refusal(
 
 
 def _refused(error: LocalResearchClientError) -> dict[str, Any]:
-    return {"status": "REFUSED", "failure_code": str(error).partition(":")[0], "detail": str(error)}
+    code, place = str(error).partition(":")[0], error.document_location
+    if code == "local_client.bundle_directory_exists" and place is not None:
+        named = f"{place['file']}: {worded(FILE_IN_THE_WAY)}"
+        return worded_refusal(
+            {"status": "REFUSED", "failure_code": FILE_IN_THE_WAY, "detail": named}
+        )
+    return {"status": "REFUSED", "failure_code": code, "detail": str(error)}
 
 
 def _evidence(walk: RoadWalk) -> dict[str, Any] | None:
@@ -845,14 +852,29 @@ def _evidence(walk: RoadWalk) -> dict[str, Any] | None:
 def _published_positions(walk: RoadWalk) -> dict[str, Any] | None:
     """A date's update still running holds the road on its Task, so the review reads the
     positions only once their publication is committed. One that will never finish is held too:
-    its positions never come, and the road's owner answers that end (`Roads._failed`)."""
+    its positions never come, and the road's owner answers that end (`Roads._failed`). One that
+    stopped is kept for `_reviewed_subject`: it may have published before it stopped."""
     update = _update(walk)
     status = walk.chain.send("update_task", {"operation": "STATUS", "task_id": str(update)})
     if (outcome_of(status) == "PENDING" and task_state(status) not in WAIT_EXITS) or never_finishes(
         status
     ):
         return {"status": WAITING, "waiting_task_id": str(update)}
+    walk.state["update_stopped"] = None if outcome_of(status) == "OK" else status
     return None
+
+
+def _reviewed_subject(walk: RoadWalk) -> ReviewSubject | dict[str, Any]:
+    """The book or the date's positions under review; an update that stopped with none to review
+    is answered as itself, with its own way on, never by what its readback then lacks."""
+    found = review_subject(walk.chain, _arguments(walk), walk.inputs["strategy_package_id"])
+    if (
+        (stopped := walk.state.get("update_stopped"))
+        and isinstance(found, ReviewSubject)
+        and walk.chain.offered(found.readback, "evidence_preview") is None
+    ):
+        return walk.chain.stop("update", stopped)
+    return found
 
 
 def _book(walk: RoadWalk) -> dict[str, Any] | None:
@@ -865,7 +887,7 @@ def _book(walk: RoadWalk) -> dict[str, Any] | None:
     else:
         if walk.inputs.get("update_task_id") and (held := _published_positions(walk)):
             return held
-        found = review_subject(walk.chain, _arguments(walk), walk.inputs["strategy_package_id"])
+        found = _reviewed_subject(walk)
     if isinstance(found, dict):
         return found
     walk.state["found"] = found
@@ -1054,7 +1076,7 @@ def _date_read(
     own collection when its preparation is still the coverage, else in another (`again`).
     Briefed beside the book, its bundles are assembled with no reading choice (`ask`)."""
     package = walk.inputs["strategy_package_id"]
-    found = review_subject(walk.chain, _arguments(walk), package)
+    found = _reviewed_subject(walk)
     if isinstance(found, dict):
         return found
     if found.readback.get("strategy_package_id") != package:
@@ -1225,6 +1247,8 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
     names it `prepared_task_id`, a preparation answer `task_id` and its binding), each Analyst
     bundle's folder and answer file, and the step a stop was at."""
     refs: dict[str, Any] = {key: final[key] for key in _KEPT if key in final}
+    if refusal := final.get("resume_refusal"):  # a stopped Task its owner does not resume
+        refs["resume_refusal"] = refusal
     if isinstance(book := final.get("book") or final.get("positions"), dict):
         kept = ("task_id", "result_hash", "review_selector")  # a date's: its update's own selector
         refs["book"] = {key: book[key] for key in kept if key in book}

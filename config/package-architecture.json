@@ -774,7 +774,7 @@
     "alphalattice.control.product_host.scripts.runs": "Load what keeps a script's run when the first run of a script reaches the Host.",
     "alphalattice.interface.local_application.script_run": "Load the owner of a script's child process only for the command that runs one.",
     "alphalattice.foundation.data_layer.admit": "Scan credentials at the Host's input-recording boundary without importing the history admission code in the CLI.",
-    "alphalattice.interface.local_application.lookup": "Load the product's declared texts only when a sentence is asked of them, not with every command.",
+    "alphalattice.interface.local_application.search_docs": "Load the product's declared texts only when a sentence is asked of them, not with every command.",
     "alphalattice.foundation.data_layer.passages": "Load NumPy and SQLite only at a process's first sentence.",
     "alphalattice.foundation.data_layer.history_arrays": "Load the kept arrays' owner when a Task that fits models ends, not with the Host.",
     "alphalattice.investment.alpha_research.scores.training_set_ends": "Load the fits' records only when a Task that fits models ends and the held sets have changed.",

@@ -1186,6 +1186,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "composition.a_question_asked_is_the_yes_to_its_public_data": {
+      "description": "If a question's yes to its companies' public data outlived the call or stood over the person's own off, the network would open without them.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "Whose yes counts is read from the workspace's own files, and the prices go through its store."
+    },
     "composition.a_question_asks_no_more_of_the_host_than_it_needs": {
       "description": "If every question asked its process twice or committed the log twice, each answer would hold up the Host's writer for nothing.",
       "lower_layer": "The commit is the log's, the exchange the child process's; a unit test may open neither.",
@@ -3636,6 +3643,12 @@
         "decided": "2026-12-18: registered large and nightly_only with its two siblings, which restore the same seed."
       }
     },
+    "domain_contracts.a_command_is_named_after_the_running_program": {
+      "description": "If an answer named whatever command of ours stands on PATH, an agent would run another installation's, which may be dead, and give up or build its own.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
+    },
     "domain_contracts.a_declared_record_is_validated_once": {
       "description": "If a record declared validated were validated again from its dump, every snapshot would be validated twice; a changed or invalid value is still refused.",
       "owner": "alphalattice.capabilities.domain_contracts",
@@ -5239,6 +5252,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "knowledge.a_page_is_told_in_its_own_words": {
+      "description": "If a section of the documentation were cut inside a sentence, a table's row or its code, or lost its address, a reader would be told what the page does not say.",
+      "owner": "alphalattice.capabilities.knowledge",
+      "layer": "unit",
+      "seconds": 1
+    },
     "knowledge.a_shipped_factor_has_one_entry": {
       "description": "If a shipped factor had no entry or two, an agent that asks about it by name would learn nothing of its limits, or two things that disagree.",
       "owner": "alphalattice.capabilities.knowledge",
@@ -5618,14 +5637,33 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_page_leads_an_answer_only_when_it_is_near": {
+      "description": "A page that led every answer would push the command a person asked for out of its first place, so only a near one leads and a less near one stands last.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_pass_says_its_limits": {
       "description": "A review reads as a bare pass only when its route passes and no filing that exists went unread, the same word in the report and on every page.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_persons_answer_is_the_call_its_question_offers": {
+      "description": "If a question left its reader to work out how a yes is sent, the person's yes would be refused again and again, or be given up on.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 8,
+      "lower_layer": "The call goes through the command line's own parser to a running Host's door."
+    },
     "local_application.a_piped_answer_uses_its_readers_encoding": {
       "description": "The JSON encoding a pipe's reader accepts preserves the answer's text and determines the byte cost of every field the compact display keeps.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_plain_reply_never_relays_the_other_answer": {
+      "description": "If a person's plain no could be sent as the request that turns something on, an agent's slip would open what they refused.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -5643,6 +5681,19 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_question_about_the_product_finds_its_page": {
+      "description": "If a question about the product found a command in place of the page that answers it, an agent would guess what AlphaLattice does or search the web for it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "The search is SQLite's own full text and the installed encoder over every declared text, which no unit test may open.",
+      "seconds": 4
+    },
+    "local_application.a_question_chooses_among_no_workspaces": {
+      "description": "If a question opened a folder beside a workspace that stands, or picked one of several, a person's research would be split between two and neither would hold it whole.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_question_finds_what_is_known": {
       "description": "If a question of a research did not find the entry that answers it, an agent would work it out again or walk into a known trap.",
       "owner": "alphalattice.interface.local_application",
@@ -5655,6 +5706,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_question_opens_its_folder": {
+      "description": "If a question about a company needed a folder opened first, a newcomer's agent would answer it from a web search and never come back.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The opening reaches the Host's launch, a process no unit test may refer to."
     },
     "local_application.a_questions_wait_ends_by_itself": {
       "description": "An agent's wait for the person's answer ends at the answer, when the Workbench closes, or inside a tool call's two minutes, and each of its reads waits at the Host.",
@@ -5771,6 +5829,12 @@
     },
     "local_application.a_scripts_print_is_kept_within_a_bound": {
       "description": "If a long print were kept whole it would fill the store, and if it were cut without a word its reader would take a part for all.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_search_of_the_tools_finds_the_one_that_answers": {
+      "description": "If the tools' names and descriptions held none of the words a model searches by, an agent asked about a stock would find another server's tool or the web, and never ours.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -5964,6 +6028,12 @@
       "layer": "integration",
       "seconds": 15,
       "lower_layer": "The list is made of the product's own declaration files and the SDK's schema check."
+    },
+    "local_application.an_app_is_served_in_the_protocol_it_goes_on_in": {
+      "description": "If the server kept to the protocol of a question its app had given up, no tool would work in the whole first session of a person whose install takes over three seconds.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.an_ended_host_is_answered_by_its_breach": {
       "description": "A command whose Host its memory budget ended answers spawn.tree_memory_limit in the one envelope, NO_HOST by its exit, with words that name the budget and the Task to read; the stopped Task's words say the same.",
@@ -6202,6 +6272,12 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "seconds": 10
+    },
+    "local_application.every_page_is_searched_or_left_out_by_name": {
+      "description": "A page of the documentation that joins the site and is not searched, or what people ask of a section that is gone, would leave a question without its answer.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "contract",
+      "seconds": 1
     },
     "local_application.every_press_answers_the_pointer": {
       "description": "If something that can be pressed did not change under the pointer, a person would not know that it can be pressed.",
@@ -6885,6 +6961,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "market_data_ops.a_retry_asks_leave_as_a_first_request_does": {
+      "description": "If a retry started without asking leave again, a source would still be sent requests after the person turned the network off.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.a_reverted_mapping_is_admitted_again": {
       "description": "A mapping changed and then reverted after an admission that took none of it is admitted each time, so world's newest version is the reverted one.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -7456,6 +7538,12 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The check reads the shipped guide files for both agent hosts against the tracked project version."
+    },
+    "pipeline.an_agent_is_told_first_where_to_ask": {
+      "description": "An agent that is not told first that lookup answers guesses, reads the code or searches the web for how the product works.",
+      "owner": "devtools.pipeline",
+      "layer": "contract",
+      "seconds": 1
     },
     "pipeline.code_health_reports_every_row": {
       "description": "The daily code-health report reads sizes, boundaries, growers, dead code, dependencies and complexity from the tree, reuses an unchanged tree's rows, and reads a failed row as unmeasured, never zero.",
@@ -9091,6 +9179,13 @@
       "lower_layer": "The day is opened by the Host's composition over its ledger and its evidence store, which the unit layer may not import.",
       "seconds": 30
     },
+    "product_host.a_page_walk_never_waits_for_a_page_that_is_gone": {
+      "description": "A page walk forgets the reads of a page that is gone, so one cut off by the next opening never stops the walk of a healthy Host after its whole wait.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The kit is a Node script: its own count runs in Node over a page's events, with no browser."
+    },
     "product_host.a_pending_backup_is_taken_at_the_next_writers_end": {
       "description": "A published update's backup left PENDING is taken at the end of the writer it waited for, or behind the stopped work a starting Host takes up first, and never stays PENDING with no mover.",
       "owner": "alphalattice.control.product_host",
@@ -9316,6 +9411,13 @@
       "seconds": 10,
       "lower_layer": "It needs the real road owner, its ledger and log and the first use's walk together, which no unit holds."
     },
+    "product_host.a_road_goes_on_in_its_own_folder": {
+      "description": "If a restarted Host or another choice of reader made a road refuse the folder it wrote itself, the person's answered review would have no way to go on.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It needs a real Host stopped and started on one workspace, its road ledger and the bundle files on disk together, which no unit holds."
+    },
     "product_host.a_road_is_keyed_by_its_name_version_and_inputs": {
       "description": "If a road's key followed anything but its name, version and bound inputs, a second approval of the same road would start a second walk, or a changed input would join the old one.",
       "owner": "alphalattice.control.product_host",
@@ -9371,6 +9473,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It reads the first use's goal and the update attributed to it from the goal store on disk, which no unit holds."
+    },
+    "product_host.a_roads_first_command_is_one_its_task_accepts": {
+      "description": "If a road printed first a command its stopped Task refuses, a newcomer's agent would send it for ever and no positions would come.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs the real road owner, its ledger and the update's state together, which no unit holds."
     },
     "product_host.a_run_whose_data_moved_offers_its_plan": {
       "description": "If a planned update's run were refused by its code alone, an agent that planned while the daily update began would be left with no words and no next command.",
@@ -9749,6 +9858,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It needs the Host's road ledger on a real log and the update's sealed readback together, which no unit holds."
+    },
+    "product_host.an_update_under_way_owns_its_plan": {
+      "description": "If a day's plan were checked against a book the day's own running update had just moved, a person asking for it would be told that something changed their update.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The answer is made of the Task's registry, its sealed plan and the running book together, which no function below the plan reads."
     },
     "product_host.analyst_reads_stand_for_the_workspace": {
       "description": "An Analyst-read answer to a question that said it stands covers a later review within its limits; past a limit it asks once, an older answer covers only its own review.",
@@ -10150,6 +10266,13 @@
       "seconds": 4,
       "lower_layer": "The holder runs concurrent scoring and heartbeat work through the real workspace log."
     },
+    "product_host.serve_alone_makes_its_own_two_folders": {
+      "description": "`alphalattice serve` typed alone makes its workspace and data folder where no workspace is near, and is left as typed near one, so nobody's research starts twice by accident.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The rule reads real folders and the process's own data root through the entry's composition, which a unit may not import across the layer contract."
+    },
     "product_host.storage_cleanup_takes_only_confirmed_eligible_targets": {
       "description": "A storage cleanup takes only a person's confirmation of its eligible targets, never a research input, a forged target or a redirected path.",
       "lower_layer": "The plan, its journal and the unlinks are a real workspace's files under its writer session; only they show what a cleanup removes.",
@@ -10277,6 +10400,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "It needs the goal store, the committee's floor and the delivery's composition, product-host modules a unit test may not import."
+    },
+    "product_host.the_persons_word_turns_the_network_off": {
+      "description": "If only a yes were taken in words, a person who told their agent to turn the network off would be told it was off while the next question still read from it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "It needs a served Host's network control, its decision store and a later question's own read of both, sent by the command line and by an agent session."
     },
     "product_host.the_pm_reads_the_books_delay_from_close_to_open": {
       "description": "If the PM's change facts lacked the book's move from the formation close to the entry open, or read a held name with no move as a zero, the committee could not name a material delay.",

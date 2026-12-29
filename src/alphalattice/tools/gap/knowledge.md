@@ -10,10 +10,10 @@ Does the gap between two prices close again?
 
 It answers:
 
-- Does the gap between SPY and IVV close again?
+- Do two stocks come back together after the spread between them widens, as in pairs trading?
 - How long does the gap between KO and PEP take to halve?
 - Did the gap between GLD and IAU keep closing at the old ratio?
-- SPY 与 IVV 的价差会收敛吗？
+- 两只股票的价差拉大之后还会收敛吗？这是配对交易的前提。
 - KO 和 PEP 的价差通常多久会缩小一半？
 - 按照原来的比例，GLD 和 IAU 的价差后来还会收敛吗？
 <!-- /use -->

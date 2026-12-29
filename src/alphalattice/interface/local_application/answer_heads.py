@@ -241,7 +241,8 @@ def asked(body: Mapping[str, Any], language: Literal["en", "zh"]) -> tuple[str, 
 
 def _ways(answer: Mapping[str, Any], head: Head) -> list[tuple[str, str, Any]]:
     """The offers the answer goes on by, its next one first: each one's key, its name and what it
-    prints. A way back the client itself gives as plain lines has no name."""
+    prints. The road's run comes last where it waits on a condition, or on the step a blocked Task
+    owes first. A way back the client itself gives as plain lines has no name."""
     if line := answer.get("next_command"):
         return [("next_command", "", line)]
     if isinstance(lines := answer.get("next_commands"), list):
@@ -253,7 +254,11 @@ def _ways(answer: Mapping[str, Any], head: Head) -> list[tuple[str, str, Any]]:
         if not (isinstance(offer, Mapping) and "mcp_tool" in offer)
     ]
     order = {name: at for at, name in enumerate(head.leads)}
-    return sorted(ways, key=lambda way: order.get(way[1], len(order)))  # stable: then its own
+    if "run" in (answer.get("next_templates") or {}) or (
+        at(answer, "data.checkpoint.lifecycle") == "BLOCKED"
+    ):
+        order["run"] = len(ways) + len(order)
+    return sorted(ways, key=lambda way: order.get(way[1], len(head.leads)))  # stable: then its own
 
 
 def _of_one_choice(ways: list[tuple[str, str, Any]]) -> tuple[dict[str, Any], set[str]]:
@@ -534,6 +539,14 @@ def draw(
             del step[part]
         else:
             step[part] = alone
+    # A way back that stands in one part, as a line, stands in the other too, as the request an
+    # agent sends, while the print holds both.
+    for part, way, line in ways[1:]:
+        alone = step.get(part) or {}
+        if back.get(way, part) != part and way not in alone:
+            step[part] = {**alone, way: line}
+            if not holds(kept):
+                step = {**step, part: alone} if alone else {k: step[k] for k in step if k != part}
     shown = {*chosen, *([asks] if asks else ()), *(f"next_requests.{way}" for way in stands_for)}
     names = [*by_path, *(path for path in facts if path not in chosen)]
     if asks:

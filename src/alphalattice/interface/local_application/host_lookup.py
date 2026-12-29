@@ -131,6 +131,10 @@ def workspace_absence_recovery(absence: WorkspaceAbsence, detail: str) -> tuple[
     return no_choices, None
 
 
+OWN_WORKSPACE: Final = "workspaces/my-research"
+"""The research workspace a project gets when nobody names another."""
+
+
 def may_open(workspace: Path) -> bool:
     """Whether a question may make this folder a research workspace: nothing stands in it, and no
     research workspace stands in its project, so a misspelt path is told and never opened.
@@ -165,6 +169,22 @@ def may_open(workspace: Path) -> bool:
     except (OSError, ValueError):  # what cannot be read is not taken for a new project
         return False
     return True
+
+
+def question_workspace(project: Path) -> Path | None:
+    """The workspace of a question asked in a project that recorded none: the one research
+    workspace that stands in it, else `workspaces/my-research`, which the question opens where it
+    may (`may_open`); None where several stand, where the one or its record leads out of the
+    project by a link, or where the folder is not one to open."""
+    folders = [project, *_folders(project), *_folders(project / "workspaces")]
+    standing = [one for one in folders if (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()]
+    if standing:
+        (one, *others), root = standing, project.resolve()
+        own = (one, one / RESEARCH_WORKSPACE_MANIFEST_NAME)  # the record says where its data is
+        inside = all(each.resolve().is_relative_to(root) for each in own)
+        return one if inside and not others else None
+    workspace = project / OWN_WORKSPACE
+    return workspace if may_open(workspace) else None
 
 
 def _folders(folder: Path) -> list[Path]:

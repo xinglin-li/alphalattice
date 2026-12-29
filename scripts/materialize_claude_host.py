@@ -836,6 +836,16 @@ BUNDLE_LOCAL_METHOD = (
     "README names it. The person's method refines your work within this shipped card's permissions."
 )
 
+ASK_FIRST = (
+    f'What you do not know of AlphaLattice, ask it: `{COMMAND} search docs "<sentence>"`, '
+    "before you guess, read this folder's code or search the web for how AlphaLattice works."
+)
+ASK_THE_LEAD = (
+    "What you do not know of AlphaLattice, do not guess: say so to the lead, who asks the "
+    "product's `search_docs`."
+)
+"""What each card says first, by whether its role may run the command."""
+
 _GENERATED = ("# CLI", "# Bundle", "CLI capability.", "Bundle capability.", "Your commands:")
 """How the generated paragraph of a card begins (the last, its V384 form, is replaced)."""
 
@@ -849,10 +859,15 @@ def card_text(path: Path) -> str:
     start = text.index(opening) + len(opening)
     end = text.index('"""', start)
     paragraphs = [
-        p for p in text[start:end].split("\n\n") if not p.lstrip("\n").startswith("# Local method")
+        p
+        for p in text[start:end].split("\n\n")
+        if not p.lstrip("\n").startswith(("# Local method", "What you do not know of AlphaLattice"))
     ]
+    bundled = path.stem in BUNDLE_ROLES or path.stem == CRO_COMMITTEE_AGENT
+    paragraphs[0] = paragraphs[0].lstrip("\n")
+    paragraphs.insert(0, "\n" + (ASK_THE_LEAD if bundled else ASK_FIRST))
     paragraphs[-1] = paragraphs[-1].rstrip("\n")
-    if path.stem in BUNDLE_ROLES or path.stem == CRO_COMMITTEE_AGENT:
+    if bundled:
         local_method = BUNDLE_LOCAL_METHOD
     elif path.stem in ROLE_COMMANDS:
         local_method = BUNDLE_LOCAL_METHOD + " For other assignments, " + READ_LOCAL_METHOD

@@ -12,6 +12,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+    RESEARCH_WORKSPACE_RECORD,
     DataRootInvalid,
     WorkspaceDataRootRefusal,
     apply_data_root_option,
@@ -277,11 +279,58 @@ def main(argv: list[str] | None = None) -> int:
 
     from alphalattice.interface.local_application import thin_cli  # lazy: version needs no client
 
+    line = serve_defaults(line)
     example = thin_cli.opens_example(line)
     if not example:
         thin_cli.name_the_folders_session()
     with thin_cli.one_command():
-        return _run(argv, example=example)
+        return _run(line, example=example, thin=argv is None)
+
+
+SERVE_WORKSPACE = "./alphalattice-workspace"
+SERVE_DATA_ROOT = "alphalattice-data"
+
+
+def _workspace_near(here: Path) -> bool:
+    """Whether `here` lies in a workspace, records one, or holds another than the one bare `serve`
+    makes: a manifest in the folder or above it, in a folder of it, or in a folder of `workspaces`.
+    A folder that cannot be listed counts as holding one, so nothing is made in it, and so does one
+    whose own two names lead elsewhere by a link."""
+    own, named = here / Path(SERVE_WORKSPACE).name, [here, *here.parents]
+    try:
+        if any(path.resolve() != path for path in (own, here / SERVE_DATA_ROOT)):
+            return True
+        for shelf in filter(Path.is_dir, (here, here / "workspaces")):
+            with os.scandir(shelf) as entries:
+                named += [Path(item.path) for item in entries if item.is_dir()]
+    except OSError:
+        return True
+    return (here / RESEARCH_WORKSPACE_RECORD).is_file() or any(
+        (folder / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file() for folder in named if folder != own
+    )
+
+
+def serve_defaults(line: list[str]) -> list[str]:
+    """`serve` alone in a folder that holds or lies in no workspace names its own: the workspace
+    `./alphalattice-workspace` and, unless a data root is given or set, the data root
+    `./alphalattice-data`, both made there at the first start (the release's install line names
+    the same two). A folder with a workspace in it or above it, a line naming a workspace, or a
+    line that is not `serve` is the line as typed."""
+    if not line or line[0] != "serve":
+        return line
+    if any(item == "--workspace" or item.startswith("--workspace=") for item in line):
+        return line
+    here = Path.cwd().resolve()
+    if _workspace_near(here):
+        return line
+    if DATA_ROOT_ENV not in process_config().public and not any(
+        item == "--data-root" or item.startswith("--data-root=") for item in line
+    ):
+        declare(
+            Change("serve-default-data-root", {DATA_ROOT_ENV: str(here / SERVE_DATA_ROOT)}),
+            native=True,
+        )
+    return ["--workspace", SERVE_WORKSPACE, *line]
 
 
 def _require_data_root_log_schema(root: Path) -> None:
@@ -452,10 +501,9 @@ def _command(
     )
 
 
-def _run(argv: list[str] | None, *, example: bool) -> int:
+def _run(line: list[str], *, example: bool, thin: bool) -> int:
     from alphalattice.interface.local_application import thin_cli  # lazy: command dispatch
 
-    line = sys.argv[1:] if argv is None else argv
     try:
         arguments = line if example else apply_data_root_option(line)
     except DataRootInvalid as error:  # refused before the thin path or any command reads it
@@ -467,7 +515,7 @@ def _run(argv: list[str] | None, *, example: bool) -> int:
     process_config()
     bind_data_root = partial(_bind_workspace_data_root, named=len(arguments) != len(line))
     try:
-        if argv is None:
+        if thin:
             try:
                 if (code := thin_cli.invoke(arguments, bind_data_root=bind_data_root)) is not None:
                     return code
@@ -547,7 +595,7 @@ def _run(argv: list[str] | None, *, example: bool) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.3",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.3.1",
                         ]
                     ),
                     "interpreter": sys.executable

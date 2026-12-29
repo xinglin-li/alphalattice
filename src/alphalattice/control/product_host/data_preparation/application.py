@@ -10,7 +10,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Annotated, Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
@@ -146,6 +146,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.goals import NASDAQ_100
+from alphalattice.interface.local_application.questions import network_question
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import EVENTS, ExecutionStopped
 from alphalattice.kernel.files import read_replaced
@@ -1279,6 +1280,9 @@ class WorkspacePreparationApplication:
                 "workspace_path": str(self.session.workspace),
             }
         )
+        # Past the person's own stop no request opens it, so the plan puts their question.
+        stopped = refusal and not cast(Any, refusal["network_access"])["next_requests"]
+        asked = network_question(self.session.workspace, self.clock()) if stopped else []
         return {
             "status": "CONFIRMATION_REQUIRED",
             "confirmation_available": access_failure is None,
@@ -1322,7 +1326,10 @@ class WorkspacePreparationApplication:
             else readback["sources"],
             "next_action": "WORKSPACE_PREPARE_CONFIRM"
             if access_failure is None
+            else "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
+            if asked
             else "ADMIT_SOURCE_ACCESS_THEN_PREVIEW_AGAIN",
+            **({"person_questions": asked} if asked else {}),
             "next_requests": (
                 {
                     "confirm": {

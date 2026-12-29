@@ -139,8 +139,30 @@ def _launch_mismatches(
         "config.toml runtime pins": args[boot + 3 :: 2],
         "config.toml shape": (len(args), server["startup_timeout_sec"] <= 600),
     }
+    # The people's pages name the short installers, and the scripts hold this release's version
+    # and the release's two files.
+    names = [f"alphalattice-runtime-{kind}.txt" for kind in ("requirements", "overrides")]
+    for script, line in (
+        ("scripts/install/install.ps1", f"$Version = '{version}'"),
+        ("scripts/install/install.sh", f"VERSION={version}\n"),
+    ):
+        text = (root / script).read_text(encoding="utf-8")
+        expected[f"{script} version"] = True
+        named[f"{script} version"] = line in text and all(name in text for name in names)
+    # macOS's sh reads a Chinese character's bytes into the name before it: ${name}, never $name.
+    shell = (root / "scripts/install/install.sh").read_text(encoding="utf-8")
+    expected["install.sh names in braces"] = []
+    named["install.sh names in braces"] = re.findall(
+        r"\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7f])", shell
+    )
     for name in ("README.md", "README.zh-CN.md"):
         text = (root / name).read_text(encoding="utf-8")
+        expected[f"{name} installers"] = True
+        named[f"{name} installers"] = (
+            "irm https://alphalattice.dev/install.ps1 | iex" in text
+            and "curl -LsSf https://alphalattice.dev/install.sh | sh" in text
+        )
+        # An agent that sets the folder up runs the release's locked files (For AI agents).
         tags = sorted(set(re.findall(r"releases/download/v([^/\s]+)/alphalattice-runtime-", text)))
         expected[f"{name} runtime files"] = ([version], True)
         named[f"{name} runtime files"] = (tags, all(asset in text for asset in assets))
@@ -215,7 +237,23 @@ def test_a_correct_first_published_cut_passes_parity(tmp_path: Path) -> None:
         for name in install_smoke.SIDECARS
     )
     for name in ("README.md", "README.zh-CN.md"):
-        (tmp_path / name).write_text(f"uvx --with-requirements {assets}\n", encoding="utf-8")
+        (tmp_path / name).write_text(
+            "irm https://alphalattice.dev/install.ps1 | iex\n"
+            "curl -LsSf https://alphalattice.dev/install.sh | sh\n"
+            f"uvx --with-requirements {assets}\n",
+            encoding="utf-8",
+        )
+    (tmp_path / "scripts/install").mkdir(parents=True)
+    (tmp_path / "scripts/install/install.ps1").write_text(
+        f"    $Version = '{version}'\n"
+        "alphalattice-runtime-requirements.txt\nalphalattice-runtime-overrides.txt\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "scripts/install/install.sh").write_text(
+        f"VERSION={version}\nalphalattice-runtime-requirements.txt\n"
+        "alphalattice-runtime-overrides.txt\n",
+        encoding="utf-8",
+    )
 
     install_smoke.pin_checkout(tmp_path, wheel)
 
@@ -270,7 +308,7 @@ def test_a_later_session_starts_the_server_with_the_network_away(
 
     def start() -> release_boot.Start:
         seen.clear()
-        session = release_boot.Session(io.BytesIO(), "9.8.7", [])
+        session = release_boot.Session(io.BytesIO(), "9.8.7", [], "")
         folder = tempfile.mkdtemp(dir=tmp_path)
         started = release_boot.Start(session, tmp_path / "uv.exe", project, folder)
         monkeypatch.setattr(started.ended, "wait", lambda seconds: seen.append("wait"))

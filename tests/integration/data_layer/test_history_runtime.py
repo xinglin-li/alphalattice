@@ -45,7 +45,7 @@ def _reports(folder: Path, _first: bool, patch: pytest.MonkeyPatch) -> bool:
     company = company_reports.Company("APP", "app", DAY)
     registry: Any = SimpleNamespace(entries=[SimpleNamespace(ticker="APP", cik="0001751008")])
     told = company_reports.bring_reports(
-        folder, [company], registry, through=DAY, clock=lambda: NOW
+        folder, [company], registry, through=DAY, clock=lambda: NOW, permitted=lambda: True
     )
     return bool(told["APP"]["read_now"])
 

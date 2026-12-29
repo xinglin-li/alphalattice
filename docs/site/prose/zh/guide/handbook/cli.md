@@ -8,7 +8,7 @@
 
 | 你想做的事 | 命令 | 详见 |
 |---|---|---|
-| 用一句话找到命令 | `alphalattice lookup "这组持仓有多大风险"` | [用一句话找到命令](#ask-the-product-in-a-sentence) |
+| 用一句话找到命令 | `alphalattice search docs "这组持仓有多大风险"` | [用一句话找到命令](#ask-the-product-in-a-sentence) |
 | 查看工作区的状态和下一步 | `alphalattice workspace show` | [让命令找到工作区](#workspace) |
 | 在浏览器中打开工作台 | `alphalattice --workspace <workspace> workbench link` | [在浏览器中打开工作台](#open-the-workbench) |
 | 看一个已完成的示例 | `alphalattice demo`（不需要工作区、服务、网络或智能体） | [打开已完成的示例](#the-example-workspace) |
@@ -100,13 +100,14 @@ alphalattice workspace show
 知道想做什么、却不知道命令时，直接把它说出来：
 
 ```powershell
-alphalattice lookup "how much could I lose with these positions"
+alphalattice search docs "how much could I lose with these positions"
 ```
 
-也可以用中文提问，例如 `alphalattice lookup "这组持仓一天最多可能亏多少"`。在对话里同样可以这样问：“哪条命令能看这组持仓的风险？直接帮我运行。”
+也可以用中文提问，例如 `alphalattice search docs "这组持仓一天最多可能亏多少"`。在对话里同样可以这样问：“哪条命令能看这组持仓的风险？直接帮我运行。”
 
 回答最多列出三项，最接近的在前。它可能是：
 
+- 文档中的一节；
 - 一组命令，附其中最接近的几条的完整说明；
 - 某个拒绝的解决办法；
 - 一条知识条目。
@@ -118,7 +119,15 @@ alphalattice lookup "how much could I lose with these positions"
 也可以按知识条目的名字查询：
 
 ```powershell
-alphalattice lookup "trap/best-of-many"
+alphalattice search docs "trap/best-of-many"
+```
+
+### 询问产品本身
+
+有关 AlphaLattice 的问题，例如“我的数据会被传出去吗”，会找到文档中回答它的那一节，语言与提问一致。文档随安装的版本提供，查询时不需要联网。`says` 是这一节的原文，`address` 是它的网址，`version` 是对应的版本。内容较长时，按 `rest_by_search` 继续查询：
+
+```powershell
+alphalattice search docs "https://alphalattice.dev/docs/zh/guide/handbook/privacy/#workspace-network-and-consent"
 ```
 
 ### 查看知识目录
@@ -245,7 +254,7 @@ AlphaLattice 插件通过 uv 启动这个服务器，安装前不需要任何额
 | Codex 会话中，审查的专门角色提交答复（`bundle_submit`） | 不需要 | 服务写入答复文件。 |
 | 首次使用的主智能体自己的后续步骤：`first-use prepare`、`strategy-book controls`、`strategy-book review`、`review continue` | 不需要 | 在所有应用中都通过 `wait_task` 进行。 |
 | Codex 中的 `run` 和 `committee_submit` | 不需要 | 与它们在终端中的情况相同。`tools/list` 只告诉 Codex，它们是附加的、本地的操作。 |
-| 只有你本人能给出的同意：对网络、数据决定、投入运行的策略、清除存储 | 仍由你决定 | 智能体若不附上你本人的话，AlphaLattice 会拒绝，无论是工具还是命令。 |
+| 只有你本人能给出的同意：对工作区网络、数据决定、投入运行的策略、清除存储 | 仍由你决定 | 智能体若不附上你本人的话，AlphaLattice 会拒绝，无论是工具还是命令。 |
 | 首次使用主会话的请求 | 只限该次首次使用自己的审查 | 服务只接受它。 |
 
 ### 服务器提供的十五个工具
@@ -254,10 +263,10 @@ AlphaLattice 插件通过 uv 启动这个服务器，安装前不需要任何额
 
 | 工具 | 用途 |
 |---|---|
-| `lookup` | 查找对某个需求的命令，或某个拒绝的解决办法。命令自身的词语给出它的字段、返回内容和调用示例。 |
+| `search_docs` | 询问有关 AlphaLattice 的任何问题，查找对某个需求的命令，或某个拒绝的解决办法。命令自身的词语给出它的字段、返回内容和调用示例。 |
 | `read`、`run` | 用于任何命令，按它的词语和字段调用。`read` 用于读取，`run` 用于启动、记录、改动或导出。 |
 | `wait_task` | 等待一项任务，或执行回答给出的多步请求中的一步。 |
-| `look`、`compare`、`relate`、`foretell` | 关于公司和持仓的问题。 |
+| `look`、`compare`、`relate`、`foretell` | 关于公司和持仓的问题。在新文件夹中，提问会自动打开 `workspaces/my-research`，`data_ask` 也一样。 |
 | `data_ask` | 任何一条 SELECT 语句能得到的数字。 |
 | `workspace_show`、`goal_show`、`research_update_show` | 查看工作区、目标或数据更新的状态。 |
 | `bundle_submit`、`committee_submit` | 提交专门角色的回答，或投委会成员的意见。 |
@@ -267,12 +276,12 @@ AlphaLattice 插件通过 uv 启动这个服务器，安装前不需要任何额
 
 - 调用发送的内容与其命令的那一行所发送的相同，被拒绝的情形也相同。
 - 回答中的后续步骤也是调用，列在 `next_requests` 之下。`to_give` 说明还需要填写什么，以及由你还是由当事人来提供。
+- 工具的回答向你提出的问题，会把每种答复写成完整的调用（`on_yes` 和 `on_no`），智能体只需填入你的原话。
 - 指定了 `workspace` 的调用，在那里运行、等待并读回回答。每次等待和请求都在其 `deadline_seconds` 内结束。
 
 需要终端的操作会被拒绝，并给出要在终端输入的命令：
 
 - 安装；
-- 在 Windows 的 Codex 之外启动服务；
 - `demo`、`script run`、`backup restore`、`plugin library`、`problem report`、`tryout run`；
 - 命令行读写的文件；
 - 超过 540 秒的等待。
@@ -282,11 +291,12 @@ AlphaLattice 插件通过 uv 启动这个服务器，安装前不需要任何额
 对你提出的问题，仍以它自己的措辞提出，并原样转达，与 CLI 的回答一致。服务器使用工作区已有的服务，并把产品的拒绝作为工具结果返回，附上原始代码和可用的后续步骤。被阻止或取消的任务仍可读取。
 服务器的标准输出只承载 MCP 消息，诊断信息写到标准错误。关闭客户端的输入会结束这个标准输入输出会话，并释放任何待处理的服务读取连接。任务状态保存在服务中。
 
-### 在 Windows 的 Codex 中启动工作区
+### 由服务器启动工作区
 
-- `serve_workspace` 在 Codex 打开的文件夹内启动或复用工作区的服务，并返回启动命令。其他应用会拿到启动它的命令行。
-- Codex 在回合之外运行 MCP 服务器，而回合中的每条命令都在沙箱内运行。因此 Codex 会话中自己的 `serve` 会在启动前被拒绝，并点名这个工具及其参数。
-- 服务器选择数据根目录的方式与 CLI 相同。它启动的服务随 Codex 会话结束。
+- 在所有应用中，`serve_workspace` 都会在应用打开的文件夹内启动或复用工作区的服务，并返回启动命令。
+- 回答中的 `lives` 说明服务会运行多久。系统允许它离开应用时，关闭应用后它仍会继续工作，与从终端启动的一样。系统不允许时，以及在 Windows 的 Codex 中，它会在会话或应用关闭时停止，下次提问会重新启动它。每日更新只在服务工作期间进行。
+- 在 Windows 上，Codex 在回合之外运行 MCP 服务器，而回合中的每条命令都在沙箱内运行。因此 Codex 会话中自己的 `serve` 会在启动前被拒绝，并点名这个工具及其参数。
+- 服务器选择数据根目录的方式与 CLI 相同。
 - 从源码检出运行时，已在提供服务的工作区返回 `ALREADY_SERVING` 及其工作台链接。
 - 若服务器因为安装位于项目之内而拒绝启动，在你自己的终端中运行回复中的命令。
 - 首次使用打开后，不指定工作区的工具为首次使用所记录的工作区提供服务。首次使用未完成时，无论是这里还是通过 `serve` 开始新工作区，都会改为启动那个已记录的工作区。回答中的 `first_use` 给出它的日期，以及继续它的命令。首次使用完成后，指定另一个工作区的启动会被拒绝，并给出已记录工作区的启动方式。
@@ -626,8 +636,10 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 | 来源 | 优先级 |
 |---|---|
 | 运营方的离线开关，或研究运行时的离线保留 | 最高，压过以下两者。 |
-| 你的设置 | 高于首次使用的授权。 |
+| 你的设置 | 高于首次使用的授权和点名提问。 |
 | 首次使用的授权 | 最低。 |
+
+点名询问公司、基金或指数不需要以上任何一项：它只为这一次提问读取所点名称的公开数据，不改动设置，见[隐私](privacy.md#a-question-that-names-its-companies)。
 
 ### 回答首次开通的问题
 
@@ -759,6 +771,8 @@ alphalattice committee daily --enabled true --person-said "Yes, convene it." --q
 证据使持仓审查停止时，命令会给出所有者的 `status`、`failure_code`，以及任何提出的下一步。通用的 `road run` 报告 `REFUSED`，并在 `checkpoint` 中包含所有者的回答。
 
 路线所等待的阻塞任务（例如没有网络时的证据安装），会立即以 `REFUSED` 应答，并给出其 `failure_code`。它的 `next_requests` 指明须先完成的步骤：先用 `network` 查看你允许联网的方式，然后运行，它会再尝试该步骤一次。
+
+更新被中断时，`next_requests` 最先列出 `road run`：它会恢复该更新，待更新结束后继续。更新因其他原因停止时，`next_requests` 列出更新自己的下一步；`road run` 则列在 `next_templates` 下，并注明要等什么。
 
 | 代码 | 含义与做法 |
 |---|---|

@@ -606,7 +606,8 @@ def test_the_evidence_setup_names_the_network_hold_without_offering_to_override_
         token in payload["detail"].lower() for token in ("ask", "remov", "restart", "network set")
     )
 
-    # with no operator hold, the actual workspace control's way works.
+    # with no operator hold, the person's own setting stands: their question, never a request that
+    # would turn it on for them.
     from alphalattice.control.workspace_runtime.network_access import set_network_access
 
     monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
@@ -615,7 +616,10 @@ def test_the_evidence_setup_names_the_network_hold_without_offering_to_override_
     payload = json.loads(capsys.readouterr().out)
     assert payload["network_access"]["decided_by"] == "WORKSPACE_CONTROL"
     assert "set the workspace control" in payload["detail"]
-    assert payload["next_requests"]["set"]["network_enabled"]
+    assert "set" not in payload["next_requests"]
+    question = payload["person_questions"][0]
+    assert question["code"] == "network.workspace_access"
+    assert "network set --enabled true" in question["way_on"]["en"]
 
 
 @pytest.mark.parametrize(

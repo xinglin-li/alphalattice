@@ -1,5 +1,5 @@
 # Add your agent app
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 AlphaLattice runs inside the agent app a person already uses. Each app is one file that says how
 that app works. Adding one is writing its file: no Python, and no list of names to extend. This
@@ -15,7 +15,7 @@ seven lines. [Claude Code's file](../../src/alphalattice/control/product_host/pl
 has 83 and [Codex's](../../src/alphalattice/control/product_host/plugins/agent_apps/codex.json) 157,
 because setup also writes into their settings and reads their token use.
 
-Write a new app's file in a [source checkout](getting-started.md#first-run-from-a-source-checkout).
+Write a new app's file in a [source checkout](../../CONTRIBUTING.md#first-run-from-a-source-checkout).
 Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any agent that
 reads `AGENTS.md` and runs shell commands can use the general one, `--host agent`.
 
@@ -86,6 +86,9 @@ Every field and its type is in
 
 ## What we saw in each app
 
+Claude Code and Codex have AlphaLattice's tools from the plugin, and OpenCode from setup. In VS Code, Cursor
+and DeepSeek Harness setup connects none of them yet: your agent works by AlphaLattice's commands there.
+
 | App | What to know |
 |---|---|
 | Codex | Its card cannot limit a helper's shell to one command. The card's words say which command to run, and the bundle's key admits only that bundle's answer. |
@@ -122,7 +125,7 @@ finish its review. Tried on 2026-12-27 with OpenCode 2.6.7 on Windows.
 
 ## Check it, then try it
 
-Work in a source checkout with its [locked environment](getting-started.md#first-run-from-a-source-checkout).
+Work in a source checkout with its [locked environment](../../CONTRIBUTING.md#first-run-from-a-source-checkout).
 
 1. Check the file from wherever you wrote it. Nothing is installed.
 

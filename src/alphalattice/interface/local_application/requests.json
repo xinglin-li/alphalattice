@@ -158,12 +158,12 @@
   },
   "analyze gap": {
    "en": [
-    "Does the gap between SPY and IVV close again?",
+    "Do two stocks come back together after the spread between them widens, as in pairs trading?",
     "How long does the gap between KO and PEP take to halve?",
     "Did the gap between GLD and IAU keep closing at the old ratio?"
    ],
    "zh": [
-    "SPY 与 IVV 的价差会收敛吗？",
+    "两只股票的价差拉大之后还会收敛吗？这是配对交易的前提。",
     "KO 和 PEP 的价差通常多久会缩小一半？",
     "按照原来的比例，GLD 和 IAU 的价差后来还会收敛吗？"
    ]
@@ -1806,7 +1806,7 @@
    "zh": [
     "把这个工作区的联网打开。",
     "这个工作区现在可以上网了。",
-    "把这个工作区的网断开。"
+    "关闭 AlphaLattice 的网络，把这个工作区的网断开。"
    ]
   },
   "network show": {
@@ -3464,13 +3464,641 @@
   "workbench": "It gives a link to the running Host; to start one, use `serve`.",
   "workspace": "It gives the state now; past work is `record list`."
  },
+ "pages": {
+  "en": {
+   "guide/what-it-does": [
+    "What can AlphaLattice do?",
+    "What is this product for?",
+    "What can I ask it?",
+    "Give me an overview of the features.",
+    "What can you help me with here?",
+    "How far does it go?",
+    "What is AlphaLattice good at?",
+    "Explain this tool to me.",
+    "What does this thing do?"
+   ],
+   "guide/what-it-does#not-yet": [
+    "What can it not do?",
+    "Does it trade for me or connect to a broker?",
+    "Does it place real orders?",
+    "Does it support options, crypto, futures or intraday prices?",
+    "Does it cover markets outside the US?",
+    "Can it short or use leverage?",
+    "Is this investment advice?",
+    "What are the limitations?",
+    "What is missing or not supported yet?",
+    "Will it buy or sell shares automatically?",
+    "Only daily prices, or live and minute data too?",
+    "What does it not do well?",
+    "Can it look at other markets, such as forex, gold, bonds or Hong Kong shares?",
+    "Does it work with Interactive Brokers or Robinhood?",
+    "Can it send an order?",
+    "Which languages does it speak?"
+   ],
+   "guide/what-it-does#apps": [
+    "Which agent apps does it work with?",
+    "Does it run on Windows, macOS and Linux?",
+    "Does it work with Cursor or VS Code?",
+    "Do I need my own Claude or Codex account?",
+    "Is it only for Claude Code or also for Codex?",
+    "Which operating systems are supported?"
+   ],
+   "guide/what-it-does#data": [
+    "Where does my data stay?",
+    "Is my data kept on my computer or in a cloud?",
+    "Does it work offline?",
+    "Is everything local?",
+    "Who can see my portfolio?"
+   ],
+   "guide/what-it-does#daily-update": [
+    "Does it update every day by itself?",
+    "What happens every trading day?"
+   ],
+   "guide/handbook/agents#specialists-and-evidence": [
+    "Which helpers or subagents does it start?",
+    "What do the specialists do?"
+   ],
+   "guide/handbook/agents#goals-and-team": [
+    "How do several agents work together on a goal?"
+   ],
+   "guide/handbook/getting-started#ask-a-question-first": [
+    "Where do I start?",
+    "What should I say first?",
+    "Do I need to know how to code?",
+    "Do I have to give it a list of stocks first?",
+    "What do I type first?",
+    "It is installed, what next?",
+    "I am a beginner."
+   ],
+   "guide/handbook/getting-started#first-preparation": [
+    "What happens in the first use?",
+    "How do I get my first portfolio?",
+    "What happens when I run it for the first time?"
+   ],
+   "guide/handbook/getting-started#the-one-question-it-asks": [
+    "Why does it ask me for permission the first time?",
+    "What do I agree to when I say yes?"
+   ],
+   "guide/handbook/getting-started#what-your-agent-may-do-for-you": [
+    "What may the agent do without asking me?",
+    "Which decisions are left to me?",
+    "Will the agent change my files or settings on its own?",
+    "What does it need my approval for?"
+   ],
+   "guide/handbook/getting-started#each-trading-day": [
+    "What does a normal day with it look like?",
+    "What do I do each day after the first time?",
+    "Walk me through a trading day.",
+    "What is the daily routine?"
+   ],
+   "guide/handbook/getting-started#when-it-stops-or-refuses": [
+    "It stopped halfway, what do I do?",
+    "It refused, now what?"
+   ],
+   "guide/handbook/install#in-a-terminal": [
+    "What are the system requirements?",
+    "What do I need to have installed first?",
+    "Which Python version does it need?",
+    "How do I install it on a Mac?",
+    "What is the install command for macOS or Linux?",
+    "Is there a Homebrew or apt package?",
+    "How do I stop or quit it?",
+    "Is it still running in the background?",
+    "Which folders does it create?",
+    "Stop the server or the Host.",
+    "Shut it down.",
+    "What is the install command for Windows PowerShell?"
+   ],
+   "guide/handbook/getting-started#measured-preparation-and-cpu-budget": [
+    "How long does the first run take?",
+    "How long does setup and preparation take?",
+    "It uses too much CPU, how do I limit it?"
+   ],
+   "guide/handbook/install": [
+    "How do I install it?",
+    "How do I set it up on my computer?",
+    "Where do I download it?",
+    "Installation guide, please.",
+    "Install on Windows 11."
+   ],
+   "guide/handbook/install#claude-code": [
+    "How do I add it to Claude Code?"
+   ],
+   "guide/handbook/install#codex": [
+    "How do I install it in Codex or the ChatGPT desktop app?"
+   ],
+   "guide/handbook/install#when-it-does-not-install": [
+    "The installation failed.",
+    "It does not install, what can I do?",
+    "I get an error during installation.",
+    "Setup fails with a Python or uv error."
+   ],
+   "guide/handbook/install#remove-alphalattice": [
+    "How do I uninstall it?",
+    "Remove it completely from my computer.",
+    "How do I delete everything it left behind?",
+    "Get rid of it."
+   ],
+   "guide/handbook/upgrading#": [
+    "How do I upgrade?",
+    "How do I update to the latest version?",
+    "Will I lose my work when I upgrade?",
+    "Does the new version open my old workspace?",
+    "Do I have to reinstall it to update?",
+    "Does an update keep my settings and old research?"
+   ],
+   "guide/handbook/upgrading#before-you-upgrade": [
+    "Can I go back to the previous version?",
+    "Is there a way back if the newest one does not work?",
+    "How do I downgrade?",
+    "What should I do before an upgrade?"
+   ],
+   "guide/handbook/upgrading#if-a-command-refuses": [
+    "Something broke after the upgrade.",
+    "The upgrade failed.",
+    "How do I report a bug or a problem?",
+    "The Workbench page no longer opens after updating."
+   ],
+   "guide/handbook/release-notes#": [
+    "What is new in this version?",
+    "What changed in the latest release?",
+    "Show me the release notes or changelog.",
+    "Which bugs were fixed?",
+    "What are the latest changes and new features?"
+   ],
+   "guide/handbook/data-and-care#where-data-live": [
+    "Where are my files stored?",
+    "In which folder is the data kept?",
+    "Where does it save files?"
+   ],
+   "guide/handbook/data-and-care#backup-and-restore": [
+    "How do I back up my work?",
+    "How do I move to another computer?",
+    "How do I restore a backup on a new machine?",
+    "What does a backup contain?",
+    "Move everything to a new laptop or PC.",
+    "Is there a backup, and how do I make one?"
+   ],
+   "guide/handbook/data-and-care#storage": [
+    "How much disk space does it use?",
+    "It takes too much space, how do I clean it up?",
+    "What can I delete safely?",
+    "My disk is nearly full.",
+    "Can I clear the cache or old files?"
+   ],
+   "guide/handbook/data-and-care#updates-and-data-issues": [
+    "How is the data updated and checked?",
+    "What happens when the data has a problem?",
+    "How do I get the newest prices?"
+   ],
+   "guide/handbook/privacy#is-my-data-sent-anywhere": [
+    "Is my data sent anywhere?",
+    "What leaves my computer?",
+    "Does it upload my research?",
+    "Does anything get uploaded or sent to a server?",
+    "Who receives my data?",
+    "When does nothing go out?"
+   ],
+   "guide/handbook/privacy#workspace-network-and-consent": [
+    "Who decides whether it goes online?",
+    "What have I agreed to when it asks about daily updates?"
+   ],
+   "guide/handbook/privacy#a-question-that-names-its-companies": [
+    "Does it go online without asking?",
+    "Why did it not ask before it fetched prices?",
+    "What does it look up when I ask about a company?"
+   ],
+   "guide/handbook/privacy#what-it-still-asks": [
+    "What does it ask me before doing?",
+    "When does it need my permission to go online?"
+   ],
+   "guide/handbook/privacy#turn-the-network-off": [
+    "How do I turn its network off?",
+    "Can I use it with the internet turned off?",
+    "How do I stop it going online?"
+   ],
+   "guide/handbook/privacy#what-changed-in-0331": [
+    "Why does it no longer ask for network access?",
+    "It used to ask before going online, what changed?"
+   ],
+   "guide/handbook/privacy": [
+    "What does it record about me?",
+    "Does it keep my prompts?",
+    "What usage or telemetry does it collect?",
+    "Is it private?",
+    "Does it log what I ask or search?",
+    "Does the company behind it see my usage?"
+   ],
+   "guide/handbook/privacy#privacy-controls": [
+    "How do I turn off usage tracking?",
+    "How do I delete what was recorded?"
+   ],
+   "guide/handbook/third-party-and-data": [
+    "Where do the data come from?",
+    "What is the licence?",
+    "Is it open source?",
+    "What are the terms of the data sources?"
+   ],
+   "guide/handbook/third-party-and-data#yahoo-finance": [
+    "Where do the prices come from?",
+    "May I use the prices commercially?",
+    "Are the prices from Yahoo reliable?",
+    "What is the source of the stock prices?"
+   ],
+   "guide/handbook/third-party-and-data#sec-edgar-filings": [
+    "Where do the company filings come from?"
+   ],
+   "guide/handbook/third-party-and-data#cost-and-scope": [
+    "Is it free?",
+    "How much does it cost?",
+    "Do I have to pay for a data feed or a subscription?",
+    "What is the price per month?",
+    "Are SEC filings free, or do I have to buy them?"
+   ],
+   "guide/handbook/agent-apps": [
+    "Can I use it with another agent app?",
+    "How do I add support for my own agent app?",
+    "What does the agent app see of my research?"
+   ],
+   "guide/handbook/extending#a-strategy-of-your-own": [
+    "How do I write a strategy of my own?"
+   ],
+   "guide/handbook/extending#a-model-of-your-own": [
+    "How do I add a model of my own?"
+   ],
+   "guide/handbook/plugins": [
+    "How do I write a plugin?",
+    "Can I extend it with my own code?"
+   ],
+   "guide/handbook/plugins#add-a-source-of-data": [
+    "Can I connect my own data source?",
+    "How do I add another data provider?",
+    "Add my own data."
+   ],
+   "guide/handbook/plugins#read-a-file-of-your-own": [
+    "Can I use my own CSV file?",
+    "Can it read prices from a file I have?"
+   ],
+   "guide/handbook/plugins#when-a-source-is-refused": [
+    "Why was my data source refused?",
+    "Why was it rejected?"
+   ],
+   "guide/handbook/plugins#verify-failures": [
+    "Why does my plugin fail verification?",
+    "My plugin was rejected."
+   ],
+   "guide/handbook/plugins#the-custom-factor-slot": [
+    "How do I add a factor of my own?",
+    "Plug in a factor I wrote."
+   ],
+   "guide/handbook/methods": [
+    "How does it test a result?",
+    "How does it keep me from fooling myself?",
+    "Can I trust its numbers?",
+    "How does it avoid overfitting?",
+    "How do you check that a backtest is trustworthy?",
+    "Are the results reliable?"
+   ],
+   "guide/handbook/methods#backtests-and-the-verdict": [
+    "How is a backtest judged?",
+    "How does it decide whether a strategy passes?",
+    "What counts as a good result?"
+   ],
+   "guide/handbook/methods#zipline": [
+    "Were its backtests checked against another engine?"
+   ],
+   "guide/handbook/design-principles#3-the-program-computes-the-agent-judges-the-person-decides": [
+    "Can the AI make up numbers?",
+    "Who works out the figures, the AI or the program?"
+   ]
+  },
+  "zh": {
+   "guide/what-it-does": [
+    "这个产品能做什么？",
+    "这个软件是干什么用的？",
+    "它有哪些功能？",
+    "你能帮我做哪些事？",
+    "我可以问它什么？",
+    "介绍一下这个产品。",
+    "它能干嘛？",
+    "这东西是做什么的？",
+    "AlphaLattice 是什么？",
+    "能做到什么程度？"
+   ],
+   "guide/what-it-does#not-yet": [
+    "它做不到什么？",
+    "它会不会自动下单、替我交易？",
+    "能连我的券商账户吗？",
+    "支持期权、加密货币、期货或分钟级行情吗？",
+    "支持 A 股、港股吗？",
+    "能做空或者加杠杆吗？",
+    "这算投资建议吗？",
+    "有什么限制？",
+    "有什么做不了的？",
+    "只有日线吗，有没有实时或分钟数据？",
+    "会自动买卖吗？",
+    "只支持美股吗？",
+    "能看港股、外汇、黄金或者债券吗？",
+    "能接上券商帮我下单吗？",
+    "能把持仓直接变成订单吗？",
+    "支持哪些语言？"
+   ],
+   "guide/what-it-does#apps": [
+    "支持哪些智能体应用？",
+    "Windows、macOS、Linux 都能用吗？",
+    "能在 Cursor 或 VS Code 里用吗？",
+    "需要自己的 Claude 或 Codex 账号吗？",
+    "只支持 Claude Code 吗，Codex 行不行？",
+    "支持哪些操作系统？"
+   ],
+   "guide/what-it-does#data": [
+    "我的数据保存在哪里？",
+    "数据是存在本机还是云端？",
+    "没有网络能用吗？",
+    "都是在本地跑的吗？",
+    "别人能看到我的持仓吗？"
+   ],
+   "guide/what-it-does#daily-update": [
+    "它每天会自动更新吗？",
+    "每个交易日它会做什么？"
+   ],
+   "guide/handbook/agents#specialists-and-evidence": [
+    "它会启动哪些助手？",
+    "这些专家智能体各自做什么？"
+   ],
+   "guide/handbook/agents#goals-and-team": [
+    "几个智能体怎么一起完成一个目标？"
+   ],
+   "guide/handbook/getting-started#ask-a-question-first": [
+    "怎么开始用？",
+    "第一句话该说什么？",
+    "我是新手，从哪里开始？",
+    "不会写代码能用吗？",
+    "要先给它一份股票名单吗？",
+    "装好了，接下来做什么？",
+    "小白怎么上手？",
+    "先输入什么？"
+   ],
+   "guide/handbook/getting-started#first-preparation": [
+    "第一次使用会发生什么？",
+    "怎么得到第一个组合？",
+    "首次运行会做什么？"
+   ],
+   "guide/handbook/getting-started#the-one-question-it-asks": [
+    "第一次为什么要问我同不同意？",
+    "我说可以，等于同意了什么？"
+   ],
+   "guide/handbook/getting-started#what-your-agent-may-do-for-you": [
+    "智能体不问我就能做哪些事？",
+    "哪些事必须由我决定？",
+    "智能体会不会乱动我的文件？",
+    "哪些操作要我批准？"
+   ],
+   "guide/handbook/getting-started#each-trading-day": [
+    "平时每天怎么用？",
+    "第一次之后每天要做什么？",
+    "一个交易日的流程是怎样的？",
+    "日常使用流程是什么？"
+   ],
+   "guide/handbook/getting-started#when-it-stops-or-refuses": [
+    "它中途停了怎么办？",
+    "它拒绝了，接下来怎么办？"
+   ],
+   "guide/handbook/install#in-a-terminal": [
+    "对电脑有什么要求？",
+    "需要先装什么？",
+    "要哪个版本的 Python？",
+    "苹果电脑怎么装？",
+    "macOS 或 Linux 的安装命令是什么？",
+    "Mac 能装吗，用 brew 吗？",
+    "Linux 上怎么安装？",
+    "怎么关掉、退出它？",
+    "它还在后台运行吗？",
+    "它会建哪些文件夹？",
+    "怎么停掉服务？",
+    "怎么停止运行？",
+    "Windows 上的安装命令是什么？"
+   ],
+   "guide/handbook/getting-started#measured-preparation-and-cpu-budget": [
+    "第一次要跑多久？",
+    "准备数据要等多长时间？",
+    "太占 CPU 了，怎么限制？"
+   ],
+   "guide/handbook/install": [
+    "怎么安装？",
+    "怎么装到我的电脑上？",
+    "在哪里下载？",
+    "安装教程。",
+    "Windows 怎么安装？"
+   ],
+   "guide/handbook/install#claude-code": [
+    "在 Claude Code 里怎么装？"
+   ],
+   "guide/handbook/install#codex": [
+    "在 Codex 或 ChatGPT 桌面版里怎么装？"
+   ],
+   "guide/handbook/install#when-it-does-not-install": [
+    "安装失败了。",
+    "装不上怎么办？",
+    "安装时报错。",
+    "安装时提示 Python 或 uv 版本不对。"
+   ],
+   "guide/handbook/install#remove-alphalattice": [
+    "怎么卸载？",
+    "怎么从电脑上彻底删掉它？",
+    "卸载之后还会留下什么？",
+    "不想用了，怎么删除？",
+    "卸载干净。"
+   ],
+   "guide/handbook/upgrading": [
+    "怎么升级？",
+    "怎么更新到最新版本？",
+    "升级之后以前的研究还在吗？",
+    "新版本能打开原来的工作区吗？",
+    "更新要重新安装吗？",
+    "升级会改掉我的设置吗？",
+    "升级后旧的研究会丢吗？"
+   ],
+   "guide/handbook/upgrading#before-you-upgrade": [
+    "升级之前要备份什么？",
+    "装新版本之前要做什么？",
+    "能退回旧版本吗？",
+    "新版本有问题怎么回退？",
+    "怎么降级？"
+   ],
+   "guide/handbook/upgrading#if-a-command-refuses": [
+    "升级之后出问题了。",
+    "升级失败怎么办？",
+    "怎么报告问题、反馈 bug？",
+    "升级以后页面打不开了。"
+   ],
+   "guide/handbook/release-notes#": [
+    "这个版本有什么新功能？",
+    "这次更新改了什么？",
+    "看一下更新日志、发布记录。",
+    "修复了哪些问题？",
+    "新版本有什么变化？",
+    "这一版更新了什么？"
+   ],
+   "guide/handbook/data-and-care#where-data-live": [
+    "文件存在哪个文件夹？",
+    "数据放在什么位置？",
+    "它把文件存哪儿了？"
+   ],
+   "guide/handbook/data-and-care#backup-and-restore": [
+    "怎么备份？",
+    "换电脑了怎么搬过去？",
+    "怎么在新电脑上恢复备份？",
+    "备份里有什么？",
+    "备份哪些东西？",
+    "数据怎么迁移到另一台电脑？",
+    "重装系统后怎么恢复？"
+   ],
+   "guide/handbook/data-and-care#storage": [
+    "太占地方了，怎么清理？",
+    "哪些东西可以放心删？",
+    "磁盘快满了。",
+    "缓存能删吗，删了会怎样？",
+    "要多大的硬盘？"
+   ],
+   "guide/handbook/data-and-care#updates-and-data-issues": [
+    "数据怎么更新和检查？",
+    "数据有问题时会怎样？",
+    "价格数据怎么更新到最新？"
+   ],
+   "guide/handbook/privacy#is-my-data-sent-anywhere": [
+    "我的数据会被传出去吗？",
+    "哪些东西会离开我的电脑？",
+    "它会上传我的研究吗？",
+    "数据会不会传到外面、上传到服务器？",
+    "谁会收到我的数据？",
+    "什么时候什么都不会发出去？"
+   ],
+   "guide/handbook/privacy#workspace-network-and-consent": [
+    "能不能联网由谁决定？",
+    "同意每日更新等于同意了什么？"
+   ],
+   "guide/handbook/privacy#a-question-that-names-its-companies": [
+    "它会不会偷偷联网？",
+    "为什么没问我就去取行情了？",
+    "我问一家公司时它会去查什么？"
+   ],
+   "guide/handbook/privacy#what-it-still-asks": [
+    "哪些事它会先问我？",
+    "什么情况下联网要我同意？"
+   ],
+   "guide/handbook/privacy#turn-the-network-off": [
+    "怎么关掉它的网络？",
+    "能不能断网、离线使用？",
+    "怎么让它不再联网？"
+   ],
+   "guide/handbook/privacy#what-changed-in-0331": [
+    "为什么现在不再问我能不能联网了？",
+    "以前联网会先问，现在改了什么？"
+   ],
+   "guide/handbook/privacy": [
+    "它会记录我的什么信息？",
+    "会保存我说的话吗？",
+    "它收集哪些用量数据？",
+    "隐私安全吗？",
+    "会不会记录我问了什么、用了什么功能？",
+    "你们收集使用数据吗？"
+   ],
+   "guide/handbook/privacy#privacy-controls": [
+    "怎么关掉用量统计？",
+    "怎么删掉已经记录的内容？"
+   ],
+   "guide/handbook/third-party-and-data": [
+    "数据是从哪里来的？",
+    "用的是什么许可证？",
+    "它是开源的吗？",
+    "数据来源有哪些使用条款？"
+   ],
+   "guide/handbook/third-party-and-data#yahoo-finance": [
+    "股价是从哪里来的？",
+    "这些行情可以商用吗？",
+    "雅虎的行情靠谱吗？",
+    "行情数据来自哪里？",
+    "股价数据的来源是什么？"
+   ],
+   "guide/handbook/third-party-and-data#sec-edgar-filings": [
+    "公司公告是从哪里来的？"
+   ],
+   "guide/handbook/third-party-and-data#cost-and-scope": [
+    "要钱吗？",
+    "收费吗，多少钱？",
+    "是免费的吗？",
+    "要另外买数据、订阅行情吗？",
+    "一个月多少钱？",
+    "要花钱吗？",
+    "财报数据要花钱买吗？"
+   ],
+   "guide/handbook/agent-apps": [
+    "能接到别的智能体应用里用吗？",
+    "怎么让我自己的智能体应用支持它？",
+    "智能体应用能看到我的研究数据吗？"
+   ],
+   "guide/handbook/extending#a-strategy-of-your-own": [
+    "怎么写自己的策略？"
+   ],
+   "guide/handbook/extending#a-model-of-your-own": [
+    "怎么加自己的模型？"
+   ],
+   "guide/handbook/plugins": [
+    "怎么写插件？",
+    "能用自己的代码扩展它吗？"
+   ],
+   "guide/handbook/plugins#add-a-source-of-data": [
+    "能接自己的数据源吗？",
+    "怎么加别的数据供应商？",
+    "想加自己的数据。"
+   ],
+   "guide/handbook/plugins#read-a-file-of-your-own": [
+    "能用我自己的 CSV 文件吗？",
+    "能读我手头文件里的价格吗？"
+   ],
+   "guide/handbook/plugins#when-a-source-is-refused": [
+    "我的数据源为什么被拒绝？",
+    "接的数据为什么用不了？"
+   ],
+   "guide/handbook/plugins#verify-failures": [
+    "插件验证为什么不通过？",
+    "插件被拒了。"
+   ],
+   "guide/handbook/plugins#the-custom-factor-slot": [
+    "怎么加自己的因子？",
+    "自己写的因子怎么放进去？"
+   ],
+   "guide/handbook/methods": [
+    "它是怎么检验结果的？",
+    "它怎么防止我自己骗自己？",
+    "它给的数字可信吗？",
+    "怎么防止过拟合？",
+    "怎么避免自欺欺人？",
+    "结果靠谱吗？"
+   ],
+   "guide/handbook/methods#回测与检验结论": [
+    "回测是怎么判定的？",
+    "策略怎样才算通过？",
+    "回测结果怎样算好？",
+    "怎么判断回测好不好？"
+   ],
+   "guide/handbook/methods#zipline": [
+    "回测和别的引擎核对过吗？"
+   ],
+   "guide/handbook/design-principles#3-the-program-computes-the-agent-judges-the-person-decides": [
+    "AI 会不会编造数字？",
+    "数字是 AI 算的还是程序算的？"
+   ]
+  }
+ },
  "guide": [
   {
    "text": [
     "# Requests and capability routes",
-    "Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`",
+    "Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`",
     "",
-    "When the person's request is not already an answer's offered next step, ask `alphalattice lookup \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then follow its `next_action`, `next_commands` and `next_templates`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
+    "When the person's request is not already an answer's offered next step, ask `alphalattice search docs \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then follow its `next_action`, `next_commands` and `next_templates`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
     "",
     "The routes below identify every command family. Their `--help` forms inspect the accepted request; use help only for a form or field the answer leaves unclear, not as a script to run before each step. Reads and plans do not authorize a run, confirmation or activation. Reads, local exports and requested Task cancellation are the agent's actions; a separate prerequisite decision keeps its own authority. Ask only for a currently required person-owned decision; discover ids and take and disclose defaults yourself.",
     "",
@@ -3924,7 +4552,7 @@
     {
      "asks": "What are the prices of a company that is in none of my lists, such as a new listing or a fund?",
      "route": "`alphalattice data fetch <companies>`",
-     "note": "For `data ask`, which fetches nothing; `analyze` and `data take --names` bring them by themselves. One to 20 companies, each by its symbol, or by its name once the SEC's file of companies is here. It brings ten years of days from Yahoo in seconds, needs no goal and no filing, and asks for nothing that is here already; then ask `alphalattice data ask` about them. Tell the person each one's first and last day and that no list holds it. `why` says what one without prices needs. When the workspace's network is off, put the one question it returns to the person as written."
+     "note": "`analyze`, `data take --names` and a `data ask` that names a `symbol` bring them by themselves; this brings a company's reports too. One to 20 companies, each by its symbol, or by its name once the SEC's file of companies is here. It brings ten years of days from Yahoo in seconds, needs no goal and no filing, and asks for nothing that is here already; then ask `alphalattice data ask` about them. Tell the person each one's first and last day and that no list holds it. `why` says what one without prices needs. Naming them is the yes: ask nothing first. Where the person has the network off, put the one question it returns to them as written."
     },
     {
      "asks": "Which data does my own script need: every close of a list, or a table of more than 1,000 rows?",

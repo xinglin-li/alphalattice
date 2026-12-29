@@ -377,7 +377,7 @@ def documented_launcher(
 ) -> tuple[list[str], dict[str, str]]:
     """Read the exact pinned launcher for each public shell. Given the wheel, each shell's
     `--python` is checked against it first, so one stale shell line is refused by name."""
-    guide = (ROOT / "docs/public-source/install.md").read_text(encoding="utf-8")
+    guide = (ROOT / "scripts/release/launchers.md").read_text(encoding="utf-8")
     ending = "--host claude-code" if doctor else "--no-browser"
     commands = [
         (shell, block, match.group())
@@ -395,8 +395,11 @@ def documented_launcher(
             checked_python(shlex.split(command), wheel)
     assert commands[0][2] == commands[1][2]
     if not doctor:
+        # The people's pages name the short installers; scripts/install holds the release's
+        # version and files, checked by the structural tests.
         for name in ("README.md", "README.zh-CN.md"):
-            assert blocks["powershell"] in (ROOT / name).read_text(encoding="utf-8"), name
+            text = (ROOT / name).read_text(encoding="utf-8")
+            assert "https://alphalattice.dev/install.ps1" in text, name
     return shlex.split(commands[0][2]), blocks
 
 
@@ -495,7 +498,7 @@ the folder runs."""
 
 def boot_script(python: str) -> str:
     """The release boot the hosts run, as the cut writes it and parity reads it: RELEASE_BOOT
-    started with the wheel's Python series, PyPI's index and the release's tools. bzip2 packs
+    started with the wheel's Python series, PyPI's index and the release's words. bzip2 packs
     them, since its output is one on every platform; zlib's is not. The URL-safe letters hold no
     `+` or `/`, between which a few packed bytes would read as an internal label by chance."""
     packed = base64.urlsafe_b64encode(bz2.compress(release_tools(), 9)).decode()
@@ -504,13 +507,14 @@ def boot_script(python: str) -> str:
 
 
 def release_tools() -> bytes:
-    """The list of every tool, as the release's server answers it."""
+    """The introduction and the list of every tool, as the release's server answers them."""
     from alphalattice.interface.local_application.mcp_stdio import (  # lazy: loads the MCP SDK
+        INTRODUCTION,
         tool_list,
     )
 
     tools = [tool.model_dump(by_alias=True, mode="json", exclude_none=True) for tool in tool_list()]
-    return json.dumps(tools, separators=(",", ":")).encode()
+    return json.dumps([INTRODUCTION, tools], separators=(",", ":")).encode()
 
 
 def boot(files: list[tuple[str, bytes]], python: str, selector: str = "") -> dict[str, object]:

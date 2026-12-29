@@ -61,6 +61,12 @@ def shelf_tool(folder: str, body: bytes) -> ShelfTool:
     return ShelfTool(folder, whole.name, whole.shelf, (command,), asks, takes)
 
 
+@cache
+def tools_by_command() -> Mapping[str, ShelfTool]:
+    """Each tool by the command it is asked with, the first where it has several."""
+    return MappingProxyType({one.commands[0]: one for one in shelf_tools()})
+
+
 class MethodUse(NamedTuple):
     """One command whose answer rests on a method: the fields it gives by it, and when it does."""
 
@@ -99,4 +105,11 @@ def _asked(commands: Sequence[str]) -> dict[str, list[str]]:
     }
 
 
-__all__ = ["MethodUse", "ShelfTool", "method_uses", "shelf_tool", "shelf_tools"]
+__all__ = [
+    "MethodUse",
+    "ShelfTool",
+    "method_uses",
+    "shelf_tool",
+    "shelf_tools",
+    "tools_by_command",
+]

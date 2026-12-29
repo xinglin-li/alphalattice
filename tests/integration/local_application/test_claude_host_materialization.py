@@ -152,7 +152,8 @@ def test_each_card_carries_its_capability_and_graph(materialize):
         sections = _sections(card)
         bundle = card.stem in materialize.BUNDLE_ROLES
         middle = "# Bundle" if bundle else "# CLI"
-        heads = ["# Role", "# Place", middle, "# Method", "# Boundaries", "# Local method"]
+        ask = materialize.ASK_THE_LEAD if bundle else materialize.ASK_FIRST
+        heads = [ask, "# Role", "# Place", middle, "# Method", "# Boundaries", "# Local method"]
         assert list(sections) == heads
         block = sections[middle]
         assert block == materialize.command_block(card.stem), card.name
@@ -313,7 +314,8 @@ def test_every_shipped_guide_reads_the_persons_user_layer():
     claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "@.alphalattice/user/memory/MEMORY.md" in claude
     assert "@.alphalattice/user/guide.md" in claude
-    first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").split("\n\n")[1]  # its first step
+    # After where to ask, its first step.
+    first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").split("\n\n")[2]
     assert ".alphalattice/user/memory/MEMORY.md" in first and "Get-Content" in first
     # Read once a session, kept; a checkpoint opens only its new role's instructions, and a
     # print has room to arrive whole, so nothing already read is read again.
@@ -449,7 +451,12 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
                 continue
             for flag, value in itertools.pairwise(words):
                 kept = value == "-" or value.startswith(
-                    ("<workspace>/output/<session>/", "workspaces/")
+                    # the last: the one report a person writes by hand, who has no session
+                    (
+                        "<workspace>/output/<session>/",
+                        "workspaces/",
+                        "<workspace>/output/report.json",
+                    )
                 )
                 if flag in path_flags and not kept:
                     stray.append((document.relative_to(ROOT).as_posix(), example))

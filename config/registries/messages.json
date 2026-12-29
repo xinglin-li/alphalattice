@@ -11,6 +11,7 @@
         "zh-CN": "特征构建没有完成就停下了，例如工作进程提前结束或内存不足。市场数据和此前已验证的每个阶段都保留着。这个答复给出的命令会从那里继续。"
       }
     },
+    "person_confirmation.contradicts": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "These words answer the other way: the person's reply is a plain yes or no, and this request does the opposite, so nothing was done. Send the answer they gave, as `person_questions` or the question itself offers it; if you are not sure what they meant, ask them again in one line.", "zh-CN": "本人的答复与该请求相反，因此未予执行。请按 `person_questions` 或原问题所给的方式提交本人作出的答复；如不确定其意，请用一句话再次询问。"}},
     "research_update.inputs_first": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
@@ -126,6 +127,15 @@
       "words": {
         "en": "The source limited requests before preparation could record it. At {subject}, use the offered command to retry the source for this preparation.",
         "zh-CN": "准备工作尚未记录数据源时，数据源限制了请求。请在 {subject} 使用给出的命令，为本次准备重新请求该数据源。"
+      }
+    },
+    "workspace_preparation.may_it_start": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "May AlphaLattice prepare this workspace's data as its plan says? It downloads daily prices from Yahoo and the lists of index members from Wikipedia, and keeps them on this computer.",
+        "zh-CN": "可以按计划准备这个工作区的数据吗？AlphaLattice 会从 Yahoo 下载每日价格，从 Wikipedia 下载指数成分名单，并保存在本机。"
       }
     },
     "workspace_preparation.resume_at": {
@@ -426,6 +436,7 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "An owner asked for corrections to answers the road filed; `checkpoint.corrections` names each folder. Have each named specialist correct its own answer and send it again: the road holds here and goes on once they are in.", "zh-CN": "有负责方要求更正路线已提交的答复；`checkpoint.corrections` 列出了每个文件夹。请让每位被点名的专员更正自己的答复并重新发送：路线在此等待，收齐后继续。"}
     },
+    "road.file_in_the_way": {"owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [], "words": {"en": "This file stands in the folder where the review writes its own reading files, and the review did not write it, or it was changed since. Nothing was overwritten. Move it out of the folder, then run the same step again.", "zh-CN": "该文件位于本次审查存放阅读材料的文件夹中，但不是审查写入的，或在写入后被改动过。未覆盖任何内容。请将其移出该文件夹，再重新执行同一步骤。"}},
     "road.folder_outside_workspace": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A road keeps its folders inside the workspace it reviews, so a copied or moved workspace writes only inside itself. Name a folder inside the workspace, or start the review again from the workspace where you keep it.", "zh-CN": "路线的文件夹必须位于它审阅的工作区之内，这样复制或移动后的工作区只会写入自身。请指定工作区内的文件夹，或在你保存它的工作区中重新开始审阅。"}
@@ -453,6 +464,15 @@
     "road.accepted_answer_unkept": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This answer was accepted, which ended its key, but its folder now holds another answer and the Host kept only the accepted answer's digest (`accepted_answers` names each folder and digest). Write the accepted answer back to the folder's answer.json, then run the road: it files that answer. Send no other answer: its key admits none.", "zh-CN": "这份答复已被接受，其密钥随之结束，但它的文件夹现在存放着另一份答复，而 Host 只保留了被接受答复的摘要（`accepted_answers` 列出每个文件夹及其摘要）。请把被接受的答复写回该文件夹的 answer.json，再运行路线：路线会归档这份答复。不要发送其他答复：其密钥不再接受任何答复。"}
+    },
+    "road.run_after_its_task": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Run this once the stopped work has gone on by the other command and ended.",
+        "zh-CN": "请先用另一条命令让已停止的工作继续，待其结束后再运行此命令。"
+      }
     },
     "road.run_after_receipts": {
       "owner": "alphalattice.interface.local_application",
@@ -538,6 +558,7 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A road call names the road to approve (`--road` with its `--road-inputs`) or an approved road's id (`--road-id`).", "zh-CN": "路线调用须指明要批准的路线（`--road` 及其 `--road-inputs`），或已批准路线的标识（`--road-id`）。"}
     },
+    "road.run_after_the_file_is_moved": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run this once the file that `detail` names has been moved out of the folder.", "zh-CN": "将 `detail` 所指的文件移出文件夹后，再运行此命令。"}},
     "road.step_stopped": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A step of the road stopped without a code of its own; its answer is under `checkpoint`. Read it, then run the road again.", "zh-CN": "路线的某个步骤停止了，但没有自己的代码；它的答复在 `checkpoint` 下。请阅读后再次运行路线。"}
@@ -886,7 +907,122 @@
     "report.process.script.stopped": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Not finished", "zh-CN": "未完成"}},
     "report.process.more.calls": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "calls: {n}", "zh-CN": "调用 {n} 次"}},
     "report.process.fact.scripts": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Variants compared in scripts (reported by the agent)", "zh-CN": "脚本中比较的方案数（智能体申报）"}},
-    "report.process.other": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n"], "words": {"en": "Other operations ({n})", "zh-CN": "其他操作（{n}）"}},
+    "report.process.before": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["step"], "words": {"en": "Preparation for “{step}”", "zh-CN": "“{step}”的准备操作"}},
+    "report.process.opening": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Creating the task", "zh-CN": "任务创建"}},
+    "report.process.why.wrong": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The request was not in the required form.", "zh-CN": "请求的格式不符合要求。"}},
+    "report.process.why.early": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A condition for the request was not met.", "zh-CN": "请求的前置条件尚未满足。"}},
+    "report.process.why.plain": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The request was rejected.", "zh-CN": "请求未获通过。"}},
+    "report.process.changed.wrong": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The form of the request was corrected.", "zh-CN": "请求的格式已改正。"}},
+    "report.process.changed.early": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The condition was met.", "zh-CN": "前置条件已满足。"}},
+    "report.process.changed.plain": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The request was accepted.", "zh-CN": "请求已获通过。"}},
+    "report.process.did.backup_run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Workspace backup", "zh-CN": "工作区备份"}},
+    "report.process.did.cpu_budget_set": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Processor limit change", "zh-CN": "处理器用量设置"}},
+    "report.process.did.data_fetch": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Price download", "zh-CN": "行情下载"}},
+    "report.process.did.direction_keep": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research direction recorded", "zh-CN": "研究方针记录"}},
+    "report.process.did.direction_take_back": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Research direction withdrawn", "zh-CN": "研究方针撤回"}},
+    "report.process.did.event_declare": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Progress note", "zh-CN": "进展记录"}},
+    "report.process.did.evidence_export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Filing review export", "zh-CN": "公告审查导出"}},
+    "report.process.did.evidence_quote": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Filing quotation", "zh-CN": "公告原文引用"}},
+    "report.process.did.evidence_select": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Filing analysis selection", "zh-CN": "公告分析选用"}},
+    "report.process.did.experience_about": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Lesson subjects corrected", "zh-CN": "经验对象更正"}},
+    "report.process.did.experience_weigh": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Lesson check", "zh-CN": "经验核对"}},
+    "report.process.did.foundation_export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Factor set export", "zh-CN": "因子组合导出"}},
+    "report.process.did.host_stop": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Service stopped", "zh-CN": "服务停止"}},
+    "report.process.did.issue_delegate": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Data confirmation authorized", "zh-CN": "数据确认授权"}},
+    "report.process.did.issue_reopen": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Price decision withdrawn", "zh-CN": "价格处理撤回"}},
+    "report.process.did.issue_revoke": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Data authorization withdrawn", "zh-CN": "数据授权撤回"}},
+    "report.process.did.record_judge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "User's assessment", "zh-CN": "使用者评定"}},
+    "report.process.did.recovery_run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Task resumed", "zh-CN": "任务恢复"}},
+    "report.process.did.release_freeze": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Candidate fixed", "zh-CN": "候选结果锁定"}},
+    "report.process.did.risk_link_export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Risk report export", "zh-CN": "风险报告导出"}},
+    "report.process.did.road_cancel": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Procedure cancelled", "zh-CN": "流程取消"}},
+    "report.process.did.storage_confirm": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Storage cleanup", "zh-CN": "存储清理"}},
+    "report.process.did.storage_pin": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Data retention setting", "zh-CN": "数据保留设置"}},
+    "report.process.did.storage_rebuild": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Filing index rebuild", "zh-CN": "公告索引重建"}},
+    "report.process.did.storage_set": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Storage limit change", "zh-CN": "存储上限设置"}},
+    "report.process.did.strategy_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategy data export", "zh-CN": "策略数据导出"}},
+    "report.process.did.strategy_deploy": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategy deployment request", "zh-CN": "策略部署申请"}},
+    "report.process.did.strategy_reproduce": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Backtest reproduction", "zh-CN": "回测复算"}},
+    "report.process.did.strategy_set_limit": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategy limit request", "zh-CN": "策略上限申请"}},
+    "report.process.did.strategy_watch": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Strategy monitoring", "zh-CN": "策略跟踪"}},
+    "report.process.did.study_export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Study export", "zh-CN": "研究导出"}},
+    "report.process.did.study_verify_all": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Study verification", "zh-CN": "研究核验"}},
+    "report.process.did.task_cancel": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Task cancelled", "zh-CN": "任务取消"}},
+    "report.process.did.upgrade_acknowledge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Upgrade confirmed", "zh-CN": "升级确认"}},
+    "report.process.did.usage_reading_set": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Usage recording setting", "zh-CN": "用量记录设置"}},
+    "report.process.did.request": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Direct request", "zh-CN": "直接请求"}},
+    "report.process.did.unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Operation of another version", "zh-CN": "其他版本的操作"}},
+    "report.process.asks.backup_run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Back up what cannot be rebuilt, outside the workspace.", "zh-CN": "将无法重建的内容备份到工作区之外。"}},
+    "report.process.asks.cpu_budget_set": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Set how many processor cores the work may use.", "zh-CN": "设置任务可使用的处理器核数。"}},
+    "report.process.asks.data_fetch": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Download the daily prices of companies not held here.", "zh-CN": "下载本地没有的公司的每日行情。"}},
+    "report.process.asks.direction_keep": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Keep a requirement of the user's for later research.", "zh-CN": "保存使用者对后续研究提出的要求。"}},
+    "report.process.asks.direction_take_back": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Withdraw a requirement, so that later research no longer follows it.", "zh-CN": "撤回一项研究要求，后续研究不再沿用。"}},
+    "report.process.asks.event_declare": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Note in the activity record what the agent was doing.", "zh-CN": "在活动记录中写明智能体当时的工作。"}},
+    "report.process.asks.evidence_export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Save a finished filing review as a file.", "zh-CN": "将已完成的公告审查保存为文件。"}},
+    "report.process.asks.evidence_quote": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Open filings and quote the sentences that support the finding.", "zh-CN": "打开公告，引用支持结论的原句。"}},
+    "report.process.asks.evidence_select": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Choose which filing analysis the portfolio's review reads.", "zh-CN": "选定组合审查所依据的公告分析。"}},
+    "report.process.asks.experience_about": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Correct what a recorded lesson is about.", "zh-CN": "更正一条经验所涉及的对象。"}},
+    "report.process.asks.experience_weigh": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Record whether later work supports an earlier lesson.", "zh-CN": "记录后续研究是否支持此前的经验。"}},
+    "report.process.asks.foundation_export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Save an approved set of factors as a file.", "zh-CN": "将已确定的一组因子保存为文件。"}},
+    "report.process.asks.host_stop": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Stop AlphaLattice's background service on this computer.", "zh-CN": "停止本机上的 AlphaLattice 后台服务。"}},
+    "report.process.asks.issue_delegate": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Let a data issue be confirmed without asking the user again.", "zh-CN": "授权自动确认一项数据问题，不再逐次询问使用者。"}},
+    "report.process.asks.issue_reopen": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Withdraw the decision to leave a company out because of its price.", "zh-CN": "撤回因价格问题排除某公司的决定。"}},
+    "report.process.asks.issue_revoke": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Withdraw the authorization to confirm a data issue automatically.", "zh-CN": "撤回自动确认数据问题的授权。"}},
+    "report.process.asks.record_judge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Record whether the user adopts a result, has it redone or drops it.", "zh-CN": "记录使用者对结果的处理：采纳、重做或放弃。"}},
+    "report.process.asks.recovery_run": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Resume a task that was interrupted.", "zh-CN": "恢复一项中断的任务。"}},
+    "report.process.asks.release_freeze": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Fix a saved result as the candidate for the final test.", "zh-CN": "将已保存的结果锁定为最终检验的候选。"}},
+    "report.process.asks.risk_link_export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Save a portfolio's risk report as a file.", "zh-CN": "将组合的风险报告保存为文件。"}},
+    "report.process.asks.road_cancel": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cancel a procedure under way; the steps already finished are kept.", "zh-CN": "取消正在进行的流程，已完成的步骤予以保留。"}},
+    "report.process.asks.storage_confirm": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Delete the saved data that the cleanup plan lists.", "zh-CN": "按清理方案删除所列数据。"}},
+    "report.process.asks.storage_pin": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Keep an item of data when storage is cleaned up.", "zh-CN": "在清理存储时保留某项数据。"}},
+    "report.process.asks.storage_rebuild": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Rebuild the index that filings are searched by.", "zh-CN": "重建用于检索公告的索引。"}},
+    "report.process.asks.storage_set": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Set how much disk space the workspace may use.", "zh-CN": "设置工作区可使用的磁盘空间。"}},
+    "report.process.asks.strategy_days": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Save the data a strategy is given on each trading day as files.", "zh-CN": "将策略每个交易日的输入数据保存为文件。"}},
+    "report.process.asks.strategy_deploy": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Ask the user to confirm that a strategy is put to work.", "zh-CN": "请使用者确认启用某项策略。"}},
+    "report.process.asks.strategy_reproduce": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run a finished backtest again on the same prices and compare the two results.", "zh-CN": "以相同行情重新计算已完成的回测，并核对两次结果。"}},
+    "report.process.asks.strategy_set_limit": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Ask the user to confirm a limit on every strategy's portfolio.", "zh-CN": "请使用者确认各策略组合的上限。"}},
+    "report.process.asks.strategy_watch": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Compare a running strategy's results with its past range.", "zh-CN": "将运行中策略的表现与其历史范围进行对比。"}},
+    "report.process.asks.study_export": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Save a verified study as files.", "zh-CN": "将已核验的研究保存为文件。"}},
+    "report.process.asks.study_verify_all": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Verify the evidence kept of every saved study.", "zh-CN": "核验全部已保存研究的依据。"}},
+    "report.process.asks.task_cancel": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Cancel a running task.", "zh-CN": "取消正在运行的任务。"}},
+    "report.process.asks.upgrade_acknowledge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Confirm that the changes of an upgrade were read.", "zh-CN": "确认已阅读升级内容。"}},
+    "report.process.asks.usage_reading_set": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Turn the recording of the agent's usage on or off.", "zh-CN": "开启或关闭对智能体用量的记录。"}},
+    "report.process.asks.request": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A request sent without a command; what it asked for was not recorded.", "zh-CN": "未通过命令发出的请求，未记录其具体内容。"}},
+    "report.process.asks.asked": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["title"], "words": {"en": "No request in the user's own words was recorded. The work is entitled “{title}”.", "zh-CN": "未记录使用者的原话，任务名称为“{title}”。"}},
+    "report.process.asks.prepare": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prepare the data and the strategy for this work.", "zh-CN": "为本项工作准备数据与策略。"}},
+    "report.process.asks.questions": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Ask the user to confirm a setting.", "zh-CN": "请使用者确认一项设置。"}},
+    "report.process.asks.reading": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Read the new filings and report the material findings.", "zh-CN": "阅读新公告，汇报需要关注的内容。"}},
+    "report.process.asks.risks": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Summarize the risks found in the filings.", "zh-CN": "汇总公告中发现的风险。"}},
+    "report.process.asks.meeting": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Submit an opinion to the review committee.", "zh-CN": "向评审会提交意见。"}},
+    "report.process.asks.update": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Bring the portfolio up to a new trading day.", "zh-CN": "将组合更新至新的交易日。"}},
+    "report.process.asks.check": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Check that the strategy file can run.", "zh-CN": "检查策略文件能否运行。"}},
+    "report.process.asks.judge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Backtest a strategy file.", "zh-CN": "对策略文件进行回测。"}},
+    "report.process.asks.study": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Test factors or a model.", "zh-CN": "检验因子或模型。"}},
+    "report.process.asks.strategy": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Put a strategy to work, or stop it.", "zh-CN": "启用或停用策略。"}},
+    "report.process.asks.feature": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Register a factor, or take it out of use.", "zh-CN": "登记或停用因子。"}},
+    "report.process.asks.finding": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Record a finding of this work.", "zh-CN": "记录本项工作的发现。"}},
+    "report.process.asks.deliver": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Submit the conclusion, or save the result as a file.", "zh-CN": "提交结论，或将结果保存为文件。"}},
+    "report.process.asks.lesson": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Record what was learned, for later work.", "zh-CN": "记录经验，供后续工作使用。"}},
+    "report.process.asks.script": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run a script the agent wrote.", "zh-CN": "运行智能体编写的脚本。"}},
+    "report.process.asks.workspace_preparation": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Download and prepare the data of the workspace.", "zh-CN": "下载并准备工作区的数据。"}},
+    "report.process.asks.workspace_data_update": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Download the latest prices.", "zh-CN": "下载最新行情。"}},
+    "report.process.asks.model_training_input_preparation": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prepare the data that the model is trained on.", "zh-CN": "准备用于训练模型的数据。"}},
+    "report.process.asks.research_feature_materialization": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Calculate the values of the factors.", "zh-CN": "计算各因子的取值。"}},
+    "report.process.asks.research_experiment": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Test factors or a model.", "zh-CN": "检验因子或模型。"}},
+    "report.process.asks.research_strategy_preparation": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prepare the model and the data the strategy uses.", "zh-CN": "准备策略所用的模型与数据。"}},
+    "report.process.asks.portfolio_public_development_replay": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run the strategy over past prices, one trading day after another.", "zh-CN": "在历史行情中逐日运行策略。"}},
+    "report.process.asks.portfolio_public_watermark_advancement": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Bring the strategy up to the latest trading day.", "zh-CN": "将策略推进至最近的交易日。"}},
+    "report.process.asks.portfolio_decision_update": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Work out the portfolio for a trading day.", "zh-CN": "计算交易日的组合。"}},
+    "report.process.asks.evidence_install": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Install what is needed to search and read SEC filings.", "zh-CN": "安装检索与阅读 SEC 公告所需的组件。"}},
+    "report.process.asks.strategy_activation": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Put the strategy to work for the portfolio.", "zh-CN": "为组合启用该策略。"}},
+    "report.process.asks.strategy_judge": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run the strategy day by day over past prices and test its excess return.", "zh-CN": "在历史行情中逐日运行策略，并检验超额收益。"}},
+    "report.process.asks.strategy_set": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Compare the strategy's versions, counting every one tried.", "zh-CN": "比较该策略的各个版本，并计入全部试验。"}},
+    "report.process.asks.years_behind": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prepare the prices of earlier years.", "zh-CN": "准备更早年份的行情。"}},
+    "report.process.asks.reported_figures": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Read the figures the companies have reported.", "zh-CN": "读取公司已披露的财务数据。"}},
+    "report.process.asks.research_input_capture": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Save the data this work reads, as it stood.", "zh-CN": "按当时的状态保存本项工作所用的数据。"}},
+    "report.process.asks.alternative_evidence_document_intelligence": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Read the filings and mark the passages that matter.", "zh-CN": "阅读公告，标出需要关注的段落。"}},
+    "report.process.asks.chief_risk_officer_portfolio_review": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Review the portfolio against the findings in the filings.", "zh-CN": "依据公告中的发现审查组合。"}},
+    "report.process.asks.task": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Run a task of this work in the background.", "zh-CN": "在后台运行本项工作的一项任务。"}},
     "report.process.not_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The original text is no longer retained.", "zh-CN": "原文已不再保留。"}},
     "report.process.nothing_found": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No material finding.", "zh-CN": "未发现需关注事项。"}},
     "report.process.and": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": ", ", "zh-CN": "、"}},
@@ -6193,22 +6329,29 @@
       "owner": "alphalattice.interface.local_application",
       "kind": "PERSON_QUESTION",
       "reason": {
-        "en": "The prices of a company in no list come over the network, which needs the person.",
-        "zh-CN": "名单之外的公司，价格要联网获取，需要本人决定。"
+        "en": "The person has the network off here, so the prices of a company in no list wait for their yes.",
+        "zh-CN": "本人在此关闭了网络，因此名单之外公司的价格要等本人同意后才能获取。"
       },
       "scope": {
         "en": "This workspace's network control; no consent to read SEC filings and no offline-hold override.",
         "zh-CN": "本工作区的网络控制；不授予读取 SEC 文件的同意，也不解除离线限制。"
       },
       "way_on": {
-        "en": "Ask the person this question as written. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.asked_prices and the --question-id this offer names; on a no, leave the network off and send `decision answer --answer decline` with that ID as --decision, --person-said and --asked, so nobody asks again. `network show` reads what decides it.",
-        "zh-CN": "按原文向本人提出此问题。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.asked_prices 以及此提问所给的 --question-id；若回答否，保持网络关闭，并发送 `decision answer --answer decline`，用该 ID 作 --decision，携带 --person-said 和 --asked，以后不再询问。`network show` 可查看决定网络状态的依据。"
+        "en": "Ask the person this question as written; where their own message already says yes to exactly this, relay those words and do not ask again. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.asked_prices and the --question-id this offer names; on a no, leave the network off and send `decision answer --answer decline` with that ID as --decision, --person-said and --asked, so nobody asks again. `network show` reads what decides it.",
+        "zh-CN": "按原文向本人提出此问题；如果本人的消息已经明确同意这件事，就转达那句话，不要再问。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.asked_prices 以及此提问所给的 --question-id；若回答否，保持网络关闭，并发送 `decision answer --answer decline`，用该 ID 作 --decision，携带 --person-said 和 --asked，以后不再询问。`network show` 可查看决定网络状态的依据。"
       },
       "operations": [
         "NETWORK_ACCESS_SET"
       ],
       "ask_operations": [
+        "ANALYZE_COMPARE",
+        "ANALYZE_FORETELL",
+        "ANALYZE_LOOK",
+        "ANALYZE_RELATE",
+        "ANALYZE_TABLE",
+        "DATA_ASK",
         "DATA_FETCH",
+        "DATA_TAKE",
         "NETWORK_ACCESS_SET"
       ],
       "choices": {
@@ -6238,8 +6381,8 @@
         "zh-CN": "本工作区的网络控制；不授予来源同意，也不解除离线限制。"
       },
       "way_on": {
-        "en": "Ask the person this question as written. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.workspace_access and the --question-id this offer names; on a no, leave the network off and send `decision answer --answer decline` with that ID as --decision, --person-said and --asked, so nobody asks again. `network show` reads what decides it.",
-        "zh-CN": "按原文向本人提出此问题。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.workspace_access 以及此提问所给的 --question-id；若回答否，保持网络关闭，并发送 `decision answer --answer decline`，用该 ID 作 --decision，携带 --person-said 和 --asked，以后不再询问。`network show` 可查看决定网络状态的依据。"
+        "en": "Ask the person this question as written; where their own message already says yes to exactly this, relay those words and do not ask again. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.workspace_access and the --question-id this offer names; on a no, leave the network off and send `decision answer --answer decline` with that ID as --decision, --person-said and --asked, so nobody asks again. `network show` reads what decides it.",
+        "zh-CN": "按原文向本人提出此问题；如果本人的消息已经明确同意这件事，就转达那句话，不要再问。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.workspace_access 以及此提问所给的 --question-id；若回答否，保持网络关闭，并发送 `decision answer --answer decline`，用该 ID 作 --decision，携带 --person-said 和 --asked，以后不再询问。`network show` 可查看决定网络状态的依据。"
       },
       "operations": [
         "NETWORK_ACCESS_SET"
@@ -6551,6 +6694,8 @@
         "zh-CN": "网络由你的试用开启"
       }
     },
+    "network_access.off_but_for_a_question": {"owner": "alphalattice.control.workspace_runtime", "kind": "MESSAGE", "arguments": [], "words": {"en": "No workspace control is set, so the network stays off but for what a question names: its own companies' public prices and reports.", "zh-CN": "尚未设置联网权限，因此仅可为所提问题读取其中点名公司的公开行情与财务数据，其余联网均关闭。"}},
+    "network_use.asked": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Network used for your question alone", "zh-CN": "网络仅用于本次提问"}},
     "network_use.meaning": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -6849,6 +6994,15 @@
         "zh-CN": "请使用本人所回答的待处理分析师阅读问题中的命令。如果审核或其上限有变，请在本人回答新问题后再使用它的命令。"
       }
     },
+    "person_question.by_a_call": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Ask the person these words as written. Where their own message already says yes to exactly this, relay those words and do not ask again. Then make each call of the answer they gave, in order, with their words in `person_confirmation.words` and nothing else changed.",
+        "zh-CN": "请按原文向本人提问。如果本人的消息已经明确同意这件事，就转达那句话，不要再问。然后按顺序发出对应答复的每个调用：把本人的原话填入 `person_confirmation.words`，其余内容不要改动。"
+      }
+    },
     "person_question.named_by_id": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -6858,6 +7012,15 @@
       "words": {
         "en": "Name this question in the relay with --question-id {question_id}.",
         "zh-CN": "转达时用 --question-id {question_id} 指明此问题。"
+      }
+    },
+    "person_confirmation.as_offered": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "`person_questions` gives the question again, with each answer as a whole call: write the person's words in and change nothing else.",
+        "zh-CN": "`person_questions` 重新给出了这个问题，并把每种答复写成完整的调用：填入本人的原话即可，其余内容不要改动。"
       }
     },
     "person_confirmation.beyond_its_question": {
@@ -7120,6 +7283,24 @@
       "one": {
         "by": "minutes",
         "en": "It closes after {minutes} minute unread; Ctrl-C closes it now."
+      }
+    },
+    "host.lives.after_the_app": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "AlphaLattice goes on working on this computer after this app is closed, and stops by itself when it has nothing to do. The next question starts it again.",
+        "zh-CN": "关闭这个应用后，AlphaLattice 仍会在本机继续工作，没有任务时自动停止；下次提问时会重新启动。"
+      }
+    },
+    "host.lives.with_the_app": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "AlphaLattice stops when this session or this app closes, since the app lets nothing it starts go on after it. The next question, in any session here, starts it again. A daily update runs only while it works.",
+        "zh-CN": "关闭这个会话或这个应用时，AlphaLattice 会随之停止，因为这个应用不允许它启动的程序在关闭后继续运行。之后在这里的任何会话中提问，都会重新启动它。每日更新也只在它工作期间进行。"
       }
     },
     "host.idle": {
@@ -7436,8 +7617,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "No command takes this call as it stands. The `lookup` call in `next_requests` gives the command's fields and one example.",
-        "zh-CN": "没有命令接受这样的调用。`next_requests` 中的 `lookup` 调用会给出该命令的字段和一个示例。"
+        "en": "No command takes this call as it stands. The `search_docs` call in `next_requests` gives the command's fields and one example.",
+        "zh-CN": "没有命令接受这样的调用。`next_requests` 中的 `search_docs` 调用会给出该命令的字段和一个示例。"
       }
     },
     "research_experiment.one_document_required.detail": {
@@ -7478,6 +7659,17 @@
         "zh-CN": "此命令会发送多个请求并等待结果。请执行 `next_requests` 中的调用，并把你单次调用允许的秒数填入 `deadline_seconds`。"
       }
     },
+    "local_client.mcp_document_elsewhere": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "file"
+      ],
+      "words": {
+        "en": "{file} is outside the folder this app opened and its workspace, so it was not read. Give the document itself in this field, or a file inside that folder.",
+        "zh-CN": "{file} 不在这个应用打开的文件夹及其工作区内，因此没有读取。请在这个字段中直接给出文档内容，或指定该文件夹内的文件。"
+      }
+    },
     "local_client.mcp_whole_answer": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -7515,8 +7707,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once with a command of `analyze` or `data`, `analyze look <symbol>` for one, and name `workspaces/my-research`: it opens the workspace, puts one question to the person, whether it may use the network, and answers. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.",
-        "zh-CN": "没有记录研究工作区的文件夹是一个新文件夹，并没有缺少什么：不要去找旧的工作区或别的文件夹。按名称问公司或价格，不需要名单，也不需要首次使用：直接用 `analyze` 或 `data` 的命令提问，例如 `analyze look <代码>`，并指明 `workspaces/my-research`，它会打开工作区并作答。要持仓，或要每天运行的策略，才是首次使用：用本人的原话和所说的日期运行 `first-use prepare`。复核要把答复写在这个文件夹里，所以只能读的会话无法完成它：开始前先说明这一点，不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
+        "en": "A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once: `look`, `compare`, `relate`, `foretell` and `data_ask`, of the alphalattice server's tools, open `workspaces/my-research`, read the public prices of the companies you name, and answer; nothing is asked of the person first. Where your app lists no such tool, `analyze look <symbol>` that names this workspace does the same. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.",
+        "zh-CN": "没有记录研究工作区的文件夹是一个新文件夹，并没有缺少什么：不要去找旧的工作区或别的文件夹。按名称问公司或价格，不需要名单，也不需要首次使用：直接提问即可：alphalattice 服务的 `look`、`compare`、`relate`、`foretell` 和 `data_ask` 工具会打开 `workspaces/my-research`，读取你所问公司的公开价格，然后作答，无需事先询问本人。应用没有列出这些工具时，用指明这个工作区的 `analyze look <代码>`，效果相同。要持仓，或要每天运行的策略，才是首次使用：用本人的原话和所说的日期运行 `first-use prepare`。复核要把答复写在这个文件夹里，所以只能读的会话无法完成它：开始前先说明这一点，不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
       },
       "description": "What a folder with no recorded research workspace means, for the server's answer and the research Skill."
     },
@@ -7525,8 +7717,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once with a command of `analyze` or `data`, `analyze look <symbol>` for one, and name `workspaces/my-research`: it opens the workspace, puts one question to the person, whether it may use the network, and answers. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. A Codex session that can only read finishes the review too, through the server: each bundle says how its reader hands in its answer. After that first command, which the person approves, send your own `strategy-book controls`, `strategy-book review` and `review continue`, and that first command again, as the `step` of a `wait_task` call. An answer gives such a call under `next_requests`: send it as given, and again while the step still runs. Ask for no change of permission, and where a step cannot go on, stop and name it.",
-        "zh-CN": "没有记录研究工作区的文件夹是一个新文件夹，并没有缺少什么：不要去找旧的工作区或别的文件夹。按名称问公司或价格，不需要名单，也不需要首次使用：直接用 `analyze` 或 `data` 的命令提问，例如 `analyze look <代码>`，并指明 `workspaces/my-research`，它会打开工作区并作答。要持仓，或要每天运行的策略，才是首次使用：用本人的原话和所说的日期运行 `first-use prepare`。只能读的 Codex 会话也能通过服务完成复核：每份材料都会说明怎样交回答复。第一条命令由本人批准；此后你自己的 `strategy-book controls`、`strategy-book review`、`review continue`，以及再次运行第一条命令，都作为 `wait_task` 调用的 `step` 发出。回答会在 `next_requests` 里给出这样的调用：照原样发出，步骤仍在运行时就再发一次。不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
+        "en": "A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once: `look`, `compare`, `relate`, `foretell` and `data_ask`, of the alphalattice server's tools, open `workspaces/my-research`, read the public prices of the companies you name, and answer; nothing is asked of the person first. Where your app lists no such tool, `analyze look <symbol>` that names this workspace does the same. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. A Codex session that can only read finishes the review too, through the server: each bundle says how its reader hands in its answer. After that first command, which the person approves, send your own `strategy-book controls`, `strategy-book review` and `review continue`, and that first command again, as the `step` of a `wait_task` call. An answer gives such a call under `next_requests`: send it as given, and again while the step still runs. Ask for no change of permission, and where a step cannot go on, stop and name it.",
+        "zh-CN": "没有记录研究工作区的文件夹是一个新文件夹，并没有缺少什么：不要去找旧的工作区或别的文件夹。按名称问公司或价格，不需要名单，也不需要首次使用：直接提问即可：alphalattice 服务的 `look`、`compare`、`relate`、`foretell` 和 `data_ask` 工具会打开 `workspaces/my-research`，读取你所问公司的公开价格，然后作答，无需事先询问本人。应用没有列出这些工具时，用指明这个工作区的 `analyze look <代码>`，效果相同。要持仓，或要每天运行的策略，才是首次使用：用本人的原话和所说的日期运行 `first-use prepare`。只能读的 Codex 会话也能通过服务完成复核：每份材料都会说明怎样交回答复。第一条命令由本人批准；此后你自己的 `strategy-book controls`、`strategy-book review`、`review continue`，以及再次运行第一条命令，都作为 `wait_task` 调用的 `step` 发出。回答会在 `next_requests` 里给出这样的调用：照原样发出，步骤仍在运行时就再发一次。不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
       },
       "description": "What a folder with no recorded research workspace means, for a Codex session: the server's answer and Codex's research Skill."
     },
@@ -8240,6 +8432,7 @@
         "zh-CN": "官方 SEC 获取及对它的同意属于此人；首次使用的代理只能在其目标下（未持有目标的命令行用 用 --goal 指定目标 ID 指明它）、默认预算之内进行，而在此人的每日同意（其对默认预算内 SEC 文件的长期同意）下，代理只能按原样发送 Host 提供的安装。没有这样的同意，或要进行其他任何安装时，请用一句话询问此人，在得到明确同意后，带上 `--person-said` 和 `--asked` 再次发送。"
       }
     },
+    "local_application.network_off_needs_words": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Only the person turns this workspace's network off, and their own words are all it takes. If they said so, send the `off` request again with their sentence as `words`, and ask them nothing. If they did not, leave the network as it is.", "zh-CN": "只有本人可以关闭本工作区的网络，且只需本人的原话。如果本人已经说过，请把这句话填入 `words`，重新发送 `off` 请求，无需再询问；如果没有说过，请保持网络现状。"}},
     "local_application.request_refused": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -8363,7 +8556,7 @@
         "zh-CN": "请给出一至二十家公司，每家用代码或名称，不超过 100 个字符。"
       }
     },
-    "asked_names.in_no_list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No index list here holds this company, so its Sector, its place among others and its filings are not kept here: its prices alone are.", "zh-CN": "没有指数名单收入这家公司，因此这里只有它的价格，不保留它的行业、同业名次和申报文件。"}},
+    "asked_names.in_no_list": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No index list here holds this company, so its Sector and its place among others are not known here. Its filings and reported figures are read when `data ask` names it by its `symbol`.", "zh-CN": "没有指数名单收入这家公司，因此这里没有它的行业和同业名次。用 `data ask` 按代码（`symbol`）查询时，会读取它的申报文件列表和财报数字。"}},
     "asked_names.too_many_to_fetch": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "More than 20 of the companies named have no prices here yet, so none was sent for. Name 20 of them at a time.", "zh-CN": "所列公司中有二十家以上在此尚无价格，因此未去获取。请每次最多列出二十家。"}},
     "asked_names.list_lacks": {
       "owner": "alphalattice.interface.local_application",
@@ -8388,8 +8581,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The prices of a company in no list come from Yahoo over the network, which this workspace does not allow; a person allows it (`network set`), then ask again.",
-        "zh-CN": "名单之外的公司，价格要通过网络从 Yahoo 获取，此工作区不允许联网；由本人开启（`network set`）后再问。"
+        "en": "Nothing was read from the network: the person has it off here, by their setting or an earlier no, or this came from a script or a source that is always asked for. Put the question in `person_questions` to the person now, and after their yes, which turns it on (`network set`), ask again; figures from the web do not stand in for these.",
+        "zh-CN": "没有从网络读取任何内容：本人在此工作区关闭了网络（在设置中关闭，或此前答复了“否”），或者这次请求来自脚本或必须先征得同意的数据源。请现在就向本人提出 `person_questions` 中的问题，得到同意并开启网络（`network set`）后再问一次；网页上的数字不能代替这些数据。"
       }
     },
     "asked_names.no_prices": {
@@ -8419,6 +8612,17 @@
         "zh-CN": "没有公司现在或曾经使用这个名称：工作区有了 SEC 的公司名录后，这里才认得公司名称。请给出股票代码，用代码总能找到。"
       }
     },
+    "asked_names.prices_read_now": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "names"
+      ],
+      "words": {
+        "en": "The daily prices of {names} were read from Yahoo just now.",
+        "zh-CN": "刚刚从 Yahoo 读取了 {names} 的每日价格。"
+      }
+    },
     "asked_names.prices_unusable": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -8426,6 +8630,17 @@
       "words": {
         "en": "What Yahoo gives of this company did not pass the checks every list's prices pass, so none of it was kept; it is asked for again after the next session closes.",
         "zh-CN": "Yahoo 提供的这家公司数据未通过名单价格的同一套检查，因此未保存；下一交易日收盘后会再次查询。"
+      }
+    },
+    "asked_names.reports_read_now": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "names"
+      ],
+      "words": {
+        "en": "The reported figures and the list of filings of {names} were read from the SEC just now.",
+        "zh-CN": "刚刚从 SEC 读取了 {names} 的财报数字和申报文件列表。"
       }
     },
     "asked_names.session_reads_only": {
@@ -8966,13 +9181,15 @@
         "zh-CN": "请为此项目调用 serve_workspace，然后重试读取。"
       }
     },
-    "local_client.mcp_workspace_open": {
+    "local_client.workspace_opened": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
-      "arguments": [],
+      "arguments": [
+        "workspace"
+      ],
       "words": {
-        "en": "Open this project's workspace with alphalattice serve, then retry the read.",
-        "zh-CN": "请用 alphalattice serve 打开此项目的工作区，然后重试读取。"
+        "en": "This project had no research workspace, so one was opened for this question in {workspace}. What is asked about is kept there, and the next question goes to it by itself.",
+        "zh-CN": "这个项目还没有研究工作区，已为这次提问在 {workspace} 新开一个。问过的内容会保存在那里，之后的提问会自动使用它。"
       }
     },
     "local_client.workspace_unbound": {

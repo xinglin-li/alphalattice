@@ -102,7 +102,8 @@ def test_every_network_way_on_reads_the_effective_decision(
                     if base == "evidence_review.workspace_network_not_allowed"
                     else "network set"
                 ) in fresh["detail"]
-                assert fresh["network_access"]["next_requests"]["set"]["network_enabled"]
+                offered = fresh["network_access"]["next_requests"]  # none past the person's stop
+                assert ("set" in offered) == (state == "default")
             elif state == "open":
                 assert fresh["network_access"]["network_allowed"]
                 assert fresh["next_action"] == "RETRY_THE_REFUSED_STEP"

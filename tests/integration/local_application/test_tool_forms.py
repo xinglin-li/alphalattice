@@ -99,14 +99,20 @@ def test_an_answer_that_breaks_its_schema_goes_out_small_and_is_logged(
 
 @pytest.mark.proves("local_application.an_app_is_given_a_few_tools_that_say_what_they_give")
 def test_a_commands_own_words_give_its_fields_and_one_call() -> None:
-    """What it takes, what comes back, who decides it and the call that sends it."""
+    """What it takes, what comes back, who decides it and the call that sends it: the person's words
+    alone where they said it unasked, else beside the code of the question they answered."""
     told = tool_forms.described("network set")
     assert told is not None
     assert (told["leaves"], told["decides"]) == ("changes", "the person")
     assert told["takes"]["network_enabled"]["required"] is True
     assert told["example"]["mcp_tool"]["name"] == "run"
     assert told["example"]["to_give"] == {
-        "network_enabled": "you",
+        "person_confirmation.words": "the person, in their own words",
+    }
+    answers = tool_forms.described("analyst-reads set")
+    assert answers is not None and answers["example"]["to_give"] == {
+        "analyst_reads_mode": "you",
+        "analyst_reads_bundles": "you",
         "person_confirmation.words": "the person, in their own words",
         "person_confirmation.question_code": "you: the code of the question you asked",
     }
@@ -125,7 +131,8 @@ def test_a_commands_own_words_give_its_fields_and_one_call() -> None:
 @pytest.mark.proves("local_application.an_app_is_given_a_few_tools_that_say_what_they_give")
 def test_what_a_lookup_says_relays_the_persons_answer_is_what_its_command_takes() -> None:
     """For each decision that is the person's, the example with its places filled is a call whose
-    line its own parser reads with their words and the question they answered."""
+    line its own parser reads with their words and the question they answered, or, for what they
+    may say unasked (a field turned off), their words alone."""
     table = command_table()
     decided = [
         name
@@ -141,7 +148,9 @@ def test_what_a_lookup_says_relays_the_persons_answer_is_what_its_command_takes(
         asks = told["example"]["to_give"]
         relayed = {**call["fields"]["person_confirmation"]}
         relayed |= {place.rpartition(".")[2]: "said" for place in asks if "." in place}
-        assert relayed["words"] == "said" and relayed.keys() & {"question", "question_code"}, name
+        unasked = call["fields"].get("network_enabled") is False
+        asked = bool(relayed.keys() & {"question", "question_code"})
+        assert relayed["words"] == "said" and asked is not unasked, name
         fields = {**call["fields"], "person_confirmation": relayed}
         assert not tool_lines.unknown_fields(name, fields), name
         read = read_line(tool_lines.line_of(name, {"person_confirmation": relayed}, None))

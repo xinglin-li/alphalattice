@@ -1,5 +1,5 @@
 # Research dependencies and results
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 State the question you want answered. A prepared workspace or installed strategy starts from its strategy controls; new Factor, Alpha, Risk or Portfolio exploration follows the dependencies below. The [research-agent guide](../../AGENTS.md#choose-the-path-by-intent) owns the steps your agent takes from `workspace show` and each answer's offered requests.
 
@@ -117,6 +117,22 @@ told, to compare two of its versions word by word, and to see the studies done
 under each. The page changes nothing: its menu copies a request, for a change or
 for an earlier version, that you paste into the chat with your agent.
 
+## Change what your agents are told
+
+Tell your agent what should be different:
+
+```text
+Have the chief risk officer look harder at customer concentration.
+```
+
+Your agent writes it into a file of yours in the project's `.alphalattice/user` folder: `cards` for one
+specialist, `skills` for one skill, `guide.md` for the agent you talk to. You can also edit these files
+yourself. They are read beside AlphaLattice's own from the next session on, and cannot give a specialist
+more permissions.
+
+No upgrade writes in that folder. Leave the files AlphaLattice ships as they are: setup never writes over
+one that you changed, so it stops there and names the file.
+
 ## Reuse lessons from research
 
 A new research starts with what earlier ones found. As your agent opens it, the
@@ -145,7 +161,7 @@ the experience shows each lesson beside those facts, and marks a lesson that
 cites none as uncited. It can also say what it is `about`, each thing a `kind`
 and a `name`, such as an `instrument`, a `factor` or a `filing`. One about an
 entry of what is known takes the two halves of its name (`trap/best-of-many` is
-the kind `trap`), and `lookup` tells it beside that entry. The answer then
+the kind `trap`), and `search_docs` tells it beside that entry. The answer then
 names up to three earlier lessons about the same; `experience about` corrects
 what a lesson is about. A later goal records what it
 found of an earlier lesson with `experience weigh`: whether a later lesson says the same (`same`) or stands apart after all (`apart`), and whether the lesson holds (`holds`) or fails (`fails`). Until a later goal bears it out, a lesson is unverified; a
@@ -252,8 +268,8 @@ Ask by the symbol. A company's name is understood once the workspace has the SEC
 companies, which a research's filings bring; before that, the answer asks for the symbol. Where
 Yahoo has no price of a symbol, the answer says so.
 
-It needs the workspace's network, and asks you once where nobody has turned it on. What
-is here already is not asked for again, and a later fetch brings the days that are
+Naming the companies is the yes to read their public data, for that request alone. It is refused
+where you have turned the network off. What is here already is not fetched again, and a later fetch brings the days that are
 missing. No list, strategy or daily update reads these companies. When one of your
 index lists takes such a company in, the prices you fetched stay in their own store, apart from the list's prices.
 

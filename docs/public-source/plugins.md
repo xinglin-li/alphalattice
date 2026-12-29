@@ -1,5 +1,5 @@
 # Write and verify a plugin
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 AlphaLattice supports workspace factor plugins, workspace sources of data and
 installed Evidence source plugins. A provider whose answers need code of your
@@ -60,6 +60,11 @@ directly, so you can run it before enabling or approving the plugin. A
 `failed.what` and `failed.change`. Make the change and verify again.
 
 ## The custom-factor slot
+
+AlphaLattice does not pick up a factor because its folder is there. It runs only the names you list in the
+workspace's `plugins.toml`, each with the fingerprint that Verify returned: see
+[Enable and approve](#enable-and-approve). A factor that is a formula needs no plugin, only a
+[formula](formula-factors.md).
 
 Research refers to this factor with `formula_ref` set to
 `factor.plugin.my-factor`. It runs once over the build's whole session and

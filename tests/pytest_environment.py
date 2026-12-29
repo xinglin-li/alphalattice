@@ -285,6 +285,10 @@ def configure_temporary_roots(checkout: Path, basetemp: str | None) -> None:
     # rules: under PowerShell quoting that loses a path's backslashes, and the file lands at the
     # drive root. The run's own shell must not decide that; a test of another shell sets its own.
     os.environ.setdefault("ALPHALATTICE_SHELL", "posix")
+    # The shell of an installed person: `alphalattice` starts the program under test, whatever
+    # another installation left on this machine's PATH.
+    own = str(Path(sys.executable).parent)
+    os.environ["PATH"] = os.pathsep.join([own, os.environ.get("PATH", "")])
     OWNED_ROOTS[:] = [Path(tempfile.gettempdir())]
     if basetemp is not None:
         OWNED_ROOTS.append(Path(os.path.abspath(str(basetemp))).parent)

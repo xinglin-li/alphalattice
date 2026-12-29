@@ -456,6 +456,7 @@ RULES = [
             "uv.lock",
             "LAWS.md",
             "scripts/release/**",
+            "scripts/install/**",
         ],
         "reason": (
             "Dependency declarations, source rules, build hygiene and "

@@ -406,7 +406,7 @@ def scores(day):
 
 ### 写一份方法记录，说明数字如何算出 {#a-record-of-a-method}
 
-记录说明一个数字如何算出。每个结果对应 [methods](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/__init__.py) 中的一个 JSON 文件，无论有多少工具给出它，同一配方只写一份。**插件页面**会在使用它的每个工具下打开它。`alphalattice lookup "VaR"` 也用它来回答，无论提问的是数字的名称，还是人的口语。[value-at-risk](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/value-at-risk.json) 是可以照抄的范例，[`methods.py`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/knowledge/methods.py) 说明每个字段的含义。
+记录说明一个数字如何算出。每个结果对应 [methods](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/__init__.py) 中的一个 JSON 文件，无论有多少工具给出它，同一配方只写一份。**插件页面**会在使用它的每个工具下打开它。`alphalattice search docs "VaR"` 也用它来回答，无论提问的是数字的名称，还是人的口语。[value-at-risk](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/methods/value-at-risk.json) 是可以照抄的范例，[`methods.py`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/capabilities/knowledge/methods.py) 说明每个字段的含义。
 
 - **给它一个 `id`，** 即其文件名。工具的声明、另一份记录和问题都按它引用，因此文字改变时它保持不变。
 - **用两种语言写，** 写法与专业报告一致。

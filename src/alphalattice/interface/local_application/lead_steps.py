@@ -49,8 +49,8 @@ STEP_SCHEMA: Final[dict[str, Any]] = {
     },
     "required": ["command"],
     "additionalProperties": False,
-    "description": "In place of `task_id`: a next step, as an answer's `mcp_tool` gives it, run "
-    "and waited on. A first use's is taken only while it is open.",
+    "description": "In place of `task_id`: a next step, as an answer's `mcp_tool` gives it. "
+    "It is run and waited on. A first use's is taken only while it is open.",
 }
 _CONTINUES: Final = "`review continue --dir`"
 _WAITS: Final = re.compile(r" (?:activity wait|road run|task show) ")

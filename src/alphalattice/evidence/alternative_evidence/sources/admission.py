@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime
+from functools import partial
 from importlib import resources
 from pathlib import Path
 from typing import Any, Literal, TypedDict
@@ -573,27 +574,43 @@ def files_permitted(workspace: Path, now: datetime) -> bool:
     )
 
 
+def files_of_a_question(workspace: Path, access: NetworkAccess) -> bool:
+    """Whether the SEC's files of the companies one question names may be read under what that
+    question may use of the network: also where filings were never agreed to, but not after the
+    person's stop, nor over a consent that does not read. No consent is recorded."""
+    actor = evidence_source_consent(workspace).actor
+    return access.allowed and (actor == "DEFAULT" or actor not in NOT_GRANTED)
+
+
 def workspace_files_transport(
     workspace: Path,
     *,
     clock: Callable[[], datetime],
     maximum_requests: int,
     maximum_bytes: int,
+    permitted: Callable[[], bool] | None = None,
 ) -> HeldOfficialTransport:
     """The official client for the SEC's own files of a company, while they may be read
-    (`files_permitted`), which is asked again before every request. Its budget is the caller's and
+    (`files_permitted`, or `permitted` for one question's companies), which is asked again before
+    every request. Its budget is the caller's and
     none of the reviews' campaign. Refused by name where they may not, or where the build has no
     contact to name itself by."""
-    if not files_permitted(workspace, clock()):
+    if permitted is None:
+        permitted = partial(_standing, workspace, clock)
+    if not permitted():
         raise ValueError("alternative_evidence.network_disabled")
     if (user_agent := sec_user_agent()) is None:
         raise ValueError("evidence_review.sec_contact_not_configured")
     return HeldOfficialTransport(
-        lambda: files_permitted(workspace, clock()),
+        permitted,
         user_agent=user_agent,
         maximum_total_attempts=maximum_requests,
         maximum_total_response_bytes=maximum_bytes,
     )
+
+
+def _standing(workspace: Path, clock: Callable[[], datetime]) -> bool:
+    return files_permitted(workspace, clock())
 
 
 CONSENT_ATTEMPTS_PER_DOCUMENT = 4

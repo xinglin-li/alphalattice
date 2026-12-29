@@ -50,7 +50,7 @@ Counts refusals over the last days (30 by default), most frequent first.
 Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.
 
 - Required `<statement>`.
-  - `<statement>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.
+  - `<statement>` — One read-only SELECT in DuckDB's SQL, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `figure` (symbol, figure, period_end, value, until), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.
 
 - Use it — Read a bounded result from a read-only SQL query.
 - Other cases — Use data take when you need the whole result in a file.
@@ -89,7 +89,7 @@ alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY s
 
 ### data fetch
 
-Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo under the workspace's network setting, and each company's filings and dated figures from the SEC once the person has agreed to filings; what is held already is not asked for again.
+Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo, and each company's list of filings and dated figures from the SEC; naming them is the yes, unless the person has the network off; what is held already is not asked for again.
 
 - Required `<companies>`.
 
@@ -126,7 +126,7 @@ Writes a whole table of prices, companies, lists or filings to one CSV file, or 
 - Optional `--as`.
 - `--fields`, `--first-day`, `--last-day`. Use these only with company names or a list.
 - `<statement>`, `--names`, `--list`. Supply exactly one input: a SELECT, company names, or a list.
-  - `<statement>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.
+  - `<statement>` — One read-only SELECT in DuckDB's SQL, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `figure` (symbol, figure, period_end, value, until), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title) and the history's views.
   - `--first-day` — The span's first day, as YYYY-MM-DD.
   - `--last-day` — The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the last session held.
   - `--fields` — The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.
@@ -690,7 +690,7 @@ How far may it move next, and how sure is that?
 
 - Required `<names>`.
 - Optional `--ahead`.
-  - `--ahead` — How far: `day` (the next session), `week` (5 sessions) or `month` (21); left out, `day`.
+  - `--ahead` — How far: `day` (the next session), `week` (5 sessions) or `month` (21).
   - `<names>` — One to five: a company's symbol or name, `SPY`, `book` (the strategy at work), `strategy:<name>`, `sector:<name>`.
 
 - Use it — Measure what the workspace can support about a named subject’s forward returns.
@@ -1744,7 +1744,7 @@ Performs one remedy the Host offers for an open incident: cancel, recover or re-
 
 ### network set
 
-Turns this workspace's network access on or off.
+Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said "<their words>"`.
 
 - Required `--enabled`.
 - Optional `--person-said`.

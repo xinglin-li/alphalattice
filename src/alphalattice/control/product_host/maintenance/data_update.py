@@ -2655,7 +2655,7 @@ class WorkspaceDataUpdateApplication:
         )
 
         if stage == _STAGES[0]:
-            # The last update's backup, never taken or failed, is taken first.
+            # The last update's backup, if it failed, is taken first; one that waits goes after.
             if settle_automatic_backup(
                 self.session.workspace, clock=self.clock, gate=self.session.mutation_gate
             ):

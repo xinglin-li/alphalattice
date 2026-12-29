@@ -53,6 +53,8 @@
 "research_workspace.purpose_immutable": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "The existing workspace keeps the purpose sealed by its first manifest."},
 "evidence_cro.review_needs_its_road": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An update's review publishes only through its review road. Start the road from the offered review request."},
 "road.update_held": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "An open road holds this update. Continue from its offered run."},
+"local_application.network_off_needs_words": {"owner": "local_application", "category": "PERMISSION_DENIED", "classification_note": "Turning the network off is the person's own act; their words, relayed with no question, are enough."},
+"road.file_in_the_way": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A file in the folder a road's step writes is not that step's, or was changed; it is kept, and moved out before the step runs again."},
 "road.folder_outside_workspace": {"owner": "product_host", "category": "INVALID_ARGUMENT", "classification_note": "A road folder lies outside the workspace the road reviews; name one inside it."},
 "road.step_stopped": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "A step's request stopped without a code; read the step's answer and run the road again."},
 "road.no_answer": {"owner": "product_host", "category": "FAILED_PRECONDITION", "classification_note": "Every step went on and none answered; the road's registration is incomplete."},
@@ -11502,6 +11504,10 @@
 "person_confirmation.network_comes_last": {
 "owner": "person_confirmation",
 "category": "FAILED_PRECONDITION"
+},
+"person_confirmation.contradicts": {
+"owner": "person_confirmation",
+"category": "INVALID_ARGUMENT"
 },
 "person_confirmation.decision_mismatch": {
 "owner": "person_confirmation",

@@ -52,6 +52,8 @@ alphalattice --workspace "<dir>" plugin verify my-factor
 
 ## 自定义因子怎样被研究调用 {#the-custom-factor-slot}
 
+把因子放进文件夹，AlphaLattice 并不会自动使用它。只有写进工作区 `plugins.toml` 的名称才会运行，每个名称都要附上验证时返回的指纹，见[启用插件并批准它](#enable-and-approve)。能写成公式的因子不需要插件，写[公式](formula-factors.md)即可。
+
 研究用 `formula_ref` 设为 `factor.plugin.my-factor` 来引用这个因子。它对一次构建的整个交易日和股票切片只运行一次。清单必须声明 `READ_ONLY`；输入中要求 `dates` 和 `symbols`；输出中要求 `dates` 和 `values`。
 
 | 字段 | 形状 |

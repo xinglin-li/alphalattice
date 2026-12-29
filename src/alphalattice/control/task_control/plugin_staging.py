@@ -35,11 +35,6 @@ from threading import Lock
 from typing import Any
 from uuid import UUID, uuid4
 
-from jsonschema import exceptions as schema_errors
-from jsonschema import validators
-from referencing import Registry
-from referencing import exceptions as reference_errors
-
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.control.workspace_runtime.artifacts import ArtifactDescriptor, ArtifactResolver
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -498,7 +493,7 @@ def check_plugin_input(invocation: ActionInvocation, spec: ActionSpec) -> None:
     """Check the declared schema against the invocation's JSON-shaped parameters."""
     try:
         _validate_schema(spec, "input_schema", invocation.model_dump(mode="json")["params"])
-    except (ValueError, schema_errors.ValidationError, reference_errors.Unresolvable) as error:
+    except ValueError as error:
         raise StagingRefused(
             "task_control.plugin_input_invalid", f"correct the inputs to {spec.capability_id}"
         ) from error
@@ -509,7 +504,7 @@ def check_plugin_slice(given: Mapping[str, object], spec: ActionSpec) -> None:
     array is an array of rows of cells, and a NaN cell is the null its child is given."""
     try:
         _validate_schema(spec, "input_schema", given, arrays=True)
-    except (ValueError, schema_errors.ValidationError, reference_errors.Unresolvable) as error:
+    except ValueError as error:
         raise StagingRefused(
             "task_control.plugin_input_invalid", f"correct the inputs to {spec.capability_id}"
         ) from error
@@ -524,12 +519,7 @@ def checked_plugin_output(path: Path, spec: ActionSpec) -> object:
             else json.loads(path.read_text(encoding="utf-8"))
         )
         _validate_schema(spec, "output_schema", output)
-    except (
-        OSError,
-        ValueError,
-        schema_errors.ValidationError,
-        reference_errors.Unresolvable,
-    ) as error:
+    except (OSError, ValueError) as error:
         raise StagingRefused(
             "task_control.plugin_output_invalid", f"repair {spec.capability_id}'s output and rerun"
         ) from error
@@ -537,6 +527,11 @@ def checked_plugin_output(path: Path, spec: ActionSpec) -> object:
 
 
 def _validate_schema(spec: ActionSpec, field: str, value: object, *, arrays: bool = False) -> None:
+    """Hold a value to one of the capability's schemas; a ValueError says what does not meet it."""
+    from jsonschema import ValidationError, validators  # lazy: a plugin's run, never a Host's start
+    from referencing import Registry  # lazy: as above
+    from referencing.exceptions import Unresolvable  # lazy: as above
+
     schema = spec.model_dump(mode="json")[field]
     validator = validators.validator_for(schema)
     if arrays:  # a slice's arrays as the JSON its child reads: rows of cells, NaN for null
@@ -557,4 +552,7 @@ def _validate_schema(spec: ActionSpec, field: str, value: object, *, arrays: boo
                 }
             ),
         )
-    validator(schema, registry=Registry()).validate(value)
+    try:
+        validator(schema, registry=Registry()).validate(value)
+    except (ValidationError, Unresolvable) as error:
+        raise ValueError(str(error)) from error

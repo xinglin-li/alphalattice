@@ -230,7 +230,7 @@ def held_uses(read: Read, workspace: str) -> dict[str, str]:
 
 _WAS_HELD: Final = (
     "EXISTS (SELECT 1 FROM event h"
-    " WHERE h.subject_kind = 'artifact' AND h.subject_id = a.artifact_id AND h.workspace_id = ?"
+    " WHERE h.subject_kind = 'artifact' AND h.subject_id = a.artifact_id AND +h.workspace_id = ?"
     " AND (h.type IN ('artifact.held', 'artifact.restored')"
     f" OR h.type = 'tag.added' AND json_extract(h.attrs, '$.key') = '{KEY}'"
     " OR h.type = 'artifact.produced' AND json_extract(h.attrs, '$.held')))"
@@ -307,7 +307,7 @@ def release(log: HostLog, workspace: str, use: str, digests: Collection[str], re
 
 _RELEASED: Final = (
     "(EXISTS (SELECT 1 FROM event r WHERE r.subject_kind = 'artifact'"
-    f" AND r.subject_id = a.artifact_id AND r.type = '{RELEASED}' AND r.workspace_id = ?)"
+    f" AND r.subject_id = a.artifact_id AND r.type = '{RELEASED}' AND +r.workspace_id = ?)"
     f" AND NOT {_HELD})"
 )
 

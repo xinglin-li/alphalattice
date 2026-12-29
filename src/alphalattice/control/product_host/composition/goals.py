@@ -120,11 +120,13 @@ from alphalattice.interface.local_application.goals import (
     relayed_choice,
     relayed_decision,
     target_sessions,
+    yes_requests,
 )
 from alphalattice.interface.local_application.native_bridge import joined_members
 from alphalattice.interface.local_application.portfolio_research import (
     LEAD_STEP_OPERATIONS,
     PortfolioResearchOperationRequest,
+    decision_hash,
     validate_request_document,
 )
 from alphalattice.interface.local_application.project_instructions import Work, look_behind
@@ -1752,7 +1754,7 @@ class GoalApplication:
         provenance: RequestProvenance | None,
     ) -> bool:
         """Whether the question this relay names has this same answer already, relayed or pressed
-        in its own session, whatever words this relay carries."""
+        in its own session or on the page, whatever words this relay carries."""
         said = request.person_confirmation
         if said is None or said.question_id is None:
             return False
@@ -1762,7 +1764,12 @@ class GoalApplication:
         if found.code == ANALYST_READS_QUESTION:
             given = found.request.get("choice"), found.request.get("analyst_reads_bundles")
             return given == (request.analyst_reads_mode, request.analyst_reads_bundles)
-        return said.decision_hash in found.request.get("used", ())
+        if found.request.get("road") != "page":
+            return said.decision_hash in found.request.get("used", ())
+        clicked = page_answers(found.code, found.request).get(str(found.request["choice"]), ())
+        approved = found.request["choice"] == "approve"
+        sent = [*clicked, *(yes_requests(found.code, found.request) if approved else ())]
+        return said.decision_hash in {decision_hash(each) for each in sent}
 
     def _question_id_refusal(
         self,

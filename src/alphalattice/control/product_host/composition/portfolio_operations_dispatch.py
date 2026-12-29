@@ -122,12 +122,14 @@ from alphalattice.interface.local_application.goals import (
     daily_reading_limit,
     goal_delegation,
     is_first_use,
+    persons_words,
     yes_requests,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
     decision_hash,
+    says_stop,
 )
 from alphalattice.interface.local_application.questions import (
     ANALYST_READS_QUESTION,
@@ -490,6 +492,30 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             **({"attributed_goal_id": asked.goal} if asked.goal else {}),
         }
 
+    def _stopped_in_words(
+        self,
+        request: PortfolioResearchOperationRequest,
+        provenance: RequestProvenance | None,
+        execute: Callable[[PortfolioResearchOperationRequest], dict[str, object]],
+    ) -> dict[str, object]:
+        """The person's stop, by their own words that an agent relays. It answers no question, so
+        it needs none, nor a goal or a session of their asker's, and it is taken however often it
+        is said: the network's owner writes it as it writes their own act in Settings."""
+        assert request.person_confirmation is not None
+        try:
+            document = {field.name: getattr(request, field.name) for field in fields(request)}
+            persons_words(document, request.person_confirmation)
+        except ValueError as error:
+            return self._relay_refusal(error)
+        own = replace(
+            provenance or RequestProvenance(), delegation=None, relayed=True, answers=None
+        )
+        scope = REQUEST_PROVENANCE.set(own)
+        try:
+            return worded_refusal(execute(request), **self._network())
+        finally:
+            REQUEST_PROVENANCE.reset(scope)
+
     def _relay_refusal(self, error: ValueError) -> dict[str, object]:
         """Word a relay refusal, including the Goal owner's offered continuation."""
         code = public_failure(error, "person_confirmation.refused")
@@ -539,6 +565,10 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             run = partial(self._execute_request, caller=caller, agent_execution=agent_execution)
             if (answered := self._yes_in_turn(request, provenance, run)) is not None:
                 return answered
+        if caller != "HUMAN" and says_stop(request):
+            return self._stopped_in_words(
+                request, provenance, partial(self._execute_observed, caller=caller)
+            )
         try:
             request, issued_key = self.goals.identify_relay(
                 request, caller, provenance, self.roads.asks
@@ -1260,13 +1290,19 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 return refused("activity.storage_unavailable")
             return self.observer.refusals(days=request.view_last_days or ACTIVITY_REFUSAL_DAYS)
         if request.operation == "NETWORK_ACCESS":
-            return network_access(**self._network()).body(
-                delegation=self.goals.network_delegation(REQUEST_PROVENANCE.get(), caller)
-            )
+            delegation = self.goals.network_delegation(REQUEST_PROVENANCE.get(), caller)
+            read = network_access(**self._network()).body(delegation=delegation)
+            if caller == "HUMAN" or delegation is not None:
+                return read
+            from .person_answers import network_asked  # lazy: only an agent's own read
+
+            return {**read, **network_asked(cast(Any, self))}
         if request.operation == "NETWORK_ACCESS_SET":
             # Network access is the person's authority; a client or an Agent reads it.
             if caller != "HUMAN":
-                return refused("local_application.network_access_human_only")
+                off = request.network_enabled is False
+                only = "network_off_needs_words" if off else "network_access_human_only"
+                return refused(f"local_application.{only}")
             assert request.network_enabled is not None
             # A delegated step holds only until its goal's delegation ends (OP19).
             delegated = self._delegating_goal()

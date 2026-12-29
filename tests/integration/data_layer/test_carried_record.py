@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import replace
 from datetime import date
 from functools import partial
@@ -13,12 +14,14 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+import numpy as np
 import pyarrow as pa
 import pytest
 from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import (
+    array_uses,
     carried_record,
     directions,
     experiences,
@@ -341,6 +344,29 @@ def read_again(log: HostLog, ids: dict[str, str]) -> list[Any]:
     ]
 
 
+def steps_of_a_backups_questions(root: Path) -> list[int]:
+    """What the log's reader does for them, before and after 2,000 events of other work of `w1`."""
+    steps, told = [0], {"workspace": "w1", "kinds": json.dumps(sorted(carried_record.CARRIED))}
+    same = "type, type_version, occurred_us, recorded_us, actor_kind, actor_id, node, workspace_id,"
+    same += " subject_kind, trace_id, legacy"
+    with closing(sqlite3.connect(":memory:")) as con, read_committed_log(root) as reader:
+        reader.backup(con)
+        con.set_progress_handler(lambda: steps.append(steps.pop() + 1), 10)
+        for events_added in (0, 2000):
+            con.execute(
+                f"WITH n AS (SELECT 'other-' || value AS id FROM json_each(?)) INSERT INTO event"
+                f" (event_id, subject_id, {same}) SELECT id, id, {same} FROM n, event WHERE seq ="
+                " (SELECT max(seq) FROM event WHERE type = 'artifact.produced')",
+                (json.dumps([*range(events_added)]),),
+            )
+            assert con.execute("SELECT changes()").fetchone() == (events_added,)
+            steps.append(0)
+            array_uses.bodies_let_go(lambda *asked: con.execute(*asked).fetchall(), "w1")
+            con.execute(carried_record._CHOSEN, told).fetchall()
+            steps.append(0)
+    return [steps[1], steps[3]]
+
+
 def test_the_whole_record_of_a_workspace_comes_back_and_no_others(tmp_path: Path) -> None:
     """Each event is the one it was and every owner answers the same; the experience's body is made
     again to the same bytes; a neighbour's record is not in it. A second open adds nothing, and the
@@ -349,6 +375,7 @@ def test_the_whole_record_of_a_workspace_comes_back_and_no_others(tmp_path: Path
     old.parent.mkdir()
     with host(old) as log:
         ids = researched(log)
+        history.keep_array({"value": np.array([1.0])}, use="score")
         log.flush()
         was = read_again(log, ids)
     with host(old, "w2") as log:  # the store counts files across workspaces, from its first on
@@ -377,6 +404,8 @@ def test_the_whole_record_of_a_workspace_comes_back_and_no_others(tmp_path: Path
         log.flush()
 
     assert now == was
+    a_day, days_later = steps_of_a_backups_questions(old)
+    assert days_later <= a_day * 1.05, f"{a_day} steps, {days_later} after other work"
     assert carried_record.read(tmp_path / "a computer with no log", "w1") is None
     assert not (folder / carried_record.FOLDER).exists()
     assert (new / "blobs" / body.partition(":")[2]).is_file()

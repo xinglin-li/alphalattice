@@ -810,7 +810,8 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
     assert counts == ({} if named is None else {f"{named}.count": b"1\n" * launches})
     if case == "claude-code-under-uv":  # the Host names it from the settings and cwd it is sent
         tool = (shutil.which("alphalattice", path=str(console)),)
-        assert cli_invocation.command_prefix() == tool
+        assert cli_invocation.command_prefix(tool=True) == tool
+        assert cli_invocation.command_prefix() == (str(project_layout.own_launcher()),)
         sent = {key: os.environ[key] for key in thin_cli.CLI_ENVIRONMENT if key in os.environ}
         (own := tmp_path / "host" / "cwd").mkdir(parents=True)
         monkeypatch.chdir(own)  # the Host's own directory, where the relative folder is not
@@ -818,7 +819,7 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
             cli_invocation.Call(caller, sent, sys.stdout, sys.stderr)
         )
         try:
-            assert cli_invocation.command_prefix() == tool
+            assert cli_invocation.command_prefix(tool=True) == tool
         finally:
             cli_invocation.CLI_CALL.reset(scope)
     assert not (uv / "starts").exists()
@@ -1206,8 +1207,7 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     assert "its `FIRST_USE` Goal is complete" in daily_road
     assert "its strategy runs forward" in daily_road
     owner = ".agents/skills/alphalattice-research/references/operating.md"
-    for name in ("AGENTS.md", "README.md"):
-        assert f"({owner})" in (ROOT / name).read_text(encoding="utf-8")
+    assert f"({owner})" in shared.decode("utf-8")
     guide = (ROOT / owner).read_text(encoding="utf-8")
     assert guide.index("uv sync --locked") < guide.index("wheel")
     assert "function alphalattice" not in guide
@@ -1215,12 +1215,9 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     # The guides install a wheel built from this tree or a 3.14 release, named by placeholder;
     # the Host fills its own installed version in at run time.
     assert all(line.format(version="<version>") in guide for line in native_bridge.WHEEL_INSTALL)
-    for name in (
-        ".claude/skills/alphalattice-research/references/operating.md",
-        "docs/public-source/upgrading.md",
-    ):
-        text = (ROOT / name).read_text(encoding="utf-8")
-        assert text.count("alphalattice-<version>-py3-none-any.whl") == 2
+    copy = ROOT / ".claude/skills/alphalattice-research/references/operating.md"
+    text = copy.read_text(encoding="utf-8")
+    assert text.count("alphalattice-<version>-py3-none-any.whl") == 2
     # Every install text naming this version's wheel installs it on the Python series it declares.
     project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
     released = f"alphalattice-{project['version']}-py3-none-any.whl"
@@ -1232,8 +1229,7 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
         ".claude/skills/alphalattice-research/references/operating.md",
         "README.md",
         "README.zh-CN.md",
-        "docs/public-source/install.md",
-        "docs/public-source/upgrading.md",
+        "scripts/release/launchers.md",
     ):
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
         named = [python.findall(line) for line in lines if released in line]

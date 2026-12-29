@@ -1,5 +1,5 @@
 # Maintain data and the workspace
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 Updates preserve the exact inputs bound by earlier studies. Local Web shows the proposed change, progress and receipt; reusing an exact completed update can return its receipt without another Task. Source terms belong to the [third-party data guide](third-party-and-data.md). The [CLI guide](cli.md) describes commands and continuations. The [research-agent guide](../../AGENTS.md#what-only-a-person-decides) lists choices that need you.
 
@@ -61,6 +61,8 @@ A judgement that was under way stands there as one that was stopped, and is take
 From 0.3.3 on, a backup also holds the tables your strategies stand on: the rows of each kept table that a judged strategy, or one at work, reads, with its steps and the day each version was made. A restore with the saved rows and required inputs can reproduce the judgment without network access. A later day can run when its inputs are available and the Host can rebuild the table from its recipe. Rows that several strategies read are stored once. `strategy_tables` says so in the restore's receipt and in `backup list`: how many tables are `held`, and those `left_out` by name with the reason: `NO_STRATEGY`, no strategy reads it; `LET_GO`, its rows were already gone; `PAST_THE_BOUND`, the tables together passed 512 MB, where those of strategies that passed or are at work go first and then the newest; `DAMAGED`, its rows were not as they were kept. The steps of a left-out table that a strategy reads are restored, so ask for the table again under its name to make it. Any other kept table stays on the computer that made it. Restore a backup that holds tables with 0.3.3 or later.
 
 The record keeps your words, the folders you worked in and the names of your agents' sessions as they stand, so keep a backup as private as the workspace. A text you had removed from the record is not in the backups made after; those made before, and the copies an upgrade makes of the data root, still hold it until they are pruned.
+
+A data update makes a backup too, once it has answered and the Host is idle; no update waits for one. If the Host stops first, `backup list` shows that the backup still waits, and the Host takes it after its next start. A backup that failed is taken again by the next update, which stops and names the cause if it fails again.
 
 On Windows, the default root is `%LOCALAPPDATA%/AlphaLattice/backups/<workspace-id>`; `ALPHALATTICE_BACKUP_ROOT` changes it. Seven generations are retained by default; `backup run --keep <count>` selects another count. Protect this root alongside the workspace. `backup list` and the Workbench's Backups panel show the bytes it holds. A generation that cannot be read, as after a power cut, is named in `backup list` with its reason; the backups after it are made and pruned as before, and while it is there every stored file is kept, since it may be the only one that names it. A backup that was made is reported as made even when an older one could not be removed; `pruning` names why.
 
@@ -127,13 +129,13 @@ refused by name; choose an intact generation and a fresh destination.
 Markets have stable local identifiers. Their MICs are dated names, so changing a
 market code preserves the identities of its listings and sessions.
 
-AlphaLattice 0.3.3 opens data roots and research workspaces from 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2,
-0.2.15.1, 0.2.15, 0.2.14 and 0.2.13 in place. Follow [Upgrading](upgrading.md#upgrade-from-032). A root or
+AlphaLattice 0.3.3.1 opens data roots and research workspaces from 0.3.3, 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2,
+0.2.15.1, 0.2.15, 0.2.14 and 0.2.13 in place. Follow [Upgrading](upgrading.md#upgrade-to-0331). A root or
 workspace from before the 0.2.10 format change is refused before the Host starts.
 The code is `data_layer.schema_mismatch` for an incompatible data root or
 `research_workspace.manifest_before_blake3` for a pre-BLAKE3 workspace manifest.
 Keep those stores with the release that created them and start with fresh data
-and a new workspace on 0.3.3.
+and a new workspace on 0.3.3.1.
 
 Tasks are written to the log in the workspace's data root. Starting in AlphaLattice 0.2.10, a new workspace records that folder and uses it again in a new session. If you set `--data-root` or `ALPHALATTICE_DATA_ROOT`, use the recorded folder while it exists. If the folder is missing, recreate it or pass `--data-root` with the absolute path of its replacement. An older workspace with no recorded root uses your explicit setting, or the machine default when you leave it unset (`%LOCALAPPDATA%/AlphaLattice` on Windows and `$XDG_DATA_HOME/alphalattice` elsewhere). One Host holds a data root at a time. If a second Host reports `data_layer.host_running`, close the other Host or create a separate workspace on its own root. If the Host reports `data_layer.log_unavailable`, restore the data root from its last backup. A model sandbox and a saved-object readback open their copies on a data root of their own, so the copies' Tasks stay out of the machine's history.
 

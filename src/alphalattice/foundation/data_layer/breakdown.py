@@ -193,6 +193,7 @@ def goal_trace(
             "started_us": lo,
             "ended_us": hi,
             "exit_code": attrs.get("exit_code"),
+            "failure_code": attrs.get(telemetry.FAILURE_CODE),
             "steps": tree(call["span_id"], 1),
         }
         if hi is not None and hi > lo:
