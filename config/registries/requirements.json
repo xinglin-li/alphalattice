@@ -5965,6 +5965,12 @@
       "seconds": 15,
       "lower_layer": "The list is made of the product's own declaration files and the SDK's schema check."
     },
+    "local_application.an_app_is_served_in_the_protocol_it_goes_on_in": {
+      "description": "If the server kept to the protocol of a question its app had given up, no tool would work in the whole first session of a person whose install takes over three seconds.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.an_ended_host_is_answered_by_its_breach": {
       "description": "A command whose Host its memory budget ended answers spawn.tree_memory_limit in the one envelope, NO_HOST by its exit, with words that name the budget and the Task to read; the stopped Task's words say the same.",
       "lower_layer": "The answer's envelope and words come from the installed answer and refusal tables, files a unit test may not read.",

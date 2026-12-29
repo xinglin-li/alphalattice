@@ -800,6 +800,11 @@ _LISTS = [("tools/list", {}), ("resources/list", {})]
         pytest.param("codex-mcp-client", [("initialize", "2025-06-18"), ("ping", {})], id="codex"),
         pytest.param("claude-code", [("initialize", "2099-01-01")], id="claude-by-handshake"),
         pytest.param("claude-code", [("server/discover", {})], id="claude-without-handshake"),
+        pytest.param(
+            "claude-code",
+            [("server/discover", {}), ("initialize", "2025-11-25")],
+            id="claude-by-handshake-after-it-gave-up",
+        ),
     ],
 )
 @pytest.mark.proves("local_application.the_first_answers_are_the_servers_own")
@@ -814,7 +819,7 @@ def test_the_start_answers_each_opening_question_as_the_server_does(
         if method == "initialize":
             named = {"name": client, "version": "1"}
             params = {"protocolVersion": params, "capabilities": {}, "clientInfo": named}
-        elif opening[0][0] == "server/discover":
+        elif "server/discover" in (method, opening[-1][0]):
             params = {"_meta": _CLAUDE}
         asked.append((method, params))
     ((_, version),) = package_versions(("alphalattice",))

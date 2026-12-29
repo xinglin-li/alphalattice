@@ -22,7 +22,12 @@ from time import monotonic
 from typing import Any, Final, NamedTuple, Protocol, TextIO, cast
 from uuid import uuid4
 
-from anyio import CancelScope, wrap_file
+from anyio import (
+    CancelScope,
+    create_memory_object_stream,
+    create_task_group,
+    wrap_file,
+)
 from mcp import MCPError, types
 from mcp.server import Server, ServerRequestContext
 from mcp.server.stdio import stdio_server
@@ -1660,10 +1665,45 @@ def _server(
     )
 
 
+class Openings:
+    """Which of an app's lines opens a connection. The SDK keeps a connection to the protocol of
+    its first request. An app asks `server/discover` first, and one that waited too long for the
+    answer (three seconds, Claude Code) goes on by the older handshake, so a handshake after
+    nothing but that question opens another connection."""
+
+    def __init__(self) -> None:
+        """Begin before the app has said anything."""
+        self.asked: str | None = None
+        self.stands = False
+
+    def opens(self, message: object) -> bool:
+        """Whether this line, the app's next, opens a connection."""
+        method = getattr(message, "method", None)
+        opens = not self.stands or (self.asked == "server/discover" and method == "initialize")
+        self.stands = True
+        if getattr(message, "id", None) is not None and self.asked in (None, "server/discover"):
+            self.asked = method
+        return opens
+
+
 async def _serve(server: Server, protocol: TextIO) -> None:
-    async with stdio_server(stdout=wrap_file(protocol)) as (incoming, outgoing):
-        options = server.create_initialization_options(experimental_capabilities={})
-        await server.run(incoming, outgoing, options)
+    options = server.create_initialization_options(experimental_capabilities={})
+    async with (
+        stdio_server(stdout=wrap_file(protocol)) as (incoming, outgoing),
+        outgoing,
+        create_task_group() as connections,
+    ):
+        openings, lines = Openings(), None
+        async for line in incoming:
+            if openings.opens(getattr(line, "message", None)):
+                if lines is not None:
+                    await lines.aclose()
+                lines, given = create_memory_object_stream[Any](0)
+                connections.start_soon(server.run, given, outgoing.clone(), options)
+            assert lines is not None  # the first line opens one
+            await lines.send(line)
+        if lines is not None:
+            await lines.aclose()
 
 
 def run(protocol: TextIO, bind: Callable[[Path], AbstractContextManager[None]], line: Line) -> int:

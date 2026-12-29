@@ -163,7 +163,9 @@ class Session:
             elif stands or not cancels:
                 self.held[object()] = Held(line)
         elif not stands and (answer := self.opening(method, params)) is not None:
-            if method in ("initialize", "server/discover") and self.first is None:
+            # Not a `server/discover`: Claude Code gives up one that waits three seconds and goes on
+            # by the handshake, and a server that was given it takes the newer protocol alone.
+            if method == "initialize" and self.first is None:
                 self.first = line
             return key, answer
         else:
