@@ -109,6 +109,7 @@ def test_every_refusal_and_answer_template_command_parses(
                 "hash": "1" * 64,
                 "strategy-package-id": "fixture_package",
                 "unit": "u01",
+                "their words": "Turn the network off.",
             }
             if field in special:
                 return shlex.quote(special[field])
