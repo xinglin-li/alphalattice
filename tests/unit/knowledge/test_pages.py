@@ -28,7 +28,7 @@ type** over two lines.
 
 ```console
 # no heading, a comment
-alphalattice lookup "a question"
+alphalattice search docs "a question"
 ```
 
 ### Twice
@@ -99,7 +99,7 @@ def test_a_long_section_is_told_part_by_part_to_its_end() -> None:
             part = pages.told(name, opened=False)[0]
             assert not part["says"].endswith((":", "\uff1a", "---|", "--- |")), part["says"][-60:]
             told.append(part["says"])
-            name = part.get("rest_by_lookup")
+            name = part.get("rest_by_search")
             assert name is None or pages.named(f"see {name}.") == name
         assert "".join("".join(told).split()) == "".join(PAGES[address].words.split())
 

@@ -516,7 +516,7 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
 
 
 def _sentence(said: str) -> str:
-    """A sentence `lookup` can search: something said, within a recall query's own length."""
+    """A sentence `search_docs` can search: something said, within a recall query's own length."""
     if not 0 < len(said.strip()) <= SENTENCE_CHARACTERS:
         raise argparse.ArgumentTypeError(f"say it in 1 to {SENTENCE_CHARACTERS} characters")
     return said
@@ -1063,11 +1063,15 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
         help="With --from: a YAML or JSON file of the open choices the next request leaves.",
     )
     _answers(whole, declaration=True)
-    asked = nouns.add_parser("lookup", description=ROOT_COMMANDS["lookup"])
+    by_noun: dict[str, argparse._SubParsersAction[Any]] = {}
+    by_noun["search"] = nouns.add_parser("search", description=_NOUN_WORDS).add_subparsers(
+        dest="verb", required=True
+    )
+    said = ROOT_COMMANDS["search docs"]
+    asked = by_noun["search"].add_parser("docs", help=said, description=said)
     asked.add_argument(
         "sentence", type=_sentence, help="What you want to do or to know, in your own words."
     )
-    by_noun: dict[str, argparse._SubParsersAction[Any]] = {}
     profile = registered_commands()
     for (noun, verb), row in profile.local.items():
         if noun not in by_noun:
@@ -1324,7 +1328,9 @@ def _operation_needs(operations: tuple[str, ...]) -> list[str]:
 def needs() -> dict[str, list[str]]:
     """What each command cannot run without, as its line writes it, by the command's words."""
     profile = registered_commands()
-    nouns = {noun for noun, _verb in profile.local} | set(ROOT_COMMANDS)
+    nouns = {noun for noun, _verb in profile.local} | {
+        name.partition(" ")[0] for name in ROOT_COMMANDS
+    }
     declared = {" ".join(words): row.needs for words, row in profile.local.items()} | ROOT_NEEDS
     own = {
         (name := one.prog.removeprefix("alphalattice ")): _own_needs(one, declared.get(name, ""))
@@ -2234,8 +2240,8 @@ def _command_line(
             return _unbind(args, started)
         if args.noun == "demo":
             return _demo(args, started, line=arguments)
-        if args.noun == "lookup":
-            return _lookup(args, named, started, bind_data_root)
+        if form == "search docs":
+            return _search_docs(args, named, started, bind_data_root)
         # Read anywhere on the line; left out, it is the session's binding's.
         try:
             directory = _routing_bundle(parser, args)
@@ -2913,17 +2919,17 @@ _LONGEST_SECONDS: Final = 99_999.999
 """The longest a line's elapsed time prints, some 28 hours: the room its measure keeps for it."""
 
 
-def _lookup(
+def _search_docs(
     args: argparse.Namespace,
     named: Path | None,
     started: float,
     bind_data_root: Callable[..., Path | None] | None,
 ) -> int:
-    """Answer a sentence from what the product declares (`lookup`). A workspace the line or its
+    """Answer a sentence from what the product declares (`search_docs`). A workspace the line or its
     session names adds its own lessons; none, or one that cannot be read, takes nothing away."""
-    from alphalattice.interface.local_application import lookup  # lazy: one command
+    from alphalattice.interface.local_application import search_docs  # lazy: one command
 
-    note_loaded(lookup.__name__)
+    note_loaded(search_docs.__name__)
 
     workspace = None
     with suppress(LocalResearchClientError, WorkspaceDataRootRefusal):
@@ -2937,7 +2943,7 @@ def _lookup(
             envelope(operation=None, outcome="OK", body=body, elapsed_seconds=seconds)
         )
 
-    body = lookup.answer(
+    body = search_docs.answer(
         args.sentence,
         needs,
         workspace=workspace,

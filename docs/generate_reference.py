@@ -296,7 +296,7 @@ def command(
 
 
 def data_sources(language: Language) -> tuple[dict[str, str], str]:
-    """The public list, using the same source facts as the Workbench and lookup."""
+    """The public list, using the same source facts as the Workbench and the search."""
     if language == "en":
         title = "Data sources"
         description = "What AlphaLattice reads, how to start, and what the last check found."
@@ -669,7 +669,7 @@ def prepare(
     write(stage / "markdown" / "docs" / "llms.txt", "\n".join(index))
     shutil.copyfile(SITE / "NOTICE.md", stage / "markdown" / "docs" / "NOTICE.md")
     told = [address for language in LANGUAGES for address in page_sections(language)]
-    write(stage / "lookup.json", json.dumps(told, ensure_ascii=False))
+    write(stage / "search.json", json.dumps(told, ensure_ascii=False))
     write(stage / "noto-docs-glyphs.txt", glyphs(stage, SITE / "theme"))
     write(stage / "generated.json", json.dumps(inventory(stage), indent=2, sort_keys=True))
 

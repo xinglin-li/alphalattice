@@ -13,11 +13,11 @@ from uuid import UUID
 import pytest
 
 from alphalattice.capabilities.knowledge.methods import method_told
-from alphalattice.interface.local_application import cli, client, example_host, lookup
+from alphalattice.interface.local_application import cli, client, example_host, search_docs
 from alphalattice.interface.local_application.cli_contract import command_table, flag
 from alphalattice.interface.local_application.failure_codes import LocalResearchClientError
 
-TEST_SOURCE = "src/alphalattice/interface/local_application/lookup.py"
+TEST_SOURCE = "src/alphalattice/interface/local_application/search_docs.py"
 EXAM = """\
 goal | how long did each stage of the goal take
 activity | what were the newest requests and what did each read
@@ -719,7 +719,7 @@ FRONT = [
 
 def _line(sentence: str, *before: str) -> int:
     return cli.main(
-        [*before, "lookup", sentence], serve=lambda _line: pytest.fail("it started a Host")
+        [*before, "search", "docs", sentence], serve=lambda _line: pytest.fail("it started a Host")
     )
 
 
@@ -770,10 +770,10 @@ def test_the_right_family_is_among_the_first_three(
     if store == "none":
         request.getfixturevalue("no_model")
         for command, pairs in RESEARCH_ROUTES.items():
-            guide = lookup.requests()["commands"][command]["reference"]
+            guide = search_docs.requests()["commands"][command]["reference"]
             for pair in pairs:
                 for language, sentence in zip(("en", "zh"), pair, strict=True):
-                    told = lookup.answer(sentence, cli.needs)
+                    told = search_docs.answer(sentence, cli.needs)
                     commands = [row for one in told["found"] for row in one.get("commands", ())]
                     assert commands and commands[0]["command"] == f"alphalattice {command}", (
                         sentence,
@@ -786,7 +786,7 @@ def test_the_right_family_is_among_the_first_three(
     assert (len(exam), len(FRONT)) == (100, 4)
     missed, ways = [], set()
     for families, asked in exam:
-        told = lookup.answer(asked, cli.needs)
+        told = search_docs.answer(asked, cli.needs)
         ways.add(told["searched_by"])
         assert len(json.dumps(told, ensure_ascii=False).encode()) <= 2_048
         assert "page" not in (told["found"] or [{}])[0], asked
@@ -796,7 +796,7 @@ def test_the_right_family_is_among_the_first_three(
     assert len(exam) - len(missed) >= least[way], missed
     # The front pages' own research questions, word for word: none ends in knowledge alone.
     for asked in FRONT:
-        told = lookup.answer(asked, cli.needs)
+        told = search_docs.answer(asked, cli.needs)
         named = {one.get("family") for one in told["found"]} | {*told.get("more", ())}
         assert {"study", "feature"} & named, asked
 
@@ -814,13 +814,13 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
     if store == "none":
         request.getfixturevalue("no_model")
 
-    guide = lookup.answer("What is the chance-score formula?", cli.needs)["found"][0]
+    guide = search_docs.answer("What is the chance-score formula?", cli.needs)["found"][0]
     assert guide["method"] == "chance-score"
     assert guide["library_reference"]["kind"] == "guide"
     assert guide["library_reference"]["address"].startswith("https://scikit-learn.org/")
     assert guide["library_reference"]["excerpt"]
 
-    api = lookup.answer("What does scipy.stats.spearmanr measure?", cli.needs)["found"][0]
+    api = search_docs.answer("What does scipy.stats.spearmanr measure?", cli.needs)["found"][0]
     assert api["method"] == "rank-correlation"
     assert api["assumes"]
     assert api["needs"] == method_told("rank-correlation")["needs"]
@@ -829,7 +829,7 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
     assert api["library_reference"]["excerpt"]
 
     asked = "When does cross-sectional residualization using numpy.linalg.lstsq fail?"
-    shared = lookup.answer(asked, cli.needs)["found"][0]
+    shared = search_docs.answer(asked, cli.needs)["found"][0]
     assert shared["method"] == "cross-section-residual"
     assert shared["library_reference"]["name"] == "numpy.linalg.lstsq"
     assert shared["library_reference"]["excerpt"]
@@ -841,8 +841,8 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
         return [
             [row for row in told["found"] if {"knowledge", "method"} & {*row}]
             for told in (
-                lookup.answer(asked, cli.needs),
-                lookup.answer(asked, cli.needs, sent=printed),
+                search_docs.answer(asked, cli.needs),
+                search_docs.answer(asked, cli.needs, sent=printed),
             )
         ]
 
@@ -852,7 +852,7 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
     questions = [line.split(" | ") for line in ASKED.splitlines()]
     assert len(questions) == 20
     for _, asked in questions:
-        assert "page" not in lookup.answer(asked, cli.needs)["found"][0], asked
+        assert "page" not in search_docs.answer(asked, cli.needs)["found"][0], asked
     misses = [
         asked for name, asked in questions if any(name not in names(rows) for rows in read(asked))
     ]
@@ -866,7 +866,7 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
         for partition in ("development", "held")
         for language in ("en", "zh")
     }
-    entries = lookup.known_entries().keys()
+    entries = search_docs.known_entries().keys()
     for label, english, chinese in methods:
         partition, names_expected = label.split(" | ")
         expected = set(names_expected.split())
@@ -928,7 +928,7 @@ def test_a_question_about_the_product_is_told_its_page(
     assert len(exam) == 96
     missed, first, ways = [], 0, set()
     for page, asked in exam:
-        told = lookup.answer(asked, cli.needs)
+        told = search_docs.answer(asked, cli.needs)
         ways.add(told["searched_by"])
         assert len(json.dumps(told, ensure_ascii=False).encode()) <= 2_048
         at = [f"/{page}/" in one.get("address", "") for one in told["found"]]
@@ -938,7 +938,7 @@ def test_a_question_about_the_product_is_told_its_page(
     (way,) = ways
     assert len(exam) - len(missed) >= least[way], missed
     assert first >= least[way] - 5
-    told = lookup.answer("What does ALPHALATTICE_RETENTION_DAYS do?", cli.needs)["found"][0]
+    told = search_docs.answer("What does ALPHALATTICE_RETENTION_DAYS do?", cli.needs)["found"][0]
     assert "/docs/guide/handbook/" in told["address"] and "RETENTION_DAYS" in told["says"]
 
 
@@ -1000,7 +1000,7 @@ def test_a_line_adds_its_workspaces_lessons_and_starts_no_host(
     assert _line("what did we learn about costs", *named) == 0
     printed = capsys.readouterr().out
     answer = json.loads(printed)
-    assert len(printed.encode()) <= lookup.ANSWER_BYTES
+    assert len(printed.encode()) <= search_docs.ANSWER_BYTES
     assert answer["outcome"] == "OK" and answer["data"]["found"]
     told = [{"lesson": f"成本 {n}", "state": "verified", "experience": "e1"} for n in (0, 1)]
     kept = told if where == "served" else None
@@ -1023,12 +1023,12 @@ def test_a_printed_line_fills_its_room_and_never_passes_it(
         longest = printed.replace(f'"elapsed_seconds": {took}', '"elapsed_seconds": 99999.999')
         return "learned_here" in json.loads(printed)["data"], len(f"{longest}\r\n".encode())
 
-    told, left = 1, lookup.ANSWER_BYTES
+    told, left = 1, search_docs.ANSWER_BYTES
     while left - told > 1:
         middle = (told + left) // 2
         told, left = (middle, left) if line(middle)[0] else (told, middle)
-    assert line(told) == (True, lookup.ANSWER_BYTES)
-    assert line(left)[1] <= lookup.ANSWER_BYTES
+    assert line(told) == (True, search_docs.ANSWER_BYTES)
+    assert line(left)[1] <= search_docs.ANSWER_BYTES
 
 
 class _Reached(BaseException):
@@ -1081,7 +1081,7 @@ def test_no_command_asks_for_more_than_its_answer_names(
         return given.get(need) or values.get(kind) or str(UUID(int=1))
 
     asked = {}
-    for name, row in lookup.commands(cli.needs).items():
+    for name, row in search_docs.commands(cli.needs).items():
         ways = [need.split(" or ") for need in row["needs"]]
         for way in range(max((len(one) for one in ways), default=1)):
             line = name.split()

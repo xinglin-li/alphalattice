@@ -14,16 +14,16 @@ from alphalattice.capabilities.knowledge.known import entry_told, known_entries,
 from alphalattice.capabilities.knowledge.methods import methods
 from alphalattice.capabilities.knowledge.pages import SAID, section_at
 from alphalattice.foundation.feature_engine.catalog.papers import factor_formulas
-from alphalattice.interface.local_application import lookup
+from alphalattice.interface.local_application import search_docs
 from alphalattice.interface.local_application.cli import needs
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.tool_shelf import method_uses
 from alphalattice.protocols.plugin_contract import source_reference
 
-TEST_SOURCE = "src/alphalattice/interface/local_application/lookup.py"
+TEST_SOURCE = "src/alphalattice/interface/local_application/search_docs.py"
 EXPIRED = ("refusal", "research_experiment.preview_expired")
 UNBOUND = ("refusal", "local_client.workspace_unbound")
-COMMANDS, CLAUSES = lookup.commands(needs), lookup.requests()["families"]
+COMMANDS, CLAUSES = search_docs.commands(needs), search_docs.requests()["families"]
 WAY_OUT = refusal_words(EXPIRED[1])["next_action"]
 """The installed declarations, read once as the module loads: no case reads a file."""
 ENTRIES, SOURCES, SHIPPED = known_entries(), known_sources(), tuple(factor_formulas())
@@ -63,14 +63,14 @@ def _told(
     sentence: str,
     *nearest: tuple[str, str],
     learned: Any = (),
-    sent: Any = lookup._bytes,
-    pages: lookup.PageSearch | None = None,
+    sent: Any = search_docs._bytes,
+    pages: search_docs.PageSearch | None = None,
 ) -> dict[str, Any]:
     """The answer where the search finds these, the nearest first."""
-    passages = tuple(lookup.Passage("", (target,)) for target in nearest)
+    passages = tuple(search_docs.Passage("", (target,)) for target in nearest)
     index = _Ranked(len(passages))
-    held = lookup.Search(passages, index, False, COMMANDS, {}, pages)
-    return lookup.told(sentence, held, learned, sent=sent)
+    held = search_docs.Search(passages, index, False, COMMANDS, {}, pages)
+    return search_docs.told(sentence, held, learned, sent=sent)
 
 
 @pytest.mark.proves("local_application.a_named_source_reads_its_declared_coverage")
@@ -152,12 +152,12 @@ def test_an_answer_is_short_and_says_what_each_family_does_not_answer() -> None:
     change, who decides them and where another question goes; what has no room is named."""
     judge, stop = "strategy judge", "strategy deactivate"
     near = [("command", name) for name in (judge, "data ask", stop)]
-    long = {"lesson": "x" * lookup.ANSWER_BYTES, "state": "verified", "experience": "e1"}
+    long = {"lesson": "x" * search_docs.ANSWER_BYTES, "state": "verified", "experience": "e1"}
     told = _told("did last year's winners beat the list", *near, learned=[long])
 
     assert [one["family"] for one in told["found"]] == ["strategy", "data"]
     assert told["more"] == ["e1"] and "learned_here" not in told
-    assert len(json.dumps(told, ensure_ascii=False).encode()) <= lookup.ANSWER_BYTES
+    assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES
     strategy = told["found"][0]
     assert strategy["not_here"] == CLAUSES["strategy"]
     said = {row["command"].partition(" ")[2]: row for row in strategy["commands"]}
@@ -188,10 +188,10 @@ def test_an_answer_keeps_its_room_in_the_form_it_is_sent() -> None:
     wishes = [("command", name) for name in ("strategy judge", "data ask", "study plan")]
     own = [{"lesson": "成本" * n, "state": "verified", "experience": "e1"} for n in (4, 5)]
     told = _told("a wish", *wishes, learned=own, sent=sent)
-    assert sent(told) <= lookup.ANSWER_BYTES and told["learned_here"] == own
+    assert sent(told) <= search_docs.ANSWER_BYTES and told["learned_here"] == own
     long = [own[0], own[1] | {"lesson": "成本" * 99}]
     told = _told("a wish", *wishes, learned=long, sent=sent)
-    assert sent(told) <= lookup.ANSWER_BYTES
+    assert sent(told) <= search_docs.ANSWER_BYTES
     assert told["learned_here"] == long[:1] and told["more"] == ["study", "e1"]
 
 
@@ -261,7 +261,7 @@ def test_an_entry_is_opened_by_its_name_and_advises_commands_that_exist() -> Non
     for name, entry in ENTRIES.items():
         told = _told(f"open {name}", ("command", "study plan"))
         assert told["found"][0]["knowledge"] == name
-        assert len(json.dumps(told, ensure_ascii=False).encode()) <= lookup.ANSWER_BYTES, name
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= search_docs.ANSWER_BYTES, name
         assert {*entry.use} <= COMMANDS.keys(), name
     for factor in SHIPPED:
         for asked in (f"is {factor} any good", f"{factor}好用吗"):
@@ -351,7 +351,7 @@ def test_each_method_is_opened_by_its_records_name_in_room_for_one_answer(
             assert first["method"] == name and first["how"]
             assert first["library_reference"] == reference
             assert not first.get("formulas") or first["needs"], "what it assumes goes last"
-            assert sent(told) <= lookup.ANSWER_BYTES, name
+            assert sent(told) <= search_docs.ANSWER_BYTES, name
 
     api = _told("What does scipy.stats.spearmanr measure?", ("command", "study plan"))
     assert api["found"][0]["method"] == "rank-correlation"
@@ -371,14 +371,14 @@ def test_an_entry_is_told_whole_where_a_front_escapes_chinese() -> None:
         told = _told(f"打开 {name}", sent=sent)
         (one,) = told["found"]
         assert one["sources"] or one["measured"], name
-        assert sent(told) <= lookup.ANSWER_BYTES and "more" not in told, name
+        assert sent(told) <= search_docs.ANSWER_BYTES and "more" not in told, name
         languages.add("zh" if one["claim"] == entry.claim.zh else "en")
     assert languages == {"zh", "en"}
     forms = set()
     for name, entry in ENTRIES.items():
         before = (("command", "strategy judge"), ("command", "study plan"))
         told = _told("能用吗", *before, ("knowledge", name), sent=sent)
-        assert sent(told) <= lookup.ANSWER_BYTES, name
+        assert sent(told) <= search_docs.ANSWER_BYTES, name
         behind = [one for one in told["found"] if "knowledge" in one]
         for one in behind:
             assert one["claim"] in (entry.claim.zh, entry.claim.en), name
@@ -408,7 +408,7 @@ def test_what_the_workspace_learned_has_room_and_is_first_once_borne_out(
         assert beside.get("learned_here") == [lesson], name
         beside = _told("do they go on", ("knowledge", name), learned=[lesson | about])
         assert beside.get("learned_here") == [lesson], name
-    gap = ("knowledge", lookup.entry_of_factor()["gap"])
+    gap = ("knowledge", search_docs.entry_of_factor()["gap"])
     for kind, name, stands in (("instrument", "GAP", False), ("factor", "gap", True)):
         one = lesson | {"about": [{"kind": kind, "name": name}]}
         assert ("learned_here" in _told("is a gap filled", gap, learned=[one])) is stands
@@ -495,7 +495,7 @@ def test_a_page_takes_the_place_its_nearness_gives_it(
     """A near page comes first, a less near one last of three, and a far one leaves the answer as
     it is; a sentence that speaks of the product itself is nearer. Behind another thing it is told
     by its first sentence."""
-    paged = lookup.PageSearch(_Paged(lookup.LEADS + over), (COST,), ())
+    paged = search_docs.PageSearch(_Paged(search_docs.LEADS + over), (COST,), ())
     told = _told(asked, *THREE, pages=paged)
     at = [one.get("address") for one in told["found"]]
     assert (at.index(COST) if COST in at else None) == place
@@ -504,17 +504,17 @@ def test_a_page_takes_the_place_its_nearness_gives_it(
         assert page["section"] == "Cost and scope" and page["version"]
         assert page["says"].startswith("Built-in acquisition and retrieval use no paid data feed")
         assert (". " in page["says"]) is (place == 0)
-    assert lookup._bytes(told) <= lookup.ANSWER_BYTES
+    assert search_docs._bytes(told) <= search_docs.ANSWER_BYTES
 
 
 @pytest.mark.proves("local_application.a_page_leads_an_answer_only_when_it_is_near")
 def test_what_a_sentence_names_comes_before_a_page() -> None:
     """A refusal's code, however near a page is, keeps its place; an address opens its section
     alone, as much of it as one answer holds."""
-    paged = lookup.PageSearch(_Paged(3.0), (COST,), ())
+    paged = search_docs.PageSearch(_Paged(3.0), (COST,), ())
     told = _told(f"why {EXPIRED[1]}", EXPIRED, *THREE, pages=paged)
     assert told["found"][0]["refusal"] == EXPIRED[1]
     network = section_at("guide/handbook/privacy#workspace-network-and-consent", "en")
     (only,) = _told(network, *THREE, pages=paged)["found"]
     assert only["address"] == network and len(only["says"]) > 2 * SAID
-    assert only["rest_by_lookup"].startswith(f"{network} from ")
+    assert only["rest_by_search"].startswith(f"{network} from ")

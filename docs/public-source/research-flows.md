@@ -161,7 +161,7 @@ the experience shows each lesson beside those facts, and marks a lesson that
 cites none as uncited. It can also say what it is `about`, each thing a `kind`
 and a `name`, such as an `instrument`, a `factor` or a `filing`. One about an
 entry of what is known takes the two halves of its name (`trap/best-of-many` is
-the kind `trap`), and `lookup` tells it beside that entry. The answer then
+the kind `trap`), and `search_docs` tells it beside that entry. The answer then
 names up to three earlier lessons about the same; `experience about` corrects
 what a lesson is about. A later goal records what it
 found of an earlier lesson with `experience weigh`: whether a later lesson says the same (`same`) or stands apart after all (`apart`), and whether the lesson holds (`holds`) or fails (`fails`). Until a later goal bears it out, a lesson is unverified; a

@@ -1366,7 +1366,9 @@ def problems(root: Path) -> list[str]:
             out.append(f"{operation}'s alternatives name {name}, which it does not take")
     # The help lists each object the CLI has once, and its common path only commands.
     grouped = sorted(noun for _group, nouns in HELP_GROUPS for noun, _purpose in nouns)
-    objects = {noun for noun, _verb in (*COMMANDS, *cli.CLIENT_COMMANDS)} | set(ROOT_COMMANDS)
+    objects = {noun for noun, _verb in (*COMMANDS, *cli.CLIENT_COMMANDS)} | {
+        name.partition(" ")[0] for name in ROOT_COMMANDS
+    }
     if grouped != sorted(objects):
         out.append(f"the help's groups list objects other than each once: {grouped}")
     for command in COMMON_PATH:

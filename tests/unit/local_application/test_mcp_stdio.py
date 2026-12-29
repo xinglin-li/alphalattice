@@ -197,7 +197,7 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
         "wait_task": "STATUS",
         "resolve_data_issue": "DATA_ISSUE_CONFIRM",
         "serve_workspace": "SERVE",
-        "lookup": "LOOKUP",
+        "search_docs": "SEARCH_DOCS",
         "workbench_show": "WORKBENCH_SHOW",
         "read": "READ",
         "run": "RUN_COMMAND",

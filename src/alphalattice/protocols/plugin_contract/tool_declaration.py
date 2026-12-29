@@ -60,7 +60,7 @@ ANSWER_FORM: Final = {
 
 class ToolSentences(DomainModel):
     """Three questions a person would ask in their own words, in each language: by them
-    `alphalattice lookup` finds the command."""
+    `alphalattice search docs` finds the command."""
 
     en: tuple[ShortString, ShortString, ShortString]
     zh: tuple[ShortString, ShortString, ShortString]

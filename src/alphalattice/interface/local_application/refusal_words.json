@@ -1637,7 +1637,7 @@
  },
  "local_client.call_invalid": {
   "message_id": "local_client.call_invalid.detail",
-  "detail": "No command takes this call as it stands. The `lookup` call in `next_requests` gives the command's fields and one example.",
+  "detail": "No command takes this call as it stands. The `search_docs` call in `next_requests` gives the command's fields and one example.",
   "next_action": "LOOK_THE_COMMAND_UP"
  },
  "local_client.call_by_run": {

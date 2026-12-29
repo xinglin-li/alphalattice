@@ -395,14 +395,14 @@ ALIASES = {
     ("model", "judge"): ("strategy", "judge"),
 }
 SENTENCE_CHARACTERS: Final = 512
-"""The longest sentence `lookup` takes, as recall's own query."""
+"""The longest sentence `search_docs` takes, as recall's own query."""
 ROOT_COMMANDS = {
     "serve": "Start the Local Web Host on this workspace.",
     "request": "Send one whole request document, or one next request of a saved answer.",
     "demo": "Open a finished example of the Workbench: no data, no agent and nothing to answer.",
-    "lookup": "Say in a sentence what you want to do or know: the section of the documentation, "
-    "the commands, the way out of a refusal or the knowledge nearest to it. It needs no Host or "
-    "workspace and changes nothing.",
+    "search docs": "Say in a sentence what you want to do or know: the section of the "
+    "documentation, the commands, the way out of a refusal or the knowledge nearest to it. It "
+    "needs no Host or workspace and changes nothing.",
 }
 
 ROOT_NEEDS: Final = {"request": "--file or --from --action"}
@@ -422,7 +422,7 @@ def compose(
     aliases: Mapping[tuple[str, str], tuple[str, str]],
 ) -> CliProfile:
     """Compose the operation projection, client capabilities and their compatibility aliases."""
-    names: set[tuple[str, ...]] = {(name,) for name in ROOT_COMMANDS}
+    names: set[tuple[str, ...]] = {tuple(name.split()) for name in ROOT_COMMANDS}
     remote: dict[tuple[str, str], tuple[str, ...]] = {}
     capabilities: dict[tuple[str, str], LocalCommand] = {}
 

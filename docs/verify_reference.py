@@ -146,7 +146,7 @@ def check_told(html: dict[str, Page], told: list[str]) -> None:
         link = urlsplit(address)
         page = html.get(unquote(link.path).removeprefix("/"))
         if page is None or (link.fragment and unquote(link.fragment) not in page.ids):
-            raise ValueError(f"lookup gives an address no page has: {address}")
+            raise ValueError(f"the search gives an address no page has: {address}")
 
 
 def verify(site: Path, root: str, told: list[str]) -> None:
@@ -235,7 +235,7 @@ def main() -> None:
     shutil.copytree(stage / "html" / "zh", public / "docs" / "zh")
     shutil.copytree(stage / "markdown", public, dirs_exist_ok=True)
     config = yaml.safe_load((stage / "mkdocs.en.yml").read_text(encoding="utf-8"))
-    told = json.loads((stage / "lookup.json").read_text(encoding="utf-8"))
+    told = json.loads((stage / "search.json").read_text(encoding="utf-8"))
     verify(public, config["site_url"].removesuffix("docs/"), told)
 
 

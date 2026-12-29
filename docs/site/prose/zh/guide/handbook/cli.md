@@ -8,7 +8,7 @@
 
 | 你想做的事 | 命令 | 详见 |
 |---|---|---|
-| 用一句话找到命令 | `alphalattice lookup "这组持仓有多大风险"` | [用一句话找到命令](#ask-the-product-in-a-sentence) |
+| 用一句话找到命令 | `alphalattice search docs "这组持仓有多大风险"` | [用一句话找到命令](#ask-the-product-in-a-sentence) |
 | 查看工作区的状态和下一步 | `alphalattice workspace show` | [让命令找到工作区](#workspace) |
 | 在浏览器中打开工作台 | `alphalattice --workspace <workspace> workbench link` | [在浏览器中打开工作台](#open-the-workbench) |
 | 看一个已完成的示例 | `alphalattice demo`（不需要工作区、服务、网络或智能体） | [打开已完成的示例](#the-example-workspace) |
@@ -100,10 +100,10 @@ alphalattice workspace show
 知道想做什么、却不知道命令时，直接把它说出来：
 
 ```powershell
-alphalattice lookup "how much could I lose with these positions"
+alphalattice search docs "how much could I lose with these positions"
 ```
 
-也可以用中文提问，例如 `alphalattice lookup "这组持仓一天最多可能亏多少"`。在对话里同样可以这样问：“哪条命令能看这组持仓的风险？直接帮我运行。”
+也可以用中文提问，例如 `alphalattice search docs "这组持仓一天最多可能亏多少"`。在对话里同样可以这样问：“哪条命令能看这组持仓的风险？直接帮我运行。”
 
 回答最多列出三项，最接近的在前。它可能是：
 
@@ -119,15 +119,15 @@ alphalattice lookup "how much could I lose with these positions"
 也可以按知识条目的名字查询：
 
 ```powershell
-alphalattice lookup "trap/best-of-many"
+alphalattice search docs "trap/best-of-many"
 ```
 
 ### 询问产品本身
 
-有关 AlphaLattice 的问题，例如“我的数据会被传出去吗”，会找到文档中回答它的那一节，语言与提问一致。文档随安装的版本提供，查询时不需要联网。`says` 是这一节的原文，`address` 是它的网址，`version` 是对应的版本。内容较长时，按 `rest_by_lookup` 继续查询：
+有关 AlphaLattice 的问题，例如“我的数据会被传出去吗”，会找到文档中回答它的那一节，语言与提问一致。文档随安装的版本提供，查询时不需要联网。`says` 是这一节的原文，`address` 是它的网址，`version` 是对应的版本。内容较长时，按 `rest_by_search` 继续查询：
 
 ```powershell
-alphalattice lookup "https://alphalattice.dev/docs/zh/guide/handbook/privacy/#workspace-network-and-consent"
+alphalattice search docs "https://alphalattice.dev/docs/zh/guide/handbook/privacy/#workspace-network-and-consent"
 ```
 
 ### 查看知识目录
@@ -263,7 +263,7 @@ AlphaLattice 插件通过 uv 启动这个服务器，安装前不需要任何额
 
 | 工具 | 用途 |
 |---|---|
-| `lookup` | 询问有关 AlphaLattice 的任何问题，查找对某个需求的命令，或某个拒绝的解决办法。命令自身的词语给出它的字段、返回内容和调用示例。 |
+| `search_docs` | 询问有关 AlphaLattice 的任何问题，查找对某个需求的命令，或某个拒绝的解决办法。命令自身的词语给出它的字段、返回内容和调用示例。 |
 | `read`、`run` | 用于任何命令，按它的词语和字段调用。`read` 用于读取，`run` 用于启动、记录、改动或导出。 |
 | `wait_task` | 等待一项任务，或执行回答给出的多步请求中的一步。 |
 | `look`、`compare`、`relate`、`foretell` | 关于公司和持仓的问题。在新文件夹中，提问会自动打开 `workspaces/my-research`，`data_ask` 也一样。 |

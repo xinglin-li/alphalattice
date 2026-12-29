@@ -198,7 +198,7 @@ def effect_of(name: str) -> str:
         }
         return next(kind for kind in ("changes", "adds", "reads") if kind in kinds)
     row = local_row(name)
-    return "reads" if name == "lookup" else "changes" if row is None else str(row.effect)
+    return "reads" if name == "search docs" else "changes" if row is None else str(row.effect)
 
 
 def settled(name: str, given: Mapping[str, Any]) -> dict[str, Any]:
@@ -596,7 +596,7 @@ def as_call(line: str, door: Door) -> dict[str, Any] | None:
 def names() -> set[str]:
     """Every command by its words."""
     local = {" ".join(words) for words in registered_commands().local}
-    return {*command_table()["commands"], *local, *TERMINAL, "lookup"}
+    return {*command_table()["commands"], *local, *TERMINAL, "search docs"}
 
 
 def _options(before: list[str]) -> list[str]:

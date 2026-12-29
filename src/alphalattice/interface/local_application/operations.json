@@ -3638,7 +3638,7 @@
    "The CLI itself",
    [
     [
-     "lookup",
+     "search",
      "What the product has for a wish or a question said in a sentence."
     ],
     [

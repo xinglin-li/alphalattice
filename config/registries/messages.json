@@ -7578,8 +7578,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "No command takes this call as it stands. The `lookup` call in `next_requests` gives the command's fields and one example.",
-        "zh-CN": "没有命令接受这样的调用。`next_requests` 中的 `lookup` 调用会给出该命令的字段和一个示例。"
+        "en": "No command takes this call as it stands. The `search_docs` call in `next_requests` gives the command's fields and one example.",
+        "zh-CN": "没有命令接受这样的调用。`next_requests` 中的 `search_docs` 调用会给出该命令的字段和一个示例。"
       }
     },
     "research_experiment.one_document_required.detail": {

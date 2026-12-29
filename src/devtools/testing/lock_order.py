@@ -154,7 +154,7 @@ AFTER: dict[str, tuple[str, ...]] = {
         "foundation.data_layer.result_receipts.ResultReceiptFrontier.lock",
         "foundation.market_data_ops.storage.market_snapshots._READ_LOCK",
         "interface.local_application.company_names.CompanyNames._lock",
-        "interface.local_application.lookup._BUILDING",
+        "interface.local_application.search_docs._BUILDING",
         "investment.alpha_research.experiments.development_chunk_identity._VERIFIED_CHUNK_LOCK",
         "investment.alpha_research.scores.heterogeneous_replay"
         ".AdmittedHeterogeneousCurrentClosure._array_lock",

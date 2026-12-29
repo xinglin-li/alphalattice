@@ -1,8 +1,8 @@
 # AlphaLattice: guide for your research agent
 Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
-**What you do not know of AlphaLattice, ask it:** `lookup`, with a plain sentence in the
-person's language, the tool or `alphalattice lookup "<sentence>"`. It answers from the
+**What you do not know of AlphaLattice, ask it:** `search_docs`, with a plain sentence in the
+person's language, the tool or `alphalattice search docs "<sentence>"`. It answers from the
 documents, the commands, the ways out of a refusal and what is known of the trade. Ask before
 you guess, read this folder's code or search the web for how AlphaLattice works.
 

@@ -66,7 +66,7 @@ stays `ACTIVATED`. The
 When you know what you want and not its command, say it:
 
 ```powershell
-alphalattice lookup "how much could I lose with these positions"
+alphalattice search docs "how much could I lose with these positions"
 ```
 
 The answer names at most three things, the nearest first: a section of this documentation, a family
@@ -80,10 +80,10 @@ one that a later piece of work bore out is told before the entry.
 A question about AlphaLattice itself, such as "is my data sent anywhere", finds the section that
 answers it, in the language you ask in. The pages come with the installed version, so it needs no
 network. `says` holds the section's own words, `address` where a reader opens it, and `version` the
-release it was written for. Where there is more, `rest_by_lookup` is what to ask next:
+release it was written for. Where there is more, `rest_by_search` is what to ask next:
 
 ```powershell
-alphalattice lookup "https://alphalattice.dev/docs/guide/handbook/privacy/#workspace-network-and-consent"
+alphalattice search docs "https://alphalattice.dev/docs/guide/handbook/privacy/#workspace-network-and-consent"
 ```
 
 The product ships a [catalog of knowledge](../../src/alphalattice/capabilities/knowledge/known.py).
@@ -97,7 +97,7 @@ with the measurement or the papers that claim rests on, or as its name in `more`
 name to read the whole.
 
 ```powershell
-alphalattice lookup "trap/best-of-many"
+alphalattice search docs "trap/best-of-many"
 ```
 
 How a number of a tool is worked out is told too. Ask by its name in the answer
@@ -113,7 +113,7 @@ It needs no Host and no workspace, starts nothing, changes nothing and sends not
 machine. It searches by words and by meaning; until the retrieval model is installed it searches
 by words alone, and `searched_by` says which.
 
-When lookup returns a method record, `library_reference` can give a passage from the installed
+When the search returns a method record, `library_reference` can give a passage from the installed
 library's API documentation or the particular upstream guide section named by that record.
 Guide references identify their source revision. API passages identify the version installed.
 A named API reply keeps the method's assumptions, failure conditions, alternatives and prerequisites
@@ -228,7 +228,7 @@ The server offers every app the same fifteen tools:
 
 | Tool | Use it |
 | --- | --- |
-| `lookup` | To ask anything about AlphaLattice, find the command for a wish or the way out of a refusal. A command's own words give its fields, what comes back and an example call |
+| `search_docs` | To ask anything about AlphaLattice, find the command for a wish or the way out of a refusal. A command's own words give its fields, what comes back and an example call |
 | `read`, `run` | For any command, by its words and its fields: `read` what reads, `run` what starts, records, changes or exports |
 | `wait_task` | To wait for a Task, or to take a step of several requests that an answer gives |
 | `look`, `compare`, `relate`, `foretell` | For a question about companies and books. In a new folder the question opens `workspaces/my-research` by itself, as `data_ask` does |

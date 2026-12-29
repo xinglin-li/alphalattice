@@ -268,7 +268,7 @@ def told(name: str, *, opened: bool) -> list[dict[str, Any]]:
             "says": words[:end].strip(),
             "address": address,
             "version": release,
-            **({"rest_by_lookup": name_of(address, first + end)} if words[end:].strip() else {}),
+            **({"rest_by_search": name_of(address, first + end)} if words[end:].strip() else {}),
         }
         for end in reversed(short)
     ]

@@ -210,7 +210,9 @@ def described(name: str) -> dict[str, Any] | None:
         "status": "FOUND",
         "command": name,
         "does": " Or: ".join(table["purposes"][op] for op in operations)
-        or (row.purpose if row else ROOT_COMMANDS[name.partition(" ")[0]]),
+        or (
+            row.purpose if row else ROOT_COMMANDS.get(name) or ROOT_COMMANDS[name.partition(" ")[0]]
+        ),
         "leaves": effect_of(name),
         "decides": "the person" if person else "you",
         "takes": takes,

@@ -302,7 +302,7 @@ def test_what_no_call_may_do_is_refused_with_the_way_on(live) -> None:
     for name, fields in (("study shew", {}), ("study show", {"nope": 1})):
         lost = _by_call(live, name, fields)
         assert lost["failure_code"] == tool_lines.CALL_INVALID, lost
-        assert lost["next_requests"]["lookup"]["mcp_tool"]["arguments"] == {"sentence": name}
+        assert lost["next_requests"]["search_docs"]["mcp_tool"]["arguments"] == {"sentence": name}
 
 
 @pytest.mark.proves("local_application.a_call_is_its_commands_line")

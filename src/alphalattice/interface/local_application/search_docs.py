@@ -114,7 +114,7 @@ def commands(needs: Needs = dict) -> dict[str, dict[str, Any]]:
     found: dict[str, dict[str, Any]] = {
         name: {"does": purpose, "changes": True, "decides": "agent"}
         for name, purpose in ROOT_COMMANDS.items()
-        if name != "lookup"  # the question itself, never its answer
+        if name != "search docs"  # the question itself, never its answer
     }
     for words, row in profile.local.items():
         found[" ".join(words)] = {

@@ -1942,7 +1942,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
     (
         "The CLI itself",
         (
-            ("lookup", "What the product has for a wish or a question said in a sentence."),
+            ("search", "What the product has for a wish or a question said in a sentence."),
             ("demo", "A finished example of the Workbench, opened with no workspace of yours."),
             ("answer", "A saved full answer read locally, without a Host or fresh verification."),
             ("problem", "A redacted local problem report, reviewed before sending."),

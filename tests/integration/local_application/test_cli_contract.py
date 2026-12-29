@@ -2370,7 +2370,7 @@ def test_the_global_options_are_read_anywhere_on_the_line(
     assert cli.main(["demo", "--no-browser", "--lang", "zh"], serve=lambda _: 99) == 0
     for line, named in (
         (["demo", "--no-bowser"], "alphalattice demo --help"),
-        (["lookup", "what fell most", "--viwe", "full"], "alphalattice lookup --help"),
+        (["search", "docs", "what fell most", "--viwe", "full"], "alphalattice search docs --help"),
     ):
         with pytest.raises(SystemExit) as ended:
             cli.main(line, serve=lambda _: 99)
