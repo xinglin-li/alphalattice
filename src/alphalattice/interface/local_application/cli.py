@@ -3459,7 +3459,11 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
     if question_id is not None and said is None:
         parser.error("--question-id requires --person-said")
     typed = asked  # beside a registered code, the words the agent says it showed the person
-    if question_id is None or question_code is not None:
+    # Turning the network off is the person's own word, which answers nothing: none is asked for.
+    off = operation == "NETWORK_ACCESS_SET" and given.get("network_enabled") == "false"
+    if (question_id is None or question_code is not None) and not (
+        off and said is not None and question_code is None
+    ):
         asked = _relayed_asked(parser, operation, said, asked, question_code, repeat)
     shown = typed if question_code is not None and (typed != asked or question_id) else None
 

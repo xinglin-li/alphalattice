@@ -3516,7 +3516,7 @@
     "name": "next_action",
     "kind": "string|null",
     "required": true,
-    "meaning": "The step to take next: `WORKSPACE_PREPARE_CONFIRM`, `ADMIT_SOURCE_ACCESS_THEN_PREVIEW_AGAIN`, `RESEARCH_STRATEGY_CONTROLS` once inputs are prepared and no research strategy is installed (`CONTROLS` once one is), or a readback's; none when no step is open."
+    "meaning": "The step to take next: `WORKSPACE_PREPARE_CONFIRM`, `ADMIT_SOURCE_ACCESS_THEN_PREVIEW_AGAIN`, `ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS` where they turned the network off, `RESEARCH_STRATEGY_CONTROLS` once inputs are prepared and no research strategy is installed (`CONTROLS` once one is), or a readback's; none when no step is open."
    },
    {
     "name": "resource_estimate",
@@ -3559,6 +3559,12 @@
     "kind": "object",
     "required": false,
     "meaning": "Whether sources may be reached; only when they may not, what decided it and what a person must do."
+   },
+   {
+    "name": "person_questions",
+    "kind": "array",
+    "required": false,
+    "meaning": "The question whose yes turns the network on again, where the person turned it off."
    },
    {
     "name": "resume_from_cancelled_task",

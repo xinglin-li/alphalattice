@@ -339,17 +339,18 @@ _ANSWERED: Final = {"approve": "on_yes", "decline": "on_no"}
 def whole_answers(question: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
     """Each answer the person may give to an offered question, as the requests that relay it, in
     order and whole but for their own words (None): `on_yes`, `on_no`, or `on_` and the choice's
-    name. A no that sets nothing answers the question itself. None for a question the Host gave
-    no id, unless it brings the one request a yes to it is (`request`): a no to it sends nothing."""
+    name. A no that sets nothing, and a yes that is several requests, answer the question itself.
+    None for a question the Host gave no id, unless it brings the one request a yes to it is
+    (`request`): a no to it sends nothing."""
     issued, code = question.get("question_id"), str(question.get("code"))
     said: dict[str, Any] = {"words": None, "question": question.get("words")}
     if issued is None:
         own = question.get("request")
         return {} if code != "None" or own is None else {"on_yes": [{**own, _SAID: said}]}
     answers: dict[str, list[dict[str, Any]]] = {}
-    several = yes_requests(code, question)  # the daily yes as an agent relays it, no page's click
+    several = yes_requests(code, question)  # the Host sends them in turn, on one answer to it
     for choice, clicked in page_answers(code, question).items():
-        requests = several if several and choice == "approve" else clicked
+        requests = () if several else clicked
         relay = {**said, "question_id": issued}
         told = {"operation": "DECISION_ANSWER", "decision_id": issued, "decision_answer": choice}
         answers[_ANSWERED.get(choice, f"on_{choice.lower()}")] = [
@@ -400,11 +401,111 @@ def daily_reading_limit(goal: object) -> AnalystReadLimit:
 
 NOT_A_PERSON: Final = re.compile(
     r"\bno (?:person|human) is (?:here|present)\b|\b(?:person|human) is (?:not present|absent)\b"
-    r"|\bwithout (?:a|the) person\b|\banswered yes as authori[sz]ed\b|\boperator rule\b",
+    r"|\bwithout (?:a|the) person\b|\banswered yes as authori[sz]ed\b|\boperator rule\b"
+    r"|^\s*<[^<>]+>\s*$",
     re.IGNORECASE,
 )
-"""Words that say no person gave them, as a run's operator rule wrote them: they relay nothing.
+"""Words that say no person gave them, as a run's operator rule wrote them, or the place an offered
+call leaves for them (`<their words>`): they relay nothing.
 Narrow on purpose: a person's own yes is never refused for its phrasing."""
+
+
+_YES: Final = frozenset(
+    [
+        "yes",
+        "yes please",
+        "yep",
+        "yeah",
+        "ok",
+        "okay",
+        "sure",
+        "go ahead",
+        "please do",
+        "agreed",
+        "i agree",
+        "是",
+        "是的",
+        "好",
+        "好的",
+        "可以",
+        "行",
+        "同意",
+        "没问题",
+    ]
+)
+_NO: Final = frozenset(
+    [
+        "no",
+        "nope",
+        "no thanks",
+        "no thank you",
+        "thanks",
+        "don't",
+        "do not",
+        "please don't",
+        "not now",
+        "not yet",
+        "never",
+        "不",
+        "不行",
+        "不要",
+        "不要了",
+        "不用",
+        "不用了",
+        "不可以",
+        "不能",
+        "不好",
+        "不同意",
+        "别",
+        "否",
+        "拒绝",
+        "先不要",
+        "暂时不要",
+        "算了",
+    ]
+)
+"""The short replies that are a yes or a no and nothing else, in both languages."""
+
+
+def plain_reply(words: str) -> str | None:
+    """`approve` or `decline` where the whole of a person's reply is one of those short words, or
+    several that agree; None for any other, whose meaning is the agent's to read."""
+    said = re.split(r"[^\w' ]+", words.replace("\u2019", "'").casefold())
+    parts = {" ".join(one.strip("' ").split()) for one in said} - {""}
+    if parts <= _YES and parts:
+        return "approve"
+    return "decline" if parts <= _NO and parts - {"thanks"} else None
+
+
+def _contradicts(request: Mapping[str, object], confirmation: PersonConfirmation) -> bool:
+    """Whether a plain yes or no relays the other answer. A no relays nothing that is done or
+    turned on. A yes turns something off only where the question was the agent's own, since a
+    registered question asks whether to turn it on."""
+    said = plain_reply(confirmation.words)
+    if said is None or request.get("analyst_reads_mode") == "IN_SESSION":
+        return False  # that the agent reads by itself is what a no to helpers says
+    answer = request.get("decision_answer")
+    off = any(key.endswith("_enabled") and value is False for key, value in request.items())
+    declines = answer == "decline" or (answer is None and off)
+    registered = confirmation.question_code or confirmation.question_id
+    return not declines if said == "decline" else declines and bool(registered)
+
+
+def persons_words(request: Mapping[str, object], confirmation: PersonConfirmation) -> str:
+    """The decision the person's words were relayed for, whatever they were asked.
+
+    Raises:
+        ValueError: `person_confirmation.not_the_persons_words`, `.contradicts` or
+            `.decision_mismatch`.
+    """
+    if NOT_A_PERSON.search(confirmation.words):
+        raise ValueError("person_confirmation.not_the_persons_words")
+    if _contradicts(request, confirmation):
+        raise ValueError("person_confirmation.contradicts")
+    decision = decision_hash(request)
+    if confirmation.decision_hash != decision:
+        raise ValueError("person_confirmation.decision_mismatch")
+    return decision
 
 
 def relayed_decision(request: Mapping[str, object], confirmation: PersonConfirmation) -> str:
@@ -414,16 +515,13 @@ def relayed_decision(request: Mapping[str, object], confirmation: PersonConfirma
     or the answer that sends none, whose owner takes only a no from an agent.
 
     Raises:
-        ValueError: `person_confirmation.not_the_persons_words`, `.decision_mismatch`,
+        ValueError: `person_confirmation.not_the_persons_words`, `.contradicts`,
+            `.decision_mismatch`,
             `.beyond_its_question`, or the question's own refusal (`relayed_question`): a
             registered question's relay carries its registered words, never a paraphrase.
     """
-    if NOT_A_PERSON.search(confirmation.words):
-        raise ValueError("person_confirmation.not_the_persons_words")
+    decision = persons_words(request, confirmation)
     relayed_question(str(request["operation"]), confirmation.question_code, confirmation.question)
-    decision = decision_hash(request)
-    if confirmation.decision_hash != decision:
-        raise ValueError("person_confirmation.decision_mismatch")
     asks_daily = (
         confirmation.question == DAILY_NETWORK_ASK
         or confirmation.question_code == "network.daily_updates"

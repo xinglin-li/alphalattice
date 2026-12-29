@@ -254,7 +254,7 @@ AlphaLattice 插件通过 uv 启动这个服务器，安装前不需要任何额
 | Codex 会话中，审查的专门角色提交答复（`bundle_submit`） | 不需要 | 服务写入答复文件。 |
 | 首次使用的主智能体自己的后续步骤：`first-use prepare`、`strategy-book controls`、`strategy-book review`、`review continue` | 不需要 | 在所有应用中都通过 `wait_task` 进行。 |
 | Codex 中的 `run` 和 `committee_submit` | 不需要 | 与它们在终端中的情况相同。`tools/list` 只告诉 Codex，它们是附加的、本地的操作。 |
-| 只有你本人能给出的同意：对网络、数据决定、投入运行的策略、清除存储 | 仍由你决定 | 智能体若不附上你本人的话，AlphaLattice 会拒绝，无论是工具还是命令。 |
+| 只有你本人能给出的同意：对工作区网络、数据决定、投入运行的策略、清除存储 | 仍由你决定 | 智能体若不附上你本人的话，AlphaLattice 会拒绝，无论是工具还是命令。 |
 | 首次使用主会话的请求 | 只限该次首次使用自己的审查 | 服务只接受它。 |
 
 ### 服务器提供的十五个工具
@@ -636,8 +636,10 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 | 来源 | 优先级 |
 |---|---|
 | 运营方的离线开关，或研究运行时的离线保留 | 最高，压过以下两者。 |
-| 你的设置 | 高于首次使用的授权。 |
+| 你的设置 | 高于首次使用的授权和点名提问。 |
 | 首次使用的授权 | 最低。 |
+
+点名询问公司、基金或指数不需要以上任何一项：它只为这一次提问读取所点名称的公开数据，不改动设置，见[隐私](privacy.md#a-question-that-names-its-companies)。
 
 ### 回答首次开通的问题
 

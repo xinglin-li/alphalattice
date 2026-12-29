@@ -451,7 +451,12 @@ def test_every_command_example_writes_and_reads_under_out_or_the_workspace(mater
                 continue
             for flag, value in itertools.pairwise(words):
                 kept = value == "-" or value.startswith(
-                    ("<workspace>/output/<session>/", "workspaces/")
+                    # the last: the one report a person writes by hand, who has no session
+                    (
+                        "<workspace>/output/<session>/",
+                        "workspaces/",
+                        "<workspace>/output/report.json",
+                    )
                 )
                 if flag in path_flags and not kept:
                     stray.append((document.relative_to(ROOT).as_posix(), example))

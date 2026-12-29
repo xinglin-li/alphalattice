@@ -4,23 +4,23 @@
 
 ## 升级到 0.3.3 {#upgrade-to-033}
 
-0.3.3 可直接打开 0.2.13 及更高版本的数据与工作区，无需迁移数据；更早版本见[更早版本的升级（英文）](../../../../../public-source/upgrading-earlier.md)。已有工作区沿用原有方法，每日更新照常进行。
+0.3.3 可直接打开 0.2.13 及更高版本的数据与工作区，无需迁移数据；更早版本见[更早版本的升级（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md)。已有工作区沿用原有方法，每日更新照常进行。
 
 1. **备份并记录路径。** 备份项目中的 `.alphalattice/user/` 文件夹，并记录工作区与数据文件夹的完整路径，详见[升级前的准备](#before-you-upgrade)。也可由智能体代为完成：
 
-   ```text
-   我要升级 AlphaLattice。先备份工作区，再告诉我工作区和数据文件夹的完整路径。
-   ```
+    ```text
+    我要升级 AlphaLattice。先备份工作区，再告诉我工作区和数据文件夹的完整路径。
+    ```
 
-2. **停止旧版本。** 在运行 `alphalattice serve` 的终端中按 Ctrl+C，或运行 `alphalattice --workspace <工作区> host stop`，并等待其完全停止。
+2. **停止旧版本。** 在运行 `alphalattice serve` 的终端中按 Ctrl+C，或运行 `alphalattice --workspace <workspace> host stop`，并等待其完全停止。
 3. **安装 0.3.3。** 使用[安装页](install.md#in-a-terminal)中对应系统的命令。旧版程序会被替换，工作区与数据不受影响。
 4. **重新启动。** 在工作区所在的文件夹中运行：
 
-   ```text
-   alphalattice --workspace <工作区> serve
-   ```
+    ```text
+    alphalattice --workspace <workspace> serve
+    ```
 
-   0.2.10 及更高版本创建的工作区会记录其数据文件夹；更早的工作区需通过 `--data-root <数据文件夹>` 指定原数据文件夹。
+    0.2.10 及更高版本创建的工作区会记录其数据文件夹；更早的工作区需通过 `--data-root <data-folder>` 指定原数据文件夹。
 
 通过插件使用 Claude Code 或 Codex 时，插件自带程序副本，需单独更新：Claude Code 在 `/plugin` 中更新 AlphaLattice；Codex 重新运行 `codex plugin add alphalattice@alphalattice-tools`。更新后在同一文件夹中新建会话。
 
@@ -35,7 +35,7 @@
 使用已记录的工作区路径启动 AlphaLattice：
 
 ```text
-alphalattice --workspace <工作区> serve --no-browser --detach
+alphalattice --workspace <workspace> serve --no-browser --detach
 ```
 
 如启动时提示需要由本人操作的终端，请在该终端中运行所给出的命令，并告知智能体继续。随后打开所显示的工作台链接，在原项目中照常提出每日更新的请求：
@@ -51,7 +51,7 @@ alphalattice --workspace <工作区> serve --no-browser --detach
 请先阅读拒绝原因，并按所给出的步骤处理。如问题仍然存在，可生成一份问题报告：
 
 ```text
-alphalattice problem report --output <工作区>/output/report.json
+alphalattice --workspace <workspace> problem report --output "<workspace>/output/report.json"
 ```
 
-该命令仅写入本机文件。分享前请完整检查报告内容，然后[在 GitHub 提交 issue](https://github.com/xinglin-li/alphalattice/issues)，写明所用命令、预期结果与拒绝信息，并附上报告。智能体在发送任何内容之前均会征得同意。报告包含的内容见[问题报告说明（英文）](../../../../../../.agents/skills/alphalattice-research/references/operating.md#report-a-problem)。
+该命令仅写入本机文件。分享前请完整检查报告内容，然后[在 GitHub 提交 issue](https://github.com/xinglin-li/alphalattice/issues)，写明所用命令、预期结果与拒绝信息，并附上报告。智能体在发送任何内容之前均会征得同意。报告包含的内容见[问题报告说明（英文）](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md#report-a-problem)。

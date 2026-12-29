@@ -175,7 +175,7 @@ def test_a_refused_question_says_what_to_change_first(monkeypatch) -> None:
     monkeypatch.setattr(data_question.history, "read_sql", refuses)
     no_history = SimpleNamespace(review=None)
     asked = SimpleNamespace(operation="DATA_ASK", experience_statement="prices")
-    said = data_question.route(SimpleNamespace(request=asked, operations=no_history))
+    said = data_question.route(SimpleNamespace(request=asked, operations=no_history, caller=None))
     assert said["failure_code"] == "experience.sql_off_the_surface"
     assert said["statement_error"] == "prices is off the surface"
     assert said["detail"].endswith(": prices is off the surface.")
@@ -210,7 +210,7 @@ def test_a_question_readies_a_new_process_alone_and_commits_the_log_once(
     try:
         asked = SimpleNamespace(operation="DATA_ASK", experience_statement="SELECT 1 AS one")
         host = SimpleNamespace(review=None, workspace_session=SimpleNamespace(workspace=workspace))
-        question = SimpleNamespace(request=asked, operations=host)
+        question = SimpleNamespace(request=asked, operations=host, caller=None)
         monkeypatch.setattr(HostLog, "flush", flushed)
         monkeypatch.setattr(spawn.InteractiveSession, "send", sent)
         monkeypatch.setattr(data_question, "admit_companies", tells)

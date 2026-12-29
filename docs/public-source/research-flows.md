@@ -268,8 +268,8 @@ Ask by the symbol. A company's name is understood once the workspace has the SEC
 companies, which a research's filings bring; before that, the answer asks for the symbol. Where
 Yahoo has no price of a symbol, the answer says so.
 
-It needs the workspace's network, and asks you once where nobody has turned it on. What
-is here already is not asked for again, and a later fetch brings the days that are
+Naming the companies is the yes to read their public data, for that request alone. It is refused
+where you have turned the network off. What is here already is not fetched again, and a later fetch brings the days that are
 missing. No list, strategy or daily update reads these companies. When one of your
 index lists takes such a company in, the prices you fetched stay in their own store, apart from the list's prices.
 

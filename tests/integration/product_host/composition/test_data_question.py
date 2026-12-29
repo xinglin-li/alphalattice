@@ -4,8 +4,12 @@ brought under the workspace's own network setting."""
 from __future__ import annotations
 
 import re
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import timedelta
 from pathlib import Path
+from threading import Event
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,17 +17,21 @@ import httpx
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.environment import held_offline
 from alphalattice.control.product_host.composition import company_reports, data_question
-from alphalattice.control.workspace_runtime.network_access import set_network_access
+from alphalattice.control.workspace_runtime.network_access import CONTROL_PATH, set_network_access
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.evidence.alternative_evidence.sources import admission
 from alphalattice.evidence.alternative_evidence.sources.admission import (
     DEFAULT_SOURCE_CONSENT,
     REVOKED,
     HeldOfficialTransport,
+    evidence_source_consent,
     record_evidence_source_consent,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.runtime import asked_names
+from alphalattice.foundation.market_data_ops.sources.providers import YFinanceMarketDataProvider
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.answers import ANSWERS
 from alphalattice.interface.local_application.cli_contract import (
@@ -38,6 +46,7 @@ from tests.integration.market_data_ops.runtime.test_asked_names import (
     Source,
     _hydrated,
     _list_of,
+    _Turn,
 )
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/data_question.py"
@@ -54,6 +63,28 @@ FILED = {
 NUMBERED = {"APP": "0001751008", "RKLB": "0001819994"}
 
 
+class Asked(Source):
+    """A source of the person's own, which reaches the network."""
+
+    fetches_locally = False
+
+
+class Shipped(Asked, YFinanceMarketDataProvider):
+    """The shipped source, which needs no key."""
+
+
+class _Answered(list[tuple[str, str]]):
+    """The person's answers to registered questions, the newest first, as their store tells them."""
+
+    def standing(self, codes: Iterable[str]) -> list[SimpleNamespace]:
+        """Those to these questions."""
+        return [
+            SimpleNamespace(code=code, request={"choice": choice})
+            for code, choice in self
+            if code in codes
+        ]
+
+
 def _host(workspace: Path, provider: object | None) -> SimpleNamespace:
     entries = [
         SimpleNamespace(ticker=one, legal_name=name, cik=NUMBERED.get(one, "0000000001"))
@@ -61,7 +92,7 @@ def _host(workspace: Path, provider: object | None) -> SimpleNamespace:
     ]
     return SimpleNamespace(
         workspace_session=SimpleNamespace(workspace=workspace),
-        goals=SimpleNamespace(clock=lambda: NOW),
+        goals=SimpleNamespace(clock=lambda: NOW, store=SimpleNamespace(decisions=_Answered())),
         review=SimpleNamespace(registry=SimpleNamespace(entries=entries)),
         data_update=SimpleNamespace(provider=provider),
     )
@@ -153,36 +184,124 @@ def test_a_busy_source_says_when_to_ask_again(workspace: Path) -> None:
     )
 
 
-@pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")
-def test_the_network_setting_alone_lets_a_question_fetch(
+def _until(goal: str, hours: int) -> Callable[..., None]:
+    def opened(workspace: Path, _host: Any, _patch: pytest.MonkeyPatch) -> None:
+        until = NOW + timedelta(hours=hours)
+        set_network_access(workspace, enabled=True, now=NOW, delegation=goal, until=until)
+
+    return opened
+
+
+def _set(enabled: bool) -> Callable[..., None]:
+    return lambda workspace, *_: set_network_access(workspace, enabled=enabled, now=NOW) and None
+
+
+def _said(*answers: tuple[str, str]) -> Callable[..., None]:
+    return lambda _workspace, host, _patch: host.goals.store.decisions.extend(answers)
+
+
+def _unread(workspace: Path, _host: Any, _patch: pytest.MonkeyPatch) -> None:
+    (workspace / CONTROL_PATH).parent.mkdir(parents=True, exist_ok=True)
+    (workspace / CONTROL_PATH).write_text("{", encoding="utf-8")
+
+
+_OFF = "asked_names.network_not_allowed"
+_ASKED = "network.asked_prices"
+_ALLOWED: dict[str, tuple[Callable[..., None], str]] = {
+    "never-set": (lambda *_: None, "ASKED"),
+    "the-persons-on": (_set(enabled=True), "PERSON"),
+    "the-persons-off": (_set(enabled=False), _OFF),
+    "an-earlier-no-to-prices": (_said((_ASKED, "decline")), _OFF),
+    "an-earlier-no-to-the-network": (_said(("network.workspace_access", "decline")), _OFF),
+    "a-no-to-daily-updates": (_said(("network.daily_updates", "decline")), "ASKED"),
+    "a-yes-after-the-no": (_said((_ASKED, "approve"), (_ASKED, "decline")), "ASKED"),
+    "a-first-use-open": (_until("goal:one", 24), "FIRST_USE_DELEGATION"),
+    "a-trial-open": (_until("tryout-goal:one", 24), "TRYOUT_DELEGATION"),
+    "a-first-use-ended": (_until("goal:one", -1), "ASKED"),
+    "a-control-that-does-not-read": (_unread, _OFF),
+    "the-operators-switch": (
+        lambda _w, _h, patch: patch.setenv("ALPHALATTICE_NETWORK_DISABLED", "1"),
+        _OFF,
+    ),
+    "a-source-that-is-asked-for": (
+        lambda _w, host, patch: patch.setattr(host.data_update, "provider", Asked()),
+        _OFF,
+    ),
+    "a-scripts-own-call": (
+        lambda _w, _h, patch: patch.setattr(data_question.runs, "asks", lambda: True),
+        _OFF,
+    ),
+}
+"""What stands in the workspace when a company is asked about, and whose yes its prices are read
+under, or that none are."""
+
+
+@pytest.mark.proves("composition.a_question_asked_is_the_yes_to_its_public_data")
+@pytest.mark.parametrize("case", _ALLOWED, ids=str)
+def test_a_question_that_names_a_company_is_the_yes_to_its_prices(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """For that call alone: nothing is written of it, and the person's own off, their earlier no
+    and whatever does not read stand above it."""
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    monkeypatch.setattr(data_question, "bring_reports", lambda *_a, **_k: {})
+    host, (arrange, wanted) = _host(workspace, source := Shipped()), _ALLOWED[case]
+    arrange(workspace, host, monkeypatch)
+    control = workspace / CONTROL_PATH
+    before = control.read_bytes() if control.is_file() else None
+    answer = _fetch(host, "RKLB")
+    assert (control.read_bytes() if control.is_file() else None) == before
+    if wanted == _OFF:
+        assert (answer["failure_code"], source.asked) == (_OFF, [])
+        assert "network_use" not in answer
+        return
+    ANSWERS["DATA_FETCH"].model_validate(answer)
+    assert answer["network_use"]["under"] == wanted
+    assert answer["network_use"]["words"] == (
+        "The daily prices of RKLB were read from Yahoo just now."
+    )
+    assert "network_use" not in _fetch(host, "RKLB") and len(source.asked) == 1
+
+
+@pytest.mark.proves("composition.a_question_asked_is_the_yes_to_its_public_data")
+def test_a_stop_holds_before_every_request_that_has_not_started(
     workspace: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Where nobody set it, or the person turned it off, nothing is sent, the one question names
-    the prices and no filing, and a name held already is told; a session that may only read is
-    given the command."""
+    """The person turns the network off while one company's prices are on their way, the next
+    waits its turn and another question waits for the store: the first ends, no other starts."""
     monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
-    host = _host(workspace, None)
-    for setting in (None, False):
-        if setting is not None:
-            set_network_access(workspace, enabled=setting, now=NOW)
-        stopped = worded_refusal(_fetch(host, "RKLB"), workspace=workspace, now=NOW)
-        assert stopped["failure_code"] == "asked_names.network_not_allowed"
-        assert stopped["detail"] == catalog_words()[stopped["failure_code"]]["en"]
-        assert stopped["detail"].startswith(
-            "Put the question in `person_questions` to the person now"
-        )
-        (question,) = stopped["person_questions"]
-        assert question["code"] == "network.asked_prices"
-        assert "Yahoo" in question["words"] and "no filing" in question["words"]
-    assert not (workspace / "asked-names.duckdb").exists()
-    _fetch(_host(workspace, Source()), "VTI")
-    stopped = _fetch(host, "VTI", "RKLB", "Alphabet")
-    held, owed, several = stopped["companies"]
-    assert stopped["failure_code"] == "asked_names.network_not_allowed"
-    assert held["last_day"] == "2026-08-03" and "why" not in held
-    assert owed["why"] == stopped["failure_code"]
-    assert several["why"] == "asked_names.several_fit"
+    monkeypatch.setattr(data_question, "bring_reports", lambda *_a, **_k: {})
+    monkeypatch.setattr(asked_names, "AT_ONCE", 1)
+    host, turn = _host(workspace, source := Shipped()), _Turn()
+    monkeypatch.setitem(asked_names._turns, data_question.asked_names(workspace).path, turn)
+    source.hold = Event()
+    with ThreadPoolExecutor(2) as people:
+        first = people.submit(_fetch, host, "RKLB", "VTI")
+        assert source.reached.wait(60)
+        second = people.submit(_fetch, host, "QQQ")
+        assert turn.second.wait(60)
+        set_network_access(workspace, enabled=False, now=NOW)
+        source.hold.set()
+        told, waited = first.result(60), second.result(60)
+    assert [symbol for symbol, _ in source.asked] == ["RKLB"]
+    assert (told["failure_code"], waited["failure_code"]) == (_OFF, _OFF)
+    assert told["command"] == "alphalattice data fetch VTI"
+    assert "RKLB" in told["network_use"]["words"] and "VTI" not in told["network_use"]["words"]
+    came, left = told["companies"]
+    assert came["fetched_now"] and "why" not in came and left["why"] == _OFF
+    assert "network_use" not in waited
 
+
+@pytest.mark.proves("composition.a_question_asked_is_the_yes_to_its_public_data")
+def test_a_question_sends_nothing_while_a_run_holds_offline_or_who_asks_may_only_read(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A study's hold and a member's sealed matter stand whatever is named; a name nobody knows is
+    asked of the source and said to have nothing."""
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    host = _host(workspace, source := Shipped())
+    with held_offline():
+        assert _fetch(host, "RKLB")["failure_code"] == _OFF
     sent = REQUEST_PROVENANCE.set(RequestProvenance(reads_only=True))
     try:
         stopped = _fetch(host, "RKLB", "Rocket Lab")
@@ -190,6 +309,35 @@ def test_the_network_setting_alone_lets_a_question_fetch(
         REQUEST_PROVENANCE.reset(sent)
     assert stopped["failure_code"] == "asked_names.session_reads_only"
     assert stopped["command"] == "alphalattice data fetch RKLB"
+    assert not source.asked
+    monkeypatch.setattr(data_question, "bring_reports", lambda *_a, **_k: {})
+    nobody = _fetch(host, "NOPE")
+    assert nobody["companies"][0]["why"] == "asked_names.no_prices"
+    assert "network_use" not in nobody
+
+
+@pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")
+def test_a_persons_off_is_said_with_the_question_that_turns_it_on(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing is sent, the one question names the prices and no filing, and a name held already
+    is told."""
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    host = _host(workspace, None)
+    set_network_access(workspace, enabled=False, now=NOW)
+    stopped = worded_refusal(_fetch(host, "RKLB"), workspace=workspace, now=NOW)
+    assert stopped["failure_code"] == _OFF
+    assert stopped["detail"] == catalog_words()[_OFF]["en"]
+    (question,) = stopped["person_questions"]
+    assert question["code"] == _ASKED
+    assert "Yahoo" in question["words"] and "no filing" in question["words"]
+    assert not (workspace / "asked-names.duckdb").exists()
+    _fetch(_host(workspace, Source()), "VTI")
+    stopped = _fetch(host, "VTI", "RKLB", "Alphabet")
+    held, owed, several = stopped["companies"]
+    assert held["last_day"] == "2026-08-03" and "why" not in held
+    assert owed["why"] == stopped["failure_code"] == _OFF
+    assert several["why"] == "asked_names.several_fit"
 
 
 @pytest.fixture
@@ -224,10 +372,11 @@ def test_who_may_only_read_sends_for_no_reports_where_every_price_stands(
 ) -> None:
     """Prices and filings are both agreed to and no price is owed: the reports still are, so the
     prices are told and the command brings the rest. A company with no price has none to bring."""
-    set_network_access(workspace, enabled=True, now=NOW)
-    source = Source()
+    set_network_access(workspace, enabled=False, now=NOW)
+    source = Source()  # it answers here, so the prices alone come
     host = _host(workspace, source)
     _fetch(host, "APP", "VTI", "NOPE")
+    set_network_access(workspace, enabled=True, now=NOW)
     record_evidence_source_consent(workspace, replace(DEFAULT_SOURCE_CONSENT, actor="HUMAN"))
     source.asked.clear()
     given = REQUEST_PROVENANCE.set(RequestProvenance(reads_only=reads_only))
@@ -245,35 +394,36 @@ def test_who_may_only_read_sends_for_no_reports_where_every_price_stands(
     assert _fetch(host, "APP")["companies"][0]["reports"]["read_now"] and sent
 
 
-@pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")
-def test_a_company_brings_its_reports_once_the_person_agreed_to_filings(
+@pytest.mark.proves("composition.a_question_asked_is_the_yes_to_its_public_data")
+def test_a_company_named_brings_its_reports_and_no_consent_is_kept(
     workspace: Path, sent: list[str]
 ) -> None:
-    """The yes to prices reads no filing. Once filings are agreed to, a company's come with its
-    prices and are not read again; one the SEC does not answer for keeps its prices and says so;
-    and once the yes is taken back nothing more is sent."""
-    set_network_access(workspace, enabled=True, now=NOW)
+    """They come with its prices and are not read again; one the SEC does not answer for keeps its
+    prices and says so. After the person's stop, or over a consent that does not read, nothing is
+    sent."""
     host = _host(workspace, Source())
 
-    def reports() -> list[dict[str, Any]]:
-        return [one["reports"] for one in _fetch(host, "APP", "RKLB", "VTI")["companies"]]
+    def fetched() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        answer = _fetch(host, "APP", "RKLB", "VTI")
+        return answer, [one["reports"] for one in answer["companies"]]
 
-    assert [one["why"] for one in reports()] == [company_reports.NOT_OPEN] * 2 + [
-        company_reports.NOT_A_FILER
-    ]
-    assert not sent
-    record_evidence_source_consent(workspace, replace(DEFAULT_SOURCE_CONSENT, actor="HUMAN"))
-    app, rocket, fund = reports()
+    answer, (app, rocket, fund) = fetched()
     assert app["read_now"] and app["new_figures"] > 0 and app["new_filings"] > 0
     assert (rocket["why"], fund["why"]) == (company_reports.NO_ANSWER, company_reports.NOT_A_FILER)
+    assert answer["network_use"]["under"] == "ASKED"
+    assert answer["network_use"]["words"].endswith("of APP were read from the SEC just now.")
+    assert evidence_source_consent(workspace).actor == "DEFAULT"
+    assert not admission.files_permitted(workspace, NOW)  # nothing behind the question may read
     quarter = "SELECT count(*) FROM figure WHERE symbol = 'APP' AND figure = 'revenue'"
     assert history.read_sql(statement=quarter)["rows"][0][0] > 0
     sent.clear()
-    assert reports()[0] == {"read_now": False, "never_reported": app["never_reported"]}
+    answer, (app, *_) = fetched()
+    assert not app["read_now"] and "network_use" not in answer
     assert not any("1751008" in path for path in sent)
-    record_evidence_source_consent(workspace, replace(DEFAULT_SOURCE_CONSENT, actor=REVOKED))
-    sent.clear()
-    assert reports()[1]["why"] == company_reports.NOT_OPEN and not sent
+    for actor in (REVOKED, "UNREADABLE"):
+        record_evidence_source_consent(workspace, replace(DEFAULT_SOURCE_CONSENT, actor=actor))
+        sent.clear()
+        assert fetched()[1][1]["why"] == company_reports.NOT_OPEN and not sent
 
 
 @pytest.mark.proves("product_host.a_question_on_reports_says_how_far_they_are_read")
@@ -295,7 +445,7 @@ def test_an_answer_on_reports_says_how_far_the_list_is_read(
     asked = "SELECT symbol, value FROM Figure"
     told(host, asked)  # the companies' names are told once
     assert told(host, "SELECT day FROM price") is None
-    assert "until the person agrees" in str(told(host, asked))
+    assert "name one by its `symbol`" in str(told(host, asked))
     record_evidence_source_consent(workspace, replace(DEFAULT_SOURCE_CONSENT, actor="HUMAN"))
     set_network_access(workspace, enabled=True, now=NOW)
     assert re.findall(r"\d+", str(told(host, asked))) == ["120", "498"]

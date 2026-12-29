@@ -50,6 +50,9 @@ from alphalattice.kernel.config import (
     process_override,
 )
 
+if sys.platform == "win32":
+    import _winapi
+
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/entry.py"
 COPY = "research_workspace.copy_of_an_open_workspace"
 CONFLICT = "research_workspace.data_root_conflict"
@@ -503,4 +506,20 @@ def test_other_lines_are_left_alone(
 ) -> None:
     _in(tmp_path / "empty", monkeypatch)
     assert entry.serve_defaults(line) == line
+    assert declared == []
+
+
+@pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")
+@pytest.mark.parametrize("name", ["alphalattice-workspace", "alphalattice-data"])
+def test_a_link_out_of_the_folder_is_never_chosen_for_the_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: list[object], name: str
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    folder = _in(tmp_path / "opened", monkeypatch)
+    if sys.platform == "win32":
+        _winapi.CreateJunction(str(elsewhere), str(folder / name))
+    else:
+        (folder / name).symlink_to(elsewhere, target_is_directory=True)
+    assert entry.serve_defaults(["serve"]) == ["serve"]
     assert declared == []

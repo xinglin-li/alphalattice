@@ -10,6 +10,8 @@
 | 不使用智能体，仅使用终端 | [通过终端安装](#in-a-terminal) |
 | 已有工作区 | [升级](upgrading.md) |
 
+Claude Code 与 Codex 的插件通过 [uv](https://docs.astral.sh/uv/getting-started/installation/)（免费的安装工具）启动 AlphaLattice。尚未安装时，请先安装 uv，再重新打开应用。使用终端命令安装时，uv 会一并安装。
+
 ## Claude Code {#claude-code}
 
 需要 Claude Code 2.1.275 或更高版本。依次发送以下三条消息：
@@ -42,7 +44,7 @@ codex plugin add alphalattice@alphalattice-tools
 ## 首次启动 {#what-happens-the-first-time}
 
 1. 插件下载 AlphaLattice 与 Python。下载期间提问，回答会显示已下载的数据量，稍后重新发送即可。
-2. 智能体创建工作区，并就联网权限询问一次。
+2. 智能体创建工作区，并读取问题中所点名公司的公开数据。
 3. 智能体回答问题，并提供工作台链接。工作台是浏览器中的页面，用于查看研究、持仓和任务。
 
 此后的会话直接使用本机已安装的版本。后续步骤见[开始使用](getting-started.md)。
@@ -82,7 +84,7 @@ alphalattice serve
 | 现象 | 处理方法 |
 | --- | --- |
 | 找不到 `uv` | 重新运行安装命令。如仍找不到，请手动安装 uv，并打开新的终端 |
-| Codex 会话中没有 AlphaLattice 工具 | 在同一文件夹中新建会话 |
+| 会话中没有 AlphaLattice 工具 | 如运行 `uv --version` 提示找不到命令，请先安装 uv；然后重新打开应用，在同一文件夹中新建会话 |
 | 组件缺失或安装中断 | 向智能体发送“检查 AlphaLattice 的安装情况”，由其查明缺失项并给出处理步骤 |
 | 该文件夹中已有 AlphaLattice 在运行 | 在对应终端中按 Ctrl+C 停止，再运行 `alphalattice serve` |
 
@@ -93,12 +95,28 @@ alphalattice serve
 1. 在终端中按 Ctrl+C 停止运行。
 2. 备份需要保留的内容。工作区文件夹与数据文件夹须一并保存；智能体的笔记与设置位于项目的 `.alphalattice/user`。
 3. 运行 `uv tool uninstall alphalattice` 卸载程序。Claude Code 用户在 `/plugin` 中卸载插件。
-4. 删除启动时所在的文件夹，再按下表删除其余文件夹。**第一项包含所有工作区的备份，请最后删除。**
+4. 删除启动时所在的文件夹。
+5. 如需彻底清除，再删除以下文件夹。**其中第一项包含所有工作区的备份，请最后删除。**
 
-| Windows | macOS 与 Linux | 内容 |
-| --- | --- | --- |
-| `%LOCALAPPDATA%\AlphaLattice` | `~/.local/share/alphalattice` | 备份、用于检索公告的模型，以及未单独指定数据文件夹的工作区数据 |
-| `%LOCALAPPDATA%\AlphaLatticeCache` | `~/.cache/alphalattice` | 缓存，缺失时自动重建 |
-| `%USERPROFILE%\.alphalattice` | `~/.alphalattice` | 早期版本用于记录模型位置，可能不存在 |
+**备份、用于检索公告的模型，以及未单独指定数据文件夹的工作区数据**
+
+```text
+Windows          %LOCALAPPDATA%\AlphaLattice
+macOS 与 Linux   ~/.local/share/alphalattice
+```
+
+**缓存，缺失时自动重建**
+
+```text
+Windows          %LOCALAPPDATA%\AlphaLatticeCache
+macOS 与 Linux   ~/.cache/alphalattice
+```
+
+**早期版本记录模型位置的文件夹，可能不存在**
+
+```text
+Windows          %USERPROFILE%\.alphalattice
+macOS 与 Linux   ~/.alphalattice
+```
 
 通过环境变量另行指定的数据或备份文件夹，需自行删除。

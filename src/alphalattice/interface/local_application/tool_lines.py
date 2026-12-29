@@ -536,19 +536,26 @@ def documents_read(
 ) -> tuple[dict[str, Any], str | None]:
     """The fields of a call whose document is named by a file, with what that file holds; and the
     file's name where it stands in none of the `roots`, which this server does not read. A caller
-    has a file in the folder it opened, and a line would have read it there."""
+    has a file in the folder it opened, and a line would have read it there.
+
+    Raises:
+        LocalResearchClientError: The file is larger than a request may be, or is no text.
+    """
     own, found = fields_of(name), {**fields}
     for field, value in fields.items():
         one = own.get(field)
         if one is None or not one.document or not isinstance(value, str) or "\n" in value:
             continue
+        file = None
         with suppress(OSError, ValueError):  # a document of one line names no file
-            for root in roots:
-                if (path := (root / value).resolve()).is_file():
-                    if not any(path.is_relative_to(each.resolve()) for each in roots):
-                        return found, value
-                    found[field] = path.read_text(encoding="utf-8-sig")
-                    break
+            paths = [(root / value).resolve() for root in roots]
+            file = next((path for path in paths if path.is_file()), None)
+        if file is not None:
+            if not any(file.is_relative_to(each.resolve()) for each in roots):
+                return found, value
+            from .client import _text  # lazy: a file-valued field, as a line reads it
+
+            found[field] = _text(file).removeprefix("\ufeff")
     return found, None
 
 

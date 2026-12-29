@@ -174,11 +174,15 @@ def may_open(workspace: Path) -> bool:
 def question_workspace(project: Path) -> Path | None:
     """The workspace of a question asked in a project that recorded none: the one research
     workspace that stands in it, else `workspaces/my-research`, which the question opens where it
-    may (`may_open`); None where several stand, or where the folder is not one to open."""
+    may (`may_open`); None where several stand, where the one or its record leads out of the
+    project by a link, or where the folder is not one to open."""
     folders = [project, *_folders(project), *_folders(project / "workspaces")]
     standing = [one for one in folders if (one / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()]
     if standing:
-        return standing[0] if len(standing) == 1 else None
+        (one, *others), root = standing, project.resolve()
+        own = (one, one / RESEARCH_WORKSPACE_MANIFEST_NAME)  # the record says where its data is
+        inside = all(each.resolve().is_relative_to(root) for each in own)
+        return one if inside and not others else None
     workspace = project / OWN_WORKSPACE
     return workspace if may_open(workspace) else None
 

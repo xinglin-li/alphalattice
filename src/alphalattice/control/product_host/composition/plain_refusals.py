@@ -1111,6 +1111,10 @@ def explain(
             ),
             "next_requests": {"evidence": {"operation": "EVIDENCE_CRO", **(book or {})}},
         }
+    if code == "local_application.network_off_needs_words":
+        own = {"words": None}  # the person's, as they said them
+        off = {"operation": "NETWORK_ACCESS_SET", "network_enabled": False}
+        return {"next_requests": {"off": {**off, "person_confirmation": own}}}
     if code == "local_application.network_access_human_only":
         question = person_question("network.workspace_access")
         return {

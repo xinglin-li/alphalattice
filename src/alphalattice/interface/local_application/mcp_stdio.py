@@ -384,9 +384,9 @@ INTRODUCTION: Final = (
     "do, the command for a wish, the way out of a refusal. Ask it before you guess, before you "
     "read this folder's code and before you search the web for how AlphaLattice works.\n"
     "A question may come in any language. One about names needs no setup and no list: call the "
-    "tool. The first answer in a folder opens a research workspace there and asks the person once "
-    "whether it may use the network. While AlphaLattice is still being installed an answer says "
-    "so: send the same call again. A web search adds news and reasons."
+    "tool. The first answer in a folder opens a research workspace there. The names you give are "
+    "the yes to read their public prices and reports: ask nothing first. While AlphaLattice is "
+    "being installed an answer says so: send the same call again. A web search adds news."
 )
 """What an app tells its agent of this server when a session starts, by the start (`release_boot`)
 and by this server alike: an agent that is shown only the names of the tools has nothing else.
@@ -597,6 +597,15 @@ def _read_workspace(
         return _workspace(recorded, directory)[0], True
 
 
+def _own_workspace(named: Path | None) -> Path | None:
+    """The workspace of the opened project or this connection itself, whatever path a call names
+    or had served: a folder a call may choose is no place this server reads a document from."""
+    with suppress(LocalResearchClientError):
+        at = _read_workspace(named)
+        return None if isinstance(at, dict) else at[0]
+    return None
+
+
 def _session_settings(thread: str | None) -> dict[str, str]:
     """The settings of the calling session alone, whichever one this server was started in."""
     settings = caller_settings()
@@ -685,8 +694,12 @@ def _command_call(
             return _OwnerReply(_local_refusal(error, {"operation": "WORKSPACE_SHOW"}, asked_at))
         workspace = None  # the line itself says what it needs one for
     door = tool_lines.Door(workspace, None if chosen else workspace, goal=goal)
-    roots = [Path.cwd(), *([workspace] if workspace else [])]
-    fields, elsewhere = tool_lines.documents_read(words, fields, roots)
+    own = _own_workspace(named)
+    roots = [Path.cwd(), *([own] if own else [])]
+    try:
+        fields, elsewhere = tool_lines.documents_read(words, fields, roots)
+    except LocalResearchClientError as error:
+        return _OwnerReply(_local_refusal(error, {"operation": None}, own), door=door)
     if elsewhere is not None:
         detail = str(worded("local_client.mcp_document_elsewhere")).format(file=elsewhere)
         return _OwnerReply(_refusal(tool_lines.CALL_INVALID, detail=detail), door=door)
@@ -1332,6 +1345,33 @@ def member_session(
     return ("codex", thread) if (client or "").lower().startswith("codex") else None
 
 
+_SENT_HERE: Final = (
+    "Send a command with a tool of this server, no shell needed: `run`, or `read` for one that "
+    "changes nothing, with its words in `command` and its values in `fields`."
+)
+
+
+def _with_calls(told: dict[str, Any]) -> dict[str, Any]:
+    """An answer as an app reads it: how a command it found is sent here, and the whole call of
+    the first that changes something."""
+    if not any("commands" in one for one in told["found"]):
+        return told
+    found: list[dict[str, Any]] = []
+    given = False
+    for one in told["found"]:
+        rows: list[dict[str, Any]] = []
+        for row in one.get("commands", ()):
+            call: dict[str, Any] = {}
+            if row["changes"] and not given:
+                call, given = (
+                    tool_forms.sent_here(row["command"].removeprefix("alphalattice ")),
+                    True,
+                )
+            rows.append({**row, **call})
+        found.append({**one, "commands": rows} if rows else one)
+    return {**told, "found": found, "send_here": _SENT_HERE}
+
+
 def _looked_up(
     named: Path | None,
     bind: Callable[[Path], AbstractContextManager[None]],
@@ -1346,12 +1386,19 @@ def _looked_up(
     words = " ".join(sentence.split()).removeprefix("alphalattice ")
     if (one := tool_forms.described(words)) is not None:
         return one
+
+    def looked(at: Path | None = None) -> dict[str, Any]:
+        def sent(told: dict[str, Any]) -> int:  # with the call it is given
+            return len(json.dumps(_with_calls(told), ensure_ascii=False).encode())
+
+        return _with_calls(search_docs.answer(sentence, needs, workspace=at, sent=sent))
+
     with suppress(LocalResearchClientError, WorkspaceDataRootRefusal):
         at = _read_workspace(named, served=served)
         if not isinstance(at, dict):
             with bind(at[0]):
-                return search_docs.answer(sentence, needs, workspace=at[0])
-    return search_docs.answer(sentence, needs)
+                return looked(at[0])
+    return looked()
 
 
 def _shown_to(

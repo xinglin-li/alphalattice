@@ -208,9 +208,9 @@ def _served(symbol: str) -> int:
 
 @pytest.mark.proves("market_data_ops.an_asked_name_is_sent_for_once")
 def test_an_asked_name_is_fetched_once_and_served_beside_the_lists(tmp_path: Path) -> None:
-    """Four names, one that does not exist: the second ask sends nothing, a new session sends the
-    missing days alone, a payment since sends for the whole history again, at the next ask too
-    while it does not come, and a share that did not trade since stands as it is."""
+    """Four names, one of none: the second ask sends nothing, a new session the missing days alone,
+    a payment since the whole history again, at the next ask too while it does not come, unless the
+    source may no longer be asked; and a share that did not trade since stands as it is."""
     names, source = ("RKLB", "BRK.B", "VTI", "NOPE"), Source()
     with _opened(tmp_path) as asked:
         told = asked.fetch(
@@ -231,6 +231,13 @@ def test_an_asked_name_is_fetched_once_and_served_beside_the_lists(tmp_path: Pat
 
         source.asked.clear()
         source.dividends["VTI"] = MONDAY
+        may = iter((True, False))  # turned off between the new day's request and the history's
+        stopped = asked.fetch(
+            ("VTI",), source, through=MONDAY, observed_at=NOW, permitted=lambda: next(may)
+        )["VTI"]
+        assert (stopped.last, stopped.failure_code) == (FRIDAY, asked_names.NOT_ALLOWED)
+        assert [symbol for symbol, _ in source.asked] == ["VTI"]
+        source.asked.clear()
         source.halted.add("BRK-B")
         source.recent.add("VTI")  # what it paid moves every price, and they do not come
         waits = asked.fetch(("VTI",), source, through=MONDAY, observed_at=NOW)["VTI"]

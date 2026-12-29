@@ -33,18 +33,22 @@ from alphalattice.control.product_host.composition import (
     named_courses,
     tool_calls,
 )
+from alphalattice.control.product_host.composition.company_reports import NO_ANSWER, NOT_OPEN
 from alphalattice.control.product_host.composition.data_question import Brought
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.operation_route_families import (
     WorkspaceOperationCall,
 )
+from alphalattice.control.workspace_runtime.network_access import set_network_access
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.answers import ANSWERS
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    refusal_words,
     worded_refusal,
 )
 from alphalattice.interface.local_application.client import COMPACT_ANSWER_BYTES
@@ -68,7 +72,7 @@ from tests.integration.market_data_ops.runtime.test_asked_names import (
     _list_of,
     _member,
 )
-from tests.integration.product_host.composition.test_data_question import _host
+from tests.integration.product_host.composition.test_data_question import Shipped, _host
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/tool_calls.py"
 LISTED = ("KO", "PEP", "SPY")
@@ -472,6 +476,35 @@ def test_a_question_is_answered_where_no_list_is_prepared(bare: Any, tool: str) 
 
 
 @pytest.mark.proves("product_host.a_question_needs_no_list")
+@pytest.mark.parametrize("road", ["tool", "statement"])
+def test_twenty_companies_are_answered_and_the_index_beside_them_is_said(
+    bare: Any, monkeypatch: pytest.MonkeyPatch, road: str
+) -> None:
+    """The index is none of the twenty a question may name, and the sentence of what was read
+    names it; a twenty-first company is one too many, and nothing is sent for."""
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    source = bare.data_update.provider = Shipped()
+    names = [f"Q{one}" for one in "ABCDEFGHIJKLMNOPQRSTU"]
+
+    def ask(asked: list[str]) -> dict[str, Any]:
+        if road == "tool":
+            return _ask(bare, "look", *asked)
+        listed = ", ".join(f"'{one}'" for one in [*asked, "SPY"])
+        request = PortfolioResearchOperationRequest(
+            operation="DATA_ASK",
+            experience_statement=f"SELECT DISTINCT symbol FROM price WHERE symbol IN ({listed})",
+        )
+        return data_question.route(WorkspaceOperationCall(bare, request, "EXTERNAL_AUTOMATION"))
+
+    ask(names)
+    assert not source.asked
+    answer = ask(names[:20])
+    assert answer.get("status") != "REFUSED", answer
+    assert {one for one, _ in source.asked} == {*names[:20], "SPY"}
+    assert all(one in answer["network_use"]["words"] for one in ("QA", "QT", "SPY"))
+
+
+@pytest.mark.proves("product_host.a_question_needs_no_list")
 def test_what_only_a_list_gives_is_refused_with_the_first_use(bare: Any) -> None:
     """A strategy at work, its book and an industry need one; beside a company they are left out,
     or stop the question where the tool would run them, and the source is not asked for them."""
@@ -557,6 +590,7 @@ def test_who_may_only_read_starts_no_fetch_and_is_given_the_command(
 
     monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
     host.data_update.provider = None
+    set_network_access(host.workspace_session.workspace, enabled=False, now=NOW)
     told = _ask(host, "look", "KO", "RKLB")
     assert _why(told, "RKLB") == ["asked_names.network_not_allowed"]
     assert next(one for one in told["lacks"] if one["name"] == "RKLB")["next_step"] == command
@@ -573,6 +607,7 @@ def test_a_lists_company_with_no_price_yet_is_told_with_the_command_that_brings_
     """A table is never empty without saying so, and one of others names the company it lacks."""
     monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
     host.data_update.provider = None
+    set_network_access(host.workspace_session.workspace, enabled=False, now=NOW)
     alone = _ask(host, "take", "LATE")
     assert alone["failure_code"] == "asked_names.network_not_allowed"
     assert alone["command"] == "alphalattice data fetch LATE"
@@ -659,6 +694,93 @@ def test_a_statement_names_the_symbols_that_stand_nowhere_and_fetches_none(
     assert refused["failure_code"] == "data_take.empty"
     assert "alphalattice data fetch RKLB" in refused["detail"]
     assert not host.done
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+@pytest.mark.parametrize("road", ["tool", "statement", "table"])
+def test_what_was_read_is_said_also_where_the_answer_is_refused_after_it(
+    host: Any, monkeypatch: pytest.MonkeyPatch, road: str
+) -> None:
+    """The prices came and the question still has no answer: whose they are and under whose yes is
+    told all the same."""
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    host.data_update.provider = Shipped()
+    if road == "tool":
+        answer = _ask(host, "relate", "VTI", "NOPE")  # it takes every name or none
+    elif road == "table":
+        monkeypatch.setattr(data_take.history, "take_table", _unreadable)
+        answer = _ask(host, "take", "VTI")
+    else:
+        statement = "SELECT no_such_column FROM price WHERE symbol = 'VTI'"
+        request = PortfolioResearchOperationRequest(
+            operation="DATA_ASK", experience_statement=statement
+        )
+        asked = WorkspaceOperationCall(host, request, "EXTERNAL_AUTOMATION")
+        answer = data_question.route(asked)
+    assert answer["status"] == "REFUSED"
+    assert "VTI" in answer["network_use"]["words"]
+    assert answer["network_use"]["under"] == "ASKED"
+
+
+def _unreadable(**_asked: Any) -> Any:
+    raise DataError("the statement does not read", code="experience.sql_invalid")
+
+
+@pytest.mark.proves("product_host.a_tool_brings_the_prices_it_lacks")
+def test_a_tool_and_a_statement_read_the_prices_of_the_companies_they_name(
+    host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each says once what it read. A question of prices reads no report, a statement on reports
+    does, and one that names no company, or whose company stands here, sends for nothing."""
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    named: list[list[str]] = []
+
+    def reports(_workspace: Path, shares: Any, *_asked: Any, **limits: Any) -> dict[str, Any]:
+        named.append([one.symbol for one in shares])
+        why = NO_ANSWER if limits["permitted"]() else NOT_OPEN
+        return {one.symbol: {"read_now": False, "why": why} for one in shares}
+
+    monkeypatch.setattr(data_question, "bring_reports", reports)
+    host.data_update.provider = Shipped()
+
+    def ask(statement: str, caller: Any = "EXTERNAL_AUTOMATION") -> dict[str, Any]:
+        asked = PortfolioResearchOperationRequest(
+            operation="DATA_ASK", experience_statement=statement
+        )
+        answer = data_question.route(WorkspaceOperationCall(host, asked, caller))
+        ANSWERS["DATA_ASK"].model_validate(answer)
+        return answer
+
+    looked = _ask(host, "look", "RKLB")
+    assert looked["network_use"]["under"] == "ASKED"
+    assert looked["network_use"]["words"].count("read from Yahoo just now") == 1
+    assert not named and "network_use" not in _ask(host, "look", "RKLB")
+    host.done.clear()
+    assert not ask("SELECT count(*) FROM price WHERE symbol = 'VTI'", "SERVICE_AUTOMATION")["rows"][
+        0
+    ][0]
+    priced = ask("SELECT count(*) FROM price WHERE symbol = 'VTI'")
+    assert priced["rows"][0][0] > 0 and "VTI" in priced["network_use"]["words"]
+    assert not named and host.done == [("DATA_FETCH", ("VTI",))]
+    for none in ("symbol = 'KO'", "close > 1", "symbol = 'VTI'"):
+        assert "network_use" not in ask(f"SELECT count(*) FROM price WHERE {none}")
+    assert len(host.done) == 1
+    filed = ask("SELECT form FROM filing WHERE symbol = 'VTI'")
+    assert named == [["VTI"]]
+    assert filed["notes"][-1] == f"VTI: {refusal_words(NO_ANSWER)['detail']}"
+    many = ", ".join(f"'Q{chr(65 + n)}Z'" for n in range(21))
+    done = len(host.done)
+    over = ask(f"SELECT count(*) FROM price WHERE symbol IN ({many})")
+    assert over["notes"][0] == refusal_words("asked_names.too_many_to_fetch")["detail"]
+    assert len(host.done) == done
+    workspace = host.workspace_session.workspace
+    set_network_access(workspace, enabled=False, now=NOW)
+    off = ask("SELECT count(*) FROM price WHERE symbol = 'HRB'")
+    told = refusal_words("asked_names.network_not_allowed", workspace=workspace, now=NOW)
+    assert off["notes"][0] == told["detail"]
+    assert [one["code"] for one in off["person_questions"]] == ["network.asked_prices"]
+    filed = ask("SELECT form FROM filing WHERE symbol = 'VTI'")  # whose price stands here
+    assert filed["notes"][0] == told["detail"] and filed["person_questions"]
 
 
 @dataclass(frozen=True)

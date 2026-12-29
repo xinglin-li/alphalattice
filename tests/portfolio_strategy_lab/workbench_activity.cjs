@@ -85,6 +85,8 @@ library.context(c, root);vm.runInContext(fs.readFileSync(path.join(root,'status.
   assert.deepEqual(merged.map(v=>v.task_id),['task-1']);
   assert.equal(A.facts(A.groups()[0]).state,'QUEUED'); // the dock line retired with the dock: the unseen count is the side's badge
   assert.ok(A.section().includes('daily yes'),'the row says whose setting let the Task reach the network');
+  const used=A.groups()[0].items.at(-1).payload.subject;used.network_used_under='ASKED';
+  assert.ok(A.section().includes('network_use.asked'),'a question that was its own yes says so');used.network_used_under='RELAYED_YES';
   // 3. A re-delivered row is not a second event and not a second toast (ordinal watermark).
   pages=[page('CONTINUED','e1',[run],{'task-1':projection('task-1','QUEUED')})];
   await A.refresh();

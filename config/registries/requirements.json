@@ -1186,6 +1186,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "composition.a_question_asked_is_the_yes_to_its_public_data": {
+      "description": "If a question's yes to its companies' public data outlived the call or stood over the person's own off, the network would open without them.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "Whose yes counts is read from the workspace's own files, and the prices go through its store."
+    },
     "composition.a_question_asks_no_more_of_the_host_than_it_needs": {
       "description": "If every question asked its process twice or committed the log twice, each answer would hold up the Host's writer for nothing.",
       "lower_layer": "The commit is the log's, the exchange the child process's; a unit test may open neither.",
@@ -5655,6 +5662,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_plain_reply_never_relays_the_other_answer": {
+      "description": "If a person's plain no could be sent as the request that turns something on, an agent's slip would open what they refused.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_plan_a_held_file_refused_is_sent_again": {
       "description": "If a plan refused because another program held a file named no command, an agent would be left with a cause and nothing to do once the file is free.",
       "owner": "alphalattice.interface.local_application",
@@ -6947,6 +6960,12 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "seconds": 10
+    },
+    "market_data_ops.a_retry_asks_leave_as_a_first_request_does": {
+      "description": "If a retry started without asking leave again, a source would still be sent requests after the person turned the network off.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.a_reverted_mapping_is_admitted_again": {
       "description": "A mapping changed and then reverted after an admission that took none of it is admitted each time, so world's newest version is the reverted one.",
@@ -9160,6 +9179,13 @@
       "lower_layer": "The day is opened by the Host's composition over its ledger and its evidence store, which the unit layer may not import.",
       "seconds": 30
     },
+    "product_host.a_page_walk_never_waits_for_a_page_that_is_gone": {
+      "description": "A page walk forgets the reads of a page that is gone, so one cut off by the next opening never stops the walk of a healthy Host after its whole wait.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The kit is a Node script: its own count runs in Node over a page's events, with no browser."
+    },
     "product_host.a_pending_backup_is_taken_at_the_next_writers_end": {
       "description": "A published update's backup left PENDING is taken at the end of the writer it waited for, or behind the stopped work a starting Host takes up first, and never stays PENDING with no mover.",
       "owner": "alphalattice.control.product_host",
@@ -9384,6 +9410,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "It needs the real road owner, its ledger and log and the first use's walk together, which no unit holds."
+    },
+    "product_host.a_road_goes_on_in_its_own_folder": {
+      "description": "If a restarted Host or another choice of reader made a road refuse the folder it wrote itself, the person's answered review would have no way to go on.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It needs a real Host stopped and started on one workspace, its road ledger and the bundle files on disk together, which no unit holds."
     },
     "product_host.a_road_is_keyed_by_its_name_version_and_inputs": {
       "description": "If a road's key followed anything but its name, version and bound inputs, a second approval of the same road would start a second walk, or a changed input would join the old one.",
@@ -10367,6 +10400,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "It needs the goal store, the committee's floor and the delivery's composition, product-host modules a unit test may not import."
+    },
+    "product_host.the_persons_word_turns_the_network_off": {
+      "description": "If only a yes were taken in words, a person who told their agent to turn the network off would be told it was off while the next question still read from it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "It needs a served Host's network control, its decision store and a later question's own read of both, sent by the command line and by an agent session."
     },
     "product_host.the_pm_reads_the_books_delay_from_close_to_open": {
       "description": "If the PM's change facts lacked the book's move from the formation close to the entry open, or read a held name with no move as a zero, the committee could not name a material delay.",

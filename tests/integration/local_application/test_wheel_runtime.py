@@ -1207,8 +1207,7 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     assert "its `FIRST_USE` Goal is complete" in daily_road
     assert "its strategy runs forward" in daily_road
     owner = ".agents/skills/alphalattice-research/references/operating.md"
-    for name in ("AGENTS.md", "README.md"):
-        assert f"({owner})" in (ROOT / name).read_text(encoding="utf-8")
+    assert f"({owner})" in shared.decode("utf-8")
     guide = (ROOT / owner).read_text(encoding="utf-8")
     assert guide.index("uv sync --locked") < guide.index("wheel")
     assert "function alphalattice" not in guide
@@ -1216,12 +1215,9 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     # The guides install a wheel built from this tree or a 3.14 release, named by placeholder;
     # the Host fills its own installed version in at run time.
     assert all(line.format(version="<version>") in guide for line in native_bridge.WHEEL_INSTALL)
-    for name in (
-        ".claude/skills/alphalattice-research/references/operating.md",
-        "docs/public-source/upgrading.md",
-    ):
-        text = (ROOT / name).read_text(encoding="utf-8")
-        assert text.count("alphalattice-<version>-py3-none-any.whl") == 2
+    copy = ROOT / ".claude/skills/alphalattice-research/references/operating.md"
+    text = copy.read_text(encoding="utf-8")
+    assert text.count("alphalattice-<version>-py3-none-any.whl") == 2
     # Every install text naming this version's wheel installs it on the Python series it declares.
     project = tomllib.loads((ROOT / "pyproject.toml").read_text("utf-8"))["project"]
     released = f"alphalattice-{project['version']}-py3-none-any.whl"
@@ -1233,8 +1229,7 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
         ".claude/skills/alphalattice-research/references/operating.md",
         "README.md",
         "README.zh-CN.md",
-        "docs/public-source/install.md",
-        "docs/public-source/upgrading.md",
+        "scripts/release/launchers.md",
     ):
         lines = (ROOT / name).read_text(encoding="utf-8").splitlines()
         named = [python.findall(line) for line in lines if released in line]

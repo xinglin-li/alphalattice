@@ -53,6 +53,12 @@ ANSWER_FORM: Final = {
     "deceives": ("array", "What would mislead a reader of this very answer, a sentence each."),
     "warnings": ("array", "Each limitation with a stable `code` and local `detail`."),
     "checks": ("array", "The `name`, `state` and `reason` of each check reported."),
+    "network_use": (
+        "object",
+        "Only where something was read from the network for this question: `words`, the one line"
+        " that says what and from whom, and `under`, whose yes it was read by; `ASKED` is the"
+        " question's own, for this call alone.",
+    ),
     "next_requests": ("object", "What to ask next, each a request ready to send."),
 }
 """The one form of a question's answer: each part's type and meaning."""

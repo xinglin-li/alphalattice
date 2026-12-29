@@ -341,7 +341,7 @@ def test_a_first_use_goal_lets_its_agent_take_the_first_steps_and_ends_with_them
             "--enabled",
             enabled,
             "--person-said",
-            "Yes.",
+            "Yes." if enabled == "true" else "No.",
             "--asked",
             DAILY_NETWORK_ASK
             if question_code == "network.daily_updates"

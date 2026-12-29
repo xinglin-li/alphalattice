@@ -14,7 +14,7 @@
 Rocket Lab 今年表现怎么样？
 ```
 
-AlphaLattice 会建好工作区，询问一次能否联网，取来行情，然后回答。不用先选股票池。行业对比、排名和策略需要一份名单，这时回答会说明原因，并指出首次使用的方法，之后在同一文件夹里随时可以开始。
+AlphaLattice 会建好工作区，读取这家公司的公开行情，然后回答。点名提问就是同意读取，不会再另行询问。不用先选股票池。行业对比、排名和策略需要一份名单，这时回答会说明原因，并指出首次使用的方法，之后在同一文件夹里随时可以开始。
 
 ## 第一份持仓 {#first-preparation}
 
@@ -101,7 +101,7 @@ AlphaLattice 会建好工作区，询问一次能否联网，取来行情，然�
 
 ## 联网权限 {#network-access}
 
-工作区默认不联网。设置 `ALPHALATTICE_NETWORK_DISABLED=1` 后，即使工作区允许联网，AlphaLattice 也保持离线。研究计算始终离线完成。只有当回答指出缺少的正是联网，并且你的同意涵盖它时，智能体才会联网。首次使用不会替换你自己的联网设置。准确的授权文字、每次访问的记录和停止方法，见[隐私](privacy.md#workspace-network-and-consent)。
+点名询问公司、基金或指数时，AlphaLattice 会读取它们的公开数据，仅限这一次提问。首次使用、整份股票池和每日更新等更大的范围，仍会先问你。首次使用不会替换你自己的联网设置。设置 `ALPHALATTICE_NETWORK_DISABLED=1` 后，即使工作区允许联网，AlphaLattice 也保持离线。研究计算始终离线完成。准确的授权文字、每次访问的记录和停止方法，见[隐私](privacy.md#workspace-network-and-consent)。
 
 ## 实测用时与 CPU 上限 {#measured-preparation-and-cpu-budget}
 
@@ -115,6 +115,6 @@ alphalattice cpu-budget set --cores 8
 alphalattice cpu-budget set --cores auto
 ```
 
-`show` 显示容量、负载和正在运行的工作。`auto` 使用工作开始时空闲的处理器；写一个正整数，则限制准备数据时使用的核心数，计算结果不变。能排队的任务数用 `--queue` 另外设置。共享数据目录使用的 DuckDB 连接池在服务启动时确定大小，修改后需要重启服务才对它生效。
+`show` 显示容量、负载和正在运行的工作。`auto` 使用工作开始时空闲的处理器；写一个正整数，则限制准备数据时使用的核心数，计算结果不变。修改后重新启动 AlphaLattice，即可完全生效。
 
 接下来可以读[研究流程](research-flows.md)了解各种研究，读[使用命令行](cli.md)了解回答和后续步骤，读[第三方软件与数据](third-party-and-data.md)了解数据来源、模型及其条款。

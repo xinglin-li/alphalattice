@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 import http.client
 import json
 import math
@@ -934,6 +935,31 @@ _BUNDLE_CARD_LINE: Final = re.compile(
     rb"\ARead `\.alphalattice/user/cards/alphalattice_[a-z_]+\.md` once for the person's method\. "
     + "请读一次本人的方法。\n".encode()
 )
+_ROUTE_PROGRAM: Final = re.compile(
+    r"`[^`\n]+(?= (?:bundle submit|committee submit|committee wait) --)"
+)
+"""The program a bundle's own command names, up to its action: a release that uv starts stands in
+another folder at every start, so the same bundle names it otherwise after a restart."""
+_STAGED: Final = re.compile(r"\..+\.[0-9a-f]{32}\.tmp")
+"""A file a stopped write left beside the one it was to become."""
+
+
+def _own_index(actual: bytes, text: str) -> bool:
+    """Whether a README is this bundle's own: alike but for where the program stood, whole or as
+    far as a stopped write of it came."""
+    with suppress(UnicodeDecodeError):
+        # Read so that a last character cut in its middle is left out, and any other bad byte told.
+        read = codecs.getincrementaldecoder("utf-8")().decode(actual)
+        kept = _ROUTE_PROGRAM.sub("`alphalattice", read)
+        return _ROUTE_PROGRAM.sub("`alphalattice", text).startswith(kept)
+    return False
+
+
+def _in_the_way(path: Path) -> LocalResearchClientError:
+    """The refusal of a bundle's folder for what stands in it, named."""
+    refusal = LocalResearchClientError("local_client.bundle_directory_exists")
+    refusal.document_location = {"file": str(path), "expected": "this review's own file"}
+    return refusal
 
 
 def _bundle_output(
@@ -942,22 +968,27 @@ def _bundle_output(
     *,
     retries: bool = False,
     previous: Sequence[Mapping[str, Any]] = (),
-) -> tuple[set[str], tuple[bytes, Any] | None]:
-    """Reuse matching output; refuse other files. Only a CRO bundle's own folder, continued
+) -> tuple[set[str], tuple[bytes, Any] | None, bytes | None]:
+    """Reuse matching output; refuse other files by name. Only a CRO bundle's own folder, continued
     (`retries`, _cro_bundle), passes the real `retry-N` folders a retried review keeps inside it.
-    An index in an earlier spelling the Host names (`previous`) is kept, with its read limit."""
+    An index in an earlier spelling the Host names (`previous`) is kept, with its read limit; one
+    of this bundle that names the program elsewhere, or that a stopped write left short, is told
+    as it stands, last, for its writer to put right."""
     try:
         if not directory.exists():
-            return set(), None
+            return set(), None, None
         if not directory.is_dir():
-            raise LocalResearchClientError("local_client.bundle_directory_exists")
-        kept = {path.name: path for path in directory.iterdir()}
-        if kept and BUNDLE_WORKSPACE in expected and BUNDLE_WORKSPACE not in kept:
-            raise LocalResearchClientError("local_client.bundle_directory_exists")
-        previous_index = None
+            raise _in_the_way(directory)
+        kept = {path.name: path for path in directory.iterdir() if not _STAGED.fullmatch(path.name)}
+        # Written last: a folder without it is a stopped write's where each file is the bundle's
+        # own, and a collection, whose files are not read here, is nobody's.
+        unmarked = BUNDLE_WORKSPACE in expected and BUNDLE_WORKSPACE not in kept
+        if kept and unmarked and None in expected.values():
+            raise _in_the_way(next(iter(kept.values())))
+        previous_index = standing = None
         for name, path in kept.items():
             if path.is_symlink() or path.is_junction():
-                raise LocalResearchClientError("local_client.bundle_directory_exists")
+                raise _in_the_way(path)
             if retries and RETRY_FOLDER.fullmatch(name) and path.is_dir():
                 continue  # a later attempt's bundle, kept inside this one by a retried CRO review
             value = expected.get(name)
@@ -971,6 +1002,7 @@ def _bundle_output(
 
                 actual, digest = verified_bytes(path)
                 valid = actual == value.encode("utf-8")
+                standing = actual if name == "README.md" else standing
                 if not valid and name == "README.md" and previous:
                     bare = _BUNDLE_CARD_LINE.sub(b"", actual, count=1)
                     if bare != actual:
@@ -978,11 +1010,13 @@ def _bundle_output(
                     limits = {proof["digest"]: proof["read_through"] for proof in previous}
                     if digest in limits:
                         previous_index, valid = (actual, limits[digest]), True
+                    else:
+                        valid = _own_index(bare, value)
             else:
                 valid = False
             if not (name in expected or mutable) or not valid:
-                raise LocalResearchClientError("local_client.bundle_directory_exists")
-        return set(kept), previous_index
+                raise _in_the_way(path)
+        return set(kept), previous_index, standing
     except OSError as error:
         raise LocalResearchClientError("local_client.bundle_write_refused") from error
 
@@ -1071,7 +1105,7 @@ def _replace_bundle_index(path: Path, admitted: bytes, updated: bytes) -> None:
 
     def check_index() -> None:
         if path.is_symlink() or path.is_junction() or path.read_bytes() != admitted:
-            raise LocalResearchClientError("local_client.bundle_directory_exists")
+            raise _in_the_way(path)
 
     staged = path.with_name(f".{path.name}.{uuid4().hex}.tmp")
     try:
@@ -1110,7 +1144,7 @@ def _write_bundle(
     if original is not None:
         expected[BUNDLE_WORKSPACE] = json.dumps({"workspace": str(original.resolve())}) + "\n"
     try:
-        kept, previous_index = _bundle_output(
+        kept, previous_index, standing = _bundle_output(
             directory, expected, retries=retries, previous=previous
         )
         if "README.md" in output:
@@ -1124,8 +1158,8 @@ def _write_bundle(
                 if limit is not None:
                     limit += 1
             output["README.md"] = expected["README.md"] = text
-            if "README.md" in kept and (updated := text.encode()) != index:
-                _replace_bundle_index(directory / "README.md", index, updated)
+            if standing is not None and (updated := text.encode()) != standing:
+                _replace_bundle_index(directory / "README.md", standing, updated)
         directory.mkdir(parents=True, exist_ok=True)
         with ExitStack() as staged:
             for name, text in expected.items():
@@ -1170,15 +1204,18 @@ def _write_bundle(
     }
 
 
-def _bundle_directory(document: dict[str, Any]) -> Path | None:
-    """Resolve output; preflight before contacting the Host."""
+def _bundle_directory(document: dict[str, Any], *, collection: Path | None = None) -> Path | None:
+    """Resolve output; preflight before contacting the Host. A folder in a review's own marked
+    `collection` is judged once the Host has given its files: a stopped write left no marker."""
     operation, value = document.get("operation"), document.get("bundle_directory")
     if operation not in {"AGENT_BUNDLE_PREPARE", "AGENT_ANSWER_SUBMIT"} or not isinstance(
         value, str
     ):
         return None
     directory = Path(value).resolve()
-    if operation == "AGENT_BUNDLE_PREPARE" and not (directory / BUNDLE_WORKSPACE).is_file():
+    ours = collection is not None and (collection / BUNDLE_WORKSPACE).is_file()
+    marked = ours or (directory / BUNDLE_WORKSPACE).is_file()
+    if operation == "AGENT_BUNDLE_PREPARE" and not marked:
         _bundle_output(directory, {})
     document["bundle_directory"] = str(directory)
     return directory
@@ -3860,7 +3897,7 @@ class _Chain:
     ) -> dict[str, Any]:
         """Prepare the specialist's files, locator and scoped submit command."""
         document = _chosen(_request_fields(request, {"bundle_directory": str(directory)}))
-        target = _bundle_directory(document)
+        target = _bundle_directory(document, collection=collection)
         body = self.send(step, document)
         if outcome_of(body) != "OK" or target is None:
             return body
@@ -3873,8 +3910,8 @@ class _Chain:
             ):
                 raise LocalResearchClientError("local_client.bundle_response_invalid")
             _bundle_output(target, {BUNDLE_WORKSPACE: marker, **{p.name: None for p in folders}})
-            self._mark_bundle_collection(target)
             self._mark_bundle_collection(collection)
+            self._mark_bundle_collection(target)
             return {
                 "parts": [
                     {
@@ -3886,10 +3923,9 @@ class _Chain:
             }
         if not body.get("files"):
             return body
-        written = self._write_prepared_bundle(target, body, retries=retries)
-        if collection is not None:
+        if collection is not None:  # before its first bundle, by which a stopped write is known
             self._mark_bundle_collection(collection)
-        return written
+        return self._write_prepared_bundle(target, body, retries=retries)
 
     def _mark_bundle_collection(self, directory: Path) -> None:
         marker = directory / BUNDLE_WORKSPACE
@@ -6278,6 +6314,12 @@ def _tryout(client: LocalResearchClient, args: argparse.Namespace) -> dict[str, 
         "preparation": preparation,
         "next_action": preparation.get("next_action"),
         "next_requests": offered or access.get("next_requests") or {},
+        # off by the person's own setting: why, and the question whose yes turns it on
+        **(
+            {"detail": access["detail"], "person_questions": asked}
+            if (asked := preparation.get("person_questions"))
+            else {}
+        ),
     }
 
 

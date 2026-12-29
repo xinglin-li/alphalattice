@@ -10,7 +10,7 @@ AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留�
 
 [智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md)规定首次使用的授权，以及[由你决定的事项](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)。
 
-- 取数默认关闭。设置 `ALPHALATTICE_NETWORK_DISABLED=1` 会强制离线。
+- 取数默认关闭。[点名提问](privacy.md#a-question-that-names-its-companies)时例外：只为这一次提问读取所点名称的公开数据。设置 `ALPHALATTICE_NETWORK_DISABLED=1` 会强制离线。
 - 计算始终不联网。
 - 安装时的 `--network` 同意与工作区的授权彼此独立，上述覆盖设置仍会使下载保持离线。
 - 本地导入只接受已持有且固定版本的文件。
@@ -74,7 +74,7 @@ AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留�
 
 向 SEC 的请求每秒最多发起五次，两次发起之间至少间隔 0.2 秒；该限速按每个主机计算，同一进程中的所有客户端共用。另外适用响应与尝试次数的上限、对 429 及服务器错误的延迟重试，以及允许路径的检查。
 
-实时准入需要数据源的同意和工作区的网络授权。否则，Evidence 离线使用其已记录的包。复用的公告无需重新获取。一次审查采用在读取截止日之前已被 SEC 接受的公告。AlphaLattice 不向用户提供的官方文件授予任何许可。
+实时准入需要数据源的同意和工作区的网络授权。点名问到公司披露的内容时，只读取 SEC 的公告目录和财务数据文件，不读取公告正文。否则，Evidence 离线使用其已记录的包。复用的公告无需重新获取。一次审查采用在读取截止日之前已被 SEC 接受的公告。AlphaLattice 不向用户提供的官方文件授予任何许可。
 
 ## 费用与范围 {#cost-and-scope}
 

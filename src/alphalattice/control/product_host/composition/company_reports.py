@@ -1,9 +1,9 @@
 """What the companies a question names have reported: their filings and dated figures, brought from
 the SEC's two public files of each.
 
-The person's yes to SEC filings lets them be read and nothing else does: the yes to a company's
-prices says that no filing is read. They are read on a budget of their own, so a list's figures
-never spend what the reviews of filings were given.
+A question that names a company is the yes to these two files of it (`files_of_a_question`); the
+text of no filing is read here. They are read on a budget of their own, so a list's figures never
+spend what the reviews of filings were given.
 """
 
 from __future__ import annotations
@@ -103,9 +103,10 @@ def bring_reports(
     *,
     through: date,
     clock: Callable[[], datetime],
+    permitted: Callable[[], bool],
 ) -> dict[str, dict[str, object]]:
-    """Bring each company's filings and figures, and tell by symbol what came of it. A company
-    read since the last session closed is told and not read again."""
+    """Bring each company's filings and figures while `permitted`, and tell by symbol what came of
+    it. A company read since the last session closed is told and not read again."""
     told: dict[str, dict[str, object]] = {}
     ciks = None if registry is None else numbers(registry)
     here = history.place(workspace)
@@ -124,7 +125,11 @@ def bring_reports(
             return told | {one.symbol: _why("experience.history_unavailable") for one in owed}
         try:
             transport = workspace_files_transport(
-                workspace, clock=clock, maximum_requests=_REQUESTS, maximum_bytes=_BYTES
+                workspace,
+                clock=clock,
+                maximum_requests=_REQUESTS,
+                maximum_bytes=_BYTES,
+                permitted=permitted,
             )
         except ValueError:
             return told | {one.symbol: _why(NOT_OPEN) for one in owed}

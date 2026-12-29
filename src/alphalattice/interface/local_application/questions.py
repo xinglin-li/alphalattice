@@ -402,7 +402,8 @@ class PersonConfirmation(BaseModel):  # type: ignore[misc]
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     question: str | None = Field(min_length=1, max_length=600)
-    """The one-line question the agent asked. A relay naming only an issued ID may omit it."""
+    """The one-line question the agent asked. A relay naming only an issued ID may omit it, and so
+    does a stop, which the person says unasked (`says_stop`)."""
     words: str = Field(min_length=1, max_length=600)
     """The person's answer, verbatim, never paraphrased."""
     decision_hash: str = Field(pattern=BLAKE3_PATTERN)
@@ -420,6 +421,12 @@ class PersonConfirmation(BaseModel):  # type: ignore[misc]
     them; `question` then holds the registered words."""
 
     def model_post_init(self, context: object, /) -> None:
-        """Require the question's words unless an ID supplies the whole issued question."""
-        if self.question is None and (self.question_id is None or self.question_code is not None):
+        """Require the question's words beside a code, unless an ID alone supplies them; whether
+        a request takes words that name no question at all is the request's own to say."""
+        if self.question is None and self.question_id and self.question_code is not None:
             raise ValueError("person_confirmation.question_missing")
+
+    @property
+    def unasked(self) -> bool:
+        """Whether it names no question: neither its words nor an ID that supplies them."""
+        return self.question is None and self.question_id is None

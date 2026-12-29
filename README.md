@@ -164,7 +164,7 @@ Do last month's biggest gainers keep rising?
 
 AlphaLattice checks what happened 1, 5 or 21 trading days later using data on your computer. It shows the evidence and flags missing or inconclusive results. You can review every attempt.
 
-You can start with a stock question in an empty folder. Ask your agent “How has NVDA done lately?” and approve network access if it needs to fetch prices.
+You can start with a stock question in an empty folder. Ask your agent “How has NVDA done lately?” It reads NVDA’s public prices for that question and answers.
 
 ### Judge a strategy of your own
 
@@ -247,6 +247,7 @@ See the [design principles](docs/public-source/design-principles.md) for details
 ## You stay in charge
 
 - **Initial permission lasts up to 24 hours.** Your first request authorizes AlphaLattice to prepare data, resolve data issues by rule, go online, fetch filings within budget and activate the portfolio. Your agent tells you each step, and a data issue only when it changes the result. Permission ends when the work finishes, is abandoned or times out.
+- **Your question is the permission to look something up.** Name a company, a fund or an index, and AlphaLattice reads its public data for that question alone. [What goes out, and to whom](docs/public-source/privacy.md).
 - **Daily downloads require your consent.** Your agent asks once. Approval lasts until you withdraw it. Default limits are 3 filings per company and 20 MB each, up to 600 filings and 3 GB overall.
 - **A data issue no rule settles is yours to decide when it touches a company you hold or are about to hold.** By default, each update settles up to 10 data issues touching at most 2% of the stocks by rule. Past that, your agent chooses for the other companies while its goal is open. You are also asked when your holdings cannot be checked.
 - **The committee can decline to endorse the entire portfolio** or leave a decision to you. It can’t change the numbers.
@@ -332,7 +333,7 @@ To see the steps of a finished study in MLflow or another OpenTelemetry receiver
 
 **0.3.3 is the current release.** Ask your agent to try up to thirty versions of an idea in one request, on an index, an industry or a list you write; they run with your coding app closed, and each is judged as one of all that were tried. Set limits on one company, one sector, a day's changes and the deepest fall once, and every strategy's trades are held to them. Adopt or drop a finished work in your own words. See the [0.3.3 release notes](docs/public-source/release-notes.md#033).
 
-From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-to-033) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](docs/public-source/upgrading-earlier.md#upgrade-from-0212). From an earlier version, [start in a new folder](docs/public-source/upgrading-earlier.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
+From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-to-033) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
 ## Documentation
 

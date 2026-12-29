@@ -2,20 +2,35 @@
 
 Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
-Your data stays on your computer. This page says what leaves it, when, and how to stop it.
+Your data stays on your computer. This page says what leaves it, to whom, when nothing does, and how to
+turn it all off.
 
 ## Is my data sent anywhere?
 
 Not to us. AlphaLattice sends nothing to its makers, and your workspace, prices, research and backups stay on
 your computer. Two things do leave it:
 
-- **To your agent app's model:** your questions, and what your agent reads to answer them, your positions
-  included. That app's own privacy terms apply.
-- **To the data sources, while the workspace may use the network:** the symbols, companies, dates and search
-  words of each request. The sources are listed under [Downloads and data terms](third-party-and-data.md).
+| What goes out | To whom | When |
+| --- | --- | --- |
+| Your questions, and what your agent reads to answer them, your positions included | Your agent app's model, under that app's own privacy terms | Whenever you talk to your agent |
+| The symbols, companies, dates and search words of a request | The [data sources](third-party-and-data.md), such as Yahoo Finance for prices and the SEC for reported figures and filings | When you ask about a company, a fund or an index by name, and in work you agreed to, such as the daily update |
+
+**When nothing goes to a data source:** when what the answer needs is already on your computer and up to date,
+when a study is worked out, and whenever you have turned the network off.
+
+**To turn it all off,** tell your agent "Turn AlphaLattice's network off", or do it in **Settings**. From then on
+AlphaLattice answers from what is on your computer, until you turn it on again. Your agent app is a program of
+its own: it still talks to its model, and it may search the web by itself.
 
 Installing and upgrading download files from PyPI and GitHub. Anything else is sent only if you set up a
 [trace export](#optional-trace-export) yourself.
+
+### What changed in 0.3.3.1
+
+Up to 0.3.3, AlphaLattice asked you once before it read anything from the network. From 0.3.3.1 on, a question
+that names its companies, funds or indexes is itself the yes to read what is public of those names, for that
+question alone. A workspace whose network you had turned off stays off, and so does one where you
+had answered no to that question.
 
 ## What is kept of your agent's usage
 
@@ -31,7 +46,40 @@ The authenticated workspace binds event identity and scopes session and trial re
 
 ## Workspace network and consent
 
-At first use, your agent asks once, in the product's exact words:
+Three things decide whether AlphaLattice goes to a data source: the question you ask, your yes to work that goes
+on, and your own setting that turns the network off, which stands above both.
+
+### A question that names its companies
+
+Ask how a company, a fund or an index has done, and AlphaLattice reads the daily prices of the names in your
+question from Yahoo without asking first. Ask what a company has reported or filed, or have a company added to
+your data, and it also reads that company's reported figures and its list of filings from the SEC. Neither
+source needs a key.
+
+Two public things may be read beside them: the prices of SPY, the fund that follows the S&P 500, to compare
+with, and the SEC's public list of companies, to find the one you named.
+
+The text of a filing is not read. A review reads it, and asks you before.
+
+If a question names more than twenty companies whose prices are not on your computer, AlphaLattice reads none of
+them and says so.
+
+The answer says in one line what was read, and the record of activity names your question as the ground for it. The permission ends with
+the answer. It is not saved, it opens nothing for a later question, and no daily update or background work runs on
+it. What was read stays on your computer. A later question asks for the days that are missing. After a split or a
+dividend it reads that company's prices again from their first day, since the earlier ones change with it.
+
+Your own setting stands above it. With the network off, the answer says that it is off by your setting and how to
+turn it on. If you stopped the reading of SEC filings alone, prices are still read and reported figures are not.
+`ALPHALATTICE_NETWORK_DISABLED=1` and a research run's offline hold refuse it too.
+
+### What it still asks
+
+Your agent asks before a first use and the daily update, before it prepares a whole list, before helpers read
+filings for you, and before it downloads a model outside a first use. It asks before it uses a source of your own
+or one that needs a key, and before anything of yours is exported or shared.
+
+At first use, it asks once, in the product's exact words:
 
 > May AlphaLattice keep this workspace up to date until you say stop? Each day it downloads new market data and SEC filings, within 3 filings per company, 600 documents and 3 GB overall, and takes the changes an index makes to its own companies, naming them in that day's report and asking you only about an unusual one. Your agent reads the filings with up to three helpers, usually in under 10 minutes, on your own agent plan's usage. You can change any part by saying so, now or later. If you say no, this first use still finishes, asks before any helper reads, and no daily updates follow.
 
@@ -42,6 +90,8 @@ Your relayed yes sets the default SEC acquisition consent, who reads the filings
 A five-minute trial asks no question: your own request for it, such as "Show me a five-minute trial." or "Start the trial.", lets your agent open the network of the trial's own workspace, for its prices and up to 3 SEC filings for each stock it reviews. That lasts until the trial ends, at most 24 hours, and closes by itself. A question about the trial, or a sentence that asks for anything beside it, opens nothing, and the agent asks you. A setting of yours that keeps that network off stands.
 
 An admitted network step reports `network_use`, with `under` naming whose setting allowed it and `words` giving the one-line disclosure. When a network step reports its `under`, activity records the same permission source.
+
+### Turn the network off
 
 Say "Turn AlphaLattice's network off" to your agent, or turn it off in **Settings**. Your stop also blocks SEC acquisition before its next request; a data update already fetching finishes its current stage unless its Task is cancelled. It also turns off the daily update that your yes at the first use turned on. A delegation cannot reopen your setting after that stop. A later change needs your decision again. Earlier inputs, Evidence and activity records remain available. Source and model terms are in [Downloads and data terms](third-party-and-data.md).
 

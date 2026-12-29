@@ -11,6 +11,10 @@ first question. Choose how you work:
 | A terminal, with no agent | [In a terminal](#in-a-terminal) |
 | A workspace you already have | [Upgrading](upgrading.md) |
 
+The plugins of Claude Code and Codex start AlphaLattice through
+[uv](https://docs.astral.sh/uv/getting-started/installation/), a free installer. If you have none, install it
+first and open the app again. The line for a terminal brings uv by itself.
+
 ## Claude Code
 
 Claude Code 2.1.275 or later. Send these three messages, one after another:
@@ -46,7 +50,7 @@ terminal and in the ChatGPT desktop app, not in the IDE extension.
 
 1. The plugin downloads AlphaLattice and Python through uv. Until that is done, an answer says how
    many MB have arrived; send the message again a little later.
-2. Your agent makes the workspace and asks you once whether it may use the network.
+2. Your agent makes the workspace and reads the public data of the companies you named.
 3. It answers your question and gives you the link to the Workbench, the page in your browser that
    shows research, positions and tasks.
 
@@ -89,16 +93,12 @@ questions, in the same folder.
 
 **To stop it:** press Ctrl+C in the terminal where `alphalattice serve` runs.
 
-**To remove it:** stop it, run `uv tool uninstall alphalattice`, then delete the folder you
-started it in. That folder holds your research and its data. To remove the backups and the model
-too, see [Remove AlphaLattice](#remove-alphalattice).
-
 ## When it does not install
 
 | You see | Do this |
 | --- | --- |
 | `uv` is not found | Run the line again. It installs uv first. If it still is not found, install uv and open a new terminal |
-| The Codex session has no AlphaLattice tool | Open a new session in the same folder |
+| The session has no AlphaLattice tool | Install uv if `uv --version` is not found, then open the app again and start a new session in the same folder |
 | Something is missing, or it stopped | Tell your agent: "check my AlphaLattice installation". It finds what is missing and tells you the next step |
 | Another AlphaLattice is already running in this folder | Stop it with Ctrl+C in its terminal, then run `alphalattice serve` again |
 
@@ -111,14 +111,30 @@ Your research stays on your computer until you delete it.
    agent's own notes and settings are in `.alphalattice/user` in your project.
 3. Remove the program with `uv tool uninstall alphalattice`. In Claude Code, open `/plugin` and
    uninstall AlphaLattice there.
-4. Delete the folder you started it in, with its workspace and data folders. Then delete the
-   folders below. **The first one holds every workspace's backups,** so delete it last.
+4. Delete the folder you started it in, with its workspace and data folders.
+5. To clear everything, delete the folders below as well. **The first one holds every workspace's
+   backups,** so delete it last.
 
-| Windows | macOS and Linux | What it holds |
-| --- | --- | --- |
-| `%LOCALAPPDATA%\AlphaLattice` | `~/.local/share/alphalattice` | backups, the model that reads filings, and the data of a workspace started without its own data folder |
-| `%LOCALAPPDATA%\AlphaLatticeCache` | `~/.cache/alphalattice` | caches that AlphaLattice rebuilds when they are missing |
-| `%USERPROFILE%\.alphalattice` | `~/.alphalattice` | where an earlier version noted the place of its model; it may be absent |
+**Backups, the model that reads filings, and the data of a workspace started without its own data
+folder**
 
-A folder you named yourself, with a data folder or backup folder you set in the environment, is
-where you put it.
+```text
+Windows          %LOCALAPPDATA%\AlphaLattice
+macOS, Linux     ~/.local/share/alphalattice
+```
+
+**Caches that AlphaLattice makes again when they are missing**
+
+```text
+Windows          %LOCALAPPDATA%\AlphaLatticeCache
+macOS, Linux     ~/.cache/alphalattice
+```
+
+**Where an earlier version noted the place of its model; it may be absent**
+
+```text
+Windows          %USERPROFILE%\.alphalattice
+macOS, Linux     ~/.alphalattice
+```
+
+If you set a data folder or a backup folder of your own in the environment, delete that one too.

@@ -162,6 +162,9 @@ _UNKEPT: Final = "road.accepted_answer_unkept"
 """A received answer whose key ended, recorded before the road kept accepted answers, whose
 folder no longer holds it and whose owner kept only its digest: refused by name, its way on
 the accepted answer written back to its folder."""
+FILE_IN_THE_WAY: Final = "road.file_in_the_way"
+"""A file in a step's own folder that the step did not write, or that was changed since: refused
+by its name until it is moved out, when the same run goes on."""
 _STALLED: Final = "road.caller_step_owed"
 """A call naming the checkpoint it holds while the road still waits on that caller's own step:
 answered at once with the step, never held for a move only the caller can make."""
@@ -2528,8 +2531,10 @@ def _answer(
         "checkpoint": checkpoint,
         "next_requests": requests,
     }
-    if awaited or _waits_on_its_task(state, checkpoint):
+    in_the_way = checkpoint.get("failure_code") == FILE_IN_THE_WAY  # met again until it is moved
+    if in_the_way or awaited or _waits_on_its_task(state, checkpoint):
         condition = "road.run_after_receipts" if awaited else "road.run_after_its_task"
+        condition = "road.run_after_the_file_is_moved" if in_the_way else condition
         answer["next_templates"] = {
             "run": {"request": requests.pop("run"), "condition": worded(condition)}
         }

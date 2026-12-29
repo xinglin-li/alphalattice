@@ -330,12 +330,13 @@ it does not establish every route and observer combination.
 - *Source:* classic: fail-safe defaults; least privilege.
 - *Adapted:* Workspace consent is bounded; scientific execution stays offline.
 
-Network/providers default closed: admit only a person's version-1 control or a version-2 first-use delegation, which expires on every read without a write; one kernel reader enforces `ALPHALATTICE_NETWORK_DISABLED=1` for tests/probes/product runs except admitted live access or a switch test with local-only guards. Research remains `held_offline` regardless of workspace permission, so an update's network cannot prevent a study.
+Network/providers default closed: admit only a person's version-1 control, a version-2 first-use delegation, which expires on every read without a write, or one call's own asking: a question that names its companies, funds or indexes, twenty at most, admits a shipped source without a key to their public prices, reported figures and list of filings for that call alone (`under: ASKED`). That asking is written nowhere and feeds nothing behind it; the person's own off, their earlier no to a network question and a control that does not read stand above it. One kernel reader enforces `ALPHALATTICE_NETWORK_DISABLED=1` for tests/probes/product runs except admitted live access or a switch test with local-only guards. Research remains `held_offline` regardless of workspace permission, so an update's network cannot prevent a study.
 
 *Held by:*
 `test: tests/unit/workspace_runtime/test_network_access.py::test_anything_but_a_version_one_mapping_with_a_boolean_reads_closed`,
 `test: tests/unit/workspace_runtime/test_network_access.py::test_the_written_control_opens_and_closes_the_network`,
 `test: tests/unit/workspace_runtime/test_network_access.py::test_a_delegated_setting_holds_until_its_end_with_no_write`,
+`test: tests/integration/product_host/composition/test_data_question.py::test_a_question_that_names_a_company_is_the_yes_to_its_prices`,
 `test: tests/integration/research_program/test_program_execution.py::test_a_run_is_held_offline_and_a_plan_over_budget_is_refused_at_plan`, review.
 
 **OP6. Reads remain read-only.**

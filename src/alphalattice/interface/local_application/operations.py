@@ -865,7 +865,10 @@ GRAMMAR: Final[dict[str, Command]] = {
         effect="reads",
     ),
     "NETWORK_ACCESS_SET": Command(
-        "network", "set", "Turns this workspace's network access on or off."
+        "network",
+        "set",
+        "Turns this workspace's network access on, or off by the person's own words alone:"
+        ' `network set --enabled false --person-said "<their words>"`.',
     ),
     "EVIDENCE_CONSENT": Command(
         "evidence-consent",
@@ -1030,15 +1033,15 @@ GRAMMAR: Final[dict[str, Command]] = {
         "experience_statement",
         record_select=True,
         effect="reads",
-        listed="Use for any other figure, by one read-only SELECT: price history, market data, "
+        listed="Use for any other figure, by one SELECT: price history, market data, "
         "revenue, earnings and filings. `data show` lists the views.",
     ),
     "DATA_FETCH": Command(
         "data",
         "fetch",
         "Brings the daily prices, splits and dividends of up to 20 companies no index list here "
-        "holds, by symbol or name, from Yahoo under the workspace's network setting, and each "
-        "company's filings and dated figures from the SEC once the person has agreed to filings; "
+        "holds, by symbol or name, from Yahoo, and each company's list of filings and dated "
+        "figures from the SEC; naming them is the yes, unless the person has the network off; "
         "what is held already is not asked for again.",
         "companies",
     ),

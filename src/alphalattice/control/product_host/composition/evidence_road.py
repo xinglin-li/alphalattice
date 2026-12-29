@@ -44,6 +44,7 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.roads import (
+    FILE_IN_THE_WAY,
     FILING,
     READS_ONLY,
     WAITING,
@@ -825,7 +826,13 @@ def _folder_refusal(
 
 
 def _refused(error: LocalResearchClientError) -> dict[str, Any]:
-    return {"status": "REFUSED", "failure_code": str(error).partition(":")[0], "detail": str(error)}
+    code, place = str(error).partition(":")[0], error.document_location
+    if code == "local_client.bundle_directory_exists" and place is not None:
+        named = f"{place['file']}: {worded(FILE_IN_THE_WAY)}"
+        return worded_refusal(
+            {"status": "REFUSED", "failure_code": FILE_IN_THE_WAY, "detail": named}
+        )
+    return {"status": "REFUSED", "failure_code": code, "detail": str(error)}
 
 
 def _evidence(walk: RoadWalk) -> dict[str, Any] | None:

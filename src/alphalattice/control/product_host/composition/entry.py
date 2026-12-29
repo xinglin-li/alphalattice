@@ -294,15 +294,17 @@ SERVE_DATA_ROOT = "alphalattice-data"
 def _workspace_near(here: Path) -> bool:
     """Whether `here` lies in a workspace, records one, or holds another than the one bare `serve`
     makes: a manifest in the folder or above it, in a folder of it, or in a folder of `workspaces`.
-    A folder that cannot be listed counts as holding one, so nothing is made in it."""
-    named = [here, *here.parents]
+    A folder that cannot be listed counts as holding one, so nothing is made in it, and so does one
+    whose own two names lead elsewhere by a link."""
+    own, named = here / Path(SERVE_WORKSPACE).name, [here, *here.parents]
     try:
+        if any(path.resolve() != path for path in (own, here / SERVE_DATA_ROOT)):
+            return True
         for shelf in filter(Path.is_dir, (here, here / "workspaces")):
             with os.scandir(shelf) as entries:
                 named += [Path(item.path) for item in entries if item.is_dir()]
     except OSError:
         return True
-    own = here / Path(SERVE_WORKSPACE).name
     return (here / RESEARCH_WORKSPACE_RECORD).is_file() or any(
         (folder / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file() for folder in named if folder != own
     )

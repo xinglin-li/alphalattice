@@ -72,9 +72,9 @@ uses it installs with the [install page](docs/public-source/install.md).
 
 The 0.3.3 checkout and wheel use Python 3.14, uv and a browser. A source checkout
 uses locked Node dependencies to build the Workbench.
-From 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](docs/public-source/upgrading-earlier.md#upgrade-from-032) using
+From 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](docs/public-source/upgrading.md#upgrade-to-033) using
 your existing data root and workspace. From releases before 0.2.10,
-[start with a fresh data root and workspace](docs/public-source/upgrading-earlier.md#start-with-fresh-data-on-0210).
+[start with a fresh data root and workspace](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210).
 
 - **Windows:** nothing more.
 - **macOS:** a Mac with Apple silicon and macOS 14 or later, and nothing more. An Intel Mac cannot install it: a

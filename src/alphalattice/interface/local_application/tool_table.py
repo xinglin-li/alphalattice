@@ -99,6 +99,17 @@ _FORM: Final[dict[str, dict[str, Any]]] = {
         "required": False,
         "meaning": ("The `name`, `state` and `reason` of each check reported."),
     },
+    "network_use": {
+        "name": "network_use",
+        "kind": "object",
+        "required": False,
+        "meaning": (
+            "Only where something was read from the network for this question: "
+            "`words`, the one line that says what and from whom, and `under`, "
+            "whose yes it was read by; `ASKED` is the question's own, for this "
+            "call alone."
+        ),
+    },
     "next_requests": {
         "name": "next_requests",
         "kind": "object",
@@ -644,6 +655,7 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
         _FORM["deceives"],
         _FORM["warnings"],
         _FORM["checks"],
+        _FORM["network_use"],
         _FORM["next_requests"],
     ],
     "ANALYZE_FORETELL": [
@@ -686,6 +698,7 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
         _FORM["deceives"],
         _FORM["warnings"],
         _FORM["checks"],
+        _FORM["network_use"],
         _FORM["next_requests"],
     ],
     "ANALYZE_GAP": [
@@ -725,6 +738,7 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
         _FORM["deceives"],
         _FORM["warnings"],
         _FORM["checks"],
+        _FORM["network_use"],
         _FORM["next_requests"],
     ],
     "ANALYZE_LOOK": [
@@ -785,6 +799,7 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
         _FORM["deceives"],
         _FORM["warnings"],
         _FORM["checks"],
+        _FORM["network_use"],
         _FORM["next_requests"],
     ],
     "ANALYZE_RELATE": [
@@ -818,6 +833,7 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
         _FORM["deceives"],
         _FORM["warnings"],
         _FORM["checks"],
+        _FORM["network_use"],
         _FORM["next_requests"],
     ],
 }

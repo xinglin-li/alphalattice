@@ -114,6 +114,9 @@ def test_every_product_text_naming_the_workspace_flag_is_a_kept_full_form() -> N
             "control/product_host/serving.py",
             "serve_profile",
         ): "the launcher's own option",
+        ("control/product_host/composition/entry.py", "serve_defaults"): (
+            "bare `serve` in an empty folder names the workspace it makes there"
+        ),
         ("control/product_host/composition/evidence_authority_setup.py", "<module>"): (
             "its words: the launcher receives only --workspace"
         ),

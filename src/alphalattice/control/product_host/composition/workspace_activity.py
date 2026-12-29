@@ -709,7 +709,15 @@ class WorkspaceActivity:
             started=perf_counter(),
             # The operation owner already admitted the confirmation's relay.
             # HUMAN decisions ignore it and use their canonical direct code.
-            confirmation=(request.person_confirmation if caller != "HUMAN" and relayed else None),
+            # A stop said unasked answers no question.
+            confirmation=(
+                said
+                if caller != "HUMAN"
+                and relayed
+                and (said := request.person_confirmation) is not None
+                and not (said.unasked and said.question_code is None)
+                else None
+            ),
         )
 
         # The agent session and goal the request's client named, read in the request's own

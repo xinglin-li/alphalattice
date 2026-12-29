@@ -218,7 +218,7 @@ use go through `wait_task`: `first-use prepare` run again, `strategy-book contro
 `strategy-book review` and `review continue`. That Codex session needs no approval for them.
 In Codex, `run` and `committee_submit` need no approval of the app either, as the same
 commands need none in its terminal: `tools/list` tells Codex alone that they are additive and
-local. A yes that only you can give, to the network, a data decision, a strategy put to work or
+local. A yes that only you can give, to the workspace's network, a data decision, a strategy put to work or
 a clearing of storage, is still yours: AlphaLattice refuses each from an agent that does not
 send your own words with it, by a tool as by a command. A question a tool's answer puts to you
 carries each answer as a whole call, `on_yes` and `on_no`: the agent fills in your words alone.
@@ -660,7 +660,7 @@ alphalattice research-update plan --package <package> --date <date> --output "<w
 
 `--date` names the entry session for the positions, not the formation session or the last downloaded date. A non-refused plan answer carries `positions_for.trade_date`, `positions_for.as_of_session`, `positions_for.as_of_close_at` and its `reading`: positions entered at that session's open are decided at the preceding session's close. Without `--date`, the plan uses the next session after the latest completed formation close. Invalid or unavailable dates return their own refusal and offered way on; `--date` and `--through` cannot be combined.
 
-`alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A person's setting wins over a delegation; the operator's offline switch and a research run's offline hold win over either.
+`alphalattice network show` reads the effective control. `alphalattice network set --enabled true` and `alphalattice network set --enabled false` change it under the person's decision or a valid first-use delegation. A question that names its companies, funds or indexes needs neither: it reads their public data for itself alone and changes no setting ([Privacy](privacy.md#a-question-that-names-its-companies)). A person's setting wins over a delegation and over such a question; the operator's offline switch and a research run's offline hold win over either.
 
 The first-use opening asks one question, in `ask_now`: may AlphaLattice keep the workspace up
 to date each day, with up to three helpers reading the filings. In an app that starts no

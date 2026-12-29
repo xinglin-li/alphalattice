@@ -36,8 +36,9 @@ AlphaLattice too: see [May a company use it?](https://alphalattice.dev/docs/guid
 
 ## Answer a question {#ask}
 
-Ask in a new folder. The first time, it asks once whether it may use the network. Prices come from
-Yahoo Finance; filings and company figures come from the SEC.
+Ask in a new folder. Naming a company, a fund or an index is enough: AlphaLattice reads what is public of it
+for that question and asks nothing first. Prices come from Yahoo Finance; filings and company figures come
+from the SEC.
 
 Your agent answers in the conversation, with the figures, the days they rest on and what they cannot tell.
 Up to five names are set side by side. A question alone draws no chart. Strategies and positions have pages
@@ -276,7 +277,8 @@ your agent wrote stays as it was written. After the service restarts, you may ha
 ## Where your data stays {#data}
 
 The workspace, prices, research and backups are on your computer. A backup can be restored on another one.
-A new workspace starts with its network closed, each access is recorded and you can close it at any time.
+A question you ask reads the public data of the names in it; a list, a first use and the daily update ask you
+first. Each access is recorded, and you can turn the network off at any time.
 Research can run with the network off, and everything one data source brought can be deleted. A new version
 opens a workspace of 0.2.13 or later as it is. See
 [Data and care](https://alphalattice.dev/docs/guide/handbook/data-and-care.md) and [Privacy](https://alphalattice.dev/docs/guide/handbook/privacy.md).

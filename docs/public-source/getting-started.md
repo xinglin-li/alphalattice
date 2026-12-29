@@ -16,8 +16,8 @@ Ask about any company, fund or index by its name or symbol:
 How has Rocket Lab done this year?
 ```
 
-AlphaLattice makes the workspace, asks once whether it may use the network, brings in the prices and
-answers. There is no list to choose first. An industry, a ranking or a strategy needs a list; the answer
+AlphaLattice makes the workspace, reads that company's public prices and answers. Your question is the yes
+to read them, so nothing is asked first. There is no list to choose first. An industry, a ranking or a strategy needs a list; the answer
 says so and names the first use, which can come later in the same folder.
 
 ## First preparation
@@ -129,9 +129,10 @@ Read the reason, then run the command it gives.
 
 ## Network access
 
-A workspace starts with its network closed. `ALPHALATTICE_NETWORK_DISABLED=1` keeps AlphaLattice offline
-even where the workspace allows access. Research computes offline. Your agent goes to the network only when
-an answer names it as the missing step and your yes covers it; a first use never replaces your own setting.
+A question that names its companies, funds or indexes lets AlphaLattice read what is public of them, for that
+question alone. For anything more, such as a first use, a whole list or the daily update, your agent asks you.
+A first use never replaces your own setting. `ALPHALATTICE_NETWORK_DISABLED=1` keeps AlphaLattice offline
+even where the workspace allows access. Research computes offline.
 [Privacy](privacy.md#workspace-network-and-consent) gives the exact words of consent, what is shown of each
 access and how to stop it.
 
@@ -149,11 +150,7 @@ alphalattice cpu-budget set --cores auto
 
 `show` reports capacity, load and work. `auto` uses processors not already
 busy when work starts; a positive count bounds preparation CPU use without
-changing the calculation. Queue capacity is a separate `--queue` setting.
-The Host sizes its shared catalog's DuckDB pools at startup. Restart the Host
-to apply a changed budget to those pools.
+changing the calculation. Start AlphaLattice again for a changed budget to hold everywhere.
 
-After preparation publishes an input, [Research flows](research-flows.md)
-explains the research choices. [CLI](cli.md) explains answers and continuations,
-and [Third-party data](third-party-and-data.md) describes sources, model packs
-and their terms.
+[Research flows](research-flows.md) explains the research choices, [CLI](cli.md) answers and their next
+steps, and [Third-party data](third-party-and-data.md) the sources, model packs and their terms.

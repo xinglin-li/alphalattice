@@ -495,8 +495,9 @@ def manuscript(
             raise ValueError(f"{source}: missing first-level title")
         front = {"title": title[1]}
     text = text.lstrip("\n")
-    if language == "zh":  # a repository page's own first lines, written for its English reader
-        text = re.sub(r"^(?:Last checked: .*|\[English]\(.*\))\n\n?", "", text, flags=re.M)
+    # A repository page's own first lines: the stamp for who keeps it, and the way to its English.
+    kept = r"Last checked: .*" if language == "en" else r"Last checked: .*|\[English]\(.*\)"
+    text = re.sub(rf"^(?:{kept})\n\n?", "", text, flags=re.M)
     if old:
         return front, legacy_links(text, old, path, routes)
     prefix = re.escape(PUBLIC_SITE + PREFIXES[language])

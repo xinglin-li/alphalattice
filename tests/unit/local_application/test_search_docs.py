@@ -478,6 +478,17 @@ COST = section_at("guide/handbook/third-party-and-data#cost-and-scope", "en")
 THREE = [("command", name) for name in ("strategy judge", "data ask", "backup run")]
 
 
+@pytest.mark.proves("local_application.a_lookup_is_short_and_says_where_else")
+def test_two_lessons_of_one_experience_stand_before_a_page() -> None:
+    """Each has its place once, though both are opened by one name and a page waits behind."""
+    own = [{"lesson": one, "state": "verified", "experience": "e1"} for one in ("Costs.", "Gaps.")]
+    paged = search_docs.PageSearch(_Paged(search_docs.LEADS - 0.1), (COST,), ())
+    told = _told("what did we learn", *THREE, learned=own, pages=paged)
+    assert [one["lesson"] for one in told["learned_here"]] == ["Costs.", "Gaps."]
+    assert "e1" not in told.get("more", ())
+    assert any(one.get("address") == COST for one in told["found"])
+
+
 @pytest.mark.proves("local_application.a_page_leads_an_answer_only_when_it_is_near")
 @pytest.mark.parametrize(
     ("asked", "over", "place"),
@@ -514,7 +525,7 @@ def test_what_a_sentence_names_comes_before_a_page() -> None:
     paged = search_docs.PageSearch(_Paged(3.0), (COST,), ())
     told = _told(f"why {EXPIRED[1]}", EXPIRED, *THREE, pages=paged)
     assert told["found"][0]["refusal"] == EXPIRED[1]
-    network = section_at("guide/handbook/privacy#workspace-network-and-consent", "en")
-    (only,) = _told(network, *THREE, pages=paged)["found"]
-    assert only["address"] == network and len(only["says"]) > 2 * SAID
-    assert only["rest_by_search"].startswith(f"{network} from ")
+    asked = section_at("guide/handbook/privacy#what-it-still-asks", "en")
+    (only,) = _told(asked, *THREE, pages=paged)["found"]
+    assert only["address"] == asked and len(only["says"]) > 2 * SAID
+    assert only["rest_by_search"].startswith(f"{asked} from ")

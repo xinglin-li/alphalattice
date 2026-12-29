@@ -83,6 +83,7 @@ from alphalattice.interface.local_application.goals import (
     target_sessions,
     whole_answers,
 )
+from alphalattice.interface.local_application.host_lookup import question_workspace
 from alphalattice.interface.local_application.mcp_stdio import (
     CONNECTION_WIDTH,
     ConnectionGrant,
@@ -969,6 +970,7 @@ def test_a_question_is_answered_by_the_call_it_offers_with_the_words_filled_in(
     door = tool_lines.Door(live.workspace, live.workspace)
     (asked,) = tool_lines.turned({"person_questions": [offer]}, door)["person_questions"]
     meant = whole_answers(offer)
+    assert {len(requests) for requests in meant.values()} == {1}  # a yes is one call, never parts
     assert meant and "do not ask again" in asked["how"] and "way_on" not in asked
     for answer, requests in meant.items():
         for call, request in zip(asked[answer], requests, strict=True):
@@ -1010,9 +1012,12 @@ def test_a_yes_sent_wrong_is_offered_again_whole_and_then_admitted(
     resources = mcp_stdio._Resources(tmp_path)
 
     def run(command: str, **fields: Any) -> dict[str, Any]:
+        return send(command, fields)
+
+    def send(command: str, fields: dict[str, Any], **beside: Any) -> dict[str, Any]:
         reply = mcp_stdio._command_answer(
             "run",
-            {"command": command, "fields": fields},
+            {"command": command, "fields": fields, **beside},
             live.workspace,
             lambda _: nullcontext(),
             line=run_line,
@@ -1031,6 +1036,33 @@ def test_a_yes_sent_wrong_is_offered_again_whole_and_then_admitted(
         (folder / "goal.json").write_text(json.dumps(goal), encoding="utf-8")
     outside = run("goal open", file=str(tmp_path / "goal.json"))
     assert outside["failure_code"] == tool_lines.CALL_INVALID and "outside" in outside["detail"]
+    sibling, other = tmp_path / "sibling", tmp_path / "other" / "workspaces" / "research"
+    for folder in (sibling, other):
+        folder.mkdir(parents=True)
+        (folder / "goal.json").write_text(json.dumps(goal), encoding="utf-8")
+    (other / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+    for folder in (sibling, other):  # a call names it, and it is still not the project's
+        reply = send("goal open", {"file": str(folder / "goal.json")}, workspace=str(folder))
+        assert reply["failure_code"] == tool_lines.CALL_INVALID and "outside" in reply["detail"]
+    if os.name == "nt":
+        __import__("_winapi").CreateJunction(str(other), str(project / "linked"))
+    else:
+        (project / "linked").symlink_to(other, target_is_directory=True)
+    linked = run("goal open", file="linked/goal.json")
+    assert linked["failure_code"] == tool_lines.CALL_INVALID and "outside" in linked["detail"]
+    assert question_workspace(project) is None  # nor does a question go on in what it leads to
+    borrowed = tmp_path / "borrowed"  # nor in a folder of its own whose record is another's
+    (borrowed / "workspaces" / "mine").mkdir(parents=True)
+    record = borrowed / "workspaces" / "mine" / RESEARCH_WORKSPACE_MANIFEST_NAME
+    with suppress(OSError):  # a Windows account may be let make none
+        record.symlink_to(other / RESEARCH_WORKSPACE_MANIFEST_NAME)
+    assert not record.is_symlink() or question_workspace(borrowed) is None
+    (project / "large.json").write_text("x" * (128 * 1024 + 1), encoding="utf-8")
+    large = run("goal open", file="large.json")
+    assert large["failure_code"] == "local_client.document_too_large"
+    named = tool_lines.settled("goal open", {"file": "large.json"})
+    with pytest.raises(LocalResearchClientError, match="document_too_large"):  # by the first read
+        tool_lines.documents_read("goal open", named, [project])
     opened = run("goal open", file="goal.json", sentence="Do winners go on?")
     assert "failure_code" not in opened, opened
 

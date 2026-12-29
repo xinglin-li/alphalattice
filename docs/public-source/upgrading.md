@@ -4,7 +4,7 @@ Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608
 ## Upgrade to 0.3.3
 
 0.3.3 opens the data and the workspace of 0.2.13 or any later release in place. Earlier
-releases are in [Upgrading from earlier releases](upgrading-earlier.md). An existing workspace
+releases are in [Upgrading from earlier releases](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md). An existing workspace
 keeps the method it was made with, and its next daily update runs as before. The first daily update
 after an upgrade may need a one-time rebuild of derived work.
 
@@ -16,12 +16,12 @@ after an upgrade may need a one-time rebuild of derived work.
    It replaces the older tool. Your folders are not touched.
 4. Start your workspace again, from the folder that holds it. Keep the data folder you used before:
 
-   ```text
-   alphalattice --workspace <workspace> serve
-   ```
+    ```text
+    alphalattice --workspace <workspace> serve
+    ```
 
-   A workspace made by 0.2.10 or later remembers its data folder. For an older one, give the same
-   data folder as before with `--data-root <data-folder>`.
+    A workspace made by 0.2.10 or later remembers its data folder. For an older one, give the same
+    data folder as before with `--data-root <data-folder>`.
 
 If you use Claude Code or Codex with the plugin, the plugin installs its own copy: open `/plugin`
 and update AlphaLattice there, or in Codex run `codex plugin add alphalattice@alphalattice-tools`
@@ -58,7 +58,7 @@ Read its explanation and follow its next step. If the problem remains, write a r
 file in your workspace:
 
 ```text
-alphalattice problem report --output <workspace>/output/report.json
+alphalattice --workspace <workspace> problem report --output "<workspace>/output/report.json"
 ```
 
 Review the whole report before you share it, then [open an issue on GitHub](https://github.com/xinglin-li/alphalattice/issues)

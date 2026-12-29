@@ -781,8 +781,9 @@ def told(
 
     def before_the_page(name: str, placing: Callable[[], None]) -> None:
         """Place what comes before the page's room, which is given up where both do not fit."""
+        waiting = more.count(name)  # two lessons of one experience wait under one name
         placing()
-        if kept and name in more:
+        if kept and more.count(name) == waiting:
             kept.clear()
             placing()
 

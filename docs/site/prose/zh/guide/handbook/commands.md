@@ -1688,7 +1688,7 @@ alphalattice record show 00000102
 
 ### network set
 
-开启或关闭本工作区的网络访问。
+开启本工作区的网络访问，或凭本人的原话将其关闭：`network set --enabled false --person-said "<本人的原话>"`。
 
 - 必填：`--enabled`。
 - 可选：`--person-said`。

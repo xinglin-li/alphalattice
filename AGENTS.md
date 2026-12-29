@@ -43,7 +43,8 @@ question's yes stands: it answers all it asks (the SEC budget, who reads, the ne
 and under it you may send the Evidence install the Host offers, as it stands.
 
 - Network access, except preparation and default SEC acquisition under the first
-  use's delegation.
+  use's delegation, and what a question that names its companies reads of them alone:
+  their public prices, reported figures and list of filings. Ask nothing before one.
   If an Evidence install loses `evidence_setup`, read its offered form and restore
   the exact setup from the original offer; that read changes no issuer or scope.
 - Strategy activation, except under the first use's delegation; deactivation
@@ -211,8 +212,8 @@ If `session_binding` says `BOUND_IN_WORKSPACE`, keep naming `--workspace`.
 Use the [command contract](.agents/skills/alphalattice-research/references/operating.md).
 
 A question about companies or prices by name needs no first use. In a new project run
-`alphalattice --workspace "workspaces/my-research" analyze look RKLB`: it asks once
-about the network and answers. Holdings, or a daily strategy, begin one.
+`alphalattice --workspace "workspaces/my-research" analyze look RKLB`: it reads that
+company's prices and answers. Holdings, or a daily strategy, begin one.
 
 ## Run the first use from the person's sentence
 

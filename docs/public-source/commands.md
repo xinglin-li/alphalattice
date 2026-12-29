@@ -89,7 +89,7 @@ alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY s
 
 ### data fetch
 
-Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo under the workspace's network setting, and each company's filings and dated figures from the SEC once the person has agreed to filings; what is held already is not asked for again.
+Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo, and each company's list of filings and dated figures from the SEC; naming them is the yes, unless the person has the network off; what is held already is not asked for again.
 
 - Required `<companies>`.
 
@@ -1744,7 +1744,7 @@ Performs one remedy the Host offers for an open incident: cancel, recover or re-
 
 ### network set
 
-Turns this workspace's network access on or off.
+Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said "<their words>"`.
 
 - Required `--enabled`.
 - Optional `--person-said`.

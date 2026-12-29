@@ -600,6 +600,12 @@ def test_a_trial_opens_nothing_its_sentence_did_not_ask_for(
             opened = trial.run()
             assert opened["status"] == "BLOCKED", opened
             assert opened["next_action"] == "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
+        elif case == "stopped-before":
+            assert not opened.get("task_id") and "set" not in opened["next_requests"], opened
+            (question,) = opened["person_questions"]
+            access = opened["preparation"]["source_access"]["network_access"]
+            assert (access["decided_by"], opened["detail"]) == (answered, access["detail"])
+            assert question["code"] == "network.workspace_access" and question["question_id"]
         else:
             assert not opened.get("task_id") and "set" in opened["next_requests"], opened
         if case == "no-trial-named":
@@ -1912,6 +1918,82 @@ def test_a_restarted_host_walks_its_road_on_without_admitting_finished_work(
     assert held is not None and held[2] == "briefs", held
     assert _run(second, wait_seconds=1, road_id=stopped["road_id"])["step"] == "briefs"
     assert admitted == [_BOOK, _PREPARATION]
+
+
+def _program_at(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """The release's program in the folder one start of it stands in, as uv gives each start."""
+    from alphalattice.capabilities.domain_contracts import project_layout
+
+    program = (f"C:/uv/archive-v0/{name}/Scripts/alphalattice.exe",)
+    monkeypatch.setattr(project_layout, "bundle_tool_command", lambda: program)
+
+
+@pytest.mark.parametrize("first", ["unanswered", "helpers"])
+@pytest.mark.proves("product_host.a_road_goes_on_in_its_own_folder")
+def test_a_road_goes_on_in_its_own_folder_after_a_restart_and_another_reader(
+    first: str, host: Any, admitted: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Host stops before the person's answer, or after they chose helpers, and starts from
+    another folder; asked again before any answer and again in session, the road goes on."""
+    _program_at(monkeypatch, "one")
+    service = host(workspace_artifacts=True)
+    if first == "helpers":
+        _sub_agents_read(service)
+    asked = _run(service, **_inputs(service, "restart"))
+    assert asked["step"] == "briefs", asked
+    bundles = asked["checkpoint"]["analyst_bundles"]
+    readme = Path(bundles[0]["bundle_directory"]) / "README.md"
+    assert "/one/Scripts/" in readme.read_text("utf-8")
+    service.session.stop()
+
+    _program_at(monkeypatch, "two")
+    service = host(workspace_artifacts=True)
+    waiting = _run(service, wait_seconds=5, road_id=asked["road_id"])
+    assert (waiting["status"], waiting["step"]) == (asked["status"], "briefs"), waiting
+    _execute(service, "ANALYST_READS_SET", analyst_reads_mode="IN_SESSION", analyst_reads_bundles=8)
+    seq = service.session.operations.roads.ledger.checkpoint(  # walked again, as when played
+        asked["road_id"], "REFUSED", "briefs", {"failure_code": "road.step_stopped"}
+    )
+    again = _run(service, road_id=asked["road_id"], road_checkpoint=seq)
+    assert (again["status"], again["step"]) == ("JUDGEMENT", "briefs"), again
+    assert again["checkpoint"]["analyst_bundles"][0]["bundle_directory"] == str(readme.parent)
+    assert "/two/Scripts/" in readme.read_text("utf-8")  # the command starts what runs now
+    assert admitted == [_BOOK, _PREPARATION]
+
+
+@pytest.mark.proves("product_host.a_road_goes_on_in_its_own_folder")
+def test_a_road_finishes_a_half_written_folder_and_names_a_file_not_its_own(host: Any) -> None:
+    """A bundle a stopped write left short is written whole; a changed one is refused by its
+    file's name, kept as it stands, and the refused run is not offered again."""
+    service = host()
+    _sub_agents_read(service)
+    first = _run(service, **_inputs(service, "half"))
+    readme = Path(first["checkpoint"]["analyst_bundles"][0]["bundle_directory"]) / "README.md"
+    whole = readme.read_bytes()
+    ledger = service.session.operations.roads.ledger
+
+    def walked_again() -> dict[str, Any]:
+        stopped = {"failure_code": "road.step_stopped"}
+        seq = ledger.checkpoint(first["road_id"], "REFUSED", "briefs", stopped)
+        return _run(service, road_id=first["road_id"], road_checkpoint=seq)
+
+    readme.write_bytes(whole[: len(whole) // 2])
+    (readme.parent / f".README.md.{'0' * 32}.tmp").write_bytes(b"cut")
+    (readme.parent / "workspace.json").unlink()  # it is written last
+    finished = walked_again()
+    assert finished["status"] == "JUDGEMENT", finished
+    assert readme.read_bytes() == whole
+
+    changed = whole + b"Another reading.\n"
+    readme.write_bytes(changed)
+    refused = walked_again()
+    assert refused["failure_code"] == "road.file_in_the_way", refused
+    assert str(readme) in refused["checkpoint"]["detail"], refused
+    assert not refused["next_requests"] and refused["next_templates"]["run"]["request"], refused
+    assert readme.read_bytes() == changed
+    readme.write_bytes(whole)
+    moved = _run(service, road_id=first["road_id"], road_checkpoint=refused["checkpoint_seq"])
+    assert moved["status"] == "JUDGEMENT", moved
 
 
 @pytest.mark.proves("product_host.a_cancelled_road_ends_cancelled")
