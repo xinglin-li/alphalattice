@@ -45,6 +45,7 @@ src/alphalattice/capabilities/domain_contracts/domain/enums.py
 src/alphalattice/capabilities/domain_contracts/domain/errors.py
 src/alphalattice/capabilities/domain_contracts/domain/models.py
 src/alphalattice/capabilities/domain_contracts/domain/serialization.py
+src/alphalattice/kernel/files/__init__.py
 src/alphalattice/kernel/resources
 src/devtools/architecture
 src/devtools/testing

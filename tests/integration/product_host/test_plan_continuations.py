@@ -1555,23 +1555,36 @@ def test_an_earlier_releases_stopped_day_ends_with_the_next_plan(tmp_path, monke
 
 @pytest.mark.proves("product_host.a_waiting_day_only_others_changed_is_planned_anew")
 @pytest.mark.parametrize(
-    ("state", "own"),
-    [("DEFERRED", "decision_updates"), ("BLOCKED", "score_inputs"), ("RUNNING", None)],
+    ("state", "own"), [("DEFERRED", "decision_updates"), ("BLOCKED", "score_inputs")]
 )
-def test_a_day_whose_own_row_moved_or_that_runs_is_never_ended(tmp_path, monkeypatch, state, own):
+def test_a_day_whose_own_row_moved_is_never_ended(tmp_path, monkeypatch, state, own):
     """Its own strategy put to work anew is the person's to settle, and named."""
     day = _WaitingDay(tmp_path, monkeypatch, state)
     day.meets("put-to-work")
     if own == "decision_updates":
         anew = day.book.model_copy(update={"content_hash": fixture_digest("started anew")})
         day.updates.running = lambda _package, current=True: anew
-    elif own == "score_inputs":
+    else:
         moved = day.plan.bindings[0].model_copy(update={"authority_hash": fixture_digest("other")})
         day.app.scoring._binding = lambda *_: moved
     before = day.task()
-    with pytest.raises(ValueError, match=f"{_MOVED}:{own}$" if own else f"{_MOVED}$"):
+    with pytest.raises(ValueError, match=f"{_MOVED}:{own}$"):
         day.planned()
     assert day.task() == before
+
+
+@pytest.mark.proves("product_host.an_update_under_way_owns_its_plan")
+@pytest.mark.parametrize("change", ["its-list-moved", "put-to-work"])
+def test_an_update_under_way_owns_its_plan(tmp_path, monkeypatch, change):
+    """Asked, and run again, between the move its data stage makes and the Task's own record of
+    it."""
+    day = _WaitingDay(tmp_path, monkeypatch, "RUNNING")
+    day.meets(change)
+    before, answer = day.task(), day.planned()
+    assert answer["update_plan_hash"] == day.plan.content_hash
+    assert answer["in_flight"] == {"task_id": str(day.task_id), "lifecycle": "RUNNING"}
+    sent = day.runs(answer)
+    assert (sent.task_id, sent.joined, day.task()) == (day.task_id, True, before)
 
 
 @pytest.mark.proves("product_host.a_research_update_plan_binds_only_the_fields_it_reads")

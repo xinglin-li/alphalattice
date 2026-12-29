@@ -1215,7 +1215,9 @@ class DecisionAdvancementApplication:
     def _in_flight(self, tasks: list[TaskRecord], package_id: str) -> dict[str, object] | None:
         """The unfinished update that owns the package's plan, named by its Task, one its data stage
         stopped with the stock list still its own included; a later date waits for it to end. One
-        that waits on what only other work has moved is ended, and its day planned anew."""
+        that waits on what only other work has moved is ended, and its day planned anew. One that
+        runs owns the plan whatever moves: its own data stage moves the book before the Task has
+        written that move down."""
         for task in tasks:
             if task.lifecycle in (
                 TaskLifecycle.QUEUED,
@@ -1234,13 +1236,11 @@ class DecisionAdvancementApplication:
                     except ValueError as error:
                         if str(error) not in START_REFUSALS:
                             raise
-                        try:
-                            anew = self._planned_anew(prior, task)
-                        except TaskVersionStale:  # it started, or ended, since it was read
-                            anew = None
-                        if anew is None:
-                            raise
-                        return anew
+                        if task.lifecycle is not TaskLifecycle.RUNNING:
+                            try:
+                                return self._planned_anew(prior, task)
+                            except TaskVersionStale:  # it started, or ended, since it was read
+                                raise error from None
                     owner = {"task_id": str(task.task_id), "lifecycle": task.lifecycle.value}
                     return {**self._plan_body(prior, False), "in_flight": owner}
         return None
@@ -1306,20 +1306,15 @@ class DecisionAdvancementApplication:
             same = stands(registry.tasks()) == stands(tasks) and not another_book()
             return None if same else given
 
-    def _planned_anew(
-        self, plan: DecisionAdvancementPlan, task: TaskRecord
-    ) -> dict[str, object] | None:
+    def _planned_anew(self, plan: DecisionAdvancementPlan, task: TaskRecord) -> dict[str, object]:
         """Plan again the day of a waiting Task whose binding only other work has moved: what it
         kept is taken by content. The Task waits on until the new plan is run, whose admission
-        ends it; one that bound the stock list ends first, its day written with its end. None
-        while that Task still runs.
+        ends it; one that bound the stock list ends first, its day written with its end.
 
         Raises:
             ValueError: The strategy's own row moved, by its name: whether that day is still
                 wanted is for whoever moved it.
         """
-        if task.lifecycle is TaskLifecycle.RUNNING:
-            return None
         if (row := self._own_row_moved(plan)) is not None:
             raise ValueError(f"research_update.binding_changed:{row}")
         given: dict[str, object] = {}
@@ -1712,8 +1707,9 @@ class DecisionAdvancementApplication:
         envelope, goal, workflow = task_contract(plan)
         registry = self.session.task_control_registry
         for task in registry.tasks():
-            if _is_over(task) and (task.input, task.plan) == (envelope, workflow):
-                return CommandAdmission(task.task_id, task.lifecycle.value, joined=False)
+            runs = task.lifecycle is TaskLifecycle.RUNNING  # it may have moved the book itself
+            if (runs or _is_over(task)) and (task.input, task.plan) == (envelope, workflow):
+                return CommandAdmission(task.task_id, task.lifecycle.value, joined=runs)
         self._require(plan)
         duplicate = registry.duplicate_admission(input_envelope=envelope, plan=workflow)
         confirmed = self._confirmed.pop(plan.content_hash, None)

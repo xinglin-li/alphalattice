@@ -1186,8 +1186,17 @@ def test_coming_to_the_same_report_name_together(tmp_path, monkeypatch, pages):
     def unsupported_link(path, target):
         raise OSError(errno.EOPNOTSUPP, "This project volume has no hardlinks", path)
 
+    read, scanned = Path.read_bytes, set()
+
+    def held_once(path):  # a virus scanner opens each new page before its writer reads it again
+        if path.parent == tmp_path / "output" and path.is_file() and path not in scanned:
+            scanned.add(path)
+            raise PermissionError(errno.EACCES, "Another program holds the file", path)
+        return read(path)
+
     monkeypatch.setattr(Path, "open", open_together)
     monkeypatch.setattr(Path, "hardlink_to", unsupported_link)
+    monkeypatch.setattr(Path, "read_bytes", held_once)
 
     def export(text):
         return client.report_page(tmp_path, document, {"goal_id": goal, "html": text})
