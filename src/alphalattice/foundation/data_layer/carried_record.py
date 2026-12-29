@@ -67,7 +67,7 @@ _BROUGHT_DEFINITION: Final = (
         "durable": False,
     },
 )
-_HERE: Final = "e.workspace_id = :workspace"
+_HERE: Final = "+e.workspace_id = :workspace"
 _ARTIFACTS: Final = "(SELECT artifact_id FROM kept_artifact)"
 CARRIED: Final[Mapping[str, str]] = {
     "definition.registered": "e.seq IN (SELECT seq FROM defined)",
@@ -259,7 +259,7 @@ WITH tried AS (
 ), cited (id) AS (
   SELECT f.value FROM event n JOIN event_text x USING (seq), json_each(x.text, '$.lessons') l,
   json_each(l.value, '$.facts') f
-  WHERE n.type = 'review.completed' AND n.workspace_id = :workspace AND l.type = 'object'
+  WHERE n.type = 'review.completed' AND +n.workspace_id = :workspace AND l.type = 'object'
 ), kept_artifact AS (
   SELECT artifact_id, type_id, selection_id, recipe_key FROM artifact
   WHERE trial_id IN (SELECT trial_id FROM tried)
@@ -271,7 +271,7 @@ WITH tried AS (
 ), named (family, name) AS (
   SELECT 'event_type', value FROM json_each(:kinds)
   UNION SELECT 'tag', json_extract(attrs, '$.key') FROM event
-  WHERE type IN ('tag.added', 'tag.removed') AND workspace_id = :workspace
+  WHERE type IN ('tag.added', 'tag.removed') AND +workspace_id = :workspace
   UNION SELECT l.family, l.name FROM definition_lineage l WHERE l.definition_id IN (
     SELECT method_id FROM recipe WHERE recipe_key IN (SELECT recipe_key FROM used)
     UNION SELECT universe_id FROM selection WHERE selection_id IN (SELECT selection_id FROM used)
@@ -288,7 +288,7 @@ WITH tried AS (
 ), starts AS (
   {STARTS.replace("?1", _FILE_METHOD)}
   UNION ALL SELECT seq, 0 FROM event
-  WHERE type = 'trial' AND phase = 'started' AND workspace_id = :workspace
+  WHERE type = 'trial' AND phase = 'started' AND +workspace_id = :workspace
 ), file_counts AS (
   SELECT seq, sum(sum(files)) OVER (ORDER BY seq) AS files FROM starts GROUP BY seq
 )
