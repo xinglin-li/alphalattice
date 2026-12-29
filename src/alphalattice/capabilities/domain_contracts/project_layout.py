@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import filecmp
 import functools
 import importlib.metadata
 import json
@@ -645,11 +646,13 @@ def command_prefix(
     environment: Mapping[str, str] | None = None,
     cwd: Path | None = None,
     action: tuple[str, ...] = (),
-    recover_host: bool = False,
+    tool: bool = False,
 ) -> tuple[str, ...]:
-    """Return the tool-installed command, available in every host's fresh shell, as this
-    process's shell finds it, or the shell whose `environment` and `cwd` a forwarded command
-    carries. A bundled action uses the same installed tool as its role's permission."""
+    """Return the command that starts the running program: its name where this process's shell, or
+    the shell whose `environment` and `cwd` a forwarded command carries, finds that very program
+    by it, else its whole path. Another installation's command may stand on any PATH, and be dead.
+    A bundled action uses the same installed tool as its role's permission, and ``tool`` asks for
+    that tool's command in the shell, whichever program runs."""
     if portable:
         return ("alphalattice",)
     response = RELEASE_ROUTE_COMMANDS.get()
@@ -663,7 +666,35 @@ def command_prefix(
     if launch is None and kind == "uvx":  # a uvx line not repeated: its environment's command
         found = shutil.which("alphalattice", path=search)
         launch = (str(Path(found).absolute()),) if found else None
-    return launch or _tool(values, search, cwd, prefer_tool=recover_host and kind == "checkout")
+    if launch is not None:
+        return launch
+    named = _tool(values, search, cwd)
+    return named if tool else _running(named, search)
+
+
+def own_launcher() -> Path:
+    """Where the running installation's own command stands, beside its interpreter."""
+    name = "alphalattice.exe" if os.name == "nt" else "alphalattice"
+    return Path(sys.executable or "").with_name(name)
+
+
+def _running(named: tuple[str, ...], search: str | None) -> tuple[str, ...]:
+    """`named` where it starts the running program, else that program's own launcher; an
+    installation that has none, as a bare interpreter's, keeps the name."""
+    own = own_launcher()
+    found = shutil.which(named[0], path=search)
+    if not own.is_file() or (found is not None and _same_program(Path(found), own)):
+        return named
+    return (str(own.absolute()),)
+
+
+def _same_program(found: Path, own: Path) -> bool:
+    """Whether a command starts the program `own` does: uv links it on POSIX and copies it on
+    Windows, where the file names its interpreter."""
+    try:
+        return found.samefile(own) or filecmp.cmp(found, own, shallow=False)
+    except OSError:
+        return False
 
 
 class BundleLauncherUnavailable(ValueError):
@@ -689,7 +720,7 @@ def bundle_route_command() -> tuple[str, ...]:
 def bundle_tool_command() -> tuple[str, ...]:
     """Use only the console launcher proved by the serving installation's RECORD."""
     interpreter = Path(sys.executable or "")
-    launcher = interpreter.parent / ("alphalattice.exe" if os.name == "nt" else "alphalattice")
+    launcher = own_launcher()
     if not interpreter.is_absolute() or not interpreter.is_file():
         raise BundleLauncherUnavailable(launcher, "INTERPRETER_UNAVAILABLE")
     try:
@@ -738,18 +769,10 @@ def tool_command() -> tuple[str, ...]:
     return _tool(process_config().public, None, None)
 
 
-def _tool(
-    values: Mapping[str, str], search: str | None, cwd: Path | None, *, prefer_tool: bool = False
-) -> tuple[str, ...]:
-    # A checked-out CLI may be first on PATH. Its recovery should use the tool installation
-    # for both serve and retry when one is present.
-    if (
-        not prefer_tool
-        and "UV_RUN_RECURSION_DEPTH" not in values
-        and shutil.which("alphalattice", path=search)
-    ):
+def _tool(values: Mapping[str, str], search: str | None, cwd: Path | None) -> tuple[str, ...]:
+    if "UV_RUN_RECURSION_DEPTH" not in values and shutil.which("alphalattice", path=search):
         return ("alphalattice",)
-    if prefer_tool or shutil.which("uv", path=search) is not None:
+    if shutil.which("uv", path=search) is not None:
         command = shutil.which("alphalattice", path=str(tool_bin(values, cwd or Path.cwd())))
         if command:
             return (str(Path(command).absolute()),)

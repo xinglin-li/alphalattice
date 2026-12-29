@@ -4,8 +4,12 @@ description: Start AlphaLattice 0.3.3 in a folder the person chooses.
 disable-model-invocation: true
 ---
 
-Resolve these links from this skill's directory in the installed plugin.
-Open [Install and start](../../docs/public-source/install.md) and use its 0.3.3 command
+Call the alphalattice server's `serve_workspace` tool with `workspace: "workspaces/my-research"`.
+It opens the folder and starts AlphaLattice; tell the person its `lives` sentence and give them the
+link. While it is still being installed, send the same call again. A question about a stock, fund or
+index needs none of this: ask it with `look`.
+Where the app lists no such tool, resolve these links from this skill's directory in the installed
+plugin. Open [Install and start](../../docs/public-source/install.md) and use its 0.3.3 command
 for the person's terminal in the chosen folder. If a later detached start
 is refused, take the offered terminal route. Give the person the exact offered
 command when there is no available agent-driven Terminal panel.

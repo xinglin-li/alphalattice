@@ -222,7 +222,7 @@ The server offers every app the same fifteen tools:
 | `lookup` | To find the command for a wish or the way out of a refusal. A command's own words give its fields, what comes back and an example call |
 | `read`, `run` | For any command, by its words and its fields: `read` what reads, `run` what starts, records, changes or exports |
 | `wait_task` | To wait for a Task, or to take a step of several requests that an answer gives |
-| `look`, `compare`, `relate`, `foretell` | For a question about companies and books |
+| `look`, `compare`, `relate`, `foretell` | For a question about companies and books. In a new folder the question opens `workspaces/my-research` by itself, as `data_ask` does |
 | `data_ask` | For any figure one SELECT can give |
 | `workspace_show`, `goal_show`, `research_update_show` | To see where the workspace, a goal or a date stands |
 | `bundle_submit`, `committee_submit` | To hand in a specialist's answer or a committee member's words |
@@ -234,8 +234,7 @@ sends, and is refused what the line is refused. The next steps of an answer are 
 `next_requests`; `to_give` names what is still to fill, and whether you or the person says it.
 A call that names a `workspace` runs, waits and reads its answer back there. Each wait
 and request it makes ends within its `deadline_seconds`.
-What needs a terminal is refused with the line to type: setup, the Host's start outside Codex on
-Windows, `demo`, `script run`, `backup restore`, `plugin library`, `problem report`, `tryout run`, a file the
+What needs a terminal is refused with the line to type: setup, `demo`, `script run`, `backup restore`, `plugin library`, `problem report`, `tryout run`, a file the
 line reads or writes, and a wait of more than 540 seconds. The tools an earlier release listed,
 one for each command of a first use, are still answered.
 A question for the person is still
@@ -247,12 +246,16 @@ and diagnostics appear on stderr. Closing the client's input ends the stdio
 session and releases any pending Host read connection. Task state stays with
 the Host.
 
-For Codex on Windows, `serve_workspace` starts or
-reuses the Host of a workspace inside the folder Codex opened and returns the
-launch line; any other app is given the line to start it. Codex runs its MCP servers outside a turn's sandbox and each command
+In every app, `serve_workspace` starts or
+reuses the Host of a workspace inside the folder the app opened and returns the
+launch line. Its `lives` says how long the Host goes on: where the system lets it leave the app, it
+works on after the app is closed, as one started from a terminal does; where nothing may leave the
+app, and always for Codex on Windows, it stops when the session or the app closes, and the next
+question starts it again. A daily update runs only while a Host works.
+Codex on Windows runs its MCP servers outside a turn's sandbox and each command
 a turn runs inside it, so a Codex session's own `serve` is refused before launch
 and names this tool and its arguments. The server chooses the data root as the
-CLI does, and a Host it starts ends with the Codex session. From a source checkout, an already
+CLI does. From a source checkout, an already
 serving workspace returns `ALREADY_SERVING` with its Workbench link. If the server refuses a start
 because its installation lies inside the project, run the command in its reply from your own
 terminal. Once the project's first use

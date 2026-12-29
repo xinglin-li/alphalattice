@@ -810,7 +810,8 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
     assert counts == ({} if named is None else {f"{named}.count": b"1\n" * launches})
     if case == "claude-code-under-uv":  # the Host names it from the settings and cwd it is sent
         tool = (shutil.which("alphalattice", path=str(console)),)
-        assert cli_invocation.command_prefix() == tool
+        assert cli_invocation.command_prefix(tool=True) == tool
+        assert cli_invocation.command_prefix() == (str(project_layout.own_launcher()),)
         sent = {key: os.environ[key] for key in thin_cli.CLI_ENVIRONMENT if key in os.environ}
         (own := tmp_path / "host" / "cwd").mkdir(parents=True)
         monkeypatch.chdir(own)  # the Host's own directory, where the relative folder is not
@@ -818,7 +819,7 @@ def _agent_session(case: str, request: pytest.FixtureRequest, monkeypatch, tmp_p
             cli_invocation.Call(caller, sent, sys.stdout, sys.stderr)
         )
         try:
-            assert cli_invocation.command_prefix() == tool
+            assert cli_invocation.command_prefix(tool=True) == tool
         finally:
             cli_invocation.CLI_CALL.reset(scope)
     assert not (uv / "starts").exists()

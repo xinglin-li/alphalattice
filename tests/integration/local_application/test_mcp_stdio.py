@@ -20,6 +20,7 @@ from pathlib import Path
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -62,6 +63,7 @@ from alphalattice.interface.local_application.cli_contract import (
     DELIVERY_LOST,
     REQUEST_PROVENANCE,
     RequestProvenance,
+    worded,
 )
 from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
@@ -823,8 +825,8 @@ def test_the_start_answers_each_opening_question_as_the_server_does(
             params = {"_meta": _CLAUDE}
         asked.append((method, params))
     ((_, version),) = package_versions(("alphalattice",))
-    tools = json.loads(install_smoke.release_tools())
-    session = release_boot.Session(io.BytesIO(), version, tools)
+    us, tools = json.loads(install_smoke.release_tools())
+    session = release_boot.Session(io.BytesIO(), version, tools, us)
 
     async def replay() -> None:
         path = tmp_path / "server.log"
@@ -873,6 +875,42 @@ async def _history_of_wait_arguments(wire) -> None:
         ("host.request", ["deadline_seconds", "task_id"]),
         ("cli.call", ["deadline_seconds", "task_id", "unknown"]),
     ]
+
+
+@pytest.mark.parametrize(
+    ("client", "ended", "lives"),
+    [
+        pytest.param("claude-code", 0, "after", id="it-left"),
+        pytest.param("claude-code", 4, "with", id="nothing-may-leave"),
+        pytest.param("codex-mcp-client", 0, "with", id="held-for-codex"),
+    ],
+)
+@pytest.mark.proves("local_application.a_question_opens_its_folder")
+def test_a_question_opens_its_folder_and_says_how_long_the_host_goes_on(
+    client: str, ended: int, lives: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first question makes the workspace; a later one, whose Host has ended, starts it."""
+    starts = []
+
+    def launch(workspace: Path, root: Path | None, **asked: Any) -> tuple[int, str]:
+        starts.append((workspace, root, asked["may_leave"]))
+        workspace.mkdir(parents=True, exist_ok=True)
+        (workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+        return ended, "the launch line"
+
+    monkeypatch.setattr(mcp_stdio, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(mcp_stdio, "serve_held", launch)
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    first = mcp_stdio.opened_by_a_question(None, None, client)
+    again = mcp_stdio.opened_by_a_question(None, None, client)
+    assert first is not None and again is not None
+    own, held = tmp_path.resolve() / "workspaces" / "my-research", client != "claude-code"
+    root = tmp_path.resolve() / "alphalattice-data" if held else None
+    assert starts == [(own, root, not held)] * 2
+    assert str(own) in first["opened"] and "opened" not in again
+    assert first["lives"] == again["lives"] == str(worded(f"host.lives.{lives}_the_app"))
 
 
 def _checkout_serving_reply(tmp_path, monkeypatch):
@@ -1827,10 +1865,12 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
 
     monkeypatch.chdir(tmp_path)
     overview = tool_request("workspace_show", {})
-    unbound = mcp_stdio._request(None, bind, overview, can_serve=True).answer
+    unbound = mcp_stdio._request(None, bind, overview).answer
     assert unbound["failure_code"] == "local_client.workspace_unbound"
     assert "serve_workspace" in unbound["detail"]
-    assert unbound["next_requests"]["serve"]["mcp_tool"]["name"] == "serve_workspace"
+    serve = unbound["next_requests"]["serve"]["mcp_tool"]
+    assert serve["name"] == "serve_workspace"  # with the folder it opens: a call without is refused
+    assert serve["arguments"] == {"workspace": str(tmp_path / "workspaces" / "my-research")}
     # A sentence needs no workspace, and one that does not open takes nothing from its answer.
     asked = "How much could I lose with these positions?"
     bare = mcp_stdio._looked_up(None, bind, asked, served=None)
@@ -1854,19 +1894,18 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
         raise mcp_stdio.LocalResearchClientError("local_client.service_not_running")
         yield
 
-    # The project's recorded workspace is offered to this server's own tool, where it has one. A
-    # workspace the session named keeps the launch line, as a client with no such tool does.
+    # The project's recorded workspace is offered to this server's own tool. A workspace the
+    # session named keeps the launch line.
     assert mcp_stdio._looked_up(named, ended, asked, served=None) == bare
-    refused = mcp_stdio._request(None, ended, overview, can_serve=True).answer
+    refused = mcp_stdio._request(None, ended, overview).answer
     assert refused["failure_code"] == "local_client.service_not_running"
     assert refused["next_requests"]["serve"]["mcp_tool"] == {
         "server": "alphalattice",
         "name": "serve_workspace",
         "arguments": {"workspace": str(named)},
     }
-    for selection, can_serve in ((None, False), (served, True)):
-        launch = mcp_stdio._request(selection, ended, overview, can_serve=can_serve).answer
-        assert "serve" in launch["next_requests"]["serve"]["argv"], launch
+    launch = mcp_stdio._request(served, ended, overview).answer
+    assert "serve" in launch["next_requests"]["serve"]["argv"], launch
     missing = tmp_path / "missing"
     cases = {
         "wait_task": {"task_id": str(uuid4()), "deadline_seconds": 17.25},

@@ -31,7 +31,7 @@ def _line(method: str, key: object = None, **params: Any) -> bytes:
 
 
 def _session() -> release_boot.Session:
-    return release_boot.Session(io.BytesIO(), "9.8.7", TOOLS)
+    return release_boot.Session(io.BytesIO(), "9.8.7", TOOLS, "Ask us first.")
 
 
 def _said(session: release_boot.Session) -> list[dict[str, Any]]:
@@ -325,9 +325,8 @@ def test_an_early_call_is_told_how_far_the_install_is(monkeypatch: pytest.Monkey
 def test_only_codex_is_told_that_an_answer_needs_no_approval(client: str) -> None:
     """The start lists what its server will, the same tools for every app. The hint that admits a
     review's answer unasked is Codex's alone."""
-    session = release_boot.Session(
-        io.BytesIO(), "9.8.7", json.loads(install_smoke.release_tools().decode())
-    )
+    us, listed = json.loads(install_smoke.release_tools())
+    session = release_boot.Session(io.BytesIO(), "9.8.7", listed, us)
     session.take(_line("initialize", 0, clientInfo={"name": client}))
     session.take(_line("tools/list", 1))
     tools = _said(session)[1]["result"]["tools"]

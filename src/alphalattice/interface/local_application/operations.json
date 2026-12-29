@@ -3776,16 +3776,16 @@
   "window_limit": "from 1 to 4096"
  },
  "listed": {
-  "AGENT_ANSWER_SUBMIT": "Use when you hold a review bundle, to hand in the answer it asks for.",
+  "AGENT_ANSWER_SUBMIT": "Use to hand in the answer a review bundle asks for.",
   "ANALYZE_COMPARE": "Use when asked which of several did better, and whether the difference is real.",
   "ANALYZE_FORETELL": "Use when asked how far something may move next, and how sure that is.",
   "ANALYZE_LOOK": "Use when asked how one to five companies or books have done, and how they move.",
   "ANALYZE_RELATE": "Use when asked what a company or book moves with, and whether that has changed.",
   "COMMITTEE_SUBMIT": "Use in the committee, to say your member's stance, reply, ruling or verdict.",
   "DATA_ASK": "Use for any figure one read-only SELECT can give, over what `data show` lists; 1,000 rows at most.",
-  "GOAL_SHOW": "Use to see where the research goal stands and what it still lacks.",
-  "RESEARCH_UPDATE_READBACK": "Use to read a research date's update: its state, and the book it published.",
-  "WORKSPACE_SHOW": "Use first in a session, to see what the workspace holds, runs and waits for."
+  "GOAL_SHOW": "Use to see where the research goal stands and what it lacks.",
+  "RESEARCH_UPDATE_READBACK": "Use to read a research date's update: its state and its book.",
+  "WORKSPACE_SHOW": "Use to see what the workspace holds, runs and waits for."
  },
  "person_only": [
   "ANALYST_READS_SET",

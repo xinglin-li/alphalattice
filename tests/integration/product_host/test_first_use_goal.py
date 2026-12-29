@@ -3956,9 +3956,11 @@ def test_a_held_start_naming_no_workspace_takes_the_projects_own_first_use(
         assert str(workspace) in answer["next_command"]
         # So does the first workspace started there, until a first use is recorded.
         monkeypatch.setattr(mcp_stdio, "serve_held", lambda *_, **__: (0, "started"))
-        begun = mcp_stdio.serve_workspace(named, cwd=release)
+        begun = mcp_stdio.serve_workspace(named, cwd=release, client="codex-mcp-client")
         assert begun["status"] == "STARTED" and begun["next_command"] == answer["next_command"]
-        assert begun["detail"].startswith(codex)  # the tool is a Codex client's alone
+        assert begun["detail"].startswith(codex)  # in its own app's words, as every other's
+        elsewhere = mcp_stdio.serve_workspace(named, cwd=release, client="claude-code")
+        assert elsewhere["detail"].startswith(begins)
         monkeypatch.setattr(serving, "agent_session", lambda _: ("codex", "a-thread"))
         serve(["--workspace", str(release), "--detach"])
         told = mcp_stdio.served_answer(release, status, capsys.readouterr().out)

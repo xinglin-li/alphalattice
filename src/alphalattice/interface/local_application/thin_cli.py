@@ -144,6 +144,10 @@ HOST_HELD_VARIABLE: Final = "ALPHALATTICE_HOST_HELD"
 """Set by a start that holds its Host: the alphalattice MCP server's. A Windows Host it starts
 stays in that server's Job (`spawn.detached`). It chooses only how the Host is spawned: whether a
 start may run at all is the launcher's reading of its own process token."""
+HOST_HELD: Final = "1"
+HOST_HELD_IF_DENIED: Final = "if-denied"
+"""Its two values: the Host is held; or it leaves its caller's Job, and is held only where the
+system lets nothing leave it."""
 
 
 class HostStartOutcome(IntEnum):
@@ -152,6 +156,8 @@ class HostStartOutcome(IntEnum):
     READY = 0
     REFUSED = 2
     REUSED = 3
+    HELD = 4
+    """It serves, held by its caller's Job, which let it not leave (`HOST_HELD_IF_DENIED`)."""
 
 
 # Extra positional arguments and options are opt-in at the same boundary as the command.
@@ -835,6 +841,10 @@ class Opening:
     """Whether this command's own start made it one."""
 
 
+HOST_STARTER: ContextVar[Callable[[Path], HostStartOutcome] | None] = ContextVar(
+    "host_starter", default=None
+)
+"""How this call starts a Host, where the process that answers it may hold one: the MCP server's."""
 OPENING: ContextVar[Opening | None] = ContextVar("workspace_opening", default=None)
 """Set by `cli.main` for a question whose workspace is a new folder (`host_lookup.may_open`)."""
 
@@ -917,6 +927,8 @@ def start_host(workspace: Path) -> HostStartOutcome:
         if attempt in attempts:
             return HostStartOutcome.REFUSED
         attempts.add(attempt)
+    if (start := HOST_STARTER.get()) is not None:
+        return start(workspace)
     command = [
         sys.executable,
         "-m",
@@ -965,12 +977,15 @@ def serve_held(
     port: int = 0,
     resident: bool = False,
     no_resident: bool = False,
+    may_leave: bool = False,
 ) -> tuple[int, str]:
     """Start or reuse `workspace`'s Host as this process's own: the alphalattice MCP server's
     start, which runs outside its agent's sandbox, so the Host never takes a turn's token.
 
     It runs the CLI's own `serve --detach --no-browser` with `HOST_HELD_VARIABLE`, so on Windows
-    the Host stays in this server's Job and ends with it, and returns that launch's exit status
+    the Host stays in this server's Job and ends with it; one that ``may_leave`` goes on after
+    this server, as a terminal's does, and is held only where the system lets nothing leave
+    (`HostStartOutcome.HELD`). It returns that launch's exit status
     and what it printed: the launch line with its key, a reuse, or a typed refusal; a launch
     past `START_SECONDS` is a refusal with nothing printed.
     ``data_root_named`` is the workspace's recorded root, or the one the data-root owner chose
@@ -981,13 +996,14 @@ def serve_held(
     installation: each runs isolated (`-I`: no working directory, user site or `PYTHON*`
     variable), its environment carries no `PYTHON*` variable, and the Host's own spawn names
     the installation's source root alone (`web_launcher._detach`). Nor does an inherited data
-    root reach it: the root is the one named here, or the CLI's own default.
+    root reach a held one: the root is the one named here, or the CLI's own default.
     """
     environment = process_config().child_environment()
     for name in [name for name in environment if name.upper().startswith("PYTHON")]:
         del environment[name]
-    environment.pop(DATA_ROOT_ENV, None)
-    environment[HOST_HELD_VARIABLE] = "1"
+    if not may_leave:
+        environment.pop(DATA_ROOT_ENV, None)
+    environment[HOST_HELD_VARIABLE] = HOST_HELD_IF_DENIED if may_leave else HOST_HELD
     if data_root_named is not None:
         environment[DATA_ROOT_ENV] = str(data_root_named)
     try:

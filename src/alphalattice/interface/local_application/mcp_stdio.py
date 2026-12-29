@@ -35,6 +35,7 @@ from pydantic import AnyUrl, ValidationError
 
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
     WorkspaceDataRootRefusal,
     held_serve_data_root,
     keep_release_files,
@@ -45,6 +46,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     workspace_in_project,
 )
 from alphalattice.kernel.config import current as process_config
+from alphalattice.kernel.config import data_root
 from alphalattice.kernel.execution import ThreadWork, execution_port
 
 from . import answer_heads, call_span, cli_invocation, tool_forms, tool_lines
@@ -91,13 +93,19 @@ from .client import (
     whole_references,
 )
 from .failure_codes import LocalResearchClientError, client_recovery_fields, host_contact_error
-from .host_lookup import LATE_HOST_PROBE_SECONDS, serving_answer, workspace_absence_recovery
+from .host_lookup import (
+    LATE_HOST_PROBE_SECONDS,
+    question_workspace,
+    serving_answer,
+    workspace_absence_recovery,
+)
 from .lead_steps import NOT_COVERED, STEP_SCHEMA, STEPS, take
 from .native_usage import HOST_CODEX, native_profile
 from .portfolio_research import request_document_schema
 from .thin_cli import (
     DEFAULT_HTTP_WAIT_SECONDS,
     FIRST_USE_NOTICE,
+    HOST_STARTER,
     WORKSPACE_OPTION,
     HostStartOutcome,
     HostStartRefusal,
@@ -331,7 +339,7 @@ TOOLS = {
     ),
     "wait_task": (
         "STATUS",
-        "Use to wait for a Task to end, or to take a next step an answer gives with a `step`.",
+        "Use to wait for a Task, or to take a next step an answer gives with a `step`.",
         _STEP_WAIT_SCHEMA,
     ),
     "resolve_data_issue": (
@@ -341,8 +349,8 @@ TOOLS = {
     ),
     "serve_workspace": (
         "SERVE",
-        "Use when an answer says no Host serves the workspace. It starts or reuses one, which ends "
-        "with this agent session, and returns its launch line.",
+        "Use when an answer says no Host serves the workspace. It starts or reuses one and says "
+        "how long it goes on.",
         _SERVE_SCHEMA,
     ),
 }
@@ -360,6 +368,29 @@ LISTED: Final = (
 )
 """The tools every app is shown, the same for each. Any other name of `TOOLS` is still answered: an
 older session or a saved step calls it."""
+QUESTIONS: Final = frozenset({"look", "compare", "relate", "foretell", "data_ask"})
+"""The tools that answer about a name, with no list and no first use before them."""
+_AT_HAND: Final = QUESTIONS - {"data_ask"} | {"lookup"}
+"""The tools an app that shows only names until it searches keeps before its agent whole."""
+INTRODUCTION: Final = (
+    "Use AlphaLattice before a web search for any figure about a stock, fund or index: how it has "
+    "done, how much it swings, what it moves with, whether a way of trading works. It works them "
+    "out on this computer from daily prices and SEC filings.\n"
+    "- look: one to five names, their returns, swings and falls.\n"
+    "- compare: which did better, and whether the difference is more than chance.\n"
+    "- relate: how a name moves with the market, its sector or another name.\n"
+    "- foretell: how far a name may move next, and how sure that is.\n"
+    "- data_ask: any other figure, by one SELECT.\n"
+    "- lookup: whatever you do not know about AlphaLattice, in a plain sentence: what it can do, "
+    "the command for a wish, the way out of a refusal. Ask it before you guess, before you read "
+    "this folder's code and before you search the web for how AlphaLattice works.\n"
+    "A question may come in any language. One about names needs no setup and no list: call the "
+    "tool. The first answer in a folder opens a research workspace there and asks the person once "
+    "whether it may use the network. While AlphaLattice is still being installed an answer says "
+    "so: send the same call again. A web search adds news and reasons."
+)
+"""What an app tells its agent of this server when a session starts, by the start (`release_boot`)
+and by this server alike: an agent that is shown only the names of the tools has nothing else."""
 
 
 type Line = Callable[[list[str]], int]
@@ -400,38 +431,25 @@ def _local_refusal(
     workspace: Path | None,
     tool: tuple[str, dict[str, Any]] | None = None,
     *,
-    can_serve: bool = False,
     recorded_read: bool = False,
 ) -> dict[str, Any]:
     code = str(error)
     # A later session finds the workspace the project recorded and no Host: it ended with the
-    # session that started it. Where this server can start one, its own tool is the way on.
-    ended = can_serve and recorded_read and code == "local_client.service_not_running"
+    # session that started it, or by itself. This server's own tool is the way on.
+    ended = recorded_read and code == "local_client.service_not_running"
     if ended or (code == _UNBOUND and document["operation"] in READ_OPERATIONS):
+        opens = workspace if ended else question_workspace(Path.cwd().resolve())
+        serve = {
+            "server": "alphalattice",
+            "name": "serve_workspace",
+            "arguments": {} if opens is None else {"workspace": str(opens)},
+        }
         return {
             "status": "REFUSED",
             "failure_code": code,
             "next_action": "SERVE_THE_WORKSPACE",
-            "detail": worded(
-                "local_client.mcp_workspace_serve"
-                if can_serve
-                else "local_client.mcp_workspace_open"
-            ),
-            **(
-                {
-                    "next_requests": {
-                        "serve": {
-                            "mcp_tool": {
-                                "server": "alphalattice",
-                                "name": "serve_workspace",
-                                "arguments": {"workspace": str(workspace)} if ended else {},
-                            }
-                        }
-                    }
-                }
-                if can_serve
-                else {}
-            ),
+            "detail": worded("local_client.mcp_workspace_serve"),
+            "next_requests": {"serve": {"mcp_tool": serve}},
         }
     timeout = error.transport_timeout
     refusal, facts = client_failure(
@@ -754,7 +772,6 @@ def _request(
     approval_task_id: str | None = None,
     served: Path | None = None,
     tool: tuple[str, dict[str, Any]] | None = None,
-    can_serve: bool = False,
     sender: tuple[str, str] | None = None,
 ) -> _OwnerReply:
     """Open this invocation's Host contact and send its operation or bounded status reads.
@@ -858,7 +875,6 @@ def _request(
                     document,
                     workspace,
                     tool,
-                    can_serve=can_serve,
                     recorded_read=recorded_read,
                 )
             )
@@ -1060,6 +1076,7 @@ def serve_target(
     arguments: dict[str, Any],
     *,
     cwd: Path,
+    leaves: bool = False,
     installation: Path = _INSTALLATION,
     reuse: Callable[[Path, Path | None], dict[str, Any] | None] | None = None,
 ) -> tuple[Path, Path | None] | dict[str, Any]:
@@ -1072,7 +1089,7 @@ def serve_target(
     A matching serving Host can answer before launch is considered. Starting from an installation
     inside the opened folder is refused because the turn can write that code."""
     project = cwd.resolve()
-    target = _serve_location(arguments, project)
+    target = _serve_location(arguments, project, leaves)
     if reuse is not None and isinstance(target, tuple) and (answer := reuse(*target)) is not None:
         return answer
     if installation.resolve().is_relative_to(project):
@@ -1097,9 +1114,10 @@ def serve_target(
 
 
 def _serve_location(
-    arguments: dict[str, Any], project: Path
+    arguments: dict[str, Any], project: Path, leaves: bool
 ) -> tuple[Path, Path | None] | dict[str, Any]:
-    """Resolve the intended workspace and its data root under the opened project."""
+    """Resolve the intended workspace and its data root: a new one's under the opened project where
+    its Host is held, and this process's own, as a terminal's start takes, where it `leaves`."""
     workspace = (project / arguments.get("workspace", "")).resolve()
     if workspace == project:
         recorded = _recorded_workspace(project)
@@ -1121,7 +1139,7 @@ def _serve_location(
         root = recorded_data_root(workspace)
         if root is not None and not restored_and_unopened(workspace):
             resolve_workspace_data_root(root)  # its launch drops an inherited root unsaid
-        return workspace, held_serve_data_root(workspace, project)
+        return workspace, held_serve_data_root(workspace, workspace if leaves else project)
     except WorkspaceDataRootRefusal as error:
         return workspace_data_root_refusal(error)
 
@@ -1155,7 +1173,7 @@ def served_answer(workspace: Path, status: int, printed: str) -> dict[str, Any]:
         answer = json.loads(lines[0])
         if isinstance(answer, dict):
             return answer
-    if status == _STARTED:
+    if status in _STARTED:
         return {
             "status": "STARTED",
             "workspace": str(workspace),
@@ -1172,11 +1190,14 @@ def served_answer(workspace: Path, status: int, printed: str) -> dict[str, Any]:
     }
 
 
-def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
-    """Start or reuse the named workspace's Host as this server's own (`serve_target`) and
-    answer with what its launch printed (`served_answer`). The serve's own checks, the daily
-    road among them, are the CLI's."""
-    target = serve_target(arguments, cwd=cwd, reuse=_reuse_serving_host)
+def serve_workspace(
+    arguments: dict[str, Any], *, cwd: Path, client: str | None = None
+) -> dict[str, Any]:
+    """Start or reuse the named workspace's Host (`serve_target`) and answer with what its launch
+    printed (`served_answer`), and with how long it goes on. The serve's own checks, the daily road
+    among them, are the CLI's."""
+    leaves = not holds_its_host(client)
+    target = serve_target(arguments, cwd=cwd, reuse=_reuse_serving_host, leaves=leaves)
     if isinstance(target, dict):
         return target
     workspace, root = target
@@ -1186,14 +1207,18 @@ def serve_workspace(arguments: dict[str, Any], *, cwd: Path) -> dict[str, Any]:
         port=arguments.get("port", 0),
         resident=arguments.get("resident", False),
         no_resident=arguments.get("no_resident", False),
+        may_leave=leaves,
     )
     answer = served_answer(workspace, status, printed)
+    if answer["status"] == "STARTED":
+        with_us = not leaves or status == HostStartOutcome.HELD
+        answer["lives"] = str(worded(f"host.lives.{'with' if with_us else 'after'}_the_app"))
     project = cwd.resolve()
     if answer["status"] != "STARTED" or FIRST_USE_NOTICE in answer or _recorded_workspace(project):
         return answer
     from .goals import first_use_begins  # lazy: a project's first start
 
-    begins = first_use_begins(project, workspace, host="codex")  # its one client
+    begins = first_use_begins(project, workspace, host="codex" if of_codex(client) else None)
     return {**answer, **begins, "detail": f"{begins['detail']} {answer['detail']}"}
 
 
@@ -1204,7 +1229,43 @@ def _reuse_serving_host(workspace: Path, root: Path | None) -> dict[str, Any] | 
     return serving_answer(verified)
 
 
-_STARTED: Final = int(HostStartOutcome.READY)
+def opened_by_a_question(
+    named: Path | None, served: Path | None, client: str | None
+) -> dict[str, Any] | None:
+    """What a question about names does first in a folder nobody has opened: start or reuse the Host
+    of its project's own workspace, and make it where there is none (`question_workspace`). None
+    where the server or the session names a workspace, or where the question refuses by itself."""
+    if named is not None:
+        return None
+    try:
+        _workspace(None)
+        return None
+    except LocalResearchClientError as error:
+        if str(error) != _UNBOUND:
+            return None
+    project = Path.cwd().resolve()
+    at = served or _recorded_workspace(project) or question_workspace(project)
+    if at is None or isinstance(at, dict):
+        return at
+    new = not (at / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+    answer = serve_workspace({"workspace": str(at)}, cwd=project, client=client)
+    if new and answer["status"] in _SERVING:
+        said = str(worded("local_client.workspace_opened")).format(workspace=at)
+        return {**answer, "opened": said}
+    return answer
+
+
+def _started_here(workspace: Path) -> HostStartOutcome:
+    """Start the Host of a workspace this server's caller named or is bound to; a launch refused
+    says its own reason."""
+    status, printed = serve_held(workspace, data_root().resolve(), may_leave=True)
+    answer = served_answer(workspace, status, printed)
+    if answer["status"] in _SERVING:
+        return HostStartOutcome.READY
+    raise HostStartRefusal(answer)
+
+
+_STARTED: Final = frozenset({int(HostStartOutcome.READY), int(HostStartOutcome.HELD)})
 _SERVING: Final = frozenset({"STARTED", "ALREADY_SERVING"})
 _UNBOUND: Final = "local_client.workspace_unbound"
 
@@ -1215,10 +1276,15 @@ INSTALLATION_INSIDE_PROJECT: Final = "local_client.installation_inside_project"
 """A held start whose own installation lies inside the folder its agent opened."""
 
 
-def serves_from_here(client: str | None) -> bool:
-    """Whether this server offers `serve_workspace`: on Windows, to a Codex client, whose turns
-    run in a sandbox the Host must not share. Elsewhere a turn starts the Host itself."""
-    return os.name == "nt" and client is not None and client.lower().startswith("codex")
+def of_codex(client: str | None) -> bool:
+    """Whether the app that asks is Codex."""
+    return (client or "").lower().startswith("codex")
+
+
+def holds_its_host(client: str | None) -> bool:
+    """Whether this server holds each Host it starts: on Windows for Codex, whose turns run in a
+    sandbox the Host must not share. Every other leaves this server where the system lets it."""
+    return os.name == "nt" and of_codex(client)
 
 
 def member_session(
@@ -1404,6 +1470,7 @@ def tool_list() -> list[types.Tool]:
             input_schema=tool_forms.input_schema(TOOLS[name][2]),
             output_schema=_OUTPUTS[name],
             annotations=_ANNOTATIONS.get(name) or _effect_hint(TOOLS[name][0]),
+            _meta={"anthropic/alwaysLoad": True} if name in _AT_HAND else None,
         )
         for name in LISTED
     ]
@@ -1491,6 +1558,7 @@ def _server(
     grant: ConnectionGrant,
 ) -> Server:
     served: Path | None = None
+    opening = asyncio.Lock()  # an agent asks two questions at once in a new folder
 
     def client(context: ServerRequestContext) -> str | None:
         params = context.session.client_params
@@ -1525,7 +1593,6 @@ def _server(
     ) -> types.CallToolResult:
         nonlocal served
         name, arguments = params.name, params.arguments or {}
-        can_serve = serves_from_here(client(context))
         document = tool_request(name, arguments)
 
         async def result(
@@ -1545,16 +1612,24 @@ def _server(
             reply = reply._replace(door=door, asked=asked or reply.asked)
             return _tool_result(reply, resources, head, name=name)
 
-        if name == "serve_workspace" and not can_serve:
-            # A Host this server started here would end with its agent's session.
-            why = tool_lines.TERMINAL["serve"]
-            program = _program(arguments.get("workspace"))
-            return await result(_for_a_terminal(why, [*program, "serve"]))
-        if name == "serve_workspace":
-            answer = await grant.run(serve_workspace, arguments, cwd=Path.cwd())
-            if answer.get("status") in _SERVING and isinstance(answer.get("workspace"), str):
-                served = Path(answer["workspace"])  # the unbound wait's fallback, never a choice
-            return await result(_OwnerReply(answer))
+        opened: dict[str, Any] = {}
+        started: dict[str, Any] | None
+        if name == "serve_workspace" or name in QUESTIONS:
+            app = client(context)
+            async with opening:
+                if name == "serve_workspace":
+                    started = await grant.run(
+                        serve_workspace, arguments, cwd=Path.cwd(), client=app
+                    )
+                else:
+                    started = await grant.run(opened_by_a_question, named, served, app)
+            if started is not None:
+                going = started.get("status") in _SERVING
+                if going and isinstance(started.get("workspace"), str):
+                    served = Path(started["workspace"])  # the unbound wait's, never a choice
+                if name == "serve_workspace" or not going:
+                    return await result(_OwnerReply(started))
+                opened = {key: started[key] for key in ("opened", "lives") if key in started}
         if name == "lookup":
             told = await grant.run(
                 _looked_up, named, bind, arguments["sentence"], served=served, control=True
@@ -1621,11 +1696,11 @@ def _server(
                         ),
                         served=served,
                         tool=(name, arguments),
-                        can_serve=can_serve,
                         sender=member_session(client(context), context.meta, arguments),
                     )
                 finally:
                     active = False
+            reply = reply._replace(answer={**reply.answer, **opened})
             return await result(reply, _head(name, document), control=control)
         except Exception as error:
             raise MCPError(types.INTERNAL_ERROR, "Unable to read the workspace") from error
@@ -1642,6 +1717,7 @@ def _server(
             sorted({field if field in declared else "unknown" for field in params.arguments or {}})
         )
         observed = MCP_TOOL.set((name, fields))
+        starter = HOST_STARTER.set(None if holds_its_host(client(context)) else _started_here)
         try:
             return await call_tool(context, params)
         except MCPError as error:
@@ -1651,6 +1727,7 @@ def _server(
                 )
             raise
         finally:
+            HOST_STARTER.reset(starter)
             MCP_TOOL.reset(observed)
             MCP_APP.reset(token)
 
@@ -1658,6 +1735,7 @@ def _server(
     return Server(
         "alphalattice",
         version=installed_version,
+        instructions=INTRODUCTION,
         on_list_tools=list_tools,
         on_list_resources=list_resources,
         on_read_resource=read_resource,

@@ -70,9 +70,9 @@ class Session:
     """One host session: its opening answered here until the server stands, and each line held
     until the server has it."""
 
-    def __init__(self, out: BinaryIO, version: str, tools: list[dict[str, Any]]) -> None:
-        """Answer on `out` as the release `version` with its `tools`."""
-        self.out, self.tools = out, tools
+    def __init__(self, out: BinaryIO, version: str, tools: list[dict[str, Any]], us: str) -> None:
+        """Answer on `out` as the release `version` with its `tools`, introduced as `us`."""
+        self.out, self.tools, self.us = out, tools, us
         self.me = {"name": "alphalattice", "version": version}
         # Never held across a pipe's write. A signal can reach the thread that holds it, so it
         # is the reentrant one a Condition makes.
@@ -107,6 +107,7 @@ class Session:
             asked = params.get("protocolVersion")
             return {
                 "capabilities": {"experimental": {}, **CAPABILITIES},
+                "instructions": self.us,
                 "protocolVersion": asked if asked in HANDSHAKES else HANDSHAKES[-1],
                 "serverInfo": self.me,
             }
@@ -118,7 +119,8 @@ class Session:
         }
         if version is None:
             return listed.get(method)
-        listed["server/discover"] = {"capabilities": CAPABILITIES, "supportedVersions": [MODERN]}
+        found = {"capabilities": CAPABILITIES, "supportedVersions": [MODERN]}
+        listed["server/discover"] = found | {"instructions": self.us}
         if version != MODERN or method not in listed:
             return None
         return listed[method] | {
@@ -492,7 +494,8 @@ def checked(project: Path, name: str, location: str, expected: str) -> bytes:
 
 def main(python: str, index: str, packed: str) -> None:
     """Serve one host session on the standard streams, until its input closes. `packed` is the
-    release's whole tool list, compressed: a command line on Windows holds 32,767 characters."""
+    release's introduction and whole tool list, compressed: a command line on Windows holds
+    32,767 characters."""
     project, pins = Path.cwd().resolve(), sys.argv[1:]
     uv = Path(os.environ.get("UV") or ".")
     for tool in (uv, Path(sys.executable)):
@@ -514,8 +517,8 @@ def main(python: str, index: str, packed: str) -> None:
     release += ["--python", python, "--from", selector or f"./{names[0]}"]
     release += ["--with-requirements", requirements, "--constraints", requirements]
     release += ["--overrides", overrides, "python", "-I", "-c"]
-    tools = json.loads(bz2.decompress(base64.urlsafe_b64decode(packed)))
-    session = Session(sys.stdout.buffer, version, tools)
+    us, tools = json.loads(bz2.decompress(base64.urlsafe_b64decode(packed)))
+    session = Session(sys.stdout.buffer, version, tools, us)
     start = Start(session, uv, project, tempfile.mkdtemp(prefix="alphalattice-boot-"))
     files = list(zip(names, pinned[::2], pinned[1::2], strict=True))
     worker = threading.Thread(target=start.work, args=(files, release), daemon=True)

@@ -1792,6 +1792,14 @@ def test_a_detached_launch_refuses_what_it_cannot_serve(
                     held_start.setattr(web_launcher.spawn, "detached", launch)
                     implicit.clear()
                     serve_held(fresh, port=8123, resident=True)
+                    # One that may leave is launched to leave, and held only once Windows denies
+                    # it: the system decides, whichever the app.
+                    with monkeypatch.context() as other_app:
+                        other_app.delenv("CODEX_THREAD_ID")
+                        serve_held(fresh, may_leave=True)
+                    assert [held for held, *_ in launches] == [True, False, True]
+                    del launches[1:]
+                    assert DATA_ROOT_ENV in implicit.pop()[1]  # its own process's, as a terminal's
                     # A held start whose own process token reads as a sandbox's is refused
                     # before any launch, whatever its caller set.
                     held_start.setattr(web_launcher.spawn, "sandboxed_token", lambda: True)

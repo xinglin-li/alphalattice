@@ -1452,8 +1452,9 @@ OFF_PATH: Final = "setup.tool.command"
 
 
 def tool_setup() -> dict[str, Any]:
-    """Only an absent launcher needs installation; an off-PATH launcher remains executable."""
-    prefix = cli_invocation.command_prefix()
+    """Only an absent launcher needs installation; an off-PATH launcher remains executable. It is
+    the tool a specialist's shell and permission name, never the program that happens to run."""
+    prefix = cli_invocation.command_prefix(tool=True)
     if shutil.which(prefix[0], path=fresh_path()) is not None:
         return {
             "present": True,

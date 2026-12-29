@@ -10,9 +10,13 @@ from uuid import UUID
 import pytest
 from mcp import MCPError
 
-from alphalattice.capabilities.domain_contracts.project_layout import record_research_workspace
+from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
+    record_research_workspace,
+)
 from alphalattice.interface.local_application import mcp_stdio
 from alphalattice.interface.local_application.cli_contract import command_table, tool_name
+from alphalattice.interface.local_application.host_lookup import question_workspace
 from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
 from tests._support.identity_fixtures import fixture_digest
 
@@ -220,15 +224,15 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     assert tool_request("book_export", whole)["operation"] == "EXPERIMENT_DELIVERY_EXPORT"
 
     # The start and a review's answer declare themselves additive and local, so Codex admits
-    # each with no approval of its own. It starts a Host for a Windows Codex client alone.
+    # each with no approval of its own. It holds the Host of a Windows Codex client alone.
     for name in ("serve_workspace", *mcp_stdio.ANSWERS):
         hint = mcp_stdio._ANNOTATIONS[name]
         assert (hint.destructive_hint, hint.open_world_hint) == (False, False)
     windows = os.name == "nt"
-    assert mcp_stdio.serves_from_here("codex-mcp-client") is windows
-    assert not any(mcp_stdio.serves_from_here(client) for client in ("claude-code", None))
+    assert mcp_stdio.holds_its_host("codex-mcp-client") is windows
+    assert not any(mcp_stdio.holds_its_host(client) for client in ("claude-code", None))
     monkeypatch.setattr(mcp_stdio, "os", SimpleNamespace(name="posix"))
-    assert not mcp_stdio.serves_from_here("codex-mcp-client")
+    assert not mcp_stdio.holds_its_host("codex-mcp-client")
 
     # It serves only a workspace inside the opened folder, with the root the data-root owner
     # gives a new one; a bound one keeps its own.
@@ -314,3 +318,18 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     own = {"status": "REFUSED", "failure_code": "local_web.service_not_started"}
     assert mcp_stdio.served_answer(workspace, 2, json.dumps(own)) == own
     assert mcp_stdio.served_answer(workspace, 2, "")["next_action"] == "READ_THE_HOST_LOG"
+
+
+@pytest.mark.proves("local_application.a_question_chooses_among_no_workspaces")
+def test_a_question_goes_to_the_one_workspace_that_stands_and_chooses_among_none(
+    tmp_path: Path,
+) -> None:
+    """Of several the agent names one; in a folder of anything else nothing is made."""
+    for number, name in enumerate(("mine", "workspaces/other")):
+        (tmp_path / name).mkdir(parents=True)
+        (tmp_path / name / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+        assert question_workspace(tmp_path) == (None if number else tmp_path / name)
+    kept = tmp_path / "kept"
+    (kept / "workspaces" / "my-research").mkdir(parents=True)
+    (kept / "workspaces" / "my-research" / "thesis.docx").touch()
+    assert question_workspace(kept) is None

@@ -270,7 +270,7 @@ def test_a_later_session_starts_the_server_with_the_network_away(
 
     def start() -> release_boot.Start:
         seen.clear()
-        session = release_boot.Session(io.BytesIO(), "9.8.7", [])
+        session = release_boot.Session(io.BytesIO(), "9.8.7", [], "")
         folder = tempfile.mkdtemp(dir=tmp_path)
         started = release_boot.Start(session, tmp_path / "uv.exe", project, folder)
         monkeypatch.setattr(started.ended, "wait", lambda seconds: seen.append("wait"))

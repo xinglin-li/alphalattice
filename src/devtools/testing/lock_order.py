@@ -49,6 +49,7 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "._backup_lock",
         "foundation.data_layer.history_runtime._lifecycle",
         "foundation.data_layer.history_runtime._opening",
+        "interface.local_application.mcp_stdio._server.opening",
     ),
     "one change of a Goal, a review, a trial or a schedule at a time, which reads and records it": (
         "control.product_host.composition.answer_turns.bounded_answer_turn.turn",

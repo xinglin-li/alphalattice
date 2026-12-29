@@ -7237,6 +7237,24 @@
         "en": "It closes after {minutes} minute unread; Ctrl-C closes it now."
       }
     },
+    "host.lives.after_the_app": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "AlphaLattice goes on working on this computer after this app is closed, and stops by itself when it has nothing to do. The next question starts it again.",
+        "zh-CN": "关闭这个应用后，AlphaLattice 仍会在本机继续工作，没有任务时自动停止；下次提问时会重新启动。"
+      }
+    },
+    "host.lives.with_the_app": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "AlphaLattice stops when this session or this app closes, since the app lets nothing it starts go on after it. The next question, in any session here, starts it again. A daily update runs only while it works.",
+        "zh-CN": "关闭这个会话或这个应用时，AlphaLattice 会随之停止，因为这个应用不允许它启动的程序在关闭后继续运行。之后在这里的任何会话中提问，都会重新启动它。每日更新也只在它工作期间进行。"
+      }
+    },
     "host.idle": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
@@ -7630,8 +7648,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once with a command of `analyze` or `data`, `analyze look <symbol>` for one, and name `workspaces/my-research`: it opens the workspace, puts one question to the person, whether it may use the network, and answers. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.",
-        "zh-CN": "没有记录研究工作区的文件夹是一个新文件夹，并没有缺少什么：不要去找旧的工作区或别的文件夹。按名称问公司或价格，不需要名单，也不需要首次使用：直接用 `analyze` 或 `data` 的命令提问，例如 `analyze look <代码>`，并指明 `workspaces/my-research`，它会打开工作区并作答。要持仓，或要每天运行的策略，才是首次使用：用本人的原话和所说的日期运行 `first-use prepare`。复核要把答复写在这个文件夹里，所以只能读的会话无法完成它：开始前先说明这一点，不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
+        "en": "A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once: `look`, `compare`, `relate`, `foretell` and `data_ask`, of the alphalattice server's tools, open `workspaces/my-research`, put one question to the person, whether it may use the network, and answer. Where your app lists no such tool, `analyze look <symbol>` that names this workspace does the same. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. The review writes its answers in this folder, so a session that can only read cannot finish it: say so before you begin, ask for no change of permission, and where a step cannot go on, stop and name it.",
+        "zh-CN": "没有记录研究工作区的文件夹是一个新文件夹，并没有缺少什么：不要去找旧的工作区或别的文件夹。按名称问公司或价格，不需要名单，也不需要首次使用：直接提问即可：alphalattice 服务的 `look`、`compare`、`relate`、`foretell` 和 `data_ask` 工具会打开 `workspaces/my-research`，就是否可以使用网络问本人一次，然后作答。应用没有列出这些工具时，用指明这个工作区的 `analyze look <代码>`，效果相同。要持仓，或要每天运行的策略，才是首次使用：用本人的原话和所说的日期运行 `first-use prepare`。复核要把答复写在这个文件夹里，所以只能读的会话无法完成它：开始前先说明这一点，不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
       },
       "description": "What a folder with no recorded research workspace means, for the server's answer and the research Skill."
     },
@@ -7640,8 +7658,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once with a command of `analyze` or `data`, `analyze look <symbol>` for one, and name `workspaces/my-research`: it opens the workspace, puts one question to the person, whether it may use the network, and answers. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. A Codex session that can only read finishes the review too, through the server: each bundle says how its reader hands in its answer. After that first command, which the person approves, send your own `strategy-book controls`, `strategy-book review` and `review continue`, and that first command again, as the `step` of a `wait_task` call. An answer gives such a call under `next_requests`: send it as given, and again while the step still runs. Ask for no change of permission, and where a step cannot go on, stop and name it.",
-        "zh-CN": "没有记录研究工作区的文件夹是一个新文件夹，并没有缺少什么：不要去找旧的工作区或别的文件夹。按名称问公司或价格，不需要名单，也不需要首次使用：直接用 `analyze` 或 `data` 的命令提问，例如 `analyze look <代码>`，并指明 `workspaces/my-research`，它会打开工作区并作答。要持仓，或要每天运行的策略，才是首次使用：用本人的原话和所说的日期运行 `first-use prepare`。只能读的 Codex 会话也能通过服务完成复核：每份材料都会说明怎样交回答复。第一条命令由本人批准；此后你自己的 `strategy-book controls`、`strategy-book review`、`review continue`，以及再次运行第一条命令，都作为 `wait_task` 调用的 `step` 发出。回答会在 `next_requests` 里给出这样的调用：照原样发出，步骤仍在运行时就再发一次。不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
+        "en": "A folder with no recorded research workspace is a new one, and nothing is missing: never search for an older workspace or another folder. A question about companies or prices by name needs no list and no first use there. Ask it at once: `look`, `compare`, `relate`, `foretell` and `data_ask`, of the alphalattice server's tools, open `workspaces/my-research`, put one question to the person, whether it may use the network, and answer. Where your app lists no such tool, `analyze look <symbol>` that names this workspace does the same. A request for holdings or positions, or for a strategy that runs each day, is a first use: run `first-use prepare` with the person's exact sentence and the date they named. A Codex session that can only read finishes the review too, through the server: each bundle says how its reader hands in its answer. After that first command, which the person approves, send your own `strategy-book controls`, `strategy-book review` and `review continue`, and that first command again, as the `step` of a `wait_task` call. An answer gives such a call under `next_requests`: send it as given, and again while the step still runs. Ask for no change of permission, and where a step cannot go on, stop and name it.",
+        "zh-CN": "没有记录研究工作区的文件夹是一个新文件夹，并没有缺少什么：不要去找旧的工作区或别的文件夹。按名称问公司或价格，不需要名单，也不需要首次使用：直接提问即可：alphalattice 服务的 `look`、`compare`、`relate`、`foretell` 和 `data_ask` 工具会打开 `workspaces/my-research`，就是否可以使用网络问本人一次，然后作答。应用没有列出这些工具时，用指明这个工作区的 `analyze look <代码>`，效果相同。要持仓，或要每天运行的策略，才是首次使用：用本人的原话和所说的日期运行 `first-use prepare`。只能读的 Codex 会话也能通过服务完成复核：每份材料都会说明怎样交回答复。第一条命令由本人批准；此后你自己的 `strategy-book controls`、`strategy-book review`、`review continue`，以及再次运行第一条命令，都作为 `wait_task` 调用的 `step` 发出。回答会在 `next_requests` 里给出这样的调用：照原样发出，步骤仍在运行时就再发一次。不要请本人更改权限；哪一步无法继续，就停在那里并说明是哪一步。"
       },
       "description": "What a folder with no recorded research workspace means, for a Codex session: the server's answer and Codex's research Skill."
     },
@@ -9081,13 +9099,15 @@
         "zh-CN": "请为此项目调用 serve_workspace，然后重试读取。"
       }
     },
-    "local_client.mcp_workspace_open": {
+    "local_client.workspace_opened": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
-      "arguments": [],
+      "arguments": [
+        "workspace"
+      ],
       "words": {
-        "en": "Open this project's workspace with alphalattice serve, then retry the read.",
-        "zh-CN": "请用 alphalattice serve 打开此项目的工作区，然后重试读取。"
+        "en": "This project had no research workspace, so one was opened for this question in {workspace}. What is asked about is kept there, and the next question goes to it by itself.",
+        "zh-CN": "这个项目还没有研究工作区，已为这次提问在 {workspace} 新开一个。问过的内容会保存在那里，之后的提问会自动使用它。"
       }
     },
     "local_client.workspace_unbound": {
