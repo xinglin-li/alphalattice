@@ -31,6 +31,12 @@ STOPPED = "stopped and owed a way on; a deferral has its own branch"
 
 REGISTER: dict[tuple[str, str, str], str] = {
     (
+        "control/product_host/composition/roads.py",
+        "_MOVED_BY_ITS_OWN_WAY",
+        "BLOCKED,DEFERRED",
+    ): "a road's given Task that only its own way on moves; an interrupted one is resumed by the "
+    "road's run, and a cancelled one ends the road",
+    (
         "control/product_host/composition/record_operations.py",
         "_HELD_UP",
         "BLOCKED,RECOVERY_REQUIRED",

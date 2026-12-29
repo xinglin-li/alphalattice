@@ -141,6 +141,8 @@ checkpoint awaits is in for its walk to file. Nobody: the road ended. A road cal
 where the Host moves next (`next_mover`), and each answer's next requests are the owed step this
 table names, then the run (`_next_requests`). A road that ended REFUSED_AT_START is moved by
 nobody, and its answer names its caller's way on outside it (`_ended`)."""
+_MOVED_BY_ITS_OWN_WAY: Final = frozenset({"BLOCKED", "DEFERRED"})
+"""The states of a stopped Task that only the way on its status names moves."""
 REFUSED_AT_START: Final = "REFUSED_AT_START"
 """A road's end where a Task it was given was refused at its start for good (`_failed`)."""
 REFUSED: Final = "REFUSED"
@@ -1737,6 +1739,8 @@ class Roads:
             and (failed := self._failed(state, spec, stopped_at, at_step)) is not None
         ):
             return failed
+        if state.advancing and held is not None:
+            self._take_up(state, spec, held)
         owned: set[str] = set()
         placed = False
         kept = dict(state.kept)
@@ -1820,6 +1824,20 @@ class Roads:
             return self._answered(state, kind, code, final, walk, spec)
         stopped = {"status": "REFUSED", "failure_code": "road.no_answer"}
         return self._answered(state, "REFUSED", "road.no_answer", stopped, walk, spec)
+
+    def _take_up(
+        self, state: RoadState, spec: RoadSpec, held: tuple[int, str, str, dict[str, Any] | None]
+    ) -> None:
+        """At a caller's accepted retry, the interrupted Task its step stopped at resumed by the
+        recovery's own owner, so the walk joins it. One not resumed is answered by the walk, as
+        its status says."""
+        refs, interrupted = held[3] or {}, TaskLifecycle.RECOVERY_REQUIRED
+        if refs.get("lifecycle") != interrupted.value or (
+            self.operations.dispatcher.status(UUID(refs["task_id"])).lifecycle is not interrupted
+        ):
+            return
+        chain = spec.walk(self.operations, state.inputs, state.caller, state.requester)
+        chain.send(held[2] + "_recovery", {"operation": "RECOVER", "task_id": refs["task_id"]})
 
     def _failed(
         self, state: RoadState, spec: RoadSpec, task: str, step: str
@@ -2236,6 +2254,16 @@ def _blocked(held: tuple[int, str, str, dict[str, Any] | None]) -> bool:
     return (held[3] or {}).get("lifecycle") == TaskLifecycle.BLOCKED.value
 
 
+def _waits_on_its_task(state: RoadState, refs: Mapping[str, Any]) -> bool:
+    """Whether a stop is at a Task no walk moves: one its owner does not resume as it stands, or
+    one the road was given, stopped for its own way on. An interrupted one is resumed by the
+    retry (`Roads._take_up`), and one the road admits itself, by its step."""
+    return bool(refs.get("resume_refusal")) or (
+        refs.get("lifecycle") in _MOVED_BY_ITS_OWN_WAY
+        and refs.get("task_id") in state.inputs.values()
+    )
+
+
 def _stops(spec: RoadSpec | None, held: tuple[int, str, str, dict[str, Any] | None]) -> bool:
     """A terminal refusal stays readable at its checkpoint."""
     code = (held[3] or {}).get("failure_code")
@@ -2397,7 +2425,7 @@ def _next_requests(
     `answers` step still awaits (`missing`), that answer sent into the road from its folder
     (`bundle submit`). RELAY, the person's word on the question. A refusal owes the requests its
     step's own answer named, then those its code names (`RoadSpec.owed`), then the run, which
-    walks the refused step again."""
+    walks the refused step again, an interrupted Task resumed (`Roads._take_up`)."""
     seq, kind, _step, refs = held_at
     run: dict[str, Any] = {"operation": "ROAD_RUN", "road_id": state.road_id}
     owed: dict[str, Any] = {}
@@ -2500,12 +2528,10 @@ def _answer(
         "checkpoint": checkpoint,
         "next_requests": requests,
     }
-    if awaited:
+    if awaited or _waits_on_its_task(state, checkpoint):
+        condition = "road.run_after_receipts" if awaited else "road.run_after_its_task"
         answer["next_templates"] = {
-            "run": {
-                "request": requests.pop("run"),
-                "condition": worded("road.run_after_receipts"),
-            }
+            "run": {"request": requests.pop("run"), "condition": worded(condition)}
         }
     if kind == "REFUSED":
         answer["failure_code"] = (refs or {}).get("failure_code") or "road.step_stopped"

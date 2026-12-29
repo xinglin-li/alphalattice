@@ -9428,6 +9428,13 @@
       "seconds": 5,
       "lower_layer": "It reads the first use's goal and the update attributed to it from the goal store on disk, which no unit holds."
     },
+    "product_host.a_roads_first_command_is_one_its_task_accepts": {
+      "description": "If a road printed first a command its stopped Task refuses, a newcomer's agent would send it for ever and no positions would come.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs the real road owner, its ledger and the update's state together, which no unit holds."
+    },
     "product_host.a_run_whose_data_moved_offers_its_plan": {
       "description": "If a planned update's run were refused by its code alone, an agent that planned while the daily update began would be left with no words and no next command.",
       "owner": "alphalattice.control.product_host",

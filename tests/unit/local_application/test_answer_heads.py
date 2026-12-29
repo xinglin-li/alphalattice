@@ -150,6 +150,19 @@ def test_a_refusal_an_end_and_an_endless_command_each_say_the_way_on() -> None:
 
 
 @pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")
+@pytest.mark.parametrize(
+    ("stopped", "first"), [("BLOCKED", "network"), ("RECOVERY_REQUIRED", "run")], ids=str.lower
+)
+def test_a_road_at_a_blocked_task_prints_the_step_it_owes_first(stopped: str, first: str) -> None:
+    """The run sent again meets a blocked Task's refusal until the owed step is done; it resumes
+    an interrupted one."""
+    head, lines = answer_heads.HEADS[("road", "run")], {"network": "read it", "run": "again"}
+    body = {"next_requests": lines, "checkpoint": {"lifecycle": stopped}}
+    answer = _answer(body, outcome="REFUSED", next_commands=lines)
+    assert next(iter(answer_heads.draw(answer, head)["next_commands"])) == first
+
+
+@pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")
 def test_the_templates_of_one_choice_stand_as_one() -> None:
     """The first of a verdict's outcomes alone would read as the answer's own choice."""
     head = answer_heads.HEADS[("committee", "wait")]

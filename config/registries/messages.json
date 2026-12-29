@@ -454,6 +454,15 @@
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "This answer was accepted, which ended its key, but its folder now holds another answer and the Host kept only the accepted answer's digest (`accepted_answers` names each folder and digest). Write the accepted answer back to the folder's answer.json, then run the road: it files that answer. Send no other answer: its key admits none.", "zh-CN": "这份答复已被接受，其密钥随之结束，但它的文件夹现在存放着另一份答复，而 Host 只保留了被接受答复的摘要（`accepted_answers` 列出每个文件夹及其摘要）。请把被接受的答复写回该文件夹的 answer.json，再运行路线：路线会归档这份答复。不要发送其他答复：其密钥不再接受任何答复。"}
     },
+    "road.run_after_its_task": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Run this once the stopped work has gone on by the other command and ended.",
+        "zh-CN": "请先用另一条命令让已停止的工作继续，待其结束后再运行此命令。"
+      }
+    },
     "road.run_after_receipts": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

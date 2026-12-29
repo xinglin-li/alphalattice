@@ -769,6 +769,8 @@ alphalattice committee daily --enabled true --person-said "Yes, convene it." --q
 
 路线所等待的阻塞任务（例如没有网络时的证据安装），会立即以 `REFUSED` 应答，并给出其 `failure_code`。它的 `next_requests` 指明须先完成的步骤：先用 `network` 查看你允许联网的方式，然后运行，它会再尝试该步骤一次。
 
+更新被中断时，`next_requests` 最先列出 `road run`：它会恢复该更新，待更新结束后继续。更新因其他原因停止时，`next_requests` 列出更新自己的下一步；`road run` 则列在 `next_templates` 下，并注明要等什么。
+
 | 代码 | 含义与做法 |
 |---|---|
 | `road.subject_not_activated` | 路线读取的持仓不是策略激活所指定的。 |

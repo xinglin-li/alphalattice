@@ -41,10 +41,12 @@ from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     AlternativeEvidenceDocumentTaskAdapter,
 )
-from alphalattice.interface.local_application import client
+from alphalattice.interface.local_application import answer_heads, client
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    command,
+    outcome_of,
 )
 from alphalattice.interface.local_application.dispatcher import LocalBackgroundDispatcher
 from alphalattice.interface.local_application.goals import GoalSession, decision_hash
@@ -3588,6 +3590,15 @@ class _ScriptedHost:
                 return {**body, "running_since": self.started[task], **self.stops.get(task, {})}
             case "RESEARCH_UPDATE_PLAN":
                 return {"status": "PLANNED"}
+            case "TASK_RECOVERY":
+                return {"status": "TASK_RECOVERY"}
+            case "RECOVER":  # as its owner answers: resumed, or refused as it stands
+                task = str(request.task_id)
+                if self.stops.get(task, {}).get("resume_refusal"):
+                    return {"status": "REFUSED", "failure_code": "task_control.workflow_changed"}
+                self.states[task] = "RUNNING"
+                self.stops.pop(task, None)
+                return {"status": "TASK", "task_id": task, "lifecycle": "RUNNING"}
             case "RESULTS":
                 return {"results": [{"task_id": self.book, "result_hash": "blake3:" + "b" * 64}]}
             case "RESEARCH_UPDATE_READBACK" if self.unread:
@@ -3775,11 +3786,12 @@ def scripted(tmp_path: Path, walks: _Walks) -> Iterator[Any]:
         moved: dict[str, str] | None = None,
         filed: set[str] | None = None,
         skipped: set[str] | None = None,
+        live: tuple[str, ...] = ("RUNNING",),
     ) -> tuple[_ScriptedHost, Roads]:
         host = _ScriptedHost(
             tmp_path / "ws", book, date, moved or {}, filed or set(), skipped or set()
         )
-        roads = Roads(host, (EVIDENCE_REVIEW,), frozenset({TaskLifecycle.RUNNING}))
+        roads = Roads(host, (EVIDENCE_REVIEW,), frozenset(map(TaskLifecycle, live)))
         roads.ledger = RoadLedger("ws", log=lambda: log)
         host.observer = SimpleNamespace(queue_road_wake=lambda *_: None)
         walks.own(
@@ -4661,9 +4673,9 @@ def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
     host.unread = not (ends := anew or when == "refused-at-its-start")
     assert roads.given(road, {"update_task_id": host.update}) is None
     answer = _ran(roads, road, None)
-    if not ends:  # it published nothing: the readback's own refusal, as before
+    if not ends:  # it published nothing: its own stop and way on, and no run its state refuses
         assert (answer["status"], answer["step"]) == ("REFUSED", "briefs"), answer
-        assert answer["failure_code"] != _MOVED, answer
+        assert (answer["failure_code"], {*answer["next_requests"]}) == (code, {*way}), answer
         assert roads.ledger.read(answer["road_id"]).ended is None  # its caller's step moves it
         return
     ended = (answer["status"], answer["outcome"], answer["failure_code"])
@@ -4676,6 +4688,85 @@ def test_a_literal_follower_meets_its_updates_refused_start_and_replans(
     (request,) = answer["next_requests"].values()  # the follower sends what it was offered
     sent = host.execute(validate_request_document(request).to_operation_request())
     assert sent == {"status": "PLANNED"}, sent
+
+
+_READ: Final = {"operation": "TASK_RECOVERY", "task_id": str(UUID(int=77))}
+
+
+def _printed(answer: dict[str, Any]) -> dict[str, Any]:
+    """The road's answer as `road run` prints it, its keys sorted as the Host sends them."""
+    body = json.loads(json.dumps(answer, sort_keys=True))
+    lines = {n: command(r, prefix=("alphalattice",)) for n, r in body["next_requests"].items()}
+    ways = {"next_commands": lines, "next_templates": body.get("next_templates")}
+    envelope = {"status": body["status"], "outcome": outcome_of(body), **ways, "data": body}
+    return answer_heads.draw(envelope, answer_heads.HEADS[("road", "run")])
+
+
+@pytest.mark.proves("product_host.a_roads_first_command_is_one_its_task_accepts")
+@pytest.mark.parametrize("early", [True, False], ids=["beside-the-book", "dated"])
+@pytest.mark.parametrize(
+    ("state", "stop", "first"),
+    [
+        pytest.param("QUEUED", {}, "run", id="queued"),
+        pytest.param("RUNNING", {}, "run", id="running"),
+        pytest.param("CANCEL_REQUESTED", {}, "run", id="cancelling"),
+        pytest.param("SUCCEEDED", {}, None, id="succeeded"),
+        pytest.param("RECOVERY_REQUIRED", {"recovery": _READ}, "run", id="interrupted"),
+        pytest.param("RECOVERY_REQUIRED", {"recovery": _READ}, "recovery", id="resume-refused"),
+        pytest.param("BLOCKED", {"replan": _REPLAN, "recovery": _READ}, "recovery", id="blocked"),
+        pytest.param("DEFERRED", {"resume": _REPLAN}, "resume", id="deferred"),
+        pytest.param("CANCELLED", {"replan": _REPLAN}, "replan", id="cancelled"),
+    ],
+)
+def test_a_road_prints_first_what_its_updates_state_accepts(
+    scripted: Any, tmp_path: Path, state: str, stop: dict[str, Any], first: str | None, early: bool
+) -> None:
+    """Whatever became of the update a road was given: the first command is accepted there, an
+    interrupted update is resumed by it, and asked again the road still names the same stop."""
+    live = ("QUEUED", "RUNNING", "DEFERRED", "CANCEL_REQUESTED")  # what the Host's road waits on
+    host, roads = scripted(_SAME, _SAME, live=live)
+    folder = tmp_path / "ws" / "review"
+    host.states[host.update], host.started[host.update] = state, "2026-12-07T20:01:00Z"
+    if stop:
+        host.stops[host.update] = {"next_requests": stop, "task_kind": ADVANCEMENT_TASK_KIND}
+        host.stops[host.update] |= {"failure_code": _MOVED} if state == "BLOCKED" else {}
+        host.unread = True  # it published nothing
+    if first == "recovery" and state == "RECOVERY_REQUIRED":
+        host.stops[host.update]["resume_refusal"] = "task_control.workflow_changed"
+    if early:
+        answer = _approve(roads, folder, host.book, wait_seconds=1)
+        road = answer["road_id"]
+        assert roads.given(road, {"update_task_id": host.update}) is None
+        answer = _ran(roads, road, None, wait_seconds=1)
+    else:
+        given = {"strategy_package_id": "BAL", "bundle_directory": str(folder)}
+        answer = roads.run(
+            road="evidence-review", given={**given, "update_task_id": host.update}, road_id=None,
+            decision=None, checkpoint=None, wake=None, wait_seconds=1, caller="EXTERNAL_AUTOMATION",
+        )  # fmt: skip
+        road = answer["road_id"]
+    if first is None:
+        assert answer["status"] == "JUDGEMENT", answer
+        return
+    printed = _printed(answer)
+    assert next(iter(printed["next_commands"])) == first, printed
+    if first != "run":
+        request = answer["next_requests"][first]
+        sent = host.execute(validate_request_document(request).to_operation_request())
+        assert sent["status"] != "REFUSED", sent
+        if state != "CANCELLED":  # its run comes after: said with what it waits for
+            assert "run" not in answer["next_requests"], answer
+            assert answer["next_templates"]["run"]["condition"], answer
+            again = _ran(roads, road, None, wait_seconds=1)
+            assert {**again, "checkpoint_seq": 0} == {**answer, "checkpoint_seq": 0}
+        return
+    host.unread = False
+    again = _ran(roads, road, None, wait_seconds=1)
+    assert again["status"] == "STILL_RUNNING", again
+    assert host.sent.count("RECOVER") == (state == "RECOVERY_REQUIRED")
+    host.states[host.update] = "SUCCEEDED"
+    roads.task_moved(host.update)
+    assert _ran(roads, road, None)["status"] == "JUDGEMENT"
 
 
 @pytest.mark.proves("product_host.a_lead_drives_a_review_in_three_road_runs")
