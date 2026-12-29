@@ -1,5 +1,5 @@
 # 我们怎么研究，怎么检验
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 [English](methods.md)
 

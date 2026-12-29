@@ -63,7 +63,7 @@ macOS 与 Linux：
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```
 
-安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.3，全程无需确认，也无需管理员权限。首次安装约需下载 230 MB。安装完成后，在新终端中进入一个新的空文件夹，运行：
+安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.3.1，全程无需确认，也无需管理员权限。首次安装约需下载 230 MB。安装完成后，在新终端中进入一个新的空文件夹，运行：
 
 ```text
 alphalattice serve
