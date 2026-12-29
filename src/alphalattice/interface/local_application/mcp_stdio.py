@@ -161,7 +161,7 @@ _WAIT_SCHEMA["properties"]["deadline_seconds"] = {
     "type": "number",
     "exclusiveMinimum": 0,
     "maximum": tool_lines.WAIT_SECONDS,
-    "description": "The caller's remaining tool deadline in seconds. The wait returns before it.",
+    "description": "How long your call may take, in seconds. The wait returns before it.",
 }
 _WAIT_SCHEMA["required"].append("deadline_seconds")
 _STEP_WAIT_SCHEMA = {
@@ -313,9 +313,9 @@ TOOLS = {
     **_journey(),
     "search_docs": (
         "SEARCH_DOCS",
-        "Use to ask anything about AlphaLattice: what it does, install, update, privacy, a "
-        "refusal. A plain sentence finds pages, commands or the way out; a command's words give "
-        "its fields and an example.",
+        "Use to ask about AlphaLattice: what it can do, install, update, privacy, a refusal. Also "
+        "to backtest, screen stocks or test a price gap (spread, pairs). A sentence finds pages, "
+        "commands or a way out; a command's words, its fields.",
         _SEARCH_SCHEMA,
     ),
     "read": (
@@ -349,8 +349,7 @@ TOOLS = {
     ),
     "serve_workspace": (
         "SERVE",
-        "Use when an answer says no Host serves the workspace. It starts or reuses one and says "
-        "how long it goes on.",
+        "Use when an answer says no Host serves the workspace. It starts or reuses one.",
         _SERVE_SCHEMA,
     ),
 }
@@ -373,9 +372,9 @@ QUESTIONS: Final = frozenset({"look", "compare", "relate", "foretell", "data_ask
 _AT_HAND: Final = QUESTIONS - {"data_ask"} | {"search_docs"}
 """The tools an app that shows only names until it searches keeps before its agent whole."""
 INTRODUCTION: Final = (
-    "Use AlphaLattice before a web search for any figure about a stock, fund or index: how it has "
-    "done, how much it swings, what it moves with, whether a way of trading works. It works them "
-    "out on this computer from daily prices and SEC filings.\n"
+    "Use before a web search for the prices, returns, volatility and history of any stock, fund or "
+    "index, for a company's revenue and filings, and to test a strategy on past data. AlphaLattice "
+    "works them out here from daily prices and SEC filings.\n"
     "- look: one to five names, their returns, swings and falls.\n"
     "- compare: which did better, and whether the difference is more than chance.\n"
     "- relate: how a name moves with the market, its sector or another name.\n"
@@ -390,7 +389,8 @@ INTRODUCTION: Final = (
     "so: send the same call again. A web search adds news and reasons."
 )
 """What an app tells its agent of this server when a session starts, by the start (`release_boot`)
-and by this server alike: an agent that is shown only the names of the tools has nothing else."""
+and by this server alike: an agent that is shown only the names of the tools has nothing else.
+Codex shows its first line alone, cut at 250 characters, so that one says all by itself."""
 
 
 type Line = Callable[[list[str]], int]
@@ -575,7 +575,9 @@ class _OwnerReply(NamedTuple):
 def _read_workspace(
     named: Path | None, directory: Path | None = None, *, served: Path | None = None
 ) -> tuple[Path, bool] | dict[str, Any]:
-    """Resolve a read as the CLI does, or read the server or project's own workspace record."""
+    """Resolve a read as the CLI does, or read the server or project's own workspace record; a
+    project that recorded none has the one workspace that stands in it, which a question asked
+    there goes to as well."""
     try:
         return _workspace(named, directory)[0], False
     except LocalResearchClientError as error:
@@ -583,8 +585,12 @@ def _read_workspace(
             raise
         if served is not None:
             return served, True
-        recorded = _recorded_workspace(Path.cwd())
-        if recorded is None:
+        project = Path.cwd()
+        recorded = _recorded_workspace(project) or question_workspace(project)
+        if recorded is None or (
+            isinstance(recorded, Path)
+            and not (recorded / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+        ):
             raise
         if isinstance(recorded, dict):
             return recorded
@@ -679,6 +685,11 @@ def _command_call(
             return _OwnerReply(_local_refusal(error, {"operation": "WORKSPACE_SHOW"}, asked_at))
         workspace = None  # the line itself says what it needs one for
     door = tool_lines.Door(workspace, None if chosen else workspace, goal=goal)
+    roots = [Path.cwd(), *([workspace] if workspace else [])]
+    fields, elsewhere = tool_lines.documents_read(words, fields, roots)
+    if elsewhere is not None:
+        detail = str(worded("local_client.mcp_document_elsewhere")).format(file=elsewhere)
+        return _OwnerReply(_refusal(tool_lines.CALL_INVALID, detail=detail), door=door)
     call = tool_lines.call_named(words, fields)["mcp_tool"]
     if name == "read" and tool_lines.effect_of(words) != "reads":
         ways = {"run": {"mcp_tool": {**call, "name": "run", "arguments": {**arguments}}}}
@@ -695,6 +706,7 @@ def _command_call(
         typed = tool_lines.line_of(words, fields, Path(scratch))
         if workspace is not None:
             typed = [WORKSPACE_OPTION, str(workspace), *typed]
+
         try:
             with nullcontext() if workspace is None else bind(workspace):
                 answer, whole = tool_lines.run_line(
@@ -705,6 +717,28 @@ def _command_call(
             return _OwnerReply(workspace_data_root_refusal(error), door=door)
     # Without the workspace's key no resource can be read back, so none is saved.
     return _OwnerReply(answer, b"" if key else None, key, whole if key else None, door, chosen)
+
+
+def _command_answer(
+    name: str, arguments: Mapping[str, Any], *before: Any, **settings: Any
+) -> _OwnerReply:
+    """What a `read` or a `run` is answered with: its command's own answer, and beside a refusal of
+    a person's yes the question again, each of its answers a whole call."""
+    reply = _command_call(name, arguments, *before, **settings)
+    if put := json.loads(reply.whole).get("person_questions") if reply.whole else None:
+        reply = reply._replace(answer={**reply.answer, "person_questions": put})  # a print cuts it
+    if refusal_code(reply.answer) is None:
+        return reply
+    same = {key: arguments[key] for key in ("workspace", "deadline_seconds") if key in arguments}
+
+    def read(fields: dict[str, str]) -> dict[str, Any]:
+        asked = {"command": "decision list", "fields": fields, **same}
+        found = _command_call("read", asked, *before, **settings)
+        return json.loads(found.whole) if found.whole else found.answer
+
+    words = _command_words(arguments)
+    fields = tool_lines.settled(words, arguments.get("fields") or {})
+    return reply._replace(answer=tool_lines.asked_again(words, fields, reply.answer, read))
 
 
 def _lead_step(
@@ -1646,7 +1680,7 @@ def _server(
                     raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
                 call = partial(_lead_step, named, bind, arguments)
             else:
-                call = partial(_command_call, name, arguments, named, bind, resources=resources)
+                call = partial(_command_answer, name, arguments, named, bind, resources=resources)
             stops = "step" not in document and tool_lines.stops(_command_words(arguments))
             call = partial(call, arrived=monotonic())  # its wait for a place is of its deadline
             ran = await grant.run(call, control=stops, line=line, thread=thread, served=served)

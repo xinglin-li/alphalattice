@@ -35,7 +35,7 @@
       "ahead": {
         "type": "string",
         "pattern": "^(day|week|month)$",
-        "description": "How far: `day` (the next session), `week` (5 sessions) or `month` (21); left out, `day`."
+        "description": "How far: `day` (the next session), `week` (5 sessions) or `month` (21). Left out, `day`."
       }
     }
   },
@@ -106,7 +106,7 @@
     "session_after",
     "keep"
   ],
-  "listed": "Use when asked how far something may move next, and how sure that is.",
+  "listed": "Use for a forecast of how far a stock, fund or index may move next: its volatility ahead, and how sure that is.",
   "shelf": {
     "does": {
       "en": "A price range for the next day, week or month, checked against the close when it is due.",

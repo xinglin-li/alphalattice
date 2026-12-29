@@ -58,6 +58,10 @@ def test_a_lead_is_the_average_day_above_the_first_with_its_error_and_its_word()
     # 21 days up and down in turn come to one day of the swing; there are 1034 / 21 such runs
     assert leads[0].error == pytest.approx(0.01 / 21 * 252 * np.sqrt(21 / 1034), rel=1e-3)
     assert told.following["what_it_moves_with"]["names"] == ["A", "KO"]
+    assert "does_their_gap_close" not in told.following  # it is a question of two
+    alike = _compare(_course("KO"), small).following
+    assert alike == {"does_their_gap_close": {"operation": "ANALYZE_GAP", "pair": ["KO", "B"]}}
+    assert not _compare(_course("KO"), replace(small, kind="SECTOR")).following
 
 
 @pytest.mark.proves("tools.a_difference_is_told_with_how_sure_it_is")

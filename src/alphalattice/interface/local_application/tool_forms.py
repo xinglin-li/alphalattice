@@ -167,6 +167,23 @@ def input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
     return listed
 
 
+_GOAL: Final[Mapping[str, Any]] = {
+    "title": "<what it is, in a few words>",
+    "objective": "<what is to be found out>",
+    "kind": "RESEARCH",
+    "criteria": [{"criterion_id": "answered", "text": "<what must stand when it is done>"}],
+    "deliverables": [
+        {"deliverable_id": "result", "kind": "RESULT", "description": "<what is handed over>"}
+    ],
+    "research": {
+        "purpose": "NEW_RESEARCH",
+        "comparison_design": "<what the result is compared with>",
+        "required_stages": ["ALPHA"],
+    },
+}
+"""A goal as `goal open` takes it, for the example a lookup of that command gives."""
+
+
 def described(name: str) -> dict[str, Any] | None:
     """One command for the call that takes it: its fields, what comes back and one example. None
     for words that are no command."""
@@ -206,6 +223,8 @@ def described(name: str) -> dict[str, Any] | None:
             only = codes[0] if len(codes) == 1 else None
             asked = {"question_code": only} if codes else {_ASKED_AS: None}
             needed["person_confirmation"] = {"words": None, **asked}
+    if name == "goal open":
+        needed["goal_declaration"] = {**_GOAL}
     return {
         "status": "FOUND",
         "command": name,

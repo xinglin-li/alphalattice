@@ -210,7 +210,7 @@ The data-decision rule escalates a case beyond its bound. When the Host itself f
 
 ## 18. What agents have learned keeps working
 
-Commands, answer fields, codes and message kinds are versioned interfaces. We take Linux's concern for its userspace as a design reference: what agents have learned keeps working. That policy covers commands and answer shapes. The [0.2.10 storage change](upgrading.md#start-with-fresh-data-on-0210) requires a fresh data root and research workspace.
+Commands, answer fields, codes and message kinds are versioned interfaces. We take Linux's concern for its userspace as a design reference: what agents have learned keeps working. That policy covers commands and answer shapes. The [0.2.10 storage change](upgrading-earlier.md#start-with-fresh-data-on-0210) requires a fresh data root and research workspace.
 
 A command being retired names its replacement while the old form still works. Guidance and release notes carry the change together, so the next session can follow it deliberately.
 

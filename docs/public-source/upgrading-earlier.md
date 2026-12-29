@@ -1,0 +1,368 @@
+# Upgrading from earlier releases
+
+The steps for releases before 0.3.3. For 0.3.3, see [Upgrading](upgrading.md).
+
+## Upgrade from 0.3.2
+
+0.3.3 opens a 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.3.3 command for your shell from
+   [Install and start](install.md#start-alphalattice-033). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.3.3. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.3.1
+
+**Historical: 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.2.**
+
+0.3.2 opens a 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.3.2 command for your shell from
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.3.2/docs/public-source/install.md#start-alphalattice-032). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.3.2. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.3.0
+
+**Historical: 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.1.**
+
+0.3.1 opens a 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.3.1 command for your shell from
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.3.1/docs/public-source/install.md#start-alphalattice-031). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.3.1. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.2.16
+
+**Historical: 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.3.0.**
+
+0.3.0 opens a 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.3.0 command for your shell from
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.3.0/docs/public-source/install.md#start-alphalattice-030). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.3.0. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.2.15.2
+
+**Historical: 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.2.16.**
+
+0.2.16 opens a 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them. An existing workspace keeps the method it was made with, and
+its next daily update runs as before. The first daily update after an upgrade may need a one-time
+rebuild of derived work.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.16 command for your shell from
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.2.16/docs/public-source/install.md#start-alphalattice-0216). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.16. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.2.15.1
+
+**Historical: 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 to 0.2.15.2.**
+
+0.2.15.2 opens a 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.15.2 command for your shell from
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.2.15.2/docs/public-source/install.md#start-alphalattice-02152). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.15.2. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.2.15
+
+**Historical: 0.2.15, 0.2.14 or 0.2.13 to 0.2.15.1.**
+
+0.2.15.1 opens a 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for any of them.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.15.1 command for your shell from
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.2.15.1/docs/public-source/install.md#start-alphalattice-02151). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.15.1. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.2.14
+
+**Historical: 0.2.14 or 0.2.13 to 0.2.15.**
+
+0.2.15 opens a 0.2.14 or 0.2.13 data root and research workspace in place.
+Use these steps for either version.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.15 command for your shell from
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.2.15/docs/public-source/install.md#start-alphalattice-0215). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.15. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.2.13
+
+**Historical: 0.2.13 or 0.2.12 to 0.2.14.**
+
+0.2.14 opens a 0.2.13 or 0.2.12 data root and research workspace in place.
+Use these steps for either version.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.14 command for your shell from
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.2.14/docs/public-source/install.md#start-alphalattice-0214). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.14. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.2.12
+
+**Historical: 0.2.12 or 0.2.11 to 0.2.13.**
+
+0.2.13 opens a 0.2.12 or 0.2.11 data root and research workspace in place.
+Use these steps for either version.
+
+1. Back up your agent project's `.alphalattice/user/` folder and record the
+   absolute paths of your data root and workspace.
+2. Run `host stop` through the existing release's launcher with those paths.
+   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
+   options with `host stop`. Wait for the Host to release the workspace.
+3. For a wheel, copy the 0.2.13 command for your shell from
+   [Install and start](https://github.com/xinglin-li/alphalattice/blob/v0.2.13/docs/public-source/install.md#start-alphalattice-0213). Keep the wheel,
+   requirements and overrides from that command. In PowerShell, replace
+   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
+   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
+   data-root path. In either shell, replace `./alphalattice-workspace` with the
+   quoted absolute path of your workspace. Run the whole line with those
+   substitutions and keep its launcher prefix for later commands.
+
+   For a source checkout, follow [Source checkout](#source-checkout) to update
+   to 0.2.13. Start it with the updated checkout's launcher on the same data
+   root and workspace.
+
+## Upgrade from 0.2.11
+
+**Historical: 0.2.11 or 0.2.10 to 0.2.12.**
+
+0.2.12 opens a 0.2.11 or 0.2.10 data root and research workspace in place.
+Use these steps for either version.
+
+1. Back up your agent project's `.alphalattice/user/` folder and write down the
+   workspace's absolute path.
+2. Stop the existing Host with `alphalattice host stop` and wait until it has
+   released the workspace.
+3. Install the wheel from the [0.2.12 release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.12) with Python 3.14.
+   Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
+   the Host on the same workspace:
+
+   ```powershell
+   alphalattice --workspace "<existing-workspace-path>" serve --no-browser --detach
+   ```
+
+## Upgrade from 0.2.10
+
+**Historical: 0.2.10 to 0.2.11.**
+
+0.2.11 opens a 0.2.10 data root and research workspace in place; no data moves.
+
+1. Back up your agent project's `.alphalattice/user/` folder and write down the
+   workspace's absolute path.
+2. Stop the 0.2.10 Host with `alphalattice host stop` and wait until it has
+   released the workspace.
+3. Install the wheel from the [0.2.11 release](https://github.com/xinglin-li/alphalattice/releases/tag/v0.2.11) with Python 3.14.
+   Keep the same `ALPHALATTICE_DATA_ROOT` or `--data-root`, and start
+   the Host on the same workspace:
+
+   ```powershell
+   alphalattice --workspace "<existing-workspace-path>" serve --no-browser --detach
+   ```
+
+A release before 0.2.10 cannot be upgraded in place: start with fresh data as
+the next section describes.
+
+## Start with fresh data on 0.2.10
+
+Starting with 0.2.10, AlphaLattice opens only data in its BLAKE3 format. To use
+0.3.3 from a pre-0.2.10 release, keep the earlier data root, workspace and
+backups together with the original release for reads and restores.
+
+1. Back up your project's `.alphalattice/user/` and record the earlier workspace
+   and data-root paths. If replacing a running installation, use its existing
+   launcher and those paths to run `host stop`. Wait for the Host to release
+   its workspace.
+2. Choose a fresh data root and a new workspace. For a wheel, take your shell's
+   pinned 0.3.3 launcher from [Install and start](install.md#start-alphalattice-033).
+   If its default pair is fresh, run it as shown. Otherwise substitute both
+   fresh absolute paths in that same invocation, using the shell-specific
+   substitutions above. Run the resulting command once and keep its prefix for
+   follow-up commands. For a source checkout, follow the
+   [checkout startup](../../CONTRIBUTING.md#first-run-from-a-source-checkout) with
+   the fresh root and new workspace.
+3. Begin first use in the new workspace.
+
+An earlier data root is refused as `data_layer.schema_mismatch`, an earlier
+workspace as `research_workspace.manifest_before_blake3`, and an earlier backup
+as `workspace_backup.generation_before_blake3`. Use the original release for those
+stores. Use a fresh data root and workspace to start research on 0.2.10 or later.
+
+## Upgrading within releases through 0.2.9
+
+Use the following procedure to upgrade from 0.2.0 or later to 0.2.9. A workspace from before 0.2.8
+has its data moved once, at its first start on 0.2.8 or later
+([the 0.2.8 data move](#the-028-data-move)). A workspace last opened by a release before
+0.2.7 still holds tables 0.2.7 retired and is refused with
+`feature_storage.workspace_before_0_2_7`: open it with 0.2.7 first, then upgrade. From
+0.2.8 to 0.2.9 no data moves: 0.2.9 uses a 0.2.8 data root as it is. Keep using your
+existing agent project and research workspace. [Getting started](getting-started.md)
+and the [operating reference](../../.agents/skills/alphalattice-research/references/operating.md)
+cover installation requirements and setup repairs.
+
+## The 0.2.8 data move
+
+The 0.2.8 Host startup has an ordered upgrade runner. Before moving a family of
+stored data, it requires verified backups of the machine data root and every
+workspace being upgraded. Each family compares its old and new reads before
+switching to the new store. Its old data is retained.
+
+Backup verification reads the saved machine log's chain, the catalog's complete
+file set and its sealed file bytes. It also checks each workspace generation and
+its retained objects. A manifest's presence alone does not admit an upgrade.
+Before the first family starts, the machine backup must match the current log
+head and each workspace generation must match its current held state. A valid
+older backup is refused; create fresh backups before that first start.
+
+The start record retains those exact backup generations. Resume verifies their
+seals and reuses that pre-upgrade authority even after a family has changed the
+stores. It does not substitute a newer backup or require the partially migrated
+stores to still equal their pre-upgrade copies. Keep the recorded generations
+available until the upgrade finishes.
+
+An interrupted start resumes the first unfinished family. A failed comparison
+names that family; the Host does not serve a partial upgrade. Repair the named problem before starting again. A
+completed family does not migrate again on the next start.
+
+The runner moves these families, in this order: market data, execution
+outcomes, Strategy Lab lanes, Alpha arrays, protected validation, risk covariance,
+sector results, the portfolio benchmark, portfolio results, panel closures,
+research inputs and the machine backup's copies of research inputs.
+

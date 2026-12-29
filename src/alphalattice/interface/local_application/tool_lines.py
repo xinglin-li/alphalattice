@@ -13,7 +13,7 @@ import io
 import json
 import re
 import shlex
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from contextlib import suppress
 from functools import partial
 from pathlib import Path
@@ -31,10 +31,13 @@ from alphalattice.interface.local_application.cli_contract import (
     choices,
     command_table,
     join,
+    refusal_code,
     tool_name,
+    worded,
 )
 from alphalattice.interface.local_application.cli_invocation import WAIT_SECONDS as WAIT_SECONDS
 from alphalattice.interface.local_application.cli_profile import LocalCommand, registered_commands
+from alphalattice.interface.local_application.goals import whole_answers
 from alphalattice.interface.local_application.request_offers import STAND_IN, split
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
 
@@ -416,6 +419,14 @@ def turned(answer: Mapping[str, Any], door: Door) -> dict[str, Any]:
             hold(name, call)
         return call is not None
 
+    bare: list[dict[str, Any]] = []  # what a yes sends, which is refused without their words
+    if isinstance(put := told.get("person_questions"), list):
+        told["person_questions"] = [_answered(one, door, bare) for one in put]
+    for key in ("next_commands", "next_requests"):
+        if bare and isinstance(ways := told.get(key), Mapping):
+            told[key] = {
+                name: way for name, way in ways.items() if _offered(way, door) not in bare
+            } or None
     for key, name in (("next_command", "next"), ("continuation", "continue")):
         if key in told and moved(name, told[key]):
             told[key] = None
@@ -518,6 +529,142 @@ def unprinted(whole: Mapping[str, Any], door: Door, printed: bool) -> dict[str, 
             told = turned({path.rpartition(".")[2]: asks}, door)
             return {**ways, **(told.get("next_requests") or {})}
     return ways
+
+
+def documents_read(
+    name: str, fields: Mapping[str, Any], roots: list[Path]
+) -> tuple[dict[str, Any], str | None]:
+    """The fields of a call whose document is named by a file, with what that file holds; and the
+    file's name where it stands in none of the `roots`, which this server does not read. A caller
+    has a file in the folder it opened, and a line would have read it there."""
+    own, found = fields_of(name), {**fields}
+    for field, value in fields.items():
+        one = own.get(field)
+        if one is None or not one.document or not isinstance(value, str) or "\n" in value:
+            continue
+        with suppress(OSError, ValueError):  # a document of one line names no file
+            for root in roots:
+                if (path := (root / value).resolve()).is_file():
+                    if not any(path.is_relative_to(each.resolve()) for each in roots):
+                        return found, value
+                    found[field] = path.read_text(encoding="utf-8-sig")
+                    break
+    return found, None
+
+
+def asked_again(
+    name: str,
+    fields: Mapping[str, Any],
+    answer: dict[str, Any],
+    read: Callable[[dict[str, str]], dict[str, Any]],
+) -> dict[str, Any]:
+    """A refusal of a person's yes with the question it answers, whose answers are whole calls
+    (`_answered`), and the fields of this call that are not as offered. `read` gives
+    the whole answer of `decision list`. A decision with no question of ours gets the same call
+    again, with a place for the question and for the person's words."""
+    code, operations = refusal_code(answer) or "", command_table()["commands"].get(name, ())
+    sent = _confirmed(fields)
+    if answer.get("person_questions"):
+        return answer
+    if code.endswith("human_confirmation_required") and len(operations) == 1:
+        own = {key: value for key, value in fields.items() if key in fields_of(name)}
+        request = {"operation": operations[0], **own}
+        return {**answer, "person_questions": [{"words": None, "request": request}]}
+    if not sent and name != "decision answer":
+        return answer
+    listed = read({}).get("decisions") or ()
+    given = [str(sent.get("question_id") or ""), str(fields.get("decision_id") or "")]
+    ids = [str(row["decision_id"]) for row in listed if row.get("kind") == "PERSON_QUESTION"]
+    meant = [one for one in ids if any(each and one.startswith(each) for each in given)] or ids
+    questions = [
+        question
+        for one in meant
+        for question in read({"decision_id": one}).get("person_questions") or ()
+        if name == "decision answer"
+        or any(
+            each["operation"] in operations
+            for requests in whole_answers(question).values()
+            for each in requests
+        )
+    ]
+    if not questions:
+        return answer
+    differs = _not_as_offered({**fields, "person_confirmation": sent}, operations, questions)
+    told = str(worded("person_confirmation.as_offered"))
+    return {
+        **answer,
+        **({"not_as_offered": differs} if differs else {}),
+        "detail": f"{answer.get('detail') or ''} {told}".strip(),
+        "person_questions": questions,
+    }
+
+
+def _confirmed(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """The person's yes a call carries, whether as its document or by a line's own names."""
+    said = fields.get("person_confirmation")
+    if isinstance(said, Mapping):
+        return {**said}
+    names = {"question": "person_asked", "question_code": "person_question_code"}
+    by_name = {key: fields.get(names.get(key, key)) for key in (*names, "question_id")}
+    told = {"words": said, **by_name}
+    return {key: value for key, value in told.items() if value is not None}
+
+
+def _not_as_offered(
+    sent: Mapping[str, Any], operations: Collection[str], questions: list[dict[str, Any]]
+) -> list[str]:
+    """The fields of a refused call that differ from the offered request nearest to it."""
+
+    def differs(offered: Mapping[str, Any]) -> list[str]:
+        relay, given = offered["person_confirmation"], sent["person_confirmation"]
+        return [
+            *(
+                key
+                for key, value in offered.items()
+                if key not in ("operation", "person_confirmation") and sent.get(key) != value
+            ),
+            *(
+                f"person_confirmation.{key}"
+                for key, value in relay.items()
+                if value is not None and given.get(key) != value
+            ),
+        ]
+
+    offers = [
+        differs(each)
+        for question in questions
+        for requests in whole_answers(question).values()
+        for each in requests
+        if each["operation"] in operations
+    ]
+    return min(offers, key=len, default=[])
+
+
+def _answered(question: Any, door: Door, bare: list[dict[str, Any]]) -> Any:
+    """A question for the person with each answer they may give as the calls that relay it, whole
+    but for their own words, in place of the directions for a line's flags; as it stands where
+    this server knows no answer to it. `bare` takes each of those calls without its words."""
+    if not isinstance(question, Mapping) or not (answers := whole_answers(question)):
+        return question
+    ways = {name: [call_of(each, door) for each in sent] for name, sent in answers.items()}
+    if any(None in calls for calls in ways.values()):
+        return question
+    for sent in answers.values():
+        for each in sent:
+            alone = {key: value for key, value in each.items() if key != "person_confirmation"}
+            if (call := call_of(alone, door)) is not None:
+                bare.append(call)
+    page = (
+        [str(worded("person_question.on_the_page")).format(question_id=question["question_id"])]
+        if question.get("on_the_page")
+        else []
+    )
+    left = ("way_on", "request", "catalog_hash")
+    return {
+        **{key: value for key, value in question.items() if key not in left},
+        "how": " ".join([*page, str(worded("person_question.by_a_call"))]),
+        **ways,
+    }
 
 
 def _asked(

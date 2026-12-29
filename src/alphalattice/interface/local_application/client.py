@@ -801,7 +801,14 @@ def _document(path: Path) -> dict[str, Any]:
         raise failure
     document = _yaml_value(path, "a safe YAML mapping", text=text)
     if not isinstance(document, dict):
-        raise LocalResearchClientError("local_client.document_not_mapping")
+        failure = LocalResearchClientError("local_client.document_not_mapping")
+        read = "a list" if isinstance(document, list) else "one value, as a line of text is"
+        failure.document_location = {
+            "file": path.name,
+            "read": read,
+            "expected": "a safe YAML mapping",
+        }
+        raise failure
     return document
 
 

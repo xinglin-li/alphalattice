@@ -158,12 +158,12 @@
   },
   "analyze gap": {
    "en": [
-    "Does the gap between SPY and IVV close again?",
+    "Do two stocks come back together after the spread between them widens, as in pairs trading?",
     "How long does the gap between KO and PEP take to halve?",
     "Did the gap between GLD and IAU keep closing at the old ratio?"
    ],
    "zh": [
-    "SPY 与 IVV 的价差会收敛吗？",
+    "两只股票的价差拉大之后还会收敛吗？这是配对交易的前提。",
     "KO 和 PEP 的价差通常多久会缩小一半？",
     "按照原来的比例，GLD 和 IAU 的价差后来还会收敛吗？"
    ]
@@ -3555,10 +3555,19 @@
     "It stopped halfway, what do I do?",
     "It refused, now what?"
    ],
-   "guide/handbook/getting-started#prerequisites-by-system": [
+   "guide/handbook/install#in-a-terminal": [
     "What are the system requirements?",
     "What do I need to have installed first?",
-    "Which Python version does it need?"
+    "Which Python version does it need?",
+    "How do I install it on a Mac?",
+    "What is the install command for macOS or Linux?",
+    "Is there a Homebrew or apt package?",
+    "How do I stop or quit it?",
+    "Is it still running in the background?",
+    "Which folders does it create?",
+    "Stop the server or the Host.",
+    "Shut it down.",
+    "What is the install command for Windows PowerShell?"
    ],
    "guide/handbook/getting-started#measured-preparation-and-cpu-budget": [
     "How long does the first run take?",
@@ -3577,21 +3586,6 @@
    ],
    "guide/handbook/install#codex": [
     "How do I install it in Codex or the ChatGPT desktop app?"
-   ],
-   "guide/handbook/install#windows-powershell": [
-    "What is the install command for Windows PowerShell?"
-   ],
-   "guide/handbook/install#macos-and-linux": [
-    "How do I install it on a Mac?",
-    "What is the install command for macOS or Linux?",
-    "Is there a Homebrew or apt package?"
-   ],
-   "guide/handbook/install#what-it-makes-and-how-to-stop-it": [
-    "How do I stop or quit it?",
-    "Is it still running in the background?",
-    "Which folders does it create?",
-    "Stop the server or the Host.",
-    "Shut it down."
    ],
    "guide/handbook/install#when-it-does-not-install": [
     "The installation failed.",
@@ -3850,10 +3844,20 @@
     "它中途停了怎么办？",
     "它拒绝了，接下来怎么办？"
    ],
-   "guide/handbook/getting-started#prerequisites-by-system": [
+   "guide/handbook/install#in-a-terminal": [
     "对电脑有什么要求？",
     "需要先装什么？",
-    "要哪个版本的 Python？"
+    "要哪个版本的 Python？",
+    "苹果电脑怎么装？",
+    "macOS 或 Linux 的安装命令是什么？",
+    "Mac 能装吗，用 brew 吗？",
+    "Linux 上怎么安装？",
+    "怎么关掉、退出它？",
+    "它还在后台运行吗？",
+    "它会建哪些文件夹？",
+    "怎么停掉服务？",
+    "怎么停止运行？",
+    "Windows 上的安装命令是什么？"
    ],
    "guide/handbook/getting-started#measured-preparation-and-cpu-budget": [
     "第一次要跑多久？",
@@ -3872,22 +3876,6 @@
    ],
    "guide/handbook/install#codex": [
     "在 Codex 或 ChatGPT 桌面版里怎么装？"
-   ],
-   "guide/handbook/install#windows-powershell": [
-    "Windows 上的安装命令是什么？"
-   ],
-   "guide/handbook/install#macos-and-linux": [
-    "苹果电脑怎么装？",
-    "macOS 或 Linux 的安装命令是什么？",
-    "Mac 能装吗，用 brew 吗？",
-    "Linux 上怎么安装？"
-   ],
-   "guide/handbook/install#what-it-makes-and-how-to-stop-it": [
-    "怎么关掉、退出它？",
-    "它还在后台运行吗？",
-    "它会建哪些文件夹？",
-    "怎么停掉服务？",
-    "怎么停止运行？"
    ],
    "guide/handbook/install#when-it-does-not-install": [
     "安装失败了。",
@@ -3918,7 +3906,7 @@
     "新版本有问题怎么回退？",
     "怎么降级？"
    ],
-   "guide/handbook/upgrading#refused": [
+   "guide/handbook/upgrading#if-a-command-refuses": [
     "升级之后出问题了。",
     "升级失败怎么办？",
     "怎么报告问题、反馈 bug？",

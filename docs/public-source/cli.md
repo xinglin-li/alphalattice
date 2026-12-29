@@ -220,7 +220,8 @@ In Codex, `run` and `committee_submit` need no approval of the app either, as th
 commands need none in its terminal: `tools/list` tells Codex alone that they are additive and
 local. A yes that only you can give, to the network, a data decision, a strategy put to work or
 a clearing of storage, is still yours: AlphaLattice refuses each from an agent that does not
-send your own words with it, by a tool as by a command.
+send your own words with it, by a tool as by a command. A question a tool's answer puts to you
+carries each answer as a whole call, `on_yes` and `on_no`: the agent fills in your words alone.
 The Host takes them only from the session that leads the first use, for that first use's own
 review.
 

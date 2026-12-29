@@ -216,7 +216,7 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "pattern": "^(day|week|month)$",
         "description": (
             "How far: `day` (the next session), `week` (5 sessions) or `month` "
-            "(21); left out, `day`."
+            "(21). Left out, `day`."
         ),
     },
     "pair": {
@@ -859,14 +859,20 @@ EFFECTS: Final[dict[str, str]] = {
 """What an operation leaves behind; no other is handed a reader that writes."""
 LISTED: Final[dict[str, str]] = {
     "ANALYZE_COMPARE": (
-        "Use when asked which of several did better, and whether the difference is real."
+        "Use to compare stocks, funds or indexes: which had the better "
+        "return, and whether the difference is real."
     ),
-    "ANALYZE_FORETELL": ("Use when asked how far something may move next, and how sure that is."),
+    "ANALYZE_FORETELL": (
+        "Use for a forecast of how far a stock, fund or index may move next: "
+        "its volatility ahead, and how sure that is."
+    ),
     "ANALYZE_LOOK": (
-        "Use when asked how one to five companies or books have done, and how they move."
+        "Use for a stock, fund or index in daily market data: its last price "
+        "quote, return, volatility and falls in its history."
     ),
     "ANALYZE_RELATE": (
-        "Use when asked what a company or book moves with, and whether that has changed."
+        "Use for the correlation and beta of a stock or fund with the market, "
+        "an index or another, and whether it changed."
     ),
 }
 """When to use each of theirs that every app's list of tools has."""

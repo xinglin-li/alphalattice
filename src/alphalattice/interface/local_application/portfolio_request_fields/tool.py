@@ -56,7 +56,7 @@ class RequestFields(RequestFieldModel):
         default=None,
         description=(
             "How far: `day` (the next session), `week` (5 sessions) or `month` "
-            "(21); left out, `day`."
+            "(21). Left out, `day`."
         ),
         pattern="^(day|week|month)$",
     )

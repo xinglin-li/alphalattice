@@ -333,6 +333,34 @@ def page_answers(code: str, question: Mapping[str, Any]) -> dict[str, tuple[dict
     return {} if opens is None else {"approve": opens, "decline": ()}
 
 
+_ANSWERED: Final = {"approve": "on_yes", "decline": "on_no"}
+
+
+def whole_answers(question: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Each answer the person may give to an offered question, as the requests that relay it, in
+    order and whole but for their own words (None): `on_yes`, `on_no`, or `on_` and the choice's
+    name. A no that sets nothing answers the question itself. None for a question the Host gave
+    no id, unless it brings the one request a yes to it is (`request`): a no to it sends nothing."""
+    issued, code = question.get("question_id"), str(question.get("code"))
+    said: dict[str, Any] = {"words": None, "question": question.get("words")}
+    if issued is None:
+        own = question.get("request")
+        return {} if code != "None" or own is None else {"on_yes": [{**own, _SAID: said}]}
+    answers: dict[str, list[dict[str, Any]]] = {}
+    several = yes_requests(code, question)  # the daily yes as an agent relays it, no page's click
+    for choice, clicked in page_answers(code, question).items():
+        requests = several if several and choice == "approve" else clicked
+        relay = {**said, "question_id": issued}
+        told = {"operation": "DECISION_ANSWER", "decision_id": issued, "decision_answer": choice}
+        answers[_ANSWERED.get(choice, f"on_{choice.lower()}")] = [
+            {**each, _SAID: {**relay, "question_code": code}} for each in requests
+        ] or [{**told, _SAID: relay}]
+    return answers
+
+
+_SAID: Final = "person_confirmation"
+
+
 def relayed_choice(request: Any) -> str:
     """Whether a request that relays the person's answer says yes or no to its question."""
     if request.strategy_beside:

@@ -31,6 +31,7 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     worded_refusal,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 from tests.integration.alternative_evidence.runtime.test_company_figures import Served
 from tests.integration.market_data_ops.runtime.test_asked_names import (
     NOW,
@@ -166,6 +167,10 @@ def test_the_network_setting_alone_lets_a_question_fetch(
             set_network_access(workspace, enabled=setting, now=NOW)
         stopped = worded_refusal(_fetch(host, "RKLB"), workspace=workspace, now=NOW)
         assert stopped["failure_code"] == "asked_names.network_not_allowed"
+        assert stopped["detail"] == catalog_words()[stopped["failure_code"]]["en"]
+        assert stopped["detail"].startswith(
+            "Put the question in `person_questions` to the person now"
+        )
         (question,) = stopped["person_questions"]
         assert question["code"] == "network.asked_prices"
         assert "Yahoo" in question["words"] and "no filing" in question["words"]

@@ -88,13 +88,19 @@ The trial ranks the Nasdaq-100 stocks by past return. Your agent then reviews th
 <details>
 <summary>Start AlphaLattice from a terminal</summary>
 
-Run the command below in PowerShell from your chosen folder. It installs [0.3.3 from PyPI](https://pypi.org/project/alphalattice/0.3.3/) with locked dependencies and starts the local service. Open the Workbench link it prints and keep the terminal open while you work.
-
-For macOS and Linux, see [Install and start](docs/public-source/install.md). The [Host operating guide](.agents/skills/alphalattice-research/references/operating.md) lists all command variants.
+Windows, in PowerShell:
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+irm https://alphalattice.dev/install.ps1 | iex
 ```
+
+Mac and Linux:
+
+```bash
+curl -LsSf https://alphalattice.dev/install.sh | sh
+```
+
+Then open a new terminal in a new, empty folder and run `alphalattice serve`. [Install and start](docs/public-source/install.md#in-a-terminal) lists what your computer needs and how to stop or remove it.
 
 </details>
 
@@ -326,7 +332,7 @@ To see the steps of a finished study in MLflow or another OpenTelemetry receiver
 
 **0.3.3 is the current release.** Ask your agent to try up to thirty versions of an idea in one request, on an index, an industry or a list you write; they run with your coding app closed, and each is judged as one of all that were tried. Set limits on one company, one sector, a day's changes and the deepest fall once, and every strategy's trades are held to them. Adopt or drop a finished work in your own words. See the [0.3.3 release notes](docs/public-source/release-notes.md#033).
 
-From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-from-032) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
+From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-to-033) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](docs/public-source/upgrading-earlier.md#upgrade-from-0212). From an earlier version, [start in a new folder](docs/public-source/upgrading-earlier.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
 ## Documentation
 
@@ -366,9 +372,7 @@ You can also [open an issue](https://github.com/xinglin-li/alphalattice/issues).
 
 ## Join in
 
-Read [CONTRIBUTING](CONTRIBUTING.md) before changing the code. Open an issue before starting a larger change. [GOVERNANCE](GOVERNANCE.md) explains how the project makes decisions.
-
-To run from source, use `uv sync --locked --all-extras` followed by `uv run python scripts/build_local_web_ui.py --product`. Then follow [Getting started](docs/public-source/getting-started.md).
+Read [CONTRIBUTING](CONTRIBUTING.md) before changing the code; it also has the steps for running from source. Open an issue before starting a larger change. [GOVERNANCE](GOVERNANCE.md) explains how the project makes decisions.
 
 Xinglin Li created and maintains AlphaLattice. Get in touch on [LinkedIn](https://www.linkedin.com/in/xinglin-li/) or by email at [hello@alphalattice.dev](mailto:hello@alphalattice.dev). Development began privately on 2026-08-06. Public commits contain changes exported from that work.
 

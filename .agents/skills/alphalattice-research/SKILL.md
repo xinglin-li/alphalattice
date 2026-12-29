@@ -60,10 +60,10 @@ whole, from the question through each version to what it taught. It is an exampl
 
 **Picking stocks by a rule is a strategy, not a signal.** Does buying some of a list beat holding
 all of it (the past year's winners, the calmest companies, "try eight versions")? Answer with
-strategy files, never with a Factor study, which ranks names and measures no portfolio. Open one
-research goal for the question, with `required_stages: [ALPHA]`, the stage its tries are cited under.
-Hand over the question as the person typed it with `--sentence`: at `goal open`, or with no goal
-open at the first `strategy judge` or `study plan`.
+strategy files, never with a Factor study, which ranks names and measures no portfolio. Open no
+goal by hand: hand over the question as the person typed it with `--sentence` at the first
+`strategy judge`, which opens the goal its tries are kept under. A goal you do write is a file; its
+`required_stages` stand under `research`.
 Each version is a file of its own with one thing changed:
 `alphalattice strategy new my-idea --like momentum`, edit the file, `alphalattice strategy check my-idea`,
 then `alphalattice strategy judge my-idea` with `--idea`, `--label` and `--chance`; the label is that

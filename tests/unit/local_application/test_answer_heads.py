@@ -150,6 +150,30 @@ def test_a_refusal_an_end_and_an_endless_command_each_say_the_way_on() -> None:
 
 
 @pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")
+@pytest.mark.parametrize(("folder", "sent"), [(420, True), (780, False)], ids=["long", "longer"])
+def test_a_refusal_in_a_long_folder_keeps_its_way_back_in_both_forms(
+    folder: int, sent: bool
+) -> None:
+    """The line a person types always, and the request an agent sends while the print holds it;
+    where the command stands gives way before either."""
+    line = ["alphalattice", "--workspace", "f" * folder, "serve"]
+    answer = {
+        "status": "REFUSED",
+        "detail": " ".join(["Run", *line, "then", *line]),
+        "failure_code": "local_client.service_not_running",
+        "next_commands": {"serve": " ".join(line), "retry": " ".join([*line[:3], "task show"])},
+        "next_requests": {"serve": {"argv": line}},
+        "context": {"workspace": "f" * folder, "purpose": "p" * 1_400},
+        "data": None,
+    }
+    assert answer_heads.size(answer) > answer_heads.PRINT_BYTES
+    shown = answer_heads.draw(answer, answer_heads.HEADS["task", "show"])
+    assert answer_heads.size(shown) <= answer_heads.PRINT_BYTES
+    assert shown["next_commands"] == answer["next_commands"] and "context" not in shown
+    assert shown["next_requests"] == (answer["next_requests"] if sent else None)
+
+
+@pytest.mark.proves("local_application.an_answers_head_names_all_it_leaves")
 @pytest.mark.parametrize(
     ("stopped", "first"), [("BLOCKED", "network"), ("RECOVERY_REQUIRED", "run")], ids=str.lower
 )

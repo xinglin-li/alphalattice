@@ -12,7 +12,7 @@ import sys
 import sysconfig
 from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import timedelta
 from functools import partial
 from http import HTTPStatus
@@ -55,6 +55,7 @@ from alphalattice.interface.local_application import (
     native_bridge,
     plain_agents,
     thin_cli,
+    tool_forms,
     tool_lines,
 )
 from alphalattice.interface.local_application.answer_heads import PRINT_BYTES
@@ -72,12 +73,15 @@ from alphalattice.interface.local_application.client import (
     saved_answer_json,
 )
 from alphalattice.interface.local_application.goals import (
+    DAILY_NETWORK_ASK,
     FIRST_USE_HOURS,
     Goal,
     GoalCompletion,
     GoalSession,
     GoalSubmission,
+    relayed_decision,
     target_sessions,
+    whole_answers,
 )
 from alphalattice.interface.local_application.mcp_stdio import (
     CONNECTION_WIDTH,
@@ -91,6 +95,7 @@ from alphalattice.interface.local_application.native_bridge import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.web import LocalWebResponse
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
 from alphalattice.kernel.execution import EVENTS, execution_port
@@ -913,6 +918,135 @@ def test_a_question_opens_its_folder_and_says_how_long_the_host_goes_on(
     assert first["lives"] == again["lives"] == str(worded(f"host.lives.{lives}_the_app"))
 
 
+_ASKED: dict[str, dict[str, Any]] = {
+    "committee.daily": {},
+    "network.asked_prices": {},
+    "network.daily_updates": {"words": DAILY_NETWORK_ASK},
+    "network.workspace_access": {},
+    "review.analyst_reads": {
+        "analyst_reads_bundles": 4,
+        "choices": {"SUBAGENTS": {}, "IN_SESSION": {}},
+    },
+    "strategy.deploy": {"strategy_name": "calm", "choices": {"replace_old": {}, "beside": {}}},
+    "strategy.limits": {"request": {"operation": "STRATEGY_LIMITS_SET", "deepest_fall": 0.2}},
+    "strategy.open_again": {"request": {"operation": "STRATEGY_LIMITS_SET", "limit_opens": "calm"}},
+    "a preparation's own": {
+        "words": "May it start?",
+        "request": {
+            "operation": "WORKSPACE_PREPARE_CONFIRM",
+            "preparation_plan_hash": fixture_digest("a"),
+        },
+    },
+}
+"""What each question for the person holds beside its registered words, as its owner asks it."""
+
+
+@pytest.mark.proves("local_application.a_persons_answer_is_the_call_its_question_offers")
+def test_every_registered_question_with_an_answer_is_among_them() -> None:
+    """A new question is not left out unsaid; a workspace to choose is named, never a yes."""
+    entries = json.loads((ROOT / "config/registries/messages.json").read_text("utf-8"))["entries"]
+    codes = {code for code, one in entries.items() if one["kind"] == "PERSON_QUESTION"}
+    assert codes - {"workspace.select_existing"} == _ASKED.keys() - {"a preparation's own"}
+
+
+@pytest.mark.parametrize("code", _ASKED, ids=str)
+@pytest.mark.proves("local_application.a_persons_answer_is_the_call_its_question_offers")
+def test_a_question_is_answered_by_the_call_it_offers_with_the_words_filled_in(
+    code: str, live: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing else is left to give, and what the Host is sent is what that answer means."""
+    monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
+    qid, sent = str(UUID(int=7, version=7)), []
+
+    def kept(self: Any, request: Any, **_: Any) -> dict[str, Any]:
+        sent.append(request)
+        return {"status": "OK"}
+
+    monkeypatch.setattr(type(live.operations), "execute", kept)
+    registered = code != "a preparation's own"
+    question = {**(person_question(code) if registered else {}), **_ASKED[code]}
+    offer = {**question, **({"question_id": qid} if registered else {})}
+    door = tool_lines.Door(live.workspace, live.workspace)
+    (asked,) = tool_lines.turned({"person_questions": [offer]}, door)["person_questions"]
+    meant = whole_answers(offer)
+    assert meant and "do not ask again" in asked["how"] and "way_on" not in asked
+    for answer, requests in meant.items():
+        for call, request in zip(asked[answer], requests, strict=True):
+            assert [*call["to_give"]] == ["person_confirmation.words"]
+            given = call["mcp_tool"]["arguments"]
+            given["fields"]["person_confirmation"]["words"] = "Yes, do that."
+            sent.clear()
+            mcp_stdio._command_answer(
+                "run",
+                given,
+                live.workspace,
+                lambda _: nullcontext(),
+                line=run_line,
+                thread="lead-thread",
+                served=None,
+                arrived=monotonic(),
+            )
+            (got,) = [one for one in sent if one.operation == request["operation"]]
+            wanted = {k: v for k, v in request.items() if k != "person_confirmation"}
+            assert {key: str(getattr(got, key)) for key in wanted} == {
+                key: str(value) for key, value in wanted.items()
+            }
+            said = got.person_confirmation
+            assert (said.words, said.question_id) == ("Yes, do that.", offer.get("question_id"))
+            document = {one.name: getattr(got, one.name) for one in fields(got)}
+            assert relayed_decision(document, said) == said.decision_hash
+
+
+@pytest.mark.proves("local_application.a_persons_answer_is_the_call_its_question_offers")
+def test_a_yes_sent_wrong_is_offered_again_whole_and_then_admitted(
+    live: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The turns two agents took after one yes: a file named in place of the goal, and a yes in a
+    line's own names, without its question or under a short id."""
+    monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    (project := tmp_path / "project").mkdir()
+    monkeypatch.chdir(project)
+    resources = mcp_stdio._Resources(tmp_path)
+
+    def run(command: str, **fields: Any) -> dict[str, Any]:
+        reply = mcp_stdio._command_answer(
+            "run",
+            {"command": command, "fields": fields},
+            live.workspace,
+            lambda _: nullcontext(),
+            line=run_line,
+            thread="lead-thread",
+            served=None,
+            arrived=monotonic(),
+        )
+        return mcp_stdio._tool_result(reply, resources, name="run").structured_content
+
+    call = tool_forms.described("goal open")["example"]["mcp_tool"]["arguments"]["fields"]
+    goal = call["goal_declaration"] | {"title": "Winners", "objective": "Do winners go on?"}
+    goal["criteria"][0]["text"] = "The result stands."
+    goal["deliverables"][0]["description"] = "The result."
+    goal["research"]["comparison_design"] = "Against the list."
+    for folder in (project, tmp_path):
+        (folder / "goal.json").write_text(json.dumps(goal), encoding="utf-8")
+    outside = run("goal open", file=str(tmp_path / "goal.json"))
+    assert outside["failure_code"] == tool_lines.CALL_INVALID and "outside" in outside["detail"]
+    opened = run("goal open", file="goal.json", sentence="Do winners go on?")
+    assert "failure_code" not in opened, opened
+
+    (first,) = run("network set", network_enabled=True)["person_questions"]
+    named = {"network_enabled": True, "question_code": first["code"]}
+    by_line = run("network set", **named, person_said="Yes.", asked=first["words"])
+    short = run("decision answer", decision=first["question_id"][:12], answer="yes")
+    assert "person_confirmation.question_id" in by_line["not_as_offered"]
+    assert {"decision_id", "decision_answer"} <= {*short["not_as_offered"]}
+    assert by_line["person_questions"][0]["on_yes"] == first["on_yes"]
+    ((again,),) = [one["on_yes"] for one in short["person_questions"]]
+    yes = again["mcp_tool"]["arguments"]["fields"]
+    yes["person_confirmation"]["words"] = "Yes."
+    assert run("network set", **yes)["next_action"] == "RETRY_THE_REFUSED_STEP"
+
+
 def _checkout_serving_reply(tmp_path, monkeypatch):
     """The installation fence applies to launch while a matching Host's link can be read."""
     project = tmp_path.resolve()
@@ -1303,6 +1437,8 @@ def test_the_server_sends_what_the_leads_own_command_sends(live, tmp_path, monke
     nobody was asked, and go on by its own calls."""
     goals = live.operations.goals
     monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    # One shell for both: the run puts its own programs on this process's path alone.
+    monkeypatch.setenv("PATH", thin_cli.caller_settings()["PATH"])
     for vendor in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
         monkeypatch.setenv(vendor, "lead-thread" if vendor.startswith("CODEX") else "")
     goal = goals.store.head(_led_first_use(goals, goals.clock()))

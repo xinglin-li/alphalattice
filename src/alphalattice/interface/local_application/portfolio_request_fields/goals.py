@@ -50,7 +50,7 @@ def _positions_by_target(value: object) -> object:
 
 
 class CommitteeMessage(RequestFieldModel):
-    """One message a committee member sends to its floor (`committee submit`)."""
+    """One message to the committee's floor (`committee submit`)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
     kind: Literal["STANCE", "CHALLENGE", "REPLY", "PASS", "RULING", "VERDICT", "PERSON_ANSWER"]
@@ -92,7 +92,7 @@ class RequestFields(RequestFieldModel):
     goal_id: UUID | None = None
     """The goal, by the id its GOAL_OPEN answered with."""
     goal_hash: str | None = Field(default=None, pattern=BLAKE3_PATTERN)
-    """The goal's version as last read; a goal that moved since refuses the change."""
+    """The goal's version as last read. A goal that moved since refuses the change."""
     goal_reference_id: str | None = Field(default=None, min_length=1, max_length=64)
     """The reference ID saved in the exact goal revision; only that reference is verified."""
     goal_declaration: dict[str, Any] | None = None
@@ -124,10 +124,9 @@ class RequestFields(RequestFieldModel):
     """An agent session: a Task listing shows the Tasks it submitted, 50 to a page, and a goal
     listing the goals whose record names it."""
     committee_role: Literal["PM", "ALPHA", "RISK", "CRO"] | None = None
-    """The committee member this request speaks or reads for: the PM (the lead), ALPHA, RISK
-    or CRO."""
+    """The committee member who speaks or reads. The PM is the lead."""
     committee_key: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
-    """That member's key: a specialist's is in its bundle, the PM's in its own open's answer."""
+    """That member's key, from its bundle, or from the PM's own open."""
     committee_message: CommitteeMessage | None = None
     """One committee message, as its YAML or JSON file."""
     committee_seen: int | None = Field(default=None, ge=0, le=9999, strict=True)

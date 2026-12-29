@@ -20,6 +20,7 @@ from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     owner_failure_code,
 )
+from alphalattice.interface.local_application.message_catalog import catalog_words
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application import portfolio_research as requests
@@ -203,6 +204,17 @@ def _prepare_confirm(
             **operations.goals.preparation_scope(),
         )
     except ValueError as error:
+        if str(error) == "workspace_preparation.human_confirmation_required":
+            words = catalog_words()["workspace_preparation.may_it_start"]
+            confirm = {
+                "operation": request.operation,
+                "preparation_plan_hash": request.preparation_plan_hash,
+            }
+            asked = {"words": words["en"], "words_zh": words["zh-CN"], "request": confirm}
+            return {
+                **refused("workspace_preparation.human_confirmation_required"),
+                "person_questions": [asked],
+            }
         if str(error) != "workspace_preparation.preview_stale":
             raise
         return {

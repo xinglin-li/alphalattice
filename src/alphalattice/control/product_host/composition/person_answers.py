@@ -219,6 +219,19 @@ def waiting_by_goal(host: _Host) -> dict[str, list[tuple[str, str]]]:
     return found
 
 
+def network_asked(host: _Host) -> dict[str, Any]:
+    """The question about the network the reading agent's own session asked last and that still
+    waits, as an answer carries it: what it asked the person for, and nothing wider."""
+    reader, about = REQUEST_PROVENANCE.get(), SETTING_QUESTIONS["network.workspace_access"]
+    asked = [one for one in _open(host) if one.code in about and host.goals.asked(one, reader)]
+    if not asked:
+        return {}
+    last = max(asked, key=lambda one: UUID(one.id).int)
+    return {
+        "person_questions": [offered_question(last.request, last.id, on_the_page=host.page_open())]
+    }
+
+
 def _opens_a_first_use(asked: AskedQuestion) -> bool:
     """Whether it is the one question a first use opens with."""
     return bool(

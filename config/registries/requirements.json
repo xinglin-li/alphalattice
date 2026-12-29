@@ -5642,6 +5642,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_persons_answer_is_the_call_its_question_offers": {
+      "description": "If a question left its reader to work out how a yes is sent, the person's yes would be refused again and again, or be given up on.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 8,
+      "lower_layer": "The call goes through the command line's own parser to a running Host's door."
+    },
     "local_application.a_piped_answer_uses_its_readers_encoding": {
       "description": "The JSON encoding a pipe's reader accepts preserves the answer's text and determines the byte cost of every field the compact display keeps.",
       "owner": "alphalattice.interface.local_application",
@@ -5809,6 +5816,12 @@
     },
     "local_application.a_scripts_print_is_kept_within_a_bound": {
       "description": "If a long print were kept whole it would fill the store, and if it were cut without a word its reader would take a part for all.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_search_of_the_tools_finds_the_one_that_answers": {
+      "description": "If the tools' names and descriptions held none of the words a model searches by, an agent asked about a stock would find another server's tool or the web, and never ours.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -10219,6 +10232,13 @@
       "layer": "integration",
       "seconds": 4,
       "lower_layer": "The holder runs concurrent scoring and heartbeat work through the real workspace log."
+    },
+    "product_host.serve_alone_makes_its_own_two_folders": {
+      "description": "`alphalattice serve` typed alone makes its workspace and data folder where no workspace is near, and is left as typed near one, so nobody's research starts twice by accident.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The rule reads real folders and the process's own data root through the entry's composition, which a unit may not import across the layer contract."
     },
     "product_host.storage_cleanup_takes_only_confirmed_eligible_targets": {
       "description": "A storage cleanup takes only a person's confirmation of its eligible targets, never a research input, a forged target or a redirected path.",

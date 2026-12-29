@@ -2,7 +2,7 @@
 
 先在下表中找到你要添加或修改的内容，打开范例，照着它的样子写，然后运行检查。本页供改动 AlphaLattice 的人或智能体使用。使用前请先读[请求索引](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/intents.md)。
 
-你自己的策略、模型、因子或数据源，无需改动产品即可使用：它们放在你的工作区中。其他一切，都要在源码检出目录中修改，并使用其[锁定环境](getting-started.md#first-run-from-a-source-checkout)。
+你自己的策略、模型、因子或数据源，无需改动产品即可使用：它们放在你的工作区中。其他一切，都要在源码检出目录中修改，并使用其[锁定环境](../../../../../../CONTRIBUTING.md#first-run-from-a-source-checkout)。
 
 | 要添加或修改 | 放在哪里 | 照抄 | 运行 | 什么会拒绝错误 |
 |---|---|---|---|---|

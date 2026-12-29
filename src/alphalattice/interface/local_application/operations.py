@@ -1030,8 +1030,8 @@ GRAMMAR: Final[dict[str, Command]] = {
         "experience_statement",
         record_select=True,
         effect="reads",
-        listed="Use for any figure one read-only SELECT can give, over what `data show` lists; "
-        "1,000 rows at most.",
+        listed="Use for any other figure, by one read-only SELECT: price history, market data, "
+        "revenue, earnings and filings. `data show` lists the views.",
     ),
     "DATA_FETCH": Command(
         "data",

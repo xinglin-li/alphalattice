@@ -1260,9 +1260,13 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 return refused("activity.storage_unavailable")
             return self.observer.refusals(days=request.view_last_days or ACTIVITY_REFUSAL_DAYS)
         if request.operation == "NETWORK_ACCESS":
-            return network_access(**self._network()).body(
-                delegation=self.goals.network_delegation(REQUEST_PROVENANCE.get(), caller)
-            )
+            delegation = self.goals.network_delegation(REQUEST_PROVENANCE.get(), caller)
+            read = network_access(**self._network()).body(delegation=delegation)
+            if caller == "HUMAN" or delegation is not None:
+                return read
+            from .person_answers import network_asked  # lazy: only an agent's own read
+
+            return {**read, **network_asked(cast(Any, self))}
         if request.operation == "NETWORK_ACCESS_SET":
             # Network access is the person's authority; a client or an Agent reads it.
             if caller != "HUMAN":

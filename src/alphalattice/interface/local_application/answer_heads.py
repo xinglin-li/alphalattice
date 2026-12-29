@@ -539,6 +539,14 @@ def draw(
             del step[part]
         else:
             step[part] = alone
+    # A way back that stands in one part, as a line, stands in the other too, as the request an
+    # agent sends, while the print holds both.
+    for part, way, line in ways[1:]:
+        alone = step.get(part) or {}
+        if back.get(way, part) != part and way not in alone:
+            step[part] = {**alone, way: line}
+            if not holds(kept):
+                step = {**step, part: alone} if alone else {k: step[k] for k in step if k != part}
     shown = {*chosen, *([asks] if asks else ()), *(f"next_requests.{way}" for way in stands_for)}
     names = [*by_path, *(path for path in facts if path not in chosen)]
     if asks:

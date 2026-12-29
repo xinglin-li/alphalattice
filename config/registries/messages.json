@@ -128,6 +128,15 @@
         "zh-CN": "准备工作尚未记录数据源时，数据源限制了请求。请在 {subject} 使用给出的命令，为本次准备重新请求该数据源。"
       }
     },
+    "workspace_preparation.may_it_start": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "May AlphaLattice prepare this workspace's data as its plan says? It downloads daily prices from Yahoo and the lists of index members from Wikipedia, and keeps them on this computer.",
+        "zh-CN": "可以按计划准备这个工作区的数据吗？AlphaLattice 会从 Yahoo 下载每日价格，从 Wikipedia 下载指数成分名单，并保存在本机。"
+      }
+    },
     "workspace_preparation.resume_at": {
       "owner": "alphalattice.control.product_host.composition",
       "kind": "MESSAGE",
@@ -6325,14 +6334,20 @@
         "zh-CN": "本工作区的网络控制；不授予读取 SEC 文件的同意，也不解除离线限制。"
       },
       "way_on": {
-        "en": "Ask the person this question as written. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.asked_prices and the --question-id this offer names; on a no, leave the network off and send `decision answer --answer decline` with that ID as --decision, --person-said and --asked, so nobody asks again. `network show` reads what decides it.",
-        "zh-CN": "按原文向本人提出此问题。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.asked_prices 以及此提问所给的 --question-id；若回答否，保持网络关闭，并发送 `decision answer --answer decline`，用该 ID 作 --decision，携带 --person-said 和 --asked，以后不再询问。`network show` 可查看决定网络状态的依据。"
+        "en": "Ask the person this question as written; where their own message already says yes to exactly this, relay those words and do not ask again. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.asked_prices and the --question-id this offer names; on a no, leave the network off and send `decision answer --answer decline` with that ID as --decision, --person-said and --asked, so nobody asks again. `network show` reads what decides it.",
+        "zh-CN": "按原文向本人提出此问题；如果本人的消息已经明确同意这件事，就转达那句话，不要再问。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.asked_prices 以及此提问所给的 --question-id；若回答否，保持网络关闭，并发送 `decision answer --answer decline`，用该 ID 作 --decision，携带 --person-said 和 --asked，以后不再询问。`network show` 可查看决定网络状态的依据。"
       },
       "operations": [
         "NETWORK_ACCESS_SET"
       ],
       "ask_operations": [
+        "ANALYZE_COMPARE",
+        "ANALYZE_FORETELL",
+        "ANALYZE_LOOK",
+        "ANALYZE_RELATE",
+        "ANALYZE_TABLE",
         "DATA_FETCH",
+        "DATA_TAKE",
         "NETWORK_ACCESS_SET"
       ],
       "choices": {
@@ -6362,8 +6377,8 @@
         "zh-CN": "本工作区的网络控制；不授予来源同意，也不解除离线限制。"
       },
       "way_on": {
-        "en": "Ask the person this question as written. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.workspace_access and the --question-id this offer names; on a no, leave the network off and send `decision answer --answer decline` with that ID as --decision, --person-said and --asked, so nobody asks again. `network show` reads what decides it.",
-        "zh-CN": "按原文向本人提出此问题。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.workspace_access 以及此提问所给的 --question-id；若回答否，保持网络关闭，并发送 `decision answer --answer decline`，用该 ID 作 --decision，携带 --person-said 和 --asked，以后不再询问。`network show` 可查看决定网络状态的依据。"
+        "en": "Ask the person this question as written; where their own message already says yes to exactly this, relay those words and do not ask again. On a yes, send `network set --enabled true` with --person-said, --asked, --question-code network.workspace_access and the --question-id this offer names; on a no, leave the network off and send `decision answer --answer decline` with that ID as --decision, --person-said and --asked, so nobody asks again. `network show` reads what decides it.",
+        "zh-CN": "按原文向本人提出此问题；如果本人的消息已经明确同意这件事，就转达那句话，不要再问。若回答是，发送 `network set --enabled true`，并携带 --person-said、--asked、--question-code network.workspace_access 以及此提问所给的 --question-id；若回答否，保持网络关闭，并发送 `decision answer --answer decline`，用该 ID 作 --decision，携带 --person-said 和 --asked，以后不再询问。`network show` 可查看决定网络状态的依据。"
       },
       "operations": [
         "NETWORK_ACCESS_SET"
@@ -6973,6 +6988,15 @@
         "zh-CN": "请使用本人所回答的待处理分析师阅读问题中的命令。如果审核或其上限有变，请在本人回答新问题后再使用它的命令。"
       }
     },
+    "person_question.by_a_call": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Ask the person these words as written. Where their own message already says yes to exactly this, relay those words and do not ask again. Then make each call of the answer they gave, in order, with their words in `person_confirmation.words` and nothing else changed.",
+        "zh-CN": "请按原文向本人提问。如果本人的消息已经明确同意这件事，就转达那句话，不要再问。然后按顺序发出对应答复的每个调用：把本人的原话填入 `person_confirmation.words`，其余内容不要改动。"
+      }
+    },
     "person_question.named_by_id": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -6982,6 +7006,15 @@
       "words": {
         "en": "Name this question in the relay with --question-id {question_id}.",
         "zh-CN": "转达时用 --question-id {question_id} 指明此问题。"
+      }
+    },
+    "person_confirmation.as_offered": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "`person_questions` gives the question again, with each answer as a whole call: write the person's words in and change nothing else.",
+        "zh-CN": "`person_questions` 重新给出了这个问题，并把每种答复写成完整的调用：填入本人的原话即可，其余内容不要改动。"
       }
     },
     "person_confirmation.beyond_its_question": {
@@ -7618,6 +7651,17 @@
       "words": {
         "en": "This command sends several requests and waits on them. Make the call in `next_requests`, with the seconds your own call may take as its `deadline_seconds`.",
         "zh-CN": "此命令会发送多个请求并等待结果。请执行 `next_requests` 中的调用，并把你单次调用允许的秒数填入 `deadline_seconds`。"
+      }
+    },
+    "local_client.mcp_document_elsewhere": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "file"
+      ],
+      "words": {
+        "en": "{file} is outside the folder this app opened and its workspace, so it was not read. Give the document itself in this field, or a file inside that folder.",
+        "zh-CN": "{file} 不在这个应用打开的文件夹及其工作区内，因此没有读取。请在这个字段中直接给出文档内容，或指定该文件夹内的文件。"
       }
     },
     "local_client.mcp_whole_answer": {
@@ -8530,8 +8574,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The prices of a company in no list come from Yahoo over the network, which this workspace does not allow; a person allows it (`network set`), then ask again.",
-        "zh-CN": "名单之外的公司，价格要通过网络从 Yahoo 获取，此工作区不允许联网；由本人开启（`network set`）后再问。"
+        "en": "Put the question in `person_questions` to the person now, and after their yes ask again: figures from the web do not stand in for these prices. The prices of a company in no list come from Yahoo over the network, which this workspace does not allow yet; a yes turns it on (`network set`).",
+        "zh-CN": "请现在就向本人提出 `person_questions` 中的问题，得到同意后再问一次；网页上的数字不能代替这些价格。名单之外的公司，价格要通过网络从 Yahoo 获取，此工作区目前不允许联网；答复“是”即可开启（`network set`）。"
       }
     },
     "asked_names.no_prices": {

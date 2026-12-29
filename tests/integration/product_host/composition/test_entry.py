@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
+    RESEARCH_WORKSPACE_MANIFEST_NAME,
     WorkspaceDataRootRefusal,
     recorded_data_root,
 )
@@ -427,3 +428,79 @@ def test_the_example_reads_and_counts_nothing_of_the_folder_it_is_asked_in(
             code = stopped.code
         assert agent_session(current().public) is None
     assert (code, sorted(tmp_path.rglob("*")), hosts) == (answered, kept, [])
+
+
+@pytest.fixture
+def declared(monkeypatch: pytest.MonkeyPatch) -> list[object]:
+    """Record the data-root declarations, with no data root set in the environment."""
+    seen: list[object] = []
+    monkeypatch.setattr(entry, "declare", lambda change, native=False: seen.append(change))
+    monkeypatch.setattr(entry, "process_config", lambda: type("Config", (), {"public": {}})())
+    return seen
+
+
+def _in(folder: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    monkeypatch.chdir(folder)
+    return folder
+
+
+@pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")
+def test_serve_alone_in_an_empty_folder_names_its_own_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: list[object]
+) -> None:
+    folder = _in(tmp_path / "empty", monkeypatch)
+    line = entry.serve_defaults(["serve", "--no-browser"])
+    assert line == ["--workspace", "./alphalattice-workspace", "serve", "--no-browser"]
+    (change,) = declared
+    assert change.values == {"ALPHALATTICE_DATA_ROOT": str(folder.resolve() / "alphalattice-data")}
+
+
+@pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")
+def test_a_second_serve_names_the_same_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: list[object]
+) -> None:
+    folder = _in(tmp_path / "again", monkeypatch)
+    (folder / "alphalattice-workspace").mkdir()
+    (folder / "alphalattice-workspace" / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text(
+        "{}", encoding="utf-8"
+    )
+    assert entry.serve_defaults(["serve"]) == ["--workspace", "./alphalattice-workspace", "serve"]
+
+
+@pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")
+def test_a_folder_that_holds_a_workspace_goes_on_as_typed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: list[object]
+) -> None:
+    folder = _in(tmp_path / "project", monkeypatch)
+    (folder / "workspaces" / "my-research").mkdir(parents=True)
+    (folder / "workspaces" / "my-research" / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text(
+        "{}", encoding="utf-8"
+    )
+    assert entry.serve_defaults(["serve"]) == ["serve"]
+    assert declared == []
+
+
+@pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")
+def test_a_folder_inside_a_workspace_goes_on_as_typed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: list[object]
+) -> None:
+    workspace = tmp_path / "w"
+    workspace.mkdir()
+    (workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+    _in(workspace / "notes", monkeypatch)
+    assert entry.serve_defaults(["serve"]) == ["serve"]
+
+
+@pytest.mark.proves("product_host.serve_alone_makes_its_own_two_folders")
+@pytest.mark.parametrize(
+    "line",
+    [["serve", "--workspace", "x"], ["--workspace=x", "serve"], ["status"], []],
+    ids=["named", "named-equals", "other-command", "none"],
+)
+def test_other_lines_are_left_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, declared: list[object], line: list[str]
+) -> None:
+    _in(tmp_path / "empty", monkeypatch)
+    assert entry.serve_defaults(line) == line
+    assert declared == []

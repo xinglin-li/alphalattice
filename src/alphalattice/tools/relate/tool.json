@@ -92,7 +92,7 @@
   "readers": [
     "courses"
   ],
-  "listed": "Use when asked what a company or book moves with, and whether that has changed.",
+  "listed": "Use for the correlation and beta of a stock or fund with the market, an index or another, and whether it changed.",
   "shelf": {
     "does": {
       "en": "How closely it follows the market or a sector, and how it behaves when the market falls hard.",
