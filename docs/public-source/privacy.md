@@ -2,6 +2,23 @@
 
 Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
+Your data stays on your computer. This page says what leaves it, when, and how to stop it.
+
+## Is my data sent anywhere?
+
+Not to us. AlphaLattice sends nothing to its makers, and your workspace, prices, research and backups stay on
+your computer. Two things do leave it:
+
+- **To your agent app's model:** your questions, and what your agent reads to answer them, your positions
+  included. That app's own privacy terms apply.
+- **To the data sources, while the workspace may use the network:** the symbols, companies, dates and search
+  words of each request. The sources are listed under [Downloads and data terms](third-party-and-data.md).
+
+Installing and upgrading download files from PyPI and GitHub. Anything else is sent only if you set up a
+[trace export](#optional-trace-export) yourself.
+
+## What is kept of your agent's usage
+
 The workspace Host accepts native agent OTLP on its existing authenticated loopback
 socket. Before storage it discards prompt and tool text, bodies, opt-in attributes and
 unknown fields. DuckLake keeps only numerical usage, times and attribution: conversation, session,

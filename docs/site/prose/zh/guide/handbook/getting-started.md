@@ -55,6 +55,10 @@ AlphaLattice 会建好工作区，询问一次能否联网，取来行情，然�
 
 它会更新数据、复核当天的持仓，并按你的投委会设置执行。没有需要你决定的事项时，不再提问。
 
+更新在美股收盘两小时后开始，通常是纽约时间 18:00。电脑当时在休眠，唤醒后就会开始更新。电脑当时已关机，则要先让 AlphaLattice 重新运行，因为它不会随电脑启动。对智能体说「把我的持仓更新到最新」即可，一次更新会按顺序补上错过的每个交易日。
+
+在对应交易日开盘前完成的持仓算作及时。晚于开盘的仍会保留，并标为不及时；AlphaLattice 判断[策略启用后的表现](cli.md#see-whether-it-still-does-as-its-history-did)时，不计入这些日子。
+
 首次使用自带一轮投委会。之后的日期默认给出组合经理的意见，你可以随时要求某一天或每一天召开投委会。
 
 想停止运行中的持仓，或[换用另一个策略](cli.md#put-another-strategy-to-work)，告诉智能体即可。**设置**中的**每日更新**可以关闭自动更新。工作台中的**停止**用来结束一个目标，正在运行的任务需要另外取消。
@@ -104,7 +108,7 @@ AlphaLattice 会建好工作区，询问一次能否联网，取来行情，然�
 0.3.3 的源码和 wheel 都需要 Python 3.14、uv 和浏览器，其中 Python 由 uv 自动下载。从源码运行时，还会用锁定版本的 Node 依赖构建工作台。
 
 - **Windows：** 不用另装软件。
-- **macOS：** 不用另装软件。模型使用 scikit-learn 自带的 OpenMP 运行库，装有 Homebrew 的 `libomp` 时使用后者。0.2.16 及更早的版本需要先运行 `brew install libomp`。
+- **macOS：** 需要 Apple 芯片和 macOS 14 或更新版本，不用另装软件。Intel 芯片的 Mac 无法安装，因为检索用到的一个软件包没有对应的版本。模型使用 scikit-learn 自带的 OpenMP 运行库，装有 Homebrew 的 `libomp` 时使用后者。0.2.16 及更早的版本需要先运行 `brew install libomp`。
 - **Linux：** 需要两个系统包：构建工作台的 Node 用到 libatomic1，训练和评分模型的 LightGBM 用到 libgomp1。运行 `sudo apt install libatomic1 libgomp1`，或安装你所用发行版的对应软件包。
 
 这两个系统包不在版本锁定范围内。环境检查（同步依赖后运行 `uv run python -m alphalattice.interface.local_application.native_setup doctor`）会在 `system_libraries` 中列出缺少的软件包，智能体在安装前会问你一次。

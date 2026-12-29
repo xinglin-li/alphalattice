@@ -86,6 +86,9 @@ Every field and its type is in
 
 ## What we saw in each app
 
+Claude Code and Codex have AlphaLattice's tools from the plugin, and OpenCode from setup. In VS Code, Cursor
+and DeepSeek Harness setup connects none of them yet: your agent works by AlphaLattice's commands there.
+
 | App | What to know |
 |---|---|
 | Codex | Its card cannot limit a helper's shell to one command. The card's words say which command to run, and the bundle's key admits only that bundle's answer. |

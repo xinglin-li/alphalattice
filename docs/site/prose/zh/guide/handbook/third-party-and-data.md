@@ -2,6 +2,10 @@
 
 AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留其条款。[NOTICE](https://github.com/xinglin-li/alphalattice/blob/main/NOTICE) 列出所含的材料，以及单独安装的模型许可证。
 
+## 公司可以使用吗 {#commercial-use}
+
+可以。Apache-2.0 许可证允许任何人把 AlphaLattice 用于商业用途，也可以修改和再分发，不收费用，但须保留许可证和其中的声明。许可证不包含数据的使用权：Yahoo Finance 等每个来源都有自己的条款，不一定允许商业使用，请先阅读。
+
 ## 网络与安装 {#network-and-installation}
 
 [智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md)规定首次使用的授权，以及[由你决定的事项](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)。

@@ -85,6 +85,8 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 
 以下是各应用需要知道的事。
 
+在 Claude Code 和 Codex 中，AlphaLattice 的工具随插件接入；在 OpenCode 中，由设置程序接入。在 VS Code、Cursor 和 DeepSeek Harness 中，设置程序还不会接入任何工具，智能体通过 AlphaLattice 的命令完成工作。
+
 | 应用 | 需要知道的事 |
 |---|---|
 | Codex | 它的卡片无法把辅助智能体的 shell 限制为一条命令。卡片的文字指明应运行哪条命令，而套件的密钥只接受该套件的回答。 |

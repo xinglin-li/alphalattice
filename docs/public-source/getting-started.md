@@ -67,6 +67,15 @@ AlphaLattice runs. The update does not review by itself. For a reviewed report, 
 same folder and say `Positions for <next session>, reviewed.` It updates the data, reviews that day's
 positions and follows your committee setting. It asks nothing further unless a decision is yours.
 
+The update begins two hours after the US market closes, as a rule at 18:00 in New York. If the computer is
+asleep then, the update begins once it wakes. If it was off, AlphaLattice has to run again first, because it
+does not start with the computer. Ask your agent, for example: `Bring my positions up to date.` One update
+then works out every trading day that was missed, in order.
+
+Positions that are ready before the market opens for them are in time. Later ones are kept and marked as
+not in time, and do not count when AlphaLattice says
+[how the strategy has done since it began](cli.md#see-whether-it-still-does-as-its-history-did).
+
 A first use holds its own committee. A later day gives the portfolio manager's view instead; ask for a
 committee on one day, or on every day, whenever you like.
 
@@ -136,7 +145,8 @@ your existing data root and workspace. From releases before 0.2.10,
 [start with a fresh data root and workspace](upgrading.md#start-with-fresh-data-on-0210).
 
 - **Windows:** nothing more.
-- **macOS:** nothing more. The models use the OpenMP runtime scikit-learn's package brings, or Homebrew's `libomp`
+- **macOS:** a Mac with Apple silicon and macOS 14 or later, and nothing more. An Intel Mac cannot install it: a
+  package that search needs has no build for one. The models use the OpenMP runtime scikit-learn's package brings, or Homebrew's `libomp`
   where that is installed. Releases up to and including 0.2.16 need `brew install libomp`.
 - **Linux:** libatomic1, which the locked Node loads to build the Workbench, and libgomp1, which LightGBM
   loads to train and score models: `sudo apt install libatomic1 libgomp1`, or your distribution's packages.

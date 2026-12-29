@@ -25,10 +25,23 @@ without one are older than 0.3.0.
 
 ![The Overview page: the strategy beside the S&P 500, the day's rebalance, the review and what the agent finished.](../assets/overview-dark.webp){ .shot data-light="../assets/overview-light.webp" }
 
+## Whom it is for {#who}
+
+- **Private investors.** You ask in your own words and need no code, since your agent writes it.
+- **Professionals.** Every rule, figure and step can be opened and checked, and you can add strategies, factors
+  and models of your own.
+
+Each workspace belongs to one person on one computer. There is no shared account for a team. A company may use
+AlphaLattice too: see [May a company use it?](https://alphalattice.dev/docs/guide/handbook/third-party-and-data.md#commercial-use)
+
 ## Answer a question {#ask}
 
 Ask in a new folder. The first time, it asks once whether it may use the network. Prices come from
 Yahoo Finance; filings and company figures come from the SEC.
+
+Your agent answers in the conversation, with the figures, the days they rest on and what they cannot tell.
+Up to five names are set side by side. A question alone draws no chart. Strategies and positions have pages
+of their own in the Workbench, with curves and tables.
 
 ### How has it done? {#ask-performance}
 
@@ -152,6 +165,8 @@ Luna. You can ask for some 500 companies and two trained models instead.
 
 After one yes, prices and positions are updated each trading day while AlphaLattice runs. The report
 names what is new, added to, trimmed and gone, and a change of the index's members is taken on its day.
+Days missed while the computer was asleep or off are
+[worked out later](https://alphalattice.dev/docs/guide/handbook/getting-started.md#each-trading-day).
 Measured once on 0.3.3, the next day's update took 2.7 minutes with Claude Code and Haiku, and 5.9 with
 Codex and GPT-6 Luna.
 
@@ -221,6 +236,9 @@ what failed and what is left, and continues. Since 0.3.2.
 **Team** lists the agents that take part and the instructions each works under. Every version of an instruction
 is kept, and each study names the one it ran under. Since 0.3.2.
 
+You can [change what each is told](https://alphalattice.dev/docs/guide/handbook/research-flows.md#change-what-your-agents-are-told).
+An upgrade leaves your changes alone.
+
 ## Add your own {#extend}
 
 | Part | What you can add | Limit today |
@@ -242,8 +260,18 @@ is kept, and each study names the one it ran under. Since 0.3.2.
 | DeepSeek Harness, OpenCode | The whole way with a script in the model's place |
 | VS Code, Cursor | Can be set up; no first use with a real model yet |
 
-Windows is supported. On macOS and Linux, installation and an offline first run are tested. Your agent app
-uses its own account: AlphaLattice charges nothing and calls no model itself.
+Windows is supported. On macOS and Linux, installation and an offline first run are tested. A Mac needs Apple
+silicon and macOS 14 or later; AlphaLattice does not install on an Intel Mac. Your agent app
+uses its own account: AlphaLattice charges nothing and calls no model itself. In VS Code, Cursor and
+DeepSeek Harness your agent works by commands, since AlphaLattice's tools are not connected there yet.
+
+## Which language it writes in {#languages}
+
+AlphaLattice writes in English and Chinese. In the conversation, your agent answers in the language you
+write in. A report you save is in the language of your question; longer notes on a filing may stay in English.
+
+The Workbench opens in English. Choose the language in **Settings**, and its pages follow. What you and
+your agent wrote stays as it was written. After the service restarts, you may have to choose again.
 
 ## Where your data stays {#data}
 
@@ -256,8 +284,13 @@ opens a workspace of 0.2.13 or later as it is. See
 ## What it does not do {#not-yet}
 
 - It connects to no broker and places no order. Its positions are research, not investment advice.
-- It has daily data of the US market only: no intraday prices and no other country.
+- It does not promise to beat the market. See [Is this better than an index fund?](index-fund.md)
+- Its own prices are daily and cover US stocks and funds only: no crypto, no mainland Chinese or Hong Kong
+  shares, and no intraday prices.
+- A data source of your own can bring in daily prices from Shanghai, Shenzhen, Beijing and the coin
+  exchanges. You can query them, and no study or strategy reads them yet. See
+  [Let a library do the asking](https://alphalattice.dev/docs/guide/handbook/plugins.md#let-a-library-do-the-asking).
 - It holds long positions only, with no shorting and no leverage.
-- Factors, models and strategies do not read a data source of your own yet.
 - Factor and model studies do not run on the Nasdaq-100 yet.
 - A filing larger than 20 MB is not read, and the report names the company.
+- It writes in English and Chinese only. See [which language it writes in](#languages).

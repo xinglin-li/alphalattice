@@ -117,6 +117,22 @@ told, to compare two of its versions word by word, and to see the studies done
 under each. The page changes nothing: its menu copies a request, for a change or
 for an earlier version, that you paste into the chat with your agent.
 
+## Change what your agents are told
+
+Tell your agent what should be different:
+
+```text
+Have the chief risk officer look harder at customer concentration.
+```
+
+Your agent writes it into a file of yours in the project's `.alphalattice/user` folder: `cards` for one
+specialist, `skills` for one skill, `guide.md` for the agent you talk to. You can also edit these files
+yourself. They are read beside AlphaLattice's own from the next session on, and cannot give a specialist
+more permissions.
+
+No upgrade writes in that folder. Leave the files AlphaLattice ships as they are: setup never writes over
+one that you changed, so it stops there and names the file.
+
 ## Reuse lessons from research
 
 A new research starts with what earlier ones found. As your agent opens it, the

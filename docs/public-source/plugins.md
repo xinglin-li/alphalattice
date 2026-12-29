@@ -61,6 +61,11 @@ directly, so you can run it before enabling or approving the plugin. A
 
 ## The custom-factor slot
 
+AlphaLattice does not pick up a factor because its folder is there. It runs only the names you list in the
+workspace's `plugins.toml`, each with the fingerprint that Verify returned: see
+[Enable and approve](#enable-and-approve). A factor that is a formula needs no plugin, only a
+[formula](formula-factors.md).
+
 Research refers to this factor with `formula_ref` set to
 `factor.plugin.my-factor`. It runs once over the build's whole session and
 listing slice. The manifest must declare `READ_ONLY` and require `dates` and
