@@ -180,11 +180,11 @@ alphalattice --workspace "&lt;existing-workspace-path&gt;" backup list</code></p
 <p>把新版本的 wheel 下载到单独的安装目录。<code>&lt;version&gt;</code> 换成它的版本号。<code>--python</code> 设为该 wheel 声明的系列：0.3.3 为 3.14。依赖和解析器覆盖配置从同一个 wheel 中提取。下面的命令用 <code>--force</code> 覆盖现有的工具安装。</p>
 <pre class="highlight"><code class="language-powershell">python -c "from zipfile import ZipFile; from pathlib import Path; wheel = ZipFile('alphalattice-&lt;version&gt;-py3-none-any.whl'); Path('alphalattice-runtime-requirements.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-requirements.txt')); Path('alphalattice-runtime-overrides.txt').write_bytes(wheel.read('alphalattice/_runtime/config/release/runtime-overrides.txt'))"
 uv tool install --force --compile-bytecode --python 3.14 ./alphalattice-&lt;version&gt;-py3-none-any.whl --with-requirements alphalattice-runtime-requirements.txt --constraints alphalattice-runtime-requirements.txt --overrides alphalattice-runtime-overrides.txt</code></pre>
-<p>要在 wheel 与源码检出之间切换，先运行 <code>uv tool uninstall alphalattice</code>。然后在现有的智能体项目中，按<a href="../getting-started/#release-wheel">开始使用</a>中的 <code>doctor</code> 检查和配置步骤操作，再沿用下文的工作区继续。</p>
+<p>要在 wheel 与源码检出之间切换，先运行 <code>uv tool uninstall alphalattice</code>。然后在现有的智能体项目中，按<a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/getting-started.md#release-wheel">开始使用</a>中的 <code>doctor</code> 检查和配置步骤操作，再沿用下文的工作区继续。</p>
 <h2 id="source-checkout">源码检出<a class="headerlink" href="#source-checkout" title="Permanent link">#</a></h2>
 <p>在原有检出的根目录中，获取新源码：</p>
 <pre class="highlight"><code class="language-powershell">git pull</code></pre>
-<p>要使用某个特定版本，用 <code>git checkout &lt;release-tag&gt;</code> 切换到它已发布的标签。然后按<a href="../getting-started/#first-run-from-a-source-checkout">源码检出的首次运行</a>中第 4 步之前的锁定同步、<code>doctor</code> 和配置步骤操作。之后沿用下文保存的工作区继续。</p>
+<p>要使用某个特定版本，用 <code>git checkout &lt;release-tag&gt;</code> 切换到它已发布的标签。然后按<a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/getting-started.md#first-run-from-a-source-checkout">源码检出的首次运行</a>中第 4 步之前的锁定同步、<code>doctor</code> 和配置步骤操作。之后沿用下文保存的工作区继续。</p>
 <h2 id="continue-your-daily-update">打开原来的工作区<a class="headerlink" href="#continue-your-daily-update" title="Permanent link">#</a></h2>
 <p>用记下的路径启动服务：</p>
 <pre class="highlight"><code class="language-powershell">alphalattice --workspace "&lt;existing-workspace-path&gt;" serve --no-browser --detach</code></pre>
@@ -204,7 +204,7 @@ uv tool install --force --compile-bytecode --python 3.14 ./alphalattice-&lt;vers
 <li>备份项目的 <code>.alphalattice/user/</code>，并记下原来的工作区和数据根目录的路径。如果要替换正在运行的安装，请用它现有的启动器和这些路径运行 <code>host stop</code>，并等它释放工作区。</li>
 <li>选择一个全新的数据根目录和一个新的工作区。<ul>
 <li>Wheel：从<a href="../install/#start-alphalattice-033">安装并启动</a>中复制你所用终端的 0.3.3 启动命令。如果命令中默认的一对路径是全新的，直接运行。否则，在同一条命令中用两个全新的绝对路径替换它们，替换方法见<a href="#upgrade-to-033">从 0.3.x 升级到 0.3.3</a>。运行一次该命令，并保留其前缀供后续命令使用。</li>
-<li>源码检出：按<a href="../getting-started/#first-run-from-a-source-checkout">源码检出的启动步骤</a>，用全新的数据根目录和新工作区操作。</li>
+<li>源码检出：按<a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/getting-started.md#first-run-from-a-source-checkout">源码检出的启动步骤</a>，用全新的数据根目录和新工作区操作。</li>
 </ul>
 </li>
 <li>在新工作区中开始首次使用。</li>

@@ -155,109 +155,6 @@ your existing data root and workspace. From releases before 0.2.10,
 </ul>
 <p>Linux's are system packages outside the lock. The doctor (<code>uv run python -m alphalattice.interface.local_application.native_setup doctor</code>, after the locked sync below)
 names any missing under <code>system_libraries</code>, and your agent asks you once before installing them.</p>
-<h2 id="first-run-from-a-source-checkout">First run from a source checkout<a class="headerlink" href="#first-run-from-a-source-checkout" title="Permanent link">#</a></h2>
-<p>Use Windows PowerShell from the checkout root. Your agent follows these steps;
-<a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md">operating the CLI</a>
-holds the installation and launch procedure.</p>
-<ol>
-<li>Install the locked environment before running any product module:</li>
-</ol>
-<pre class="highlight"><code class="language-powershell">uv sync --locked --all-extras</code></pre>
-<ol>
-<li>Read the setup requirements with that environment's interpreter:</li>
-</ol>
-<pre class="highlight"><code class="language-powershell">uv run python -m alphalattice.interface.local_application.native_setup doctor</code></pre>
-<p>For each missing <code>host_readiness</code> item, follow its <code>who_decides</code> and repair
-   instructions. Only missing items carry <code>who_decides</code>; it is not an outstanding
-   decision on an item already present. Commands are under <code>facts.commands</code>, or
-   <code>facts.command</code> for the Workbench build. Typical checkout repairs are:</p>
-<pre class="highlight"><code class="language-powershell">uv run python scripts/build_local_web_ui.py --product
-uv export --locked --all-extras --no-dev --no-emit-project --no-hashes --output-file .venv/alphalattice-runtime-requirements.txt
-uv run python -c "from pathlib import Path; from scripts.release.wheel_build import runtime_overrides; Path('.venv/alphalattice-runtime-overrides.txt').write_bytes(runtime_overrides().encode())"
-uv tool install --compile-bytecode --python 3.14 --editable . --with-requirements .venv/alphalattice-runtime-requirements.txt --constraints .venv/alphalattice-runtime-requirements.txt --overrides .venv/alphalattice-runtime-overrides.txt</code></pre>
-<p>Run the retrieval runtime's offline fill exactly as the doctor prints it.
-   If its package cache is cold, follow its returned network form within the
-   stated download permission. If the installed command is off PATH, the agent can
-   use the absolute binding the setup returns without restarting the shell. You can
-   instead run <code>uv tool update-shell</code> and restart the session or terminal. Dependency
-   repairs outside the lock require your permission.</p>
-<ol>
-<li>Configure the agent project from the same checkout root:</li>
-</ol>
-<pre class="highlight"><code class="language-powershell">uv run python -m alphalattice.interface.local_application.native_setup configure --host claude-code</code></pre>
-<p>Use <code>--host codex</code> for Codex; omitting the flag selects Codex. Any other agent
-   uses its own file's name among the <a href="../agent-apps/">agent apps</a>, or <code>--host agent</code>,
-   and goes on in the same session. On Claude Code,
-   the installing agent continues in the same session by reading <code>continue_here</code>'s files.
-   On Codex, open a new session in this folder: the server starts only with a session. In a shell
-   with no agent session, give the doctor the same <code>--host</code> choice; otherwise it
-   defaults to Codex.</p>
-<ol>
-<li>
-<p>Run the doctor again after repairs and configuration. Finish missing required
-   setup before the first use. Workspace-dependent readings can remain unavailable
-   before its Host starts; the optional user layer and its backup are not research
-   prerequisites.</p>
-</li>
-<li>
-<p>Choose a fresh data root, then start one Host on a new workspace and keep
-   its printed launch link. Run in a folder whose <code>alphalattice-data</code> is new for
-   0.3.3.</p>
-</li>
-</ol>
-<pre class="highlight"><code class="language-powershell">$env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
-alphalattice --workspace "workspaces/my-research" serve --no-browser --detach</code></pre>
-<p>On Claude Code desktop, the agent can start it in the app's Terminal panel.
-   Without a panel, the first start can ask you to run the offered
-   <code>terminal_command</code> once in a terminal you own, outside the agent's command
-   shell. If the answer includes <code>terminal_environment</code>, set those environment
-   variables in that terminal before running the command. Tell the agent when
-   the Host is running so it can continue. On Windows, Codex
-   starts it with the AlphaLattice tool <code>serve_workspace</code> and the arguments the answer gives. If
-   that tool is missing, open a new session in the folder and trust the folder when asked. An app that runs its commands in a
-   sandbox on Windows, such as DeepSeek Harness, is refused the start and given the command to run
-   outside the sandbox: approve it there, or run it in your own terminal. A detached Host
-   stops after 15 idle minutes when no work is due. To keep it resident, add
-   <code>--resident</code> for one launch or set <code>ALPHALATTICE_HOST_RESIDENT=1</code> for future
-   launches. This startup step is separate from the network-permission question. Follow the returned startup answer and keep its ready link.</p>
-<p>The <a href="https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md">agent guide</a> says how the agent opens that link visibly
-   in its coding app's Workbench pane. For a Host already serving this workspace,
-   run <code>alphalattice --workspace "workspaces/my-research" workbench link</code> and open
-   the <code>workbench.launch_url</code> in the coding app's pane or in your browser.</p>
-<ol>
-<li>If the doctor says the configured project has no native Session binding,
-   run the offered bind command from that project, in the intended agent session,
-   once the workspace Host is ready. Keep the same data root.</li>
-</ol>
-<pre class="highlight"><code class="language-powershell">alphalattice --workspace "workspaces/my-research" session bind</code></pre>
-<ol>
-<li>Start the first use with your exact sentence and the date you named:</li>
-</ol>
-<pre class="highlight"><code class="language-powershell">alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "&lt;your own words&gt;" --date 2026-10-19</code></pre>
-<p>A bound agent session carries its goal automatically. A shell with no agent
-   session must keep naming the workspace and add <code>--goal &lt;goal_id&gt;</code> from the
-   first-use answer on later steps. The same sentence and date reuse this
-   workspace's first use; follow its returned next action.</p>
-<h3 id="release-wheel">Release wheel<a class="headerlink" href="#release-wheel" title="Permanent link">#</a></h3>
-<p>The <a href="https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md">operating reference</a>
-gives the wheel's locked tool install; no checkout is needed. Run its doctor and
-configure with the installed tool's own interpreter, naming your agent folder:</p>
-<pre class="highlight"><code class="language-powershell">$toolDir = uv tool dir
-&amp; "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "&lt;agent-project&gt;" doctor --host claude-code
-&amp; "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "&lt;agent-project&gt;" configure --host claude-code</code></pre>
-<p>On macOS and Linux that interpreter is <code>bin/python</code>. Use <code>--host codex</code> in both
-commands for Codex. After configuration, read the files named in
-<code>continue_here</code> and run the doctor again.
-Start the Host with a fresh data root and a new workspace from the configured
-agent project. In PowerShell:</p>
-<pre class="highlight"><code class="language-powershell">$env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
-alphalattice --workspace "./alphalattice-workspace" serve --no-browser</code></pre>
-<p>In bash:</p>
-<pre class="highlight"><code class="language-bash">export ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data"
-alphalattice --workspace "./alphalattice-workspace" serve --no-browser</code></pre>
-<p>Keep this data root for subsequent commands. If the doctor asks you to bind
-the Session, use its <code>session bind</code> command from the intended agent session,
-naming this workspace. Follow the same first-use and goal rules above.</p>
 <h2 id="measured-preparation-and-cpu-budget">Measured preparation and CPU budget<a class="headerlink" href="#measured-preparation-and-cpu-budget" title="Permanent link">#</a></h2>
 <p>In 0.3.3's measured runs on the Nasdaq-100, first use reached the committee's
 report in 9.6 minutes with Claude Code and Haiku and 17.0 minutes with Codex and
@@ -276,7 +173,7 @@ and <a href="../third-party-and-data/">Third-party data</a> describes sources, m
 and their terms.</p>
 <div class="nextcards"><a href="../install/"><small>Previous</small>Install and start</a><a class="after" href="../../../examples/momentum-trials/"><small>Next</small>Your first study</a></div>
 </main>
-<aside class="side"><strong>On this page</strong><a href="#ask-a-question-first">Ask a question first</a><a href="#first-preparation">First preparation</a><a href="#each-trading-day">Each trading day</a><a href="#try-a-strategy-idea">Try a strategy idea</a><a href="#look-before-you-begin">Look before you begin</a><a href="#when-it-stops-or-refuses">When it stops or refuses</a><a href="#network-access">Network access</a><a href="#prerequisites-by-system">Prerequisites by system</a><a href="#first-run-from-a-source-checkout">First run from a source checkout</a><a href="#measured-preparation-and-cpu-budget">Measured preparation and CPU budget</a></aside>
+<aside class="side"><strong>On this page</strong><a href="#ask-a-question-first">Ask a question first</a><a href="#first-preparation">First preparation</a><a href="#each-trading-day">Each trading day</a><a href="#try-a-strategy-idea">Try a strategy idea</a><a href="#look-before-you-begin">Look before you begin</a><a href="#when-it-stops-or-refuses">When it stops or refuses</a><a href="#network-access">Network access</a><a href="#prerequisites-by-system">Prerequisites by system</a><a href="#measured-preparation-and-cpu-budget">Measured preparation and CPU budget</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="Search topics, fields and commands"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ Navigate　 Enter Open　 Esc Close</div></dialog>
 <script src="../../../assets/site.js" defer></script>

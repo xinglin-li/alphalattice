@@ -46,7 +46,7 @@
 <p class="lede">AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应一个文件，说明该应用如何工作。接入一个新应用，就是编写它的文件：无需 Python，也无需扩展任何名称列表。本页供要接入应用的人阅读，也供代其接入的智能体阅读。</p>
 <p>如果某个智能体能读取 <code>AGENTS.md</code> 并运行 shell 命令，它不需要专门的文件也能工作：用 <code>--host agent</code> 设置文件夹即可。此后，从该文件夹发出的所有请求都属于 <code>ALPHALATTICE_AGENT_SESSION</code> 指明的那一个会话；文件中没有 <code>start_member</code> 时，这一个智能体会自己完成每位专员的工作。为应用编写专门的文件之后，该应用才拥有自己的会话、等待方式和辅助智能体。</p>
 <p>这些文件位于文件夹 <code>src/alphalattice/control/product_host/plugins/agent_apps/</code>。最简单的文件只有七行。<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/claude-code.json">Claude Code 的文件</a>有 83 行，<a href="https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/control/product_host/plugins/agent_apps/codex.json">Codex 的文件</a>有 157 行，因为安装时还要写入它们的设置，并读取它们的 token 用量。</p>
-<p>在<a href="../getting-started/#first-run-from-a-source-checkout">源码检出</a>中编写新应用的文件。Codex、Claude Code、VS Code、Cursor、DeepSeek Harness 和 OpenCode 都已有各自的文件。任何能读取 <code>AGENTS.md</code> 并运行 shell 命令的智能体，都可以使用通用的 <code>--host agent</code>。</p>
+<p>在<a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/getting-started.md#first-run-from-a-source-checkout">源码检出</a>中编写新应用的文件。Codex、Claude Code、VS Code、Cursor、DeepSeek Harness 和 OpenCode 都已有各自的文件。任何能读取 <code>AGENTS.md</code> 并运行 shell 命令的智能体，都可以使用通用的 <code>--host agent</code>。</p>
 <h2 id="what-the-app-must-do">应用必须具备的能力<a class="headerlink" href="#what-the-app-must-do" title="Permanent link">#</a></h2>
 <p>要让你的智能体添加你的应用，请打开源码检出，然后对它说：“请按 <code>docs/public-source/agent-apps.md</code> 把这个应用加入 AlphaLattice。”本页就是它所需的全部内容。</p>
 <p>应用必须做到以下三点：</p>
@@ -273,7 +273,7 @@
 <pre class="highlight"><code class="language-json">{"policies": [{"action": "tool.use", "resource": "shell:*", "effect": "deny"}]}</code></pre>
 <p>加上这条策略后，任何专员都无法运行任何命令。若把 <code>shell:*</code> 换成 <code>shell:*alphalattice*submit*</code>，则只拒绝提交答案的命令。无法提交答案的专员，也就无法完成复核。这一做法于 2026-12-27 在 Windows 上使用 OpenCode 2.6.7 试过。</p>
 <h2 id="check-it-then-try-it">检查后再试用<a class="headerlink" href="#check-it-then-try-it" title="Permanent link">#</a></h2>
-<p>请在源码检出中工作，并使用它的<a href="../getting-started/#first-run-from-a-source-checkout">锁定环境</a>。</p>
+<p>请在源码检出中工作，并使用它的<a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/getting-started.md#first-run-from-a-source-checkout">锁定环境</a>。</p>
 <ol>
 <li>在你编写文件的任何位置检查该文件。检查不会安装任何东西。</li>
 </ol>

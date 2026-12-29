@@ -86,7 +86,6 @@
 <pre class="highlight"><code class="language-text">codex plugin marketplace add xinglin-li/alphalattice
 codex plugin add alphalattice@alphalattice-tools</code></pre>
 <p>然后在同一文件夹中<strong>新开会话</strong>，再提问。Codex 只在会话开始时启动 AlphaLattice 的服务。插件可用于 Codex 终端和 ChatGPT 桌面应用，不支持 IDE 扩展。是否信任这个文件夹，都不影响插件启动服务。</p>
-<p>不想安装插件时，可以使用<a href="#from-a-downloaded-release-folder">下载的发布文件夹</a>和其中的 Codex 配置。</p>
 <h2 id="what-happens-the-first-time">第一次启动时会发生什么<a class="headerlink" href="#what-happens-the-first-time" title="Permanent link">#</a></h2>
 <ol>
 <li>插件通过 uv 下载 AlphaLattice 和 Python。下载完成之前，回答会写明已下载多少 MB，稍等片刻再发送一次即可。</li>
@@ -97,10 +96,12 @@ codex plugin add alphalattice@alphalattice-tools</code></pre>
 <h2 id="start-alphalattice-033">启动 AlphaLattice 0.3.3<a class="headerlink" href="#start-alphalattice-033" title="Permanent link">#</a></h2>
 <p><a id="start"></a></p>
 <p>不使用插件时，一条命令就能从 <a href="https://pypi.org/project/alphalattice/0.3.3/">PyPI 安装 0.3.3</a> 并启动，依赖版本以<a href="https://github.com/xinglin-li/alphalattice/releases/tag/v0.3.3">这一版的发布文件</a>锁定的为准。在选好的文件夹中打开终端，运行对应的命令，然后打开它打印的工作台链接。</p>
+<details class="long-line"><summary>展开各系统的命令</summary>
 <h3 id="windows-powershell">Windows PowerShell<a class="headerlink" href="#windows-powershell" title="Permanent link">#</a></h3>
 <pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
 <h3 id="macos-and-linux">macOS 和 Linux<a class="headerlink" href="#macos-and-linux" title="Permanent link">#</a></h3>
 <pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
+</details>
 <h3 id="what-it-makes-and-how-to-stop-it">命令创建了什么，怎样停止<a class="headerlink" href="#what-it-makes-and-how-to-stop-it" title="Permanent link">#</a></h3>
 <ul>
 <li>命令会创建两个并列的文件夹：<code>alphalattice-workspace</code> 保存你的研究，<code>alphalattice-data</code> 保存数据。电脑上已有的其他 AlphaLattice 不受影响。</li>
@@ -112,21 +113,6 @@ codex plugin add alphalattice@alphalattice-tools</code></pre>
 <p><a id="open"></a></p>
 <p>保留启动命令中直到 <code>--workspace ./alphalattice-workspace</code> 的部分，后面换成新的命令。例如换成 <code>workbench link</code>，会得到一个新的工作台链接。也可以直接对智能体说「打开工作台」。</p>
 <p>用 0.2.10 或更新版本创建的工作区会记住自己的数据文件夹。更早的工作区，需要沿用当初启动时的数据根目录设置。如果那个文件夹已经不在，请重新创建，或用 <code>--data-root</code> 指定另一个文件夹的绝对路径。</p>
-<h2 id="from-a-downloaded-release-folder">从下载的发布文件夹启动<a class="headerlink" href="#from-a-downloaded-release-folder" title="Permanent link">#</a></h2>
-<p>把 <code>alphalattice-0.3.3-py3-none-any.whl</code>、<code>alphalattice-runtime-requirements.txt</code> 和 <code>alphalattice-runtime-overrides.txt</code> 下载到同一个文件夹，在那里打开终端，运行对应的命令。启动的服务与上文相同，工作区和数据放在这个文件夹的子文件夹中。命令用相对路径指定文件，所以文件夹的路径可以含有空格（uv 会在空格处截断 <code>--overrides</code> 的路径）。</p>
-<p>使用 Codex 时，还要把这一版的 <a href="https://raw.githubusercontent.com/xinglin-li/alphalattice/v0.3.3/.codex/config.toml"><code>.codex/config.toml</code></a> 保存为这个文件夹中的 <code>.codex/config.toml</code>，然后在这里新开会话。</p>
-<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from ./alphalattice-0.3.3-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
-<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from ./alphalattice-0.3.3-py3-none-any.whl --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
-<h2 id="first-use-doctor">检查电脑是否就绪<a class="headerlink" href="#first-use-doctor" title="Permanent link">#</a></h2>
-<p>检查命令会确认这台电脑是否满足要求，并列出缺少的项目。在启动文件夹中运行对应的命令。它默认按 Claude Code 检查，使用 Codex 时，把命令末尾的 <code>claude-code</code> 换成 <code>codex</code>。</p>
-<pre class="highlight"><code class="language-powershell">if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { &amp; { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }</code></pre>
-<pre class="highlight"><code class="language-bash">if command -v uvx &gt;/dev/null 2&gt;&amp;1; then ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data" uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . doctor --host claude-code; else printf '%s\n' 'Install uv / 安装 uv: curl -LsSf https://astral.sh/uv/install.sh | sh (https://docs.astral.sh/uv/getting-started/installation/)' &gt;&amp;2; false; fi</code></pre>
-<ul>
-<li><code>host_readiness</code> 列出每一项要求。开始研究之前，先修复它指出的项目。以后缺少依赖时，可以再检查一次。</li>
-<li>新的插件文件夹在配置项目之前会显示 <code>native_bridge.project_declaration_missing</code>，报告的其他部分仍然有效。</li>
-<li>在 Codex 会话中会显示 <code>BIND_ON_FIRST_RESEARCH_REQUEST</code>，表示运行中的服务会在你第一次提出研究要求时绑定会话，不需要配置。</li>
-<li>在 macOS 和 Linux 上，CPU 一项还会显示能同时打开的文件数。工作台已随 wheel 构建好，检查会确认它的文件是否齐全。</li>
-</ul>
 <h2 id="when-it-does-not-install">安装不成功时<a class="headerlink" href="#when-it-does-not-install" title="Permanent link">#</a></h2>
 <p><a id="repair"></a></p>
 <table>
@@ -159,8 +145,6 @@ codex plugin add alphalattice@alphalattice-tools</code></pre>
 </tr>
 </tbody>
 </table>
-<h2 id="how-the-plugin-starts-its-server">插件怎样启动服务<a class="headerlink" href="#how-the-plugin-starts-its-server" title="Permanent link">#</a></h2>
-<p>插件通过 uv 启动 AlphaLattice 的服务，见<a href="../cli/#mcp-over-stdio">启动方式</a>。用发布版自己的 wheel 做测试时，插件副本使用与启动记录相同的解析器、wheel 和依赖参数。</p>
 <h2 id="remove-alphalattice">卸载 AlphaLattice<a class="headerlink" href="#remove-alphalattice" title="Permanent link">#</a></h2>
 <p><a id="remove"></a></p>
 <p>研究会一直留在电脑上，直到你自己删除。</p>
@@ -199,7 +183,7 @@ codex plugin add alphalattice@alphalattice-tools</code></pre>
 <p>用 <code>ALPHALATTICE_DATA_ROOT</code>、<code>ALPHALATTICE_BACKUP_ROOT</code>、<code>ALPHALATTICE_MODEL_STORE</code> 或 <code>ALPHALATTICE_CACHE_ROOT</code> 指定过文件夹的，内容在你指定的位置。</p>
 <div class="nextcards"><a href="../../what-it-does/"><small>上一页</small>功能总览</a><a class="after" href="../getting-started/"><small>下一页</small>开始使用</a></div>
 </main>
-<aside class="side"><strong>本页内容</strong><a href="#claude-code">Claude Code</a><a href="#codex">Codex</a><a href="#what-happens-the-first-time">第一次启动时会发生什么</a><a href="#start-alphalattice-033">启动 AlphaLattice 0.3.3</a><a href="#from-a-downloaded-release-folder">从下载的发布文件夹启动</a><a href="#first-use-doctor">检查电脑是否就绪</a><a href="#when-it-does-not-install">安装不成功时</a><a href="#how-the-plugin-starts-its-server">插件怎样启动服务</a><a href="#remove-alphalattice">卸载 AlphaLattice</a></aside>
+<aside class="side"><strong>本页内容</strong><a href="#claude-code">Claude Code</a><a href="#codex">Codex</a><a href="#what-happens-the-first-time">第一次启动时会发生什么</a><a href="#start-alphalattice-033">启动 AlphaLattice 0.3.3</a><a href="#when-it-does-not-install">安装不成功时</a><a href="#remove-alphalattice">卸载 AlphaLattice</a></aside>
 </div>
 <dialog id="dialog"><div class="find"><input id="q" type="text" autocomplete="off" placeholder="搜索主题、结果字段或命令"><button id="exit">Esc</button></div><div id="results" role="listbox"></div><div class="row">↑ ↓ 选择　 Enter 打开　 Esc 关闭</div></dialog>
 <script src="../../../assets/site.js" defer></script>

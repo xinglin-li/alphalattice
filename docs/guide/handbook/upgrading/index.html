@@ -317,7 +317,7 @@ backups together with the original release for reads and restores.</p>
    fresh absolute paths in that same invocation, using the shell-specific
    substitutions above. Run the resulting command once and keep its prefix for
    follow-up commands. For a source checkout, follow the
-   <a href="../getting-started/#first-run-from-a-source-checkout">checkout startup</a> with
+   <a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/getting-started.md#first-run-from-a-source-checkout">checkout startup</a> with
    the fresh root and new workspace.</li>
 <li>Begin first use in the new workspace.</li>
 </ol>
@@ -357,7 +357,7 @@ cover installation requirements and setup repairs.</p>
 <pre class="highlight"><code class="language-powershell">git pull</code></pre>
 <p>To select a particular release, use <code>git checkout &lt;release-tag&gt;</code> with its
 published tag. Then follow the locked sync, doctor, and configuration steps in
-<a href="../getting-started/#first-run-from-a-source-checkout">First run from a source checkout</a>
+<a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/getting-started.md#first-run-from-a-source-checkout">First run from a source checkout</a>
 through step 4. Continue with your saved workspace below.</p>
 <h2 id="release-wheel">Release wheel<a class="headerlink" href="#release-wheel" title="Permanent link">#</a></h2>
 <p>Download the replacement wheel to a separate installation directory. Replace
@@ -369,7 +369,7 @@ resolver overrides from that same wheel. The replacement command uses
 uv tool install --force --compile-bytecode --python 3.14 ./alphalattice-&lt;version&gt;-py3-none-any.whl --with-requirements alphalattice-runtime-requirements.txt --constraints alphalattice-runtime-requirements.txt --overrides alphalattice-runtime-overrides.txt</code></pre>
 <p>To switch between the wheel and checkout methods, first run
 <code>uv tool uninstall alphalattice</code>. Follow the doctor and configuration steps
-under <a href="../getting-started/#release-wheel">Release wheel</a> with your existing
+under <a href="https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/getting-started.md#release-wheel">Release wheel</a> with your existing
 agent project, then continue with your saved workspace below.</p>
 <h2 id="continue-your-daily-update">Continue your daily update<a class="headerlink" href="#continue-your-daily-update" title="Permanent link">#</a></h2>
 <p>Start the Host on the workspace path you saved:</p>
