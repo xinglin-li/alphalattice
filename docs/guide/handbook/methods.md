@@ -83,7 +83,7 @@ We replayed two Nasdaq-100 strategy files over 1,334 formation sessions from Aug
 
 Zipline Reloaded 3.2.1 filled the targets at the next open and charged 5 basis points of traded value on each side. It tracked its own shares, cash, dividends and splits, then marked the book at each open before filling that session's orders. The engines share the price and corporate-action tape and the target weights, and each uses its own calendar, fills, cash ledger and corporate-action accounting. The stored prices are split-adjusted. The script expresses those prices in the share units of each session so Zipline can apply the splits itself.
 
-| Formation year, return difference as a fraction | Strongest twenty | Three parts |
+| Formation year, return difference in basis points | Strongest twenty | Three parts |
 | --- | ---: | ---: |
 | 2020 | +0.0055 | +0.0016 |
 | 2021 | +0.0002 | −0.0062 |
