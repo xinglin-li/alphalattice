@@ -1271,7 +1271,7 @@ def test_no_command_asks_for_more_than_its_answer_names(
 def test_the_name_of_an_example_or_a_graph_in_plain_words_is_searched(no_model: None) -> None:
     """Over every one: the reader is given what is near it, and never one of them opened for it."""
     names = (*search_docs.shapes(), *search_docs.graphs())
-    assert len(names) == 26
+    assert len(names) == 27
     for name in names:
         asked = f"{name.replace('-', ' ').capitalize()}."
         told = search_docs.answer(asked, cli.needs)

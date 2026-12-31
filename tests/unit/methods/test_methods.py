@@ -23,6 +23,8 @@ from alphalattice.capabilities.quant.level_paths import exponential_average
 from alphalattice.capabilities.validation import chance, screening_statistics, slopes, spanning
 from alphalattice.foundation.data_layer.history_file_results import ScoresResult, settled
 from alphalattice.foundation.factor_research.evaluation import oos_evidence
+from alphalattice.investment.alpha_research.evaluation.metrics import RankReading
+from alphalattice.investment.alpha_research.experiments.policies import load_alpha_metric_policy
 from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_lead
 from alphalattice.investment.risk_research.surfaces.decomposition import (
     INSTALLED_RISK_DECOMPOSITION_RECIPE,
@@ -52,6 +54,7 @@ TEST_SOURCE = "src/alphalattice/methods/__init__.py"
 WRITTEN = {
     (key, at): formula.tex
     for key, method in methods().items()
+    if ".alpha_modeling." not in method.code[0]  # one that fits a model is worked in integration
     for at, formula in enumerate(one for one in method.formulas if not one.states)
 }  # read once here: a unit test opens no shipped file
 Series = NDArray[np.float64]
@@ -576,6 +579,25 @@ def _overlapping_test(rng: np.random.Generator) -> Pair:
     t = x.mean() / _overlapping_error(x, 5)
     told = screening_statistics.newey_west_mean_test(x, minimum_lag=4)
     return (t, 2 * (1 - norm.cdf(abs(t)))), (told.t_stat, told.p_value)
+
+
+def _first_names(rng: np.random.Generator) -> Pair:
+    score, came = rng.normal(size=(2, 120))
+    first = np.argsort(-score)[:35]
+    reading = RankReading(load_alpha_metric_policy())
+    reading.hold(score, came)
+    return came[first].mean() - np.delete(came, first).mean(), reading.held
+
+
+def _ranking_in_errors(rng: np.random.Generator) -> Pair:
+    """One that looks a day ahead, and one that looks a month."""
+    rho, by_formula, by_code = _days(rng), [], []
+    for h in (1, 21):
+        b = max(21, 4 * h)
+        by_formula.append((b, rho.mean() / _block_error(rho, b)))
+        together = chance.kept_together(h)
+        by_code.append((together, chance.mean_in_errors(rho, together=together)[1]))
+    return by_formula, by_code
 
 
 def _direction(rng: np.random.Generator) -> Pair:
@@ -1377,6 +1399,22 @@ WORKED: dict[str, tuple[tuple[str, Callable[[np.random.Generator], Pair]], ...]]
                 r"1 - \Phi(|T|) \big)"
             ),
             _overlapping_test,
+        ),
+    ),
+    "model-test-on-later-days": (
+        (
+            (
+                r"D_t = \frac{1}{K} \sum_{i \in Q_t} y_{i,t} - \frac{1}{N_t - K} \sum_{i \notin "
+                r"Q_t} y_{i,t}"
+            ),
+            _first_names,
+        ),
+        (
+            (
+                r"T = \frac{\mathrm{IC}}{\widehat{\mathrm{se}}_b(\mathrm{IC})}, \qquad b = "
+                r"\max\{ b_0,\ a h \}"
+            ),
+            _ranking_in_errors,
         ),
     ),
     "own-past-range": (

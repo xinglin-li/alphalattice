@@ -64,6 +64,16 @@
         "of": [
           "result"
         ]
+      },
+      {
+        "id": "lightgbm-boosting",
+        "of": [
+          "result"
+        ],
+        "when": {
+          "en": "In a study whose model uses it.",
+          "zh": "研究所用的模型采用这种方法时。"
+        }
       }
     ],
     "given_by": {

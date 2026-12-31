@@ -1,0 +1,143 @@
+{
+ "id": "ridge-and-elastic-net",
+ "version": 1,
+ "name": {
+  "en": "Ridge and elastic net regression",
+  "zh": "岭回归与弹性网络"
+ },
+ "question": {
+  "en": "Can a weighted sum of factors rank the stocks?",
+  "zh": "把各因子加权相加，能给股票排序吗？"
+ },
+ "asks": {
+  "en": [
+   "ridge regression",
+   "elastic net",
+   "lasso",
+   "linear model",
+   "weigh the factors"
+  ],
+  "zh": [
+   "岭回归",
+   "弹性网络",
+   "套索回归",
+   "线性模型",
+   "因子加权"
+  ]
+ },
+ "gives": {
+  "en": "One weight for each factor, and a score for each stock: the sum of its factor values times those weights.",
+  "zh": "每个因子的权重，以及每只股票的得分，即因子值与权重的加权和。"
+ },
+ "how": {
+  "en": "The weights are chosen so that the scores come close to the returns that followed, while a penalty keeps them small. Ridge shrinks every weight. The elastic net also sets the weights of weak factors to zero.",
+  "zh": "选取权重，使得分尽量接近之后的收益率，同时用惩罚项压低权重。岭回归压缩所有权重；弹性网络还会把较弱因子的权重压到零。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Ridge weights and score",
+    "zh": "岭回归的权重与得分"
+   },
+   "tex": "\\hat\\beta = (Z^\\top Z + \\lambda I)^{-1} Z^\\top (y - \\bar y), \\qquad \\hat y_i = \\bar y + \\sum_{j} \\hat\\beta_j z_{i,j}, \\qquad z_{i,j} = \\frac{x_{i,j} - \\bar x_j}{d_j}",
+   "where": {
+    "en": "$x_{{i,j}}$ is factor $j$ of row $i$, one stock on one day, and $y_i$ the return that followed it. $\\bar x_j$ and $d_j$ are the mean and the spread of factor $j$ over the rows learned from, and $Z$ is the table of the $z_{{i,j}}$. $\\lambda$ is the penalty, $I$ the identity matrix, $\\hat\\beta_j$ the weight of factor $j$ and $\\hat y_i$ the score.",
+    "zh": "一行对应某只股票的某一天。$x_{{i,j}}$ 为第 $i$ 行的第 $j$ 个因子，$y_i$ 为之后的收益率。$\\bar x_j$ 和 $d_j$ 为因子 $j$ 在训练样本中的均值和离散程度，$Z$ 为由 $z_{{i,j}}$ 组成的矩阵。$\\lambda$ 为惩罚强度，$I$ 为单位矩阵，$\\hat\\beta_j$ 为因子 $j$ 的权重，$\\hat y_i$ 为得分。"
+   },
+   "source": "hoerl70"
+  },
+  {
+   "gives": {
+    "en": "Elastic net weights",
+    "zh": "弹性网络的权重"
+   },
+   "tex": "\\hat\\beta_j = \\frac{\\operatorname{sign}(g_j) \\max(|g_j| - \\theta \\lambda,\\, 0)}{\\frac{1}{N} \\sum_{i} z_{i,j}^2 + (1 - \\theta) \\lambda}, \\qquad g_j = \\frac{1}{N} \\sum_{i=1}^{N} z_{i,j} \\Big( y_i - \\bar y - \\sum_{k \\ne j} \\hat\\beta_k z_{i,k} \\Big), \\qquad \\lambda = \\frac{\\kappa}{\\theta} \\max_{j} \\Big| \\frac{1}{N} \\sum_{i=1}^{N} z_{i,j} (y_i - \\bar y) \\Big|",
+   "where": {
+    "en": "$N$ is the number of rows and $g_j$ what factor $j$ still explains beside the others. Where it stays under $\\theta \\lambda$, the weight is zero. $\\theta$ splits the penalty between dropping factors and shrinking them. $\\kappa$ sets its strength as a share of the penalty that would drop every factor. The weights are worked out in turn until they settle. $\\operatorname{{sign}}$ is $1$ above zero and $-1$ below it.",
+    "zh": "$N$ 为样本行数，$g_j$ 为扣除其他因子后因子 $j$ 仍能解释的部分，不超过 $\\theta \\lambda$ 时权重为零。$\\theta$ 决定惩罚中有多少用于剔除因子，其余用于压缩权重。$\\kappa$ 以“恰好剔除全部因子的惩罚”为基准设定强度。各权重轮流计算，直到稳定。 $\\operatorname{{sign}}$ 在数值为正时取 $1$，为负时取 $-1$。"
+   },
+   "source": "zou05"
+  }
+ ],
+ "numbers": {},
+ "sources": [
+  "hoerl70",
+  "zou05"
+ ],
+ "ours": {
+  "en": "On made-up panels of 400 stocks where three of 12 factors led by a straight line, both found a planted correlation of 0.03 in at least 90% of the runs. Where the effect was curved, or came only from two factors together, they found nothing, however strong it was.",
+  "zh": "在人工构造的数据中（400 只股票、12 个因子，其中三个呈线性作用），植入的相关系数为 0.03 时，两种方法在至少 90% 的试验中能识别出来。作用是弯曲的，或只在两个因子同时出现时才有的，无论多强都识别不出来。"
+ },
+ "library": [
+  "sklearn.linear_model.Ridge",
+  "sklearn.linear_model.ElasticNet"
+ ],
+ "why": {
+  "en": "Factors resemble one another. Without a penalty, two that are nearly the same can take large weights of opposite sign that hold only in the past.",
+  "zh": "因子之间往往相似。没有惩罚项时，两个几乎相同的因子可能得到方向相反的大权重，而这种权重只适用于过去。"
+ },
+ "aside": {
+  "en": "Plain least squares, which gives unsteady weights to factors that move together.",
+  "zh": "普通最小二乘：因子高度相关时权重不稳定。"
+ },
+ "assumes": {
+  "en": "A higher factor value adds the same amount to the score everywhere along its range.",
+  "zh": "因子值每升高一个单位，对得分的影响处处相同。"
+ },
+ "fails": {
+  "when": {
+   "en": "The effect turns round: the middle does best, or a factor matters only beside another.",
+   "zh": "作用并非单向：例如中间一段最好，或某因子只在另一因子配合时才有效。"
+  },
+  "seen": {
+   "en": "The ranking stays near zero although a sort by groups shows a difference.",
+   "zh": "分组检验能看出差异，但模型的秩相关系数接近零。"
+  },
+  "then": {
+   "en": "Try a model of trees, or write the turned factor as a column of its own.",
+   "zh": "改用树模型，或把变换后的因子另立一列。"
+  }
+ },
+ "needs": {
+  "en": "A model file learns this way with scikit-learn. A study can fit it too. The days it learns from must hold many more rows than factors.",
+  "zh": "可以在模型文件中用 scikit-learn 拟合，研究也支持这类模型。训练样本的行数应远多于因子数。"
+ },
+ "example": {
+  "given": {
+   "en": "Two factors are nearly the same. The return follows the first with a weight of 1, plus noise. There are 60 rows.",
+   "zh": "两个因子几乎相同，收益率以权重 1 跟随第一个因子，另有噪声，共 60 行。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "rng = np.random.default_rng(7)",
+   "first = rng.normal(size=60)",
+   "both = np.column_stack((first, first + rng.normal(0, 0.01, 60)))",
+   "earned = first + rng.normal(size=60)",
+   "both -= both.mean(axis=0)",
+   "for penalty in (0, 1):",
+   "    held = both.T @ both + penalty * np.eye(2)",
+   "    print(np.linalg.solve(held, both.T @ earned).round(1))"
+  ],
+  "prints": [
+   "[-10.7  11.6]",
+   "[0.4 0.5]"
+  ],
+  "means": {
+   "en": "Without a penalty the weights are -10.7 and 11.6, which nearly cancel. Ridge gives 0.4 and 0.5, close to the true total of 1.",
+   "zh": "没有惩罚时，两个权重为 -10.7 和 11.6，几乎相互抵消。岭回归给出 0.4 和 0.5，合计接近真实值 1。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The product's own fit and this formula give the same scores.",
+    "zh": "产品的拟合结果与公式逐项计算的得分一致。"
+   },
+   "test": "tests/integration/alpha_modeling/test_adapters.py::test_a_models_formula_gives_what_its_fit_gives"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.alpha_modeling.adapters.regularized_linear:fit_regularized_linear"
+ ]
+}

@@ -1483,5 +1483,58 @@
   "doi": "10.1080/07350015.1992.10509922",
   "read": "its record in the public register",
   "on": "2026-12-28"
+ },
+ "hoerl70": {
+  "authors": [
+   "Hoerl",
+   "Kennard"
+  ],
+  "year": 1970,
+  "title": "Ridge Regression: Biased Estimation for Nonorthogonal Problems",
+  "journal": "Technometrics",
+  "doi": "10.1080/00401706.1970.10488634",
+  "read": "its record in the public register",
+  "on": "2026-12-31"
+ },
+ "huber64": {
+  "authors": [
+   "Huber"
+  ],
+  "year": 1964,
+  "title": "Robust Estimation of a Location Parameter",
+  "journal": "Annals of Mathematical Statistics",
+  "doi": "10.1214/aoms/1177703732",
+  "read": "its record in the public register",
+  "on": "2026-12-31"
+ },
+ "ke17": {
+  "authors": [
+   "Ke",
+   "Meng",
+   "Finley",
+   "Wang",
+   "Chen",
+   "Ma",
+   "Ye",
+   "Liu"
+  ],
+  "year": 2017,
+  "title": "LightGBM: A Highly Efficient Gradient Boosting Decision Tree",
+  "journal": "Advances in Neural Information Processing Systems",
+  "url": "https://proceedings.neurips.cc/paper/2017/hash/6449f44a102fde848669bdd9eb6b76fa-Abstract.html",
+  "read": "its abstract in the proceedings",
+  "on": "2026-12-31"
+ },
+ "zou05": {
+  "authors": [
+   "Zou",
+   "Hastie"
+  ],
+  "year": 2005,
+  "title": "Regularization and Variable Selection Via the Elastic Net",
+  "journal": "Journal of the Royal Statistical Society: Series B",
+  "doi": "10.1111/j.1467-9868.2005.00503.x",
+  "read": "its opening sections and abstract",
+  "on": "2026-12-31"
  }
 }

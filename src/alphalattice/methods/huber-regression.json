@@ -1,0 +1,122 @@
+{
+ "id": "huber-regression",
+ "version": 1,
+ "name": {
+  "en": "Huber regression",
+  "zh": "Huber 回归"
+ },
+ "question": {
+  "en": "Can I weigh factors without a few wild returns deciding the weights?",
+  "zh": "怎样避免少数极端收益决定因子权重？"
+ },
+ "asks": {
+  "en": [
+   "huber",
+   "robust regression",
+   "outliers in returns",
+   "extreme returns"
+  ],
+  "zh": [
+   "Huber",
+   "稳健回归",
+   "异常值",
+   "极端收益"
+  ]
+ },
+ "gives": {
+  "en": "One weight for each factor, as in ridge regression, with less say for the rows that fit worst.",
+  "zh": "与岭回归一样给出各因子的权重，但拟合误差特别大的样本影响较小。"
+ },
+ "how": {
+  "en": "A row that lies close to the fit counts by its squared error, as usual. A row that lies far off counts by the error itself, so that one extreme return cannot pull the weights far.",
+  "zh": "误差较小的样本按误差的平方计入，误差较大的样本只按误差本身计入，因此单个极端收益难以大幅拉偏权重。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "What is made as small as it can be",
+    "zh": "求最小值的目标"
+   },
+   "tex": "\\min_{\\beta_0, \\beta, \\tau} \\sum_{i=1}^{N} \\left( \\tau + \\tau\\, \\varphi\\!\\left( \\frac{y_i - \\beta_0 - \\sum_j \\beta_j x_{i,j}}{\\tau} \\right) \\right) + \\lambda \\sum_{j} \\beta_j^2, \\qquad \\varphi(u) = \\begin{cases} u^2 & |u| < \\varepsilon \\\\ 2 \\varepsilon |u| - \\varepsilon^2 & |u| \\ge \\varepsilon \\end{cases}",
+   "where": {
+    "en": "$y_i$ is the return that followed row $i$, one stock on one day, and $x_{{i,j}}$ its factor $j$. $\\beta_0$ is the intercept and $\\beta_j$ the weight of factor $j$. $\\tau$ is the usual size of an error, found together with the weights. $\\varphi$ counts an error $u$ of so many times that size: squared up to $\\varepsilon$, in a straight line beyond it. $\\lambda$ is a small penalty on the weights.",
+    "zh": "一行对应某只股票的某一天。$y_i$ 为第 $i$ 行之后的收益率，$x_{{i,j}}$ 为其第 $j$ 个因子。$\\beta_0$ 为截距，$\\beta_j$ 为因子 $j$ 的权重。$\\tau$ 为误差的一般大小，与权重一同求出。$\\varphi$ 为误差的计入方式，$u$ 是误差相当于 $\\tau$ 的倍数：小于 $\\varepsilon$ 时取平方，超出后按直线增长。$\\lambda$ 为对权重的轻微惩罚。"
+   },
+   "source": "huber64"
+  }
+ ],
+ "numbers": {},
+ "sources": [
+  "huber64"
+ ],
+ "ours": {
+  "en": "On made-up panels with one daily return in a hundred twenty times its usual size, its scores ranked later returns by 0.041 and those of ridge regression by 0.034. Without such days the two were the same.",
+  "zh": "在人工构造的数据中，每一百个日收益率里有一个是平常的二十倍时，它的秩相关系数为 0.041，岭回归为 0.034。没有这类日子时，两者相同。"
+ },
+ "library": [
+  "sklearn.linear_model.HuberRegressor"
+ ],
+ "why": {
+  "en": "Single stocks jump on takeovers and results. Squaring such a return lets it outweigh hundreds of ordinary ones.",
+  "zh": "个股会因并购、财报等出现大幅跳动。对这类收益取平方，其影响可能超过数百个普通样本。"
+ },
+ "aside": {
+  "en": "Cutting extreme returns off before the fit, which needs a limit chosen by hand.",
+  "zh": "拟合前先截断极端收益，但截断界限须人为设定。"
+ },
+ "assumes": {
+  "en": "The extreme returns are noise and not the effect that is sought.",
+  "zh": "极端收益属于噪声，而不是所要寻找的规律。"
+ },
+ "fails": {
+  "when": {
+   "en": "The gain itself comes from a few extreme returns.",
+   "zh": "收益本身就来自少数极端样本。"
+  },
+  "seen": {
+   "en": "The first names earn well above the rest while the ranking stays low.",
+   "zh": "排在最前的股票明显跑赢其余股票，但秩相关系数很低。"
+  },
+  "then": {
+   "en": "Compare it with ridge regression on the same days.",
+   "zh": "在相同日期上与岭回归对比。"
+  }
+ },
+ "needs": {
+  "en": "A model file learns this way with scikit-learn. A study can fit it too. The days it learns from must hold many more rows than factors.",
+  "zh": "可以在模型文件中用 scikit-learn 拟合，研究也支持这类模型。训练样本的行数应远多于因子数。"
+ },
+ "example": {
+  "given": {
+   "en": "One row is off by 1 usual size, another by 10. The limit is 1.35 usual sizes.",
+   "zh": "一个样本的误差等于一般大小的 1 倍，另一个为 10 倍，界限为 1.35 倍。"
+  },
+  "run": [
+   "limit = 1.35",
+   "for error in (1, 10):",
+   "    square = error**2",
+   "    here = square if error < limit else 2 * limit * error - limit**2",
+   "    print(f\"{square:.1f} {here:.1f}\")"
+  ],
+  "prints": [
+   "1.0 1.0",
+   "100.0 25.2"
+  ],
+  "means": {
+   "en": "The first counts 1.0 by either way. The second would count 100.0 by its square, and counts 25.2 here.",
+   "zh": "第一个样本按两种方式都计为 1.0。第二个按平方计为 100.0，在这里只计为 25.2。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The product's own fit reaches the smallest value of this formula.",
+    "zh": "产品的拟合结果达到该公式的最小值。"
+   },
+   "test": "tests/integration/alpha_modeling/test_adapters.py::test_a_models_formula_gives_what_its_fit_gives"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.alpha_modeling.adapters.huber:HuberLinearAdapter"
+ ]
+}

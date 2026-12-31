@@ -1,0 +1,121 @@
+{
+ "id": "signed-rank-composite",
+ "version": 1,
+ "name": {
+  "en": "Equal-weight composite of the strongest factors",
+  "zh": "最强因子的等权组合"
+ },
+ "question": {
+  "en": "Is a fitted model better than simply averaging the best factors?",
+  "zh": "拟合出来的模型，比直接平均最强的几个因子更好吗？"
+ },
+ "asks": {
+  "en": [
+   "equal weight factors",
+   "average the best factors",
+   "rank composite",
+   "simple baseline for a model"
+  ],
+  "zh": [
+   "等权因子",
+   "因子等权合成",
+   "平均最强因子",
+   "模型的简单基准"
+  ]
+ },
+ "gives": {
+  "en": "A score for each stock: the mean of a few factors, each turned so that higher is better.",
+  "zh": "每只股票的得分：少数几个因子的平均值，各因子已统一为数值越高越好。"
+ },
+ "how": {
+  "en": "The factors most correlated with later returns over the years learned from are kept. One that points the wrong way is turned round. All get the same weight, and nothing else is fitted.",
+  "zh": "选出训练期内与之后收益率相关性最强的几个因子，方向相反的取反，权重全部相同，此外不作任何拟合。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Score",
+    "zh": "得分"
+   },
+   "tex": "\\hat y_i = \\frac{1}{q} \\sum_{j \\in Q} \\operatorname{sign}(\\rho_j)\\, x_{i,j}, \\qquad \\rho_j = \\frac{\\sum_i (x_{i,j} - \\bar x_j)(y_i - \\bar y)}{\\sqrt{\\sum_i (x_{i,j} - \\bar x_j)^2 \\sum_i (y_i - \\bar y)^2}}",
+   "where": {
+    "en": "$x_{{i,j}}$ is factor $j$ of row $i$, one stock on one day, and $y_i$ the return that followed. $\\rho_j$ is their correlation over the rows learned from, with the means $\\bar x_j$ and $\\bar y$. $Q$ holds the $q$ factors whose $\\rho_j$ is largest in size, and $\\hat y_i$ is the score. $\\operatorname{{sign}}$ is $1$ above zero and $-1$ below it.",
+    "zh": "一行对应某只股票的某一天。$x_{{i,j}}$ 为第 $i$ 行的第 $j$ 个因子，$y_i$ 为之后的收益率。$\\rho_j$ 为两者在训练样本中的相关系数，$\\bar x_j$ 和 $\\bar y$ 为均值。$Q$ 为 $\\rho_j$ 绝对值最大的 $q$ 个因子，$\\hat y_i$ 为得分。 $\\operatorname{{sign}}$ 在数值为正时取 $1$，为负时取 $-1$。"
+   }
+  }
+ ],
+ "numbers": {},
+ "sources": [
+  "demiguel"
+ ],
+ "ours": {
+  "en": "It is the control a fitted model has to beat, by the same reasoning as a portfolio of equal weights. On made-up panels with three factors that mattered alike, it ranked as well as ridge regression.",
+  "zh": "它是拟合模型必须超过的对照，道理与等权组合相同。在人工构造的数据中，三个因子作用相同时，它的排序不逊于岭回归。"
+ },
+ "why": {
+  "en": "Weights fitted to noisy returns can do worse than none. This shows what the fitting itself adds.",
+  "zh": "在噪声较多的收益率上拟合权重，可能还不如不拟合。它可以显示拟合本身带来了多少改进。"
+ },
+ "aside": {
+  "en": "Weights in proportion to each factor's strength, which are fitted again.",
+  "zh": "按因子强弱分配权重：这又回到了拟合。"
+ },
+ "assumes": {
+  "en": "The factors kept matter about alike, and their direction holds on.",
+  "zh": "入选因子的作用大致相当，且方向会延续。"
+ },
+ "fails": {
+  "when": {
+   "en": "The factors kept are copies of one another, or the best of many was chosen by luck.",
+   "zh": "入选的因子彼此雷同，或只是从众多因子中偶然胜出。"
+  },
+  "seen": {
+   "en": "The factors kept change from one fit to the next.",
+   "zh": "每次重新拟合，入选的因子都不同。"
+  },
+  "then": {
+   "en": "Group factors that rank alike first, and take one from each group.",
+   "zh": "先把排序相近的因子归组，每组只取一个。"
+  }
+ },
+ "needs": {
+  "en": "As many factors as it is to keep, over days whose later returns are known. A model file can do it in a few lines, and a study fits it too.",
+  "zh": "因子数不少于要保留的数量，且训练日期之后的收益率已知。模型文件用几行代码即可实现，研究也支持。"
+ },
+ "example": {
+  "given": {
+   "en": "Four factors had correlations of 0.03, -0.05, 0.01 and 0.04 with later returns. A stock has the values 1, -2, 3 and 0.5. Three factors are kept.",
+   "zh": "四个因子与之后收益率的相关系数为 0.03、-0.05、0.01 和 0.04。某只股票的因子值为 1、-2、3 和 0.5。保留 3 个因子。"
+  },
+  "run": [
+   "import numpy as np",
+   "",
+   "correlation = np.array([0.03, -0.05, 0.01, 0.04])",
+   "factors = np.array([1.0, -2.0, 3.0, 0.5])",
+   "kept = np.argsort(-abs(correlation))[:3]",
+   "weights = np.sign(correlation[kept]) / 3",
+   "print(sorted((kept + 1).tolist()))",
+   "print(f\"{weights @ factors[kept]:.2f}\")"
+  ],
+  "prints": [
+   "[1, 2, 4]",
+   "1.17"
+  ],
+  "means": {
+   "en": "Factors 1, 2 and 4 are kept, the second turned round. The stock's score is 1.17.",
+   "zh": "保留第 1、2、4 个因子，第 2 个取反。这只股票的得分为 1.17。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The product's own fit and this formula give the same scores.",
+    "zh": "产品的拟合结果与公式逐项计算的得分一致。"
+   },
+   "test": "tests/integration/alpha_modeling/test_adapters.py::test_a_models_formula_gives_what_its_fit_gives"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.alpha_modeling.adapters.rank_composite:fit_rank_composite"
+ ]
+}

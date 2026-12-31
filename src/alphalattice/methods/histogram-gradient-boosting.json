@@ -1,0 +1,121 @@
+{
+ "id": "histogram-gradient-boosting",
+ "version": 1,
+ "name": {
+  "en": "Histogram gradient boosting",
+  "zh": "直方图梯度提升"
+ },
+ "question": {
+  "en": "Does a factor work in a curve, or only beside another factor?",
+  "zh": "因子的作用是否弯曲，或只在另一因子配合时才有？"
+ },
+ "asks": {
+  "en": [
+   "gradient boosting",
+   "boosted trees",
+   "tree model",
+   "nonlinear model",
+   "interaction of factors"
+  ],
+  "zh": [
+   "梯度提升",
+   "提升树",
+   "树模型",
+   "非线性模型",
+   "因子交互"
+  ]
+ },
+ "gives": {
+  "en": "A score for each stock, the sum of many small trees that each sort stocks into groups by their factors.",
+  "zh": "每只股票的得分，由许多小型决策树相加而成，每棵树按因子把股票分组。"
+ },
+ "how": {
+  "en": "The model begins with the mean return. Each tree then splits the rows by their factor values and adds a small part of what the trees before it left unexplained. Factor values are first put into bins, which makes the search for a split quick.",
+  "zh": "模型从平均收益率出发。之后每棵树按因子值划分样本，并补上前面各棵树尚未解释部分的一小部分。因子值先归入若干区间，以加快划分点的搜索。"
+ },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Score after each tree",
+    "zh": "逐棵树累加的得分"
+   },
+   "tex": "\\hat y_i^{(0)} = \\bar y, \\qquad \\hat y_i^{(k)} = \\hat y_i^{(k-1)} + \\eta\\, \\frac{\\sum_{l \\in L_k(i)} \\left( y_l - \\hat y_l^{(k-1)} \\right)}{|L_k(i)| + \\lambda}",
+   "where": {
+    "en": "$y_i$ is the return that followed row $i$, one stock on one day, and $\\bar y$ the mean over the rows learned from. $L_k(i)$ holds the rows that tree $k$ puts into one group with row $i$, and $|L_k(i)|$ counts them. $\\hat y_i^{{(k)}}$ is the score after $k$ trees. $\\eta$ is the step, how much of each tree is taken, and $\\lambda$ holds small groups back.",
+    "zh": "一行对应某只股票的某一天。$y_i$ 为第 $i$ 行之后的收益率，$\\bar y$ 为训练样本的均值。$L_k(i)$ 为第 $k$ 棵树中与第 $i$ 行同组的样本，$|L_k(i)|$ 为其行数。$\\hat y_i^{{(k)}}$ 为累加 $k$ 棵树后的得分。$\\eta$ 为步长，即每棵树采纳的比例；$\\lambda$ 用于压低小组的影响。"
+   }
+  }
+ ],
+ "numbers": {},
+ "ours": {
+  "en": "The trees are those of scikit-learn. On made-up panels of 400 stocks, a curved effect with a planted correlation of 0.06 was found in every run, where the linear models saw nothing. A straight one of 0.03 was found in 82% of the runs, against 90% for ridge regression.",
+  "zh": "决策树由 scikit-learn 实现。在人工构造的数据中（400 只股票），弯曲的作用在植入相关系数为 0.06 时每次都能识别，线性模型则完全看不到。线性作用为 0.03 时，识别率为 82%，岭回归为 90%。"
+ },
+ "library": [
+  "sklearn.ensemble.HistGradientBoostingRegressor"
+ ],
+ "why": {
+  "en": "Trees need not be told the shape of an effect. They find a bend, a threshold or two factors that matter together.",
+  "zh": "树模型不需要事先指定作用的形状，可以自行找出拐点、门槛，或两个因子共同起作用的情形。"
+ },
+ "aside": {
+  "en": "A single deep tree, which copies the past and carries little of it over.",
+  "zh": "单棵很深的树：几乎照搬历史，难以沿用到以后。"
+ },
+ "assumes": {
+  "en": "The shape found in the past holds on, and there are enough rows in each group to see it.",
+  "zh": "历史上的形状会延续，且每组有足够的样本。"
+ },
+ "fails": {
+  "when": {
+   "en": "The effect is weak and straight, or the list and the years are short.",
+   "zh": "作用较弱且呈线性，或股票少、年份短。"
+  },
+  "seen": {
+   "en": "It fits the years it learned from far better than the ones that follow.",
+   "zh": "对训练年份的拟合远好于之后的年份。"
+  },
+  "then": {
+   "en": "Hold it against ridge regression on the same days, and keep the simpler one unless this one leads.",
+   "zh": "在相同日期上与岭回归对比，没有明显优势就用更简单的模型。"
+  }
+ },
+ "needs": {
+  "en": "A model file learns this way with scikit-learn. A study can fit it too. The days it learns from must hold many more rows than factors.",
+  "zh": "可以在模型文件中用 scikit-learn 拟合，研究也支持这类模型。训练样本的行数应远多于因子数。"
+ },
+ "example": {
+  "given": {
+   "en": "A third of the stocks, at both ends of a factor, earn 3 points, and the middle nothing, so the mean is 1. A line sees no difference between low and high. Each tree takes 0.1 of what is left.",
+   "zh": "三分之一的股票处于因子的两端，收益为 3 个百分点，中间的没有收益，平均为 1。直线看不出高低两端的差别。每棵树补上剩余部分的 0.1。"
+  },
+  "run": [
+   "mean, ends, step = 1, 3, 0.1",
+   "score = mean",
+   "for tree in range(1, 31):",
+   "    score += step * (ends - score)",
+   "    if tree in (1, 30):",
+   "        print(f\"{score:.2f}\")"
+  ],
+  "prints": [
+   "1.20",
+   "2.92"
+  ],
+  "means": {
+   "en": "For the ends the score is 1.20 after the first tree and 2.92 after 30 trees.",
+   "zh": "对两端的股票，第一棵树之后得分为 1.20，累加 30 棵树后为 2.92。"
+  }
+ },
+ "checked": [
+  {
+   "against": {
+    "en": "The product's own fit and this formula give the same scores.",
+    "zh": "产品的拟合结果与公式逐项计算的得分一致。"
+   },
+   "test": "tests/integration/alpha_modeling/test_adapters.py::test_a_models_formula_gives_what_its_fit_gives"
+  }
+ ],
+ "code": [
+  "alphalattice.capabilities.alpha_modeling.adapters.hist_gradient_boosting:HistGradientBoostingAdapter"
+ ]
+}

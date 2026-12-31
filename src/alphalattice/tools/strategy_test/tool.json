@@ -70,6 +70,18 @@
         ]
       },
       {
+        "id": "model-test-on-later-days",
+        "of": [
+          "ranking",
+          "first_names",
+          "lately"
+        ],
+        "when": {
+          "en": "For a model, in place of a strategy's lead.",
+          "zh": "仅用于模型，代替策略的超额收益。"
+        }
+      },
+      {
         "id": "rank-correlation",
         "of": [
           "ranking",
@@ -100,6 +112,46 @@
         "when": {
           "en": "For a model, in place of a strategy's lead.",
           "zh": "仅用于模型，代替策略的超额收益。"
+        }
+      },
+      {
+        "id": "ridge-and-elastic-net",
+        "of": [
+          "ranking"
+        ],
+        "when": {
+          "en": "Where a model file learns this way.",
+          "zh": "模型文件采用这种方法学习时。"
+        }
+      },
+      {
+        "id": "huber-regression",
+        "of": [
+          "ranking"
+        ],
+        "when": {
+          "en": "Where a model file learns this way.",
+          "zh": "模型文件采用这种方法学习时。"
+        }
+      },
+      {
+        "id": "histogram-gradient-boosting",
+        "of": [
+          "ranking"
+        ],
+        "when": {
+          "en": "Where a model file learns this way.",
+          "zh": "模型文件采用这种方法学习时。"
+        }
+      },
+      {
+        "id": "signed-rank-composite",
+        "of": [
+          "ranking"
+        ],
+        "when": {
+          "en": "Where a model file learns this way.",
+          "zh": "模型文件采用这种方法学习时。"
         }
       },
       {

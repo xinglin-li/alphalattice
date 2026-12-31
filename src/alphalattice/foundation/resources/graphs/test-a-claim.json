@@ -156,6 +156,7 @@
  "examples": [
   "look-for-a-pattern",
   "test-a-factor",
+  "rank-with-a-model",
   "a-whole-research"
  ]
 }

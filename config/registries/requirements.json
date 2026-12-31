@@ -9,6 +9,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alpha_modeling.a_formula_shown_gives_what_the_fit_gives": {
+      "description": "If a model's formula on a page were not what its fit computes, whoever checks a score by it would be told a wrong thing is right.",
+      "owner": "alphalattice.capabilities.alpha_modeling",
+      "layer": "integration",
+      "seconds": 6,
+      "lower_layer": "Each case fits a real model through scikit-learn or LightGBM, whose loading and training no unit test's second or fences allow."
+    },
     "alpha_modeling.a_keys_arrays_are_hashed_once_per_distinct_content": {
       "description": "A key's arrays are hashed once per distinct content, and every array keeps the hash it would have alone.",
       "owner": "alphalattice.capabilities.alpha_modeling",
@@ -45,6 +52,12 @@
         "why": "Two Lasso and Elastic-Net Host journeys were cut to plan-level checks; the adapter's owner test compares the adapter with fit_regularized_linear, which share _alpha_max, so 8 of 18 _alpha_max mutants survived it once those journeys stopped running the sparse fits.",
         "decided": "2026-11-17: granted: one unit function with two cases and no fixture world, which turns 11 of 11 planted alpha-max mutants red; it replaces fitted Host journeys of about 100 s each, so the suite's seconds fall while its lines rise"
       }
+    },
+    "alpha_modeling.the_plain_composite_keeps_the_strongest": {
+      "description": "If the composite kept a flat factor, or one turned the wrong way, the plain control every fitted model has to beat would be too easy to beat.",
+      "owner": "alphalattice.capabilities.alpha_modeling",
+      "layer": "unit",
+      "seconds": 1
     },
     "alpha_research.a_block_is_named_only_for_the_same_bits": {
       "description": "A kept window names a frozen block only where every column that block shares with it has the same bits, and says which columns it lacks.",

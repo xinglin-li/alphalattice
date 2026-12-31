@@ -147,6 +147,19 @@ ids = [
   "regime-difference",
 ]
 
+[groups.models-that-rank]
+tab = "method"
+en = "Models that rank stocks"
+zh = "股票排序模型"
+ids = [
+  "model-test-on-later-days",
+  "ridge-and-elastic-net",
+  "huber-regression",
+  "histogram-gradient-boosting",
+  "lightgbm-boosting",
+  "signed-rank-composite",
+]
+
 [groups.performance]
 tab = "method"
 en = "Returns, volatility and liquidity"
