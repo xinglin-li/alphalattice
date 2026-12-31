@@ -68,6 +68,8 @@ NO_PRICES: Final = "asked_names.no_prices"
 """The source has no such symbol, or no price under it."""
 NO_SUCH_COMPANY: Final = "asked_names.no_such_company"
 """The candidate did not match the name offered by the source."""
+NOT_ALLOWED: Final = "asked_names.network_not_allowed"
+"""The network was turned off before a company's request could start."""
 PRICES_UNUSABLE: Final = "asked_names.prices_unusable"
 """What the source gave of a company did not pass the lists' own sanitizing or audit."""
 
@@ -197,12 +199,14 @@ class AskedNames:
         through: date,
         observed_at: datetime,
         names: Mapping[str, str] = MappingProxyType({}),
+        permitted: Callable[[], bool] = lambda: True,
     ) -> dict[str, AskedName]:
         """Bring each company's prices up to `through`, asking the source for what is missing.
 
         Each is written with its audit in one transaction, so a fetch that stops keeps those it
         finished and nothing of another; what was written is published once, at the end. `names`
-        are the companies' own, by symbol, for those that are known.
+        are the companies' own, by symbol, for those that are known. Whether the source may be
+        asked (`permitted`) is read before each request: once it may not, none starts.
         """
         came = perf_counter()
         with _turns.setdefault(self.path, Lock()):
@@ -217,7 +221,7 @@ class AskedNames:
                 profile = self._manifest(owed[0]).profile
                 if profile.daily_price_basis in {"split_adjusted", "unadjusted"}:
                     name_asked(profile, {})  # the share prices' existing provider basis
-                refused |= self._bring(owed, held, provider, through, observed_at)
+                refused |= self._bring(owed, held, provider, through, observed_at, permitted)
                 held = self.held(symbols)
                 if profile.daily_price_basis in {"split_adjusted", "unadjusted"}:
                     name_asked(
@@ -276,11 +280,16 @@ class AskedNames:
         provider: HistoricalHydrationProvider,
         through: date,
         observed_at: datetime,
+        permitted: Callable[[], bool],
     ) -> dict[str, tuple[str, bool]]:
         """Ask the source for these companies and write what it gives. Why each that brought
         nothing did not, and whether asking again a little later may."""
         refused: dict[str, tuple[str, bool]] = {}
         busy, floor = Event(), history_floor(through)
+
+        def allowed() -> None:
+            if not permitted():
+                raise ProviderFetchError(NOT_ALLOWED, "the network is off", retryable=False)
 
         def read(symbol: str) -> tuple[HydrationEvidence, date]:
             listing, known = self._manifest(symbol).listings[0], held.get(symbol)
@@ -295,6 +304,7 @@ class AskedNames:
                         provider_symbol=listing.provider_symbol,
                         start=start,
                         end=through,
+                        before_each=allowed,
                     )
                 except ProviderFetchError as error:
                     if error.code == "data.rate_limited":
@@ -341,6 +351,9 @@ class AskedNames:
                                 symbol, evidence, start, through, provider.name, observed_at
                             )
                         except ProviderFetchError as error:
+                            if error.code == NOT_ALLOWED:  # it was not asked, so nothing is kept
+                                refused[symbol] = NOT_ALLOWED, False
+                                continue
                             if error.code == NO_SUCH_COMPANY:
                                 refused[symbol] = NO_SUCH_COMPANY, False
                             elif names_no_symbol(error):

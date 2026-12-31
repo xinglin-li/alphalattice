@@ -11,7 +11,6 @@ import json
 import lzma
 import os
 import platform
-import posixpath
 import re
 import shlex
 import shutil
@@ -1426,12 +1425,6 @@ def shipped_guidance(
         rendered[destination] = runtime_resources.resource_path(
             RESOURCE_ROOT, canonical
         ).read_bytes()
-        for guide, contents in rendered.items():
-            if guide.endswith("/alphalattice-research/SKILL.md"):
-                relative = posixpath.relpath(destination, Path(guide).parent.as_posix())
-                rendered[guide] = contents.replace(
-                    f"../../../{canonical}".encode(), relative.encode()
-                )
     role_inputs = {
         name: data for name, data in rendered.items() if name.startswith(role_directory + "/")
     }

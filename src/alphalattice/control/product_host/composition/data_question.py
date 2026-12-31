@@ -7,11 +7,12 @@ import re
 import shlex
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import closing
+from contextvars import ContextVar
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from functools import cache, partial
 from itertools import islice
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast
 
 from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
@@ -25,7 +26,11 @@ from alphalattice.control.product_host.composition.company_name_display import (
     tell_names,
     written_name,
 )
-from alphalattice.control.product_host.composition.company_reports import Company, bring_reports
+from alphalattice.control.product_host.composition.company_reports import (
+    NOT_OPEN,
+    Company,
+    bring_reports,
+)
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.maintenance.data_update import PROFILE
 from alphalattice.control.product_host.research_authoring.feature_activations import (
@@ -33,16 +38,21 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     workspace_feature_catalog,
 )
 from alphalattice.control.product_host.scripts import runs
-from alphalattice.control.workspace_runtime.network_access import network_access
-from alphalattice.evidence.alternative_evidence.sources.admission import files_permitted
+from alphalattice.control.workspace_runtime.network_access import NetworkAccess, network_access
+from alphalattice.evidence.alternative_evidence.sources.admission import (
+    files_of_a_question,
+    files_permitted,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.factor_view import Factors
+from alphalattice.foundation.data_layer.sql_read import symbols_named
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.feature_engine.storage.value_store import FeatureValueStore
 from alphalattice.foundation.market_data_ops.runtime.asked_names import (
     NO_PRICES,
     NO_SUCH_COMPANY,
+    NOT_ALLOWED,
     AskedName,
     AskedNames,
     may_try_secondary,
@@ -54,6 +64,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 )
 from alphalattice.foundation.market_data_ops.sources.providers import (
     HistoricalHydrationProvider,
+    YFinanceMarketDataProvider,
     fetches_locally,
     market_provider,
 )
@@ -76,6 +87,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     OperationCaller,
     PortfolioResearchOperationRequest,
 )
+from alphalattice.interface.local_application.questions import NETWORK_QUESTION, PRICES_QUESTION
 from alphalattice.kernel.telemetry import resolved_input
 from alphalattice.markets import Market, asked_market, market
 from alphalattice.protocols.plugin_contract.readers import (
@@ -120,6 +132,13 @@ _SYMBOL: Final = re.compile(r"[A-Z][A-Z0-9]{0,5}([.-][A-Z]{1,2})?")
 TOLD: Final = 20
 """How many of the companies asked about are told one by one."""
 _READS_ONLY: Final = "asked_names.session_reads_only"
+_PUBLIC: Final = (YFinanceMarketDataProvider,)
+"""The sources shipped here that anybody reads unnamed, so that asking about a company is the yes
+to them. A plugin's own source, whatever it says of itself, is asked for."""
+_TOO_MANY: Final = "asked_names.too_many_to_fetch"
+_PRICES_ALONE: ContextVar[bool] = ContextVar("a_question_of_prices", default=False)
+"""Whether a tool that answers from prices sends for them: it has no use for their reports, which
+are read with them only where the person agreed to filings."""
 _BUSY: Final = timedelta(minutes=5)
 """How long a source that turned an ask away is left alone, as the lists' own download does."""
 _LOOKED: Final = timedelta(minutes=1)
@@ -169,8 +188,9 @@ def _reports_read(operations: QuestionHost) -> str | None:
     or where there is no list to read."""
     if not files_permitted(operations.workspace_session.workspace, operations.goals.clock()):
         return (
-            "No company's reports are read from the SEC until the person agrees to SEC filings:"
-            " `filing` and `figure` hold only what was read before."
+            "`filing` and `figure` hold the reports of the companies that were named here: name one"
+            " by its `symbol`, or by `alphalattice data fetch`. The reports of a whole list are"
+            " read once the person has agreed to SEC filings."
         )
     reading = operations.reported_figures.command
     task = reading.task()
@@ -239,28 +259,103 @@ def read_surface(operations: QuestionHost) -> dict[str, object]:
     return refused("experience.history_unavailable") if found is None else found
 
 
+def _sent_for(
+    statement: str, operations: QuestionHost, caller: OperationCaller
+) -> dict[str, object]:
+    """What a statement's own companies, named by their symbols, brought before it is read: the
+    prices they lack, and their reports where it reads those. What the answer then says of it:
+    whose yes the network was used under, or the refusal that `stopped` it, with the question that
+    is the person's to answer. A run of a script sends for nothing by a statement, nor does whoever
+    may only read."""
+    names, reports = symbols_named(statement), _OF_REPORTS.search(statement)
+    if not names or runs.asks():
+        return {}
+    here = _Asked(names, operations)
+    taken = dict.fromkeys(one.symbol for one in here.found.values() if one.symbol)
+    owed = [one for one in taken if one != INDEX] if reports else here.owed
+    if not owed or here.reads_only(caller):
+        return {}
+    if _companies_of(owed) > AT_MOST:
+        return {"stopped": _TOO_MANY}
+    body = _send_for(owed, operations, caller, prices_alone=not reports)
+    brought = {one["symbol"]: one.get("reports") or {} for one in body.get("companies", ())}
+    unread = {symbol: each["why"] for symbol, each in brought.items() if "why" in each}
+    off = NOT_OPEN in unread.values() and not here.access().allowed
+    if body.get("failure_code") != NOT_ALLOWED and not off:
+        use = {"network_use": body["network_use"]} if "network_use" in body else {}
+        return {**use, "unread": unread} if reports else use
+    words = refusal_words(NOT_ALLOWED, workspace=here.workspace, now=here.now)
+    told = {
+        "person_questions": words.get("person_questions"),
+        "network_use": body.get("network_use"),
+    }
+    return {"stopped": NOT_ALLOWED, **{key: one for key, one in told.items() if one}}
+
+
+def _companies_of(symbols: Iterable[str]) -> int:
+    """How many of these are companies a question names: the index beside them is not one."""
+    return sum(one != INDEX for one in symbols)
+
+
+def _send_for(
+    owed: Sequence[str], operations: Any, caller: OperationCaller, *, prices_alone: bool
+) -> dict[str, Any]:
+    """The answer of the fetch of these companies, an operation of its own. The index is none of
+    the `AT_MOST` that one request names, so where it would be one more it is sent for apart."""
+    apart = len(owed) > AT_MOST
+
+    def fetched(symbols: Iterable[str]) -> dict[str, Any]:
+        named = PortfolioResearchOperationRequest(operation="DATA_FETCH", companies=tuple(symbols))
+        return cast(dict[str, Any], operations.execute(named, caller=caller))
+
+    token = _PRICES_ALONE.set(prices_alone)
+    try:
+        body = fetched(one for one in owed if one != INDEX or not apart)
+        index = fetched((INDEX,)) if apart else {}
+    finally:
+        _PRICES_ALONE.reset(token)
+    stopped = body if body.get("failure_code") or not index.get("failure_code") else index
+    told = [*body.get("companies", ()), *index.get("companies", ())]
+    uses = (body.get("network_use"), index.get("network_use"))
+    return {**stopped, "companies": told, **said_once(uses)}
+
+
 def read_sql(
-    request: PortfolioResearchOperationRequest, operations: QuestionHost
+    request: PortfolioResearchOperationRequest,
+    operations: QuestionHost,
+    caller: OperationCaller = "SERVICE_AUTOMATION",
 ) -> dict[str, object]:
     """One agent SELECT over the registered views, read only (`history.read_sql`); refused by
     name, with the reader's own words on the statement. A script is told each column's type, since
     it makes a table of the rows, where a day's text and a text like a day read the same."""
     assert request.experience_statement is not None
+    sent = _sent_for(request.experience_statement, operations, caller)
+    unread = cast(Mapping[str, str] | None, sent.pop("unread", None))  # named, so told by name
+    asked = "" if unread is not None else request.experience_statement
     try:
         found = history.read_sql(
             statement=request.experience_statement,
-            waits=partial(told, operations, request.experience_statement),
+            waits=partial(told, operations, asked),
             factors=factors_here(operations),
         )
     except DataError as error:  # the read's own code, or the history unavailable
-        return refused_in_words(error)
+        used = {key: sent[key] for key in ("network_use",) if key in sent}  # read all the same
+        if "stopped" in sent and error.failure.code == "experience.no_market":
+            return refused(sent["stopped"]) | used  # no price stands: none could be fetched
+        return refused_in_words(error) | used
     if found is None:
         return refused("experience.history_unavailable")
     statement = request.experience_statement
     resolved_input("experience_statement", statement, statement)
     if not runs.asks():
         del found["types"]
-    return found
+    if stopped := sent.pop("stopped", None):
+        workspace, now = operations.workspace_session.workspace, operations.goals.clock()
+        said = refusal_words(str(stopped), workspace=workspace, now=now)
+        found["notes"] = [str(said["detail"]), *found["notes"]]
+    for symbol, why in (unread or {}).items():
+        found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
+    return found | sent
 
 
 class _Found(NamedTuple):
@@ -412,6 +507,7 @@ class _Asked:
         """Take each name for its company. Nothing is sent for."""
         self.operations, self.now = operations, operations.goals.clock()
         self.workspace = operations.workspace_session.workspace
+        self.by_a_script = runs.asks()  # of this request; a thread that fetches has none
         self.through = latest_settled_us_session(self.now)
         self.market = market_store(MarketDataRepository(self.workspace))
         self.listed = set() if self.market is None else {*_members(self.market)}
@@ -474,16 +570,37 @@ class _Asked:
         reads."""
         return reads_only(caller)
 
+    def access(self) -> NetworkAccess:
+        """What decides now whether this question may use the network. It names its companies, so
+        asking is the yes to them for this call alone (`NetworkAccess.for_a_question`); a script's
+        run and the service's own work have the workspace's setting and nothing more."""
+        found = network_access(self.workspace, now=self.operations.goals.clock())
+        return found if self.by_a_script else found.for_a_question(lambda: self.declined)
+
+    @property
+    def declined(self) -> bool:
+        """Whether the person's last answer to a question about the network was a no, which stands
+        until they act on it again. A no to daily updates is not one: it leaves the asking free."""
+        standing = self.operations.goals.store.decisions.standing(
+            (PRICES_QUESTION, NETWORK_QUESTION)
+        )
+        last = next(iter(standing), None)
+        return last is not None and last.request.get("choice") == "decline"
+
     def admitted(self, caller: OperationCaller) -> HistoricalHydrationProvider | str:
         """The source that may be asked now, or why none may: the service's own run or a session
-        that only reads asks, the source has no such history, or the workspace's network setting,
-        which is the person's permission, does not allow it."""
+        that only reads asks, the source has no such history, or the network is off for it. The
+        question's own yes is to a source that is shipped here and needs no key (`_PUBLIC`)."""
         if self.reads_only(caller):
             return _READS_ONLY
         if (source := self.source()) is None:
             return "asked_names.source_lacks_history"
-        if not fetches_locally(source) and not network_access(self.workspace, now=self.now).allowed:
-            return "asked_names.network_not_allowed"
+        if fetches_locally(source):
+            return source
+        access = self.access()
+        asked = access.decided_by == "ASKED"
+        if not access.allowed or (asked and not isinstance(source, _PUBLIC)):
+            return NOT_ALLOWED
         return source
 
 
@@ -497,23 +614,32 @@ def fetch_prices(
     asked: Sequence[str], operations: QuestionHost, caller: OperationCaller = "HUMAN"
 ) -> dict[str, object]:
     """Bring the prices of the companies `asked` that no list has a price of up to the last settled
-    session, under the workspace's network setting, and what each company with a price reported to
-    the SEC, under the person's yes to filings; and tell what is held of each. Whoever may only
-    read brings neither."""
+    session, and what each company with a price reported to the SEC; and tell what is held of each
+    and what was read just now, under whose yes. Whoever may only read brings neither."""
     here = _Asked(asked, operations)
     source = here.admitted(caller) if here.owed else None
     stopped = source if isinstance(source, str) else None
-    names, wanted = here.names(), here.owed
+    names = here.names()
     if source is not None and not isinstance(source, str):
         held = {
             symbol: record
             for group, symbols in here.groups.items()
             for symbol, record in here.apart.fetch(
-                symbols, source, through=here.cutoffs[group], observed_at=here.now, names=names
+                symbols,
+                source,
+                through=here.cutoffs[group],
+                observed_at=here.now,
+                names=names,
+                permitted=lambda: not isinstance(here.admitted(caller), str),
             ).items()
         }
     else:
         held = here.apart.told(here.owned)
+    # Turned off while the fetch went on: what came before stands, and the rest is asked for.
+    if off := [one for one, each in held.items() if each.failure_code == NOT_ALLOWED]:
+        stopped = NOT_ALLOWED
+    waiting = off or here.owed
+    wanted = waiting
     # The index stands beside every question and is no company: its filings are not looked for.
     shares = [
         Company(one, world_listing(here.ids[one]), each[0])
@@ -526,17 +652,20 @@ def fetch_prices(
         if each.first is not None and one != INDEX and one not in here.markets
     ]
     reports: Mapping[str, dict[str, object]] = {}
-    if not here.reads_only(caller) and (shares or not here.markets):
+    agreed = files_permitted(here.workspace, here.now)
+    if here.reads_only(caller):
+        if shares:  # their reports would be sent for, also where no price is owed
+            stopped = _READS_ONLY
+            wanted = [*dict.fromkeys([*wanted, *(one.symbol for one in shares)])]
+    elif (agreed or not _PRICES_ALONE.get()) and (shares or not here.markets):
         reports = bring_reports(
             here.workspace,
             shares,
             here.registry,
             through=here.through,
             clock=operations.goals.clock,
+            permitted=lambda: files_of_a_question(here.workspace, here.access()),
         )
-    elif shares:  # their reports would be sent for, also where no price is owed
-        stopped = _READS_ONLY
-        wanted = [*dict.fromkeys([*wanted, *(one.symbol for one in shares)])]
 
     verified = here.listed | names.keys()
     verified.update(symbol for symbol, record in held.items() if record.sessions > 0)
@@ -559,7 +688,7 @@ def fetch_prices(
             return {**known, "in_a_list": True, **_span(have[0], have[-1], len(have))}
         known["in_a_list"] = one.symbol in here.listed
         lacks = _why("asked_names.list_lacks") if known["in_a_list"] else {}
-        waits = _why(stopped) if stopped is not None and one.symbol in here.owed else {}
+        waits = _why(stopped) if stopped is not None and one.symbol in waiting else {}
         own = held[one.symbol]
         if own.first is None and own.failure_code == NO_SUCH_COMPANY:
             return {"asked": name, **_why(NO_SUCH_COMPANY)}
@@ -589,6 +718,14 @@ def fetch_prices(
         answer: dict[str, object] = {"status": "PRICES_ASKED"}
     else:
         answer = {**refused(stopped), "command": fetch_command(wanted)}
+    priced = [one for one, each in held.items() if each.fetched]
+    read = [one for one, each in reports.items() if each.get("read_now")]
+    if source is not None and not isinstance(source, str) and fetches_locally(source):
+        priced = []  # it used no network
+    if priced or read:
+        used = here.access().use()
+        under = "ASKED" if read and not agreed else used["under"]
+        answer["network_use"] = {**used, "under": under, "words": _read_now(priced, read)}
     return answer | {
         "through": str(through),
         "companies": [tell(name, one) for name, one in here.found.items()],
@@ -596,6 +733,21 @@ def fetch_prices(
         "strategy or daily update reads it, and its prices stand at its last day until it is "
         "fetched again.",
     }
+
+
+def _read_now(priced: Sequence[str], reports: Sequence[str]) -> str:
+    """The one line that says what was read from the network just now, and from whom."""
+    said = {"asked_names.prices_read_now": priced, "asked_names.reports_read_now": reports}
+    return " ".join(
+        str(worded(key)).format(names=", ".join(names)) for key, names in said.items() if names
+    )
+
+
+def said_once(uses: Iterable[Mapping[str, Any] | None]) -> dict[str, object]:
+    """`network_use` of an answer whose question sent for prices more than once, its words once."""
+    found = [one for one in uses if one is not None]
+    words = " ".join(dict.fromkeys(str(one["words"]) for one in found))
+    return {"network_use": {**found[0], "words": words}} if found else {}
 
 
 def fetch_command(symbols: Iterable[str]) -> str:
@@ -621,6 +773,8 @@ class Brought(NamedTuple):
     """The last day with a price in the asked-name store."""
     currency: str | None = None
     secondary_allowed: bool = False
+    network_use: Mapping[str, Any] | None = None
+    """What its question read from the network just now, under whose yes."""
 
 
 def bring(
@@ -644,16 +798,14 @@ def bring(
         NotHeld: More than `AT_MOST` companies would have to be fetched, so none is.
     """
     here = _Asked(asked, operations)
-    if len(here.owed) > AT_MOST:
-        raise NotHeld("asked_names.too_many_to_fetch", has=len(here.owed), needs=AT_MOST)
+    if (many := _companies_of(here.owed)) > AT_MOST:
+        raise NotHeld(_TOO_MANY, has=many, needs=AT_MOST)
     body: Mapping[str, Any] = {}
     if here.owed:
-        body = operations.execute(
-            PortfolioResearchOperationRequest(operation="DATA_FETCH", companies=tuple(here.owed)),
-            caller=caller,
-        )
+        body = _send_for(here.owed, operations, caller, prices_alone=True)
     stopped = body.get("failure_code")
     came = {one["symbol"] for one in body.get("companies", ()) if one.get("fetched_now")}
+    waiting = [one for one in here.owed if one not in came]
     again = {
         one["symbol"]: one
         for one in body.get("companies", ())
@@ -695,8 +847,8 @@ def bring(
         begun = (own.first, ranges.get(ids[symbol], (None, None))[0])
         first = min((day for day in begun if day is not None), default=None)
         code, step = own.failure_code, None
-        if stopped is not None and symbol in here.owed:
-            code, step = stopped, fetch_command(here.owed)
+        if stopped is not None and symbol in waiting:
+            code, step = stopped, fetch_command(waiting)
         elif symbol in again:
             code, step = "asked_names.source_busy", f"ask again at {again[symbol]['ask_again_at']}"
         if code is None:
@@ -719,7 +871,8 @@ def bring(
             secondary_allowed,
         )
 
-    return {name: one_of(name, one) for name, one in here.found.items()}
+    use = body.get("network_use")
+    return {name: one_of(name, one)._replace(network_use=use) for name, one in here.found.items()}
 
 
 def price_windows(
@@ -729,25 +882,32 @@ def price_windows(
     caller: OperationCaller,
     since: str | None,
     say: Say,
+    used: Callable[[Mapping[str, Any]], None],
 ) -> PriceWindows | None:
-    """Offer only complete asked-name windows from the secondary source."""
+    """Offer only complete asked-name windows from the secondary source, which is asked under the
+    same yes as the first; what was read is told to `used`."""
     provenance = REQUEST_PROVENANCE.get()
     if caller == "SERVICE_AUTOMATION" or (provenance is not None and provenance.reads_only):
         return None
     symbols = tuple(dict.fromkeys(one.symbol for one in brought if one.symbol is not None))
     if INDEX in symbols or any(one.symbol is None for one in brought):
         return None
-    workspace = operations.workspace_session.workspace
-    clock = operations.goals.clock
-    through = latest_settled_us_session(clock())
-
-    def allowed() -> bool:
-        return network_access(workspace, now=clock()).allowed
-
+    here = _Asked((), operations)
+    through = here.through
     try:
-        prices = asked_names(workspace).secondary(symbols, through=through, admitted=allowed)
+        prices = here.apart.secondary(
+            symbols, through=through, admitted=lambda: here.access().allowed
+        )
     except (DataError, OSError):
         return None
+    if prices:
+        words = str(worded("asked_names.recent_closes_read_now"))
+        used(
+            {
+                **here.access().use(),
+                "words": words.format(names=", ".join(one.symbol for one in prices)),
+            }
+        )
     if not prices or len(prices) != len(symbols):
         return None
     try:
@@ -895,4 +1055,4 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, object]:
         return fetch_prices(call.request.companies, call.operations, call.caller)
     if call.request.operation == "DATA_SHOW":
         return read_surface(call.operations)
-    return read_sql(call.request, call.operations)
+    return read_sql(call.request, call.operations, call.caller)

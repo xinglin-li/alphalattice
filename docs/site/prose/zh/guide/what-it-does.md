@@ -118,4 +118,4 @@ AlphaLattice 支持中文和英文。对话中，你用哪种语言提问，智�
 
 ## 数据留在哪里 {#data}
 
-工作区、行情、研究记录和备份都在你的电脑上。你的问题和智能体读到的文字会发给该应用的模型。详见[管理数据与工作区](https://alphalattice.dev/docs/zh/guide/handbook/data-and-care.md)和[隐私](https://alphalattice.dev/docs/zh/guide/handbook/privacy.md)。
+工作区、行情、研究记录和备份都在你的电脑上。你的问题和智能体读到的文字会发给该应用的模型。提问时只读取所点名称的公开数据；准备股票池、首次使用和每日更新会先问你，联网随时可以关闭。详见[管理数据与工作区](https://alphalattice.dev/docs/zh/guide/handbook/data-and-care.md)和[隐私](https://alphalattice.dev/docs/zh/guide/handbook/privacy.md)。

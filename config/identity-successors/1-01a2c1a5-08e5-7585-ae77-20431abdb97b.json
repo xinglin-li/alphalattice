@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:a481f3e811760232355cf5e0136a2ddfc39e51fef2129c117acf12be6e12eb51",
+   "successor": "blake3:4c7f44942ca87b599ce930edca611209bf15b82a421022a465cacf53d284ad6c",
+   "change": "A saved research input is read as it stood when it was saved, and keeps its own data panel.",
+   "reason": "Only the source read by these roles changed, and the development replay was equal."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:f6cb2bb4779793e4d20a96382e2930df39db884882a6fc1189d2a2cbad7aae6f",
+   "successor": "blake3:ee0bc470b342a23bb2f2ecd7b2579367d9fb8705fa57eec4e270d6211982dd2f",
+   "change": "A saved research input is read as it stood when it was saved, and keeps its own data panel.",
+   "reason": "Only the source read by these roles changed, and the development replay was equal."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:06439af0af46e34d80da4f64202e897b89e189dd3b62059121ab86f0b9a98a70",
+   "successor": "blake3:e7946b33cc58ecffb0df8fb331e8e370c18b1dc87879c74b24b1081c899077bd",
+   "change": "A saved research input is read as it stood when it was saved, and keeps its own data panel.",
+   "reason": "Only the source read by these roles changed, and the development replay was equal."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:d98345da85f3794e21c8799860a5e0c0102e275e9e627b4b73a505663efcd6ce",
+   "successor": "blake3:e38a175c1549c89bfcc953aa735a7e08eb389c81ab67a6a56a0ed8156ad8fd47",
+   "change": "A saved research input is read as it stood when it was saved, and keeps its own data panel.",
+   "reason": "Only the source read by these roles changed, and the development replay was equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:ab08ee9393ef2ec143b26f71ee7a3568f62e383adefb8b60081bbdb3eec00ea6",
+   "successor": "blake3:aa10a6fa254fba07c0f8fd7976913d55cc7c7526f28fae1d5cc17d6122908d12",
+   "change": "A saved research input is read as it stood when it was saved, and keeps its own data panel.",
+   "reason": "Only the source read by these roles changed, and the development replay was equal."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:075be19bf51a24ef928a94c17789f148fdd7782d26e6fff2c9c51428cdb549c0",
+   "successor": "blake3:ebb423aa389b5329b2ad7329dc333041c60d301a1270876dc2c796d91a0e3026",
+   "change": "A saved research input is read as it stood when it was saved, and keeps its own data panel.",
+   "reason": "Only the source read by these roles changed, and the development replay was equal."
+  }
+ ]
+}

@@ -42,12 +42,16 @@ class SectorRevisionMapActivationCoordinator:
         self._read_back(manifest, revision)
         return revision, changed, receipt
 
-    def bind_to_manifest(self, manifest: UniverseManifest) -> tuple[str, str] | None:
-        """Take the sectors in use again for a list derived from the one that took them, since a
-        revision is of one list. None when they cannot be carried, which is the repository's own
-        answer and not a failure."""
+    def bind_to_manifest(
+        self, manifest: UniverseManifest, observed_at: datetime
+    ) -> tuple[str, str] | None:
+        """Take the sectors in use again for a list derived from the one that took them.
+
+        A revision is of one list; the derived one takes it at ``observed_at``, its update's hour.
+        None when they cannot be carried, which is the repository's own answer and not a failure.
+        """
         bound: tuple[str, str] | None = self._mutation_gate.run(
-            self._store.bind_current_sector_evidence_to_manifest, manifest
+            self._store.bind_current_sector_evidence_to_manifest, manifest, observed_at
         )
         if bound is None:
             return None

@@ -820,7 +820,7 @@ class WorkspaceMaintenanceCoordinator:
         venue = MARKETS.get(self.manifest.profile.market_profile_id)
         prepare_panel = venue is None or venue.id == market(None).id
         if prepare_panel:
-            self.feature_foundation.sector_activation.bind_to_manifest(self.manifest)
+            self.feature_foundation.sector_activation.bind_to_manifest(self.manifest, now)
 
         active_panel = self.panel_state.active_feature_panel(request.market_profile_id)
         needs_feature_initialization = active_panel is None
@@ -3638,7 +3638,7 @@ class WorkspaceMaintenanceCoordinator:
             # map for the revision this rebinding activates; the coordinator
             # runs the store mutation through the gate itself.
             sector_binding = self.feature_foundation.sector_activation.bind_to_manifest(
-                target_manifest
+                target_manifest, observed_at
             )
         except ValueError:
             return False

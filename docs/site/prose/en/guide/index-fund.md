@@ -19,7 +19,13 @@ A strategy is tested against holding every company of its list in equal parts. A
 Has my strategy done better than the S&P 500 over the same days?
 ```
 
-The answer gives [the difference, how sure it is](../ask/compare.md), and the days it rests on. Before you rely on it, check three things:
+What the answer can compare depends on the strategy:
+
+- **One of yours that is in use:** [the difference, how sure it is](../ask/compare.md), and the days it rests on. Those are the days it has been held, so a recent one has little to tell yet.
+- **One that comes with AlphaLattice and was tested here:** the same, over the years of its last test.
+- **One of yours that was only tested:** the test tells its lead over its own list, and the fund cannot be set beside it yet. A lead over that list is not a lead over the S&P 500.
+
+Before you rely on a test, check three things:
 
 - **Costs.** A test charges 0.05% on each purchase and each sale. It does not count tax or your broker's own fees.
 - **The list.** Testing today's companies on past years flatters every strategy, since those that failed are missing. Such a test cannot pass, and its scorecard says why.

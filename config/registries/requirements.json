@@ -1231,6 +1231,13 @@
       "layer": "integration",
       "seconds": 10
     },
+    "composition.a_question_asked_is_the_yes_to_its_public_data": {
+      "description": "If a question's yes to its companies' public data outlived the call or stood over the person's own off, the network would open without them.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "Whose yes counts is read from the workspace's own files, and the prices go through its store."
+    },
     "composition.a_question_asks_no_more_of_the_host_than_it_needs": {
       "description": "If every question asked its process twice or committed the log twice, each answer would hold up the Host's writer for nothing.",
       "lower_layer": "The commit is the log's, the exchange the child process's; a unit test may open neither.",
@@ -2043,6 +2050,19 @@
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 10
+    },
+    "data_layer.a_frozen_input_is_never_told_of_now": {
+      "description": "If one reader of the log answered a frozen input with what stands now, research would use a later decision and nothing would say so.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "data_layer.a_frozen_input_reads_as_of_its_own_moment": {
+      "description": "If research read its frozen input with a decision made after the input, it would use what nobody knew then, and its result would claim a foresight it never had.",
+      "lower_layer": "The input's moment and the decisions as of it are what a real log answers.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 2
     },
     "data_layer.a_join_undone_brings_nothing_along": {
       "description": "If a join that was undone still counted, a goal would open on a lesson of something else, which nobody could explain.",
@@ -3944,6 +3964,12 @@
     "data_platform.what_the_log_has_of_an_older_store_stands": {
       "description": "If an audit seen at another hour were taken for another audit, or an update still under way for one that ended, an old backup could not be restored beside a newer data root.",
       "owner": "alphalattice.control.data_platform",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "domain_contracts.a_command_is_named_after_the_running_program": {
+      "description": "If an answer named whatever command of ours stands on PATH, an agent would run another installation's, which may be dead, and give up or build its own.",
+      "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "unit",
       "seconds": 1
     },
@@ -6127,8 +6153,21 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_persons_answer_is_the_call_its_question_offers": {
+      "description": "If a question left its reader to work out how a yes is sent, the person's yes would be refused again and again, or be given up on.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 8,
+      "lower_layer": "The call goes through the command line's own parser to a running Host's door."
+    },
     "local_application.a_piped_answer_uses_its_readers_encoding": {
       "description": "The JSON encoding a pipe's reader accepts preserves the answer's text and determines the byte cost of every field the compact display keeps.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "local_application.a_plain_reply_never_relays_the_other_answer": {
+      "description": "If a person's plain no could be sent as the request that turns something on, an agent's slip would open what they refused.",
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
@@ -6151,7 +6190,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "integration",
       "lower_layer": "The search is SQLite's own full text and the installed encoder over every declared text, which no unit test may open.",
-      "seconds": 4
+      "seconds": 12
+    },
+    "local_application.a_question_chooses_among_no_workspaces": {
+      "description": "If a question opened a folder beside a workspace that stands, or picked one of several, a person's research would be split between two and neither would hold it whole.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.a_question_finds_what_is_known": {
       "description": "If a question of a research did not find the entry that answers it, an agent would work it out again or walk into a known trap.",
@@ -6165,6 +6210,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_question_opens_its_folder": {
+      "description": "If a question about a company needed a folder opened first, a newcomer's agent would answer it from a web search and never come back.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The opening reaches the Host's launch, a process no unit test may refer to."
     },
     "local_application.a_questions_wait_ends_by_itself": {
       "description": "An agent's wait for the person's answer ends at the answer, when the Workbench closes, or inside a tool call's two minutes, and each of its reads waits at the Host.",
@@ -6291,6 +6343,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_search_of_the_tools_finds_the_one_that_answers": {
+      "description": "If the tools' names and descriptions held none of the words a model searches by, an agent asked about a stock would find another server's tool or the web, and never ours.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_search_reads_the_plan_before_the_first_result": {
       "description": "A declared search classifies versions by recorded event order and keeps its original cap beside the revised limit.",
       "owner": "alphalattice.interface.local_application",
@@ -6328,6 +6386,13 @@
       "owner": "alphalattice.interface.local_application",
       "layer": "unit",
       "seconds": 1
+    },
+    "local_application.a_specialist_knows_which_work_called_it": {
+      "description": "If a specialist's card named a work that no page holds, neither the lead nor the specialist could open the steps that called it.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "It reads the shipped guides, cards and pages of the checkout, which a unit test may not open.",
+      "seconds": 2
     },
     "local_application.a_strategy_is_named_where_an_author_wrote_its_code": {
       "description": "If an author's words kept the code of an installed strategy, a reader of the review would meet a name no page has said.",
@@ -6511,6 +6576,12 @@
       "layer": "integration",
       "seconds": 15,
       "lower_layer": "The list is made of the product's own declaration files and the SDK's schema check."
+    },
+    "local_application.an_app_is_served_in_the_protocol_it_goes_on_in": {
+      "description": "If the server kept to the protocol of a question its app had given up, no tool would work in the whole first session of a person whose install takes over three seconds.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
     },
     "local_application.an_ended_host_is_answered_by_its_breach": {
       "description": "A command whose Host its memory budget ended answers spawn.tree_memory_limit in the one envelope, NO_HOST by its exit, with words that name the budget and the Task to read; the stopped Task's words say the same.",
@@ -7220,6 +7291,13 @@
         "decided": "2026-12-23: granted: two real threads on the real dispatcher, with a registry whose calls wait for one lock as the log's do, are the only proof of these two meetings, and each mark for what arrives in between has one case that goes red without it, so the tests may outgrow the source they guard."
       }
     },
+    "local_application.the_skill_holds_the_key_things_alone": {
+      "description": "If the research Skill grew past what every session can carry, or a step it left had no page an agent finds by name, the step would be lost.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "It reads the shipped guides, cards and pages of the checkout, which a unit test may not open.",
+      "seconds": 2
+    },
     "local_application.the_start_answers_before_its_server_stands": {
       "description": "The hosts' start command answers a session's opening at once, holds each call for the server it is installing, tells an early call how far the install is, and answers no call twice.",
       "owner": "alphalattice.interface.local_application",
@@ -7535,6 +7613,12 @@
       "layer": "integration",
       "seconds": 10
     },
+    "market_data_ops.a_retry_asks_leave_as_a_first_request_does": {
+      "description": "If a retry started without asking leave again, a source would still be sent requests after the person turned the network off.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.a_reverted_mapping_is_admitted_again": {
       "description": "A mapping changed and then reverted after an admission that took none of it is admitted each time, so world's newest version is the reverted one.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -7652,6 +7736,12 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "Which tables a store makes is what the real engine holds after it was opened, filled and restored."
+    },
+    "market_data_ops.an_inputs_moment_is_the_earlier_it_is_sealed_with": {
+      "description": "If a frozen input took the later of the hours it is sealed with, it would be told of what was decided between them.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.an_instance_attaches_the_catalog_only_to_read_it": {
       "description": "If each fresh workspace instance attached the market catalog before its first market read, a Host would load the catalog's extensions again for every instance, even one whose selection it had already read.",
@@ -10192,6 +10282,13 @@
       "seconds": 10,
       "lower_layer": "It needs the real road owner, its ledger and log and the first use's walk together, which no unit holds."
     },
+    "product_host.a_road_goes_on_in_its_own_folder": {
+      "description": "If a restarted Host or another choice of reader made a road refuse the folder it wrote itself, the person's answered review would have no way to go on.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "It needs a real Host stopped and started on one workspace, its road ledger and the bundle files on disk together, which no unit holds."
+    },
     "product_host.a_road_is_keyed_by_its_name_version_and_inputs": {
       "description": "If a road's key followed anything but its name, version and bound inputs, a second approval of the same road would start a second walk, or a changed input would join the old one.",
       "owner": "alphalattice.control.product_host",
@@ -11216,6 +11313,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "It needs the goal store, the committee's floor and the delivery's composition, product-host modules a unit test may not import."
+    },
+    "product_host.the_persons_word_turns_the_network_off": {
+      "description": "If only a yes were taken in words, a person who told their agent to turn the network off would be told it was off while the next question still read from it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "It needs a served Host's network control, its decision store and a later question's own read of both, sent by the command line and by an agent session."
     },
     "product_host.the_pm_reads_the_books_delay_from_close_to_open": {
       "description": "If the PM's change facts lacked the book's move from the formation close to the entry open, or read a held name with no move as a zero, the committee could not name a material delay.",

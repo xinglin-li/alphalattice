@@ -1211,13 +1211,16 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Control: Launch guides retain usable editable and installed command forms."""
-    shared = (ROOT / "AGENTS.md").read_bytes()  # its size: test_repository_root
-    first_use = shared.decode("utf-8").split("A project has one first use.", 1)[1]
-    daily_road = first_use.split("Trying `serve`", 1)[0]
-    assert "its `FIRST_USE` Goal is complete" in daily_road
-    assert "its strategy runs forward" in daily_road
+    forward = (ROOT / "docs/agents/run-a-strategy-forward.md").read_text(encoding="utf-8")
+    assert "Once a project's `FIRST_USE` Goal is complete" in " ".join(forward.split())
     owner = ".agents/skills/alphalattice-research/references/operating.md"
-    assert f"({owner})" in shared.decode("utf-8")
+    skill = (ROOT / owner).parents[1] / "SKILL.md"
+    assert " operating," in skill.read_text(encoding="utf-8")
+    study = (ROOT / "docs/agents/run-a-study.md").read_text(encoding="utf-8")
+    for row in project_layout.runtime_json(
+        "src/alphalattice/foundation/resources/script-libraries.json"
+    ).values():
+        assert f"`{row['module']}`" in study and row["use"] in study
     guide = (ROOT / owner).read_text(encoding="utf-8")
     assert guide.index("uv sync --locked") < guide.index("wheel")
     assert "function alphalattice" not in guide
@@ -1340,7 +1343,8 @@ def test_both_guides_start_with_the_editable_leg_and_name_the_installed_leg(
     for name in (owner, copy):
         words = " ".join((ROOT / name).read_text(encoding="utf-8").split())
         assert "under the first use's delegation" in words and "not an offline install" in words
-    words = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
+    pages = [ROOT / "docs/agents" / f"{name}.md" for name in ("on-codex", "open-the-workspace")]
+    words = " ".join(" ".join(page.read_text(encoding="utf-8") for page in pages).split())
     assert all(fact in words for fact in ("`--offline` only if", "first reply", "session start"))
     # A session without the server gives the person the cause and the whole remedy in one line,
     # the same each time, and the rule to look for tools once covers only a tool already found.
@@ -1606,18 +1610,11 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         assert launcher
         assert shutil.which("alphalattice") is None and project_layout.tool_command() == (launcher,)
 
-    skill = "/skills/alphalattice-research/SKILL.md"
     catalog = "src/alphalattice/foundation/resources/script-libraries.json"
     project_catalog = ".agents/script-libraries.json"
 
     def unchanged(name):
         shown, original = (project / name).read_bytes(), (ROOT / name).read_bytes()
-        if name.endswith(skill) and off_path != "source":
-            link = re.search(rb"\[installed script libraries\]\(([^)]+)\)", shown)
-            assert link is not None
-            target = (project / name).parent / os.fsdecode(link[1])
-            assert target.resolve() == (project / project_catalog).resolve()
-            shown = shown[: link.start(1)] + f"../../../{catalog}".encode() + shown[link.end(1) :]
         role = host == "claude-code" and name.startswith(".claude/agents/")
         if (not off_path and not role) or Path(name).suffix not in {".md", ".toml"}:
             assert shown == original

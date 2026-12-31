@@ -285,6 +285,26 @@ ROUTE_STANCE: Final = (
 )
 """A member route's first step, its stance, for its role and the floor's kind of point."""
 
+_SENT: Final = (
+    "When you send positions, write `committee_message.positions` as a JSON object keyed by "
+    'agenda point, for example `{"H3":"OBJECT","H5":"SUPPORT"}`. Use one position word per '
+    "point. The Host renders every number. A message resent as it stands is answered with its "
+    "first admission and spends nothing; a refusal names its rule and offers its way back, which "
+    "you send as it stands. "
+)
+_STAYS: Final = (
+    "Your position on each point stays in the report verbatim until you change it on that point."
+)
+ROUTE_SENT: Final = {
+    "ALPHA": _SENT + "Name a component by its C alias. " + _STAYS,
+    "RISK": _SENT + _STAYS,
+    "CRO": _SENT + "A major negative you raise, by an objection you have not changed on its point "
+    "or a challenge the PM does not adopt, stays in the report verbatim; your bundle names the "
+    "review of this proposal as it stands now.",
+}
+"""How a member's message is sent and what of it stays, by its role: each read it on its role
+card until 0.3.4, so a bundle of before has no such line."""
+
 ROUTE_END: Final = (
     "This route is the bundle's only final action: there is no answer file and nothing for "
     "the lead to submit. Its steps: send your STANCE, wait, then take the turn the wait "

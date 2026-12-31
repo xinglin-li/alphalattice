@@ -1,11 +1,12 @@
 # All guides
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 Give your Claude Code or Codex agent one research intent and the repository link.
 It sets AlphaLattice up in your folder. With the Claude Code plugin it continues in the
 same session; otherwise it asks you to open a new one there. You can follow Tasks,
 results and reviews in Local Web. [Getting started](getting-started.md) covers
-first use. The [agent guide](../../AGENTS.md) owns procedures and person decisions.
+first use. The [agent guide](../../AGENTS.md) names the page of each procedure
+and lists what only you decide.
 
 AlphaLattice calculates local equity research and records its evidence. Studies
 report historical research; an activated installed strategy can publish dated

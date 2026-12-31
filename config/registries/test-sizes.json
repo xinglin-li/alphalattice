@@ -3509,6 +3509,10 @@
     {
       "path": "tests/integration/local_application/agents_asked.tsv",
       "reason": "The 180 sentences agents put to the search while they worked, with what answers each: the ranking is judged by their own words, longer than a line of a test, which no case could make up."
+    },
+    {
+      "path": "tests/integration/local_application/rules_asked.tsv",
+      "reason": "The 199 questions of the rules that left the agent's guide, by a writer who saw no page, with the section or command that tells each: a case built inside the test would ask in the words of its own author."
     }
   ]
 }

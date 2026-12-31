@@ -866,7 +866,10 @@ GRAMMAR: Final[dict[str, Command]] = {
         effect="reads",
     ),
     "NETWORK_ACCESS_SET": Command(
-        "network", "set", "Turns this workspace's network access on or off."
+        "network",
+        "set",
+        "Turns this workspace's network access on, or off by the person's own words alone:"
+        ' `network set --enabled false --person-said "<their words>"`.',
     ),
     "EVIDENCE_CONSENT": Command(
         "evidence-consent",

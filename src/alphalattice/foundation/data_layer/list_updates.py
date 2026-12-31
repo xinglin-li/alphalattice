@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import sys
 import uuid
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -27,6 +29,9 @@ from alphalattice.foundation.data_layer.log import HostLog, define_in, read_comm
 from alphalattice.foundation.data_layer.root import data_root
 
 AUDIT: Final = "action_audit.received"
+LATEST: Final = sys.maxsize
+"""Past every moment: what stands now."""
+UNDATED_READ: Final = "data_layer.frozen_input_read_undated"
 Forms = dict[str, tuple[str, dict[str, object]]]
 """Event types by name: what each says, and its form."""
 
@@ -46,6 +51,37 @@ def log_rows(sql: str, given: Sequence[object]) -> Sequence[Sequence[Any]]:
     with log_reader() as (_root, read):
         rows: Sequence[Sequence[Any]] = read(sql, given)
     return rows
+
+
+def require_dated(cutoff_us: int, given: Sequence[object]) -> None:
+    """Refuse a frozen copy's read that is not given its moment: it would be told of what came
+    later.
+
+    Raises:
+        DataError: `data_layer.frozen_input_read_undated` for such a read.
+    """
+    if cutoff_us != LATEST and cutoff_us not in given:
+        raise DataError(
+            "a research input was asked what stands now, which it cannot know: ask its workspace,"
+            " or bring the input up to date",
+            code=UNDATED_READ,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Dated:
+    """What the log tells of one workspace: as things stand, or, to a research input's frozen copy,
+    as they stood at the input's own moment."""
+
+    workspace_id: str | None
+    """None for a folder the log knows no workspace by: nothing was ever told there."""
+    cutoff_us: int = LATEST
+    """The last moment a frozen copy knows of."""
+
+    def _read(self, sql: str, *given: object) -> Sequence[Sequence[Any]]:
+        """The rows of one read, given its moment where it is a frozen copy's (`require_dated`)."""
+        require_dated(self.cutoff_us, given)
+        return log_rows(sql, (self.workspace_id, *given))
 
 
 def known(workspace_id: str | None) -> str:

@@ -42,7 +42,7 @@ alphalattice workbench link
 
 ## 如何让它一直运行？ {#how-do-i-keep-it-running}
 
-没有待办工作时，AlphaLattice 空闲 15 分钟后自动停止，需要时再启动。开启每日更新后，它会自行保持运行。如需一直运行到手动停止：
+没有待办工作时，AlphaLattice 空闲 15 分钟后自动停止，需要时再启动。由智能体应用启动时，只要系统允许，关闭应用后仍会继续运行；在 Windows 的 Codex 中，会随会话结束而停止。开启每日更新后，它会自行保持运行。如需一直运行到手动停止：
 
 ```console
 alphalattice serve --detach --resident

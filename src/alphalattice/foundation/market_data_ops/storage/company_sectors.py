@@ -182,7 +182,7 @@ def _held(database: Path, listings: Sequence[str]) -> Iterator[tuple[Any, str, l
                 [list(listings)],
             )
             return
-    until = world_reads.selected(database)
+    until = world_reads.moment(database)
     with world_reads.session() as cursor:
         if cursor is None:
             raise DataError("the machine's catalog is not open", code=UNAVAILABLE)
@@ -208,7 +208,7 @@ def of_lake(listings: Sequence[str], until: int | None = None) -> tuple[str, lis
         " ON n.id = r.scheme_id"
         " JOIN (SELECT unnest(?::VARCHAR[]) AS listing, unnest(?::UUID[]) AS id) a"
         " ON a.id = r.listing_id"
-        + ("" if until is None else f" WHERE epoch_us(r.known_at) <= {int(until)}"),
+        + ("" if until is None else f" WHERE epoch_us(r.observed_at) <= {int(until)}"),
         [*schemes, list(listings), list(map(world_listing, listings))],
     )
 

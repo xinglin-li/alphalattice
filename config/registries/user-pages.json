@@ -1,5 +1,6 @@
 {
  "schema": "alphalattice.user-pages.v1",
+ "release": "0.3.3",
  "developers": [
   "docs/public-source/release-notes.md",
   "docs/public-source/plugins.md",
@@ -121,8 +122,7 @@
     "serve_workspace": 1
    },
    "wall": {
-    "In the committee, initial stances stay blind unt #7089680c": 1,
-    "The agent of your app leads your research; Alpha #cd1f5278": 1
+    "In the committee, initial stances stay blind unt #7089680c": 1
    }
   },
   "docs/public-source/architecture.md": {
@@ -232,7 +232,6 @@
     "A model's training set is released once its fit  #6d76ba15": 1,
     "A workspace's acquired evidence documents enter  #5e858217": 1,
     "A workspace's market data enters the data root's #2c7cc047": 1,
-    "AlphaLattice 0.3.3 opens data roots and research #edac57b9": 1,
     "Execution outcomes are kept in the machine's dat #c2d73481": 1,
     "For a prepared workspace, put recorded bars in i #b8d1dd07": 1,
     "From 0.3.1 on, a backup also holds the installed #f5463458": 1,

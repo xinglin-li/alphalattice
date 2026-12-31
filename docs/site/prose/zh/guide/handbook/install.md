@@ -10,6 +10,8 @@
 | 不使用智能体，仅使用终端 | [通过终端安装](#in-a-terminal) |
 | 已有工作区 | [升级](upgrading.md) |
 
+Claude Code 与 Codex 的插件通过 [uv](https://docs.astral.sh/uv/getting-started/installation/)（免费的安装工具）启动 AlphaLattice。尚未安装时，请先安装 uv，再重新打开应用。使用终端命令安装时，uv 会一并安装。
+
 ## Claude Code {#claude-code}
 
 需要 Claude Code 2.1.275 或更高版本。依次发送以下三条消息：
@@ -42,7 +44,7 @@ codex plugin add alphalattice@alphalattice-tools
 ## 首次启动 {#what-happens-the-first-time}
 
 1. 插件下载 AlphaLattice 与 Python。下载期间提问，回答会显示已下载的数据量，稍后重新发送即可。
-2. 智能体创建工作区，并就联网权限询问一次。
+2. 智能体创建工作区，并读取问题中所点名公司的公开数据。
 3. 智能体回答问题，并提供工作台链接。工作台是浏览器中的页面，用于查看研究、持仓和任务。
 
 此后的会话直接使用本机已安装的版本。后续步骤见[开始使用](getting-started.md)。
@@ -61,7 +63,7 @@ macOS 与 Linux：
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```
 
-安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.3，全程无需确认，也无需管理员权限。首次安装约需下载 230 MB。安装完成后，在新终端中进入一个新的空文件夹，运行：
+安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.3.1，全程无需确认，也无需管理员权限。首次安装约需下载 230 MB。安装完成后，在新终端中进入一个新的空文件夹，运行：
 
 ```text
 alphalattice serve
@@ -82,7 +84,7 @@ alphalattice serve
 | 现象 | 处理方法 |
 | --- | --- |
 | 找不到 `uv` | 重新运行安装命令。如仍找不到，请手动安装 uv，并打开新的终端 |
-| Codex 会话中没有 AlphaLattice 工具 | 在同一文件夹中新建会话 |
+| 会话中没有 AlphaLattice 工具 | 如运行 `uv --version` 提示找不到命令，请先安装 uv；然后重新打开应用，在同一文件夹中新建会话 |
 | 组件缺失或安装中断 | 向智能体发送“检查 AlphaLattice 的安装情况”，由其查明缺失项并给出处理步骤 |
 | 该文件夹中已有 AlphaLattice 在运行 | 在对应终端中按 Ctrl+C 停止，再运行 `alphalattice serve` |
 

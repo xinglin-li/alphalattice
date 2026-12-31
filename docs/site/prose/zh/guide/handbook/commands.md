@@ -2720,18 +2720,18 @@ alphalattice cpu-budget set --cores=8
 
 开启或关闭这个工作区的联网权限。
 
-开启或关闭本工作区的网络访问。
+开启本工作区的网络访问，或凭本人的原话将其关闭：`network set --enabled false --person-said "<本人的原话>"`。
 
 - 必填：`--enabled`。
 - 可选：`--person-said`。
 
 - 其他情形 — 查看当前状态，用 `network show`。
-- 后续步骤 — 没有用户的同意时，回答会给出要问的问题和它的编号。问过用户后，带上用户的原话、问题代码和编号再发一次。
+- 后续步骤 — 关闭联网，只需用户的原话。开启联网而没有用户的同意时，回答会给出要问的问题和它的编号；问过用户后，带上用户的原话、问题代码和编号再发一次。
 
 **示例**
 
 ```sh
-alphalattice network set --enabled=true
+alphalattice network set --enabled=false '--person-said=<their words>'
 ```
 
 ### network show

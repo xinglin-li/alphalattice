@@ -103,15 +103,17 @@ def of_old(
 
 def _of_lake(database: Path, table: str, where: str, params: Sequence[Any]) -> pa.Table:
     """What the lake holds of the workspace, of its lists or of the names it asked about."""
-    whose, until = world_reads.workspace(database), world_reads.selected(database)
+    whose, until = world_reads.workspace(database), world_reads.moment(database)
     with world_reads.session() as cursor:
         if cursor is None or whose is None:
             return old_schema(table).empty_table()
         asked = database.name == ASKED_NAMES_DATABASE_FILENAME
         rows = f"{table}_latest WHERE workspace_id = ?"
-        if until is not None:  # what stood when the input was frozen, whatever came after
+        if (
+            until is not None
+        ):  # as it stood then: a stage's rows reach the lake after the hour they were observed
             rows = (
-                f"{table}_versions WHERE NOT retracted AND epoch_us(known_at) <= {int(until)}"
+                f"{table}_versions WHERE NOT retracted AND epoch_us(observed_at) <= {int(until)}"
                 " AND workspace_id = ? QUALIFY row_number() OVER (PARTITION BY"
                 f" {', '.join(world_tables.WORLD[table].key)} ORDER BY observed_at DESC) = 1"
             )

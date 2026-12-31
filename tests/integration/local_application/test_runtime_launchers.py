@@ -210,13 +210,15 @@ def test_a_no_browser_launch_offers_the_workbench_step_only_to_an_agent(
 
     assert workbench_step(environ) == step
     if step is not None:  # a `--lang zh` serve line's launch prints the step in Chinese
-        words = runtime_json("config/registries/messages.json")["entries"]
-        words = words["host.open_the_workbench"]["words"]
+        entries = runtime_json("config/registries/messages.json")["entries"]
+        words = entries["host.open_the_workbench"]["words"]
         # On Windows a Codex session's serve runs only as the MCP server's held start.
         held = os.name == "nt" and "CODEX_THREAD_ID" in environ
         launch = {**environ, "ALPHALATTICE_HOST_HELD": "1"} if held else environ
         lines = _launched_lines(tmp_path, monkeypatch, capsys, launch, "zh")
         assert words["zh-CN"] in lines and words["en"] not in lines
+        # A Host that lives in its command says that a background shell can end it.
+        assert held or entries["host.lives_in_this_command"]["words"]["zh-CN"] in lines
     # the step names the launch link it follows, never a bare address or a page's link of its own
     assert "://" not in (step or "") and (step is None or "`workbench link`" in step)
 

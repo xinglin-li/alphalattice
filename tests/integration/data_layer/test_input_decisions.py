@@ -13,6 +13,7 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history_runtime import workspace_on_log
 from alphalattice.foundation.data_layer.input_decisions import Grant, InputDecisions, SetAside
 from alphalattice.foundation.market_data_ops.storage import world_reads
+from tests._support.frozen_inputs import frozen_copy
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/input_decisions.py"
 
@@ -105,6 +106,54 @@ def test_a_company_two_causes_set_aside_stays_aside_while_one_stands(
     with one.deciding() as decided:
         decided.set_aside_again("undated", 7)
     assert [it.quarantine_hash for it in one.standing()] == ["move", "undated"]
+
+
+@pytest.mark.proves("data_layer.a_frozen_input_reads_as_of_its_own_moment")
+def test_a_frozen_input_is_told_of_no_decision_later_than_itself(
+    two: tuple[InputDecisions, InputDecisions], tmp_path: Path
+) -> None:
+    """Its moment is the earlier of its Panel's hour and its market selection's cutoff, and an
+    input that shows neither is refused by name, never read as of now."""
+    one, _ = two
+
+    window = {"cutoff_us": 6, "universe": "list", "valid_from": "2026-07-31"}
+    spec = {"market_catalog_snapshot": 1, "recipes": {"feature_panel": "of the input"}}
+    chosen = history.selection(
+        window | {"valid_to": "2026-07-31", "spec": spec}, actor=("host", "host")
+    )
+    for name, when in (("first", 3), ("between", 5), ("later", 7)):
+        with one.deciding() as decided:
+            decided.set_aside(aside(name, when, cause=name.upper()))
+
+    def seen(database: Path) -> set[str]:
+        return {it.quarantine_hash for it in world_reads.decisions(database).standing()}
+
+    home = tmp_path / "one"
+    first = frozen_copy(home, "1", 4, chosen)
+    assert seen(home / "market-data.duckdb") == {"first", "between", "later"}
+    assert seen(first) == {"first"}
+    assert seen(frozen_copy(home, "2", 8, chosen)) == {"first", "between"}
+    assert seen(frozen_copy(home, "3", 4)) == {"first"}
+    with pytest.raises(DataError) as unknown:
+        world_reads.decisions(frozen_copy(home, "4", None))
+    assert unknown.value.failure.code == "world_reads.input_moment_unknown"
+
+    question = {"manifest_revision": "list", "case_kind": "LISTING", "failure_code": "gap"}
+    with one.deciding() as decided:
+        decided.ask("then", question, 2, None)
+        decided.settle("list", 5, asked=(), waiting=(), otherwise="superseded")
+        decided.ask("since", question | {"manifest_revision": "next"}, 5, None)
+    then = world_reads.decisions(first)
+    assert [who.unresolved("list") for who in (one, then)] == [False, True]
+    assert [who.unresolved("next") for who in (one, then)] == [True, False]
+    own = world_reads.panels(first)  # its Panel is the one it is sealed with, on no log here
+    in_use = own.in_use("us")
+    assert in_use is not None and in_use["manifest_revision"] == "list"
+    sealed = own.of_the_one_in_use(in_use)
+    assert sealed is not None and sealed["snapshot_hash"] == f"blake3:{'1' * 64}"
+    with pytest.raises(DataError) as undated:
+        then.questions()
+    assert undated.value.failure.code == "data_layer.frozen_input_read_undated"
 
 
 @pytest.mark.proves("data_layer.a_log_that_cannot_be_read_is_never_none")

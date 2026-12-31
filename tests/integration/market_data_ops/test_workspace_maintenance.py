@@ -1207,8 +1207,8 @@ def test_child_sector_binding_preserves_evidence_time_and_is_idempotent(
     listings = [listing.listing_id for listing in parent.listings]
     held_before = company_sectors.count(market_data.path, listings)
 
-    first = feature_state.bind_current_sector_evidence_to_manifest(child)
-    second = feature_state.bind_current_sector_evidence_to_manifest(child)
+    first = feature_state.bind_current_sector_evidence_to_manifest(child, source_observed_at)
+    second = feature_state.bind_current_sector_evidence_to_manifest(child, source_observed_at)
 
     assert first is not None
     assert second == first

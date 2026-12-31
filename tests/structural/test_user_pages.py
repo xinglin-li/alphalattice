@@ -70,9 +70,24 @@ def test_each_fault_of_a_text_is_found_on_its_line(text, tongue, kind, line) -> 
 
 
 @pytest.mark.proves("architecture.a_users_page_never_grows_worse")
+def test_a_passage_with_the_releases_own_number_stays_the_same_passage() -> None:
+    """A cut writes its number into a long line, which is no new fault; an older one is another."""
+    line = "```sh\nget v{0}/alphalattice-{0}-py3 " + "x" * 111 + "\n```\n"
+    marks = [
+        [*user_pages.faults(user_pages.as_marked(line.format(at), "0.3.3.1", "0.3.3"), "en", {})]
+        for at in ("0.3.3", "0.3.3.1", "0.3.2")
+    ]
+    assert marks[0] == marks[1] != marks[2]
+
+
+@pytest.mark.proves("architecture.a_users_page_never_grows_worse")
 def test_a_page_without_its_twin_its_sentence_or_its_time_is_found(tmp_path, monkeypatch) -> None:
     """A function's page has the sentence that asks for it, and both languages move together."""
-    register = {"developers": ["docs/public-source/makers.md"], "words": {"en": WORDS, "zh": {}}}
+    register = {
+        "release": "0.3.3",
+        "developers": ["docs/public-source/makers.md"],
+        "words": {"en": WORDS, "zh": {}},
+    }
     prose = "docs/site/prose"
     asks = "# T\n\n```text\nDo it?\n```\n"
     files = {
@@ -81,6 +96,7 @@ def test_a_page_without_its_twin_its_sentence_or_its_time_is_found(tmp_path, mon
         user_pages.NAVIGATION: "".join(
             f'[[pages]]\npath = "{path}"\nkind = "prose"\n' for path in ("ask/f.md", "ask/late.md")
         ),
+        "pyproject.toml": '[project]\nversion = "0.3.4"\n',
         "README.md": "a receipt\n",
         "README.zh-CN.md": "a\n",
         "docs/public-source/makers.md": "a_name\n",

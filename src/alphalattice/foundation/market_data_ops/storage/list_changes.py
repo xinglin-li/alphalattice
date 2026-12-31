@@ -17,8 +17,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from typing import Any, Final, NamedTuple
 
-from alphalattice.foundation.data_layer.input_decisions import LATEST
-from alphalattice.foundation.data_layer.list_updates import Forms, log_rows, tell, workspace_unit
+from alphalattice.foundation.data_layer.list_updates import Dated, Forms, tell, workspace_unit
 
 _CHANGE: Final = "list_change"
 _IN_FORCE: Final[dict[str, object]] = {
@@ -145,13 +144,9 @@ def as_it_stands(change: Change, changed: Mapping[str, int]) -> Change:
 
 
 @dataclass(frozen=True, slots=True)
-class ListChanges:
+class ListChanges(Dated):
     """The changes of one workspace's stock lists."""
 
-    workspace_id: str | None
-    """None for a folder the log knows no workspace by: nothing was ever told of its lists."""
-    cutoff_us: int = LATEST
-    """The last moment a frozen copy knows of."""
     changed: Callable[[], Mapping[str, int]] = dict
     """The hour each market's list last changed at, by the workspace's own record."""
 
@@ -173,10 +168,6 @@ class ListChanges:
                 tell(*about, occurred_us=at_us, text=body)
 
             yield say
-
-    def _read(self, sql: str, *given: object) -> Sequence[Sequence[Any]]:
-        rows: Sequence[Sequence[Any]] = log_rows(sql, (self.workspace_id, *given))
-        return rows
 
     def _settled(self) -> ListChanges:
         """The same with the workspace's hours read now: no store is asked while the log is held."""
@@ -210,9 +201,9 @@ class ListChanges:
     def in_force(self, market_profile: str) -> list[Change]:
         """The changes of a market's list that came into force, the last one first."""
         rows = self._read(
-            f"{_CHANGES} AND market_profile = ?2"
+            f"{_CHANGES} AND market_profile = ?2 AND created_us <= ?3"
             " AND (activated_us IS NOT NULL OR going_us IS NOT NULL)",
-            market_profile,
+            *(market_profile, self.cutoff_us),
         )
         stand = [self._stands(Change(*row)) for row in rows]
         known = [

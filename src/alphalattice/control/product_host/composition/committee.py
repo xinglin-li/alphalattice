@@ -80,6 +80,7 @@ from alphalattice.control.product_host.composition.committee_words import (
     RELAY_WORD,
     REPAIR_WORDS,
     ROUTE_END,
+    ROUTE_SENT,
     ROUTE_STANCE,
     RULE_OWED,
     RULE_WORDS,
@@ -2910,15 +2911,24 @@ def bundle_parts(
     head = written_in(said)
     if not held:
         return view, (BundleRoute(lines, head=head),)
-    # A bundle held from before an ask is read as it was written: before the ask by field and
-    # with a member's earlier ask for lines, then before both and the language at the head.
+    # A bundle held from before an ask is read as it was written: before the rules its role's
+    # card gave until 0.3.4, a trial's ask for lines among them; before the ask by field and with
+    # a member's earlier ask for lines; then before both and the language at the head.
+    trial = dated is not None and floor is not None and floor.one_pass
+    before = tuple(
+        line
+        for line in lines
+        if line not in ROUTE_SENT.values() and not (trial and is_line_ask(line))
+    )
     now_held = {STANCE_LINES: HELD_STANCE_LINES, RISK_LINE: HELD_RISK_LINE}
     asks = {line_ask(ask, said): line_ask(old, said) for ask, old in now_held.items()}
-    unasked = tuple(asks.get(line, line) for line in lines if not is_fields_ask(line))
+    unasked = tuple(asks.get(line, line) for line in before if not is_fields_ask(line))
     earlier = [line for line in unasked if not is_line_ask(line)]
     for current, old in previous.items():
         earlier = [line.replace(current, old) for line in earlier]
-    return view, (BundleRoute(lines, ((BundleRoute(unasked, head=head),), tuple(earlier)), head),)
+    held_from = [unasked] if before == lines else [before, unasked]
+    spelled = [(BundleRoute(one, head=head),) for one in held_from]
+    return view, (BundleRoute(lines, (*spelled, tuple(earlier)), head),)
 
 
 def route(
@@ -2947,6 +2957,8 @@ def route(
             ),
             f"Send your one STANCE with `{send}`. The trial's floor settles after the stances. "
             "Return to your lead when the Host accepts your stance.",
+            line_ask(STANCE_LINES, said),
+            ROUTE_SENT[role],
         )
     wait = render(
         [
@@ -2972,6 +2984,7 @@ def route(
         "A refused message names its rule; where only "
         "its shape is wrong, send the corrected message the refusal offers.",
         line_ask(STANCE_LINES, said),
+        ROUTE_SENT[role],
         ROUTE_END,
     )
 
@@ -3036,6 +3049,9 @@ def pm_route(floor: Floor, said: str | None = None) -> tuple[str, ...]:
         f"next step. {ALIAS_RULE} Follow what is addressed to you with one bounded wait in the "
         f"foreground, `{wait}`: it prints what is addressed to you with your next step, "
         f"so no schema or whole-floor read is needed.{waits}",
+        "The whole of a committee, from its members to its report, stands on one page: "
+        "`search_docs` with `convene-the-committee`, or "
+        "`alphalattice search docs convene-the-committee`.",
     )
 
 

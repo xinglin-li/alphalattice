@@ -275,8 +275,8 @@ def passages(
 class PageSearch(NamedTuple):
     """The pages of one language beside what else is searched: an index over every passage of the
     search, then what people ask of a section, then what they say who want a task done, then what
-    agents ask of one of their own pages, then the pages' own words, and the section or the task
-    each of those leads to."""
+    agents ask of one of their own pages with that section's words, then the pages' own words, and
+    the section or the task each of those leads to."""
 
     index: Any
     asked: tuple[str, ...]
@@ -371,7 +371,11 @@ def _paged(store: Path, installed: bool, needs: Needs, language: Language) -> Pa
     }
     own = {
         name: " ".join(
-            [f"{one.page}. {'. '.join(one.headings)}.", *requests()["agents"][name][language]]
+            [
+                f"{one.page}. {'. '.join(one.headings)}.",
+                *requests()["agents"][name][language],
+                one.words,
+            ]
         )
         for name, one in pages.page_sections("agents").items()
     }

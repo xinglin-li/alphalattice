@@ -16,18 +16,19 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.workspace_runtime.artifacts import (
     PANEL_LIFECYCLES,
+    ArtifactResolver,
     feature_panel_lifecycles,
 )
 from alphalattice.control.workspace_runtime.named_files import NamedFiles
 from alphalattice.foundation.data_layer import history_runtime
-from alphalattice.foundation.data_layer.history_runtime import held, log_reader, opened_log
-from alphalattice.foundation.data_layer.input_decisions import LATEST
-from alphalattice.foundation.data_layer.list_updates import Forms, tell
+from alphalattice.foundation.data_layer.history_runtime import held, opened_log
+from alphalattice.foundation.data_layer.list_updates import LATEST, Dated, Forms, tell
 from alphalattice.foundation.data_layer.log import HostLog, define_in, envelope
 from alphalattice.foundation.data_layer.named_files import FolderFiles, KeptFiles, named_files
 
@@ -124,7 +125,7 @@ _SNAPSHOTS: Final = (
     "SELECT snapshot_hash, state, reason, files, eviction_plan_hash, manifest_uri, metadata_hash,"
     " panel_binding_hash, panel_content_hash, as_of_session, knowledge_cutoff_us,"
     " temporal_identity_hash, published_us, moved_us FROM feature_panel_snapshot"
-    " WHERE workspace_id = ?1 ORDER BY snapshot_hash"
+    " WHERE workspace_id = ?1 AND published_us <= ?2 ORDER BY snapshot_hash"
 )
 _SNAPSHOT_FIELDS: Final = (
     *("snapshot_hash", "state", "reason", "files", "eviction_plan_hash", "manifest_uri"),
@@ -206,18 +207,8 @@ def panel_files(root: Path, place: Path, unmoved: Callable[[Path], bool]) -> Nam
 
 
 @dataclass(frozen=True, slots=True)
-class Panels:
+class Panels(Dated):
     """The Panels of one workspace."""
-
-    workspace_id: str | None
-    """None for a folder the log knows no workspace by: none was ever built there."""
-    cutoff_us: int = LATEST
-    """The last moment a research input's copy knows of."""
-
-    def _read(self, sql: str, *given: object) -> Sequence[Sequence[Any]]:
-        with log_reader() as (_root, read):
-            rows: Sequence[Sequence[Any]] = read(sql, (self.workspace_id, *given))
-        return rows
 
     def in_use(self, market_profile: str) -> dict[str, Any] | None:
         """What the Panel in use for a market was told by, with its hour, `activated_us`."""
@@ -233,7 +224,7 @@ class Panels:
 
     def snapshots(self) -> list[Snapshot]:
         """Every published snapshot, by its hash, as it stands; in a copy, as it stood."""
-        found = _published(self._read(_SNAPSHOTS))
+        found = _published(self._read(_SNAPSHOTS, self.cutoff_us))
         if self.cutoff_us == LATEST:
             return found
         return [
@@ -241,7 +232,6 @@ class Panels:
             if one["moved_us"] > self.cutoff_us and one["state"] == SUPERSEDED
             else one
             for one in found
-            if one["published_us"] <= self.cutoff_us
         ]
 
     def of_the_one_in_use(self, panel: Mapping[str, Any]) -> Snapshot | None:
@@ -261,7 +251,11 @@ class Panels:
     def begun_hours(self) -> tuple[int, ...]:
         """When each build of a Panel began, in microseconds: a factor row an earlier build wrote
         was published by then."""
-        rows = self._read("SELECT DISTINCT began_us FROM feature_panel WHERE workspace_id = ?1")
+        rows = self._read(
+            "SELECT DISTINCT began_us FROM feature_panel WHERE workspace_id = ?1"
+            " AND began_us <= ?2",
+            self.cutoff_us,
+        )
         return tuple(sorted(int(at) for (at,) in rows))
 
     def _log(self) -> tuple[HostLog, str]:
@@ -304,6 +298,40 @@ class Panels:
 
 
 @dataclass(frozen=True, slots=True)
+class SealedPanel(Panels):
+    """A research input's own Panel, in its sealed document's words: the only one its copy has,
+    whichever its workspace uses since."""
+
+    document: Mapping[str, Any] = MappingProxyType({})
+    """Empty where the copy has none."""
+
+    def _said(self) -> dict[str, Any]:
+        names = (*_SAME, "history_start")
+        hour = micros(datetime.fromisoformat(self.document["knowledge_cutoff_at"]))
+        return {name: self.document.get(name) for name in names} | {"knowledge_cutoff_us": hour}
+
+    def in_use(self, market_profile: str) -> dict[str, Any] | None:
+        """What it was made from, in use from its own hour."""
+        if not self.document:
+            return None
+        said, lineage = self._said(), self.document["safe_summary"]["lineage"]
+        made_from = {name: lineage.get(name) for name in _MADE_FROM}
+        used = {"market_profile": market_profile, "activated_us": said["knowledge_cutoff_us"]}
+        return said | made_from | used
+
+    def snapshots(self) -> list[Snapshot]:
+        """It alone, as it was published; its bytes' digest is the workspace's to say."""
+        if not self.document:
+            return []
+        said, name = self._said(), str(self.document["snapshot_hash"])
+        hour = said["knowledge_cutoff_us"]
+        stands = {"state": ACTIVE, "reason": None, "files": AVAILABLE, "eviction_plan_hash": None}
+        uri = ArtifactResolver.feature_panel_manifest_uri(name)
+        named = {"snapshot_hash": name, "manifest_uri": uri, "metadata_hash": None}
+        return [said | stands | named | {"published_us": hour, "moved_us": hour}]
+
+
+@dataclass(frozen=True, slots=True)
 class Telling:
     """What one step tells, in the log's open unit."""
 
@@ -323,7 +351,7 @@ class Telling:
 
     def snapshots(self) -> list[Snapshot]:
         """Every published snapshot as it stands now."""
-        return _published(self.log.read(_SNAPSHOTS, (self.workspace_id,)))
+        return _published(self.log.read(_SNAPSHOTS, (self.workspace_id, LATEST)))
 
     def _move(self, one: Snapshot, state: str, reason: str, at: datetime) -> None:
         if (one["state"], one["reason"]) != (state, reason):
@@ -404,6 +432,7 @@ __all__ = [
     "REPLACED",
     "SUPERSEDED",
     "Panels",
+    "SealedPanel",
     "Snapshot",
     "Telling",
     "lifecycles",

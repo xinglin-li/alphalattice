@@ -164,7 +164,7 @@ uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3
 
 用本机数据检验这些股票在 1、5 或 21 个交易日后的表现。有证据就列出来，没有或拿不准也会说明。每次尝试都能回查。
 
-初次使用时，可以在空文件夹里直接提问，例如让 AI 查看英伟达（NVDA）的近期走势。如果需要下载行情，请按提示授权联网。
+初次使用时，可以在空文件夹里直接提问，例如让 AI 查看英伟达（NVDA）的近期走势。它会读取英伟达的公开行情来回答，不需要另行授权。
 
 ### 检验你自己的策略
 
@@ -247,6 +247,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 ## 决定权在你手里
 
 - **首次授权最长 24 小时。** 首次请求允许软件准备数据、按规则处理数据问题、联网、在额度内下载公告并启用组合。每一步都会告知你；数据问题只在影响结果时才说。工作完成、中途放弃或超时，授权随即结束。
+- **点名提问，就是同意查询。** 问到某家公司、某只基金或某个指数时，AlphaLattice 只为这一次提问读取它的公开数据。发出哪些内容、发给谁，见[隐私说明](https://alphalattice.dev/docs/zh/guide/handbook/privacy/)。
 - **每天联网须经你同意。** 只问一次，授权持续到你叫停为止。默认每家公司最多下载 3 份公告，每份不超过 20 MB，合计最多 600 份、3 GB。
 - **规则处理不了的数据问题，涉及你持有或即将持有的公司时，由你决定。** 每次更新默认按规则自行处理最多 10 个数据问题，涉及的股票不超过 2%。超出后，其他公司由 AI 在目标未结束时选择处理办法；查不清你的持仓时，也会来问你。
 - **投委会可以拒绝为整个组合背书**，也能把决定留给你。它改不了数字。
@@ -329,11 +330,11 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 
 如需在 MLflow 或其他 OpenTelemetry 接收端查看已结束研究的步骤，请在启动 Host 前设置 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`。有关导出字段及接收端配置，见[隐私说明（英文）](docs/public-source/privacy.md#optional-trace-export)。
 
-## 0.3.3：现已提供
+## 0.3.3.1：现已提供
 
-**当前版本为 0.3.3。** 一次请求最多可以检验一个想法的三十个版本，名单可以是指数、行业或自己列出的公司，关掉应用也会继续；每个版本都按总共试过的次数来判断，试得越多，要求越严。单只个股、单个行业、单日调整和最大回撤的上限设定一次，所有策略的调仓都按它执行。研究完成后可以采纳、重做或弃用，智能体会收到你的原话。详见 [0.3.3 发行说明（英文）](docs/public-source/release-notes.md#033)。
+**当前版本为 0.3.3.1。** 一行命令即可安装。打开一个空文件夹，直接问一只股票最近怎么样，智能体就用 AlphaLattice 的数据回答。对产品本身有疑问，也可以直接问，智能体会找到文档里对应的页面。一次请求最多可以检验一个想法的三十个版本，单只个股、单个行业、单日调整和最大回撤的上限设定一次，所有策略的调仓都按它执行。详见 [0.3.3.1 发行说明（英文）](docs/public-source/release-notes.md#0331)。
 
-从 0.2.13 或更高版本[升级（英文）](docs/public-source/upgrading.md#upgrade-to-033)可沿用原数据和工作区。0.2.10 至 0.2.12 的数据请[先升级到 0.2.13（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212)。更早版本请[新建文件夹（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210)，旧工作区仍用原版本打开。
+从 0.2.13 或更高版本[升级（英文）](docs/public-source/upgrading.md#upgrade-to-0331)可沿用原数据和工作区。0.2.10 至 0.2.12 的数据请[先升级到 0.2.13（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212)。更早版本请[新建文件夹（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210)，旧工作区仍用原版本打开。
 
 ## 文档
 

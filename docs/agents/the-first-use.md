@@ -15,7 +15,8 @@ It starts on the Nasdaq-100 with a short strategy file they can change. Add `--l
 they ask for the S&P 500 or trained models.
 
 One still open: run its `next_commands` in order. A new one answers first with questions: ask,
-relay, then run its continuation. At the cap, run it with its fresh `--output`.
+relay, then run its continuation. Where its `--max-wait` ends first, run it
+again with its fresh `--output`.
 
 ## Setup that is missing
 
@@ -83,3 +84,46 @@ offered command.
 
 After the first use the daily network yes turns the daily update on: say the closing answer's
 `daily_update` line.
+
+## What it starts with, and what it leaves for later
+
+A request for holdings or positions, or for a strategy that runs each day, is a first use: run
+`first-use prepare` with the person's exact sentence and the date they named.
+
+It takes the data of the Nasdaq-100, starts one short strategy file from cash with the date's
+update, and joins the review road the Host starts on that update (its bundles in `--dir`), whose
+Analysts read every holding before the CRO judges the date's positions; it takes the default
+consent the delegation gives, and its first stop is its answer. The file is `strongest-twenty` in
+the workspace's strategies folder: open it, explain it and change it when the person asks, and
+until it is judged give no return for it.
+
+Only where they ask for the S&P 500, the large list or trained models, add `--list large`: that one
+trains two models, checks a whole book and reviews it beside the date's changes.
+
+Read `first_use.ask_now` from the `--output` file for the complete relays. The opening asks one
+question: the daily updates, with who reads the filings.
+
+The first use's yes to helpers stands for later reviews, a Daily's included, within the limits it
+recorded. If the Host offers another question naming a limit the offer exceeds, ask it before
+dispatching.
+
+The `preparation preview` command shows the person a preliminary view while it prepares; then each
+answer's next action along its `first_use.road`.
+
+`first-use prepare` opens the first use from the person's exact sentence, never translated or
+reworded, and prepares numerical inputs through the preceding formation session's information
+cutoff; activation publishes the requested date's positions once that information is available, or
+holds until then; follow a calendar or source refusal's exact offered recovery. The declared
+current universe and Sector stay retrospective, with observation times recorded; historical
+membership is not claimed. Without `--dir`, the road continues and prepares the review in
+`output/first-use/review`.
+
+## Bind the session
+
+Once the first-use workspace is served, check the answer for a session binding. A `BOUND` or
+`BOUND_IN_WORKSPACE` notice already binds the session. So does `first_use.setup` reporting `READY`
+with a `session_id`. Bind only if the answer reports no binding.
+
+Run `alphalattice --workspace "<workspace>" session bind` from the lead's agent session, using the
+resolved path and the installed command prefix. With a project binding, later reads and specialists
+can omit `--workspace`. With `BOUND_IN_WORKSPACE`, keep naming the workspace as directed.

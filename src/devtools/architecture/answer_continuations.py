@@ -14,8 +14,6 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from scripts.materialize_claude_host import SKILL_COMMANDS
-
 from alphalattice.interface.local_application.cli_contract import (
     choices,
     client_refusal,
@@ -308,15 +306,19 @@ def documented_edges(root: Path) -> list[dict[str, Any]]:
             encoding="utf-8"
         )
     )
-    commands = [
-        ("scripts/materialize_claude_host.py:SKILL_COMMANDS", c.form) for c in SKILL_COMMANDS
-    ]
-    for path in sorted((root / ".agents/skills/alphalattice-research/references").glob("*.md")):
+    commands: list[tuple[str, str]] = []
+    guides = ("docs/agents", ".agents/skills/alphalattice-research/references")
+    for path in (path for folder in guides for path in sorted((root / folder).glob("*.md"))):
         text = path.read_text(encoding="utf-8")
+        blocks = re.findall(r"(?ms)^```\w*\n(.*?)^```$", text)
+        said = [
+            *(line for block in blocks for line in block.splitlines()),
+            *re.findall(r"(?<!`)`([^`]+)`(?!`)", text),
+        ]
         commands += [
-            (path.relative_to(root).as_posix(), " ".join(m.group(1).split()))
-            for m in re.finditer(r"`([^`]+)`", text)
-            if "--from" in m.group(1) or "--output" in m.group(1)
+            (path.relative_to(root).as_posix(), " ".join(one.split()))
+            for one in said
+            if "--from" in one or "--output" in one
         ]
 
     def operations(command: str) -> list[str]:

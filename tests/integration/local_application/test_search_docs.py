@@ -981,6 +981,11 @@ def test_a_research_question_finds_its_entry(store: str, request: pytest.Fixture
             )
 
 
+RULES_ASKED = Path(__file__).with_name("rules_asked.tsv")
+"""One question of each rule that left the agent's guide, by a writer who saw the rules and no page:
+the sections or the commands that tell it, and the sentence."""
+
+
 @pytest.mark.proves("local_application.a_question_about_the_product_finds_its_page")
 @pytest.mark.parametrize(
     ("store", "least"),
@@ -1013,6 +1018,16 @@ def test_a_question_about_the_product_is_told_its_page(
     assert first >= least[way] - 5
     told = search_docs.answer("What does ALPHALATTICE_RETENTION_DAYS do?", cli.needs)["found"][0]
     assert "/docs/guide/handbook/" in told["address"] and "RETENTION_DAYS" in told["says"]
+    # A rule that left the agent's guide is told among the three: of 199 questions, nine of ten.
+    rules = [line.split("\t") for line in RULES_ASKED.read_text(encoding="utf-8").splitlines()]
+    lost = []
+    for places, asked in rules:
+        three = search_docs.answer(asked, cli.needs)["found"][:3]
+        lines = {one["command"] for each in three for one in each.get("commands", ())}
+        named = {line.removeprefix("alphalattice ") for line in lines}
+        if not (named | {each.get("address") for each in three}) & set(places.split(",")):
+            lost.append(asked)
+    assert len(rules) == 199 and len(lost) <= 24, lost
 
 
 @pytest.mark.proves("local_application.a_lookup_takes_one_said_sentence")

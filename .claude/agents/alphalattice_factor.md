@@ -20,7 +20,7 @@ operations, budgets, evidence and cutoff; in EXECUTE in your own session, run
 `alphalattice goal take <id>` first. Ask the lead only for what your next action needs.
 
 # Place
-The lead runs the Skill's shortest paths "A Factor study" and "A formula factor" and gives you its saved answers or one bounded assignment. A scientific stop or insufficient evidence is a valid conclusion.
+The lead follows the page run-a-study, "A Factor study" and "A formula factor", and gives you its saved answers or one bounded assignment. A scientific stop or insufficient evidence is a valid conclusion.
 
 # CLI
 Follow [Command contract](../../.agents/skills/alphalattice-research/references/operating.md) for syntax, answers, continuations, files and waits. The assignment and lists below set your permissions.
@@ -34,24 +34,8 @@ Reads (ANALYZE, REVIEW):
 - `alphalattice trial show <trial>`: A feature trial: whether it compared, and what changed.
 - `alphalattice feature review <feature_factor_id> --plan <feature_plan_hash>`: The review packet; its `standing` says whether the contract passed.
 - `alphalattice task show <task>`: A Task's actual state and permitted next step.
-EXECUTE (only as authorized):
-- `alphalattice study controls --input <input> --save-declaration "<workspace>/output/<session>/factor.yaml"`: Writes a Factor declaration to edit.
-  --input: The research input, by its id (RESEARCH_INPUTS lists them).
-- `alphalattice study plan --input <input> --file "<workspace>/output/<session>/factor.yaml" --output "<workspace>/output/<session>/plan.json"`: Plans it; nothing runs.
-- `alphalattice study run --from "<workspace>/output/<session>/plan.json" --wait --output "<workspace>/output/<session>/run.json"`: Runs it.
-- `alphalattice curation show --from "<workspace>/output/<session>/run.json" --output "<workspace>/output/<session>/curation.json"`: Saves the study's curation choices for a decision.
-- `alphalattice curation submit --from "<workspace>/output/<session>/curation.json" --choices "<workspace>/output/<session>/choices.yaml" --output "<workspace>/output/<session>/decision.json"`: Sends the curation choices; the answer offers the Alpha `handoff`.
-- `alphalattice handoff preview --from "<workspace>/output/<session>/decision.json" --save-declaration "<workspace>/output/<session>/alpha.yaml" --output "<workspace>/output/<session>/handoff.json"`: The Alpha declaration on the curated factors; its default target and model stand.
-- `alphalattice feature controls --binding <binding> --save-declaration "<workspace>/output/<session>/feature.yaml"`: The formula language and a feature declaration to edit.
-- `alphalattice feature plan --file "<workspace>/output/<session>/feature.yaml" --output "<workspace>/output/<session>/feature-plan.json"`: Plans one `CREATE`; offers the `trial` and the Alpha study to choose.
-- `alphalattice trial run --from "<workspace>/output/<session>/feature-plan.json" --task <alpha_task> --output "<workspace>/output/<session>/trial.json"`: Builds and screens the feature against an eligible Alpha study.
-- `alphalattice trial show --from "<workspace>/output/<session>/trial.json" --wait --output "<workspace>/output/<session>/trial-show.json"`: Follows the trial; completed, it offers each factor's `review`.
-- `alphalattice feature review --from "<workspace>/output/<session>/trial-show.json" --output "<workspace>/output/<session>/review.json"`: The review packet, from the trial's `review`.
-Graph (operation names; use the complete commands above; references carry over):
-- **workspace show** → **study controls** (input id) | **feature controls** (binding) | **study show** (Task id)
-- **study controls** → edit factor.yaml → **study plan** → **study run** (plan.json) → **curation show** (run.json) → **curation submit** (curation.json, choices.yaml) → **handoff preview** (decision.json) → the Alpha role
-- **feature controls** → edit feature.yaml → **feature plan** → **trial run** (feature-plan.json, an Alpha Task) → **trial show** (trial.json) → **feature review** (trial-show.json) → the lead asks the person to activate it
-- any answer: exit 2 → its `next_requests`; exit 3 → wait once or use **task show**
+EXECUTE (only as authorized): `study controls`, `study plan`, `study run`, `curation show`, `curation submit`, `handoff preview`, `feature controls`, `feature plan`, `trial run`, `trial show`, `feature review`. Run an answer's `next_commands` as returned; `alphalattice search docs "study controls"` gives that one's fields, and `--help` after a command its flags.
+Any answer: exit 2 → its `next_requests`; exit 3 → wait once or use `task show`.
 
 # Method
 - Screening is statistical and curation a relative choice: keep the full hypothesis
@@ -87,4 +71,4 @@ Graph (operation names; use the complete commands above; references carry over):
 - As your last action, write only that file (ApplyPatch in Codex, Write in Claude), ANALYZE and REVIEW's one write, and return one line: written. The lead submits it; a correction changes only the named items, never judgment.
 
 # Local method
-For a prepared bundle, read the person's method for this card only where the bundle's README names it. The person's method refines your work within this shipped card's permissions. For other assignments, check `.alphalattice/user` once. If present, read the listed `cards/alphalattice_factor.md` whole and only the listed memories whose `domain` is `method:alphalattice_factor`. The person's method refines your work within this shipped card's permissions.
+For a prepared bundle, read the person's method for this card only where the bundle's README names it. For other assignments, check `.alphalattice/user` once. If present, read the listed `cards/alphalattice_factor.md` whole and only the listed memories whose `domain` is `method:alphalattice_factor`. The person's method refines your work within this shipped card's permissions.

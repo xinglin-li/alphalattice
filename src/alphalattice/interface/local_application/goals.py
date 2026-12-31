@@ -522,9 +522,6 @@ def relayed_decision(request: Mapping[str, object], confirmation: PersonConfirma
     """
     decision = persons_words(request, confirmation)
     relayed_question(str(request["operation"]), confirmation.question_code, confirmation.question)
-    decision = decision_hash(request)
-    if confirmation.decision_hash != decision:
-        raise ValueError("person_confirmation.decision_mismatch")
     asks_daily = (
         confirmation.question == DAILY_NETWORK_ASK
         or confirmation.question_code == "network.daily_updates"

@@ -164,7 +164,7 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
         assert (hints["run"] == hints["serve_workspace"]) is hints_expected
         assert all((hints[answer] is not None) is hints_expected for answer in mcp_stdio.ANSWERS)
     workspace, data_root = project / "workspaces" / "my-research", tmp_path / "data"
-    assert mcp_stdio.serves_from_here("Fixture App 1.0") is (sys.platform == "win32")
+    assert mcp_stdio.holds_its_host("Fixture App 1.0") is (sys.platform == "win32")
     assert mcp_stdio.member_session(
         "Fixture App 1.0", {"threadId": "fixture"}, {"step": "fixture"}
     ) == ("my-agent", "fixture")
@@ -214,11 +214,11 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
 
     def start(workspace, root, **options):
         launches.append((workspace, root, options["port"]))
-        return mcp_stdio._STARTED, "http://127.0.0.1:48000"
+        return mcp_stdio.HostStartOutcome.READY, "http://127.0.0.1:48000"
 
     monkeypatch.setattr(mcp_stdio, "serve_target", lambda _args, **_: (workspace, data_root))
     monkeypatch.setattr(mcp_stdio, "serve_held", start)
-    first = mcp_stdio.serve_workspace({"port": 48000}, cwd=project, host="my-agent")
+    first = mcp_stdio.serve_workspace({"port": 48000}, cwd=project, client="Fixture App 1.0")
     assert first["status"] == "STARTED"
     assert launches == [(workspace, data_root, 48000)]
     assert first["next_command_launch"] == f"{profile.follow[0].upper()}{profile.follow[1:]}."

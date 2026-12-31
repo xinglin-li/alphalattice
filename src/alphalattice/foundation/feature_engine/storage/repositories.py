@@ -1445,7 +1445,7 @@ class FeatureStateRepository(WorkspaceRepository):
         named: Mapping[str, sector_readings.Named],
         *,
         read_us: int,
-        occurred_us: int | None = None,
+        occurred_us: int,
     ) -> None:
         sector_readings.take(
             self.path,
@@ -1518,13 +1518,15 @@ class FeatureStateRepository(WorkspaceRepository):
     def bind_current_sector_evidence_to_manifest(
         self,
         manifest: UniverseManifest,
+        observed_at: datetime,
     ) -> tuple[str, str] | None:
         """Bind unchanged current-sector evidence to one derived manifest.
 
         A quality-governance child changes membership authority, not the
         provider observation time. Taking the same answers again therefore
         preserves every ``retrieved_at`` value and the moment they are read at,
-        writes nothing to the catalog and never resets the sector freshness clock.
+        writes nothing to the catalog and never resets the sector freshness clock. The list takes
+        them at ``observed_at``, its update's hour, as all else that update decides.
 
         The revision it activates is bound to manifest identity, so the closure
         ledger needs a sector map for it. Reach this through
@@ -1544,6 +1546,7 @@ class FeatureStateRepository(WorkspaceRepository):
                 evidence,
                 {listing: one.named for listing, one in held.items()},
                 read_us=max(one.read_us for one in held.values()),
+                occurred_us=sector_readings.us(_utc_aware(observed_at)),
             )
         return evidence.sector_revision, evidence.receipt_hash
 

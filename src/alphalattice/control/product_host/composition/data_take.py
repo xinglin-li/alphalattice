@@ -18,6 +18,7 @@ from alphalattice.control.product_host.composition.data_question import (
     factors_here,
     needed,
     refused_in_words,
+    said_once,
     told,
 )
 from alphalattice.control.product_host.composition.named_courses import register
@@ -53,6 +54,7 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         return [row[0] for row in read(statement)["rows"]]
 
     lacks: list[Lack] = []
+    uses: list[Any] = []
 
     def unknown(name: str) -> NotHeld:
         companies = register(read)
@@ -66,6 +68,7 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         nothing stands of is left out and told."""
         found = bring(names, operations, call.caller, unknown)
         lacks.extend(one.lack for one in found.values() if one.lack)
+        uses.extend(one.network_use for one in found.values())
         stand = [
             str(one.symbol) for one in found.values() if one.first is not None or one.lack is None
         ]
@@ -102,12 +105,13 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
             requested=chosen.requested,
         )
     except NotHeld as error:
-        return {**refused(public_failure(error, "data_take.name_unknown")), **error.said}
+        why = public_failure(error, "data_take.name_unknown")
+        return {**refused(why), **error.said, **said_once(uses)}
     except DataError as error:
         body = refused_in_words(error)
         if error.failure.code in {"experience.sql_too_long", "experience.sql_too_large"}:
             body["detail"] += " Name fewer days or columns; nothing of the file is left."
-        return body
+        return body | said_once(uses)
     if found is None:
         return refused("experience.history_unavailable")
     if asked.statement is not None:
@@ -119,7 +123,8 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         else f"import csv; rows = csv.DictReader(open({path}, encoding='utf-8', newline=''))"
     )
     told_lacks = {"lacks": [told_lack(one) for one in lacks]} if lacks else {}
-    return found | {"statement": chosen.statement, "open_with": opens} | told_lacks
+    told_uses = said_once(uses)
+    return found | {"statement": chosen.statement, "open_with": opens} | told_lacks | told_uses
 
 
 __all__ = ["route"]

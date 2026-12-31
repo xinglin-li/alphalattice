@@ -20,8 +20,13 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any, Final, Literal, NamedTuple
 
-from alphalattice.foundation.data_layer.input_decisions import LATEST
-from alphalattice.foundation.data_layer.list_updates import Forms, log_rows, tell, workspace_unit
+from alphalattice.foundation.data_layer.list_updates import (
+    LATEST,
+    Dated,
+    Forms,
+    tell,
+    workspace_unit,
+)
 
 Kind = Literal["taking_in", "upkeep"]
 _SUBJECT: Final = "list_work"
@@ -169,6 +174,31 @@ class Moved(NamedTuple):
     change: Mapping[str, Any] | None = None
 
 
+_STOOD: Final = """WITH said AS (
+  SELECT subject_id AS work_id, seq, occurred_us,
+    coalesce(json_extract(attrs, '$.lifecycle'), 'COMPLETED') AS lifecycle,
+    json_extract(attrs, '$.quality_hash') AS quality,
+    json_extract(attrs, CASE type WHEN 'list_work.taken_over' THEN '$.taken_manifest_id'
+      ELSE '$.manifest_id' END) AS list,
+    json_extract(attrs, CASE type WHEN 'list_work.taken_over' THEN '$.taken_manifest_revision'
+      ELSE '$.manifest_revision' END) AS revision
+  FROM event WHERE type IN ('list_work.taken_over', 'list_work.went', 'list_work.completed')
+    AND +workspace_id = ?1 AND occurred_us <= ?4
+), stood AS (
+  SELECT w.workspace_id, w.work_id, w.kind, w.candidate_hash, w.manifest_id, w.manifest_revision,
+    w.history_start, w.as_of_session, w.listed, coalesce(s.lifecycle, 'RUNNING') AS lifecycle,
+    (SELECT quality FROM said WHERE said.work_id = w.work_id AND quality IS NOT NULL
+      ORDER BY seq DESC LIMIT 1) AS quality_hash,
+    (SELECT list FROM said WHERE said.work_id = w.work_id AND list IS NOT NULL
+      ORDER BY seq DESC LIMIT 1) AS taken_manifest_id,
+    (SELECT revision FROM said WHERE said.work_id = w.work_id AND revision IS NOT NULL
+      ORDER BY seq DESC LIMIT 1) AS taken_manifest_revision,
+    w.created_us, coalesce(s.occurred_us, w.created_us) AS updated_us
+  FROM list_work w LEFT JOIN said s
+    ON s.seq = (SELECT max(seq) FROM said WHERE said.work_id = w.work_id)
+  WHERE w.workspace_id = ?1 AND w.created_us <= ?4
+) """
+"""The operations as they stood at a moment, `?4`, by the events told of them by then."""
 _WORK: Final = f"SELECT {', '.join(Work._fields)} FROM list_work WHERE workspace_id = ?1"
 _STATES: Final = tuple(name for name in Company._fields if name not in {"change", "told"})
 
@@ -204,13 +234,8 @@ def tried_again(
 
 
 @dataclass(frozen=True, slots=True)
-class ListWork:
+class ListWork(Dated):
     """The operations on one workspace's stock lists."""
-
-    workspace_id: str | None
-    """None for a folder the log knows no workspace by: nothing was ever worked on there."""
-    cutoff_us: int = LATEST
-    """The last moment a frozen copy knows of."""
 
     @contextmanager
     def _telling(self, work_id: str, at_us: int) -> Iterator[Callable[..., None]]:
@@ -223,9 +248,6 @@ class ListWork:
                 say(type_, work_id, attrs, occurred_us=at_us, text=body)
 
             yield told
-
-    def _read(self, sql: str, *given: object) -> Sequence[Sequence[Any]]:
-        return log_rows(sql, (self.workspace_id, *given))
 
     def one(self, work_id: str) -> Work | None:
         """The operation of this name; None where none ever began."""
@@ -241,12 +263,15 @@ class ListWork:
         left_a_list: bool = False,
     ) -> Work | None:
         """The taking in of a market that last came to one of these lifecycles: a `whole` one works
-        on every company of its list, and one that `left_a_list` had companies to take in."""
+        on every company of its list, and one that `left_a_list` had companies to take in.
+        How one stood at a frozen copy's moment is what its last event by then said."""
+        then, stood = ("", "list_work") if self.cutoff_us == LATEST else (_STOOD, "stood")
         rows = self._read(
-            f"{_WORK} AND kind = 'taking_in' AND lifecycle IN (SELECT value FROM json_each(?2))"
+            f"{then}SELECT {', '.join(Work._fields)} FROM {stood} WHERE workspace_id = ?1"
+            " AND kind = 'taking_in' AND lifecycle IN (SELECT value FROM json_each(?2))"
             " AND substr(manifest_id, 1, length(?3)) = ?3 AND updated_us <= ?4"
             " AND (?5 = 0 OR listed = (SELECT count(*) FROM list_work_company c"
-            " WHERE c.workspace_id = list_work.workspace_id AND c.work_id = list_work.work_id))"
+            f" WHERE c.workspace_id = {stood}.workspace_id AND c.work_id = {stood}.work_id))"
             " AND (?6 = 0 OR taken_manifest_id IS NOT NULL)"
             " ORDER BY updated_us DESC, work_id DESC LIMIT 1",
             *(_text(sorted(lifecycles)), f"{market_profile}:acquisition:", self.cutoff_us),

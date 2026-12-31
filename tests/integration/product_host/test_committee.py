@@ -1456,16 +1456,20 @@ def test_every_author_is_told_the_persons_language_at_its_head(
             asks += [line for line in part.current if is_line_ask(line)]
             fields = [line for line in part.current if is_fields_ask(line)]
             assert len(fields) == (subject is None and example != "New export limits")
-            unasked, before = (
+            *carded, unasked, before = (
                 compose_bundle(("# Bundle", *lines), ()).text(BUNDLE_INDEX)
                 for lines in part.previous
             )
+            # A member's bundle says what its card said until 0.3.4; one of before is kept.
+            sent = [line for line in part.current if line in committee.ROUTE_SENT.values()]
+            assert len(sent) == len(carded) == (subject is not None)
+            assert all("resent as it stands" not in was for was in (*carded, unasked, before))
             assert [line for line in unasked.splitlines() if line in told] == told
             assert "The person reads these" not in unasked + before
             assert ("holding you speak of" in unasked) is (subject is not None)
             assert "Write every line" not in before, "an earlier bundle is read as it was written"
             taken = compose_bundle(("# Bundle", part), ()).previous_indexes
-            for was in {unasked, before} - {"\n".join(lines) + "\n"}:
+            for was in {*carded, unasked, before} - {"\n".join(lines) + "\n"}:
                 assert blake3_digest(was.encode("utf-8")) in {digest for digest, _ in taken}
     finally:
         REQUEST_PROVENANCE.reset(token)
@@ -1924,9 +1928,11 @@ def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
     def prepare_bundle(bundles, *, role, directory, route, **_fields):
         assert route is not None, directory
         if legacy_layout:
-            # A bundle written before the short lines were asked for.
+            # A bundle written before the short lines were asked for, and before a member's bundle
+            # said how a message is sent.
             written = (line for part in route for line in getattr(part, "current", (part,)))
-            route = tuple(line for line in written if not is_line_ask(line))
+            sent = committee.ROUTE_SENT.values()
+            route = tuple(line for line in written if not is_line_ask(line) and line not in sent)
         return bundles.store_bundle(
             role=role,
             directory=directory,

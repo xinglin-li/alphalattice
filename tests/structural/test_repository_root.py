@@ -110,20 +110,22 @@ def test_canonical_product_design_and_repository_root_are_complete(tmp_path, cas
 CODEX_PROJECT_DOC_MAX_BYTES = 32 * 1024
 GUIDE_RESERVE_BYTES = 2 * 1024
 GUIDE_KEPT_BYTES = CODEX_PROJECT_DOC_MAX_BYTES - 2 * GUIDE_RESERVE_BYTES
+GUIDE_OWN_BYTES = 8 * 1024
+"""The guide holds the key things alone: what it is, where to ask, what a person decides, what is
+never done. A step of a work stands on a page of `docs/agents`, which `search_docs` opens."""
 """Even a cut twice the reserve keeps these whole: what only a person decides, how to ask for a
 strategy's activation, the first use, where a workspace goes, and which Workbench link the person
 gets on a first use and a Daily, and by what form it is known. A heading protects its section;
 other words, their paragraph."""
 PROTECTED = (
-    b"### What only a person decides",
+    b"## What only a person decides",
     b"Outside the first use, activation is the person's",
-    b"## Run the first use from the person's sentence",
+    b"## In the first use",
     b"Create each workspace inside the folder the person opened, as `workspaces/<name>`",
-    b"Without that browser, give the person the launch link once the Host serves",
+    b"Give the person the launch link once the Host serves",
     b"`/launch?key=` link on serve's `Portfolio Research workspace:` line or "
     b"`workbench.launch_url`",
     b"On a Host already serving, run `alphalattice --workspace <workspace> workbench link`",
-    b"With a goal, use the Codex wait below.",
     b"criterion answers (yours, from the recorded evidence, never the person's)",
 )
 
@@ -200,7 +202,7 @@ def test_codex_loads_the_whole_agent_guide_beside_a_persons_own_instructions(cas
     a guide one byte too large, cut of a protected rule or with one past 28 KiB is refused."""
     guide = (ROOT / "AGENTS.md").read_bytes()
     if case == "this checkout":
-        assert _guide_faults(guide) == []
+        assert _guide_faults(guide) == [] and len(guide) <= GUIDE_OWN_BYTES
         return
     if case == "a 30,721-byte guide":
         bigger = guide + b"x" * (CODEX_PROJECT_DOC_MAX_BYTES - GUIDE_RESERVE_BYTES + 1 - len(guide))
@@ -212,14 +214,15 @@ def test_codex_loads_the_whole_agent_guide_beside_a_persons_own_instructions(cas
         assert _guide_faults(cut) == [f"{PROTECTED[i].decode()} missing" for i in (3, 5)]
         return
     decisions = guide.index(PROTECTED[0])
-    section = guide[decisions : guide.index(b"\n### ", decisions + 1) + 1]
+    section = guide[decisions : guide.index(b"\n## ", decisions + 1) + 1]
     rules = b"".join(rule + b"\n\n" for rule in PROTECTED[3:])
     early = b"# Guide\n\n" + PROTECTED[2] + b"\n\n" + rules + b"## Other\n\n"
-    filler = b"filler\n" * ((GUIDE_KEPT_BYTES - len(early) - len(section)) // 7 + 1)
+    before = len(early) + section.index(PROTECTED[1])
+    filler = b"filler\n" * ((GUIDE_KEPT_BYTES - before) // 7 + 1)
     late = early + filler + section + b"## End\n"
     assert len(late) <= CODEX_PROJECT_DOC_MAX_BYTES - GUIDE_RESERVE_BYTES
     faults = _guide_faults(late)
     assert [fault.split(" ends at ")[0] for fault in faults] == [
-        "### What only a person decides",
+        "## What only a person decides",
         "Outside the first use, activation is the person's",
     ]

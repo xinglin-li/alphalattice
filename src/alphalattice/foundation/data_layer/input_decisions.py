@@ -12,17 +12,20 @@ from __future__ import annotations
 
 import json
 import sqlite3
-import sys
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Final, NamedTuple
 
-from alphalattice.foundation.data_layer.list_updates import Forms, log_rows, tell, workspace_unit
+from alphalattice.foundation.data_layer.list_updates import (
+    LATEST,
+    Dated,
+    Forms,
+    tell,
+    workspace_unit,
+)
 from alphalattice.foundation.data_layer.log import HostLog
 
-LATEST: Final = sys.maxsize
-"""Past every moment: what stands now."""
 _DURABLE: Final = {"durable": True}
 EVENTS: Final[Forms] = {
     "listing.set_aside": (
@@ -219,22 +222,14 @@ def _granted(rows: Sequence[Sequence[Any]]) -> list[Grant]:
 
 
 @dataclass(frozen=True, slots=True)
-class InputDecisions:
+class InputDecisions(Dated):
     """The decisions on one workspace's inputs."""
-
-    workspace_id: str | None
-    """None for a folder the log knows no workspace by: nothing was ever decided there."""
-    cutoff_us: int = LATEST
-    """The last moment a frozen copy knows of."""
 
     @contextmanager
     def deciding(self) -> Iterator[Deciding]:
         """One decision: what it tells is on the log whole, or not at all."""
         with workspace_unit(self.workspace_id) as unit:
             yield Deciding(*unit)
-
-    def _read(self, sql: str, *given: object) -> Sequence[Sequence[Any]]:
-        return log_rows(sql, (self.workspace_id, *given))
 
     def set_aside(
         self,
@@ -293,13 +288,18 @@ class InputDecisions:
         return [Question(*row) for row in rows]
 
     def unresolved(self, manifest_revision: str) -> bool:
-        """Whether a question of this list is open, or a source of it is put off."""
+        """Whether a question of this list is open, or a source of it is put off. How a question
+        stood at a moment is what the last event by then said of it."""
         rows = self._read(
-            "SELECT 1 FROM input_question"
-            " WHERE workspace_id = ?1 AND manifest_revision = ?2 AND status = 'open' UNION ALL"
-            " SELECT 1 FROM input_source_deferral"
-            " WHERE workspace_id = ?1 AND manifest_revision = ?2 AND ended_us IS NULL LIMIT 1",
-            manifest_revision,
+            "SELECT 1 FROM input_question WHERE workspace_id = ?1 AND manifest_revision = ?2"
+            " AND created_us <= ?3 AND coalesce((SELECT json_extract(attrs, '$.status') FROM event"
+            " WHERE type IN ('input_question.moved', 'input_question.decided')"
+            " AND subject_id = case_token AND +event.workspace_id = ?1 AND occurred_us <= ?3"
+            " ORDER BY seq DESC LIMIT 1), 'open') = 'open' UNION ALL"
+            " SELECT 1 FROM input_source_deferral WHERE workspace_id = ?1"
+            " AND manifest_revision = ?2 AND created_us <= ?3"
+            " AND (ended_us IS NULL OR ended_us > ?3) LIMIT 1",
+            *(manifest_revision, self.cutoff_us),
         )
         return bool(rows)
 

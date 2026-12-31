@@ -16,6 +16,7 @@ import pytest
 from alphalattice.interface.local_application import (
     answer_heads,
     cli,
+    command_cards,
     mcp_stdio,
     search_docs,
     tool_lines,
@@ -120,6 +121,12 @@ def test_a_commands_own_words_give_its_fields_and_one_call(tmp_path: Path) -> No
     assert (told["changes"], told["decides"]) == (True, "the person")
     assert "network_enabled" in told["needs"]
     assert "network.daily_updates" in told["needs"]["person_confirmation"]["question_code"]
+    # Off is the person's own word: its example asks for no question's code.
+    example = told["example"]["run"]["fields"]
+    assert example == {
+        "network_enabled": False,
+        "person_confirmation": {"words": command_cards.THEIR_WORDS},
+    }
     for name in tool_lines.names():
         one = _named(name)
         assert one["command"] == f"alphalattice {name}" and one["does"], name

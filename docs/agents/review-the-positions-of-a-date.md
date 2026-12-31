@@ -43,3 +43,43 @@ Once the date's review is published, `research-update show` offers its committee
 
 If an Evidence install loses `evidence_setup`, read its offered form and restore the exact setup
 from the original offer; that read changes no issuer or scope.
+
+## While the review runs
+
+`alphalattice strategy-book review --update <task> --package <package> --dir
+"<workspace>/output/<session>/review"` starts the Host's review road or joins the one open for that
+update. Use the directory named in the answer.
+
+**The review road**: the Host runs every step between checkpoints itself, and
+`strategy-book review` and each `road run` answer at the next one:
+
+For `DISPATCH_ANALYSTS`, start one fresh Analyst per pack in `checkpoint.analyst_packs`, in order:
+a pack lists the bundle folders one Analyst reads one after another, each whole, submitting each
+bundle's answer by its route before the next. Keep at most three active and start the next as one
+finishes: on Claude Code each Agent call runs in the background, and its end wakes you.
+
+For `DISPATCH_CRO`, start the CRO with `checkpoint.cro_bundle`, in the foreground (on Claude Code,
+with `run_in_background: false`).
+
+With more packs than run at once, say your progress line, such as `reviewing 9 bundles (3/9)`, in
+the message that starts the next Analyst, and close that turn with nothing more; when all are in,
+tell the person one line. Never end a turn only to say the review still runs.
+
+Each answer reaches the road once its route accepts it. Then send the answer's `run`
+(`alphalattice road run --road-id <road> --road-checkpoint <n>`), which answers at the next
+checkpoint. A run sent while the road still waits on your own step answers `road.caller_step_owed`
+with only that step: each `answer_<n>` still missing sends that folder's finished answer into the
+road.
+
+On `STILL_RUNNING`, follow the offered road run.
+
+## What a refusal carries
+
+A refusal carries a `failure_code`. `strategy-book review` also shows the Evidence owner's specific
+`status` and any offered next step. `road run` reports `REFUSED` with the owner's answer in
+`checkpoint`. When `road.answers_need_correction` names items in `checkpoint.corrections`, send
+them back to the same specialist, then use the run request.
+
+With `outcome` `REFUSED_AT_START` nothing was published: the update the road was handed can never
+start (`failure_code`); send `next_requests.replan`, its only request. With `REFUSED`, send
+`next_requests.review`.

@@ -603,7 +603,7 @@ def test_every_documented_command_line_parses(
 
     assert "alphalattice --version or -V" in command_parser(frozenset()).format_help()
     repository = SCRIPT.parents[1]
-    guide = (repository / "AGENTS.md").read_text(encoding="utf-8")
+    guide = " ".join((repository / "AGENTS.md").read_text(encoding="utf-8").split())
     references = [
         repository / layer / "skills/alphalattice-research/references" / name
         for layer in (".agents", ".claude")
@@ -622,6 +622,10 @@ def test_every_documented_command_line_parses(
     assert "leave it open and ask it again." in guide
     for path in (references[0], references[2]):
         assert "`alphalattice committee ask-daily`" in path.read_text(encoding="utf-8"), path
+    pages = "".join(  # what the guide names for the start of a Host and of a specialist
+        (repository / f"docs/agents/{page}.md").read_text(encoding="utf-8")
+        for page in ("on-codex", "on-claude-code", "open-the-workspace")
+    )
     handoff = (
         repository / ".agents/skills/alphalattice-research/references/specialist-handoff.md"
     ).read_text(encoding="utf-8")
@@ -640,7 +644,7 @@ def test_every_documented_command_line_parses(
     assert "子代理工具自己的角色列表里没有该角色" in chinese
     assert "`ALL_TOOLS` 只列出 exec 工具" in chinese
     assert "新会话" in chinese and "如果工具列出了该角色" not in chinese
-    for text in (guide, handoff, claude_handoff, route["en"]):
+    for text in (pages, handoff, claude_handoff, route["en"]):
         words = " ".join(text.split()).lower()
         assert "`agent_type` to codex `spawn_agent`" in words
         assert "`subagent_type` to claude code `agent`" in words
@@ -652,7 +656,7 @@ def test_every_documented_command_line_parses(
         assert "open a fresh session" in words
         assert "general subagent" not in words
     codex_start = 'On Codex, pass `fork_turns="none"` to `spawn_agent`.'
-    assert codex_start in guide and codex_start in handoff
+    assert codex_start in " ".join(pages.split()) and codex_start in handoff
     assert claude_handoff == handoff
     analyst = (
         repository / ".agents/skills/alphalattice-research/references/evidence-analysis-handoff.md"
@@ -664,7 +668,7 @@ def test_every_documented_command_line_parses(
     operating = (
         repository / ".agents/skills/alphalattice-research/references/operating.md"
     ).read_text(encoding="utf-8")
-    for text in (guide, operating):
+    for text in (pages, operating):
         words = " ".join(text.split())
         assert "On Windows Codex, if `serve_workspace` is absent, end your turn" in words
         assert "Skip `uv tool install`, `uv tool dir` and doctor there." in words
@@ -702,6 +706,7 @@ def test_every_documented_command_line_parses(
             ".claude/skills/alphalattice-research",
             ".codex/agents",
             ".claude/agents",
+            "docs/agents",
             "docs/public-source",
             "docs/site/prose/zh/guide",
         )
@@ -837,15 +842,14 @@ def test_every_documented_command_line_parses(
         'alphalattice --workspace "<workspace>" experience record --reviews "goal:<goal-id>" '
         '--verdict "<verdict>" --file "<workspace>/output/<session>/experience.json"',
     }
-    lead_skills = {root / "SKILL.md" for root in roots if root.name == "alphalattice-research"}
-    commands, covered = ([], set())
+    binding = {
+        repository / f"docs/agents/{one}.md" for one in ("the-first-use", "earlier-research")
+    }
+    commands, covered, first_use = ([], set(), set())
     for path in paths:
         text = path.read_text(encoding="utf-8")
-        if path in lead_skills:
-            first_use = text.partition("\n## First-use binding and close\n")[2]
-            documented = {command for _, command in examples(first_use.partition("\n## ")[0])}
-            assert first_use_commands <= documented, (path, first_use_commands - documented)
-        if path.name in {"AGENTS.md", "operating.md", "SKILL.md"}:
+        first_use |= {command for _, command in examples(text)} if path in binding else set()
+        if path.name in {"on-claude-code.md", "operating.md"}:
             assert re.search(r"run_in_terminal.*terminal_routes.*Only without", text, re.S), path
         # Every OS's command: `uv run python` for the checkout, `bin/python` beside `Scripts`.
         assert ".venv/Scripts" not in text, path
@@ -864,6 +868,7 @@ def test_every_documented_command_line_parses(
             normalized = re.sub("\\$([A-Za-z_]\\w*)", lambda match: variables[match[1]], normalized)
             normalized = normalized.removeprefix("uv run ").removeprefix("alphalattice ")
             commands.append((location, normalized))
+    assert first_use_commands <= first_use, first_use_commands - first_use
     assert all(any(root == path or root in path.parents for path in covered) for root in roots)
     _assert_commands_parse(commands, monkeypatch, capsys)
 
@@ -871,10 +876,8 @@ def test_every_documented_command_line_parses(
 @pytest.mark.proves("local_application.the_codex_opening_claim_requires_the_workspace_tool")
 def test_the_first_reply_only_reports_a_server_when_serve_workspace_is_listed() -> None:
     """A missing MCP server follows its recovery instructions without a launch claim."""
-    guide = Path(__file__).resolve().parents[2] / "AGENTS.md"
-    source = guide.read_bytes()
-    assert len(source) <= 30_720
-    opening = source.decode("utf-8").split("## Open the workspace", 1)[1]
+    page = Path(__file__).resolve().parents[2] / "docs/agents/on-codex.md"
+    opening = page.read_text(encoding="utf-8")
     sentence = next(line for line in opening.splitlines() if "first reply says" in line)
     condition = sentence.partition("first reply says")[0]
     assert "serve_workspace" in condition and "listed" in condition

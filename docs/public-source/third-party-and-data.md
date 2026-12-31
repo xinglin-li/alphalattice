@@ -1,5 +1,5 @@
 # Downloads, data sources and terms
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 AlphaLattice is Apache-2.0. Software, models and data retain their terms; [NOTICE](../../NOTICE) lists included material and separately installed model licenses.
 
@@ -11,7 +11,7 @@ every other source have their own terms, which may not allow commercial use, so 
 
 ## Network and installation
 
-The [agent guide](../../AGENTS.md) owns first-use authority and [your choices](../../AGENTS.md#what-only-a-person-decides). Acquisition starts closed; `ALPHALATTICE_NETWORK_DISABLED=1` forces it offline; calculations stay offline. Installation's `--network` consent is separate from workspace authority, and the override still holds the download offline. Local import accepts held pinned files.
+The [agent guide](../../AGENTS.md) owns first-use authority and [your choices](../../AGENTS.md#what-only-a-person-decides). Acquisition starts closed, except that a [question that names its companies](privacy.md#a-question-that-names-its-companies) reads their public data for that question alone; `ALPHALATTICE_NETWORK_DISABLED=1` forces it offline; calculations stay offline. Installation's `--network` consent is separate from workspace authority, and the override still holds the download offline. Local import accepts held pinned files.
 
 Each outbound request has a timeout and a source-specific list of HTTPS hosts. When a request follows a redirect, it checks the new destination before connecting. The list covers Yahoo Finance, Market History, Wikipedia, SEC EDGAR, and Hugging Face sources, including the Hub's file-delivery hosts. The product's local Host remains reachable while outbound networking is disabled.
 
@@ -32,7 +32,7 @@ The US profile uses `yfinance`, USD, the `XNYS_XNAS` calendar and split-adjusted
 
 | Acquired | Provider call | Timing |
 | --- | --- | --- |
-| Daily OHLCV, adjusted-close observations and corporate actions are acquired for admitted listings. The same provider serves requests for other US-listed symbols when it has data for them. | `yfinance.Ticker(...).history(...)` supplies observations and adjustment history. | The Host fetches during preparation and maintenance, or when asked for a symbol whose prices are missing. The workspace must allow network access. |
+| Daily OHLCV, adjusted-close observations and corporate actions are acquired for admitted listings. The same provider serves requests for other US-listed symbols when it has data for them. | `yfinance.Ticker(...).history(...)` supplies observations and adjustment history. | The Host fetches during preparation and maintenance, or when asked for a symbol whose prices are missing. Preparation and maintenance need the workspace's network; a question that names the symbol is enough for its own prices, unless you have turned the network off. |
 | SPY prices and adjustment history provide the market reference. | The market-reference maintainer uses the same provider. | Acquisition occurs in maintenance, when the SPY reference is refreshed. |
 | Current Sector labels use `sector` and `sectorKey`. | `yfinance.Ticker(...).get_info()` supplies the labels. | Acquisition occurs when the Sector reference is absent or its refresh is due. |
 
@@ -40,7 +40,9 @@ Yahoo's own terms apply to the data. Observations are stored in your workspace. 
 
 ## Market History
 
-When Yahoo Finance temporarily fails on a price question about US shares, the Host sends the requested symbol to `getmarkethistory.com` if the workspace allows networking. This keyless request retrieves up to 100 recent daily bars. The Host keeps their closes separately. A close is the last regular-session trade, can differ from the official close by a few tenths of a percent, and arrives the following morning. [Market History's data terms](https://getmarkethistory.com/docs/can-i/) allow storage and private research. Raw data may not be redistributed.
+When Yahoo Finance temporarily fails on a price question about US shares, the Host sends the requested symbol, and nothing else, to `getmarkethistory.com`. A question that names the share is enough for this, as it is for Yahoo; with the network off, nothing is sent.
+
+This keyless request retrieves up to 100 recent daily bars. The Host keeps their closes separately. A close is the last regular-session trade, can differ from the official close by a few tenths of a percent, and arrives the following morning. [Market History's data terms](https://getmarkethistory.com/docs/can-i/) allow storage and private research. Raw data may not be redistributed.
 
 ## Wikipedia membership
 
@@ -64,7 +66,7 @@ A company that moves under a new parent or to another state files under a new nu
 
 Requests use the [project's declared SEC contact](../../src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json). An operator who needs a different contact can set `SEC_USER_AGENT` to a contact containing `@`. Requests to the SEC start at most five per second, with at least 0.2 seconds between starts; the limit applies per host across all clients in one process. Response and attempt caps, delayed retries for 429 and server errors, and allowed-path checks apply.
 
-Live admission requires source consent and workspace network authority. Otherwise Evidence uses its recorded package offline. Reused filings require no fresh acquisition. A review takes the filings the SEC had accepted by its reading cutoff. AlphaLattice grants no license to user-supplied official documents.
+Live admission requires source consent and workspace network authority. The SEC's list of a company's filings and its file of reported figures are read when a question names the company and asks what it has reported or filed; the text of a filing is not. Otherwise Evidence uses its recorded package offline. Reused filings require no fresh acquisition. A review takes the filings the SEC had accepted by its reading cutoff. AlphaLattice grants no license to user-supplied official documents.
 
 ## Cost and scope
 

@@ -1,17 +1,24 @@
 # Work with research agents
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
 The agent of your app leads your research; AlphaLattice calculates, validates and
 records it. With the Claude Code plugin, the installing agent continues in the same
 session; on Codex, a new session in the folder starts the server. A session binds itself
-when it first works on the workspace. The [agent guide](../../AGENTS.md)
-owns setup, delegation and person decisions. Its
-[Research Skill](../../.agents/skills/alphalattice-research/SKILL.md) owns research
-procedures. On Claude Code desktop, the agent can start the Host in the app's
+when it first works on the workspace.
+
+The [agent guide](../../AGENTS.md)
+lists what only you decide and names the page of each piece of work. Its
+[Research Skill](../../.agents/skills/alphalattice-research/SKILL.md) takes a
+question from its opening to its answer.
+
+On Claude Code desktop, the agent can start the Host in the app's
 Terminal panel. Without a panel, it gives the person the exact offered terminal
-command. On Windows Codex, a command the agent runs cannot start the Host: the
+command.
+
+On Windows Codex, a command the agent runs cannot start the Host: the
 agent calls the alphalattice MCP tool `serve_workspace`, which starts it outside
 the turn's sandbox. If Codex lists no such tool, open a new session in the folder.
+
 Codex loads the project's own configuration, with the AlphaLattice server and its specialists, only in a trusted folder. If the folder is not trusted, first use names the one step to trust it.
 Once network access is approved and the folder is trusted, startup and binding need no step from you.
 On Codex, a session in a folder with no project declaration binds to the workspace on its first authenticated research request. If Codex denies

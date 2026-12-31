@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.kernel.identity import blake3_filename, blake3_hex
 from tests._support.identity_fixtures import fixture_digest
@@ -107,3 +108,12 @@ def test_only_a_database_in_a_research_input_source_is_a_binding_copy(tmp_path):
     assert world_reads.binding(tmp_path / "ws" / "other" / folder / "source" / "x.duckdb") is None
     short = tmp_path / "ws" / "research-inputs" / "not-a-hash" / "source" / "market-data.duckdb"
     assert world_reads.binding(short) is None
+
+
+@pytest.mark.proves("market_data_ops.an_inputs_moment_is_the_earlier_it_is_sealed_with")
+def test_a_frozen_inputs_moment_is_the_earlier_it_is_sealed_with() -> None:
+    """One that shows no hour is refused, never read as of now."""
+    assert [world_reads.earliest("input", it) for it in ((4, None), (8, 6), (None, 6))] == [4, 6, 6]
+    with pytest.raises(DataError) as unknown:
+        world_reads.earliest("input", (None, None))
+    assert unknown.value.failure.code == "world_reads.input_moment_unknown"

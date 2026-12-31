@@ -212,7 +212,7 @@ def _taken(database: Path, listings: Collection[str]) -> dict[str, Taken]:
         "SELECT one.key, one.value, json_extract(e.attrs, '$.sector_revision'),"
         " json_extract(e.attrs, '$.read_us'), max(e.seq)"
         " FROM event e JOIN event_text x USING (seq), json_each(x.text) one"
-        " WHERE e.type = ? AND e.workspace_id = ? AND e.recorded_us <= ?"
+        " WHERE e.type = ? AND e.workspace_id = ? AND e.occurred_us <= ?"
         " AND one.key IN (SELECT value FROM json_each(?)) GROUP BY one.key",
         (*_whose(database), json.dumps(sorted(listings))),
     )
@@ -233,7 +233,7 @@ def revisions(database: Path) -> list[str]:
             return [str(one) for one in held.fetchnumpy()["one"].tolist()]
     rows = _log_rows(
         "SELECT json_extract(attrs, '$.sector_revision') AS revision, max(seq) FROM event"
-        " WHERE type = ? AND workspace_id = ? AND recorded_us <= ? GROUP BY revision"
+        " WHERE type = ? AND workspace_id = ? AND occurred_us <= ? GROUP BY revision"
         " ORDER BY 2 DESC",
         _whose(database),
     )
@@ -248,7 +248,7 @@ def take_of(database: Path, sector_revision: str) -> Take | None:
     rows = _log_rows(
         "SELECT e.subject_id, json_extract(e.attrs, '$.read_us'), x.text"
         " FROM event e LEFT JOIN event_text x USING (seq) WHERE e.type = ? AND e.workspace_id = ?"
-        " AND e.recorded_us <= ? AND json_extract(e.attrs, '$.sector_revision') = ?"
+        " AND e.occurred_us <= ? AND json_extract(e.attrs, '$.sector_revision') = ?"
         " ORDER BY e.seq DESC LIMIT 1",
         (*_whose(database), sector_revision),
     )
@@ -264,7 +264,7 @@ def take_of(database: Path, sector_revision: str) -> Take | None:
 
 def _whose(database: Path) -> tuple[str, str | None, int]:
     """What an event of a take is found by: its type, its workspace, and by when it was told."""
-    until = world_reads.selected(database)
+    until = world_reads.moment(database)
     return TAKEN, world_reads.workspace(database), LATEST if until is None else until
 
 
@@ -334,8 +334,9 @@ def waiting(database: Path, manifest_revision: str | None = None) -> dict[str, d
     listing: those given since its list last said that none waits, and not taken since."""
     rows = _log_rows(
         "SELECT e.type, e.subject_id, x.text FROM event e LEFT JOIN event_text x USING (seq)"
-        " WHERE e.type IN (?, ?) AND e.workspace_id = ? ORDER BY +e.seq",
-        (WAITING, TAKEN, world_reads.workspace(database)),
+        " WHERE e.type IN (?, ?) AND e.workspace_id = ? AND e.occurred_us <= ?"
+        " ORDER BY +e.seq",
+        (WAITING, *_whose(database)),
     )
     by_list: dict[str, dict[str, dict[str, Any]]] = {}
     for kind, of, text in rows:
@@ -374,9 +375,9 @@ def progress(database: Path, manifest_revision: str) -> dict[str, Any] | None:
     """How the newest refresh of a list stands: put off or stopped, with why, or `COMPLETED` once
     its answers were taken; None where none was asked."""
     rows = _log_rows(
-        "SELECT type, attrs, occurred_us FROM event WHERE type IN (?, ?) AND subject_id = ?"
-        " AND workspace_id = ? ORDER BY seq DESC LIMIT 1",
-        (DEFERRED, TAKEN, manifest_revision, world_reads.workspace(database)),
+        "SELECT type, attrs, occurred_us FROM event WHERE type IN (?, ?) AND workspace_id = ?"
+        " AND occurred_us <= ? AND subject_id = ? ORDER BY seq DESC LIMIT 1",
+        (DEFERRED, *_whose(database), manifest_revision),
     )
     if not rows:
         return None
@@ -396,8 +397,8 @@ def times_told(database: Path) -> tuple[int, int]:
             return company_sectors.count(database, every.tolist())
     rows: Iterable[tuple[Any, ...]] = _log_rows(
         "SELECT DISTINCT one.key FROM event e JOIN event_text x USING (seq), json_each(x.text) one"
-        " WHERE e.type = ? AND e.workspace_id = ?",
-        (TAKEN, world_reads.workspace(database)),
+        " WHERE e.type = ? AND e.workspace_id = ? AND e.occurred_us <= ?",
+        _whose(database),
     )
     return company_sectors.count(database, [str(row[0]) for row in rows])
 

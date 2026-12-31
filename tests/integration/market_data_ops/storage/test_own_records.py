@@ -34,6 +34,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase, record, recorded
 from alphalattice.kernel import storage
+from tests._support.frozen_inputs import frozen_copy
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/storage/own_records.py"
@@ -138,9 +139,9 @@ def test_the_newest_reading_stands_also_where_its_hour_does_not_move(
         with market.writing(), closing(market._connect()) as connection:
             own_records.record(connection, own_records.REFERENCE, [_reading(revision, at)])
 
-    def stands() -> Any:
+    def stands(database: Path = market.path) -> Any:
         with market.database.read_transaction() as connection:
-            named = (connection, market.path, own_records.REFERENCE)
+            named = (connection, database, own_records.REFERENCE)
             with own_records.placed(*named) as rows:
                 return connection.execute(f"SELECT revision_hash FROM {rows}").fetchall()
 
@@ -150,6 +151,10 @@ def test_the_newest_reading_stands_also_where_its_hour_does_not_move(
     assert stands() == [("second",)]
     read("third", NOW + timedelta(hours=1))
     assert stands() == [("third",)]
+    # an input frozen between them reads by when a thing was seen, not by when the lake took it
+    assert stands(frozen_copy(market.path.parent, "1", world_reads.cutoff(NOW) + 1)) == [
+        ("second",)
+    ]
     port = history.store()
     assert port is not None
     other = [_reading("other", NOW + timedelta(days=1))]

@@ -1,9 +1,9 @@
 # Upgrading AlphaLattice
-Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
+Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
 
-## Upgrade to 0.3.3
+## Upgrade to 0.3.3.1
 
-0.3.3 opens the data and the workspace of 0.2.13 or any later release in place. Earlier
+0.3.3.1 opens the data and the workspace of 0.2.13 or any later release in place. Earlier
 releases are in [Upgrading from earlier releases](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md). An existing workspace
 keeps the method it was made with, and its next daily update runs as before. The first daily update
 after an upgrade may need a one-time rebuild of derived work.
@@ -12,7 +12,7 @@ after an upgrade may need a one-time rebuild of derived work.
    the full path of your workspace and of your data folder.
 2. Stop the running AlphaLattice: press Ctrl+C in the terminal where `alphalattice serve` runs, or
    run `alphalattice --workspace <workspace> host stop`. Wait until it has stopped.
-3. Install 0.3.3 with the line for your system from the [install page](install.md#in-a-terminal).
+3. Install 0.3.3.1 with the line for your system from the [install page](install.md#in-a-terminal).
    It replaces the older tool. Your folders are not touched.
 4. Start your workspace again, from the folder that holds it. Keep the data folder you used before:
 

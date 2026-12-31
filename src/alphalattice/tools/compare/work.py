@@ -237,9 +237,16 @@ def _deceives(
 
 
 def _following(found: Sequence[Course], told: Sequence[Subject]) -> Mapping[str, Mapping[str, Any]]:
-    """For the first difference that stands, what the two move with."""
+    """For two shares or funds, whether the gap between their prices closes again; and for the first
+    difference that stands, what the two move with."""
+    gap: dict[str, Mapping[str, Any]] = {}
+    if len(found) == 2 and all(one.kind in {"SHARE", "INDEX"} for one in found):
+        gap["does_their_gap_close"] = {
+            "operation": "ANALYZE_GAP",
+            "pair": [one.name for one in found],
+        }
     for one in told[1:]:
         if one.facts["verdict"] in {"better", "worse"}:
             pair = [name for name in (one.name, found[0].name) if name != _index(found)]
-            return {"what_it_moves_with": {"operation": "ANALYZE_RELATE", "names": pair}}
-    return {}
+            return {"what_it_moves_with": {"operation": "ANALYZE_RELATE", "names": pair}, **gap}
+    return gap

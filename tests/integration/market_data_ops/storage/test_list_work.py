@@ -186,3 +186,32 @@ def test_the_newest_taking_in_of_a_market_is_found_with_its_candidate(works: Lis
     assert newest("COMPLETED") == "t1"
     taken = works.one("t1")
     assert taken is not None and (taken.quality_hash, taken.taken_manifest_id) == ("q", "m1")
+
+
+def test_a_frozen_input_is_told_of_an_operation_as_it_stood(works: ListWork) -> None:
+    """One that ended after the input was frozen still ran then, and one begun since is not
+    there."""
+    for name, at_us in (("taken", 1), ("since", 9)):
+        works.begin(
+            name,
+            "taking_in",
+            manifest_id="us:acquisition:1",
+            manifest_revision="r",
+            as_of_session=FRIDAY,
+            listed=len(LISTED),
+            companies=LISTED,
+            at_us=at_us,
+            history_start="2016-01-04",
+            candidate=(name, {"name": name}),
+        )
+    works.go("taken", "COMPLETED", at_us=5)
+
+    def stood(at_us: int) -> list[str | None]:
+        then = ListWork("w", at_us)
+        found = [then.newest("us", (state,)) for state in ("RUNNING", "COMPLETED")]
+        return [None if one is None else one.work_id for one in found]
+
+    assert stood(4) == ["taken", None]
+    assert stood(6) == [None, "taken"]
+    newest = works.newest("us", ("RUNNING",))
+    assert newest is not None and newest.work_id == "since"

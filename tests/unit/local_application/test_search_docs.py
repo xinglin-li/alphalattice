@@ -818,10 +818,10 @@ def test_what_a_sentence_names_comes_before_a_page() -> None:
     paged = search_docs.PageSearch(_Paged(3.0), (COST,), ())
     told = _told(f"why {EXPIRED[1]}", EXPIRED, *THREE, pages=paged)
     assert told["found"][0]["refusal"] == EXPIRED[1]
-    network = section_at("guide/handbook/privacy#workspace-network-and-consent", "en")
-    (only,) = _told(network, *THREE, pages=paged)["found"]
-    assert only["address"] == network and len(only["says"]) > 2 * SAID
-    assert only["rest_by_search"].startswith(f"{network} from ")
+    asked = section_at("guide/handbook/privacy#what-it-still-asks", "en")
+    (only,) = _told(asked, *THREE, pages=paged)["found"]
+    assert only["address"] == asked and len(only["says"]) > 2 * SAID
+    assert only["rest_by_search"].startswith(f"{asked} from ")
 
 
 @pytest.mark.proves("local_application.an_agents_page_stands_beside_what_does_it")

@@ -3950,16 +3950,14 @@ def test_a_held_start_naming_no_workspace_takes_the_projects_own_first_use(
         assert answer["failure_code"] == "local_client.research_workspace_unrecorded"
         assert str(release) in answer["detail"]
         # An agent that opened an empty folder is told the first use begins there, in the words
-        # its Skill opens with, and how: the start's own call, then the command.
+        # its app's page holds, and how: the start's own call, then the command.
         begins = str(worded("first_use.begins_here"))
         assert answer["detail"].startswith(begins) and "first-use prepare" in answer["next_command"]
         codex = str(worded("first_use.begins_here_codex"))
         assert "cannot finish it" in begins and "finishes the review too" in codex
-        for host, words in ((".agents", codex), (".claude", begins)):
-            skill = (
-                Path(__file__).parents[3] / host / "skills" / "alphalattice-research" / "SKILL.md"
-            )
-            assert words in skill.read_text(encoding="utf-8")
+        for app, words in (("codex", codex), ("claude-code", begins)):
+            page = Path(__file__).parents[3] / f"docs/agents/on-{app}.md"
+            assert words in " ".join(page.read_text(encoding="utf-8").split())
         named = answer["mcp_tool"]["arguments"]
         workspace, _root = mcp_stdio.serve_target(named, cwd=release)
         assert str(workspace) in answer["next_command"]

@@ -16,8 +16,8 @@ Ask about any company, fund or index by its name or symbol:
 How has Rocket Lab done this year?
 ```
 
-AlphaLattice makes the workspace, asks once whether it may use the network, brings in the prices and
-answers. There is no list to choose first. An industry, a ranking or a strategy needs a list; the answer
+AlphaLattice makes the workspace, reads that company's public prices and answers. Your question is the yes
+to read them, so nothing is asked first. There is no list to choose first. An industry, a ranking or a strategy needs a list; the answer
 says so and names the first use, which can come later in the same folder.
 
 ## First preparation

@@ -75,6 +75,7 @@ from .data_question import (
     market_quote,
     needed,
     price_windows,
+    said_once,
 )
 from .day_facts import day_ranks, prepared_index, price_history, study_record
 from .experience_read import kept_directions
@@ -233,13 +234,15 @@ def _worked_out(
     operation = next(one for one, (own, _) in WORK.items() if own == tool)
     for name in WRITERS.keys() & readers.keys():
         assert EFFECTS.get(operation) == WRITERS[name], f"it is handed {name} undeclared"
+    uses: list[Mapping[str, Any] | None] = []
+
+    def ask(names: Sequence[str]) -> dict[str, Brought]:
+        unknown = partial(unknown_name, operations)
+        found = bring(names, operations=operations, caller=caller, unknown=unknown)
+        uses.extend(one.network_use for one in found.values())
+        return found
+
     try:
-        ask = partial(
-            bring,
-            operations=operations,
-            caller=caller,
-            unknown=partial(unknown_name, operations),
-        )
         if "table_bars" in readers:
             readers["table_bars"] = partial(_barred, readers["table_bars"], ask, operations)
         if operation in FIGURES:
@@ -262,6 +265,7 @@ def _worked_out(
                         caller=caller,
                         since=given.get("since"),
                         say=partial(_said, tool),
+                        used=uses.append,
                     )
                     if tool == "look"
                     else None
@@ -276,7 +280,8 @@ def _worked_out(
                     second=second,
                 )
             told = work.answer(**given, **readers, say=partial(_said, tool))
-            return tool_answer(operation, _beside_the_lists(told, brought)), not lacked
+            answered = tool_answer(operation, _beside_the_lists(told, brought))
+            return answered | said_once(uses), not lacked
         if operation == "ANALYZE_TABLE":
             readers["say"] = partial(_said, tool)
             own = made_by(tool, named)
@@ -284,8 +289,8 @@ def _worked_out(
         answer: dict[str, object] = work.answer(**given, **readers)
     except NotHeld as error:
         failure = located_failure(error, "services.unanswered")
-        return {"status": "REFUSED", **failure, **error.said}, False
-    return answer, not (lacked or answer.get("not_held"))
+        return {"status": "REFUSED", **failure, **error.said, **said_once(uses)}, False
+    return answer | said_once(uses), not (lacked or answer.get("not_held"))
 
 
 def remake_table(

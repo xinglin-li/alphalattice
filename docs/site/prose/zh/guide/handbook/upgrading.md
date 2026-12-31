@@ -1,10 +1,10 @@
 # 升级
 
-本页说明如何将已有工作区升级到 0.3.3。首次安装见[安装与启动](install.md)。
+本页说明如何将已有工作区升级到 0.3.3.1。首次安装见[安装与启动](install.md)。
 
-## 升级到 0.3.3 {#upgrade-to-033}
+## 升级到 0.3.3.1 {#upgrade-to-0331}
 
-0.3.3 可直接打开 0.2.13 及更高版本的数据与工作区，无需迁移数据；更早版本见[更早版本的升级（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md)。已有工作区沿用原有方法，每日更新照常进行。
+0.3.3.1 可直接打开 0.2.13 及更高版本的数据与工作区，无需迁移数据；更早版本见[更早版本的升级（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md)。已有工作区沿用原有方法，每日更新照常进行。
 
 1. **备份并记录路径。** 备份项目中的 `.alphalattice/user/` 文件夹，并记录工作区与数据文件夹的完整路径，详见[升级前的准备](#before-you-upgrade)。也可由智能体代为完成：
 
@@ -13,7 +13,7 @@
     ```
 
 2. **停止旧版本。** 在运行 `alphalattice serve` 的终端中按 Ctrl+C，或运行 `alphalattice --workspace <workspace> host stop`，并等待其完全停止。
-3. **安装 0.3.3。** 使用[安装页](install.md#in-a-terminal)中对应系统的命令。旧版程序会被替换，工作区与数据不受影响。
+3. **安装 0.3.3.1。** 使用[安装页](install.md#in-a-terminal)中对应系统的命令。旧版程序会被替换，工作区与数据不受影响。
 4. **重新启动。** 在工作区所在的文件夹中运行：
 
     ```text

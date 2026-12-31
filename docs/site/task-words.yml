@@ -28,6 +28,7 @@ en:
   changed: Changed
   gone: Removed
   same: No change
+  first: This page begins with version {}.
   with: ' ({})'
   comma: ', '
   then: ' → '
@@ -62,6 +63,7 @@ zh:
   changed: 调整
   gone: 移除
   same: 无变化
+  first: 本页自 {} 版本起提供。
   with: （{}）
   comma: 、
   then: ' → '

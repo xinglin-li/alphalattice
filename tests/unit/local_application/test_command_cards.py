@@ -131,15 +131,21 @@ def _unread(name: str, given: dict[str, Any], scratch: Path) -> str:
 @pytest.mark.parametrize("part", [0, 1, 2], ids=["one", "two", "three"])
 def test_an_example_never_answers_a_question_the_host_has_not_asked(part: int) -> None:
     """A question of the Host's own is answered under the id it was put by, and the card says which
-    call puts it; where that is the command's own call, the example is that call, with no answer."""
+    call puts it; where that is the command's own call, the example is that call, with no answer.
+    A network turned off answers none: it is the person's own word, said unasked."""
     for name in sorted(tool_lines.names())[part::3]:
         card, operations = command_cards.with_a_call(name) or {}, TABLE["commands"].get(name, ())
         call = next(iter(card.get("example", {}).values()), {})
         yes = call["fields"].get("person_confirmation", {}) if "fields" in call else {}
+        unasked = name == "network set" and call["fields"]["network_enabled"] is False
         codes = [code for one in operations for code in question_codes_for(one)]
-        assert bool(codes and yes) is ("question_code" in yes) is ("question_id" in yes), name
+        assert (
+            bool(codes and yes and not unasked)
+            is ("question_code" in yes)
+            is ("question_id" in yes)
+        ), name
         asks = {one for code in codes for one in question_asked_by(code)}
-        assert not (yes and asks & {*operations}), name
+        assert unasked or not (yes and asks & {*operations}), name
         if codes and "person_confirmation" in card.get("needs", {}):
             told = card["needs"]["person_confirmation"]["question_id"]
             by = [one for one, does in TABLE["commands"].items() if asks & {*does}]

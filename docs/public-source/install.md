@@ -11,6 +11,10 @@ first question. Choose how you work:
 | A terminal, with no agent | [In a terminal](#in-a-terminal) |
 | A workspace you already have | [Upgrading](upgrading.md) |
 
+The plugins of Claude Code and Codex start AlphaLattice through
+[uv](https://docs.astral.sh/uv/getting-started/installation/), a free installer. If you have none, install it
+first and open the app again. The line for a terminal brings uv by itself.
+
 ## Claude Code
 
 Claude Code 2.1.275 or later. Send these three messages, one after another:
@@ -46,7 +50,7 @@ terminal and in the ChatGPT desktop app, not in the IDE extension.
 
 1. The plugin downloads AlphaLattice and Python through uv. Until that is done, an answer says how
    many MB have arrived; send the message again a little later.
-2. Your agent makes the workspace and asks you once whether it may use the network.
+2. Your agent makes the workspace and reads the public data of the companies you named.
 3. It answers your question and gives you the link to the Workbench, the page in your browser that
    shows research, positions and tasks.
 
@@ -67,7 +71,7 @@ Mac and Linux:
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```
 
-The line installs [uv](https://docs.astral.sh/uv/) first if you have none, then AlphaLattice 0.3.3
+The line installs [uv](https://docs.astral.sh/uv/) first if you have none, then AlphaLattice 0.3.3.1
 with Python 3.14. It asks nothing and needs no administrator. The first install downloads about
 230 MB of packages. It prints each step, and ends with the next command:
 
@@ -94,7 +98,7 @@ questions, in the same folder.
 | You see | Do this |
 | --- | --- |
 | `uv` is not found | Run the line again. It installs uv first. If it still is not found, install uv and open a new terminal |
-| The Codex session has no AlphaLattice tool | Open a new session in the same folder |
+| The session has no AlphaLattice tool | Install uv if `uv --version` is not found, then open the app again and start a new session in the same folder |
 | Something is missing, or it stopped | Tell your agent: "check my AlphaLattice installation". It finds what is missing and tells you the next step |
 | Another AlphaLattice is already running in this folder | Stop it with Ctrl+C in its terminal, then run `alphalattice serve` again |
 

@@ -2910,7 +2910,7 @@
    "zh": [
     "把这个工作区的联网打开。",
     "这个工作区现在可以上网了。",
-    "把这个工作区的网断开。"
+    "关闭 AlphaLattice 的网络，把这个工作区的网断开。"
    ],
    "tasks": [
     "allow or stop internet access of this workspace",
@@ -2919,7 +2919,10 @@
    ],
    "example": {
     "fields": {
-     "network_enabled": true
+     "network_enabled": false,
+     "person_confirmation": {
+      "words": "<their words>"
+     }
     }
    },
    "instead": {
@@ -2927,8 +2930,8 @@
     "zh": "查看当前状态，用 `network show`。"
    },
    "next": {
-    "en": "Without their yes it is answered with the question to ask them and its id. Ask it, and send the call again with their words, the question's code and its id.",
-    "zh": "没有用户的同意时，回答会给出要问的问题和它的编号。问过用户后，带上用户的原话、问题代码和编号再发一次。"
+    "en": "To turn it off, their own words are enough. To turn it on without their yes, it is answered with the question to ask them and its id: ask it, and send the call again with their words, the question's code and its id.",
+    "zh": "关闭联网，只需用户的原话。开启联网而没有用户的同意时，回答会给出要问的问题和它的编号；问过用户后，带上用户的原话、问题代码和编号再发一次。"
    }
   },
   "network show": {
@@ -5510,15 +5513,38 @@
     "What happens when the data has a problem?",
     "How do I get the newest prices?"
    ],
-   "guide/handbook/privacy#workspace-network-and-consent": [
+   "guide/handbook/privacy#is-my-data-sent-anywhere": [
     "Is my data sent anywhere?",
     "What leaves my computer?",
-    "Does it go online without asking?",
-    "How do I turn its network off?",
     "Does it upload my research?",
     "Does anything get uploaded or sent to a server?",
+    "Who receives my data?",
+    "When does nothing go out?"
+   ],
+   "guide/handbook/privacy#workspace-network-and-consent": [
+    "Who decides whether it goes online?",
+    "What have I agreed to when it asks about daily updates?"
+   ],
+   "guide/handbook/privacy#a-question-that-names-its-companies": [
+    "Does it go online without asking?",
+    "Why did it not ask before it fetched prices?",
+    "What does it look up when I ask about a company?",
+    "How many companies can I name in one question?",
+    "Where do the prices come from when Yahoo fails?",
+    "It refused and says I turned the network off, what now?"
+   ],
+   "guide/handbook/privacy#what-it-still-asks": [
+    "What does it ask me before doing?",
+    "When does it need my permission to go online?"
+   ],
+   "guide/handbook/privacy#turn-the-network-off": [
+    "How do I turn its network off?",
     "Can I use it with the internet turned off?",
-    "Who receives my data?"
+    "How do I stop it going online?"
+   ],
+   "guide/handbook/privacy#what-changed-in-0331": [
+    "Why does it no longer ask for network access?",
+    "It used to ask before going online, what changed?"
    ],
    "guide/handbook/privacy": [
     "What does it record about me?",
@@ -5863,15 +5889,38 @@
     "数据有问题时会怎样？",
     "价格数据怎么更新到最新？"
    ],
-   "guide/handbook/privacy#workspace-network-and-consent": [
+   "guide/handbook/privacy#is-my-data-sent-anywhere": [
     "我的数据会被传出去吗？",
     "哪些东西会离开我的电脑？",
-    "它会不会偷偷联网？",
-    "怎么关掉它的网络？",
     "它会上传我的研究吗？",
     "数据会不会传到外面、上传到服务器？",
+    "谁会收到我的数据？",
+    "什么时候什么都不会发出去？"
+   ],
+   "guide/handbook/privacy#workspace-network-and-consent": [
+    "能不能联网由谁决定？",
+    "同意每日更新等于同意了什么？"
+   ],
+   "guide/handbook/privacy#a-question-that-names-its-companies": [
+    "它会不会偷偷联网？",
+    "为什么没问我就去取行情了？",
+    "我问一家公司时它会去查什么？",
+    "一次最多能问几家公司？",
+    "Yahoo 取不到行情时，数据从哪里来？",
+    "回答说我关闭了联网，所以没有去查，怎么办？"
+   ],
+   "guide/handbook/privacy#what-it-still-asks": [
+    "哪些事它会先问我？",
+    "什么情况下联网要我同意？"
+   ],
+   "guide/handbook/privacy#turn-the-network-off": [
+    "怎么关掉它的网络？",
     "能不能断网、离线使用？",
-    "谁会收到我的数据？"
+    "怎么让它不再联网？"
+   ],
+   "guide/handbook/privacy#what-changed-in-0331": [
+    "为什么现在不再问我能不能联网了？",
+    "以前联网会先问，现在改了什么？"
    ],
    "guide/handbook/privacy": [
     "它会记录我的什么信息？",
@@ -6030,14 +6079,29 @@
     "I am starting the morning committee for today's holdings, so I need to get each analyst into its own helper agent before anyone speaks about MRVL or MU, and I'm not sure which command opens the meeting first.",
     "Before the person decides on today's book, several reviewers should weigh in, so each one has to run in a separate helper and I need the opening command that sets that up.",
     "open the group meeting, one helper per member",
-    "alphalattice roundtable open helpers"
+    "alphalattice roundtable open helpers",
+    "start Alpha, Risk and the CRO for the committee",
+    "are committee members started in the background or the foreground",
+    "when does the PM send a stance of its own",
+    "what is the PM to argue from the review",
+    "the PM key is lost, where do I get it again",
+    "must I carry messages from one member to another",
+    "no subagent tool here, who speaks for the members",
+    "is a member's role absent or only not listed"
    ],
    "zh": [
     "今天的持仓要先让几个代理各自开会讨论，怎么开场？",
     "会议要怎么开，每个成员能不能各自用一个助手代理？",
     "召开投资委员会，为 Alpha、风险和 CRO 准备材料",
     "怎样启动委员会的各个成员，每个成员一个子代理",
-    "基金经理的立场和密钥怎样提交"
+    "基金经理的立场和密钥怎样提交",
+    "为委员会启动 Alpha、风险和 CRO 三位成员",
+    "委员会成员在后台还是前台启动",
+    "PM 什么时候提交自己的立场",
+    "PM 的立场应当谈什么",
+    "PM 密钥丢了，怎样重新取得",
+    "成员之间的消息需要我转达吗",
+    "没有子智能体工具时由谁代为发言"
    ]
   },
   "agents/convene-the-committee#the-discussion": {
@@ -6045,14 +6109,39 @@
     "The panel is in round two and one member has not answered, so I don't know whether to keep waiting for it, skip it this round, or let the next speaker reply to the others first.",
     "Members keep repeating their earlier points instead of answering each other, and the speaking order got mixed up after the second round; how do I restart the turns cleanly without losing the transcript?",
     "who speaks next after the risk officer, is there a turn limit?",
-    "alphalattice roundtable next-speaker"
+    "alphalattice roundtable next-speaker",
+    "when are the stances revealed to the others",
+    "how to rule on a member's challenge: adopt, reject or leave it to the person",
+    "the floor refuses the verdict while a challenge is unruled",
+    "how long is the discussion window",
+    "a holding below the agenda line",
+    "how many messages may a member send"
    ],
    "zh": [
     "第二轮有个成员一直没回应，要等还是跳过？",
     "成员之间怎么互相回答，发言顺序是谁先谁后？",
     "委员会讨论时，成员的发言顺序、质疑和回复",
     "立场什么时候公开，讨论窗口多久关闭",
-    "成员没有发言或超时，是等待还是视为放弃"
+    "成员没有发言或超时，是等待还是视为放弃",
+    "各方立场什么时候公开",
+    "成员提出质疑后怎样裁定：采纳、驳回或交给用户",
+    "质疑没有裁定，结论被拒绝",
+    "讨论时间有多长",
+    "议程线以下的持仓要不要表态"
+   ]
+  },
+  "agents/convene-the-committee#what-a-committee-message-names-and-one-that-is-refused": {
+   "en": [
+    "which alias names a holding, a point or a message",
+    "a committee message was refused for its shape, resend it corrected",
+    "take a position on one holding beside the agenda points",
+    "may a message hold a figure that is no alias"
+   ],
+   "zh": [
+    "消息里用什么代号称呼持仓、议题或消息",
+    "委员会消息因格式被拒绝，怎样改正重发",
+    "只对某一只持仓表态",
+    "消息里可以写代号以外的数字吗"
    ]
   },
   "agents/convene-the-committee#the-rulings-and-the-verdict": {
@@ -6060,14 +6149,20 @@
     "The committee reached a split on Nvidia sizing and the chair asks for a final conclusion, but the evidence from the filings is thin, so should it refuse to decide and hand the matter back to me?",
     "For each single stock we need a verdict from the committee, and for two names the members disagree so badly that I'm not sure whether they should decline or leave the call to the person.",
     "record a verdict per holding, decline when evidence is weak",
-    "alphalattice committee verdict decline"
+    "alphalattice committee verdict decline",
+    "which verdict when members have reservations",
+    "may the committee decline the book over one weak stock",
+    "is the committee's verdict an approval"
    ],
    "zh": [
     "这只股票的意见分歧太大，委员会该拒绝结论吗？",
     "最终结论要怎样写，哪些留给用户自己决定？",
     "委员会的裁决怎样写，什么情况下可以否决",
     "带保留意见通过，还是交给用户决定",
-    "提交的发言被拒绝，怎样改正后重发"
+    "提交的发言被拒绝，怎样改正后重发",
+    "成员有保留意见时给什么结论",
+    "因为一只股票有问题可以否决整个组合吗",
+    "委员会的结论算不算批准"
    ]
   },
   "agents/convene-the-committee#the-report-and-the-persons-decision": {
@@ -6075,14 +6170,26 @@
     "The committee meeting has finished and the members have stopped talking, so now the write-up needs to be completed and shown properly, and then I must record the person's decision on each holding in the product.",
     "After the investment panel closed, I want to see the full written minutes, mark which parts are still pending, and save the person's answer about MRVL and MU as a decision entry in the records.",
     "show the finished committee write-up and file the person's choice",
-    "alphalattice minutes show --final"
+    "alphalattice minutes show --final",
+    "export the committee's report after the floor closes",
+    "which messages stay in the report",
+    "may members suggest reducing or adding a stock",
+    "relay the person's answer to an item the committee handed over",
+    "the first use's floor is closed, complete its goal",
+    "hold a committee every day"
    ],
    "zh": [
     "会议结束了，纪要怎么补齐并展示出来？",
     "用户的决定要怎么登记到记录里？",
     "导出委员会的报告，保留每个成员的原话",
     "委员会交给用户的事项，怎样询问并转达用户的答复",
-    "首次使用的委员会结束后，怎样完成目标"
+    "首次使用的委员会结束后，怎样完成目标",
+    "委员会结束后导出报告",
+    "哪些发言会保留在报告里",
+    "成员可以建议减持或增持某只股票吗",
+    "把用户对委员会问题的回答转交回去",
+    "首次使用的委员会结束后怎样完成目标",
+    "每天都开委员会"
    ]
   },
   "agents/run-a-strategy-forward#go-on-in-the-workspace-that-is-there": {
@@ -6090,14 +6197,20 @@
     "I opened a new chat in the folder where the daily strategy has been running for weeks, and I want to pick up from where it stands today without creating another book or rerunning the whole history.",
     "This workspace already holds many days of positions from the daily run; the previous session ended without a note, so tell me what to look at first to continue with the existing run only.",
     "continue the running daily book, nothing new created",
-    "alphalattice status resume daily"
+    "alphalattice status resume daily",
+    "a new session after the first use: which workspace do I work in",
+    "a strategy is installed here already, where do I begin",
+    "a prepared workspace and a new question"
    ],
    "zh": [
     "这个文件夹的策略跑了几周了，怎么接着做？",
     "新会话里别重新建东西，直接看现在的状态。",
     "新会话继续使用首次使用时建立的工作区",
     "策略已经在运行，后续问题在哪个工作区研究",
-    "已安装的策略从哪里接着做"
+    "已安装的策略从哪里接着做",
+    "首次使用完成后开了新会话，用哪个工作区",
+    "这里已经装好策略，从哪里开始",
+    "工作区已经准备好，来了新问题"
    ]
   },
   "agents/run-a-strategy-forward#before-you-activate-a-strategy": {
@@ -6105,14 +6218,20 @@
     "The strategy has finished its backtest and the person may want it to run for real, so what should I read and show them first, and from which trading day is it allowed to hold positions?",
     "Before I offer the person a live start for this daily approach, I need the readiness report, the evidence it passed, and the first date its signals may be acted on; where do those live?",
     "readiness check before the person says go",
-    "alphalattice strategy ready show"
+    "alphalattice strategy ready show",
+    "what to read and show before activation",
+    "the first day the positions may be held",
+    "are sessions before the first actionable one real results"
    ],
    "zh": [
     "策略做好了，用户想上线，我先给他看什么？",
     "从哪一天起可以真的持仓，要先确认什么？",
     "启用策略之前要检查什么",
     "从哪个交易日起可以按策略持仓",
-    "向用户展示策略最近一次的持仓"
+    "向用户展示策略最近一次的持仓",
+    "启用策略之前要看什么、给用户看什么",
+    "持仓从哪一天起可以持有",
+    "首个可行动交易日之前的结果算什么"
    ]
   },
   "agents/run-a-strategy-forward#activate-it-and-the-first-update": {
@@ -6120,14 +6239,20 @@
     "The person has just said yes to running this approach for real, so what do I do next to switch it on, and what does the first day's position list have to contain before anyone can read it?",
     "They agreed to put the daily approach to work; please tell me the start steps, whether the first positions are generated automatically, and what gets recorded as the opening holdings.",
     "after the yes, turn the strategy on and record first positions",
-    "alphalattice strategy activate"
+    "alphalattice strategy activate",
+    "does activation start the first update by itself",
+    "what follows once the date's review is published",
+    "the daily committee is off, how does a later date end"
    ],
    "zh": [
     "用户同意上线了，接下来该怎么办？",
     "第一天的持仓要怎么生成和记下来？",
     "启用策略，并完成第一次更新",
     "启用之后怎样审阅第一天的持仓",
-    "每日更新没有打开时，后面的日期怎样完成"
+    "每日更新没有打开时，后面的日期怎样完成",
+    "启用后会自动做第一次更新吗",
+    "当日复核发布以后做什么",
+    "没有开启每日委员会时，后续日期怎样收尾"
    ]
   },
   "agents/run-a-strategy-forward#plan-the-positions-of-a-date-the-person-names": {
@@ -6135,14 +6260,22 @@
     "The person just typed what should I hold tomorrow, and I'm not sure whether that means the next trading day, whether the data for that day is final yet, or if it is far in the future.",
     "They asked what to hold on October 9, but the market data for that date may not be final, and I can't tell whether asking for a date months ahead is allowed at all.",
     "date request October 9 but the data may be partial",
-    "holdings for date, tomorrow?"
+    "holdings for date, tomorrow?",
+    "is the date they name the day the positions are entered",
+    "no date given: which session's positions are planned",
+    "WORKSPACE_NETWORK_ADMITTED on a plan",
+    "a date too far past the book's horizon"
    ],
    "zh": [
     "用户问明天该持什么，日期怎么理解？",
     "数据还没出全，能不能先给结果？",
     "用户指定日期，怎样计划那一天的持仓",
     "明天的持仓什么时候可以计算",
-    "数据还没有收盘结算，这一天能不能计划"
+    "数据还没有收盘结算，这一天能不能计划",
+    "用户说的日期是不是建仓日",
+    "没有给日期时计划哪一天的持仓",
+    "计划里出现 WORKSPACE_NETWORK_ADMITTED",
+    "日期超出组合的有效期限"
    ]
   },
   "agents/run-a-strategy-forward#report-the-positions": {
@@ -6150,14 +6283,20 @@
     "I have the day's position list ready and need to explain it to the person, but I'm unsure whether the committee's view or my own should be presented, and what caveats must accompany each holding.",
     "When I tell the person the holdings for today, should I quote the analysts' opinions as if they were facts, and how do I say clearly that these are model outputs rather than advice?",
     "how to present today's holdings and their limits",
-    "alphalattice positions explain caveat"
+    "alphalattice positions explain caveat",
+    "give the PM view of the positions",
+    "a committee on a date that is already past",
+    "how long did a phase take, by which record"
    ],
    "zh": [
     "今天的持仓怎么讲给用户，要不要加免责说明？",
     "这些建议是谁的观点，我该怎么说清楚？",
     "向用户汇报持仓，说明依据和日期",
     "持仓是研究结果，不是交易建议或下单",
-    "怎样给出基金经理的看法和修改建议"
+    "怎样给出基金经理的看法和修改建议",
+    "给出 PM 对持仓的看法",
+    "为之前的日期召开委员会",
+    "某个阶段用了多长时间，看哪条记录"
    ]
   },
   "agents/review-the-positions-of-a-date#start-the-review-and-run-its-road": {
@@ -6165,14 +6304,18 @@
     "The positions for the day are written, and the next step is to check each holding against its latest SEC filings, so I need the command that starts the filing check for just this one day's update.",
     "I want every holding from yesterday's run compared with its company filings, one update at a time, and I need to know how to launch that check and which day's update it will read.",
     "start filing check for one day's position update",
-    "alphalattice filings check update"
+    "alphalattice filings check update",
+    "an empty folder for each new review, or the old one again",
+    "may I read the review's Tasks between checkpoints"
    ],
    "zh": [
     "今天的持仓要和公司公告对一下，怎么开始？",
     "这一天的更新需要先核对财报，命令是什么？",
     "对某一天的持仓开始财报审阅",
     "开始审阅的命令，材料放在哪个目录",
-    "审阅的各个步骤怎样依次运行"
+    "审阅的各个步骤怎样依次运行",
+    "新的复核要用空目录还是旧目录",
+    "检查点之间可以查看复核的任务吗"
    ]
   },
   "agents/review-the-positions-of-a-date#what-each-checkpoint-asks": {
@@ -6180,14 +6323,22 @@
     "The filing check has stopped midway and shows a waiting state that wants something from me, but the printed text does not say whether I should read the documents myself, start the readers, or ask the person.",
     "The check reports that it is waiting for input on one holding, and it lists options such as starting the risk officer or asking a question; I don't know which of these it expects me to do first.",
     "the check is waiting, should I start the risk officer",
-    "alphalattice check waiting resume"
+    "alphalattice check waiting resume",
+    "JUDGEMENT checkpoint, follow its next action",
+    "READ_EACH_BUNDLE_HERE: read and answer every bundle in this session",
+    "PERSON_DECISION: the question to put to the person",
+    "how many Analysts at once"
    ],
    "zh": [
     "核对停住了，要我读文件还是启动审查？",
     "它在等什么？问用户还是继续跑？",
     "审阅停在一个检查点，下一步做什么",
     "怎样把材料分给分析师和 CRO",
-    "检查点要求用户作出选择，怎样询问和转达"
+    "检查点要求用户作出选择，怎样询问和转达",
+    "检查点 JUDGEMENT 要做什么",
+    "READ_EACH_BUNDLE_HERE：在本会话逐个阅读并作答",
+    "PERSON_DECISION：要问用户什么",
+    "同时最多启动几位分析员"
    ]
   },
   "agents/review-the-positions-of-a-date#a-refusal-a-correction-and-the-end": {
@@ -6195,14 +6346,22 @@
     "The filing check printed that a holding's update was refused and it also asks for corrected answers before it will finish, and the run now shows an ended status; I need to know what to do now.",
     "Our check for the day returned a refusal on one company, requested fixes to two answers, and then exited; I don't know whether to rerun it, correct the answers, or report the outcome.",
     "filing check refused one holding, status ended",
-    "alphalattice check refused rerun"
+    "alphalattice check refused rerun",
+    "Evidence is not installed, send the offered install",
+    "an Analyst's answer needs correction",
+    "issuers that filed nothing",
+    "ENDED: the review is published, what next"
    ],
    "zh": [
     "核对被拒绝了，还要改答案，现在怎么办？",
     "检查已经结束了，结果怎么处理才对？",
     "审阅被拒绝，或者缺少财报证据，怎样处理",
     "分析师的回答需要更正，怎样退回",
-    "审阅结束并发布之后做什么"
+    "审阅结束并发布之后做什么",
+    "证据没有安装，发送所给的安装请求",
+    "分析员的答复需要更正",
+    "公司没有任何申报文件",
+    "ENDED：复核已发布，下一步做什么"
    ]
   },
   "agents/review-the-positions-of-a-date#go-on-with-a-review": {
@@ -6210,14 +6369,22 @@
     "Yesterday's position check was left half done in another session and I did not start it here, so I need to continue from the same point instead of beginning the whole filing review again from zero.",
     "This folder has an unfinished day check started last night by a different chat, and I want to find that run and carry on with the remaining holdings without repeating the completed ones.",
     "pick up yesterday's half-done check from the other session",
-    "alphalattice check continue yesterday"
+    "alphalattice check continue yesterday",
+    "answers were written in the folder and never submitted",
+    "review the whole-support book without a date",
+    "the evidence install lost its setup",
+    "when is the committee offered after the review"
    ],
    "zh": [
     "昨天的核对还没完，换个会话怎么接着做？",
     "别从头重来，把没做完的那部分接上。",
     "继续上次没有完成的审阅",
     "还没有提交的分析师回答怎样补交",
-    "财报证据的安装设置丢失，怎样恢复"
+    "财报证据的安装设置丢失，怎样恢复",
+    "答复写好了但没有提交",
+    "不指定日期，复核整个组合",
+    "证据安装丢失了设置",
+    "复核之后什么时候提供委员会"
    ]
   },
   "agents/open-the-workspace#which-command-to-use-and-the-installation": {
@@ -6225,14 +6392,28 @@
     "I'm on this machine and need to know whether to run the product from the installed wheel, uvx, or my source checkout, whether a self-check should run first, and what I may install or repair myself.",
     "The alphalattice command is not clearly installed here, and I'm wondering whether the package from the local source or the one installed by pip is the right one, plus which fixes need the person's permission.",
     "which alphalattice command runs here, wheel or source",
-    "alphalattice doctor self-check"
+    "alphalattice doctor self-check",
+    "run it inside a release folder from its wheel",
+    "which prefix replaces alphalattice in my commands",
+    "need I look for the launcher again",
+    "run the doctor when a dependency is missing",
+    "what may I install myself, and what do I ask first",
+    "offline install, or a package outside the lock",
+    "configure is done, what do I read and disclose"
    ],
    "zh": [
     "这台机器该用哪条命令，装包还是源码？",
     "能不能直接装或修，哪些要先问用户？",
     "在发布文件夹里安装，用哪个命令前缀",
     "安装或修复环境前，要不要先征得用户同意",
-    "安装后运行 doctor 检查环境"
+    "安装后运行 doctor 检查环境",
+    "在发布文件夹里用 wheel 运行",
+    "命令里的 alphalattice 换成哪个前缀",
+    "需要重新查找启动程序吗",
+    "缺少依赖时运行诊断",
+    "哪些可以自己安装，哪些要先问用户",
+    "离线安装，或安装锁定范围之外的包",
+    "配置完成后读什么、向用户说明什么"
    ]
   },
   "agents/open-the-workspace#start-the-host-and-keep-it": {
@@ -6240,14 +6421,26 @@
     "The background service that runs the long jobs stopped after a timeout, and my own shell killed it when the command ran too long, so I need to know how to bring it back up and make it stay alive.",
     "When I checked, the local host process was either not running or had already been started by an earlier session, and I'm not sure whether to start a second one or reuse the one that is still there.",
     "service timed out, restart it and keep it alive",
-    "alphalattice host start keep"
+    "alphalattice host start keep",
+    "start the Host detached so it outlives the command",
+    "is a background Bash task good enough for serve",
+    "STARTED or not: how is a Host proved",
+    "the start timed out, wait or start again",
+    "another Host serves this workspace",
+    "stop the Host"
    ],
    "zh": [
     "后台服务断了，怎么重新启动并让它一直跑？",
     "服务好像已经在跑了，还要再开一个吗？",
     "启动后台服务，并让它一直运行",
     "服务已经在运行，是否需要再启动一个",
-    "服务启动超时，怎样恢复或停止"
+    "服务启动超时，怎样恢复或停止",
+    "以分离方式启动服务，命令结束后继续运行",
+    "可以用后台 Bash 任务运行 serve 吗",
+    "怎样确认服务真正启动",
+    "启动超时，继续等还是重新启动",
+    "已有另一个服务占用这个工作区",
+    "停止服务"
    ]
   },
   "agents/open-the-workspace#open-the-workbench-for-the-person": {
@@ -6255,14 +6448,20 @@
     "The product printed a link to the web page of the workbench and I need to open it for the person in the browser, but the link may have expired, so I want to know where to get a fresh one and how to open it.",
     "After the last command the web address was cut off in the output, and I want to hand the person a working page where they can see the day's positions, so tell me how to get a new address.",
     "give the person the page link, get a new one",
-    "alphalattice open workbench url"
+    "alphalattice open workbench url",
+    "open the Workbench in the app's own browser",
+    "no browser here, give the person the launch link",
+    "may I send a page's link before the launch link"
    ],
    "zh": [
     "网页链接打不开，怎么重新拿一个给用户？",
     "这个页面要在哪里打开，地址怎么找？",
     "为用户打开工作台页面",
     "工作台的启动链接在哪里，用内置浏览器打开",
-    "工作台链接失效，怎样再取一个"
+    "工作台链接失效，怎样再取一个",
+    "在应用内置浏览器打开工作台",
+    "这里没有浏览器，把启动链接给用户",
+    "可以先发某个页面的链接吗"
    ]
   },
   "agents/open-the-workspace#the-session-its-goal-and-what-to-do-first": {
@@ -6270,14 +6469,24 @@
     "I came back to this chat after a restart and I'm not sure whether my session is still tied to the workspace folder and the goal, whether I must name the workspace in every command, and what I should check first.",
     "The session says it has a goal open but I can't see which workspace it is bound to, and I want to know if I need to pass the folder each time or if the link is kept, and where to look first.",
     "session bound to workspace and goal, what first",
-    "alphalattice session bind workspace"
+    "alphalattice session bind workspace",
+    "does the first request bind my session and open a goal",
+    "whose goal does a committee member's message count toward",
+    "may I leave --workspace out",
+    "notes to read when I resume",
+    "what does this workspace hold and what comes next"
    ],
    "zh": [
     "回到这个会话，它还绑着工作区吗？",
     "目标和工作区要每次都写吗，先看哪里？",
     "会话怎样绑定工作区，目标什么时候创建",
     "接手旧会话时先读什么",
-    "用户没有给出目标时，先做什么"
+    "用户没有给出目标时，先做什么",
+    "第一次请求会自动绑定会话并建立目标吗",
+    "委员会成员的消息计入谁的目标",
+    "可以省略 --workspace 吗",
+    "恢复工作时先读哪些笔记",
+    "这个工作区里有什么，下一步做什么"
    ]
   },
   "agents/the-first-use#begin-it-or-go-on-with-one": {
@@ -6285,14 +6494,24 @@
     "The person has just sent their first request, asking what should I hold on October 9, and I don't know how to start the very first preparation with those exact words, or whether one was already started.",
     "This is the first time anyone has asked for positions in this new workspace, so I need to know how the preparation begins from the person's own sentence and how to tell if a run already exists.",
     "first request from the person, start the preparation",
-    "alphalattice ask first prepare"
+    "alphalattice ask first prepare",
+    "may a project have a second first use",
+    "first_use_completed",
+    "a first use is still open, go on with it",
+    "the wait reached its cap in a first use",
+    "which list does it start with, and when is it the large one"
    ],
    "zh": [
     "用户第一次提问，准备工作从哪里开始？",
     "是不是已经有一个准备在跑了？怎么查？",
     "第一次使用，用用户的原话开始",
     "首次使用已经开始或已经完成，怎样继续",
-    "改用标普 500 大名单开始"
+    "改用标普 500 大名单开始",
+    "一个项目可以有第二次首次使用吗",
+    "提示 first_use_completed",
+    "首次使用还没结束，怎样继续",
+    "首次使用的等待到达上限",
+    "从哪个股票池开始，什么时候用大股票池"
    ]
   },
   "agents/the-first-use#setup-that-is-missing": {
@@ -6300,14 +6519,18 @@
     "The first preparation refused to start and printed that something on this machine is not set up, mentioning a search model and a helper launcher, so I need to know which installation or setup step is missing.",
     "It stopped at the very beginning, saying the search models are absent and the helper launcher cannot be found, and I want to know what I am allowed to install and what must be asked of the person first.",
     "preparation refused, says the search model is missing here",
-    "alphalattice setup models helper"
+    "alphalattice setup models helper",
+    "first_use_setup_missing, which commands do I run",
+    "an item that only the person can approve"
    ],
    "zh": [
     "第一次准备被拒绝了，说模型没装好。",
     "启动器找不到，要装哪些东西才行？",
     "首次使用提示缺少环境或启动器",
     "检索环境没有安装，怎样补上",
-    "安装缺少的部分，要不要先问用户"
+    "安装缺少的部分，要不要先问用户",
+    "first_use_setup_missing，要运行哪些命令",
+    "只有用户能批准的项目"
    ]
   },
   "agents/the-first-use#its-goal-and-the-date-it-is-for": {
@@ -6315,14 +6538,22 @@
     "The first preparation is running, but I am not sure which trading day the positions are for, since data only arrives after the close, and I must tell the person and fix the date if needed.",
     "I opened a second shell because the first one was lost, and the preparation may still be going on; I need to know whether to continue from here and how to correct the date it is working toward.",
     "say which day the positions are for, fix the date",
-    "alphalattice prepare date fix"
+    "alphalattice prepare date fix",
+    "they ask during market hours for tomorrow's positions",
+    "the date was read wrong, the person corrects it",
+    "go on from another session or a shell with no session",
+    "when is the data of the close available"
    ],
    "zh": [
     "数据要收盘后才有，这次到底是哪天的持仓？",
     "换个窗口后，准备还在跑，怎么接着看？",
     "首次使用的日期对应哪个交易日的持仓",
     "盘中询问下一个交易日，要等到什么时候",
-    "换一个终端，怎样接着同一个首次使用的目标"
+    "换一个终端，怎样接着同一个首次使用的目标",
+    "盘中询问明天的持仓",
+    "日期理解错了，用户更正",
+    "从另一个会话或没有会话的终端继续",
+    "收盘数据什么时候可用"
    ]
   },
   "agents/the-first-use#its-road-step-by-step": {
@@ -6330,14 +6561,22 @@
     "The first preparation moved through several stages and one stopped with an issue message; I also heard a version with trained models on the big index exists, so what differs?",
     "Next to the step that failed, the output lists a stage name I don't recognize, and someone mentioned that the full build with the big index behaves differently; tell me what to do when a stage stops.",
     "one stage stopped with an issue, and what now?",
-    "alphalattice prepare stages retry"
+    "alphalattice prepare stages retry",
+    "all steps of a first use in their order",
+    "a step stopped at a data issue, decide it and run again",
+    "does the network setting matter now",
+    "build the models on the large list"
    ],
    "zh": [
     "准备的一步停住了，要重跑还是换版本？",
     "大索引版本和普通版本有什么不同？",
     "首次使用一共有哪些步骤，顺序是什么",
     "大名单的首次使用多出哪些步骤",
-    "首次使用中途停下，怎样继续"
+    "首次使用中途停下，怎样继续",
+    "首次使用的全部步骤和顺序",
+    "某一步因数据问题停下，处理后重新运行",
+    "现在需要管网络设置吗",
+    "在大股票池上训练模型"
    ]
   },
   "agents/the-first-use#the-one-question-and-the-daily-update": {
@@ -6345,14 +6584,22 @@
     "The first preparation has come to one question for the person, asking whether it may update every day and who is allowed to read the results, and I don't know where that question is asked or how the answer gets back to it.",
     "Before the preparation can finish it needs a yes or no from the user about daily updates and access, and I want to know whether to ask in the chat or on the page, and what to report afterwards.",
     "the preparation asks whether to update daily, who reads",
-    "alphalattice question answer daily"
+    "alphalattice question answer daily",
+    "ask_now is empty while the Workbench is open",
+    "the person said yes, but not to one part",
+    "RELAY_FIRST_USE_ANSWERS",
+    "do the positions update each day afterwards"
    ],
    "zh": [
     "准备要问用户一个问题，在哪里问？",
     "用户答完以后，要怎么告诉它并通知他？",
     "首次使用要问用户的那一个问题",
     "用户回答之后，怎样转达并继续",
-    "首次使用之后，怎样打开每日更新"
+    "首次使用之后，怎样打开每日更新",
+    "工作台已打开，ask_now 是空的",
+    "用户同意，但有一部分不同意",
+    "RELAY_FIRST_USE_ANSWERS",
+    "之后每天都会更新持仓吗"
    ]
   },
   "agents/stop-and-finish#stop-and-read-a-task-again": {
@@ -6360,14 +6607,18 @@
     "The person told me to stop, and the chat was interrupted while jobs were still running in the background, so I need to know which jobs are still alive and how to stop them safely without losing their results.",
     "I closed the tool window by mistake while a background run was going, and now I want to see that job again, check whether it is still running, and find its progress without starting it over.",
     "stop the jobs, the chat was cut off mid-run",
-    "alphalattice tasks list running"
+    "alphalattice tasks list running",
+    "give up a goal we will not finish",
+    "the tool window ended while a Task ran"
    ],
    "zh": [
     "用户说停下，后台还在跑，怎么办？",
     "窗口关了，任务找不回来，怎么看进度？",
     "停止正在运行的任务",
     "窗口关闭后，怎样重新查看任务的进度",
-    "放弃一个目标，并写明原因"
+    "放弃一个目标，并写明原因",
+    "放弃一个不再完成的目标",
+    "任务运行时工具窗口关闭了"
    ]
   },
   "agents/stop-and-finish#finish-a-goal-and-its-report": {
@@ -6375,14 +6626,20 @@
     "The research is finished and I need to close the goal with its report, but the report generation failed the first time, so I want to repair it, record what was learned, and give the person the link.",
     "Everything is done on this strategy run and the person is waiting for the summary; I still have to finish the report, save the lessons from this round into the experience record, and send them a link.",
     "close the goal with its report, fix a failed one",
-    "alphalattice goal close report"
+    "alphalattice goal close report",
+    "complete a goal with its criterion answers and references",
+    "report_error after completing",
+    "which link does the person get at the end"
    ],
    "zh": [
     "研究做完了，报告怎么收尾并给用户链接？",
     "报告生成失败了，怎么修好再结束？",
     "完成目标，并提交最终报告",
     "目标的完成条件怎样填写",
-    "报告出错，怎样修复后重新导出"
+    "报告出错，怎样修复后重新导出",
+    "填写各项标准的答复和引用，完成目标",
+    "完成目标后出现 report_error",
+    "最后给用户哪个链接"
    ]
   },
   "agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it": {
@@ -6390,14 +6647,24 @@
     "The command printed a very long answer and part of it was cut off in my view, so I need to ask for a shorter or full form of the output and save it into a file where I can read the whole thing later.",
     "The table from the last check was truncated in the middle, and I want the same result in a plain text or json form saved to a file in this workspace so I can read every row.",
     "output got cut, save it as json to a file",
-    "alphalattice show --format json save"
+    "alphalattice show --format json save",
+    "omitted_sections: read the parts that were left out",
+    "which folder do requests and reports go to",
+    "do I read the instructions again at each checkpoint",
+    "a nested hint inside one part",
+    "save the whole answer to continue from it"
    ],
    "zh": [
     "输出太长被截断了，怎么存到文件里？",
     "能不能给我完整的版本，写到一个文件里？",
     "答案太长，怎样只看摘要",
     "怎样把完整的答案保存到文件",
-    "答案省略了哪些部分，在哪里看"
+    "答案省略了哪些部分，在哪里看",
+    "omitted_sections：读取省略的部分",
+    "请求和报告保存在哪个文件夹",
+    "每个检查点都要重新读说明吗",
+    "某一部分里另有提示",
+    "保存完整回答以便继续"
    ]
   },
   "agents/work-with-specialists#call-a-specialist-or-do-its-part": {
@@ -6405,14 +6672,20 @@
     "I want to hand the factor analysis over to a specialist helper and then continue with the portfolio step, but I'm not sure what brief to give it, how its answer comes back to me, or what to do if no helper can start.",
     "The data checks should be done by a separate helper for the risk side, and I need to know what information it needs from me, where its finished result is stored, and whether I can do the job myself if it fails.",
     "send the analyst work to a helper and get it back",
-    "alphalattice helper delegate analyst"
+    "alphalattice helper delegate analyst",
+    "what a specialist must be given: workspace, goal, references, budget",
+    "which card for which question",
+    "submit the answer file a specialist wrote"
    ],
    "zh": [
     "这部分交给专门的助手，要给它什么内容？",
     "助手启动不了，我自己做可以吗？",
     "调用数据、因子、Alpha、风险或组合的专家",
     "交给子代理的任务要写明哪些内容",
-    "没有子代理时，怎样自己完成专家的部分"
+    "没有子代理时，怎样自己完成专家的部分",
+    "要交给专员哪些信息：工作区、目标、引用、额度",
+    "哪类问题用哪张卡",
+    "提交专员写好的答复文件"
    ]
   },
   "agents/change-the-checkout#where-a-change-goes": {
@@ -6420,14 +6693,514 @@
     "The person wants a factor of their own added to the product, so I need to know which folder the new file belongs in, which place in the source tree has to change, and how to check the tree after I sync it.",
     "I'm adding a custom model to this checkout, and I'm not sure whether my code goes in the plugins folder or into the core source, and what check I must run after syncing so nothing else breaks.",
     "where does my own factor file go in source",
-    "alphalattice factor add plugin"
+    "alphalattice factor add plugin",
+    "my own strategy file: workspace or source tree",
+    "check the installation after syncing the checkout"
    ],
    "zh": [
     "用户想加自己的因子，文件放在哪里？",
     "同步源码后，怎么检查目录有没有问题？",
     "修改产品源码时，改动应该放在哪个文件",
     "策略和模型写在工作区，运行时和特征内核在源码检出里改",
-    "同步源码检出后，怎样检查安装是否完好"
+    "同步源码检出后，怎样检查安装是否完好",
+    "自己的策略文件放在工作区还是源码里",
+    "同步源码后检查安装"
+   ]
+  },
+  "agents/on-claude-code#start-the-workspaces-host-on-claude-code": {
+   "en": [
+    "I am in the Claude Code desktop app and need the workspace server to stay up after my turn, so which terminal do I start it in?",
+    "serve was refused when I tried to detach it from Claude Code",
+    "start the host from Claude Code terminal panel",
+    "does this session have a Terminal panel",
+    "does starting the Host allow the network too",
+    "the doctor for a pinned uvx launch"
+   ],
+   "zh": [
+    "在 Claude Code 里怎样启动工作区的后台服务？",
+    "Claude Code 桌面版拒绝了后台启动，改用哪个终端？",
+    "本会话有没有终端面板",
+    "启动服务是否同时允许联网",
+    "固定的 uvx 启动方式怎样运行诊断"
+   ]
+  },
+  "agents/on-claude-code#start-a-specialist-on-claude-code": {
+   "en": [
+    "Claude Code says there is no such subagent type for the evidence analyst, what do I do now?",
+    "which subagent_type do I pass for a specialist in Claude Code",
+    "the agent type is not found, open a fresh session"
+   ],
+   "zh": [
+    "Claude Code 里怎样启动一个专家子代理？",
+    "子代理列表里没有这个角色怎么办？",
+    "找不到该智能体类型，需要新开会话"
+   ]
+  },
+  "agents/on-claude-code#long-work-and-waits-on-claude-code": {
+   "en": [
+    "how long may one foreground command wait in Claude Code before Bash times out",
+    "run the first use in the foreground or the background on Claude Code",
+    "--max-wait 540 and the Bash timeout",
+    "the answer came back at its cap, run it again"
+   ],
+   "zh": [
+    "Claude Code 里长时间的任务应该前台等还是后台等？",
+    "Bash 超时时间设多少？",
+    "--max-wait 540 和 Bash 超时时间",
+    "到达等待上限后重新运行"
+   ]
+  },
+  "agents/on-codex#start-the-workspaces-host-on-codex": {
+   "en": [
+    "I am in Codex on Windows and serve is refused by the sandbox, how do I get the workspace running?",
+    "serve_workspace is not among my tools in Codex",
+    "start the host on Codex",
+    "what do I say first when serve_workspace is listed",
+    "ALREADY_SERVING",
+    "the start is refused because the installation stands inside the project",
+    "the tools are not listed yet, wait and look again",
+    "an untrusted folder in Codex"
+   ],
+   "zh": [
+    "在 Codex 里怎样启动工作区的后台服务？",
+    "Codex 里找不到 serve_workspace 工具怎么办？",
+    "已列出 serve_workspace 时先说什么",
+    "返回 ALREADY_SERVING",
+    "安装位于项目内，启动被拒绝",
+    "工具还没列出，稍等再看",
+    "Codex 中未受信任的文件夹"
+   ]
+  },
+  "agents/on-codex#start-a-specialist-on-codex": {
+   "en": [
+    "spawn_agent in Codex: which agent_type and fork_turns do I give a specialist",
+    "the role is missing from Codex's own agent list",
+    "fork_turns for a specialist",
+    "ALL_TOOLS shows no role, is it absent"
+   ],
+   "zh": [
+    "Codex 里怎样启动一个专家子代理？",
+    "spawn_agent 的参数怎么填？",
+    "启动专员时 fork_turns 填什么",
+    "ALL_TOOLS 里没有这个角色，是否不存在"
+   ]
+  },
+  "agents/on-codex#long-work-and-waits-on-codex": {
+   "en": [
+    "how do I wait for a long task in Codex without polling",
+    "what does notify codex-queue do, and when do I add it",
+    "max_output_tokens for a product command",
+    "be woken when a Task or a checkpoint is ready"
+   ],
+   "zh": [
+    "Codex 里怎样等一个长时间的任务？",
+    "什么时候加 --notify codex-queue？",
+    "产品命令的 max_output_tokens 设多少",
+    "任务或检查点就绪时被唤醒"
+   ]
+  },
+  "agents/earlier-research#what-the-person-said-of-research-from-now-on": {
+   "en": [
+    "The person just told me how every later study should be done, where do I keep those words?",
+    "keep a standing instruction of the person for all research",
+    "what do the directions at the opening of a goal ask of me"
+   ],
+   "zh": [
+    "用户说以后的研究都要这样做，这句话记在哪里？",
+    "长期遵守用户对研究的要求",
+    "目标开头给出的 directions 要怎么处理？"
+   ]
+  },
+  "agents/earlier-research#ask-what-earlier-research-found": {
+   "en": [
+    "Has anyone here already tested this idea, and what came of it?",
+    "look up what earlier tries found, as it was known on a past date",
+    "a recalled lesson is marked STALE, may I still use it",
+    "recall's models are not installed, vector_half"
+   ],
+   "zh": [
+    "这个想法以前试过吗，结果怎样？",
+    "只查某个日期之前已知的研究结论",
+    "查到的经验标着 STALE，还能用吗？",
+    "回忆所需的模型没有安装，vector_half"
+   ]
+  },
+  "agents/earlier-research#record-what-a-work-taught": {
+   "en": [
+    "The work is finished, how do I write down what it taught so that the next session finds it?",
+    "record a verified lesson after the goal is sealed",
+    "which verdict does a lesson take: success, failure or inconclusive"
+   ],
+   "zh": [
+    "研究做完了，怎样把得到的经验记下来给以后用？",
+    "目标完成后记录已核实的教训",
+    "记录经验时结论填成功、失败还是无法判断？"
+   ]
+  },
+  "agents/judge-a-strategy-file#write-each-version-check-it-and-judge-it": {
+   "en": [
+    "Does buying only some names of a list beat holding all of it, and how do I test a few versions of that rule?",
+    "write a strategy file, check it and judge it, one change a version",
+    "should I use a factor study or a strategy file for a rule that picks stocks",
+    "set another list as the file's universe"
+   ],
+   "zh": [
+    "只买股票池里的一部分，能跑赢持有整个股票池吗，怎样检验？",
+    "写策略文件、检查，再逐个版本检验",
+    "按规则选股该用策略文件还是因子研究？",
+    "把策略文件的股票池换成另一个"
+   ]
+  },
+  "agents/judge-a-strategy-file#judge-several-values-of-one-idea-at-once": {
+   "en": [
+    "Try holding 10, 20 and 40 names in one go instead of one after another",
+    "judge many parameter values of the same strategy together",
+    "where do I read the table of the versions judged so far"
+   ],
+   "zh": [
+    "持有 10、20、40 只，一次全部检验",
+    "同一个策略的多个参数怎样一起检验？",
+    "已检验版本的对比表在哪里看？"
+   ]
+  },
+  "agents/judge-a-strategy-file#make-a-strategy-of-a-table-that-scores-each-name": {
+   "en": [
+    "I already have a table with a score for each stock each day, turn it into a strategy",
+    "hold the twenty highest scores of my own table every week",
+    "can a table read from a file be judged as a strategy",
+    "may a strategy from a table run every day"
+   ],
+   "zh": [
+    "我有一张每只股票每天的打分表，怎样变成策略？",
+    "每周持有自己打分最高的二十只",
+    "从文件读进来的打分表能当策略检验吗？",
+    "由表格生成的策略可以每天运行吗"
+   ]
+  },
+  "agents/judge-a-strategy-file#hold-to-the-workspaces-limits": {
+   "en": [
+    "Is there a cap on one position here, and how is it widened or removed?",
+    "purchases stopped after a drawdown, how do they start again",
+    "read the limits every strategy in the workspace must keep",
+    "no position above five percent"
+   ],
+   "zh": [
+    "这里单只持仓有上限吗，怎样放宽或取消？",
+    "回撤后停止买入，怎样恢复？",
+    "查看工作区里所有策略都要遵守的限制",
+    "单只持仓不超过百分之五"
+   ]
+  },
+  "agents/open-the-workspace#the-command-off-path-and-an-answer-that-asks-for-a-terminal": {
+   "en": [
+    "The shell says alphalattice is not found, what do I type instead?",
+    "an answer carries terminal_environment and terminal_command, what do I do with them",
+    "the start asks me to choose a data root",
+    "pass the absolute prefix to a specialist",
+    "do printed member commands run in PowerShell and in Bash",
+    "after the terminal command is ready, what do I retry",
+    "the alphalattice on PATH is dead or another installation's"
+   ],
+   "zh": [
+    "终端提示找不到 alphalattice 命令，该怎么写？",
+    "答复里有 terminal_environment 和 terminal_command，怎样使用？",
+    "PATH 上的 alphalattice 打不开，或属于另一份安装",
+    "启动时要我选择数据目录怎么办？",
+    "把绝对路径前缀交给专员",
+    "打印出来的成员命令能在 PowerShell 和 Bash 里运行吗",
+    "终端命令就绪后重试什么"
+   ]
+  },
+  "agents/read-an-answer#which-step-an-answer-gives": {
+   "en": [
+    "The command answered with a lot of fields, which one tells me what to do next?",
+    "should I open --help before running an offered command",
+    "may I cut an answer with head or parse it with a script",
+    "no next step is offered",
+    "next_templates: fill the choices",
+    "error_info category: does it allow a retry"
+   ],
+   "zh": [
+    "命令返回了很多字段，下一步看哪一个？",
+    "运行答复给出的命令前要先看 --help 吗？",
+    "能用 head 截断或用脚本解析答复吗？",
+    "回答没有给出下一步",
+    "next_templates：填写选项",
+    "error_info 的类别是否允许重试"
+   ]
+  },
+  "agents/read-an-answer#a-tool-in-place-of-a-typed-line": {
+   "en": [
+    "My app lists the alphalattice tools, do I still type commands in a shell?",
+    "turn a command line of the guides into a read or run call",
+    "what do I fill in a next_requests call that has to_give",
+    "read and run instead of typing a command",
+    "when is a terminal line still needed"
+   ],
+   "zh": [
+    "应用里已经有 alphalattice 工具，还要在终端敲命令吗？",
+    "怎样把说明里的命令换成 read 或 run 调用？",
+    "next_requests 里的 to_give 该填什么？",
+    "用 read 和 run 代替输入命令",
+    "什么时候仍需要在终端输入"
+   ]
+  },
+  "agents/reflect-on-a-closed-question#read-the-digest-of-a-closed-question": {
+   "en": [
+    "Look back at how that finished goal went and tell me what cost the time",
+    "read the recorded digest of a review that ended",
+    "reflection read, which goal or road do I name",
+    "the question is still open, may I reflect on it"
+   ],
+   "zh": [
+    "回顾刚结束的研究，看看过程中哪里费了时间",
+    "读取已完成复核的过程摘要",
+    "复盘时该给哪个目标或复核编号？",
+    "问题还没有结束，可以回顾吗"
+   ]
+  },
+  "agents/reflect-on-a-closed-question#from-what-happened-to-at-most-three-suggestions": {
+   "en": [
+    "After looking back at the run, how do I turn what went wrong into a few suggestions?",
+    "how many improvements may I propose and what must each one say",
+    "may I apply a suggestion of the reflection myself",
+    "the digest shows zero, is it a real zero",
+    "tell the cause of a refusal from the retries after it"
+   ],
+   "zh": [
+    "复盘之后怎样提出改进建议，最多几条？",
+    "每条改进建议要写清哪些内容？",
+    "复盘得出的建议可以直接执行吗？",
+    "摘要显示为零，是真的为零吗",
+    "区分拒绝的原因和之后的重试"
+   ]
+  },
+  "agents/review-the-positions-of-a-date#while-the-review-runs": {
+   "en": [
+    "Nine bundles wait for analysts and only three can run at once, how do I go through them?",
+    "start the CRO in the foreground or in the background",
+    "road.caller_step_owed, which answer is still missing",
+    "what do I say to the person while bundles are read",
+    "every answer is in, send the run",
+    "STILL_RUNNING from the review road",
+    "wait for the review without polling its Tasks"
+   ],
+   "zh": [
+    "有九份材料要分析，一次最多三个分析师，怎样安排？",
+    "风险官应该在前台还是后台启动？",
+    "返回 road.caller_step_owed，还缺哪份答复？",
+    "阅读材料期间对用户说什么",
+    "所有答复都已提交，继续运行复核",
+    "复核返回 STILL_RUNNING",
+    "等待复核时不轮询任务"
+   ]
+  },
+  "agents/review-the-positions-of-a-date#what-a-refusal-carries": {
+   "en": [
+    "The review came back refused with corrections, to whom do they go?",
+    "REFUSED_AT_START, nothing was published, what now",
+    "road run reports REFUSED, where is the reason",
+    "replan an update that can never start",
+    "failure_code of a refused review"
+   ],
+   "zh": [
+    "复核被拒绝并要求更正，应该发给谁？",
+    "返回 REFUSED_AT_START，什么都没发布，接下来怎么做？",
+    "road run 返回 REFUSED，原因在哪里看？",
+    "更新无法开始，需要重新计划",
+    "复核被拒绝时的 failure_code"
+   ]
+  },
+  "agents/run-a-strategy-forward#a-dates-sentence-once-the-first-use-is-complete": {
+   "en": [
+    "The person asks for Friday's holdings and the first use was finished weeks ago, what do I run?",
+    "is a new date a second first use or a daily",
+    "plan the update of a date and run the saved plan",
+    "is the first use complete, and where is that seen",
+    "save the update's plan, run it and show the positions"
+   ],
+   "zh": [
+    "首次使用早已完成，现在要某一天的持仓，该运行什么？",
+    "新的日期算第二次首次使用，还是每日更新？",
+    "先计划某天的更新，再运行保存的计划",
+    "首次使用是否已经完成，在哪里看",
+    "保存更新计划、运行并显示持仓"
+   ]
+  },
+  "agents/run-a-strategy-forward#from-the-activation-to-the-dates-answer": {
+   "en": [
+    "The strategy is active and its review is published, which steps are left before I answer?",
+    "CONVENE_THE_COMMITTEE, REPORT_THE_COMMITTEE and COMPLETE_THE_GOAL, which comes when",
+    "which page do I give the person at the end, and how do I open it",
+    "the person declined a daily committee, what do I give instead",
+    "GIVE_THE_PM_VIEW",
+    "the date's report page for the person"
+   ],
+   "zh": [
+    "策略已启动，复核也发布了，答复之前还差哪几步？",
+    "CONVENE_THE_COMMITTEE 和 COMPLETE_THE_GOAL 分别什么时候做？",
+    "最后把哪个页面交给用户，怎样打开？",
+    "用户不要每日委员会，改为给什么",
+    "GIVE_THE_PM_VIEW 是什么意思",
+    "把当日报告页面交给用户"
+   ]
+  },
+  "agents/run-a-strategy-forward#a-second-strategy-on-a-studys-own-model": {
+   "en": [
+    "Run another strategy beside the first, on the model of a study I promoted",
+    "carry the sizing of a portfolio study into a new package",
+    "why does the model of that study not refit",
+    "study_strategies row with a refusal",
+    "which sizing does the new package use"
+   ],
+   "zh": [
+    "在现有策略之外，用某个研究的模型再运行一个策略",
+    "把组合研究里选定的仓位方法带进新的策略包",
+    "为什么这个研究的模型不能重新训练？",
+    "study_strategies 那一行显示拒绝",
+    "新的策略包使用哪种仓位规则"
+   ]
+  },
+  "agents/run-a-study#a-factor-study-and-its-horizon": {
+   "en": [
+    "Does this pattern predict returns over the next month, and which horizon do I choose?",
+    "run a factor study from its declaration to its evidence",
+    "what does DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED mean",
+    "a horizon the study does not offer",
+    "the controls cannot express the question",
+    "the direction is positive but not confirmed"
+   ],
+   "zh": [
+    "这个规律能预测下个月的收益吗，持有期选多少天？",
+    "从声明到证据，完整做一次因子研究",
+    "DIRECTIONALLY_POSITIVE_NOT_BY_CONFIRMED 是什么意思？",
+    "研究不提供所要的持有期",
+    "选项无法表达这个问题",
+    "方向为正但未得到确认"
+   ]
+  },
+  "agents/run-a-study#an-alpha-study-a-risk-study-a-book-and-a-formula-factor": {
+   "en": [
+    "The factor study is done, how do I train a model on what it found?",
+    "study the covariance of the list for the risk side",
+    "draft a book from a finished alpha study"
+   ],
+   "zh": [
+    "因子研究做完了，怎样用结果训练模型？",
+    "为风险模型做一次协方差研究",
+    "用做完的 Alpha 研究起草一个组合"
+   ]
+  },
+  "agents/run-a-study#a-data-issue-and-a-refused-declaration": {
+   "en": [
+    "A price looks wrong and the study is held, how do I settle it?",
+    "my declaration was refused for an invalid field, how do I plan again"
+   ],
+   "zh": [
+    "有一个价格看起来不对，研究被暂停，怎样处理？",
+    "研究声明因字段无效被拒绝，怎样重新计划？"
+   ]
+  },
+  "agents/run-a-study#the-libraries-of-a-research-script": {
+   "en": [
+    "which libraries may my own research script import",
+    "can a script of mine use scipy, statsmodels or scikit-learn?",
+    "what is installed for a statistical test in Python"
+   ],
+   "zh": [
+    "自己写研究脚本可以导入哪些库？",
+    "我的脚本能用 scipy、statsmodels 或 scikit-learn 吗？",
+    "用 Python 做统计检验，已经装好了哪些库？"
+   ]
+  },
+  "agents/the-first-use#what-it-starts-with-and-what-it-leaves-for-later": {
+   "en": [
+    "What does the first use download and which strategy does it start with?",
+    "the person wants the S&P 500 and trained models from the start",
+    "show the person something while the data is still being prepared",
+    "what is the file strongest-twenty",
+    "a limit the offer exceeds: ask before dispatching",
+    "is past membership of the list claimed"
+   ],
+   "zh": [
+    "首次使用会用到哪些数据，从哪个策略开始？",
+    "用户一开始就要标普 500 和训练好的模型",
+    "数据还在准备时，能先给用户看什么？",
+    "strongest-twenty 是什么文件",
+    "超出限额时，派发之前先询问",
+    "是否声称使用了历史成分股"
+   ]
+  },
+  "agents/the-first-use#bind-the-session": {
+   "en": [
+    "Is my session already bound to the workspace, or must I bind it?",
+    "BOUND_IN_WORKSPACE, do I still name the workspace in each command",
+    "session bind after the first use is served",
+    "may later reads leave out --workspace",
+    "first_use.setup READY with a session_id"
+   ],
+   "zh": [
+    "当前会话已经绑定工作区了吗，要不要再绑定？",
+    "返回 BOUND_IN_WORKSPACE，后面的命令还要写工作区吗？",
+    "首次使用启动后怎样绑定会话？",
+    "之后的读取可以省略 --workspace 吗",
+    "first_use.setup 显示 READY 并带有 session_id"
+   ]
+  },
+  "agents/on-claude-code#in-a-new-folder-on-claude-code": {
+   "en": [
+    "This folder has no research workspace yet, do I look for an older one?",
+    "my Claude Code session can only read files, can it finish a review",
+    "a question about one company in an empty folder",
+    "holdings for a date in an empty folder",
+    "a step is not permitted, do I ask for more permission"
+   ],
+   "zh": [
+    "这个文件夹还没有研究工作区，要去找以前的吗？",
+    "Claude Code 会话只能读文件，能完成复核吗？",
+    "在空文件夹里问一家公司的情况",
+    "在空文件夹里要某一天的持仓",
+    "某一步没有权限，要申请更多权限吗"
+   ]
+  },
+  "agents/on-codex#in-a-new-folder-on-codex": {
+   "en": [
+    "This folder has no research workspace yet, where do I begin on Codex?",
+    "my Codex session can only read files, how does it finish the review",
+    "send strategy-book review as the step of wait_task",
+    "holdings for a date in an empty folder on Codex"
+   ],
+   "zh": [
+    "Codex 里这个文件夹还没有研究工作区，从哪里开始？",
+    "Codex 会话只能读文件，怎样完成复核？",
+    "把 strategy-book review 作为 wait_task 的 step 发送",
+    "在 Codex 的空文件夹里要某一天的持仓"
+   ]
+  },
+  "agents/the-five-minute-trial#offer-the-trial-and-run-it": {
+   "en": [
+    "Show me a five-minute trial.",
+    "let the person see what this does before they set anything up",
+    "how much does the trial download and may I start it without asking again",
+    "is a question about the trial a yes to it",
+    "show the trial's report as an illustration"
+   ],
+   "zh": [
+    "给我演示一下五分钟试用",
+    "正式使用前，先让用户看看它能做什么",
+    "试用要下载多少数据，还需要再问用户吗？",
+    "询问试用算不算同意",
+    "把试用报告作为示例展示"
+   ]
+  },
+  "agents/the-five-minute-trial#in-a-folder-where-alphalattice-is-not-set-up": {
+   "en": [
+    "The person wants the trial but this folder has no AlphaLattice yet",
+    "set it up first, then end the turn and open a new session for the trial"
+   ],
+   "zh": [
+    "用户想试用，但这个文件夹还没有安装 AlphaLattice",
+    "先安装，再让用户打开新会话开始试用"
    ]
   }
  },
@@ -6435,7 +7208,7 @@
   {
    "text": [
     "# Requests and capability routes",
-    "Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`",
+    "Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`",
     "",
     "When the person's request is not already an answer's offered next step, ask `alphalattice search docs \"<sentence>\"`: it names the nearest commands, a refusal's way out or what is known. This index lists every route it searches. Start from the relevant controls or read, then follow its `next_action`, `next_commands` and `next_templates`; do not manufacture a field or edit product source to obtain a missing capability. The [operating contract](operating.md) holds command syntax, saved answers and waits; the [research contract](research-contract.md) holds evidence and claims.",
     "",
@@ -6896,7 +7669,7 @@
     {
      "asks": "What are the prices of a company that is in none of my lists, such as a new listing or a fund?",
      "route": "`alphalattice data fetch <companies>`",
-     "note": "For `data ask`, which fetches nothing; `analyze` and `data take --names` bring them by themselves. One to 20 companies, each by its symbol, or by its name once the SEC's file of companies is here. It brings ten years of days from Yahoo in seconds, needs no goal and no filing, and asks for nothing that is here already; then ask `alphalattice data ask` about them. Tell the person each one's first and last day and that no list holds it. `why` says what one without prices needs. When the workspace's network is off, put the one question it returns to the person as written."
+     "note": "`analyze`, `data take --names` and a `data ask` that names a `symbol` bring them by themselves; this brings a company's reports too. One to 20 companies, each by its symbol, or by its name once the SEC's file of companies is here. It brings ten years of days from Yahoo in seconds, needs no goal and no filing, and asks for nothing that is here already; then ask `alphalattice data ask` about them. Tell the person each one's first and last day and that no list holds it. `why` says what one without prices needs. Naming them is the yes: ask nothing first. Where the person has the network off, put the one question it returns to them as written."
     },
     {
      "asks": "Which data does my own script need: every close of a list, or a table of more than 1,000 rows?",

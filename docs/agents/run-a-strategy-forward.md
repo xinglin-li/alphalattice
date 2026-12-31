@@ -62,3 +62,50 @@ read or report.
 
 Time a phase from its Goal and Task records, never from one `--wait`, and resume a stopped Task as
 itself after a fix.
+
+## A date's sentence once the first use is complete
+
+**A dated sentence once the first use is complete** (`alphalattice goal list` shows the goal of
+`kind` `FIRST_USE` in `state` `COMPLETE`, the fact the Host routes by; a page that lacks it is not
+the answer: send its `next_cursor` back as `--cursor` until that goal appears or `next_cursor` is
+null) is that date's Daily, never a second first use:
+`alphalattice research-update plan --date <date> --package <package>` with the date it names and
+the package `workspace show`'s `RUN_FORWARD` intent runs, then its offered run and its review
+(`review-the-positions-of-a-date`).
+
+```powershell
+alphalattice research-update plan --package <package> --date <date> --output "<workspace>/output/<session>/research-update-plan.json"
+alphalattice research-update run --from "<workspace>/output/<session>/research-update-plan.json" --wait
+alphalattice research-update show --task <task>
+```
+
+A first use still open (its review or committee owed) goes on through its own `first-use prepare`.
+
+## From the activation to the date's answer
+
+**Run an installed research strategy forward**: `alphalattice strategy-book controls` → activation,
+which admits its update → `alphalattice research-update show` → `alphalattice strategy-book review
+--update <task> --package <package> --dir
+"<workspace>/output/<session>/review"` → its review road to the published review (`review-the-positions-of-a-date`) → follow its offered next action, never the daily setting: `CONVENE_THE_COMMITTEE`
+(on the first use's date, and on a later date with the person's daily committee setting on)
+convenes the committee and its report; `REPORT_THE_COMMITTEE` once its floor has closed;
+`COMPLETE_THE_FIRST_USE_GOAL` closes the first use's goal, whose outcome and criterion answers are
+yours from the recorded evidence, never the person's; `COMPLETE_THE_GOAL` closes a later date's
+open Session goal when the daily setting is off.
+
+Follow the offered completion (`next_requests.complete`), or its goal read where none is offered,
+and include your PM view from the Host's materials in the final message. With no open goal,
+`GIVE_THE_PM_VIEW` delivers that view directly. Then send the date's `report` (`committee_report`
+after a committee) and give the person the page its answer names in `report_page`, by its full
+path, never the saved JSON: open it once in the app's own browser where it shows a local file.
+After the person declines the Daily committee, give the PM view without offering to convene it.
+
+## A second strategy on a study's own model
+
+**A second strategy on a promoted study's own model**. Follow the strategy controls'
+`study_strategies` row to prepare its model and lifecycle study. To carry a specific sizing recipe,
+follow `install_selected_book` from its published Portfolio study, then follow the offered prepare
+and install requests. The install answer names the sizing and the new package.
+
+A strategy plan without a book selection uses the frozen sizing. A row's `refusal` and `detail` say
+why that study's model does not refit.

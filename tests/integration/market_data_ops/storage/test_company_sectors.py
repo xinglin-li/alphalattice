@@ -193,9 +193,7 @@ def test_a_frozen_input_reads_what_the_machine_held_then(stores: dict[str, Path]
     """A research input takes the answers up to its moment, whatever is said after it."""
     first, _ = stores.values()
     company_sectors.tell(first, "fixture", [_answer("Technology")], said_at=NOW, from_session={})
-    port = history.store()
-    assert port is not None
-    until = port.log.clock()
+    until = world_reads.cutoff(NOW)
     changed = {APPLE: FROM}
     company_sectors.tell(
         first, "fixture", [_answer("Energy")], said_at=NOW + timedelta(days=1), from_session=changed

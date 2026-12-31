@@ -416,7 +416,7 @@ class _SecondaryCase:
     path: tuple[str, ...] = ("RKLB",)
     since: str | None = "2026-07-31"
     reply: str = "bars"
-    network: bool = True
+    network: bool | None = True
     reads_only: bool = False
     outcome: str = "prices"
     recovery: bool = False
@@ -472,6 +472,7 @@ class _SecondaryCase:
         ),
         pytest.param(_SecondaryCase(path=(), reads_only=True, outcome="refused"), id="read-only"),
         pytest.param(_SecondaryCase(path=(), network=False, outcome="refused"), id="network-off"),
+        pytest.param(_SecondaryCase(network=None), id="under-the-question-alone"),
     ],
 )
 def test_secondary_prices_answer_only_a_whole_asked_window(
@@ -530,7 +531,8 @@ def test_secondary_prices_answer_only_a_whole_asked_window(
     )
     with _opened(tmp_path) as apart:
         workspace = tmp_path / "workspace"
-        set_network_access(workspace, enabled=case.network, now=NOW)
+        if case.network is not None:
+            set_network_access(workspace, enabled=case.network, now=NOW)
         source = Source()
         if case.recovery:
             apart.fetch(("RKLB",), source, through=FRIDAY, observed_at=NOW)
@@ -577,6 +579,9 @@ def test_secondary_prices_answer_only_a_whole_asked_window(
                 "deepest_fall_since",
             }
             assert "Market History" in answer["sentence"]
+            use = answer["network_use"]
+            assert use["under"] == ("PERSON" if case.network else "ASKED")
+            assert "Market History" in use["words"] and case.names[0] in use["words"]
             if case.language == "zh":
                 assert "最后一笔成交" in answer["sentence"] and "不含股息" in answer["sentence"]
             key = f"asked-names/market-history/{case.names[0]}.json"

@@ -12,7 +12,7 @@ import sys
 import sysconfig
 from contextlib import asynccontextmanager, contextmanager, nullcontext, suppress
 from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import timedelta
 from functools import partial
 from http import HTTPStatus
@@ -20,6 +20,7 @@ from pathlib import Path
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
@@ -62,6 +63,7 @@ from alphalattice.interface.local_application.cli_contract import (
     DELIVERY_LOST,
     REQUEST_PROVENANCE,
     RequestProvenance,
+    worded,
 )
 from alphalattice.interface.local_application.client import (
     REFERENCE_LEDGER_NAME,
@@ -69,14 +71,19 @@ from alphalattice.interface.local_application.client import (
     LocalResearchClientError,
     saved_answer_json,
 )
+from alphalattice.interface.local_application.command_cards import command_card
 from alphalattice.interface.local_application.goals import (
+    DAILY_NETWORK_ASK,
     FIRST_USE_HOURS,
     Goal,
     GoalCompletion,
     GoalSession,
     GoalSubmission,
+    relayed_decision,
     target_sessions,
+    whole_answers,
 )
+from alphalattice.interface.local_application.host_lookup import question_workspace
 from alphalattice.interface.local_application.mcp_stdio import (
     CONNECTION_WIDTH,
     ConnectionGrant,
@@ -89,6 +96,7 @@ from alphalattice.interface.local_application.native_bridge import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.web import LocalWebResponse
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
 from alphalattice.kernel.execution import EVENTS, execution_port
@@ -803,6 +811,11 @@ _LISTS = [("tools/list", {}), ("resources/list", {})]
         pytest.param("codex-mcp-client", [("initialize", "2025-06-18"), ("ping", {})], id="codex"),
         pytest.param("claude-code", [("initialize", "2099-01-01")], id="claude-by-handshake"),
         pytest.param("claude-code", [("server/discover", {})], id="claude-without-handshake"),
+        pytest.param(
+            "claude-code",
+            [("server/discover", {}), ("initialize", "2025-11-25")],
+            id="claude-by-handshake-after-it-gave-up",
+        ),
     ],
 )
 @pytest.mark.proves("local_application.the_first_answers_are_the_servers_own")
@@ -817,12 +830,12 @@ def test_the_start_answers_each_opening_question_as_the_server_does(
         if method == "initialize":
             named = {"name": client, "version": "1"}
             params = {"protocolVersion": params, "capabilities": {}, "clientInfo": named}
-        elif opening[0][0] == "server/discover":
+        elif "server/discover" in (method, opening[-1][0]):
             params = {"_meta": _CLAUDE}
         asked.append((method, params))
     ((_, version),) = package_versions(("alphalattice",))
-    tools = json.loads(install_smoke.release_tools())
-    session = release_boot.Session(io.BytesIO(), version, tools)
+    us, tools = json.loads(install_smoke.release_tools())
+    session = release_boot.Session(io.BytesIO(), version, tools, us)
 
     async def replay() -> None:
         path = tmp_path / "server.log"
@@ -871,6 +884,200 @@ async def _history_of_wait_arguments(wire) -> None:
         ("host.request", ["deadline_seconds", "task_id"]),
         ("cli.call", ["deadline_seconds", "task_id", "unknown"]),
     ]
+
+
+@pytest.mark.parametrize(
+    ("client", "ended", "lives"),
+    [
+        pytest.param("claude-code", 0, "after", id="it-left"),
+        pytest.param("claude-code", 4, "with", id="nothing-may-leave"),
+        pytest.param("codex-mcp-client", 0, "with", id="held-for-codex"),
+    ],
+)
+@pytest.mark.proves("local_application.a_question_opens_its_folder")
+def test_a_question_opens_its_folder_and_says_how_long_the_host_goes_on(
+    client: str, ended: int, lives: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first question makes the workspace; a later one, whose Host has ended, starts it."""
+    starts = []
+
+    def launch(workspace: Path, root: Path | None, **asked: Any) -> tuple[int, str]:
+        starts.append((workspace, root, asked["may_leave"]))
+        workspace.mkdir(parents=True, exist_ok=True)
+        (workspace / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+        return ended, "the launch line"
+
+    monkeypatch.setattr(mcp_stdio, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(mcp_stdio, "serve_held", launch)
+    for name in ("CODEX_THREAD_ID", "CLAUDE_CODE_SESSION_ID", "CLAUDECODE"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.chdir(tmp_path)
+    first = mcp_stdio.opened_by_a_question(None, None, client)
+    again = mcp_stdio.opened_by_a_question(None, None, client)
+    assert first is not None and again is not None
+    own, held = tmp_path.resolve() / "workspaces" / "my-research", client != "claude-code"
+    root = tmp_path.resolve() / "alphalattice-data" if held else None
+    assert starts == [(own, root, not held)] * 2
+    assert str(own) in first["opened"] and "opened" not in again
+    assert first["lives"] == again["lives"] == str(worded(f"host.lives.{lives}_the_app"))
+
+
+_ASKED: dict[str, dict[str, Any]] = {
+    "committee.daily": {},
+    "network.asked_prices": {},
+    "network.daily_updates": {"words": DAILY_NETWORK_ASK},
+    "network.workspace_access": {},
+    "review.analyst_reads": {
+        "analyst_reads_bundles": 4,
+        "choices": {"SUBAGENTS": {}, "IN_SESSION": {}},
+    },
+    "strategy.deploy": {"strategy_name": "calm", "choices": {"replace_old": {}, "beside": {}}},
+    "strategy.limits": {"request": {"operation": "STRATEGY_LIMITS_SET", "deepest_fall": 0.2}},
+    "strategy.open_again": {"request": {"operation": "STRATEGY_LIMITS_SET", "limit_opens": "calm"}},
+    "a preparation's own": {
+        "words": "May it start?",
+        "request": {
+            "operation": "WORKSPACE_PREPARE_CONFIRM",
+            "preparation_plan_hash": fixture_digest("a"),
+        },
+    },
+}
+"""What each question for the person holds beside its registered words, as its owner asks it."""
+
+
+@pytest.mark.proves("local_application.a_persons_answer_is_the_call_its_question_offers")
+def test_every_registered_question_with_an_answer_is_among_them() -> None:
+    """A new question is not left out unsaid; a workspace to choose is named, never a yes."""
+    entries = json.loads((ROOT / "config/registries/messages.json").read_text("utf-8"))["entries"]
+    codes = {code for code, one in entries.items() if one["kind"] == "PERSON_QUESTION"}
+    assert codes - {"workspace.select_existing"} == _ASKED.keys() - {"a preparation's own"}
+
+
+@pytest.mark.parametrize("code", _ASKED, ids=str)
+@pytest.mark.proves("local_application.a_persons_answer_is_the_call_its_question_offers")
+def test_a_question_is_answered_by_the_call_it_offers_with_the_words_filled_in(
+    code: str, live: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nothing else is left to give, and what the Host is sent is what that answer means."""
+    monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
+    qid, sent = str(UUID(int=7, version=7)), []
+
+    def kept(self: Any, request: Any, **_: Any) -> dict[str, Any]:
+        sent.append(request)
+        return {"status": "OK"}
+
+    monkeypatch.setattr(type(live.operations), "execute", kept)
+    registered = code != "a preparation's own"
+    question = {**(person_question(code) if registered else {}), **_ASKED[code]}
+    offer = {**question, **({"question_id": qid} if registered else {})}
+    door = tool_lines.Door(live.workspace, live.workspace)
+    (asked,) = tool_lines.turned({"person_questions": [offer]}, door)["person_questions"]
+    meant = whole_answers(offer)
+    assert {len(requests) for requests in meant.values()} == {1}  # a yes is one call, never parts
+    assert meant and "do not ask again" in asked["how"] and "way_on" not in asked
+    for answer, requests in meant.items():
+        for call, request in zip(asked[answer], requests, strict=True):
+            assert [*call["to_give"]] == ["person_confirmation.words"]
+            given = call["mcp_tool"]["arguments"]
+            given["fields"]["person_confirmation"]["words"] = "Yes, do that."
+            sent.clear()
+            mcp_stdio._command_answer(
+                "run",
+                given,
+                live.workspace,
+                lambda _: nullcontext(),
+                line=run_line,
+                thread="lead-thread",
+                served=None,
+                arrived=monotonic(),
+            )
+            (got,) = [one for one in sent if one.operation == request["operation"]]
+            wanted = {k: v for k, v in request.items() if k != "person_confirmation"}
+            assert {key: str(getattr(got, key)) for key in wanted} == {
+                key: str(value) for key, value in wanted.items()
+            }
+            said = got.person_confirmation
+            assert (said.words, said.question_id) == ("Yes, do that.", offer.get("question_id"))
+            document = {one.name: getattr(got, one.name) for one in fields(got)}
+            assert relayed_decision(document, said) == said.decision_hash
+
+
+@pytest.mark.proves("local_application.a_persons_answer_is_the_call_its_question_offers")
+def test_a_yes_sent_wrong_is_offered_again_whole_and_then_admitted(
+    live: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The turns two agents took after one yes: a file named in place of the goal, and a yes in a
+    line's own names, without its question or under a short id."""
+    monkeypatch.setenv("CODEX_THREAD_ID", "lead-thread")
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    (project := tmp_path / "project").mkdir()
+    monkeypatch.chdir(project)
+    resources = mcp_stdio._Resources(tmp_path)
+
+    def run(command: str, **fields: Any) -> dict[str, Any]:
+        return send(command, fields)
+
+    def send(command: str, fields: dict[str, Any], **beside: Any) -> dict[str, Any]:
+        reply = mcp_stdio._command_answer(
+            "run",
+            {"command": command, "fields": fields, **beside},
+            live.workspace,
+            lambda _: nullcontext(),
+            line=run_line,
+            thread="lead-thread",
+            served=None,
+            arrived=monotonic(),
+        )
+        return mcp_stdio._tool_result(reply, resources, name="run").structured_content
+
+    call = command_card("goal open")["example"]["run"]["fields"]
+    goal = call["goal_declaration"] | {"title": "Winners", "objective": "Do winners go on?"}
+    goal["criteria"][0]["text"] = "The result stands."
+    for folder in (project, tmp_path):
+        (folder / "goal.json").write_text(json.dumps(goal), encoding="utf-8")
+    outside = run("goal open", file=str(tmp_path / "goal.json"))
+    assert outside["failure_code"] == tool_lines.CALL_INVALID and "outside" in outside["detail"]
+    sibling, other = tmp_path / "sibling", tmp_path / "other" / "workspaces" / "research"
+    for folder in (sibling, other):
+        folder.mkdir(parents=True)
+        (folder / "goal.json").write_text(json.dumps(goal), encoding="utf-8")
+    (other / RESEARCH_WORKSPACE_MANIFEST_NAME).write_text("{}", encoding="utf-8")
+    for folder in (sibling, other):  # a call names it, and it is still not the project's
+        reply = send("goal open", {"file": str(folder / "goal.json")}, workspace=str(folder))
+        assert reply["failure_code"] == tool_lines.CALL_INVALID and "outside" in reply["detail"]
+    if os.name == "nt":
+        __import__("_winapi").CreateJunction(str(other), str(project / "linked"))
+    else:
+        (project / "linked").symlink_to(other, target_is_directory=True)
+    linked = run("goal open", file="linked/goal.json")
+    assert linked["failure_code"] == tool_lines.CALL_INVALID and "outside" in linked["detail"]
+    assert question_workspace(project) is None  # nor does a question go on in what it leads to
+    borrowed = tmp_path / "borrowed"  # nor in a folder of its own whose record is another's
+    (borrowed / "workspaces" / "mine").mkdir(parents=True)
+    record = borrowed / "workspaces" / "mine" / RESEARCH_WORKSPACE_MANIFEST_NAME
+    with suppress(OSError):  # a Windows account may be let make none
+        record.symlink_to(other / RESEARCH_WORKSPACE_MANIFEST_NAME)
+    assert not record.is_symlink() or question_workspace(borrowed) is None
+    (project / "large.json").write_text("x" * (128 * 1024 + 1), encoding="utf-8")
+    large = run("goal open", file="large.json")
+    assert large["failure_code"] == "local_client.document_too_large"
+    named = tool_lines.settled("goal open", {"file": "large.json"}, [project])
+    with pytest.raises(LocalResearchClientError, match="document_too_large"):  # by the first read
+        tool_lines.documents_read("goal open", named, [project])
+    opened = run("goal open", file="goal.json", sentence="Do winners go on?")
+    assert "failure_code" not in opened, opened
+
+    (first,) = run("network set", network_enabled=True)["person_questions"]
+    named = {"network_enabled": True, "question_code": first["code"]}
+    by_line = run("network set", **named, person_said="Yes.", asked=first["words"])
+    short = run("decision answer", decision=first["question_id"][:12], answer="yes")
+    assert "person_confirmation.question_id" in by_line["not_as_offered"]
+    assert {"decision_id", "decision_answer"} <= {*short["not_as_offered"]}
+    assert by_line["person_questions"][0]["on_yes"] == first["on_yes"]
+    ((again,),) = [one["on_yes"] for one in short["person_questions"]]
+    yes = again["mcp_tool"]["arguments"]["fields"]
+    yes["person_confirmation"]["words"] = "Yes."
+    assert run("network set", **yes)["next_action"] == "RETRY_THE_REFUSED_STEP"
 
 
 def _checkout_serving_reply(tmp_path, monkeypatch):
@@ -1263,6 +1470,8 @@ def test_the_server_sends_what_the_leads_own_command_sends(live, tmp_path, monke
     nobody was asked, and go on by its own calls."""
     goals = live.operations.goals
     monkeypatch.setattr(native_bridge, "first_use_setup", lambda *_: ({}, None))
+    # One shell for both: the run puts its own programs on this process's path alone.
+    monkeypatch.setenv("PATH", thin_cli.caller_settings()["PATH"])
     for vendor in ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID"):
         monkeypatch.setenv(vendor, "lead-thread" if vendor.startswith("CODEX") else "")
     goal = goals.store.head(_led_first_use(goals, goals.clock()))
@@ -1825,10 +2034,12 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
 
     monkeypatch.chdir(tmp_path)
     overview = tool_request("workspace_show", {})
-    unbound = mcp_stdio._request(None, bind, overview, can_serve=True).answer
+    unbound = mcp_stdio._request(None, bind, overview).answer
     assert unbound["failure_code"] == "local_client.workspace_unbound"
     assert "serve_workspace" in unbound["detail"]
-    assert unbound["next_requests"]["serve"]["mcp_tool"]["name"] == "serve_workspace"
+    serve = unbound["next_requests"]["serve"]["mcp_tool"]
+    assert serve["name"] == "serve_workspace"  # with the folder it opens: a call without is refused
+    assert serve["arguments"] == {"workspace": str(tmp_path / "workspaces" / "my-research")}
     # A sentence needs no workspace, and one that does not open takes nothing from its answer.
     asked = "How much could I lose with these positions?"
     bare = mcp_stdio._looked_up(None, bind, asked, served=None)
@@ -1852,19 +2063,18 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
         raise mcp_stdio.LocalResearchClientError("local_client.service_not_running")
         yield
 
-    # The project's recorded workspace is offered to this server's own tool, where it has one. A
-    # workspace the session named keeps the launch line, as a client with no such tool does.
+    # The project's recorded workspace is offered to this server's own tool. A workspace the
+    # session named keeps the launch line.
     assert mcp_stdio._looked_up(named, ended, asked, served=None) == bare
-    refused = mcp_stdio._request(None, ended, overview, can_serve=True).answer
+    refused = mcp_stdio._request(None, ended, overview).answer
     assert refused["failure_code"] == "local_client.service_not_running"
     assert refused["next_requests"]["serve"]["mcp_tool"] == {
         "server": "alphalattice",
         "name": "serve_workspace",
         "arguments": {"workspace": str(named)},
     }
-    for selection, can_serve in ((None, False), (served, True)):
-        launch = mcp_stdio._request(selection, ended, overview, can_serve=can_serve).answer
-        assert "serve" in launch["next_requests"]["serve"]["argv"], launch
+    launch = mcp_stdio._request(served, ended, overview).answer
+    assert "serve" in launch["next_requests"]["serve"]["argv"], launch
     missing = tmp_path / "missing"
     cases = {
         "wait_task": {"task_id": str(uuid4()), "deadline_seconds": 17.25},

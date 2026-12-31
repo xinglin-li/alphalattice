@@ -42,7 +42,7 @@ For agent setup, see [Add your agent app](agent-apps.md).
 
 ## How do I keep it running?
 
-AlphaLattice stops after 15 idle minutes when no work is due, and starts again when you need it. With the daily update on, it stays by itself. To keep it running until you stop it:
+AlphaLattice stops after 15 idle minutes when no work is due, and starts again when you need it. Started from your agent app, it goes on after the app is closed where the system lets it; for Codex on Windows it stops with the session. With the daily update on, it stays by itself. To keep it running until you stop it:
 
 ```console
 alphalattice serve --detach --resident

@@ -3,7 +3,8 @@
 No page grows worse, and no command changes without its page.
 `config/registries/user-pages.json` lists the developers' pages (every other page is a user's), the
 words of our inside with what to write in their place, the ceiling (each fault that stands on a
-page, a count that only falls) and the commands the function pages tell, as they were last told.
+page, a count that only falls), the release whose number its passages were marked with, and the
+commands the function pages tell, as they were last told.
 Whether a page is worth reading no count here says.
 """
 
@@ -79,6 +80,12 @@ def _mark(text: str) -> str:
     """A passage by its first words and its whole text, so that a changed one is another."""
     words = " ".join(text.split())
     return f"{words[:48]} #{zlib.crc32(words.encode()):08x}"
+
+
+def as_marked(text: str, now: str, marked: str) -> str:
+    """A text as it read at the release its marks were taken at: a cut writes its own number into
+    a passage, which stays the same passage."""
+    return re.sub(rf"(?<![\d.]){re.escape(now)}(?!\.?\d)", marked, text)
 
 
 def language(page: str) -> str:
@@ -207,11 +214,13 @@ def found(root: Path, only: Collection[str] | None = None) -> list[Found]:
     }
     other = twins(root)
     late = behind(root, other)
+    now = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
     out: list[Found] = []
     for page in pages(root, held["developers"]):
         if only is not None and page not in only:
             continue
         text, tongue = (root / page).read_text(encoding="utf-8"), language(page)
+        text = as_marked(text, now, held["release"])
         out += [(page, *one) for one in faults(text, tongue, held["words"][tongue])]
         if page in of_functions and "```text\n" not in text.partition("\n## ")[0]:
             out.append((page, "sentence", "", 1))

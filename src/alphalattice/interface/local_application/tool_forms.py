@@ -37,7 +37,7 @@ _GIVEN_WHOLE: Final = frozenset({"step"})
 _BY_AN_ANSWER: Final = frozenset({"port", "resident", "no_resident"})
 """How a refused start says to start again: its own call gives them, and no list names them."""
 _FIGURE: Final = re.compile(r"`(\w+)` \((fraction|ratio|usd|count|years)\)")
-_EVERY: Final = frozenset({"status", "error_info", "read_request", "next_requests"})
+_EVERY: Final = frozenset({"status", "error_info", "read_request", "next_requests", "network_use"})
 """What any answer may hold beside its own, which no tool says of itself."""
 
 

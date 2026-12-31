@@ -586,6 +586,7 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         with pytest.MonkeyPatch.context() as sealed:  # a research input's copy never moves
             sealed.setattr(world_reads, "panels", lambda _path: panels)
             sealed.setattr(world_reads, "binding", lambda _path: "sealed")
+            sealed.setattr(world_reads, "moment", lambda _path: None)  # its rows as they stand
             assert workspace_input_status(input_workspace) is kept
             with full_content_proof():  # which still proves the copy
                 assert kept.recheck() is not kept

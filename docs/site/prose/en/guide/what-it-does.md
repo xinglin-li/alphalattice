@@ -118,4 +118,4 @@ The list was the Nasdaq-100.
 
 ## Where your data stays {#data}
 
-The workspace, prices, research and backups are on your computer. Your questions, and what your agent reads, go to that app's model. See [Data and care](https://alphalattice.dev/docs/guide/handbook/data-and-care.md) and [Privacy](https://alphalattice.dev/docs/guide/handbook/privacy.md).
+The workspace, prices, research and backups are on your computer. Your questions, and what your agent reads, go to that app's model. A question that names a company, a fund or an index reads its public data for that question alone; a list, a first use and the daily update ask you first. You can turn the network off at any time. See [Data and care](https://alphalattice.dev/docs/guide/handbook/data-and-care.md) and [Privacy](https://alphalattice.dev/docs/guide/handbook/privacy.md).

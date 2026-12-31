@@ -19,6 +19,7 @@ and a provider by its lineage's name.
 
 from __future__ import annotations
 
+import json
 import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
@@ -35,6 +36,7 @@ from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.spans import span
+from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
@@ -49,7 +51,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     workspace_folder_key,
 )
 from alphalattice.foundation.data_layer.input_decisions import InputDecisions
-from alphalattice.foundation.data_layer.panels import Panels
+from alphalattice.foundation.data_layer.panels import Panels, SealedPanel
 from alphalattice.foundation.data_layer.root import WorldCatalog, data_root, world_table_ids
 from alphalattice.foundation.data_layer.store import newest
 from alphalattice.foundation.market_data_ops.storage.list_work import ListWork
@@ -64,6 +66,8 @@ from .world import ASKED_ALIAS, DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _
 WORLD_CATALOG: Final = WorldCatalog()
 MOMENTS: Final = 32
 """The most moments one read sees at once (`at_moments`), each a bit of a row's mark."""
+
+MOMENT_UNKNOWN: Final = "world_reads.input_moment_unknown"
 
 WORKSPACE: Final = {
     "bars": "raw_daily_bar_current",
@@ -302,6 +306,49 @@ def selected(database: Path) -> int | None:
     return None
 
 
+def _sealed(source: Path) -> tuple[dict[str, Any], str | None]:
+    """What a research input's folder is sealed with: its Panel's document and the market selection
+    its own names; either may be gone."""
+    selection = None
+    try:
+        said = json.loads((source.parent / "manifest.json").read_bytes())
+        selection = said.get("market_selection_id")
+        documents = ArtifactResolver(source / "artifacts")
+        return json.loads(documents.panel_manifest_bytes(said["panel_snapshot_hash"])), selection
+    except FileNotFoundError:
+        return {}, selection
+
+
+def moment(database: Path) -> int | None:
+    """The last moment the research input whose copy `database` is knows of: the earlier of its
+    Panel's hour and its market selection's cutoff. None for a database that is no copy."""
+    found = binding(database)
+    if found is None:
+        return None
+    panel, selection = _sealed(database.parent)
+    hour = cutoff(datetime.fromisoformat(panel["knowledge_cutoff_at"])) if panel else None
+    chosen = _log_rows("SELECT cutoff_us FROM selection WHERE selection_id = ?", (selection,))
+    return earliest(found, (hour, selected(database), *(int(at) for (at,) in chosen)))
+
+
+def earliest(found: str, sealed: Sequence[int | None]) -> int:
+    """The earlier of the hours the research input `found` is sealed with.
+
+    Raises:
+        DataError: `world_reads.input_moment_unknown` where none is known: a copy is never read as
+            of now.
+    """
+    known = [at for at in sealed if at is not None]
+    if not known:
+        raise DataError(
+            f"nothing here says when the research input {found} was frozen, so what was known then"
+            " cannot be told from what came later: bring the input up to date and use its new"
+            " version",
+            code=MOMENT_UNKNOWN,
+        )
+    return min(known)
+
+
 def market_selection_held(selection: str, catalog_snapshot: int) -> bool:
     """A binding's market selection and catalog snapshot must be recorded together."""
     return bool(
@@ -435,18 +482,20 @@ def workspace(database: Path) -> str | None:
 
 def decisions(database: Path) -> InputDecisions:
     """What was decided of the inputs of the workspace owning this database; for a research input's
-    copy, as of the moment its research may see. A log that cannot be read is said by name."""
+    copy, as of its own `moment`. A log that cannot be read is said by name."""
     with read_by_name(data_root()):
-        whose, seen = workspace(database), selected(database)
+        whose, seen = workspace(database), moment(database)
     return InputDecisions(whose) if seen is None else InputDecisions(whose, seen)
 
 
 def panels(database: Path) -> Panels:
-    """The Panels of the workspace owning this database; for a research input's copy, as of the
-    moment its research may see. A log that cannot be read is said by name."""
+    """The Panels of the workspace owning this database; for a research input's copy, the one it
+    is sealed with. A log that cannot be read is said by name."""
     with read_by_name(data_root()):
-        whose, seen = workspace(database), selected(database)
-    return Panels(whose) if seen is None else Panels(whose, seen)
+        whose, seen = workspace(database), moment(database)
+    if seen is None:
+        return Panels(whose)
+    return SealedPanel(whose, seen, _sealed(database.parent)[0])
 
 
 def list_work(database: Path) -> ListWork:

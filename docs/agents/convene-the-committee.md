@@ -12,9 +12,10 @@ the CRO. `alphalattice committee open` offers each specialist's bundle: its view
 positions and its `submit` and `wait` on the floor.
 
 Prepare the three (ALPHA, RISK, CRO). In one turn start each bundle answer's `agent_type` in Codex
-`spawn_agent` or as Claude Code Agent's `subagent_type`. The role rule above holds. Give each its
-bundle path and, on Claude Code, set `run_in_background`: a member started in the foreground holds
-your turn until the reveal, which waits for your stance.
+`spawn_agent` or as Claude Code Agent's `subagent_type`. A role is absent only if the call refuses
+it or the subagent tool's own role list omits it. Give each its bundle path and, on Claude Code, set
+`run_in_background`: a member started in the foreground holds your turn until the reveal, which
+waits for your stance. Without helpers, do each offered part yourself in turn, the committee's too.
 
 In that same turn send your stance from the open's template, argued from your published review. As
 PM you judge whether the book adds up: what changed and what it cost, its research envelope, whether
@@ -42,14 +43,20 @@ at once. Inside the window the floor refuses a verdict while a challenge stands 
 its ruling to fill; past it, a silent specialist has passed (silent) and an unruled challenge is
 reported as unruled.
 
+Read the agenda points before speaking: below the agenda line, no stance is required; the PM may
+raise one listed point through the positions of a REPLY to a revealed message. A HIGH Evidence
+negative on a below-line holding reaches the report's appendix in the CRO's words.
+
+## What a committee message names, and one that is refused
+
 Messages name holdings, points, components, messages and facts by their floor alias listed in
 `aliases` and type no other digit; a member's role is never a target, so answer its message by M
 alias. A stance may give a holding its own position (H5: OBJECT) beside the agenda points; a
 holding's objection leads the report as a suggestion.
 
-Read the agenda points before speaking: below the agenda line, no stance is required; the PM may
-raise one listed point through the positions of a REPLY to a revealed message. A HIGH Evidence
-negative on a below-line holding reaches the report's appendix in the CRO's words.
+A refused message names the rule it broke and the aliases it may use, and where only its shape or a
+typed name is wrong, offers the same message corrected: send that as it stands. The research Skill's
+reference `committee` gives each rule with a corrected example.
 
 ## The rulings and the verdict
 

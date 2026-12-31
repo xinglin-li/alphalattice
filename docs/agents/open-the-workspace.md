@@ -36,7 +36,7 @@ leave the named process starting: follow the offered log or stop recovery before
 A start-capable command reuses a matching serving Host (ALREADY_SERVING) before launching another;
 never start a second writer.
 
-Then check the network.
+Once the Host serves, check the network.
 
 When the work is done, `host stop` ends the service; `search_docs` with that name tells what it keeps.
 
@@ -53,6 +53,9 @@ Other Workbench links, a page's too, open only after it.
 
 Name `--workspace` until this Session has a project binding.
 
+In a new project a question about a company needs no first use: run `alphalattice --workspace
+"workspaces/my-research" analyze look RKLB`; it asks once about the network and answers.
+
 A Session binds itself on first workspace work. Its first research request opens a goal if it holds
 none.
 
@@ -65,3 +68,21 @@ Read `agent-notes/INDEX.md` if present when resuming. With no target of the pers
 
 How an answer is read and saved: `search_docs` with
 `agents/read-an-answer#which-view-to-ask-for-and-where-to-save-it`.
+
+## The command off PATH, and an answer that asks for a terminal
+
+At first use and any refusal naming a missing dependency, run the doctor for the active
+installation. Fill each missing item by its `who_decides`, disclose locked repairs, and relay one
+question before an outside-lock install.
+
+Off PATH, use the binding block in the shared guides and pass the matching absolute prefix to every
+specialist; no shell update or restart is needed. Portable examples use alphalattice as a
+placeholder. An alphalattice found on PATH may be another installation's, and dead: start a line
+with the whole path an answer gives. The program is already here, so install and build nothing by
+hand. Printed bundle and committee member commands run in Bash and PowerShell. Use
+ALPHALATTICE_SHELL (posix or powershell) for your own offered commands.
+
+Apply `terminal_environment` if supplied and run `terminal_command`. On readiness, retry only the
+operation that triggered an implicit start. For explicit `serve`, readiness completes startup. If
+asked to choose a data root, relay `offered_data_root` if offered and retry with `--data-root` and
+the person's chosen absolute folder.

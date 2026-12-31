@@ -546,6 +546,24 @@ def _columns_read(tree: dict[str, Any]) -> set[str] | None:
     return read
 
 
+def symbols_named(statement: str) -> tuple[str, ...]:
+    """The symbols one SELECT over the market compares with, from its words alone; none of one
+    that names no symbol there or that will be refused."""
+    import duckdb  # lazy: a question's own parse
+
+    with storage.memory() as con:
+        try:
+            tree = _tree(con, statement)
+            named = _on_the_surface(tree)
+        except (duckdb.Error, DataError):
+            return ()
+    if SURFACE["market"].keys().isdisjoint(named):
+        return ()
+    return tuple(
+        dict.fromkeys(value for node, _ in _scoped(tree, frozenset()) for value in _compared(node))
+    )
+
+
 def _compared(node: Mapping[str, Any]) -> Iterator[str]:
     """The texts a node of the parse tree compares a `symbol` with, by `=` or `IN`."""
     if node["type"] == "COMPARE_EQUAL":

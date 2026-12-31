@@ -261,6 +261,11 @@ class Page:
         lines = [f"## {words['edges']} {{#rules}}\n\n{rules}"]
         lines.append(f"## {words['changes'].format(self.making)} {{#changes}}")
         for layer, (added, changed, gone) in changes().items():
+            if len(added) == len(holding()[layer]):
+                lines.append(
+                    f"- **{words[f'{layer}_layer']}** {words['first'].format(self.making)}"
+                )
+                continue
             told = [
                 words[word]
                 + words["colon"]

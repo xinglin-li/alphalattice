@@ -1,6 +1,6 @@
 # 扩展研究能力
 
-让智能体修复运行中的缺陷，或提出一个策略、Alpha 模型或特征。可编辑的源码检出目录就是你的工作区，改动在这里进行。先说明预期的行为，再检查改动后的约定、研究证据和启用资格，最后决定是否启用。代码恢复由[研究智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#change-the-checkout)负责，[只能由你本人决定的事项](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)列在其中。
+让智能体修复运行中的缺陷，或提出一个策略、Alpha 模型或特征。可编辑的源码检出目录就是你的工作区，改动在这里进行。先说明预期的行为，再检查改动后的约定、研究证据和启用资格，最后决定是否启用。代码恢复由[研究智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/docs/agents/change-the-checkout.md)负责，[只能由你本人决定的事项](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md#what-only-a-person-decides)列在其中。
 
 要做一个工作区因子，请读[插件指南](plugins.md)：用已安装的命令行工具搭建并验证它，再启用通过验证的指纹。记录下来的结果，须经你同意后才能使用。
 

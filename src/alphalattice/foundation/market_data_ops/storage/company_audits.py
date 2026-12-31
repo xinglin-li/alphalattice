@@ -19,8 +19,13 @@ from datetime import UTC, date, datetime, timedelta
 from itertools import groupby
 from typing import Any, Final, NamedTuple
 
-from alphalattice.foundation.data_layer.input_decisions import LATEST
-from alphalattice.foundation.data_layer.list_updates import Forms, log_rows, tell, workspace_unit
+from alphalattice.foundation.data_layer.list_updates import (
+    Dated,
+    Forms,
+    log_rows,
+    tell,
+    workspace_unit,
+)
 
 PROVISIONAL: Final = "PROVISIONAL_VOLUME_ESTIMATED"
 """An answer whose newest bar its source had not settled."""
@@ -127,19 +132,11 @@ def from_row(
 
 
 @dataclass(frozen=True, slots=True)
-class CompanyAudits:
+class CompanyAudits(Dated):
     """The audits of one workspace's companies, and what their sources answered."""
 
-    workspace_id: str | None
-    """None for a folder the log knows no workspace by: nothing was ever checked there."""
-    cutoff_us: int = LATEST
-    """The last moment a frozen copy knows of."""
     asked: bool = False
     """Of the companies a question asked about, which stand apart from the lists'."""
-
-    def _read(self, sql: str, *given: object) -> Sequence[Sequence[Any]]:
-        rows: Sequence[Sequence[Any]] = log_rows(sql, (self.workspace_id, *given))
-        return rows
 
     def _tell(
         self, type_: str, subject: str, attrs: Mapping[str, object], text: object, at_us: int
@@ -156,10 +153,9 @@ class CompanyAudits:
             f" AND observed_us <= ?3 AND {where}",
             *(int(self.asked), self.cutoff_us, *given),
         )
-        texts = self._read(
-            "SELECT seq, text FROM event_text WHERE ?1 IS NOT NULL"
-            " AND seq IN (SELECT value FROM json_each(?2))",
-            _text(sorted({row[5] for row in rows})),
+        texts = log_rows(
+            "SELECT seq, text FROM event_text WHERE seq IN (SELECT value FROM json_each(?1))",
+            (_text(sorted({row[5] for row in rows})),),
         )
         said = {seq: json.loads(text) for seq, text in texts}
         for name, manifest, provider, as_of, observed, seq, place in rows:

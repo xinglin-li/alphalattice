@@ -176,7 +176,7 @@ Answers a question put to the prices, companies, lists and filings kept here, wr
 Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.
 
 - Required `<id>`.
-  - `<id>` — One SELECT in DuckDB's SQL, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column a factor) and the history's views.
+  - `<id>` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, known_since, a column a factor) and more.
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
@@ -285,7 +285,7 @@ Writes a whole table of prices, companies, lists or filings to one CSV file, or 
 - Optional `<id>`, `--as`.
 - `--fields`, `--first-day`, `--last-day`. Use these only with company names or a list.
 - `<statement>`, `--names`, `--list`. Supply exactly one input: a SELECT, company names, or a list.
-  - `<id>` — One SELECT in DuckDB's SQL, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column a factor) and the history's views.
+  - `<id>` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, known_since, a column a factor) and more.
   - `--first-day` — The span's first day, as YYYY-MM-DD.
   - `--last-day` — The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the last session held.
   - `--fields` — The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.
@@ -4362,7 +4362,7 @@ Performs one remedy the Host offers for an open incident: cancel, recover or re-
 
 Turns this workspace's access to the network on or off.
 
-Turns this workspace's network access on or off.
+Turns this workspace's network access on, or off by the person's own words alone: `network set --enabled false --person-said "<their words>"`.
 
 - Required `--enabled`.
 - Optional `--person-said`.
@@ -4376,12 +4376,12 @@ Turns this workspace's network access on or off.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `network show` to see how it stands.
-- Next — Without their yes it is answered with the question to ask them and its id. Ask it, and send the call again with their words, the question's code and its id.
+- Next — To turn it off, their own words are enough. To turn it on without their yes, it is answered with the question to ask them and its id: ask it, and send the call again with their words, the question's code and its id.
 
 **Example**
 
 ```sh
-alphalattice network set --enabled=true
+alphalattice network set --enabled=false '--person-said=<their words>'
 ```
 
 ### network show

@@ -8,12 +8,14 @@ Settings; ``=0`` opened it before the control had a page and is not read any mor
 A first-use goal's agent sets it under the person's delegation (OP19): that setting carries its
 delegation and its end (``until``), and reads closed after it with no write. The person's
 own setting, theirs or their yes an agent relayed, always wins: a delegation never writes over it.
+A question that names companies is the yes to what is public of them, for that call alone
+(`NetworkAccess.for_a_question`): it is written nowhere, and the person's own off stands above it.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +40,8 @@ _USE: Final = {
     "FIRST_USE_DELEGATION": "AlphaLattice may use the network for this step, under the first "
     "use's delegation, which ends with its goal.",
     "TRYOUT_DELEGATION": message_entries()["tryout.network_use"]["words"]["en"],
+    "ASKED": "AlphaLattice used the network for this question alone, for what is public of the "
+    "companies it names.",
 }
 _YES_SCOPE: Final = (
     "this workspace's daily updates, and SEC filings at the default budget, until the person "
@@ -67,7 +71,7 @@ class NetworkAccess:
 
     allowed: bool
     decided_by: Literal[
-        "RUN_HELD_OFFLINE", "OPERATOR_OFFLINE_SWITCH", "WORKSPACE_CONTROL", "DEFAULT"
+        "RUN_HELD_OFFLINE", "OPERATOR_OFFLINE_SWITCH", "WORKSPACE_CONTROL", "DEFAULT", "ASKED"
     ]
     set_by: dict[str, str] | None = None
     """The delegation that set the control and its end, when a person's goal set it."""
@@ -75,6 +79,16 @@ class NetworkAccess:
     """Whether the person's own setting is the control: theirs, or their yes an agent relayed."""
     delegation_holds: bool = False
     """Whether a first use's delegation holds the control open; the daily question outlives it."""
+
+    def for_a_question(self, declined: Callable[[], bool]) -> NetworkAccess:
+        """What decides for one call that names its companies, whose asking is the yes to their
+        public data. An offline hold, the person's own off, a control that does not read and a
+        network question they `declined` stand above it; a delegation that has ended does not."""
+        unread = self.decided_by == "WORKSPACE_CONTROL" and self.set_by is None
+        held = self.decided_by in {"RUN_HELD_OFFLINE", "OPERATOR_OFFLINE_SWITCH"}
+        if self.allowed or self.persons or unread or held or declined():
+            return self
+        return NetworkAccess(True, "ASKED")
 
     def use(self) -> dict[str, object]:
         """Whose setting lets a step use the network, and the one line said each time it does.
@@ -84,7 +98,9 @@ class NetworkAccess:
         """
         goal = (self.set_by or {}).get("delegation")
         under = (
-            "TRYOUT_DELEGATION"
+            "ASKED"
+            if self.decided_by == "ASKED"
+            else "TRYOUT_DELEGATION"
             if a_trials(goal)
             else "FIRST_USE_DELEGATION"
             if goal
@@ -126,7 +142,8 @@ class NetworkAccess:
                 if self.persons and not self.allowed
                 else "This workspace's network control decides."
             ),
-            "DEFAULT": "No workspace control is set, so the network stays off.",
+            "DEFAULT": message_entries()["network_access.off_but_for_a_question"]["words"]["en"],
+            "ASKED": _USE["ASKED"],
         }
         # After the person's own setting, their stop included, no delegation is offered.
         delegated = (
@@ -162,6 +179,7 @@ class NetworkAccess:
                 if delegated
                 else "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"
             ),
+            # Past the person's own stop nothing offers to open it: they say so themselves.
             "next_requests": {
                 "set": {
                     "operation": "NETWORK_ACCESS_SET",
@@ -169,6 +187,7 @@ class NetworkAccess:
                 }
             }
             if self.decided_by not in {"OPERATOR_OFFLINE_SWITCH", "RUN_HELD_OFFLINE"}
+            and (self.allowed or not self.persons)
             else {},
             **({"set_by": self.set_by} if self.set_by else {}),
             **({"delegation": delegation} if delegated else {}),
@@ -198,6 +217,7 @@ def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str
     keys[3] = keys[1] | {"relayed_by"}
     keys[4] = keys[3] | {"words", "asked", "at"}
     keys[5] = keys[1] | {"asked", "at"}
+    keys[6] = keys[3] | {"words", "at"}  # their stop, which an agent relayed and nobody asked for
     if (
         not isinstance(record, dict)
         or record.get("schema") != _SCHEMA
@@ -208,7 +228,7 @@ def _control(workspace: Path, now: datetime) -> tuple[bool | None, dict[str, str
         return False, None, False
     if record["version"] == 1:
         return bool(record["network_enabled"]), None, True
-    if record["version"] in {3, 4, 5}:
+    if record["version"] in {3, 4, 5, 6}:
         try:
             return bool(record["network_enabled"]), _yes_origin(record), True
         except ValueError:
@@ -227,16 +247,20 @@ def _yes_origin(record: Mapping[str, object]) -> dict[str, str]:
     """Where a yes came from; an older record says what it lacks.
 
     A relayed one: who relayed it, the person's words, the question, when (UTC beside the Host's
-    local time) and what it answers. The person's own click: the question and when.
+    local time) and what it answers. The person's own click: the question and when. Their stop:
+    who relayed it, their words and when.
     """
     if record["version"] == 3:
         return {"relayed_by": str(record["relayed_by"]), "origin": _YES_UNRECORDED}
     at = datetime.fromisoformat(str(record["at"]))
     origin = {
-        "asked": str(record["asked"]),
         "at": at.isoformat(),
         "at_host_local": at.astimezone().isoformat(timespec="seconds"),
     }
+    if record["version"] == 6:
+        by, words = str(record["relayed_by"]), str(record["words"])
+        return {"relayed_by": by, "words": words, **origin}
+    origin = {"asked": str(record["asked"]), **origin}
     if record["version"] == 5:
         return origin
     by, words = str(record["relayed_by"]), str(record["words"])
@@ -330,7 +354,7 @@ def set_network_access(
     enabled: bool,
     delegation: str | None = None,
     until: datetime | None = None,
-    relayed: tuple[str, str, str] | None = None,
+    relayed: tuple[str, str, str | None] | None = None,
     asked: str | None = None,
     now: datetime,
 ) -> NetworkAccess:
@@ -341,8 +365,8 @@ def set_network_access(
         enabled: Requested workspace network setting; offline holds still take precedence.
         delegation: The person's delegation that sets it (a first-use goal), with ``until``.
         until: When that delegation's setting ends; after it the control reads closed.
-        relayed: The agent session that relayed the person's yes, their words and the question
-            asked, kept with the Host's time.
+        relayed: The agent session that relayed the person's answer, their words and the question
+            asked, None for a stop nobody asked for, kept with the Host's time.
         asked: The question the person's own click answered, kept with the Host's time.
         now: The Host's clock, on which ``until`` was computed and is read back.
 
@@ -357,10 +381,11 @@ def set_network_access(
         record.update(version=2, delegation=delegation, until=until.isoformat())
     elif relayed is not None:
         by, words, question = relayed
-        record.update(version=4, relayed_by=by, words=words, asked=question)
+        put = {"version": 6} if question is None else {"version": 4, "asked": question}
+        record.update(put, relayed_by=by, words=words)
     elif asked is not None:
         record.update(version=5, asked=asked)
-    if "asked" in record:
+    if "asked" in record or "words" in record:
         record["at"] = now.astimezone(UTC).isoformat()
     path = workspace / CONTROL_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
