@@ -21,12 +21,6 @@ from typing import Any, Final, NamedTuple
 
 from alphalattice.interface.local_application import cli_invocation, command_forms
 from alphalattice.interface.local_application.answer_heads import ASKS, at
-from alphalattice.interface.local_application.cli import (
-    command_parser,
-    command_parsers,
-    read_line,
-    schema,
-)
 from alphalattice.interface.local_application.cli_contract import (
     CONTROL_OPERATIONS,
     choices,
@@ -109,6 +103,12 @@ of a `TERMINAL` command does, and no other line of a command's does. One that sa
 with `--output` is the same call without it: the server keeps each long answer whole."""
 _SKETCH: Final = re.compile(r"<\w+: (\{.*\}) with ([\w, ]+)>", re.DOTALL)
 """A document a line begins for its reader: what its owner wrote, and the fields left to write."""
+FILE_PATH: Final = "file"
+"""What a line calls the path it reads a document from, which no call reads."""
+RELAYED: Final = frozenset({"person_confirmation", "person_said", "asked"})
+_AUTHORED: Final = re.compile(r"(?:.*[\\/])?(?:strategies|models)[\\/]([\w-]+)\.py")
+"""A strategy's or a model's file by its path, whose name alone its command takes."""
+_SYMBOLS: Final = re.compile(r"[A-Z0-9.^=-]{1,12}(?: *, *[A-Z0-9.^=-]{1,12})+")
 _LINE_AT: Final = re.compile(r"<(?:their|your) words|person_confirmation")
 _ABOUT_THE_QUESTION: Final = {
     "person_confirmation.question": "you: the one-line question as you asked it",
@@ -120,9 +120,11 @@ _PIPED: Final = re.compile(r"^& \{ \$OutputEncoding = .*?; '((?:[^']|'')*)' \| .
 
 def command_of(name: str) -> argparse.ArgumentParser | None:
     """A command's own parser, by its words; None for a name that is no command."""
-    parser = command_parser(frozenset({name.partition(" ")[0]}))
+    parser = command_forms.grammar().parser(frozenset({name.partition(" ")[0]}))
     prog = f"{parser.prog} {name}"
-    return next((child for child in command_parsers(parser) if child.prog == prog), None)
+    return next(
+        (child for child in command_forms.command_parsers(parser) if child.prog == prog), None
+    )
 
 
 def fields_of(name: str) -> dict[str, Field]:
@@ -144,11 +146,6 @@ def named_command(words: str) -> str | None:
     )
 
 
-def command_form(name: str) -> dict[str, Any]:
-    """Show the parser's fields and a filled example from the request catalogue."""
-    return command_forms.command_form(name, fields_of(name), schema)
-
-
 def local_row(name: str) -> LocalCommand | None:
     """The row of a command that composes its own requests; None for one that sends one."""
     noun, _, verb = name.partition(" ")
@@ -168,18 +165,87 @@ def effect_of(name: str) -> str:
     return "reads" if name == "search docs" else "changes" if row is None else str(row.effect)
 
 
+def asked(arguments: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The command a call names, by its words alone, and the fields it gives. A command asked for
+    its help, or for its schema in the same breath, is the one that shows it."""
+    words = " ".join(str(arguments["command"]).split()).removeprefix("alphalattice ")
+    given = {**(arguments.get("fields") or {})}
+    if words.endswith((" --help", " -h")):
+        words = f"schema show {words.rpartition(' ')[0]}"
+    if words.startswith("schema show ") and not {"command", "operation_name"} & given.keys():
+        given["operation_name"] = words.removeprefix("schema show ")
+        words = "schema show"
+    return words, given
+
+
 def settled(name: str, given: Mapping[str, Any]) -> dict[str, Any]:
-    """The fields by their own names, for one given by the name its option has."""
+    """The fields by their own names, where what was given has one reading: a field by the name its
+    option has, the one field still needed under a name of the same meaning, a document's parts
+    without it, and a value in another writing of itself. A person's yes is never read into one."""
     own = fields_of(name)
     by_option = {
         one.option[2:].replace("-", "_"): field for field, one in own.items() if one.option
     }
     if name == "schema show" and "operation_name" not in given:
         by_option["command"] = "operation_name"
+
+    document = by_option.get(FILE_PATH)
+    a_path = document is not None and own[document].document  # else the option names a value
+
+    def own_name(key: str, value: Any) -> str:
+        if a_path and key == FILE_PATH and isinstance(value, str):
+            return key
+        said = key.replace("-", "_")
+        return said if said in own else by_option.get(said, key)
+
+    fields = {own_name(key, value): value for key, value in given.items()}
+    if FILE_PATH in fields:  # a path of the caller's own, which stays one
+        return fields
+    needed = command_forms.required_of(name, own)
+    missing = [key for key in needed if key not in fields]
+    unknown = [key for key in fields if key not in own and key not in RELAYED]
+    if len(missing) == 1 and unknown:
+        (wanted,) = missing
+        if own[wanted].document and len(unknown) == len(fields) and len(fields) > 1:
+            fields = {wanted: {**fields}}
+        elif len(unknown) == 1 and _means(name, unknown[0], fields[unknown[0]], wanted, own):
+            fields[wanted] = fields.pop(unknown[0])
     return {
-        key if key in own else by_option.get(key.replace("-", "_"), key): value
-        for key, value in given.items()
+        key: _written_so(own[key], value) if key in own else value for key, value in fields.items()
     }
+
+
+def _means(name: str, said: str, value: Any, wanted: str, own: Mapping[str, Field]) -> bool:
+    """Whether a field that is not the command's is the one it still needs, by another name."""
+    if own[wanted].document:
+        return isinstance(value, Mapping)
+    if isinstance(value, Mapping):
+        return False
+    if own[wanted].option:
+        return _words_of(said) <= _words_of(f"{wanted} {own[wanted].words}")
+    noun = name.partition(" ")[0]
+    beside = (fields_of(one) for one in names() if one.partition(" ")[0] == noun and one != name)
+    alone = {key for fields in beside for key, one in fields.items() if not one.option}
+    return said in alone or _words_of(said) <= _words_of(f"{wanted} {own[wanted].words}")
+
+
+def _words_of(text: str) -> set[str]:
+    return {word.rstrip("s") for word in re.findall(r"[a-z]+", text.lower().replace("_", " "))}
+
+
+def _written_so(field: Field, value: Any) -> Any:
+    """A value in the writing its field takes: a file by its name, a list given as one text."""
+    if isinstance(value, list):
+        return [_written_so(field, one) for one in value]
+    if not isinstance(value, str):
+        return value
+    if field.switch and value.lower() in ("true", "false"):
+        return value.lower() == "true"
+    if named := _AUTHORED.fullmatch(value):
+        return named[1]
+    if (field.many or field.repeated) and _SYMBOLS.fullmatch(value):
+        return [one.strip() for one in value.split(",")]
+    return value
 
 
 def only_terminal(name: str, fields: Mapping[str, Any]) -> str | None:
@@ -580,7 +646,7 @@ def _options(before: list[str]) -> list[str]:
 def _read_back(name: str, line: list[str]) -> dict[str, Any] | None:
     """The fields of what a line says to its command, as that command's own parser reads it; None
     where it does not take the line, or the line reads a file."""
-    given = read_line(line)
+    given = command_forms.grammar().read_line(line)
     if given is None or (STAYS.keys() - {"primary_file"}) & given.keys():
         return None
     own = fields_of(name)

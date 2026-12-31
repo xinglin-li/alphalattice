@@ -128,9 +128,12 @@ the processors, memory and disk this machine had free at that moment."""
 
 
 def _alike(value: Any) -> Any:
-    """An answer without what each asking has of its own, at any depth."""
+    """An answer without what each asking has of its own, at any depth. A line that does not parse
+    has no fields, so only a call is told which of its own is at fault."""
     if isinstance(value, dict):
-        return {key: _alike(one) for key, one in value.items() if key not in _ITS_OWN}
+        unparsed = value.get("failure_code") == "local_client.usage_invalid"
+        its_own = _ITS_OWN | ({"fields", "set_right"} if unparsed else set())
+        return {key: _alike(one) for key, one in value.items() if key not in its_own}
     return [_alike(one) for one in value] if isinstance(value, list) else value
 
 
@@ -305,7 +308,8 @@ def test_what_no_call_may_do_is_refused_with_the_way_on(live) -> None:
     assert lost["failure_code"] == wrong["failure_code"] == tool_lines.CALL_INVALID, (lost, wrong)
     asked = lost["next_requests"]["search_docs"]["mcp_tool"]["arguments"]
     assert asked == {"sentence": "study shew"}
-    assert wrong["command_form"]["command"] == "study show", wrong
+    assert "study show" in lost["commands"] and lost["commands"].keys() >= {"study run"}, lost
+    assert (wrong["card"]["command"], wrong["fields"][0]) == ("study show", "nope"), wrong
 
 
 @pytest.mark.proves("local_application.a_call_is_its_commands_line")

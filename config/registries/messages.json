@@ -7862,8 +7862,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "The command cannot use the request as written. Its fields and a filled example are in `command_form`.",
-        "zh-CN": "当前请求不符合命令的调用要求。`command_form` 列出了可用字段和已填写的示例。"
+        "en": "The command cannot use the request as written. `card` holds its fields and a call that passes, and `fields` names what is wrong here. Where `set_right` stands, it is this call with a place to fill where it was wrong.",
+        "zh-CN": "当前请求不符合命令的调用要求。`card` 列出字段和一个可用的调用，`fields` 指出本次有误的字段；如有 `set_right`，它是改好的本次调用，其中留出了需要填写的位置。"
       }
     },
     "evidence_review.receipt.continue_review": {
@@ -8347,6 +8347,35 @@
       },
       "description": "The local contact refusal when another workspace's verified Host holds the data root."
     },
+    "feature_input.panel_sector_shortfall": {
+      "owner": "alphalattice.control.data_platform.maintenance",
+      "kind": "MESSAGE",
+      "arguments": ["sector", "count", "minimum"],
+      "words": {
+        "en": "The listing count for {sector} is {count}. The minimum is {minimum}. Restore the missing prices or use a universe that meets the minimum.",
+        "zh-CN": "{sector} 行业有 {count} 只证券，最低要求为 {minimum} 只。请恢复缺失的价格数据，或改用满足最低要求的证券池。"
+      }
+    },
+    "host.contact.other_build": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["build"],
+      "words": {
+        "en": "Host build {build} is serving this workspace. Use the serve_command to start this build, or stop the serving Host with the stop_command from its installation.",
+        "zh-CN": "版本 {build} 的 Host 正在为此工作区提供服务。请用 serve_command 启动当前版本，或用正在服务的版本所提供的 stop_command 停止它。"
+      }
+    },
+    "host.contact.other_build_unknown": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "A different Host build is serving this workspace. Its build details are unavailable. Use the serve_command to start this build, or stop the serving Host from its installation.",
+        "zh-CN": "另一版本的 Host 正在为此工作区提供服务，版本详情不可用。请用 serve_command 启动当前版本，或从正在服务的版本中停止它。"
+      }
+    },
     "host.contact.handover_pending": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -8691,6 +8720,15 @@
       "words": {
         "en": "The person's standing SEC consent is already in force at this budget.",
         "zh-CN": "用户已按此预算给出长期授权，可以获取 SEC 文件。"
+      }
+    },
+    "evidence_review.consent_in_force_since": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["at"],
+      "words": {
+        "en": "The person's SEC consent at this budget has stood since {at}.",
+        "zh-CN": "用户在此额度下的 SEC 资料获取许可自 {at} 起一直有效。"
       }
     },
     "evidence_review.consent_human_only": {

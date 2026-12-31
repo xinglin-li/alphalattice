@@ -91,8 +91,16 @@
 Windows（PowerShell）：
 
 ```powershell
-if (-not (Get-Command uvx -ErrorAction SilentlyContinue)) { throw 'Install uv / 安装 uv https://docs.astral.sh/uv/getting-started/installation/' } else { & { $priorRoot = $env:ALPHALATTICE_DATA_ROOT; try { $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'; uvx --isolated --python 3.14 --from alphalattice==0.3.3 --with-requirements https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-requirements.txt --overrides https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3/alphalattice-runtime-overrides.txt alphalattice --workspace ./alphalattice-workspace serve --no-browser } finally { $env:ALPHALATTICE_DATA_ROOT = $priorRoot } } }
+irm https://alphalattice.dev/install.ps1 | iex
 ```
+
+macOS 与 Linux：
+
+```bash
+curl -LsSf https://alphalattice.dev/install.sh | sh
+```
+
+随后在新终端中进入一个新的空文件夹，运行 `alphalattice serve`。系统要求、停止与卸载方法见[安装说明（英文）](docs/public-source/install.md#in-a-terminal)。
 
 </details>
 
@@ -325,7 +333,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 
 **当前版本为 0.3.3。** 一次请求最多可以检验一个想法的三十个版本，名单可以是指数、行业或自己列出的公司，关掉应用也会继续；每个版本都按总共试过的次数来判断，试得越多，要求越严。单只个股、单个行业、单日调整和最大回撤的上限设定一次，所有策略的调仓都按它执行。研究完成后可以采纳、重做或弃用，智能体会收到你的原话。详见 [0.3.3 发行说明（英文）](docs/public-source/release-notes.md#033)。
 
-从 0.2.13 或更高版本[升级（英文）](docs/public-source/upgrading.md#upgrade-from-032)可沿用原数据和工作区。0.2.10 至 0.2.12 的数据请[先升级到 0.2.13（英文）](docs/public-source/upgrading.md#upgrade-from-0212)。更早版本请[新建文件夹（英文）](docs/public-source/upgrading.md#start-with-fresh-data-on-0210)，旧工作区仍用原版本打开。
+从 0.2.13 或更高版本[升级（英文）](docs/public-source/upgrading.md#upgrade-to-033)可沿用原数据和工作区。0.2.10 至 0.2.12 的数据请[先升级到 0.2.13（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212)。更早版本请[新建文件夹（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210)，旧工作区仍用原版本打开。
 
 ## 文档
 
@@ -365,9 +373,7 @@ AlphaLattice 自带 53 个因子。添加新因子时，AI 会写出公式，检
 
 ## 参与和联系
 
-改代码前请先读[贡献指南（英文）](CONTRIBUTING.md)。较大的改动请先开 issue。项目如何决策，见[治理说明（英文）](GOVERNANCE.md)。
-
-从源码运行时，依次执行 `uv sync --locked --all-extras` 和 `uv run python scripts/build_local_web_ui.py --product`，再按[入门（英文）](docs/public-source/getting-started.md)启动。
+修改代码前请先阅读[贡献指南（英文）](CONTRIBUTING.md)，其中包括从源码运行的步骤。较大的改动请先开 issue。项目如何决策，见[治理说明（英文）](GOVERNANCE.md)。
 
 AlphaLattice 由 Xinglin Li 创建并维护。可通过 [LinkedIn](https://www.linkedin.com/in/xinglin-li/) 或 [hello@alphalattice.dev](mailto:hello@alphalattice.dev) 联系。项目自 2026-08-06 起在私有仓库开发，公开仓库的提交从中导出。
 

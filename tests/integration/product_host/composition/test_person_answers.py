@@ -630,8 +630,15 @@ def test_a_yes_said_in_parts_is_one_answer_and_a_part_said_again_is_read_back(li
     assert relayed == [daily, helpers, daily]
     for request in (budget, reading, network):
         again = opening.relay(request, "Both: yes.")
-        stands = ("person_confirmation.already_stands", "evidence_review.consent_in_force")
-        assert again["detail"] in {worded(key) for key in stands}, again
+        detail = (
+            worded(
+                "evidence_review.consent_in_force_since",
+                slots={"at": again["consent"]["granted_at"]},
+            )
+            if request["operation"] == "EVIDENCE_CONSENT_SET"
+            else worded("person_confirmation.already_stands")
+        )
+        assert again["detail"] == detail, again
     assert [e for e in goals.store.attributed(goals.first_use().goal_id) if "relayed" in e] == [
         entry for entry in written if "relayed" in entry
     ]

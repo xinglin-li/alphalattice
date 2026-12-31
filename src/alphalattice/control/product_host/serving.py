@@ -72,7 +72,11 @@ from alphalattice.interface.local_application.cli_contract import (
     worded,
     worded_refusal,
 )
-from alphalattice.interface.local_application.failure_codes import OccupiedHost, host_contact_error
+from alphalattice.interface.local_application.failure_codes import (
+    OccupiedHost,
+    host_contact_detail,
+    host_contact_error,
+)
 from alphalattice.interface.local_application.host_lookup import link_command, serving_answer
 from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.interface.local_application.thin_cli import (
@@ -779,7 +783,7 @@ def _report_reuse(
         refusal = client_refusal(code)
         return _refusal(
             code,
-            str(worded(refusal.detail)),
+            host_contact_detail(error.occupied_host or {}, refusal.detail),
             refusal.next_action,
             host_log=str(log_path) if log_path is not None else None,
             occupied_host=error.occupied_host,

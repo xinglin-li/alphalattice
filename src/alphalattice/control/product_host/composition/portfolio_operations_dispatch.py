@@ -421,7 +421,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             return None
         return {
             **self._evidence_consent(current),
-            "detail": worded("evidence_review.consent_in_force"),
+            "detail": worded(
+                "evidence_review.consent_in_force_since", slots={"at": current.granted_at}
+            )
+            if current.granted_at
+            else worded("evidence_review.consent_in_force"),
         }
 
     def _standing_answer(

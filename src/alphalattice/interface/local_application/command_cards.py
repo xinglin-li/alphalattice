@@ -8,17 +8,40 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from collections.abc import Mapping, Sequence
-from typing import Any, Final
+from typing import Any, Final, cast
+from uuid import UUID
+
+from pydantic import ValidationError
 
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
 from alphalattice.capabilities.domain_contracts.runtime_resources import REQUESTS_RESOURCE
 from alphalattice.capabilities.knowledge.known import Language
 from alphalattice.interface.local_application import tool_lines
 from alphalattice.interface.local_application.cli_contract import command_table, join, shell
-from alphalattice.interface.local_application.cli_profile import ROOT_COMMANDS
-from alphalattice.interface.local_application.command_forms import COMMON_FIELDS, Field
+from alphalattice.interface.local_application.cli_profile import (
+    ROOT_COMMANDS,
+    answer_excerpt,
+    example_line,
+    guidance,
+    when_words,
+)
+from alphalattice.interface.local_application.command_forms import (
+    COMMON_FIELDS,
+    Field,
+    made_example,
+    place_of,
+    required_of,
+    ways_of,
+)
+from alphalattice.interface.local_application.failure_codes import located_failure
+from alphalattice.interface.local_application.portfolio_research import (
+    request_document_schema,
+    validate_request_document,
+)
 from alphalattice.interface.local_application.questions import question_codes_for
+from alphalattice.kernel.identity import BLAKE3_TAG, blake3_from_hex
 
 CARD_SHORT: Final = 900
 """The most characters a short card has as it is sent: a search shows three beside other words."""
@@ -38,6 +61,29 @@ _RELAYED: Final = frozenset(
 """The options by which a line relays the person's answer; a call gives them as one document."""
 THEIR_WORDS: Final = "<their words>"
 """What an example has in place of a yes: no example says one for them."""
+_RELAY: Final = {
+    "person_asked": "question",
+    "asked": "question",
+    "person_question_code": "question_code",
+    "question_id": "question_id",
+    "person_repeat": "nonce",
+}
+"""What each option that relays the person's answer is called in the one document of it."""
+_UNKNOWN: Final = "<unrecognized>"
+"""What a located refusal says in place of a name that its contract has not."""
+_THE_QUESTION: Final = frozenset({"question", "question_code", "question_id"})
+_THEIR_CHOICE: Final = frozenset({"decision_answer", "record_word"})
+"""The fields that say what the person chose, which no call set right repeats or fills."""
+_HOW_IT_PRINTS: Final = COMMON_FIELDS - {"goal", "workspace"} | {"wait", "max_wait"}
+"""The options that change what an answer shows and nothing of the call."""
+_AS_ASKED: Final = {"question": "<the one-line question as you asked it>"}
+_SAID_BY_THEM: Final = frozenset({"person_sentence", "direction_said", "record_said", "objective"})
+"""The fields that hold the person's own words, which no refusal repeats."""
+_ECHOED: Final = 160
+"""The most characters of a caller's own value that its call set right repeats."""
+_ID: Final = re.compile(r"\b[0-9a-f]{8}-[0-9a-f]{3}\b(?!-)")
+_HASH: Final = re.compile(rf"\b{BLAKE3_TAG}[0-9a-f]{{12}}\b")
+"""An id and a hash as an answer prints them, which a client reads back whole."""
 _KINDS: Final = {
     "number": "a number",
     "integer": "a whole number",
@@ -87,6 +133,19 @@ def _their_yes(operations: Sequence[str]) -> dict[str, str]:
     return {"words": "their answer, in their own words", **question}
 
 
+def _ways(name: str, operations: Sequence[str], own: Mapping[str, Field]) -> tuple[set[str], str]:
+    """The fields every way to call a command needs, and those that tell its ways apart, unless
+    one way asks nothing more."""
+    ways = ways_of(name, own)
+    if not operations and (parser := tool_lines.command_of(name)) is not None:
+        groups = [one for one in parser._mutually_exclusive_groups if one.required]
+        either = [action.dest for one in groups for action in one._group_actions]
+        ways = [ways[0] | {dest} for dest in either] or ways
+    every = set.intersection(*ways)
+    apart = dict.fromkeys(" and ".join(sorted(way - every)) for way in ways)
+    return every, "" if "" in apart else ", or ".join(apart)
+
+
 def command_card(
     name: str, *, whole: bool = False, language: Language = "en"
 ) -> dict[str, Any] | None:
@@ -103,14 +162,13 @@ def command_card(
     operations = table["commands"].get(name, ())
     row, own = tool_lines.local_row(name), tool_lines.fields_of(name)
     said = runtime_json(REQUESTS_RESOURCE)["commands"].get(name, {})
-    given: dict[str, Any] = said.get("example", {}).get("fields", {})
+    shown = said.get("example", {})
+    given: dict[str, Any] = shown.get("fields", {})
     purpose = " Or: ".join(dict.fromkeys(table["purposes"][op] for op in operations)) or (
-        row.purpose if row else ROOT_COMMANDS[name.partition(" ")[0]]
+        row.purpose if row else ROOT_COMMANDS.get(name) or ROOT_COMMANDS[name.partition(" ")[0]]
     )
     decided = any(op in table["person_only"] for op in operations)
-    needed = {key for key, field in own.items() if field.required}
-    if operations:
-        needed |= own.keys() & set(table["fields"][operations[0]]["required"])
+    needed, one_of = _ways(name, operations, own)
     relays = bool(own.keys() & _RELAYED)
     fields: dict[str, Any] = {
         key: _about(key, field) for key, field in own.items() if key not in _RELAYED
@@ -132,6 +190,7 @@ def command_card(
             "does": words("line") or purpose,
             "instead": words("instead") if whole else "",
             "needs": needs,
+            "one_of": one_of,
             "often": often,
             "takes": {
                 key: about
@@ -140,7 +199,11 @@ def command_card(
             }
             if whole
             else {},
-            "example": _example(name, given, line=line) if given or not needs else {},
+            "example": {"line": shown["line"]}
+            if "line" in shown
+            else _example(name, given, line=line)
+            if shown
+            else {},
             "only_in_a_terminal": tool_lines.TERMINAL.get(name, ""),
             "decides": "the person" if decided or (row is not None and row.asks) else "you",
             "next": words("next"),
@@ -162,6 +225,153 @@ def command_card(
     return card
 
 
+def refused_form(name: str, given: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """What a call whose form is refused is told: the short card of its command with a call that
+    passes, the fields at fault by name, and its own call set right where it has one reading.
+    Nothing for words that name no command."""
+    card = command_card(name)
+    if card is None:
+        return {}
+    if "example" not in card:
+        made = made_example(name, tool_lines.fields_of(name), _request_of(name))
+        row = tool_lines.local_row(name)
+        if made or not (card.get("one_of") or (row is not None and row.needs)):
+            card["example"] = _example(name, made, line=False)
+    if given is None:
+        return {"card": card}
+    fields = tool_lines.settled(name, given)
+    faults = _faults(name, fields)
+    named = list(dict.fromkeys(".".join(map(str, path)) for path in faults))
+    right = _set_right(name, fields, faults) if faults and given else None
+    return {
+        "card": card,
+        **({"fields": [one[:100] for one in named[:16]]} if named else {}),
+        **({"set_right": _example(name, right, line=False)} if right else {}),
+    }
+
+
+def _request_of(name: str) -> dict[str, Any]:
+    """The request a command sends, as its contract declares it; empty for one that sends none."""
+    table = command_table()
+    operations = table["commands"].get(name, ())
+    if not operations:
+        return {}
+    allowed = frozenset(table["fields"][operations[0]]["allowed"])
+    declared: dict[str, Any] = request_document_schema(allowed)
+    return declared
+
+
+def commands_beside(words: str) -> dict[str, str]:
+    """The commands on the same object as words that name none, each with what one gets by it."""
+    noun = words.partition(" ")[0]
+    alike = (name for name in sorted(tool_lines.names()) if name.partition(" ")[0] == noun)
+    return {name: card["does"] for name in alike if (card := command_card(name)) is not None}
+
+
+def _faults(name: str, fields: Mapping[str, Any]) -> list[tuple[str | int, ...]]:
+    """Where a call breaks its command's form: a field it has not, one it needs, a value that is
+    not one of those it takes, and each place its request's own contract refuses."""
+    own, table = tool_lines.fields_of(name), command_table()
+    found: list[tuple[str | int, ...]] = [(key,) for key in tool_lines.unknown_fields(name, fields)]
+    found += [(key,) for key in required_of(name, own) if key not in fields]
+    for key, value in fields.items():
+        choices = own[key].choices if key in own else ()
+        several = value if isinstance(value, list) else [value]
+        if choices and any(str(one) not in choices for one in several):
+            found.append((key,))
+    if "person_confirmation" in fields and not _relays_a_yes(fields):
+        found.append(("person_confirmation",))
+    operations = table["commands"].get(name, ())
+    if found or not operations:
+        return found
+    asked = {key: value for key, value in fields.items() if key not in _RELAYED and key in own}
+    allowed = {op: {*table["fields"][op]["allowed"]} for op in operations}
+    chosen = next((op for op in operations if asked.keys() <= allowed[op]), operations[0])
+    some_id, some_hash = str(UUID(int=1, version=4)), blake3_from_hex("0" * 64)
+    whole = _HASH.sub(some_hash, _ID.sub(some_id, json.dumps(asked)))
+    request = {"operation": chosen, **json.loads(whole)}
+    try:
+        validate_request_document(request)
+    except ValidationError as error:
+        told = located_failure(error, "local_client.request_invalid", request=request)
+        extra = [one["loc"] for one in error.errors() if one["type"] == "extra_forbidden"]
+        declared = [tuple(path) for path in cast(list[list[str]], told["fields"]) if path]
+        return [path for path in declared if _UNKNOWN not in path] + extra
+    return []
+
+
+def _relays_a_yes(fields: Mapping[str, Any]) -> bool:
+    """Whether a call gives the person's words and what they answered, in the one document or as
+    a line's options do."""
+    said = fields["person_confirmation"]
+    if isinstance(said, Mapping):
+        return isinstance(said.get("words"), str) and bool(_THE_QUESTION & said.keys())
+    return bool({key for key, part in _RELAY.items() if part in _THE_QUESTION} & fields.keys())
+
+
+def _set_right(
+    name: str, fields: Mapping[str, Any], faults: Sequence[tuple[str | int, ...]]
+) -> dict[str, Any] | None:
+    """The caller's own call with a place to fill where it was wrong; None where a field it gave
+    is not the command's, whose meaning only the caller knows. The person's words, and an answer
+    that is theirs to give, are places too."""
+    own = tool_lines.fields_of(name)
+    asked = {key: value for key, value in fields.items() if key not in _HOW_IT_PRINTS}
+    right, wrong = json.loads(json.dumps(asked)), [*faults]
+    documents = [key for key, one in own.items() if one.document]
+    if tool_lines.FILE_PATH in right and len(documents) == 1:
+        del right[tool_lines.FILE_PATH]
+        right[documents[0]] = "<what the file holds, as it is written there>"
+        wrong = [path for path in wrong if path[0] not in (tool_lines.FILE_PATH, documents[0])]
+    if any(path[0] not in own and path[0] not in _RELAYED for path in wrong):
+        return None
+    form = _request_of(name)
+    if any(place_of(path, form) is None for path in wrong if path[0] in form.get("properties", {})):
+        return None
+    for path in wrong:
+        if path[0] in _RELAYED:
+            continue
+        field = own[str(path[0])]
+        if field.choices:
+            place: Any = f"<{' or '.join(field.choices)}>"
+        elif path[0] in form.get("properties", {}):
+            place = place_of(path, form)
+        else:
+            place = f"<{path[0]}>"
+        _put(right, path, place)
+    if {"person_confirmation", *_RELAY} & right.keys():
+        for key in _RELAY:
+            right.pop(key, None)
+        asks = command_table()["commands"].get(name, ())
+        codes = [code for op in asks for code in question_codes_for(op)]
+        question = {"question_code": f"<{' or '.join(codes)}>"} if codes else _AS_ASKED
+        right["person_confirmation"] = {"words": THEIR_WORDS, **question}
+    for key, value in right.items():
+        if key in _SAID_BY_THEM:
+            right[key] = THEIR_WORDS
+        elif key in _THEIR_CHOICE:
+            right[key] = place_of((key,), form)
+        elif key != "person_confirmation" and len(json.dumps(value)) > _ECHOED:
+            right[key] = "<as you gave it>" if not any(key == path[0] for path in wrong) else value
+    return cast(dict[str, Any], right)
+
+
+def _put(request: dict[str, Any], path: Sequence[str | int], place: Any) -> None:
+    """Write `place` at a path of the request, as deep as the request has the path's parents."""
+    at: Any = request
+    for part in path[:-1]:
+        inside = at[int(part)] if isinstance(at, list) else at.get(str(part))
+        if not isinstance(inside, dict | list):
+            break
+        at = inside
+    else:
+        part = path[-1]
+    if isinstance(at, list):
+        at[int(part)] = place
+    else:
+        at[str(part)] = place
+
+
 def card_size(card: Mapping[str, Any]) -> int:
     """The characters of a card as an answer sends it."""
     return len(json.dumps(card, ensure_ascii=False))
@@ -181,6 +391,40 @@ def _first(fields: Mapping[str, Any], most: int) -> dict[str, Any]:
     return {
         key: about if isinstance(about, Mapping) else cut(about) for key, about in fields.items()
     }
+
+
+def help_lines(command: str, language: Language) -> list[str]:
+    """What a command's help says after its options: when it is the one, when another is, what
+    comes next and a line that passes, with the answer of one that was run where it is kept."""
+    guide = runtime_json(REQUESTS_RESOURCE)["commands"].get(command, {}).get("reference")
+    told = guidance(command, language)
+    if guide is not None:
+        ran = [example_line(guide, language), answer_excerpt(command, language)]
+        return [when_words(guide, language), *told, *ran]
+    if (typed := example_as_typed(command)) is None:
+        return told
+    words, files = typed
+    return [
+        *told,
+        example_line({"example": {"line": join(words, shell())}}, language),
+        *(f"{file} — {json.dumps(held, ensure_ascii=False)}" for file, held in files.items()),
+    ]
+
+
+def example_as_typed(name: str) -> tuple[list[str], dict[str, Any]] | None:
+    """The words of a command's declared example as a terminal takes them, and what each file it
+    names holds. None for a command that declares none."""
+    shown = runtime_json(REQUESTS_RESOURCE)["commands"].get(name, {}).get("example")
+    if shown is None:
+        return None
+    if "line" in shown:
+        return shlex.split(shown["line"]), {}
+    own, files, given = tool_lines.fields_of(name), {}, dict(shown["fields"])
+    for key in [key for key in given if key in own and own[key].document]:
+        file = f"{key.replace('_', '-')}.json"
+        files[file] = given.pop(key)
+        given["file"] = file
+    return ["alphalattice", *tool_lines.line_of(name, given, None)], files
 
 
 def _example(name: str, given: Mapping[str, Any], *, line: bool) -> dict[str, Any]:

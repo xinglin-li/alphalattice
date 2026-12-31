@@ -1,7 +1,7 @@
 """Persisted set-scoped quality reads agree with the same store's listing readers."""
 
 from collections.abc import Iterator
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -11,6 +11,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.control.workspace_runtime.database import open_workspace_database
+from alphalattice.foundation.market_data_ops.returns.semantic_revisions import moved_returns
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     FailureEvidence,
@@ -31,6 +32,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     CurrentUniverseQualityAdmission,
     record_scope,
 )
+from tests._support.history_fixtures import workspace_recorded
 from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW
 from tests.workspace_maintenance.audit_workspace import audit_one, receipts_for
@@ -436,7 +438,8 @@ def test_failures_membership_and_retractions_take_one_statement_per_table(tmp_pa
         record_scope(connection, "reference", "keyed", NOW, keys)
 
     def into(logged: list[str], table: str) -> int:
-        return sum(f"INTO {table}" in s for s in logged)
+        named = (f"INTO {table}", f"INTO {market_snapshots.pending_table(market.path, table)}")
+        return sum(any(name in s for name in named) for s in logged)
 
     replaced = sum(
         s.startswith("INSERT OR REPLACE") and "corporate_action_current" in s for s in retracted
@@ -528,6 +531,57 @@ def test_a_reapplying_batch_journals_at_the_seqs_separate_inserts_gave(tmp_path:
     ):
         assert seqs == list(range(seqs[0], seqs[0] + len(seqs))), seqs
         assert inserts == 2
+
+
+@pytest.mark.proves("market_data_ops.market_writes_take_one_statement_per_table")
+@pytest.mark.parametrize(
+    ("steps", "watermark"),
+    [
+        pytest.param(
+            2, "23d191f836e01687553d3de55a8a5df6dcff994abffed6d3e90faf18cc446b11", id="corrected"
+        ),
+        pytest.param(
+            3, "d9d7569493a8d72edad9a154900d84f230d7b52733130efc717173700ef828b1", id="back"
+        ),
+        pytest.param(
+            4, "9eb6ad1cd1de1627b980e902091e11030e54bcee002acbce800787c3a421f54d", id="made-again"
+        ),
+        pytest.param(
+            5, "1f21928efbbd10e345d4bde570b915e1042844867fef3effcda43b89c6f5e5f1", id="back-again"
+        ),
+        pytest.param(
+            6,
+            "9eb6ad1cd1de1627b980e902091e11030e54bcee002acbce800787c3a421f54d",
+            id="made-again-twice",
+        ),
+    ],
+)
+@pytest.mark.parametrize("published", [False, True], ids=["in-its-table", "on-the-log"])
+def test_a_correction_keeps_the_watermark_that_decisions_hold(
+    tmp_path: Path, steps: int, watermark: str, published: bool
+) -> None:
+    """The watermark's hash stands in decisions and receipts already made, so a correction made
+    once, taken back or made again has the hash it always had, and moves the same returns, in the
+    workspace's table and once a Host has told it to the log, where the table lets it go."""
+    manifest, market, _, _ = _maintenance_workspace(tmp_path, eligible_listing_ids=HELD)
+    for seconds in range(steps):  # each step takes back the one before it
+        close = 101.0 + seconds % 2
+        rows = {name: tuple(row | {"close": close} for row in ROWS) for name in ("AAPL", "MSFT")}
+        at = NOW + timedelta(seconds=seconds)
+        payload = sanitize_payload(manifest, "fixture", rows, tuple(rows))
+        host = workspace_recorded("corrected", market.workspace) if published else nullcontext()
+        with host, market.writing():
+            market.apply_validated_batch(manifest, payload, ingestion_id=str(at), observed_at=at)
+    found = market.execution_source_watermark(manifest, through=SESSIONS[-1])
+    with closing(market._connect(read_only=True)) as connection:
+        moved = moved_returns(
+            connection, dict.fromkeys(HELD, NOW), provider="fixture", through=SESSIONS[-1]
+        )
+        own = market_snapshots.pending_table(market.path, "bar_revision")
+        (left,) = connection.execute(f"SELECT count(*) FROM {own}").fetchone()
+    assert bool(left) is not published
+    assert found["watermark_hash"] == f"blake3:{watermark}"
+    assert moved == dict.fromkeys(HELD, tuple(SESSIONS))
 
 
 @pytest.mark.proves("market_data_ops.market_writes_take_one_statement_per_table")

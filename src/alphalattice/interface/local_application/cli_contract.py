@@ -2466,6 +2466,10 @@ def envelope(
         # What it installs, named by the label table beside the ids the answer keeps.
         titles = titles_in(body, chinese=ANSWER_LANGUAGE.get() == "zh")
     code = failure_code or refusal_code(owner) or owner.get("latest_failure_code")
+    if detail is None and code == "feature_input.panel_sector_below_minimum":
+        cause = owner.get("failure_cause")
+        if isinstance(cause, Mapping) and isinstance(cause.get("detail"), str):
+            detail = cause["detail"]
     answer = cli_answer(
         operation=operation,
         outcome=outcome,

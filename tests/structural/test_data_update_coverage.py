@@ -172,4 +172,5 @@ def test_held_child_and_candidate_parent_read_the_same_inclusive_bound_rule():
             for n in ast.walk(method)
         )
     }
-    assert readers == {"_held_lanes", "_candidate_source_covers"}
+    # and a list of another market, which is complete once its Feature reaches the day asked for
+    assert readers == {"_held_lanes", "_candidate_source_covers", "_verified_completion"}

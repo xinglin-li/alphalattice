@@ -28,6 +28,7 @@ from alphalattice.kernel import storage
 FOLDER = Path("held-state") / "panels-of-the-tests"
 _EVENTS, _ROWS = FOLDER / "events.json", FOLDER / "availability.parquet"
 _KEEP, _STANDING = availability.keep, availability.standing
+_KEY = ["cross_section_identity", "catalog_hash", "policy_hash", "session_date", "factor_id"]
 _KINDS = ", ".join(f"'{kind}'" for kind in EVENTS)
 _TOLD = (
     "SELECT type, subject_id, occurred_us, attrs FROM event WHERE workspace_id = ?"
@@ -91,7 +92,8 @@ class _Beside:
         self.lake = duckdb.connect(config={"TimeZone": "UTC"})
         empty = availability.dated(availability.SCHEMA.empty_table(), None)
         path = folder / _ROWS
-        self.rows = parquet.read_table(path).cast(empty.schema) if path.is_file() else empty
+        rows = parquet.read_table(path).cast(empty.schema) if path.is_file() else empty
+        self.rows = _newest(rows, _of_the_lake(workspace_id, empty.schema))
         whose = pa.repeat(pa.scalar(workspace_id), len(self.rows))
         whole = self.rows.append_column("workspace_id", whose)
         self.lake.register("whole", whole)
@@ -100,6 +102,30 @@ class _Beside:
             "SELECT * RENAME (status AS judgement) FROM whole"
         )
         self.lake.unregister("whole")  # another cursor sees a table, never a registered one
+
+
+def _of_the_lake(workspace_id: str, schema: pa.Schema) -> pa.Table:
+    """What a Host this process opened and closed since has left there of the workspace."""
+    with history_runtime.catalog_session() as cursor:
+        if cursor is None:
+            return schema.empty_table()
+        held = cursor.sql(_LATEST, params=[workspace_id]).to_arrow_table()
+        return held.select(schema.names).cast(schema)
+
+
+def _newest(beside: pa.Table, held: pa.Table) -> pa.Table:
+    """Each measure once, by the build that began last; the lake's where they began together."""
+    if not held.num_rows:
+        return beside
+    with duckdb.connect(config={"TimeZone": "UTC"}) as connection:
+        connection.register("beside", beside)
+        connection.register("held", held)
+        rows = connection.sql(
+            "SELECT * EXCLUDE (first) FROM (SELECT 0 AS first, * FROM held UNION ALL BY NAME"
+            " SELECT 1 AS first, * FROM beside) QUALIFY row_number() OVER"
+            f" (PARTITION BY {', '.join(_KEY)} ORDER BY measured_at DESC NULLS LAST, first) = 1"
+        )
+        return rows.to_arrow_table().select(beside.schema.names).cast(beside.schema)
 
 
 def _beside(workspace_id: str | None) -> _Beside | None:
@@ -116,8 +142,7 @@ def _keep(workspace_id: str, rows: pa.Table, at: Any, *, named: Mapping[str, Any
         _in_the_lake(workspace_id)
         _KEEP(workspace_id, rows, at, named=named)
         return
-    key = ["cross_section_identity", "catalog_hash", "policy_hash", "session_date", "factor_id"]
-    left = beside.rows.join(rows.select(key), key, join_type="left anti")
+    left = beside.rows.join(rows.select(_KEY), _KEY, join_type="left anti")
     new = availability.dated(rows, at)
     _lay(beside.folder, pa.concat_tables([left.select(new.schema.names), new]))
     beside.log.append(dict(named))

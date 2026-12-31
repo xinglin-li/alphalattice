@@ -1042,7 +1042,10 @@ def _serving(selected: Invocation) -> tuple[dict[str, str], http.client.HTTPConn
     root's Host when none answers and the command starts one; None when no Host serves it, and
     the full CLI answers."""
     if selected.workspace is None:
-        return connect_current_host(None, selected.timeout).serving
+        contact = connect_current_host(None, selected.timeout)
+        if contact.status == "OCCUPIED":
+            raise HostStartRefusal(contact)
+        return contact.serving
     contact = connect_current_host(
         selected.workspace, selected.timeout, mode="start" if selected.starts else "observe"
     )
@@ -1090,15 +1093,20 @@ def _root_contact(
             foreign = workspace is not None and owner != workspace
             current = _current_build(record)
             legacy_key = (
-                path.stem
-                if foreign and not current and path == legacy_endpoint_path(root, owner)
-                else None
+                path.stem if not current and path == legacy_endpoint_path(root, owner) else None
             )
-            if (foreign or current) and _confirmed(record, exchange, workspace_key=legacy_key):
-                if foreign:
-                    return HostContact("OCCUPIED", record, failure_code="data_layer.host_running")
+            if _confirmed(record, exchange, workspace_key=legacy_key):
+                if foreign or not current:
+                    return HostContact(
+                        "OCCUPIED",
+                        record,
+                        failure_code="data_layer.host_running",
+                        other_build=not current and not foreign,
+                    )
                 found.clear()
                 return HostContact("SERVING", record, exchange)
+            found.clear()
+            return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
         return (
             HostContact("REFUSED", failure_code="local_client.connection_unreadable")
             if found
@@ -1252,6 +1260,7 @@ class HostContact:
     failure_code: HostContactFailure | None = None
     host: dict[str, object] | None = None
     workbench: object = field(default=None, repr=False)
+    other_build: bool = False
 
     @property
     def serving(self) -> tuple[dict[str, str], http.client.HTTPConnection] | None:
@@ -1328,6 +1337,23 @@ def _observe_named(path: Path, workspace: Path, timeout: float) -> HostContact:
     )
 
 
+def _other_build_contact(
+    record: dict[str, str],
+    exchange: http.client.HTTPConnection,
+    *,
+    workspace_key: str | None = None,
+) -> HostContact:
+    if _confirmed(record, exchange, workspace_key=workspace_key):
+        exchange.close()
+        return HostContact(
+            "OCCUPIED",
+            record,
+            failure_code="data_layer.host_running",
+            other_build=True,
+        )
+    return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
+
+
 def connect_current_host(
     workspace: Path | None,
     timeout: float,
@@ -1388,10 +1414,16 @@ def connect_current_host(
                 raise
             if may_retire:
                 return _after_retirement(root, path, workspace, timeout, mode, path, found)
-            exchange.close()
             if mode in {"retire", "start"}:
+                exchange.close()
                 return HostContact("REFUSED", failure_code=HOST_RESIDENT_INVALID)
-            return HostContact("ABSENT", record)
+            return _other_build_contact(record, exchange)
+
+        if mode == "observe" and named.record is None:
+            legacy = legacy_endpoint_path(root, workspace)
+            previous = _observe_named(legacy, workspace, timeout).serving
+            if previous is not None:
+                return _other_build_contact(*previous, workspace_key=legacy.stem)
 
         if may_retire and host_lease_held(root):
             deadline = monotonic() + min(timeout, HOST_STOP_SECONDS)
@@ -1455,9 +1487,15 @@ def _after_retirement(
     previous: tuple[dict[str, str], http.client.HTTPConnection],
 ) -> HostContact:
     record, exchange = previous
-    deadline = _retire(
-        record, exchange, timeout, workspace_key=old_path.stem if old_path != path else None
-    )
+    workspace_key = old_path.stem if old_path != path else None
+    contact_deadline = monotonic() + timeout
+    try:
+        deadline = _retire(record, exchange, timeout, workspace_key=workspace_key)
+    except ValueError:
+        remaining = contact_deadline - monotonic()
+        if remaining <= 0 or (probe := _connect(record, remaining)) is None:
+            raise
+        return _other_build_contact(record, probe, workspace_key=workspace_key)
     return _after_handover(root, path, workspace, timeout, mode, record["instance"], deadline)
 
 
@@ -1498,8 +1536,7 @@ def _read_winner(path: Path, workspace: Path, timeout: float) -> HostContact:
     except BaseException:
         exchange.close()
         raise
-    exchange.close()
-    return HostContact("REFUSED", failure_code="local_client.connection_unreadable")
+    return _other_build_contact(record, exchange)
 
 
 def _after_start(root: Path, path: Path, workspace: Path, timeout: float) -> HostContact:

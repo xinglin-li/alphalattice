@@ -1063,6 +1063,7 @@ def _check_registries(
     started = perf_counter()
     sys.path.insert(0, str(ROOT / "src"))
     try:
+        from devtools.architecture import user_pages
         from devtools.architecture.git_inputs import carried, staged_moves
         from devtools.architecture.moved_names import problems as moved_names
         from devtools.architecture.registries import (
@@ -1116,9 +1117,14 @@ def _check_registries(
             if base is not None and current is not None:
                 previous, value = json.loads(base), json.loads(current)
                 found += shrink_only_growth(path, previous, value, carry if moves else None)
+                if path == user_pages.LEDGER:
+                    found += user_pages.grew(previous, value, user_pages.told_by(ROOT), paths)
                 if path == "config/registries/test-sizes.json":
                     changed_policy = policy_change(previous, value, carry if moves else None)
                     found += [f"{path}:1: {problem}" for problem in changed_policy]
+    if any(path.endswith(".md") or path == user_pages.LEDGER for path in paths):
+        held = user_pages.ledger(ROOT)
+        found += user_pages.worse(held["ceiling"], user_pages.found(ROOT), held["words"])
     # The staged policy and its deferred declarations must come from the same index.
     try:
         size_path = "config/registries/test-sizes.json"

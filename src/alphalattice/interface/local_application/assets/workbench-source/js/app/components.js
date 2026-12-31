@@ -883,7 +883,7 @@ function observationLine(v, declared) {
   return {at: when(v.occurred_at || v.observed_at), by, words: v.availability && v.availability !== 'AVAILABLE' ? html`${words} · ${codeWords(v.availability)}` : words, code: code || '', stage: v.stage_id || '', key: v.observation_id, ic};
 }
 /* A line of the log: a grey mark for the kind of thing that happened (Linear's activity), the instant, who, the words; a reference (a hash, a path) as code. */
-function logLine({at = '', by = '', words = '', code = '', stage = '', key = '', cls = '', ic = 'activity'}) {
+function logLine({at = '', by = '', words = '', code = '', stage = '', key = '', cls = '', ic = 'file'}) {
   return html`<div class="log-line${cls ? ' ' + cls : ''}"${stage ? html` data-stage="${stage}"` : ''}${key ? html` data-key="${key}"` : ''}>${tile(ic, 'neutral')}<time>${at}</time>${by ? html`<span class="log-by">${by}</span>` : ''}<span class="log-words">${words}${code ? html` <code class="log-code line-cut" data-tip="${code}">${code}</code>` : ''}</span></div>`;
 }
 /* The log's scroll owner (from the work area): a log follows its end until the reader

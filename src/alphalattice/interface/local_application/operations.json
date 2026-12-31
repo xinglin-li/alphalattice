@@ -837,7 +837,7 @@
   "experience_limit": "How many experiences a recall returns, 1 to 20; 5 when absent.",
   "experience_method": "Only trials using this method.",
   "experience_query": "The text to recall experiences like, 1 to 512 characters.",
-  "experience_statement": "One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column for each factor of the workspace) and the history's views.",
+  "experience_statement": "One SELECT in DuckDB's SQL, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column a factor) and the history's views.",
   "experience_trial": "The trial, by its ID, whose class to read.",
   "experience_width": "The class's width: the same recipe; the same method version with other parameters (the default); any version of the method.",
   "experience_workspace": "Only trials from this workspace ID.",

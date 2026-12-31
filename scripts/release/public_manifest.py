@@ -576,7 +576,7 @@ RULES = [
     {
         "rule": "PUBLIC_USER_SCRIPT",
         "kind": "PUBLIC",
-        "patterns": ["scripts/*.py", "scripts/playwright.ps1"],
+        "patterns": ["scripts/*.py", "scripts/playwright.ps1", "scripts/install/**"],
         "reason": (
             "This explicit maintained command launches, configures, builds "
             "or operates a user-selected product workspace."

@@ -8,7 +8,7 @@
 set -eu
 # A name before a Chinese character stands in braces: macOS's sh reads the character's bytes into the name.
 
-VERSION=0.3.3.1
+VERSION=0.3.3
 BASE=https://github.com/xinglin-li/alphalattice/releases/download/v$VERSION
 
 case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in

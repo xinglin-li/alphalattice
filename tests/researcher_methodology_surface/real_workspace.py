@@ -473,6 +473,7 @@ def build_real_risk_workspace(
     if fresh:
         workspace = root / "workspace"
         workspace.mkdir(parents=True, exist_ok=True)
+        sector_tables.bring_at_open()
         with _fresh_panel_history(workspace):
             return _build_workspace(
                 workspace,

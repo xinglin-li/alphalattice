@@ -15,6 +15,7 @@ import pyarrow as pa
 from pydantic import TypeAdapter
 
 from alphalattice.capabilities.data.market_days import next_day_starts
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.control.data_platform.contracts import (
     DataRemediationActorError,
     DataRemediationActorSubmission,
@@ -987,6 +988,7 @@ class WorkspaceMaintenanceCoordinator:
                 else None
             )
             if guarded is not None:
+                assert governance is not None
                 return self._finish(
                     cycle.cycle_id,
                     phase=MaintenancePhase.QUALITY,
@@ -994,6 +996,7 @@ class WorkspaceMaintenanceCoordinator:
                     observed_at=now,
                     retry_after_at=guarded[1],
                     failure_code=guarded[2],
+                    failure_cause=self._governance_sector_cause(governance, guarded[2]),
                     change_set=maintenance_change_set,
                 )
             current_listing_ids = {item.listing_id for item in self.manifest.listings}
@@ -1033,6 +1036,7 @@ class WorkspaceMaintenanceCoordinator:
                     observed_at=now,
                     retry_after_at=guarded[1],
                     failure_code=guarded[2],
+                    failure_cause=self._governance_sector_cause(governance, guarded[2]),
                     change_set=maintenance_change_set,
                 )
             active_panel = self.panel_state.active_feature_panel(request.market_profile_id)
@@ -2967,6 +2971,28 @@ class WorkspaceMaintenanceCoordinator:
             if isinstance(value, int | float)
         ]
         return max(values) if values else None
+
+    def _governance_sector_cause(
+        self, governance: _GovernanceEvaluation, failure_code: str | None
+    ) -> dict[str, object] | None:
+        impact = governance.panel_impact
+        if (
+            failure_code != "feature_input.panel_sector_below_minimum"
+            or self.feature_input is None
+            or impact is None
+            or not impact.sector_distribution
+        ):
+            return None
+        sector, count = min(impact.sector_distribution.items(), key=lambda item: (item[1], item[0]))
+        minimum = self.feature_input.gateway.policy.minimum_sector_size
+        words = message_entries()["feature_input.panel_sector_shortfall"]["words"]["en"]
+        return {
+            "exception_type": "PanelSectorBelowMinimum",
+            "detail": words.format(sector=sector, count=count, minimum=minimum),
+            "step": "feature_input_governance",
+            "unit": sector,
+            "row_count": count,
+        }
 
     def _handle_governance_result(
         self,

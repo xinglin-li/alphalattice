@@ -358,7 +358,7 @@ def write_selection_index(
     if destination.exists():
         raise ValueError("market_data_ops.catalog_selection_unpublished")
     (source,) = storage.first(connection.execute("SELECT current_database()"))
-    archive = archive or {}
+    archive = dict(archive or {})
     quoted = '"' + source.replace('"', '""') + '"'
     contents = {}
     with attached_output(connection, destination, name="frozen_selection"):
@@ -394,6 +394,8 @@ def write_selection_index(
                     )
                 ):
                     live_columns[table] = "reapplied_seq"
+                    if table in archive:
+                        archive[table] = archive[table].drop_columns("reapplied_seq")
             for name in names:
                 if name == UNIVERSE_SELECTION:
                     continue
@@ -404,12 +406,14 @@ def write_selection_index(
                 query = f"{select} FROM {quoted}.main.{table}"
                 if name in OVERLAYS:
                     contents[name] = _table_digests(connection, f"{query} LIMIT 0", 0, spill)
-                elif name in archive:
+                    continue
+                if column is not None or name not in archive:  # without its live column
+                    connection.execute(f"CREATE OR REPLACE TABLE {target} AS {query} WITH NO DATA")
+                if name in archive:
                     contents[name] = _write_archived_table(
                         connection, target, archive[name], spill=spill
                     )
                 else:
-                    connection.execute(f"CREATE OR REPLACE TABLE {target} AS {query} WITH NO DATA")
                     (rows,) = storage.first(connection.execute(f"INSERT INTO {target} {query}"))
                     contents[name] = _table_digests(connection, query, int(rows), spill)
         return (*selected, _content_digest(contents))

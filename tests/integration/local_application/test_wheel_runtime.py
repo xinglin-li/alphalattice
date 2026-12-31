@@ -653,8 +653,12 @@ def _resident(
                 monkeypatch.setattr(sys, "argv", ["alphalattice", *argv])
                 assert entry.main() != 0
                 answer = json.loads(capsys.readouterr().out)
-                assert answer.get("failure_code") == "local_client.connection_unreadable"
-                assert answer.get("detail") and answer.get("next_action")
+                assert answer["failure_code"] == "data_layer.host_running"
+                assert answer["build_version"] == "0.2.8"
+                assert answer["serve_command"].endswith(" serve")
+                assert answer["stop_command"].endswith(" host stop")
+                assert "0.2.8" in answer["detail"]
+                assert "t" * 32 not in json.dumps(answer)
                 seen.append(None)
                 continue
             if case == "retirement-deadline-cli":
@@ -689,7 +693,10 @@ def _resident(
     assert (len(started), seen) == (starts, served)
     if case.startswith("retirement-"):
         operations = [body for body in loopback.sent if "operation" in body]
-        assert loopback.live == {40001} and operations == [{"operation": "HOST_STOP"}]
+        expected = [{"operation": "HOST_STOP"}]
+        if case == "retirement-refused-thin":
+            expected.append({"operation": thin_cli.CLI_OPERATION})
+        assert loopback.live == {40001} and operations == expected
     if explicit_stop or case == "passive-stop-absent":
         assert not loopback.sent
     if occupied_root:

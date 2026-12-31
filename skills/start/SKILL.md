@@ -1,6 +1,6 @@
 ---
 name: start
-description: Start AlphaLattice 0.3.3.1 in a folder the person chooses.
+description: Start AlphaLattice 0.3.3 in a folder the person chooses.
 disable-model-invocation: true
 ---
 
@@ -9,7 +9,7 @@ It opens the folder and starts AlphaLattice; tell the person its `lives` sentenc
 link. While it is still being installed, send the same call again. A question about a stock, fund or
 index needs none of this: ask it with `look`.
 Where the app lists no such tool, resolve these links from this skill's directory in the installed
-plugin. Open the release's [launch lines](../../scripts/release/launchers.md) and use its 0.3.3.1 install command
+plugin. Open the release's [launch lines](../../scripts/release/launchers.md) and use its 0.3.3 install command
 for the person's terminal in the chosen folder. If a later detached start
 is refused, take the offered terminal route. Give the person the exact offered
 command when there is no available agent-driven Terminal panel.

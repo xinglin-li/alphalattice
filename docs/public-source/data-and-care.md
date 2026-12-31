@@ -136,7 +136,7 @@ Markets have stable local identifiers. Their MICs are dated names, so changing a
 market code preserves the identities of its listings and sessions.
 
 AlphaLattice 0.3.3 opens data roots and research workspaces from 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2,
-0.2.15.1, 0.2.15, 0.2.14 and 0.2.13 in place. Follow [Upgrading](upgrading.md#upgrade-from-032). A root or
+0.2.15.1, 0.2.15, 0.2.14 and 0.2.13 in place. Follow [Upgrading](upgrading.md#upgrade-to-033). A root or
 workspace from before the 0.2.10 format change is refused before the Host starts.
 The code is `data_layer.schema_mismatch` for an incompatible data root or
 `research_workspace.manifest_before_blake3` for a pre-BLAKE3 workspace manifest.

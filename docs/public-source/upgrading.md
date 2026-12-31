@@ -1,30 +1,24 @@
 # Upgrading AlphaLattice
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
-## Upgrade to 0.3.3.1
+## Upgrade to 0.3.3
 
-0.3.3 opens a 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13 data root and research workspace in place.
-Use these steps for any of them. An existing workspace keeps the method it was made with, and
-its next daily update runs as before. The first daily update after an upgrade may need a one-time
-rebuild of derived work.
+0.3.3 opens the data and the workspace of 0.2.13 or any later release in place. Earlier
+releases are in [Upgrading from earlier releases](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md). An existing workspace
+keeps the method it was made with, and its next daily update runs as before. The first daily update
+after an upgrade may need a one-time rebuild of derived work.
 
-1. Back up your agent project's `.alphalattice/user/` folder and record the
-   absolute paths of your data root and workspace.
-2. Run `host stop` through the existing release's launcher with those paths.
-   For an isolated wheel, keep the old `uvx` prefix and replace `serve` and its
-   options with `host stop`. Wait for the Host to release the workspace.
-3. For a wheel, copy the 0.3.3 command for your shell from
-   [Install and start](install.md#start-alphalattice-033). Keep the wheel,
-   requirements and overrides from that command. In PowerShell, replace
-   `Join-Path $PWD.Path 'alphalattice-data'` with the quoted absolute path of
-   your data root. In Bash, replace `"$PWD/alphalattice-data"` with the quoted
-   data-root path. In either shell, replace `./alphalattice-workspace` with the
-   quoted absolute path of your workspace. Run the whole line with those
-   substitutions and keep its launcher prefix for later commands.
+1. [Back up](#before-you-upgrade) your agent project's `.alphalattice/user/` folder, and write down
+   the full path of your workspace and of your data folder.
+2. Stop the running AlphaLattice: press Ctrl+C in the terminal where `alphalattice serve` runs, or
+   run `alphalattice --workspace <workspace> host stop`. Wait until it has stopped.
+3. Install 0.3.3 with the line for your system from the [install page](install.md#in-a-terminal).
+   It replaces the older tool. Your folders are not touched.
+4. Start your workspace again, from the folder that holds it. Keep the data folder you used before:
 
-   For a source checkout, follow [Source checkout](#source-checkout) to update
-   to 0.3.3. Start it with the updated checkout's launcher on the same data
-   root and workspace.
+    ```text
+    alphalattice --workspace <workspace> serve
+    ```
 
     A workspace made by 0.2.10 or later remembers its data folder. For an older one, give the same
     data folder as before with `--data-root <data-folder>`.
@@ -47,8 +41,8 @@ again. Then open a new session in the same folder.
 
 Start AlphaLattice again on the workspace you saved:
 
-```powershell
-alphalattice --workspace "<existing-workspace-path>" serve --no-browser --detach
+```text
+alphalattice --workspace <workspace> serve --no-browser --detach
 ```
 
 If startup asks for a terminal of your own, run the command it offers once there and tell the agent
@@ -63,8 +57,8 @@ later updates reuse that work. Your earlier goals, reports and research stay in 
 Read its explanation and follow its next step. If the problem remains, write a report to a new
 file in your workspace:
 
-```powershell
-alphalattice problem report --output "<workspace>/output/<session>/report.json"
+```text
+alphalattice problem report --output <workspace>/output/report.json
 ```
 
 Review the whole report before you share it, then [open an issue on GitHub](https://github.com/xinglin-li/alphalattice/issues)

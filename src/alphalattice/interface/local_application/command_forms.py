@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 from uuid import UUID
@@ -46,6 +46,8 @@ _NOTE: Final = {
 _CRITERION: Final = "paired-comparison"
 # Free-form mappings at the command boundary have their contents read by the operation owner.
 # These examples use synthetic selectors. They are illustrations, never offered requests.
+_CHOICES_SHOWN: Final = 12
+_ABOUT_A_PLACE: Final = 90
 _EXAMPLE_FIELDS: Final[dict[str, Any]] = {
     "operation_name": "experience record",
     "review_subject": f"goal:{_EXAMPLE_ID}",
@@ -113,6 +115,45 @@ class Field(NamedTuple):
     words: str = ""
     required: bool = False
     choices: tuple[str, ...] = ()
+
+
+def command_parsers(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentParser]:
+    """Each command's own parser: an object's actions, and an object that runs without one."""
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for child in action.choices.values():
+                verbs = [
+                    one for one in child._actions if isinstance(one, argparse._SubParsersAction)
+                ]
+                if not any(one.required for one in verbs):
+                    yield child
+                if verbs:
+                    yield from command_parsers(child)
+
+
+class Grammar(NamedTuple):
+    """How a line is read: the parser of the commands named, or of all, and a line's fields."""
+
+    parser: Callable[[frozenset[str] | None], argparse.ArgumentParser]
+    read_line: Callable[[Sequence[str]], dict[str, Any] | None]
+
+
+_DECLARED: Final[list[Grammar]] = []
+
+
+def declare_grammar(
+    parser: Callable[[frozenset[str] | None], argparse.ArgumentParser],
+    read_line: Callable[[Sequence[str]], dict[str, Any] | None],
+) -> None:
+    """Say how a line is read. The command line says it as it loads, so that what a command takes
+    is known to whoever answers for it without the command line importing its own readers."""
+    _DECLARED[:] = [Grammar(parser, read_line)]
+
+
+def grammar() -> Grammar:
+    """The grammar the command line declared as it loaded."""
+    assert _DECLARED, "load alphalattice.interface.local_application.cli first"
+    return _DECLARED[0]
 
 
 def fields_of(name: str, own: argparse.ArgumentParser | None) -> dict[str, Field]:
@@ -201,53 +242,83 @@ def _document_example(name: str) -> dict[str, Any]:
     return sample
 
 
-def command_form(
-    name: str, fields: Mapping[str, Field], operation_schema: Callable[[str], dict[str, Any]]
-) -> dict[str, Any]:
-    """The catalogue's compact, display-only correction for a named command."""
-    fields = {key: field for key, field in fields.items() if key not in COMMON_FIELDS}
+def ways_of(name: str, fields: Mapping[str, Field]) -> list[set[str]]:
+    """The fields each way to call a command needs, as its parser and its operations say."""
     table = command_table()
-    operations = table["commands"].get(name, ())
-    required = {key for key, field in fields.items() if field.required}
-    if operations:
-        required |= fields.keys() & set(table["fields"][operations[0]]["required"])
+    always = {key for key, field in fields.items() if field.required}
+    ways = [
+        always | (fields.keys() & {*table["fields"][op]["required"], *group})
+        for op in table["commands"].get(name, ())
+        for group in table["alternatives"].get(op, [()])
+    ]
+    return ways or [always]
+
+
+def required_of(name: str, fields: Mapping[str, Field]) -> list[str]:
+    """The fields every way to call a command needs."""
+    every = set.intersection(*ways_of(name, fields))
+    return [key for key in fields if key in every]
+
+
+def made_example(
+    name: str, fields: Mapping[str, Field], request: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The fields one passing call of a command has, made from the types its request declares."""
+    first = ways_of(name, fields)[0]
+    needed = [key for key in fields if key in first and key not in COMMON_FIELDS]
     if name in {"declaration convert", "study plan"}:
-        required.add("experiment_document")
-    schema = operation_schema(operations[0]) if operations else {}
-    properties, definitions = schema.get("properties", {}), schema.get("$defs", {})
-    example: dict[str, Any] = {}
-    for key in sorted(required):
-        field = fields[key]
-        value = _EXAMPLE_FIELDS.get(key)
+        needed.append("experiment_document")
+    properties, definitions = request.get("properties", {}), request.get("$defs", {})
+
+    def value(key: str) -> Any:
         if key == "experiment_document":
-            value = (
-                {
-                    "input_binding_hash": _EXAMPLE_HASH,
-                    "alpha_task_ids": [_EXAMPLE_ID],
-                    "risk_task_id": str(UUID(int=2, version=4)),
-                }
-                if name == "strategy plan"
-                else _document_example("factor_study")
-            )
-        elif key == "feature_document":
-            value = _document_example(key)
-        elif value is None:
-            value = (
-                field.choices[0]
-                if field.choices
-                else _example_value(properties.get(key, {}), definitions)
-            )
-        example[key] = (
-            json.dumps(value, ensure_ascii=False)
-            if field.document and not isinstance(value, str)
-            else value
-        )
-    return {
-        "command": name,
-        "takes": {
-            key: ({"option": field.option, "type": "document"} if field.document else field.option)
-            for key, field in fields.items()
-        },
-        "required": sorted(required),
-        "example": {"command": name, "fields": example},
-    }
+            if name != "strategy plan":
+                return _document_example("factor_study")
+            return {
+                "input_binding_hash": _EXAMPLE_HASH,
+                "alpha_task_ids": [_EXAMPLE_ID],
+                "risk_task_id": str(UUID(int=2, version=4)),
+            }
+        if key == "feature_document":
+            return _document_example(key)
+        if key in _EXAMPLE_FIELDS:
+            return _EXAMPLE_FIELDS[key]
+        chosen = fields[key].choices[:1]
+        return chosen[0] if chosen else _example_value(properties.get(key, {}), definitions)
+
+    return {key: value(key) for key in needed}
+
+
+def place_of(path: Sequence[str | int], request: Mapping[str, Any]) -> Any:
+    """What stands at a place of a request that its caller is still to write, as a form to fill.
+    None at a name the request does not declare."""
+    definitions = request.get("$defs", {})
+
+    def resolved(node: Mapping[str, Any]) -> Mapping[str, Any]:
+        while ref := node.get("$ref"):
+            node = definitions[ref.rsplit("/", 1)[-1]]
+        kinds = [
+            one for one in node.get("anyOf", node.get("oneOf", ())) if one.get("type") != "null"
+        ]
+        return resolved(kinds[0]) if kinds else node
+
+    def form(node: Mapping[str, Any], name: str, depth: int = 0) -> Any:
+        node = resolved(node)
+        if depth < 4 and node.get("properties"):
+            required = node.get("required", ())
+            return {key: form(node["properties"][key], key, depth + 1) for key in required}
+        if depth < 4 and node.get("type") == "array":
+            return [form(node.get("items", {}), name, depth + 1)]
+        if values := node.get("enum"):
+            return f"<{' or '.join(map(str, values[:_CHOICES_SHOWN]))}>"
+        about = str(node.get("description", "")).split(". ")[0].split("\n")[0].rstrip(".")
+        return f"<{about}>" if 0 < len(about) <= _ABOUT_A_PLACE else f"<{name}>"
+
+    node: Mapping[str, Any] = request
+    for part in path:
+        node = resolved(node)
+        inside = node.get("items") if str(part).isdigit() else node.get("properties", {}).get(part)
+        if inside is None:
+            return None
+        node = {**inside, "description": inside.get("description", "")}
+    return form(node, next((str(one) for one in reversed(path) if not str(one).isdigit()), ""))

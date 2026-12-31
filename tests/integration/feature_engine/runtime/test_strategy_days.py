@@ -496,8 +496,8 @@ def test_a_row_whose_inputs_moved_is_refused(updated: Lived, monkeypatch) -> Non
     more than its build read, on the holiday of 3 July, is another input."""
     whole, holiday = strategy_days.closed_sessions, date(2026, 7, 3)
 
-    def longer(start: date, end: date, *, known_us: int) -> tuple[date, ...]:
-        days = whole(start, end, known_us=known_us)
+    def longer(start: date, end: date, **named: Any) -> tuple[date, ...]:
+        days = whole(start, end, **named)
         return tuple(sorted({*days, holiday})) if start < holiday < end else days
 
     monkeypatch.setattr(strategy_days, "closed_sessions", longer)

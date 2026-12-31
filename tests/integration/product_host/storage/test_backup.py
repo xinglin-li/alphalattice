@@ -59,6 +59,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.storage import (
+    corrections,
     listing_quality,
     market_snapshots,
     world,
@@ -259,6 +260,39 @@ def kept(tmp_path_factory: pytest.TempPathFactory) -> Kept:
             *(folder, backups, first, second, _versions(port), known, told, frozen, asked),
             *(moments, held),
         )
+
+
+@pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")
+def test_a_workspace_restored_on_another_computer_has_each_correction_with_its_number(
+    tmp_path: Path,
+) -> None:
+    """They stand on the first computer's log alone, one of them made again after it was taken
+    back; the other computer's log is told each as it stood, and what a decision holds is equal."""
+    store, manifest = _written(tmp_path)
+    backups = WorkspaceBackups(store.workspace, workspace_id="w1", root=tmp_path / "backups")
+
+    def stands(market: MarketDataRepository) -> tuple[Any, ...]:
+        told = [corrections.on_log("w1", table) for table in corrections.FACTS]
+        with market._connect(read_only=True) as connection:
+            own = [
+                f"SELECT 1 FROM {market_snapshots.pending_table(market.path, table)}"
+                for table in corrections.FACTS
+            ]
+            assert not connection.execute(" UNION ALL ".join(own)).fetchall()
+        mark = market.execution_source_watermark(manifest, through=DAYS[-1])
+        return *(rows.sort_by("revision_id").to_pylist() for rows in told), mark
+
+    with _host(store.workspace, tmp_path / "data"):
+        for offset, close in enumerate((107.0, 108.0, 107.0, 108.0), start=2):
+            with store.writing():
+                bars(store, manifest, DAYS[1:2], close, offset)
+        was = stands(store)
+        backups.create(reason="REQUEST")
+    assert any(row[corrections.NUMBER] for row in was[0])
+    restored = tmp_path / "restored"
+    backups.restore(restored)
+    with _host(restored, tmp_path / "another"):
+        assert stands(MarketDataRepository(restored)) == was
 
 
 @pytest.mark.proves("product_host.a_restored_workspace_has_its_prices")

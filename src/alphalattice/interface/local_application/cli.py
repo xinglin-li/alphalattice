@@ -39,14 +39,14 @@ import re
 import sys
 import textwrap
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 from alphalattice.capabilities.domain_contracts.project_layout import (
     BUNDLE_WORKSPACE as BUNDLE_WORKSPACE,
@@ -62,7 +62,6 @@ from alphalattice.interface.local_application import (
     answer_heads,
     call_span,
     cli_invocation,
-    command_forms,
 )
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
@@ -116,19 +115,21 @@ from alphalattice.interface.local_application.cli_profile import (
     SENTENCE_CHARACTERS,
     STRATEGY_FILE_ARGUMENTS,
     LocalCommand,
-    command_reference,
     composing,
+    first_line,
     note_loaded,
     option_conditions,
     registered_commands,
     rule_asked,
     selected_command,
 )
+from alphalattice.interface.local_application.command_forms import command_parsers, declare_grammar
 from alphalattice.interface.local_application.failure_codes import (
     DOCUMENT_REFUSALS,
     LocalResearchClientError,
     OccupiedHost,
     WorkspaceAbsence,
+    host_contact_detail,
     host_contact_error,
     owner_failure_code,
     public_failure,
@@ -241,23 +242,44 @@ class _ParsedCall:
 _PARSED_CALL: ContextVar[_ParsedCall | None] = ContextVar("parsed_call", default=None)
 
 
+class _Help(argparse.HelpFormatter):
+    """A list of commands that says of each what one gets by it, then its flags."""
+
+    def _get_help_string(self, action: argparse.Action) -> str | None:
+        said = super()._get_help_string(action)
+        if said is None or not isinstance(action, argparse._SubParsersAction._ChoicesPseudoAction):
+            return said
+        name = f"{self._prog.removeprefix('alphalattice ')} {action.dest}"
+        if not (line := first_line(name, ANSWER_LANGUAGE.get()).replace("%", "%%")):
+            return said
+        return f"{line} {said.removeprefix(_purpose_of(name)).lstrip('. ')}"
+
+
 class _Parser(argparse.ArgumentParser):
     """Report parsing failures as INVALID_INPUT with exit status 1.
 
     Argparse's own exit status 2 would look like an owner's refusal.
     """
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **{"formatter_class": _Help, **kwargs})
+
     def format_help(self) -> str:
+        name, language = self.prog.removeprefix("alphalattice "), ANSWER_LANGUAGE.get()
         rendered = super().format_help()
-        name = self.prog.removeprefix("alphalattice ")
         if " " not in name or not self.prog.startswith("alphalattice "):
             return rendered
-        language = ANSWER_LANGUAGE.get()
+        if line := first_line(name, language):
+            rendered = f"{textwrap.fill(line, 79)}\n\n{rendered}"
         conditions = [
             f"{', '.join(flags)} — {words}"
             for flags, words in option_conditions(name, command_table(), language).items()
         ]
-        guide = command_reference(name, language)
+        from alphalattice.interface.local_application.command_cards import (  # lazy: help alone
+            help_lines,
+        )
+
+        guide = help_lines(name, language)
         return (
             rendered
             if not (conditions or guide)
@@ -326,7 +348,7 @@ class _Parser(argparse.ArgumentParser):
         finally:
             _PARSED_CALL.reset(observation)
         name = self.prog.removeprefix("alphalattice ")
-        form = _call_form(observed.command if observed is not None else name)
+        form = _refused_form(observed.command if observed is not None else name)
         # What the parser found, its usage and the help that answers it, in the envelope where
         # an agent reads (the review's F5); stderr keeps argparse's own lines.
         print(
@@ -1299,20 +1321,6 @@ def _global_options(parser: argparse.ArgumentParser, *, anywhere: bool) -> None:
     )
 
 
-def command_parsers(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentParser]:
-    """Each command's own parser: an object's actions, and an object that runs without one."""
-    for action in parser._actions:
-        if isinstance(action, argparse._SubParsersAction):
-            for child in action.choices.values():
-                verbs = [
-                    one for one in child._actions if isinstance(one, argparse._SubParsersAction)
-                ]
-                if not any(one.required for one in verbs):
-                    yield child
-                if verbs:
-                    yield from command_parsers(child)
-
-
 def _own_needs(command: argparse.ArgumentParser, declared: str) -> list[str]:
     """What a client's own command needs: as its parser requires it, and as it is `declared`."""
 
@@ -2027,10 +2035,15 @@ def _demo(args: argparse.Namespace, started: float, *, line: Sequence[str]) -> i
 def _offline(args: argparse.Namespace, started: float) -> int:
     known = sorted(command_table()["fields"])
     # A command's words name its operations, each a branch of its schema.
-    named = " ".join(args.operation_name)
+    named = " ".join(" ".join(args.operation_name).split()).removeprefix("alphalattice ")
     commands = command_table()["commands"]
     args.operation_name = commands[named][0] if named in commands else named
-    if args.operation_name not in known:
+    from alphalattice.interface.local_application.command_cards import (  # lazy: a schema read
+        command_card,
+    )
+
+    card = command_card(named, whole=True, language=ANSWER_LANGUAGE.get())
+    if card is None and args.operation_name not in known:
         # The registry's nearest names, where argparse answered only READ_HELP.
         refusal = client_refusal("local_client.operation_unknown")
         print(
@@ -2051,7 +2064,11 @@ def _offline(args: argparse.Namespace, started: float) -> int:
             )
         )
         return EXIT_CODES[refusal.outcome]
-    body = command_schema(named) if named in commands else schema(args.operation_name)
+    body = {} if card is None else {"card": card}
+    if named in commands:
+        body |= command_schema(named)
+    elif card is None:
+        body = schema(args.operation_name)
     saved: dict[str, Any] = {}
     if args.output is not None:
         from alphalattice.interface.local_application import client  # lazy: write schema answer
@@ -2677,15 +2694,32 @@ def _same_line(line: Sequence[str], stdin: str | None) -> str:
     return join(argv, quoting, native=True)
 
 
-def _call_form(name: str | None) -> dict[str, Any]:
+def _purpose_of(name: str) -> str:
+    """What a command does, as its operations or its own registration declare it."""
+    table, (noun, _, verb) = command_table(), name.partition(" ")
+    if operations := table["commands"].get(name):
+        return " Or: ".join(dict.fromkeys(table["purposes"][op] for op in operations))
+    row = registered_commands().local.get((noun, verb))
+    return row.purpose if row else ""
+
+
+def _own_parser(parser: _Parser, args: argparse.Namespace) -> _Parser:
+    """The parser of the command a line named, which tells a fault found after the parse with its
+    own usage and card."""
+    prog = f"{parser.prog} {args.noun} {getattr(args, 'verb', '')}".strip()
+    own = next((one for one in command_parsers(parser) if one.prog == prog), parser)
+    return cast(_Parser, own)
+
+
+def _refused_form(name: str | None, given: Mapping[str, Any] | None = None) -> dict[str, Any]:
+    """What a line or a document whose form is refused is told of its command."""
     if not name or name == "alphalattice":
         return {}
-    parser = command_parser(frozenset({name.partition(" ")[0]}))
-    for command in command_parsers(parser):
-        if command.prog == f"{parser.prog} {name}":
-            fields = command_forms.fields_of(name, command)
-            return {"command_form": command_forms.command_form(name, fields, schema)}
-    return {}
+    from alphalattice.interface.local_application.command_cards import (  # lazy: a refused form
+        refused_form,
+    )
+
+    return refused_form(name, given)
 
 
 def _form_detail(detail: str, form: Mapping[str, Any]) -> str:
@@ -2713,7 +2747,7 @@ def _refused(
     holder: OccupiedHost = (
         error.occupied_host or {} if isinstance(error, LocalResearchClientError) else {}
     )
-    detail = str(worded(refusal.detail))
+    detail = host_contact_detail(holder, refusal.detail)
     recovery: dict[str, Any] = {}
     commands = getattr(error, "next_commands", None)
     if isinstance(error, LocalResearchClientError) and error.workspace_absence is not None:
@@ -2739,7 +2773,7 @@ def _refused(
         )
     observed = _PARSED_CALL.get()
     form = (
-        _call_form(observed.command if observed is not None else None)
+        _refused_form(observed.command if observed is not None else None)
         if code in DOCUMENT_REFUSALS
         else {}
     )
@@ -3387,7 +3421,9 @@ def _command(
             )
 
             invocation.agent_setup = agent_setup
-        return client.run(invocation)
+        # A step composes its requests, whose fields are none the caller wrote.
+        name = f"{args.noun} {getattr(args, 'verb', '')}".strip()
+        return client.run(invocation, document_form=lambda _composed: _refused_form(name))
     if getattr(args, "operations", None) in SCHEMA_OPERATIONS:
         _schema_params(args)
     whole = args.noun == "request"
@@ -3433,7 +3469,7 @@ def _command(
     return client.run(
         request,
         document_override=routed or _line_document(parser, args),
-        document_form=partial(_call_form, f"{args.noun} {getattr(args, 'verb', '')}".strip()),
+        document_form=partial(_refused_form, f"{args.noun} {getattr(args, 'verb', '')}".strip()),
         before_send=before,
         after_send=after,
     )
@@ -3493,6 +3529,7 @@ def _whole_request(
 
 def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], dict[str, Any]]:
     """The request an operation's parsed command line sends, read when the Host is found."""
+    parser = _own_parser(parser, args)
     operation = _operation(parser, args)
     required, allowed = _fields(operation)
     documents = [name for name in command_table()["primary"] if name in allowed]
@@ -3664,6 +3701,7 @@ def _operation(parser: _Parser, args: argparse.Namespace) -> str:
     or else the one whose instance the answer names (its Task, its plan); otherwise a usage
     error naming both ways.
     """
+    parser = _own_parser(parser, args)
     operations: tuple[str, ...] = args.operations
     if len(operations) == 1:
         return operations[0]
@@ -3827,5 +3865,7 @@ def _read_lead(
         print(json.dumps(observation), file=sys.stderr)  # noqa: TID251
     return None
 
+
+declare_grammar(command_parser, read_line)
 
 __all__ = ["CLIENT_COMMANDS", "OFFLINE_COMMANDS", "main", "schema"]

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.questions import AnalystReadLimit
 from alphalattice.interface.local_application.review_evidence import analyst_bundle_actions
 from alphalattice.protocols.actor_execution.bundles import (
@@ -21,11 +22,21 @@ TEST_SOURCE = "src/alphalattice/interface/local_application/review_evidence.py"
 
 
 @pytest.mark.proves("local_application.at_most_three_analysts")
-@pytest.mark.parametrize("count", [0, 2, 7])
-def test_analyst_dispatch_reads_one_whole_bundle_per_fresh_context(count: int) -> None:
+@pytest.mark.parametrize(
+    ("count", "session_var", "prefix"),
+    [
+        pytest.param(0, "CODEX_THREAD_ID", "spawn_agent(", id="no-bundles"),
+        pytest.param(2, "CODEX_THREAD_ID", "spawn_agent(", id="codex"),
+        pytest.param(7, "CLAUDE_CODE_SESSION_ID", "Agent(", id="claude-code"),
+    ],
+)
+def test_analyst_dispatch_reads_one_whole_bundle_per_fresh_context(
+    count: int, session_var: str, prefix: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Only nonempty dispatches start fresh Analysts, with each completion freeing a place."""
     chain = SimpleNamespace(send=lambda *_: {"status": "OK", "analyst_reads": "SUBAGENTS"})
     bundles = [{"files": [{"bytes": 100}]} for _ in range(count)]
+    monkeypatch.setattr(cli_invocation, "environment", lambda: {session_var: "review-session"})
 
     action = analyst_bundle_actions(chain, bundles, Path("review"))
 
@@ -36,11 +47,12 @@ def test_analyst_dispatch_reads_one_whole_bundle_per_fresh_context(count: int) -
         assert "at most 3" in detail and "as one finishes" in detail
         assert "analyst_packs" in detail and "one after another, each whole" in detail
         assert "each bundle's answer" in detail and "by its route" in detail
-        # As Claude Code runs them, in the background, each end waking the lead: its progress
-        # line rides the message that starts the next, so no turn exists only to talk.
-        assert "in the background" in detail and "in the foreground" not in detail
+        assert action["next_command"].startswith(prefix)
+        assert "Claude Code" not in detail and "spawn_agent" not in detail
         assert "progress line" in detail and "starts the next Analyst" in detail
         assert "all are in" in detail and "one line" in detail
+    else:
+        assert "next_command" not in action
 
 
 R22_BRIEF_TOKENS = (

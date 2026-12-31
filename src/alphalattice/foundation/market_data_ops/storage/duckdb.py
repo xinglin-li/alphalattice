@@ -113,6 +113,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     raw_bar_columns,
 )
 from alphalattice.foundation.market_data_ops.storage import (
+    corrections,
     listing_quality,
     market_snapshots,
     own_records,
@@ -649,6 +650,7 @@ def record_revisions(
 
 def _record_reapplications(
     connection: duckdb.DuckDBPyConnection,
+    database: Path,
     table: str,
     revision_ids: str,
     parameters: Sequence[object],
@@ -659,8 +661,10 @@ def _record_reapplications(
     which of a key's known transitions its writer reapplied most recently.
     """
     _ensure_market_journal(connection)
+    corrections.lay_back(connection, database, table, revision_ids, parameters)
     connection.execute(
-        f"UPDATE {table} SET reapplied_seq = nextval('market_delta_seq')"
+        f"UPDATE {market_snapshots.pending_table(database, table)}"
+        " SET reapplied_seq = nextval('market_delta_seq')"
         f" WHERE revision_id IN ({revision_ids})",
         parameters,
     )
@@ -3634,8 +3638,8 @@ class MarketDataRepository(WorkspaceRepository):
         ):
             return tuple(_read_market_records(reader, lambda row: CorporateActionEvent(*row)))
 
-    @staticmethod
     def _record_action_revision(
+        self,
         connection: duckdb.DuckDBPyConnection,
         event: CorporateActionEvent,
         *,
@@ -3655,12 +3659,14 @@ class MarketDataRepository(WorkspaceRepository):
                 "next_payload_hash": next_payload_hash,
             }
         )
+        target = market_snapshots.pending_table(self.path, "corporate_action_revision")
         appended = connection.execute(
-            """
-            INSERT INTO corporate_action_revision (
+            f"""
+            INSERT INTO {target} (
                 revision_id, listing_id, provider, effective_date, action_kind,
                 revision_kind, prior_payload_hash, next_payload_hash, observed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) SELECT * FROM (VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)) AS made(revision_id)
+            WHERE revision_id NOT IN (SELECT revision_id FROM corporate_action_revision)
             ON CONFLICT DO NOTHING
             RETURNING revision_id
             """,
@@ -3682,6 +3688,7 @@ class MarketDataRepository(WorkspaceRepository):
         else:
             _record_reapplications(
                 connection,
+                self.path,
                 "corporate_action_revision",
                 "SELECT ?",
                 [revision_id],
@@ -3913,6 +3920,7 @@ class MarketDataRepository(WorkspaceRepository):
             ],
         )
         target = market_snapshots.pending_table(self.path, "corporate_action_current")
+        action_corrections = market_snapshots.pending_table(self.path, "corporate_action_revision")
         counts = []
         parts = []  # each observation's retractions, with its place and observed time
         for index, item in enumerate(observations):
@@ -3959,7 +3967,7 @@ class MarketDataRepository(WorkspaceRepository):
             with closing(
                 connection.sql(
                     f"""
-                    INSERT INTO corporate_action_revision (
+                    INSERT INTO {action_corrections} (
                         revision_id, listing_id, provider, effective_date, action_kind,
                         revision_kind, prior_payload_hash, next_payload_hash, observed_at
                     )
@@ -3967,6 +3975,7 @@ class MarketDataRepository(WorkspaceRepository):
                            effective_date, action_kind, 'RETRACTED', payload_hash, NULL,
                            observed_at
                     FROM {revisions}
+                    WHERE revision_id NOT IN (SELECT revision_id FROM corporate_action_revision)
                     ORDER BY item, effective_date, action_kind
                     ON CONFLICT DO NOTHING
                     RETURNING revision_id, observed_at
@@ -3991,6 +4000,7 @@ class MarketDataRepository(WorkspaceRepository):
                 ) as written:
                     _record_reapplications(
                         connection,
+                        self.path,
                         "corporate_action_revision",
                         f"SELECT revision_id FROM {revisions}"
                         f" ANTI JOIN {written} USING (revision_id)",
@@ -4431,6 +4441,7 @@ class MarketDataRepository(WorkspaceRepository):
                             ):
                                 counts[index]["corrected"] = int(corrected)
                         revisions = "unrebased_raw_bar_revisions"  # each id, hashed once
+                        bar_corrections = market_snapshots.pending_table(self.path, "bar_revision")
                         connection.register(
                             revisions,
                             sql_row_hashes(
@@ -4444,7 +4455,7 @@ class MarketDataRepository(WorkspaceRepository):
                         with closing(
                             connection.sql(
                                 f"""
-                                INSERT INTO bar_revision (
+                                INSERT INTO {bar_corrections} (
                                     revision_id, listing_id, provider, session_date,
                                     prior_payload_hash, next_payload_hash, observed_at, reason
                                 )
@@ -4454,6 +4465,7 @@ class MarketDataRepository(WorkspaceRepository):
                                        CASE WHEN session_date = settled THEN '{SETTLED_BAR}'
                                             ELSE 'provider_fact_correction' END
                                 FROM {revisions} JOIN {times} USING (item)
+                                WHERE revision_id NOT IN (SELECT revision_id FROM bar_revision)
                                 ORDER BY item, listing_id, provider, session_date
                                 ON CONFLICT DO NOTHING
                                 RETURNING revision_id, observed_at
@@ -4478,6 +4490,7 @@ class MarketDataRepository(WorkspaceRepository):
                             ) as written:
                                 _record_reapplications(
                                     connection,
+                                    self.path,
                                     "bar_revision",
                                     f"SELECT revision_id FROM {revisions}"
                                     f" ANTI JOIN {written} USING (revision_id)",

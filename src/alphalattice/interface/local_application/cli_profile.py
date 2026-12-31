@@ -102,6 +102,11 @@ def option_conditions(
     return {tuple(flags): guide["options"][need][language] for need, flags in rules.items()}
 
 
+def when_words(guide: Mapping[str, Any], language: Language) -> str:
+    """When a command is the one, at length, under its reader's label."""
+    return f"{'Use it' if language == 'en' else '适用情形'} — {guide['when'][language]}"
+
+
 def reference_words(guide: Mapping[str, Any], language: Language) -> list[str]:
     """Project the command's guidance in the reader's language."""
     headings = (
@@ -128,16 +133,19 @@ def answer_excerpt(command: str, language: Language) -> str:
     return f"{heading} — {json.dumps(answer, ensure_ascii=False)}"
 
 
-def command_reference(command: str, language: Language) -> list[str]:
-    """Read the command's example only for a reader who asks for its guidance."""
-    guide = runtime_json(REQUESTS_RESOURCE)["commands"].get(command, {}).get("reference")
-    if guide is None:
-        return []
-    return [
-        *reference_words(guide, language),
-        example_line(guide, language),
-        answer_excerpt(command, language),
-    ]
+def first_line(name: str, language: Language) -> str:
+    """What one gets by a command, in a sentence; empty for a command that declares none."""
+    row = runtime_json(REQUESTS_RESOURCE)["commands"].get(name, {})
+    said: str = row.get("line", {}).get(language, "")
+    return said
+
+
+def guidance(name: str, language: Language) -> list[str]:
+    """When another command is the one and what comes next, each under its reader's label."""
+    row = runtime_json(REQUESTS_RESOURCE)["commands"].get(name, {})
+    labels = {"en": ("Other cases", "Next"), "zh": ("其他情形", "后续步骤")}[language]
+    parts = zip(labels, ("instead", "next"), strict=True)
+    return [f"{label} — {row[part][language]}" for label, part in parts if part in row]
 
 
 class LocalCommand(NamedTuple):

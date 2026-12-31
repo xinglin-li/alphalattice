@@ -691,6 +691,12 @@
       "layer": "contract",
       "seconds": 8
     },
+    "architecture.a_command_changes_with_its_page": {
+      "description": "A command, an option or a value it takes could change while the pages that teach it still said the old one.",
+      "owner": "devtools.architecture",
+      "layer": "contract",
+      "seconds": 3
+    },
     "architecture.a_command_has_the_sentences_said_for_it": {
       "description": "A command without the sentences a person says for it could never be found by one, so it is refused by name.",
       "owner": "devtools.architecture",
@@ -780,6 +786,12 @@
       "owner": "devtools.architecture",
       "layer": "unit",
       "seconds": 1
+    },
+    "architecture.a_users_page_never_grows_worse": {
+      "description": "A page a user reads could take on names of the code, words of our inside, walls of text or lines no phone shows, or lose its other language, and nothing would say so.",
+      "owner": "devtools.architecture",
+      "layer": "contract",
+      "seconds": 3
     },
     "architecture.a_wait_ends_on_its_owners_event": {
       "description": "If code or a script waited on an Event nothing sets, or sampled state between pauses where an owner could signal it, a stop or a start would come late or never.",
@@ -6187,6 +6199,12 @@
       "seconds": 15,
       "lower_layer": "The reason crosses the real CLI, its Host's route and the log's own file."
     },
+    "local_application.a_refused_form_is_answered_with_its_card": {
+      "description": "If a call refused for its form were not told its field at fault and a call that passes, or an agent's own word were read as a yes, an agent would err again or answer for the person.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_refused_line_is_told_by_our_names_alone": {
       "description": "If a line the parser refuses told its log what was typed, a private word would be kept.",
       "owner": "alphalattice.interface.local_application",
@@ -7279,11 +7297,24 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_correction_is_read_from_the_log_as_its_table_held_it": {
+      "description": "A correction of a bar or an action that the log holds is read back with every column its table had, and with the number of the last time it was made again.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.a_failed_company_is_tried_within_its_attempts": {
       "description": "If a company whose source failed were asked past its attempts, or twice for one wait, a source that is down would be asked for it without end.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
+    },
+    "market_data_ops.a_frozen_input_keeps_its_hash_as_its_corrections_move": {
+      "description": "A research input frozen from a workspace whose corrections stand in its own tables has the same content hash as one frozen after they stand on the log alone, with and without a correction that was made again.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The hash is of a real DuckDB file frozen from a published workspace, which no unit seam observes."
     },
     "market_data_ops.a_held_companys_older_prices_stand_beside_the_workspaces": {
       "description": "If the prices from before a workspace's first session were written among its own, or kept on another basis after a split, a past day or a judged strategy would be wrong.",
@@ -11000,6 +11031,13 @@
       "layer": "integration",
       "seconds": 4,
       "lower_layer": "The holder runs concurrent scoring and heartbeat work through the real workspace log."
+    },
+    "product_host.serve_alone_makes_its_own_two_folders": {
+      "description": "`alphalattice serve` typed alone makes its workspace and data folder where no workspace is near, and is left as typed near one, so nobody's research starts twice by accident.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The rule reads real folders and the process's own data root through the entry's composition, which a unit may not import across the layer contract."
     },
     "product_host.storage_cleanup_takes_only_confirmed_eligible_targets": {
       "description": "A storage cleanup takes only a person's confirmation of its eligible targets, never a research input, a forged target or a redirected path.",

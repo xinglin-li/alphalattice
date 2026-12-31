@@ -521,10 +521,16 @@ def _assert_strategy_build_after_host_loss(
             assert len(reads) > 2
 
 
-def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypatch) -> None:
+@pytest.mark.parametrize("resumed", (False, True), ids=("known-in-admission", "resumed-task"))
+def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(
+    monkeypatch, tmp_path, capsys, resumed
+) -> None:
     """requirement (GY2, WK): an incident the Supervisor opens while a Task runs wakes the agent
     following it; one open when the follow began is not news."""
 
+    if resumed:
+        _a_resumed_run_waits_past_the_incident_of_its_previous_stop(tmp_path, monkeypatch, capsys)
+        return
     task_id = str(uuid4())
     old = {"key": "a" * 64, "code": "task_runtime.work_stalled"}
     new = {"key": "b" * 64, "code": "task_runtime.liveness_stale"}
@@ -540,6 +546,36 @@ def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(monkeypat
     final = client_module._follow(stub, admitted, None)  # type: ignore[arg-type]
     assert final["wait_event"]["event"] == "INCIDENT" and final["incident"] == new
     assert len(stub.sent) == 2
+
+
+def _a_resumed_run_waits_past_the_incident_of_its_previous_stop(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    """A pre-admission incident is already known and a later incident still ends the wait."""
+    task = str(uuid4())
+    run_at = datetime(2026, 8, 10, 9, tzinfo=UTC)
+    old = {"key": "a" * 64, "detected_at": (run_at - timedelta(seconds=2)).isoformat()}
+    new = {"key": "b" * 64, "detected_at": (run_at + timedelta(seconds=2)).isoformat()}
+    running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task}
+    host = _Admitting(
+        {**running, "status": "JOINED"},
+        [{**running, "incident": old}, {**running, "incident": new}],
+        tmp_path,
+    )
+    monkeypatch.setattr(client_module, "LocalResearchClient", lambda *_a, **_k: host)
+    monkeypatch.setattr(client_module, "utc_now", lambda: run_at)
+    request = tmp_path / "resume.json"
+    request.write_text(json.dumps({"operation": "RUN", "task_id": task}), encoding="utf-8")
+
+    main(
+        ["--workspace", str(tmp_path), "request", "--file", str(request), "--wait"],
+        serve=lambda _: pytest.fail("no serve"),
+    )
+
+    final = json.loads(capsys.readouterr().out)["data"]
+    assert final["wait_event"]["event"] == "INCIDENT"
+    assert final["incident"] == new
+    assert len(host.sent) == 3
 
 
 def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys) -> None:

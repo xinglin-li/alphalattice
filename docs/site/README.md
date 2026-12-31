@@ -30,7 +30,7 @@ Read every page at a phone's widths. A word outside its box is refused by its pa
 node docs/boxes.cjs <output>/site
 ```
 
-`functions.yml` names each function's page, code, test and version. The build refuses a function
+`functions.yml` names each function's page, commands, code, test and version. The build refuses a function
 of the overview without a row, and a row whose page, code, test or version is gone.
 
 The pictures come from the public example alone. Take them again after the Workbench or the
@@ -51,3 +51,19 @@ If Chinese characters are added or removed, the generator writes the updated
 --text-file=<output>/noto-docs-glyphs.txt` and the same Noto Sans SC Regular and Medium sources.
 Keep the resulting WOFF2 faces and character list together in `theme/assets`. The font licence
 is in that directory.
+
+## What a page for users is held to
+
+Every page is for users unless `config/registries/user-pages.json` lists it as a developers' page. A
+commit is refused where such a page gains a name with an underscore, a code line past 110 characters,
+a paragraph past 95 words or 260 Chinese characters, or a word of our inside; where it has no twin,
+or its twin changed two weeks before it; and where a function's page opens with no sentence a person
+says. What stood before is a count for each page, and it only falls:
+
+```text
+python -m devtools.architecture.user_pages           # what stands above a page's count
+python -m devtools.architecture.user_pages --write   # lower the counts after a repair
+```
+
+A command that `functions.yml` names changes together with its page in both languages. Where no page
+has to move, `--write --why "<one line>"` keeps the reason.

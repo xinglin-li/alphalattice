@@ -1,0 +1,177 @@
+"""The users' pages against their ceiling, and each way a page or its register can go wrong."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from devtools.architecture import user_pages
+
+TEST_SOURCE = "src/devtools/architecture/user_pages.py"
+TEST_SCOPE = "whole-tree"
+ROOT = Path(__file__).resolve().parents[2]
+WORDS = {"receipt": "the record of it", "orchestrat*": "run in order"}
+
+
+@pytest.mark.proves("architecture.a_users_page_never_grows_worse")
+def test_no_page_a_user_reads_is_worse_than_its_ceiling() -> None:
+    """Every fault that stands is counted, and one that was repaired is counted no more."""
+    held, rows = user_pages.ledger(ROOT), user_pages.found(ROOT)
+    assert user_pages.worse(held["ceiling"], rows, held["words"]) == []
+    assert user_pages.lowered(held["ceiling"], rows) == held["ceiling"], (
+        "a page is better than its ceiling: python -m devtools.architecture.user_pages --write"
+    )
+
+
+@pytest.mark.proves("architecture.a_command_changes_with_its_page")
+def test_each_command_is_as_its_page_was_last_read_against() -> None:
+    """A command, an option or a value that changed names the pages that tell it."""
+    held = user_pages.ledger(ROOT)["commands"]
+    now = user_pages.commands(ROOT)
+    assert user_pages.untold(ROOT, held, now) == []
+    changed = user_pages.untold(ROOT, held, now | {"analyze compare": "names! since until"})
+    assert len(changed) == 1
+    for said in ("until", "prose/en/ask/compare.md", "prose/zh/ask/compare.md", "--why"):
+        assert said in changed[0]
+
+
+@pytest.mark.proves("architecture.a_users_page_never_grows_worse")
+@pytest.mark.parametrize(
+    ("text", "tongue", "kind", "line"),
+    [
+        pytest.param(
+            "a\n\n```text\nshort\n" + "x" * 111 + "\n```\n", "en", "code", 5, id="long-code"
+        ),
+        pytest.param("a\n\n```text\n" + "x" * 110 + "\n```\n", "en", None, 0, id="code-that-fits"),
+        pytest.param("one\nthe `max_wait` field\n", "en", "name", 2, id="a-name"),
+        pytest.param(
+            "Run `alphalattice data take --rows_from x`.\n", "en", None, 0, id="a-typed-line"
+        ),
+        pytest.param(
+            "```python\nrows_from = 1\n```\n[a](b_c.md)\n", "en", None, 0, id="in-code-or-a-link"
+        ),
+        pytest.param("a\n\n" + "word " * 96, "en", "wall", 3, id="a-wall"),
+        pytest.param("- " + "word " * 96, "en", None, 0, id="a-list-is-no-wall"),
+        pytest.param("字" * 261, "zh", "wall", 1, id="a-chinese-wall"),
+        pytest.param("字" * 260, "zh", None, 0, id="chinese-that-fits"),
+        pytest.param("two\nReceipts of it\n", "en", "inside", 2, id="our-word"),
+        pytest.param("it is orchestrated\n", "en", "inside", 1, id="our-words-family"),
+        pytest.param("a receipted bill\n", "en", None, 0, id="another-word"),
+        pytest.param("---\ntitle: receipt\n---\nplain\n", "en", None, 0, id="the-front-matter"),
+    ],
+)
+def test_each_fault_of_a_text_is_found_on_its_line(text, tongue, kind, line) -> None:
+    """A phone's width, a name, a wall and a word of our inside, each beside one that is none."""
+    found = [(kind, line) for kind, _, line in user_pages.faults(text, tongue, WORDS)]
+    assert found == ([] if kind is None else [(kind, line)])
+
+
+@pytest.mark.proves("architecture.a_users_page_never_grows_worse")
+def test_a_page_without_its_twin_its_sentence_or_its_time_is_found(tmp_path, monkeypatch) -> None:
+    """A function's page has the sentence that asks for it, and both languages move together."""
+    register = {"developers": ["docs/public-source/makers.md"], "words": {"en": WORDS, "zh": {}}}
+    prose = "docs/site/prose"
+    asks = "# T\n\n```text\nDo it?\n```\n"
+    files = {
+        user_pages.LEDGER: json.dumps(register),
+        user_pages.FUNCTIONS: "f:\n  page: ask/f.md\n  commands: []\n",
+        user_pages.NAVIGATION: "".join(
+            f'[[pages]]\npath = "{path}"\nkind = "prose"\n' for path in ("ask/f.md", "ask/late.md")
+        ),
+        "README.md": "a receipt\n",
+        "README.zh-CN.md": "a\n",
+        "docs/public-source/makers.md": "a_name\n",
+        f"{prose}/en/ask/f.md": asks,
+        f"{prose}/zh/ask/f.md": "# T\n\n## Later\n\n```text\nDo it?\n```\n",
+        f"{prose}/en/ask/late.md": "a\n",
+        f"{prose}/zh/ask/late.md": "a\n",
+        f"{prose}/en/ask/one.md": "a\n",
+    }
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text, encoding="utf-8")
+    late = f"{prose}/en/ask/late.md"
+    monkeypatch.setattr(user_pages, "behind", lambda *_: {late})
+    rows = user_pages.found(tmp_path)
+    assert rows == [
+        ("README.md", "inside", "receipt", 1),
+        (late, "behind", "", 1),
+        (f"{prose}/en/ask/one.md", "alone", "", 1),
+        (f"{prose}/zh/ask/f.md", "sentence", "", 1),
+    ]
+    told = user_pages.worse({}, rows, register["words"])
+    assert told[0].startswith("README.md:1: ") and 'write "the record of it"' in told[0]
+    assert len(told) == 4 and all(user_pages.ASK_FIRST in line for line in told)
+    assert user_pages.worse(user_pages.counted(rows), rows, register["words"]) == []
+
+
+@pytest.mark.proves("architecture.a_users_page_never_grows_worse")
+@pytest.mark.parametrize(
+    ("moved", "ages", "late"),
+    [
+        pytest.param(["en"], {"en": 1, "zh": 16}, {"en"}, id="its-twin-stood-still"),
+        pytest.param(["en"], {"en": 13, "zh": 15}, set(), id="days-apart-only"),
+        pytest.param(["en", "zh"], {"en": 1, "zh": 13}, set(), id="both-moved"),
+        pytest.param([], {"en": 20, "zh": 40}, set(), id="found-when-it-was-written"),
+        pytest.param(["en*"], {"en": 30, "zh": 15}, {"en"}, id="changed-here-and-now"),
+        pytest.param(None, {}, set(), id="no-history"),
+    ],
+)
+def test_a_page_is_behind_by_the_days_between_two_commits(monkeypatch, moved, ages, late) -> None:
+    """The time between the two changes counts, never the day the check runs."""
+
+    def git(argv, **_):
+        words, out = argv[1:], ""
+        if words[0] == "rev-list":
+            out = "" if moved is None else "old"
+        elif words[0] == "diff":
+            out = "\n".join(p.strip("*") for p in moved if words[2] == "old" or p.endswith("*"))
+        elif words[0] == "log":
+            out = str(int(user_pages.time.time()) - ages[words[-1]] * 24 * 3600)
+        else:
+            out = words[-1]
+        return subprocess.CompletedProcess(argv, 0, out, "")
+
+    monkeypatch.setattr(user_pages.subprocess, "run", git)
+    assert user_pages.behind(ROOT, {"en": "zh", "zh": "en"}) == late
+
+
+def _held(count: int, command: str = "names!", why: str = "") -> dict[str, object]:
+    ceiling = {"a.md": {"inside": {"receipt": count}}} if count else {}
+    return {"ceiling": ceiling, "commands": {"x y": command}, "why": {"x y": why} if why else {}}
+
+
+@pytest.mark.proves("architecture.a_command_changes_with_its_page")
+@pytest.mark.parametrize(
+    ("before", "after", "changed", "says"),
+    [
+        pytest.param(_held(2), _held(1), [], None, id="a-count-falls"),
+        pytest.param(_held(1), _held(2), [], "rose from 1 to 2", id="a-count-rises"),
+        pytest.param(_held(0), _held(1), [], "rose from 0 to 1", id="a-new-page-is-not-clean"),
+        pytest.param(_held(0), _held(0, "names"), [], "en.md and zh.md", id="no-page-moved"),
+        pytest.param(
+            _held(0), _held(0, "names"), ["en.md"], "`x y` changed and zh.md", id="one-language"
+        ),
+        pytest.param(_held(0), _held(0, "names"), ["en.md", "zh.md"], None, id="both-pages-moved"),
+        pytest.param(_held(0), _held(0, "names", "a default"), [], None, id="it-says-why"),
+        pytest.param(
+            _held(0, why="old"), _held(0, "names", "old"), [], "changed", id="an-older-why"
+        ),
+    ],
+)
+def test_the_register_only_falls_and_a_command_moves_with_its_page(before, after, changed, says):
+    """What a commit may do to the register, by itself and beside the pages it changes."""
+    found = user_pages.grew(before, after, {"x y": ["en.md", "zh.md"]}, changed)
+    assert len(found) == (says is not None)
+    assert says is None or says in found[0]
+
+
+@pytest.mark.proves("architecture.a_users_page_never_grows_worse")
+def test_a_repaired_page_lowers_its_ceiling_and_a_worse_one_raises_none() -> None:
+    """What `--write` keeps: the smaller of what was held and what stands."""
+    held = {"a.md": {"name": {"x_y": 3, "z_z": 1}}, "gone.md": {"alone": {"": 1}}}
+    rows = [("a.md", "name", "x_y", 1), ("a.md", "name", "new_one", 2)]
+    assert user_pages.lowered(held, rows) == {"a.md": {"name": {"x_y": 1}}}

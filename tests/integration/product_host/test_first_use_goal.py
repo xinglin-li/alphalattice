@@ -529,7 +529,10 @@ def test_sec_source_consent_is_the_persons_outside_a_first_use(
                 assert code == 0, (label, answer)
                 assert granted is not None
                 assert answer["consent"] == granted["consent"]
-                assert answer["detail"] == worded("evidence_review.consent_in_force")
+                assert answer["detail"] == worded(
+                    "evidence_review.consent_in_force_since",
+                    slots={"at": granted["consent"]["granted_at"]},
+                )
                 install = answer["next_requests"]["install"]
                 assert install["operation"] == "EVIDENCE_INSTALL"
                 assert shlex.split(install["evidence_setup"]) == offered
@@ -640,9 +643,10 @@ def test_a_first_use_never_raises_the_persons_sec_consent(live: Any, tmp_path: P
     command = ("evidence-consent", "set", "--per-issuer", "3", "--bytes", "3000000000", *RELAY)
     code, repeated = _cli(live, *command)
     assert code == 0 and repeated["consent"] == relayed["consent"], repeated
+    granted_at = relayed["consent"]["granted_at"]
     assert (
         repeated["detail"]
-        == "The person's standing SEC consent is already in force at this budget."
+        == f"The person's SEC consent at this budget has stood since {granted_at}."
     )
     assert relayed["detail"] == "The workspace's SEC consent was recorded at this budget."
     replacement = live.operations.execute(
@@ -689,7 +693,9 @@ def test_the_daily_yes_gives_the_sec_budget_its_question_names(live: Any) -> Non
     assert code == 0, answer
     assert consent() == {**standing, "actor": "HUMAN", "granted_at": answer["set_by"]["at"]}
     code, answer = _cli(live, *ask_again)
-    assert code == 0 and answer["detail"] == worded("evidence_review.consent_in_force"), answer
+    assert code == 0 and answer["detail"] == worded(
+        "evidence_review.consent_in_force_since", slots={"at": consent()["granted_at"]}
+    ), answer
     # A larger budget the person gave is left as it is.
     live.operations.execute(
         Request(operation="EVIDENCE_CONSENT_SET", evidence_documents_per_issuer=5), caller="HUMAN"

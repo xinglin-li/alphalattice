@@ -26,6 +26,10 @@
    ]
   },
   "activity recent": {
+   "line": {
+    "en": "Shows what has been done here lately, by whom and for which piece of work.",
+    "zh": "列出最近在这里做过的事：由谁做的，属于哪项工作。"
+   },
    "en": [
     "What did the agent ask for lately, and in which session?",
     "Show the latest requests, grouped by the agent's conversation.",
@@ -35,7 +39,12 @@
     "最近都让系统做了哪些事，按对话分开看看。",
     "把最新的请求按对话和目标分组列出来。",
     "最近发出去的请求有哪些？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "limit": 20
+    }
+   }
   },
   "activity refusals": {
    "en": [
@@ -50,6 +59,10 @@
    ]
   },
   "activity wait": {
+   "line": {
+    "en": "Waits until a running piece of work ends or needs an answer, then returns at once.",
+    "zh": "等待一项正在运行的工作，结束或需要处理时立即返回。"
+   },
    "en": [
     "Tell me when that run has finished or needs me.",
     "Hold on until the current job ends or asks for my input.",
@@ -59,7 +72,16 @@
     "等这次任务跑完或需要我的时候再告诉我。",
     "先等着，任务结束或要我拍板再说。",
     "别急，等这个活干完或者要我决定了再回来。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   },
+   "next": {
+    "en": "Read the work with `task show`.",
+    "zh": "用 `task show` 查看这项工作。"
+   }
   },
   "analyst-reads set": {
    "en": [
@@ -86,6 +108,10 @@
    ]
   },
   "analyze compare": {
+   "line": {
+    "en": "Says which of two or more stocks, funds or strategies did better over the same days, and whether the difference is real or could be chance.",
+    "zh": "比较几只股票、基金或策略在相同日期的表现，并判断差异是否显著。"
+   },
    "en": [
     "Which has been worth holding these three years, JPMorgan or Bank of America?",
     "Did my strategy really do better than the S&P 500?",
@@ -96,6 +122,19 @@
     "我的策略真的比标普 500 好吗？",
     "英伟达和特斯拉，谁的波动更大？"
    ],
+   "example": {
+    "fields": {
+     "names": [
+      "JPM",
+      "BAC"
+     ],
+     "since": "2023-12-22"
+    }
+   },
+   "instead": {
+    "en": "`analyze look` for one name alone.",
+    "zh": "只看一个名称时，用 `analyze look`。"
+   },
    "reference": {
     "when": {
      "en": "Compare returns and risk for several subjects on a shared period.",
@@ -122,6 +161,10 @@
    }
   },
   "analyze foretell": {
+   "line": {
+    "en": "Gives the range a price may move in over the next day, week or month, and how often such ranges held in the past.",
+    "zh": "给出未来一天、一周或一个月内价格可能的波动范围，以及这类范围过去的命中率。"
+   },
    "en": [
     "Where might Apple trade tomorrow?",
     "How much could Nvidia move over the next month?",
@@ -132,6 +175,14 @@
     "英伟达下个月会波动多大？",
     "你上个月说的波动，估得准吗？"
    ],
+   "example": {
+    "fields": {
+     "names": [
+      "AAPL"
+     ],
+     "ahead": "week"
+    }
+   },
    "reference": {
     "when": {
      "en": "Measure what the workspace can support about a named subject’s forward returns.",
@@ -157,6 +208,10 @@
    }
   },
   "analyze gap": {
+   "line": {
+    "en": "Says whether two prices that have moved apart tend to come back together, and how long that took before.",
+    "zh": "判断两只证券的价格拉开之后是否倾向于重新接近，以及过去用了多久。"
+   },
    "en": [
     "Do two stocks come back together after the spread between them widens, as in pairs trading?",
     "How long does the gap between KO and PEP take to halve?",
@@ -166,9 +221,25 @@
     "两只股票的价差拉大之后还会收敛吗？这是配对交易的前提。",
     "KO 和 PEP 的价差通常多久会缩小一半？",
     "按照原来的比例，GLD 和 IAU 的价差后来还会收敛吗？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "pair": [
+      "KO",
+      "PEP"
+     ]
+    }
+   },
+   "instead": {
+    "en": "`analyze compare` for which of the two did better.",
+    "zh": "想知道哪一只表现更好，用 `analyze compare`。"
+   }
   },
   "analyze look": {
+   "line": {
+    "en": "Shows how a stock, a fund or a strategy at work has done: its return, its ups and downs and its deepest fall.",
+    "zh": "查看一只股票、基金或在用策略的历史表现：收益、波动和最大回撤。"
+   },
    "en": [
     "How much is Nvidia up this year?",
     "If I had put $10,000 in Microsoft three months ago, what is it worth?",
@@ -179,6 +250,18 @@
     "三个月前买一万美元微软，现在值多少？",
     "英伟达最近的波动比平时大吗？"
    ],
+   "example": {
+    "fields": {
+     "names": [
+      "NVDA"
+     ],
+     "since": "2025-12-24"
+    }
+   },
+   "instead": {
+    "en": "`analyze compare` to say which of several is better.",
+    "zh": "要判断几个中哪个更好，用 `analyze compare`。"
+   },
    "reference": {
     "when": {
      "en": "Inspect a share’s returns and recent price movement.",
@@ -203,6 +286,10 @@
    }
   },
   "analyze relate": {
+   "line": {
+    "en": "Says what a stock moves with, the whole market or its sector, how strongly, and whether that has changed lately.",
+    "zh": "说明一只股票跟随大盘还是所属行业波动、程度如何，以及近期有无变化。"
+   },
    "en": [
     "Does Exxon follow the market or the energy industry?",
     "How much does Nvidia fall on the market's worst days?",
@@ -213,6 +300,13 @@
     "大盘大跌的那几天，英伟达平均跌多少？",
     "苹果和大盘的走势有多一致？"
    ],
+   "example": {
+    "fields": {
+     "names": [
+      "XOM"
+     ]
+    }
+   },
    "reference": {
     "when": {
      "en": "Check how daily returns have moved together.",
@@ -237,6 +331,10 @@
    }
   },
   "analyze table": {
+   "line": {
+    "en": "Works out a question over many stocks at once: makes a column, sorts by it, and says what came after and whether chance would explain it.",
+    "zh": "一次计算许多股票：生成一列数据，按它分组，说明之后的收益如何，以及能否用随机波动解释。"
+   },
    "en": [
     "Which stocks fell out of this comparison, and which industry fills the highest score group?",
     "Did last month's losers bounce back in weak markets too?",
@@ -247,6 +345,34 @@
     "上个月跌得最狠的股票，在弱市也会反弹吗？",
     "这五家银行里，哪一家的走势通常领先？"
    ],
+   "example": {
+    "fields": {
+     "rows_from": "SELECT day, symbol, sector, total_return FROM price",
+     "steps": [
+      {
+       "do": "transform",
+       "new": {
+        "past": "ts_sum(log(1 + total_return), 21)"
+       }
+      },
+      {
+       "do": "sort",
+       "by": "past",
+       "outcome": "after_21",
+       "groups": 10
+      }
+     ],
+     "save_as": "losers"
+    }
+   },
+   "instead": {
+    "en": "`data ask` for a plain query; `strategy judge` for a rule to be held.",
+    "zh": "只查询数据用 `data ask`；检验一条持仓规则用 `strategy judge`。"
+   },
+   "next": {
+    "en": "Go on from the saved table by its name.",
+    "zh": "可用保存的表名继续计算。"
+   },
    "reference": {
     "when": {
      "en": "Run a sequence of analysis steps on dated rows.",
@@ -271,6 +397,10 @@
    }
   },
   "answer show": {
+   "line": {
+    "en": "Reads an answer that was saved to a file, whole or one part of it.",
+    "zh": "读取已存成文件的回答，可读全文，也可只读其中一部分。"
+   },
    "en": [
     "Open the full saved answer here on this machine.",
     "Show me the whole text of that saved answer, offline.",
@@ -280,9 +410,19 @@
     "把保存好的完整回答在本机打开给我看。",
     "离线把那份回答的全文调出来看看。",
     "能把完整回答看一遍，再存一份副本吗？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "saved_answer": "output/answer.json",
+     "list_sections": true
+    }
+   }
   },
   "automation set": {
+   "line": {
+    "en": "Turns the daily update of the strategies at work on or off.",
+    "zh": "开启或关闭在用策略的每日更新。"
+   },
    "en": [
     "Update this strategy every day by itself.",
     "Stop the automatic daily updates.",
@@ -292,9 +432,29 @@
     "以后每天自动更新这个策略。",
     "别再每天自动更新了。",
     "这个组合按一百万美元算资金，看流动性够不够。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "automation_enabled": false,
+     "automation_package_ids": [
+      "strongest-twenty-f7f044115561"
+     ],
+     "person_confirmation": {
+      "words": "<their words>",
+      "question": "Shall I turn the daily update off?"
+     }
+    }
+   },
+   "next": {
+    "en": "Read it back with `automation show`.",
+    "zh": "用 `automation show` 核对。"
+   }
   },
   "automation show": {
+   "line": {
+    "en": "Says whether the strategies at work are updated each day, which ones, and when the next update is due.",
+    "zh": "说明是否开启每日更新、包括哪些策略，以及下次更新的时间。"
+   },
    "en": [
     "Is the daily update on, and when does it run next?",
     "Which strategies update by themselves?",
@@ -304,7 +464,10 @@
     "每天的自动更新开着吗，下次什么时候跑？",
     "哪些策略会自己更新？",
     "今天的自动更新跑了没有？"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   }
   },
   "backup list": {
    "en": [
@@ -355,6 +518,10 @@
    ]
   },
   "book export": {
+   "line": {
+    "en": "Puts a date's positions, how they compare, their risk and their review into one report file.",
+    "zh": "把某一天的持仓、对比、风险和复核结果合成一份报告文件。"
+   },
    "en": [
     "Export the delivery report for this portfolio.",
     "Give me the report for this book, with its comparison and review.",
@@ -364,9 +531,20 @@
     "把这个组合的交付报告导出来。",
     "这组合的报告，连同对比和审查一起给我。",
     "把组合的最终报告存成文件给我。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "update_task_id": "01a2bfb2-020",
+     "update_publication_hash": "blake3:4109b7592132",
+     "position_basis": "OBSERVED_RESEARCH_ENTRY"
+    }
+   }
   },
   "bundle prepare": {
+   "line": {
+    "en": "Writes the folder of material that one specialist reads, an analyst or the risk officer for example, and says where the answer goes.",
+    "zh": "为一位专家（例如分析师或首席风险官）写好要读的材料文件夹，并说明答案写在哪里。"
+   },
    "en": [
     "Prepare the bundle for the specialist, and tell me where to put the answer.",
     "Build the complete package for the analyst in its own folder.",
@@ -376,9 +554,24 @@
     "把专员的材料包准备好，告诉我答案放哪。",
     "给分析师把材料包整理到它自己的文件夹里。",
     "把分析师的材料包备齐，答案文件名告诉我。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "agent_role": "CRO",
+     "bundle_directory": "output/review/cro",
+     "update_task_id": "01a2bfb2-020"
+    }
+   },
+   "next": {
+    "en": "Give the folder to that specialist, then `bundle submit`.",
+    "zh": "把文件夹交给该专家，完成后用 `bundle submit` 提交。"
+   }
   },
   "bundle submit": {
+   "line": {
+    "en": "Hands in a specialist's answer; it is accepted, or each thing to correct is named.",
+    "zh": "提交一位专家的答案：通过即被接受，否则逐条指出需要改正的地方。"
+   },
    "en": [
     "Send the analyst's answer in, and tell me if anything is wrong.",
     "Submit this answer to its bundle and check it.",
@@ -388,7 +581,20 @@
     "把分析师的回答交上去，有问题告诉我。",
     "这份回答提交进材料包，看看合不合格。",
     "专员的答复交上去，哪里不对列出来。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "bundle_directory": "output/review/cro",
+     "agent_answer": {
+      "findings": [],
+      "notes": "The material held no supported finding."
+     }
+    }
+   },
+   "instead": {
+    "en": "`review continue` to hand in every answer of a folder.",
+    "zh": "一次提交整个文件夹的答案，用 `review continue`。"
+   }
   },
   "calibration plan": {
    "en": [
@@ -463,6 +669,10 @@
    ]
   },
   "committee open": {
+   "line": {
+    "en": "Begins the investment committee's discussion of a date's positions, or shows the one already open.",
+    "zh": "就某一天的持仓召开投委会讨论，已在进行的则显示其进展。"
+   },
    "en": [
     "Open the investment committee on today's published positions.",
     "Convene the committee on this date's positions.",
@@ -472,9 +682,22 @@
     "拿今天公布的持仓把投委会开起来。",
     "就这个日期的仓位，召开一次投委会。",
     "现在哪个投委会开着，它在看什么？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "update_task_id": "01a2bfb2-020"
+    }
+   },
+   "next": {
+    "en": "Write each member's material with `bundle prepare`, then start that member.",
+    "zh": "用 `bundle prepare` 为每位委员写好材料，再启动该委员。"
+   }
   },
   "committee show": {
+   "line": {
+    "en": "Shows how far the committee's discussion is: who has spoken, what is disputed, and what was decided.",
+    "zh": "查看投委会讨论的进展：谁已发言、哪些有分歧、作出了哪些决定。"
+   },
    "en": [
     "What is the committee discussing, and who has said what?",
     "Why did the committee disagree about these positions?",
@@ -484,9 +707,22 @@
     "投委会现在在讨论什么，谁说了什么？",
     "投委会对这些持仓为什么有分歧？",
     "把我还没看的投委会发言给我看。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "update_task_id": "01a2bfb2-020"
+    }
+   },
+   "instead": {
+    "en": "`committee wait` to wait until something is for one member.",
+    "zh": "等待有内容需要某位委员处理时，用 `committee wait`。"
+   }
   },
   "committee submit": {
+   "line": {
+    "en": "Puts one member's message into the committee's discussion: a stance, a challenge, a reply, a ruling or the verdict.",
+    "zh": "在投委会讨论中提交一位委员的发言：立场、质疑、答复、裁定或最终结论。"
+   },
    "en": [
     "Send my view to the committee.",
     "Post this member's message to the committee's floor.",
@@ -496,7 +732,18 @@
     "把我的看法发给投委会。",
     "把这条意见交给投委会讨论。",
     "我的意见加到投委会的讨论里。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "update_task_id": "01a2bfb2-020",
+     "committee_role": "RISK",
+     "committee_key": "0123456789abcdef0123456789abcdef",
+     "committee_message": {
+      "kind": "PASS",
+      "text": "I have nothing to add."
+     }
+    }
+   }
   },
   "committee verdict": {
    "en": [
@@ -511,6 +758,10 @@
    ]
   },
   "committee wait": {
+   "line": {
+    "en": "Waits, as one member of the committee, until something in the discussion is for that member.",
+    "zh": "以一位委员的身份等待，直到讨论中有内容需要该委员处理。"
+   },
    "en": [
     "Wait until the committee asks me something or replies to my note.",
     "Hold my seat on the committee until someone addresses me.",
@@ -520,7 +771,15 @@
     "等投委会有话要跟我说，或者回复我的意见。",
     "我在投委会里等着，有人点名再叫我。",
     "投委会回我的话了再告诉我。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "update_task_id": "01a2bfb2-020",
+     "committee_role": "RISK",
+     "committee_key": "0123456789abcdef0123456789abcdef",
+     "committee_seen": 4
+    }
+   }
   },
   "cpu-budget set": {
    "en": [
@@ -571,6 +830,10 @@
    ]
   },
   "data ask": {
+   "line": {
+    "en": "Answers a question put to the prices, companies, lists and filings kept here, written as one SQL query.",
+    "zh": "用一条 SQL 查询本机保存的行情、公司、股票池和公告。"
+   },
    "en": [
     "Which sector did best this year?",
     "List the companies that fell more than ten percent last week.",
@@ -585,6 +848,10 @@
     "fields": {
      "experience_statement": "SELECT symbol, close FROM price WHERE day = DATE '2026-12-24' ORDER BY close DESC LIMIT 10"
     }
+   },
+   "instead": {
+    "en": "`data take` for more than 1,000 rows or a file.",
+    "zh": "超过 1,000 行或需要文件时，用 `data take`。"
    },
    "reference": {
     "when": {
@@ -609,6 +876,10 @@
    }
   },
   "data fetch": {
+   "line": {
+    "en": "Brings in the prices of up to 20 companies or funds that are on none of the lists kept here, and what the companies have reported.",
+    "zh": "获取本机股票池以外的公司或基金（每次最多 20 个）的行情，以及这些公司披露的数据。"
+   },
    "en": [
     "Get me the prices of RKLB, Rocket Lab, which is in none of my lists.",
     "Can you look at a fund or a new listing you have no prices for?",
@@ -626,9 +897,17 @@
       "SPY"
      ]
     }
+   },
+   "next": {
+    "en": "Ask about them with `analyze look` or `data ask`.",
+    "zh": "之后可用 `analyze look` 或 `data ask` 查询。"
    }
   },
   "data show": {
+   "line": {
+    "en": "Lists what data are kept here and can be asked about: each table, its columns, the days it covers and its size.",
+    "zh": "列出本机有哪些数据可以查询：每张表的列、覆盖的日期和行数。"
+   },
    "en": [
     "What prices and company data do we have, and from which day?",
     "Which tables can I ask a question of?",
@@ -639,6 +918,13 @@
     "能查询哪些数据表，各有哪些列？",
     "手上的股价更新到哪一天了？"
    ],
+   "example": {
+    "fields": {}
+   },
+   "next": {
+    "en": "Put a question with `data ask`.",
+    "zh": "用 `data ask` 查询。"
+   },
    "reference": {
     "when": {
      "en": "See which market views and columns the workspace offers.",
@@ -663,6 +949,10 @@
    }
   },
   "data take": {
+   "line": {
+    "en": "Writes the prices of the companies named, or a whole table of what is kept here, to a CSV or Parquet file.",
+    "zh": "把指定公司的行情，或本机保存的整张表，导出为 CSV 或 Parquet 文件。"
+   },
    "en": [
     "Give me every close of the S&P 500 for ten years in a file.",
     "Put all of Nvidia's daily prices into a spreadsheet.",
@@ -673,6 +963,17 @@
     "把英伟达每天的价格导出成表格。",
     "我自己的脚本要用整张行情表，不只是前一千行。"
    ],
+   "example": {
+    "fields": {
+     "table_names": "NVDA, Coca-Cola",
+     "table_fields": "close, volume",
+     "first_day": "2026-01-02"
+    }
+   },
+   "instead": {
+    "en": "`data ask` to read a few rows here.",
+    "zh": "只看少量结果时，用 `data ask`。"
+   },
    "reference": {
     "when": {
      "en": "Write a market-data query result to CSV or Parquet.",
@@ -755,6 +1056,10 @@
    ]
   },
   "decision answer": {
+   "line": {
+    "en": "Records what the person answered to a question that was waiting for them.",
+    "zh": "记录用户对一个待定问题的回答。"
+   },
    "en": [
     "Yes, approve that plugin, and go ahead.",
     "Here is my answer to your question: go with the first option.",
@@ -774,9 +1079,17 @@
       "question": "May AlphaLattice turn on this plugin?"
      }
     }
+   },
+   "instead": {
+    "en": "`decision list` for the questions that wait.",
+    "zh": "查看待回答的问题，用 `decision list`。"
    }
   },
   "decision list": {
+   "line": {
+    "en": "Lists every question that waits for the person's answer.",
+    "zh": "列出所有等待用户回答的问题。"
+   },
    "en": [
     "What is waiting on me right now?",
     "Show everything that needs my answer.",
@@ -786,9 +1099,20 @@
     "现在有哪些事在等我拍板？",
     "把所有等我回复的事列给我。",
     "还有哪些问题要我定？"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   },
+   "next": {
+    "en": "Ask the person, then `decision answer`.",
+    "zh": "向用户提问后，用 `decision answer` 转达。"
+   }
   },
   "decision wait": {
+   "line": {
+    "en": "Waits up to two minutes for the person's answer to a question.",
+    "zh": "等待用户回答一个问题，最多两分钟。"
+   },
    "en": [
     "Wait a couple of minutes for the person's answer.",
     "Hold until they reply to what I asked.",
@@ -798,7 +1122,12 @@
     "等一两分钟，看对方怎么回答。",
     "我问的问题，等他答复了再继续。",
     "刚才问的问题，有回复了吗？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "decision_id": "01a2bfb2-020"
+    }
+   }
   },
   "declaration convert": {
    "en": [
@@ -813,6 +1142,10 @@
    ]
   },
   "demo": {
+   "line": {
+    "en": "Opens a finished example in the browser, with nothing to set up and nothing to decide.",
+    "zh": "在浏览器中打开一个已完成的示例，无需准备，也不用作任何决定。"
+   },
    "en": [
     "Can I see what a finished workspace looks like before I set one up?",
     "Show me the example workspace.",
@@ -822,9 +1155,16 @@
     "我想先看看做完之后是什么样子，再决定要不要用。",
     "打开示例工作区给我看看。",
     "不下载数据，能先浏览一下页面吗？"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   }
   },
   "direction keep": {
+   "line": {
+    "en": "Remembers how the person wants later research to go, in their own words.",
+    "zh": "记住用户对今后研究的要求，保留原话。"
+   },
    "en": [
     "Stay away from very volatile stocks from now on.",
     "Remember that I don't want bank stocks in any research.",
@@ -834,9 +1174,22 @@
     "以后别碰波动太大的股票。",
     "记住，我不想研究银行股。",
     "把这句话当作以后研究的要求记下来。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "direction_said": "<their words>"
+    }
+   },
+   "instead": {
+    "en": "`direction list` for what stands already.",
+    "zh": "查看已有的要求，用 `direction list`。"
+   }
   },
   "direction list": {
+   "line": {
+    "en": "Shows what the person has asked of all later research, and what they took back.",
+    "zh": "列出用户对今后研究提出的要求，以及已撤回的要求。"
+   },
    "en": [
     "What have I told you about how research should go?",
     "List my standing wishes.",
@@ -846,9 +1199,16 @@
     "我以前对研究提过哪些要求？",
     "把我定过的方针列出来。",
     "我说过的要求，哪些还算数？"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   }
   },
   "direction take-back": {
+   "line": {
+    "en": "Takes back one thing the person had asked of later research.",
+    "zh": "撤回用户此前对今后研究提出的一项要求。"
+   },
    "en": [
     "Forget what I said about avoiding small companies.",
     "That wish of mine no longer holds.",
@@ -858,7 +1218,13 @@
     "我说过别碰小公司，这条不算了。",
     "之前那个要求作废。",
     "上周定的方针收回。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "direction_id": "01a2bfb2-020",
+     "direction_said": "<their words>"
+    }
+   }
   },
   "event declare": {
    "en": [
@@ -885,6 +1251,10 @@
    ]
   },
   "evidence documents": {
+   "line": {
+    "en": "Lists the SEC filings kept on this computer, the newest first.",
+    "zh": "列出本机已保存的 SEC 公告，从新到旧。"
+   },
    "en": [
     "What SEC filings do I have saved, newest first?",
     "List the filings kept in the workspace.",
@@ -894,7 +1264,16 @@
     "我存了哪些 SEC 文件，最新的在前？",
     "把工作区里留着的披露文件列出来。",
     "已经下载的文件给我看看。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "documents_page": 1
+    }
+   },
+   "instead": {
+    "en": "`evidence search` to find new ones at the SEC.",
+    "zh": "要在 SEC 检索新的公告，用 `evidence search`。"
+   }
   },
   "evidence export": {
    "en": [
@@ -957,6 +1336,10 @@
    ]
   },
   "evidence quote": {
+   "line": {
+    "en": "Opens filings that a search found, or puts a company on its list by a sentence quoted from its filing.",
+    "zh": "打开检索到的公告，或以公告中的一句原文把公司列入名单。"
+   },
    "en": [
     "Open the filings the search found and quote the exact line.",
     "Put this company on my list, since its filing says so.",
@@ -966,7 +1349,15 @@
     "把搜到的财报打开，原句摘出来。",
     "这家公司的财报里写了，把它加进名单。",
     "财报里是哪一句说的？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "filing_search_id": "01a2bfb2-020",
+     "filing_quotes": {
+      "0000320193-26-000026": null
+     }
+    }
+   }
   },
   "evidence refresh": {
    "en": [
@@ -993,6 +1384,10 @@
    ]
   },
   "evidence search": {
+   "line": {
+    "en": "Finds which companies' SEC filings use a phrase, and when the SEC accepted each.",
+    "zh": "查找哪些公司的 SEC 公告用到某个说法，以及 SEC 受理的时间。"
+   },
    "en": [
     "Which companies mention a labour shortage in their filings?",
     "Which of these companies say this for the first time?",
@@ -1018,6 +1413,10 @@
       ]
      }
     }
+   },
+   "next": {
+    "en": "Open what it found with `evidence quote`.",
+    "zh": "用 `evidence quote` 打开找到的公告。"
    }
   },
   "evidence select": {
@@ -1033,6 +1432,10 @@
    ]
   },
   "evidence show": {
+   "line": {
+    "en": "Shows what the analysts and the risk officer found in the filings of a date's holdings, and how far the review is.",
+    "zh": "查看分析师和首席风险官从持仓公司公告中得出的结论，以及复核进行到哪一步。"
+   },
    "en": [
     "Where does the evidence and review for this book stand?",
     "Show me this book's evidence and review status.",
@@ -1042,7 +1445,12 @@
     "这个组合的证据和审查进展到哪了？",
     "这个组合的证据和复核状态给我看。",
     "这组合的证据做到哪一步了？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "update_task_id": "01a2bfb2-020"
+    }
+   }
   },
   "evidence submit": {
    "en": [
@@ -1129,6 +1537,10 @@
    ]
   },
   "experience recall": {
+   "line": {
+    "en": "Finds what earlier work here taught that bears on a question.",
+    "zh": "找出此前的研究中与当前问题有关的经验。"
+   },
    "en": [
     "Find what we learned that's most relevant to this question.",
     "Recall the past experiences that match my query.",
@@ -1138,9 +1550,22 @@
     "帮我找找和这个问题最相关的过往经验。",
     "把跟我这句话最对口的经验调出来。",
     "在过去的经验里搜一下这个想法。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "experience_query": "does last month's loss turn around the month after"
+    }
+   },
+   "instead": {
+    "en": "`experience research` to read one research whole.",
+    "zh": "要完整阅读某项研究，用 `experience research`。"
+   }
   },
   "experience record": {
+   "line": {
+    "en": "Keeps what a finished piece of work taught, so later work can find it.",
+    "zh": "记下一项已结束的工作得到的经验，供今后查找。"
+   },
    "en": [
     "Write down my review of that finished run and its verdict.",
     "Record what I concluded about this idea, and whether it passed.",
@@ -1150,9 +1575,27 @@
     "把我对那次跑完的复盘和结论记下来。",
     "这个想法我的结论记一下，过没过也写上。",
     "那次测试怎么样，我的看法和结论存起来。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "review_subject": "goal:01a2bfb2-020",
+     "review_verdict": "inconclusive",
+     "review_note": {
+      "hypothesis": "Last month's largest losers rebound in the next month.",
+      "method": "Sorted the Nasdaq-100 into ten groups each day and read the next 21 sessions.",
+      "conclusion": "The gap between the groups was within chance.",
+      "lessons": [
+       "Over ten years this list is too short to tell a gap of two points a year."
+      ]
+     }
+    }
+   }
   },
   "experience research": {
+   "line": {
+    "en": "Tells one research whole: what it asked, everything that was tried, what came of each and what it taught.",
+    "zh": "完整讲述一项研究：问题是什么，试过哪些做法，各得到什么结果和经验。"
+   },
    "en": [
     "Show me everything we tried on this research question, in order.",
     "Read the whole history of this research, and where each attempt ended.",
@@ -1162,9 +1605,18 @@
     "这个研究问题我们试过的都按顺序给我看。",
     "把这项研究的完整经过读一遍，每次尝试结果如何。",
     "这个问题我们都试过什么，各自怎么样了？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "goal_id": "01a2bfb2-020"
+    }
+   }
   },
   "experience sql": {
+   "line": {
+    "en": "Answers a question put to the record of past research and trials, written as one SQL query.",
+    "zh": "用一条 SQL 查询过去的研究和检验记录。"
+   },
    "en": [
     "Run a read-only query over our research history.",
     "Count how often each method was tried.",
@@ -1174,7 +1626,16 @@
     "对研究历史跑一条只读查询。",
     "数一数每种方法试过多少次。",
     "用一条 SELECT 从历史记录里查出答案。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "experience_statement": "SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC"
+    }
+   },
+   "instead": {
+    "en": "`experience recall` to ask in plain words.",
+    "zh": "用普通文字提问，用 `experience recall`。"
+   }
   },
   "experience weigh": {
    "en": [
@@ -1225,6 +1686,10 @@
    ]
   },
   "feature list": {
+   "line": {
+    "en": "Lists the factors added here, whether each is in use and how its last test went.",
+    "zh": "列出在这里添加的因子、是否启用，以及最近一次检验的结果。"
+   },
    "en": [
     "Which formula factors do I have, and which are active?",
     "Show the factors in my plans, with their latest trial.",
@@ -1234,7 +1699,10 @@
     "我有哪些公式因子，哪些在用？",
     "把我计划里的因子列出来，附上最近一次试验。",
     "现在建了哪些因子，上次测试怎样？"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   }
   },
   "feature plan": {
    "en": [
@@ -1285,6 +1753,10 @@
    ]
   },
   "first-use prepare": {
+   "line": {
+    "en": "Takes a person's first request to its positions: brings in the data, then, once they have said yes, builds and starts a strategy for the date they named.",
+    "zh": "从用户的第一次请求做到持仓：先获取数据，经用户同意后构建并启用策略，给出所需日期的持仓。"
+   },
    "en": [
     "Set up my first run from the date I named, all the way through.",
     "I am new here: get the data, the positions and the review ready for that day.",
@@ -1294,7 +1766,21 @@
     "按我说的日期，把第一次的整套流程跑通。",
     "第一次用，帮我把数据、持仓和审查都备好。",
     "我定了个日子，那天的持仓从头给我做出来。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "objective": "What should I hold on December 30?",
+     "target_date": "2026-12-30"
+    }
+   },
+   "instead": {
+    "en": "`analyze look` for a question about one company; it needs none of this.",
+    "zh": "只问某家公司时用 `analyze look`，不需要首次使用。"
+   },
+   "next": {
+    "en": "Ask the person its one question, then run the step it offers.",
+    "zh": "向用户提出其中的一个问题，再执行给出的下一步。"
+   }
   },
   "foundation draft": {
    "en": [
@@ -1381,6 +1867,10 @@
    ]
   },
   "goal abandon": {
+   "line": {
+    "en": "Closes a piece of work that will not be finished, and keeps the reason.",
+    "zh": "关闭一项不再继续的工作，并记下原因。"
+   },
    "en": [
     "Close this research question as abandoned, and note why.",
     "I'm giving up on this idea; close it and say why.",
@@ -1396,6 +1886,10 @@
      "goal_id": "01a2bfb2-020",
      "change_reason": "The person chose another question."
     }
+   },
+   "instead": {
+    "en": "`goal submit` for work that is done.",
+    "zh": "工作已完成时，用 `goal submit`。"
    }
   },
   "goal attach": {
@@ -1423,6 +1917,10 @@
    ]
   },
   "goal export": {
+   "line": {
+    "en": "Writes the whole record of a piece of work to a file.",
+    "zh": "把一项工作的完整记录导出为文件。"
+   },
    "en": [
     "Export this research question's record, with its book deliveries, as a file.",
     "Save the whole research record for this question as a document.",
@@ -1432,9 +1930,18 @@
     "把这个研究问题的记录连同组合交付导出成文件。",
     "这个问题的完整研究记录存下来，我要留档。",
     "把这个问题的记录导出来，我要发给别人看。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "goal_id": "01a2bfb2-020"
+    }
+   }
   },
   "goal list": {
+   "line": {
+    "en": "Lists the pieces of work begun here, the newest first.",
+    "zh": "列出在这里开始过的各项工作，从新到旧。"
+   },
    "en": [
     "Show me my research questions, newest first.",
     "List the open questions from this chat.",
@@ -1444,7 +1951,16 @@
     "把我的研究问题按最新的排给我看。",
     "这次对话里开过的问题列出来。",
     "我开过哪些研究问题？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "page_size": 10
+    }
+   },
+   "instead": {
+    "en": "`record list` for what each came to.",
+    "zh": "查看各项工作的结论，用 `record list`。"
+   }
   },
   "goal narrative": {
    "en": [
@@ -1459,6 +1975,10 @@
    ]
   },
   "goal note": {
+   "line": {
+    "en": "Writes a decision, a conclusion or an open question into the record of the work under way.",
+    "zh": "在进行中的工作记录里写下一项决定、结论或待解的问题。"
+   },
    "en": [
     "Note that we decided to drop the momentum leg.",
     "Write down my conclusion on this question.",
@@ -1468,9 +1988,26 @@
     "记一下，动量那条腿我们决定去掉。",
     "这个问题我的结论记下来。",
     "把这个待验证的假设记在研究问题里。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "goal_id": "01a2bfb2-020",
+     "change_reason": "A first reading.",
+     "goal_statement": {
+      "statement_id": "same-sessions",
+      "kind": "HYPOTHESIS",
+      "attribution": "Research lead",
+      "text": "The two results cover the same sessions.",
+      "disposition": "OPEN"
+     }
+    }
+   }
   },
   "goal open": {
+   "line": {
+    "en": "Begins a piece of work with its question and what will count as answered, so all that follows is kept under it.",
+    "zh": "开始一项工作，写明问题和完成的标准，之后的步骤都归在它名下。"
+   },
    "en": [
     "Start a new piece of research on this question.",
     "Open a new research goal and record everything under it.",
@@ -1480,7 +2017,31 @@
     "就这个问题开始一项新研究。",
     "新建一个研究目标，之后的工作都记在它下面。",
     "把这个编号的研究重新打开。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "goal_declaration": {
+      "kind": "RESEARCH",
+      "title": "Do last month's losers rebound?",
+      "objective": "Say whether the Nasdaq-100's largest losers of a month beat the list in the next.",
+      "criteria": [
+       {
+        "criterion_id": "answered",
+        "text": "The gap, its uncertainty and the days it rests on are stated."
+       }
+      ]
+     },
+     "person_sentence": "<their words>"
+    }
+   },
+   "instead": {
+    "en": "`goal take` to go on with work that is there.",
+    "zh": "继续已有的工作，用 `goal take`。"
+   },
+   "next": {
+    "en": "When it is answered, `goal submit`.",
+    "zh": "得出答案后，用 `goal submit`。"
+   }
   },
   "goal profile": {
    "en": [
@@ -1531,6 +2092,10 @@
    ]
   },
   "goal show": {
+   "line": {
+    "en": "Shows a piece of work: its question, what has been done, what is left and whether its results still stand.",
+    "zh": "查看一项工作：问题、已完成和未完成的部分，以及结果是否仍然有效。"
+   },
    "en": [
     "Show me this question's latest version, and check it still holds.",
     "Open the research question and tell me where it stands.",
@@ -1540,9 +2105,18 @@
     "把这个问题最新的版本给我看，并确认它还成立。",
     "打开这个研究问题，告诉我进展到哪了。",
     "这个问题现在怎么样，证据都核对过了吗？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "goal_id": "01a2bfb2-020"
+    }
+   }
   },
   "goal submit": {
+   "line": {
+    "en": "Finishes a piece of work with its answer and report, or says what is still missing.",
+    "zh": "以结论和报告完成一项工作，或指出还缺什么。"
+   },
    "en": [
     "Submit the finished write-up, and tell me if anything is still missing.",
     "Close out this question with its final document.",
@@ -1552,9 +2126,32 @@
     "把写好的结论交上去，有缺的告诉我。",
     "用最终文档把这个问题收尾。",
     "这个问题的完成稿提交，还缺什么列出来。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "goal_id": "01a2bfb2-020",
+     "goal_submission": {
+      "outcome": "NOT_ACHIEVED",
+      "summary": "Ten years of this list are too short to tell the gap from chance.",
+      "criteria": [
+       {
+        "criterion_id": "answered",
+        "answer": "NOT_MET"
+       }
+      ]
+     }
+    }
+   },
+   "instead": {
+    "en": "`goal abandon` for work that is given up.",
+    "zh": "放弃一项工作时，用 `goal abandon`。"
+   }
   },
   "goal take": {
+   "line": {
+    "en": "Goes on with work begun in another app or an earlier conversation: says what is done, what failed and what is left; with no id, lists the work there is.",
+    "zh": "接着做在其他应用或之前对话里开始的工作：说明已完成、失败和剩下的部分；不带编号时列出可以继续的工作。"
+   },
    "en": [
     "Go on with yesterday's research.",
     "Continue here the research I began in another app.",
@@ -1564,7 +2161,16 @@
     "接着做昨天的研究。",
     "在这里继续我在另一个应用里开始的研究。",
     "接手这个问题，在这里继续做。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "record_id": "01a2bfb2-020"
+    }
+   },
+   "instead": {
+    "en": "`goal open` for new work.",
+    "zh": "开始新的工作，用 `goal open`。"
+   }
   },
   "handoff preview": {
    "en": [
@@ -1675,6 +2281,10 @@
    ]
   },
   "issue confirm": {
+   "line": {
+    "en": "Settles a problem in the data by one of the choices offered for it.",
+    "zh": "从给出的选项中选定一项，处理一个数据问题。"
+   },
    "en": [
     "Yes, go with this option for the data issue on that company.",
     "Record my choice for the data problem on this holding.",
@@ -1684,7 +2294,19 @@
     "这家公司的数据问题，就按这个选项办，同意。",
     "这个持仓的数据问题，我的选择记下来。",
     "那个数据问题的处理方式我同意。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "data_issue_case_token": "blake3:6be1a2045c7f",
+     "data_issue_evidence_hash": "blake3:0f93d1c8ab42",
+     "data_issue_option_id": "keep-reported",
+     "data_issue_option_hash": "blake3:4109b7592132"
+    }
+   },
+   "next": {
+    "en": "Go on with the update that waited for it.",
+    "zh": "继续此前等待处理的更新。"
+   }
   },
   "issue delegate": {
    "en": [
@@ -1699,6 +2321,10 @@
    ]
   },
   "issue list": {
+   "line": {
+    "en": "Lists the problems found in the data, what speaks for each and how each may be settled.",
+    "zh": "列出数据中发现的问题、相关依据和可选的处理办法。"
+   },
    "en": [
     "What data issues are open, and what are the options?",
     "List the data problems with their evidence and decisions.",
@@ -1708,7 +2334,16 @@
     "现在有哪些数据问题，选项是什么？",
     "数据问题和证据、决定都列给我。",
     "这家公司的数据问题，一页一页看。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "history_limit": 10
+    }
+   },
+   "next": {
+    "en": "Settle one with `issue confirm`.",
+    "zh": "用 `issue confirm` 处理。"
+   }
   },
   "issue preview": {
    "en": [
@@ -1723,6 +2358,10 @@
    ]
   },
   "issue reopen": {
+   "line": {
+    "en": "Brings back a company that the person had set aside because its price looked wrong.",
+    "zh": "恢复一家因价格可疑而被用户排除的公司。"
+   },
    "en": [
     "Take back my decision to leave this company's prices out.",
     "Reopen AAPL's price issue and ask me again if it still needs a decision.",
@@ -1732,7 +2371,16 @@
     "撤回我之前把这家公司的价格排除在外的决定。",
     "重新打开 AAPL 的价格问题，如果还需要决定，再问我一次。",
     "取消我之前因为价格而暂时排除这家公司的决定。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "data_issue_symbol": "RKLB",
+     "person_confirmation": {
+      "words": "<their words>",
+      "question": "Shall RKLB count again from the next update?"
+     }
+    }
+   }
   },
   "issue revoke": {
    "en": [
@@ -1759,6 +2407,10 @@
    ]
   },
   "model check": {
+   "line": {
+    "en": "Tries a model file on a few made-up days and says whether it runs, or what is wrong and how to mend it.",
+    "zh": "用几天的模拟数据试运行模型文件，说明能否运行，或指出问题和改法。"
+   },
    "en": [
     "Check whether this model passes its contract.",
     "Does my model meet all its checks? Tell me what's wrong.",
@@ -1768,7 +2420,16 @@
     "这个模型过得了它的检查吗？",
     "模型的各项检查跑一遍，哪里不对说一下。",
     "帮我把模型测一遍，哪项没过告诉我。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "model_id": "calm-ranker"
+    }
+   },
+   "next": {
+    "en": "Judge it with `strategy judge`.",
+    "zh": "用 `strategy judge` 检验。"
+   }
   },
   "model deactivate": {
    "en": [
@@ -1795,6 +2456,10 @@
    ]
   },
   "model list": {
+   "line": {
+    "en": "Lists the models that score stocks here, those that ship and those added.",
+    "zh": "列出这里可以给股票打分的模型，包括自带的和后来添加的。"
+   },
    "en": [
     "Which models do I have installed, and what's each one's review?",
     "Show my alpha models and their review packets.",
@@ -1804,9 +2469,16 @@
     "我装了哪些模型，每个的审核材料都在吗？",
     "把 Alpha 模型列出来，连同审核资料。",
     "能用的模型都有哪些，包括扩展里的？"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   }
   },
   "model new": {
+   "line": {
+    "en": "Writes a new model file that already runs, to be changed into the model that is wanted.",
+    "zh": "生成一个可直接运行的模型文件，再改成所需的模型。"
+   },
    "en": [
     "Write me a model file that scores each stock every day.",
     "I want to try my own scoring model.",
@@ -1816,7 +2488,21 @@
     "给我写一个每天给股票打分的模型文件。",
     "我想试试自己的打分模型。",
     "建一个模型文件，打分的办法我来填。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "model_id": "calm-ranker",
+     "start": "tuned-ranker"
+    }
+   },
+   "instead": {
+    "en": "`strategy new` for a rule that says what to hold.",
+    "zh": "要写决定持仓的规则，用 `strategy new`。"
+   },
+   "next": {
+    "en": "Try it with `model check`.",
+    "zh": "用 `model check` 试运行。"
+   }
   },
   "model sandbox": {
    "en": [
@@ -1843,6 +2529,10 @@
    ]
   },
   "model show": {
+   "line": {
+    "en": "Shows the settings a judged model was tuned to.",
+    "zh": "查看一个已检验模型调优后的参数。"
+   },
    "en": [
     "Which settings did this judged model choose in each fit?",
     "Show the tuning results for this model trial.",
@@ -1852,9 +2542,18 @@
     "这个已评判的模型每次拟合选了哪些参数？",
     "显示这次模型尝试的调参结果。",
     "模型每次拟合选的参数都一样吗？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "trial": "01a2bfb2-020"
+    }
+   }
   },
   "network set": {
+   "line": {
+    "en": "Turns this workspace's access to the network on or off.",
+    "zh": "开启或关闭这个工作区的联网权限。"
+   },
    "en": [
     "Turn the internet access for this workspace on.",
     "Allow this workspace to reach the network now.",
@@ -1873,9 +2572,17 @@
       "question_code": "network.workspace_access"
      }
     }
+   },
+   "instead": {
+    "en": "`network show` to see how it stands.",
+    "zh": "查看当前状态，用 `network show`。"
    }
   },
   "network show": {
+   "line": {
+    "en": "Says whether this workspace may use the network, and whose decision that is.",
+    "zh": "说明这个工作区能否联网，以及由谁决定。"
+   },
    "en": [
     "Can this workspace go online, and what decided that?",
     "Is the internet on for this workspace right now?",
@@ -1885,7 +2592,10 @@
     "这个工作区能不能上网，是谁定的？",
     "现在这个工作区联网了吗？",
     "网络设置给我看看，是谁设的。"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   }
   },
   "operation list": {
    "en": [
@@ -1972,6 +2682,10 @@
    ]
   },
   "portfolio risk": {
+   "line": {
+    "en": "Says how much a date's positions could lose, what that risk comes from, and what past falls would have cost.",
+    "zh": "说明某一天的持仓可能损失多少、风险来自哪里，以及重现历史下跌时的损失。"
+   },
    "en": [
     "How much could I lose with these positions?",
     "What would a crash like 2020 do to this book?",
@@ -1982,6 +2696,15 @@
     "要是再来一次 2020 年那样的大跌，会怎样？",
     "现在的持仓风险集中在几个方向？"
    ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   },
+   "instead": {
+    "en": "`portfolio show` for the positions themselves.",
+    "zh": "只看持仓时，用 `portfolio show`。"
+   },
    "reference": {
     "when": {
      "en": "Read a book's risk using the Task ID from a dated Portfolio update.",
@@ -2007,6 +2730,10 @@
    }
   },
   "portfolio show": {
+   "line": {
+    "en": "Shows a date's positions with their report, or how those positions have done since.",
+    "zh": "查看某一天的持仓及其报告，或这些持仓之后的表现。"
+   },
    "en": [
     "Show me that exact book's saved report.",
     "What's the latest forward result for this portfolio?",
@@ -2016,7 +2743,16 @@
     "把那个组合的已保存报告给我看看。",
     "这个组合最新的前向结果是什么？",
     "组合的报告按保存的样子给我看。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   },
+   "instead": {
+    "en": "`portfolio risk` for what they could lose.",
+    "zh": "想知道可能的损失，用 `portfolio risk`。"
+   }
   },
   "portfolio-update plan": {
    "en": [
@@ -2103,6 +2839,10 @@
    ]
   },
   "problem report": {
+   "line": {
+    "en": "Writes a report of something that went wrong, without private details, for the person to read before it is sent anywhere.",
+    "zh": "写一份问题报告，去掉隐私内容，发送之前先交给用户查看。"
+   },
    "en": [
     "Write up a problem report I can review before anything is sent.",
     "Make a cleaned-up report of what went wrong, without private details.",
@@ -2112,9 +2852,20 @@
     "把出的问题写成一份脱敏报告，我看过再说。",
     "整理一份去掉隐私的问题说明给我过目。",
     "帮我写个问题报告，先别发，我要先看。"
-   ]
+   ],
+   "example": {
+    "line": "alphalattice problem report --output output/report.json --sentence \"Report the RESEARCH_UPDATE_RUN problem to the developers.\""
+   },
+   "next": {
+    "en": "Show it to the person; it is sent only on their yes.",
+    "zh": "先交给用户查看，经用户同意后才发送。"
+   }
   },
   "record judge": {
+   "line": {
+    "en": "Keeps the person's word on a finished piece of work: adopted, to be done again, or dropped.",
+    "zh": "记下用户对一项已完成工作的结论：采纳、重做或弃用。"
+   },
    "en": [
     "Drop that study, I don't want to build on it.",
     "Keep that result, it is what I was after.",
@@ -2124,9 +2875,23 @@
     "那项研究弃用吧，以后别拿它做依据。",
     "这个结果我采纳了。",
     "这个检验重做一次，把小公司去掉。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "record_id": "01a2bfb2-020",
+     "record_word": "adopted",
+     "person_confirmation": {
+      "words": "<their words>",
+      "question": "Do you adopt this strategy test?"
+     }
+    }
+   }
   },
   "record list": {
+   "line": {
+    "en": "Lists everything done here with what was asked, what it came to and what it taught, the latest first.",
+    "zh": "列出在这里做过的全部工作：问了什么、结论是什么、得到什么经验，从新到旧。"
+   },
    "en": [
     "What have we done here lately, newest first?",
     "List every piece of research with what it came to.",
@@ -2137,6 +2902,20 @@
     "做过的研究都列出来，结论也带上。",
     "上个月做的动量研究在哪里？"
    ],
+   "example": {
+    "fields": {
+     "record_kind": "backtest",
+     "record_words": "reversal"
+    }
+   },
+   "instead": {
+    "en": "`task list` for what is running now.",
+    "zh": "查看正在运行的工作，用 `task list`。"
+   },
+   "next": {
+    "en": "Read one with `record show`.",
+    "zh": "用 `record show` 查看其中一项。"
+   },
    "reference": {
     "when": {
      "en": "Find saved research entries before opening a specific record.",
@@ -2161,6 +2940,10 @@
    }
   },
   "record show": {
+   "line": {
+    "en": "Shows one finished or stopped piece of work whole: its answer, what it rests on, what was not done and what comes next.",
+    "zh": "完整查看一项已完成或已中断的工作：结论、依据、未做的部分和下一步。"
+   },
    "en": [
     "What did that earlier piece of work come to?",
     "Open this record and tell me what came next.",
@@ -2171,6 +2954,11 @@
     "打开这条记录，告诉我接下来要做什么。",
     "这个编号的整条记录和报告给我。"
    ],
+   "example": {
+    "fields": {
+     "record_id": "01a2bfb2-020"
+    }
+   },
    "reference": {
     "when": {
      "en": "Open one saved record by its ID.",
@@ -2207,6 +2995,10 @@
    ]
   },
   "recovery run": {
+   "line": {
+    "en": "Takes up again a piece of work that stopped, from where its results still hold.",
+    "zh": "从仍然有效的结果处，继续一项中断的工作。"
+   },
    "en": [
     "Resume the stuck job from where it stopped.",
     "Retry the blocked study now that its file was repaired.",
@@ -2216,9 +3008,22 @@
     "把卡住的任务从停的地方接着跑。",
     "文件修好了，把被卡住的研究重新试一次。",
     "需要恢复的那个任务，恢复一下。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   },
+   "instead": {
+    "en": "`recovery show` first, to see whether it may go on.",
+    "zh": "先用 `recovery show` 查看能否继续。"
+   }
   },
   "recovery show": {
+   "line": {
+    "en": "Says why a piece of work stopped, what of it still holds and how it may go on.",
+    "zh": "说明一项工作为何中断、哪些结果仍然有效，以及如何继续。"
+   },
    "en": [
     "What stopped this job, and what can be recovered?",
     "Show what's still good in the stopped job and how to restart it.",
@@ -2228,7 +3033,16 @@
     "这个任务为什么停了，能恢复吗？",
     "停下的任务里哪些还是好的，怎么重启？",
     "它为什么停的？接着做安全吗？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   },
+   "next": {
+    "en": "Go on with `recovery run`.",
+    "zh": "用 `recovery run` 继续。"
+   }
   },
   "reflection read": {
    "en": [
@@ -2291,6 +3105,10 @@
    ]
   },
   "research-update run": {
+   "line": {
+    "en": "Brings the strategies at work up to the latest day: new data, new positions, and what changed.",
+    "zh": "把在用的策略更新到最近一个交易日：新数据、新持仓，以及有哪些变化。"
+   },
    "en": [
     "Bring the strategy's positions up to the latest close.",
     "Make today's positions now.",
@@ -2300,9 +3118,26 @@
     "把策略的持仓更新到最近的收盘。",
     "现在就把今天的持仓算出来。",
     "按计划更新这个策略。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "update_plan_hash": "blake3:4109b7592132"
+    }
+   },
+   "instead": {
+    "en": "`research-update show` for the last update's result.",
+    "zh": "查看上次更新的结果，用 `research-update show`。"
+   },
+   "next": {
+    "en": "Follow it with `activity wait`, then `research-update show`.",
+    "zh": "用 `activity wait` 等它完成，再用 `research-update show` 查看。"
+   }
   },
   "research-update show": {
+   "line": {
+    "en": "Shows how a strategy's latest update went and the positions it gave.",
+    "zh": "查看策略最近一次更新的情况和得到的持仓。"
+   },
    "en": [
     "What does my strategy hold for the next session?",
     "What should I buy at the next open?",
@@ -2312,7 +3147,12 @@
     "策略下一个交易日持有哪些股票？",
     "明天开盘该买什么？",
     "上次更新调了哪些仓位？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   }
   },
   "result compare": {
    "en": [
@@ -2363,6 +3203,10 @@
    ]
   },
   "review continue": {
+   "line": {
+    "en": "Hands in the answers of the analysts and the risk officer in a folder and takes the review on, up to the question whether to start the strategy.",
+    "zh": "提交文件夹中分析师和首席风险官的答案，并继续复核，直到询问用户是否启用策略。"
+   },
    "en": [
     "Keep the review going, and show me the next step.",
     "Move the review forward now that the analysts have answered.",
@@ -2372,7 +3216,16 @@
     "审查接着往下走，告诉我下一步。",
     "分析师都回了，把审查往下推一推。",
     "接着审查，有什么要我定的告诉我。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "bundle_root": "output/review"
+    }
+   },
+   "instead": {
+    "en": "`bundle submit` for one answer alone.",
+    "zh": "只提交一份答案时，用 `bundle submit`。"
+   }
   },
   "review dossier": {
    "en": [
@@ -2495,6 +3348,10 @@
    ]
   },
   "schema show": {
+   "line": {
+    "en": "Gives the whole card of a command: every field, its meaning and the form of what it takes and answers.",
+    "zh": "给出一条命令的完整说明：每个字段的含义，以及请求和回答的格式。"
+   },
    "en": [
     "What fields does this request need, and what does its answer look like?",
     "Show me the form a request must take before I send it.",
@@ -2504,7 +3361,14 @@
     "这个请求要填哪些内容，回来的答复长什么样？",
     "发之前，给我看看这类请求的格式模板。",
     "把这个操作的输入模板和返回结构给我看看。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "operation_name": [
+      "strategy judge"
+     ]
+    }
+   }
   },
   "score plan": {
    "en": [
@@ -2543,6 +3407,10 @@
    ]
   },
   "script run": {
+   "line": {
+    "en": "Runs a Python file that uses these commands as functions, and keeps what it printed as one step of the work.",
+    "zh": "运行一个把这些命令当作函数调用的 Python 文件，并把输出记为工作中的一步。"
+   },
    "en": [
     "Loop over these twenty companies and work out something your tools don't have.",
     "Write a script that takes the prices and fits my own regression.",
@@ -2552,9 +3420,18 @@
     "把这二十家公司逐个算一遍，现成工具里没有的指标你自己写。",
     "写个脚本取出行情，做一个我自己的回归。",
     "用工作区的数据跑一下这个 Python 文件。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "script_file": "output/try-widths.py"
+    }
+   }
   },
   "serve": {
+   "line": {
+    "en": "Starts the service that runs the work and shows the Workbench for this workspace.",
+    "zh": "启动这个工作区的服务，由它运行各项工作并提供工作台。"
+   },
    "en": [
     "Start the workbench so I can open it in my browser.",
     "Is the research server running on this computer yet?",
@@ -2564,7 +3441,17 @@
     "帮我把工作台启动起来，我要在浏览器里打开。",
     "这台电脑上的研究服务现在跑起来了吗？",
     "把我这个工作区的本地服务开起来。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "no_browser": true,
+     "detach": true
+    }
+   },
+   "next": {
+    "en": "Open the link it prints for the person, once.",
+    "zh": "为用户打开一次它给出的链接。"
+   }
   },
   "session bind": {
    "en": [
@@ -2747,6 +3634,10 @@
    ]
   },
   "strategy check": {
+   "line": {
+    "en": "Tries a strategy file on a few made-up days and says whether it runs, or what is wrong and how to mend it.",
+    "zh": "用几天的模拟数据试运行策略文件，说明能否运行，或指出问题和改法。"
+   },
    "en": [
     "Test my strategy file on a few made-up days.",
     "Does this strategy run without errors? Check it.",
@@ -2757,6 +3648,19 @@
     "这个策略能跑通吗？帮我检查一遍。",
     "用几天样本跑一下策略，有问题直接告诉我改哪里。"
    ],
+   "example": {
+    "fields": {
+     "plugin_name": "low-swings-30"
+    }
+   },
+   "instead": {
+    "en": "`strategy judge` to learn whether it is any good.",
+    "zh": "想知道策略是否有效，用 `strategy judge`。"
+   },
+   "next": {
+    "en": "Judge it with `strategy judge`.",
+    "zh": "用 `strategy judge` 检验。"
+   },
    "reference": {
     "when": {
      "en": "Check that a strategy file can load and run on a small guarded sample. On success, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.",
@@ -2793,6 +3697,10 @@
    ]
   },
   "strategy days": {
+   "line": {
+    "en": "Writes what a strategy sees on each past day to files, for research of one's own; the last year is kept back.",
+    "zh": "把策略在每个历史交易日能看到的数据写成文件，供自行研究；最近一年不提供。"
+   },
    "en": [
     "Write the strategy's daily inputs over a span to a folder for my own research.",
     "Export what the strategy sees each day to Parquet files.",
@@ -2802,9 +3710,19 @@
     "把策略每天看到的数据导出到一个文件夹，我自己研究。",
     "这段时间里策略每天拿到的东西，存成 Parquet 文件给我。",
     "给我一个文件夹，放策略的每日数据，我自己分析。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "first_day": "2020-01-02",
+     "last_day": "2025-06-30"
+    }
+   }
   },
   "strategy deactivate": {
+   "line": {
+    "en": "Stops a strategy that is at work; its history stays readable.",
+    "zh": "停用一个在用的策略，其历史仍可查看。"
+   },
    "en": [
     "Stop the running strategy, but keep its history.",
     "Turn off that strategy; I want it stopped now.",
@@ -2814,9 +3732,22 @@
     "把正在跑的策略停掉，历史记录保留。",
     "那个策略关掉，现在就停。",
     "停掉在跑的策略，记录别删。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "strategy_package_id": "strongest-twenty-f7f044115561",
+     "person_confirmation": {
+      "words": "<their words>",
+      "question": "Shall I stop the strategy that runs?"
+     }
+    }
+   }
   },
   "strategy deploy": {
+   "line": {
+    "en": "Puts a tested strategy to work each day, once the person has said yes to what starts and what stops.",
+    "zh": "在用户同意启用和停用的内容之后，让一个检验过的策略开始每日运行。"
+   },
    "en": [
     "Put this strategy in place of the one that is running now.",
     "Go back to the strategy I used before.",
@@ -2826,7 +3757,20 @@
     "把现在跑的策略换成这个。",
     "换回我以前用的那个策略。",
     "那个文件的成绩不错，改用它来跑。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "strategy_name": "low-swings-30"
+    }
+   },
+   "instead": {
+    "en": "`strategy judge` for one that is not tested yet.",
+    "zh": "尚未检验的策略，先用 `strategy judge`。"
+   },
+   "next": {
+    "en": "Ask the person the question it gives.",
+    "zh": "向用户提出它给出的问题。"
+   }
   },
   "strategy install": {
    "en": [
@@ -2865,6 +3809,10 @@
      "strategy_chance": 0.4
     }
    },
+   "instead": {
+    "en": "`strategy check` only tries whether the file runs.",
+    "zh": "只检查文件能否运行，用 `strategy check`。"
+   },
    "reference": {
     "when": {
      "en": "Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.",
@@ -2894,6 +3842,10 @@
    }
   },
   "strategy limits": {
+   "line": {
+    "en": "Shows the limits set on every strategy: the most in one company or sector, the most traded in a day, the deepest fall allowed.",
+    "zh": "查看对所有策略设定的上限：个股、行业、单日交易量和最大回撤。"
+   },
    "en": [
     "What limits have I set on my strategies?",
     "How much of one stock may a strategy hold here?",
@@ -2903,9 +3855,20 @@
     "我给策略设了哪些上限？",
     "现在一只股票最多能占多少？",
     "策略怎么不买了？"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   },
+   "next": {
+    "en": "Change one with `strategy set-limit`.",
+    "zh": "用 `strategy set-limit` 修改。"
+   }
   },
   "strategy new": {
+   "line": {
+    "en": "Writes a new strategy file that already runs, to be changed into the rule that is wanted.",
+    "zh": "生成一个可直接运行的策略文件，再改成所需的规则。"
+   },
    "en": [
     "Write me a new strategy file I can edit.",
     "I have a trading idea; turn it into a strategy I can test.",
@@ -2919,8 +3882,12 @@
    "example": {
     "fields": {
      "plugin_name": "low-swings-30",
-     "names": 30
+     "start": "strongest-twenty"
     }
+   },
+   "next": {
+    "en": "Change its rule, then `strategy check`.",
+    "zh": "改好规则后，用 `strategy check` 检查。"
    },
    "reference": {
     "when": {
@@ -2957,6 +3924,10 @@
    ]
   },
   "strategy reproduce": {
+   "line": {
+    "en": "Works a past verdict on a strategy out again from the prices known then, and says whether it comes out the same.",
+    "zh": "用当时已知的行情重新计算一次策略检验，说明结果是否一致。"
+   },
    "en": [
     "Work out that old result again and tell me if it still comes out the same.",
     "Can I trust this verdict? Check it from the data it was made on.",
@@ -2966,7 +3937,12 @@
     "把那次的结果重新算一遍，看看是不是一样。",
     "这个结论靠得住吗？用当时的数据核对一下。",
     "换了台电脑，之前策略的结论重算一遍还对得上吗？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "strategy_trial": "01a2bfb2-020"
+    }
+   }
   },
   "strategy run": {
    "en": [
@@ -2981,6 +3957,10 @@
    ]
   },
   "strategy set-limit": {
+   "line": {
+    "en": "Sets how much one company or sector may weigh, how much may be traded in a day, or how deep a strategy may fall; a wider limit needs the person's yes.",
+    "zh": "设定个股或行业的权重上限、单日交易上限，或允许的最大回撤；放宽上限须经用户同意。"
+   },
    "en": [
     "Never put more than 10% in one stock.",
     "Stop buying if a strategy falls 20% from its high.",
@@ -2990,7 +3970,17 @@
     "单只股票不要超过 10%。",
     "回撤到 20% 就别再买了。",
     "让它恢复买入吧。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "largest_name": 0.05,
+     "largest_sector": 0.3
+    }
+   },
+   "instead": {
+    "en": "`strategy limits` to see those that stand.",
+    "zh": "查看现有上限，用 `strategy limits`。"
+   }
   },
   "strategy show": {
    "en": [
@@ -3005,6 +3995,10 @@
    ]
   },
   "strategy watch": {
+   "line": {
+    "en": "Says whether each strategy at work still does what its test showed, or since when it has fallen short.",
+    "zh": "说明每个在用策略的表现是否仍与检验时一致，或从何时开始不及预期。"
+   },
    "en": [
     "Is my strategy still doing what its history promised?",
     "How has my strategy done since it went live, compared with before?",
@@ -3015,6 +4009,11 @@
     "上线以来的收益，和它过去的样子比怎么样？",
     "最近一直在亏，这算正常回撤吗？"
    ],
+   "example": {
+    "fields": {
+     "strategy_package_id": "strongest-twenty-f7f044115561"
+    }
+   },
    "reference": {
     "when": {
      "en": "Read the state of strategies the workspace tracks.",
@@ -3086,6 +4085,10 @@
    ]
   },
   "study compare": {
+   "line": {
+    "en": "Sets two finished portfolio tests side by side over the same data, and leaves the choice open.",
+    "zh": "把两项已完成的组合检验放在相同数据上并列对比，不作取舍。"
+   },
    "en": [
     "Compare these two finished portfolios on the same input.",
     "How do these two books differ? Don't pick a winner.",
@@ -3095,7 +4098,17 @@
     "同样的输入下，把这两个完成的组合比一下。",
     "这两个组合哪里不一样？不用选谁赢。",
     "两个做完的组合研究并排看看。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "left_task_id": "01a2bfb2-020",
+     "right_task_id": "01a2bfdd-5cb"
+    }
+   },
+   "instead": {
+    "en": "`analyze compare` for two stocks or strategies.",
+    "zh": "比较两只股票或两个策略，用 `analyze compare`。"
+   }
   },
   "study continue": {
    "en": [
@@ -3146,6 +4159,10 @@
    ]
   },
   "study list": {
+   "line": {
+    "en": "Lists the studies run here with what each tested.",
+    "zh": "列出在这里做过的研究，以及各自检验的内容。"
+   },
    "en": [
     "Show me all the studies, with their input and what I chose.",
     "List every study run so far.",
@@ -3155,7 +4172,10 @@
     "所有研究都列给我，带上输入和我选的参数。",
     "到目前为止跑过的研究都列一下。",
     "我做过哪些研究？"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   }
   },
   "study plan": {
    "en": [
@@ -3182,6 +4202,10 @@
    ]
   },
   "study run": {
+   "line": {
+    "en": "Runs a planned study and judges it on days it was not fitted on: whether factors predict later returns, what a model makes of them, or how a portfolio built on them would have done.",
+    "zh": "执行一项计划好的研究，并用未参与拟合的日期检验：因子能否预测之后的收益、模型的效果如何，或据此构建的组合表现如何。"
+   },
    "en": [
     "Run the study plan I kept.",
     "Go ahead and run it, and test my idea while it's going.",
@@ -3191,9 +4215,26 @@
     "把留着的研究计划跑起来。",
     "跑吧，跑的时候顺便验证我的想法。",
     "计划开始跑，我的假设要一起验证。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "experiment_plan_hash": "blake3:4109b7592132"
+    }
+   },
+   "instead": {
+    "en": "`strategy judge` for a rule that says what to hold.",
+    "zh": "检验决定持仓的规则，用 `strategy judge`。"
+   },
+   "next": {
+    "en": "Follow it with `activity wait`, then `study show`.",
+    "zh": "用 `activity wait` 等它完成，再用 `study show` 查看。"
+   }
   },
   "study show": {
+   "line": {
+    "en": "Shows what a finished study found, or what a planned one would test.",
+    "zh": "查看一项已完成研究的结论，或一项计划中的研究要检验什么。"
+   },
    "en": [
     "Is the study plan still valid, and what comes next?",
     "How did that study come out?",
@@ -3203,7 +4244,12 @@
     "这份研究计划还有效吗，接下来干什么？",
     "那个研究的结果怎么样？",
     "那个保存的研究给我看看，还和代码对得上吗？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   }
   },
   "study summary": {
    "en": [
@@ -3242,6 +4288,10 @@
    ]
   },
   "task cancel": {
+   "line": {
+    "en": "Asks a running piece of work to stop.",
+    "zh": "请求停止一项正在运行的工作。"
+   },
    "en": [
     "Cancel that job, as long as it's still the version I read.",
     "Stop the running job now.",
@@ -3251,9 +4301,22 @@
     "那个任务取消，前提是还是我看过的那一版。",
     "正在跑的那个任务现在停掉。",
     "我开的那个任务不做了。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   },
+   "next": {
+    "en": "Confirm it with `task show`.",
+    "zh": "用 `task show` 确认。"
+   }
   },
   "task list": {
+   "line": {
+    "en": "Lists the work that is running, waiting or ended here, with how each stands.",
+    "zh": "列出正在运行、等待和已结束的各项工作及其状态。"
+   },
    "en": [
     "Show me all my jobs and their states, a page at a time.",
     "What jobs has this workspace run?",
@@ -3263,9 +4326,22 @@
     "所有任务和状态一页一页给我看。",
     "这个工作区跑过哪些任务？",
     "这次对话的任务列一下。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "history_limit": 20
+    }
+   },
+   "instead": {
+    "en": "`record list` for what finished work found.",
+    "zh": "查看已完成工作的结论，用 `record list`。"
+   }
   },
   "task show": {
+   "line": {
+    "en": "Shows how far one piece of work is, how long it has taken, and why it stopped if it did.",
+    "zh": "查看一项工作的进度和用时；若已中断，说明原因。"
+   },
    "en": [
     "How is that job doing, and did it hit any trouble?",
     "Show me this job's stages and timing, and wait if it's still moving.",
@@ -3275,7 +4351,16 @@
     "那个任务跑得怎么样，有没有出问题？",
     "任务的各阶段和耗时给我看，还在跑就等一下。",
     "任务跑到哪了，失败没有？"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "task_id": "01a2bfb2-020"
+    }
+   },
+   "instead": {
+    "en": "`activity wait` to be told when it ends.",
+    "zh": "等待它结束，用 `activity wait`。"
+   }
   },
   "training plan": {
    "en": [
@@ -3350,6 +4435,10 @@
    ]
   },
   "tryout run": {
+   "line": {
+    "en": "Shows what AlphaLattice does in about five minutes, in a folder of its own.",
+    "zh": "用大约五分钟演示 AlphaLattice 的功能，在单独的文件夹中进行。"
+   },
    "en": [
     "Let me try it out for five minutes in a separate space.",
     "Start a quick five-minute trial I can look at.",
@@ -3359,7 +4448,16 @@
     "给我五分钟，在单独的空间里试一下。",
     "先开一个五分钟的试用，我看看效果。",
     "开个小试用，在自己的工作区里跑一下。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "objective": "Show me a five-minute trial."
+    }
+   },
+   "instead": {
+    "en": "`first-use prepare` for positions to work with.",
+    "zh": "需要正式的持仓时，用 `first-use prepare`。"
+   }
   },
   "upgrade acknowledge": {
    "en": [
@@ -3410,6 +4508,10 @@
    ]
   },
   "workbench link": {
+   "line": {
+    "en": "Gives a fresh link that opens the Workbench once.",
+    "zh": "给出一个新的工作台链接，只能打开一次。"
+   },
    "en": [
     "Give me a one-time link to open the workbench.",
     "Make me a fresh single-use link to the running server.",
@@ -3419,9 +4521,20 @@
     "给我一个只能用一次的工作台链接。",
     "重新生成一条能打开工作台的新链接。",
     "我要进工作台，给我发个新的链接。"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   },
+   "next": {
+    "en": "Open it for the person in the app's own browser.",
+    "zh": "在应用自带的浏览器中为用户打开。"
+   }
   },
   "workbench open": {
+   "line": {
+    "en": "Brings a result up on the Workbench page the person has open.",
+    "zh": "在用户已打开的工作台页面上显示某项结果。"
+   },
    "en": [
     "Open that strategy on my workbench page.",
     "Show me this record beside our chat.",
@@ -3431,9 +4544,22 @@
     "在我的工作台页面上打开那个策略。",
     "把这条记录显示在对话旁边给我看。",
     "在工作台里打开这家公司的页面。"
-   ]
+   ],
+   "example": {
+    "fields": {
+     "record": "01a2bfb2-020"
+    }
+   },
+   "instead": {
+    "en": "`workbench link` where no page is open.",
+    "zh": "没有打开页面时，用 `workbench link`。"
+   }
   },
   "workbench show": {
+   "line": {
+    "en": "Says what the person is looking at in the Workbench, for when they say \"this one\".",
+    "zh": "说明用户正在工作台上看什么，用于他们说「这个」的时候。"
+   },
    "en": [
     "What do I have open on the workbench?",
     "Which strategy am I looking at right now?",
@@ -3443,9 +4569,16 @@
     "我的工作台现在打开着什么？",
     "我正在看的是哪个策略？",
     "我面前打开的是哪个页面？"
-   ]
+   ],
+   "example": {
+    "fields": {}
+   }
   },
   "workspace show": {
+   "line": {
+    "en": "Shows where everything stands: the data, the work done and running, and what may be done next.",
+    "zh": "查看整体状况：数据、已完成和进行中的工作，以及接下来可以做什么。"
+   },
    "en": [
     "Give me an overview of this workspace and what to do next.",
     "What can I do here?",
@@ -3456,6 +4589,9 @@
     "我在这里能做些什么？",
     "现在整体是什么情况？"
    ],
+   "example": {
+    "fields": {}
+   },
    "reference": {
     "when": {
      "en": "Confirm the workspace and see what it holds before starting research.",
@@ -3640,13 +4776,22 @@
     "It stopped halfway, what do I do?",
     "It refused, now what?"
    ],
-   "guide/handbook/getting-started#prerequisites-by-system": [
+   "guide/handbook/install#in-a-terminal": [
     "What are the system requirements?",
     "What do I need to have installed first?",
     "Which Python version does it need?",
     "Does it run on an Intel Mac?",
     "Does it work on Apple silicon?",
-    "Which macOS version does it need?"
+    "Which macOS version does it need?",
+    "How do I install it on a Mac?",
+    "What is the install command for macOS or Linux?",
+    "Is there a Homebrew or apt package?",
+    "How do I stop or quit it?",
+    "Is it still running in the background?",
+    "Which folders does it create?",
+    "Stop the server or the Host.",
+    "Shut it down.",
+    "What is the install command for Windows PowerShell?"
    ],
    "guide/handbook/getting-started#measured-preparation-and-cpu-budget": [
     "How long does the first run take?",
@@ -3665,21 +4810,6 @@
    ],
    "guide/handbook/install#codex": [
     "How do I install it in Codex or the ChatGPT desktop app?"
-   ],
-   "guide/handbook/install#windows-powershell": [
-    "What is the install command for Windows PowerShell?"
-   ],
-   "guide/handbook/install#macos-and-linux": [
-    "How do I install it on a Mac?",
-    "What is the install command for macOS or Linux?",
-    "Is there a Homebrew or apt package?"
-   ],
-   "guide/handbook/install#what-it-makes-and-how-to-stop-it": [
-    "How do I stop or quit it?",
-    "Is it still running in the background?",
-    "Which folders does it create?",
-    "Stop the server or the Host.",
-    "Shut it down."
    ],
    "guide/handbook/install#when-it-does-not-install": [
     "The installation failed.",
@@ -3993,13 +5123,23 @@
     "它中途停了怎么办？",
     "它拒绝了，接下来怎么办？"
    ],
-   "guide/handbook/getting-started#prerequisites-by-system": [
+   "guide/handbook/install#in-a-terminal": [
     "对电脑有什么要求？",
     "需要先装什么？",
     "要哪个版本的 Python？",
     "Intel 芯片的 Mac 能用吗？",
     "支持 Apple 芯片吗？",
-    "需要哪个版本的 macOS？"
+    "需要哪个版本的 macOS？",
+    "苹果电脑怎么装？",
+    "macOS 或 Linux 的安装命令是什么？",
+    "Mac 能装吗，用 brew 吗？",
+    "Linux 上怎么安装？",
+    "怎么关掉、退出它？",
+    "它还在后台运行吗？",
+    "它会建哪些文件夹？",
+    "怎么停掉服务？",
+    "怎么停止运行？",
+    "Windows 上的安装命令是什么？"
    ],
    "guide/handbook/getting-started#measured-preparation-and-cpu-budget": [
     "第一次要跑多久？",
@@ -4018,22 +5158,6 @@
    ],
    "guide/handbook/install#codex": [
     "在 Codex 或 ChatGPT 桌面版里怎么装？"
-   ],
-   "guide/handbook/install#windows-powershell": [
-    "Windows 上的安装命令是什么？"
-   ],
-   "guide/handbook/install#macos-and-linux": [
-    "苹果电脑怎么装？",
-    "macOS 或 Linux 的安装命令是什么？",
-    "Mac 能装吗，用 brew 吗？",
-    "Linux 上怎么安装？"
-   ],
-   "guide/handbook/install#what-it-makes-and-how-to-stop-it": [
-    "怎么关掉、退出它？",
-    "它还在后台运行吗？",
-    "它会建哪些文件夹？",
-    "怎么停掉服务？",
-    "怎么停止运行？"
    ],
    "guide/handbook/install#when-it-does-not-install": [
     "安装失败了。",
@@ -4064,7 +5188,7 @@
     "新版本有问题怎么回退？",
     "怎么降级？"
    ],
-   "guide/handbook/upgrading#refused": [
+   "guide/handbook/upgrading#if-a-command-refuses": [
     "升级之后出问题了。",
     "升级失败怎么办？",
     "怎么报告问题、反馈 bug？",

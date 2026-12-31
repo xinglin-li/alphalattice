@@ -799,6 +799,7 @@ def test_every_documented_command_line_parses(
             "reason": "Documentation example",
             "sentence": "Prepare the research workspace",
             "their own words": "Prepare the research workspace",
+            "their words": "Prepare the research workspace",
             "your own words": "Prepare the research workspace",
             "date": "2026-10-12",
             "verdict": "success",

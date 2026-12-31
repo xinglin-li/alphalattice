@@ -244,25 +244,44 @@ The server offers every app the same fifteen tools:
 `{"command": "study show", "fields": {"task_id": "<id>"}}`. A call sends what its command's line
 sends, and is refused what the line is refused. The next steps of an answer are calls too, under
 `next_requests`; `to_give` names what is still to fill, and whether you or the person says it.
-A refusal for a named command can include `command_form`, with its fields, CLI options and one
-filled example. In an MCP call, give the text of a document field, such as `review_note`, as a
-string. In a terminal, save that text to a file and pass it with the listed option. When the call
-names no recognized command, follow its `search_docs` request. For a command's schema, call `read` with
+
+A call that is almost right passes:
+
+- `alphalattice` stands before the command;
+- a field has its option's name, or is written with dashes;
+- a list is given as one text, as in `NVDA,KO`;
+- a strategy's file is given by its path.
+
+A call with two meanings is refused, and so is one that would have to guess what you said.
+
+A call refused for how it is written is told three things: what the command does, with an example
+that passes; which of its fields is wrong; and, where that is certain, the same call set right with
+a place to fill. Your own words and your yes always stay a place, for you to give.
+
+A tool call carries a document whole: your agent writes what the file holds into its field. In a
+terminal, save the document to a file and pass it with `--file`.
+
+For all that is said of one command, with its request's schema, call `read` with
 `{"command":"schema show","fields":{"operation_name":"experience record"}}`.
+
 A call that names a `workspace` runs, waits and reads its answer back there. Each wait
 and request it makes ends within its `deadline_seconds`.
-What needs a terminal is refused with the line to type: setup, the Host's start outside Codex on
-Windows, `demo`, `script run`, `backup restore`, `plugin library`, `problem report`, `tryout run`, a file the
-line reads or writes, and a wait of more than 540 seconds. The tools an earlier release listed,
-one for each command of a first use, are still answered.
-A question for the person is still
-asked in its own words and relayed with them, as the CLI's answers say. The server uses
-the workspace's existing Host and returns product refusals as
-tool results with the original code and available next steps. A blocked or
-cancelled Task can still be read. The server's stdout carries MCP messages,
-and diagnostics appear on stderr. Closing the client's input ends the stdio
-session and releases any pending Host read connection. Task state stays with
-the Host.
+
+What needs a terminal is refused with the line to type:
+
+- setup, and the Host's start outside Codex on Windows;
+- `demo`, `script run`, `backup restore`, `plugin library`, `problem report` and `tryout run`;
+- a file the line reads or writes;
+- a wait of more than 540 seconds.
+
+The tools an earlier release listed, one for each command of a first use, are still answered. A
+question for the person is still asked in its own words and relayed with them, as the CLI's answers
+say.
+
+The server uses the workspace's existing Host and returns product refusals as tool results with the
+original code and available next steps. A blocked or cancelled Task can still be read. The server's
+stdout carries MCP messages, and diagnostics appear on stderr. Closing the client's input ends the
+stdio session and releases any pending Host read connection. Task state stays with the Host.
 
 For Codex on Windows, `serve_workspace` starts or
 reuses the Host of a workspace inside the folder Codex opened and returns the

@@ -1,6 +1,6 @@
 # 开始使用
 
-新建一个空文件夹，在你的智能体应用中打开，[装好 AlphaLattice](install.md)，然后直接说你想知道什么。本页从第一个问题讲到第一份持仓，最后是工程师从源码运行时需要的内容。
+新建一个空文件夹，在你的智能体应用中打开，[装好 AlphaLattice](install.md)，然后直接说你想知道什么。本页从第一个问题讲到第一份持仓。
 
 想让智能体代你安装，把仓库链接和一句要求发给它即可。它按 [AI 智能体说明](https://github.com/xinglin-li/alphalattice/blob/main/README.md#for-ai-agents)配置好文件夹，请你新开一个会话，再把要求发一遍。Claude Code 插件在同一会话中继续。
 
@@ -102,116 +102,6 @@ AlphaLattice 会建好工作区，询问一次能否联网，取来行情，然�
 ## 联网权限 {#network-access}
 
 工作区默认不联网。设置 `ALPHALATTICE_NETWORK_DISABLED=1` 后，即使工作区允许联网，AlphaLattice 也保持离线。研究计算始终离线完成。只有当回答指出缺少的正是联网，并且你的同意涵盖它时，智能体才会联网。首次使用不会替换你自己的联网设置。准确的授权文字、每次访问的记录和停止方法，见[隐私](privacy.md#workspace-network-and-consent)。
-
-## 各系统的准备 {#prerequisites-by-system}
-
-0.3.3 的源码和 wheel 都需要 Python 3.14、uv 和浏览器，其中 Python 由 uv 自动下载。从源码运行时，还会用锁定版本的 Node 依赖构建工作台。
-
-- **Windows：** 不用另装软件。
-- **macOS：** 需要 Apple 芯片和 macOS 14 或更新版本，不用另装软件。Intel 芯片的 Mac 无法安装，因为检索用到的一个软件包没有对应的版本。模型使用 scikit-learn 自带的 OpenMP 运行库，装有 Homebrew 的 `libomp` 时使用后者。0.2.16 及更早的版本需要先运行 `brew install libomp`。
-- **Linux：** 需要两个系统包：构建工作台的 Node 用到 libatomic1，训练和评分模型的 LightGBM 用到 libgomp1。运行 `sudo apt install libatomic1 libgomp1`，或安装你所用发行版的对应软件包。
-
-这两个系统包不在版本锁定范围内。环境检查（同步依赖后运行 `uv run python -m alphalattice.interface.local_application.native_setup doctor`）会在 `system_libraries` 中列出缺少的软件包，智能体在安装前会问你一次。
-
-已有 0.3.1、0.3.0、0.2.16、0.2.15.2、0.2.15.1、0.2.15、0.2.14 或 0.2.13 的工作区，[直接升级](upgrading.md#upgrade-from-031)即可，沿用原来的数据和工作区。0.2.10 之前的版本，需要[另建数据文件夹和工作区](upgrading.md#start-with-fresh-data-on-0210)。
-
-## 从源码运行 {#first-run-from-a-source-checkout}
-
-在源码根目录中使用 Windows PowerShell。智能体也按这些步骤操作，完整的安装和启动方法见[操作说明](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md)。
-
-1. 先安装锁定版本的环境，再运行任何产品模块：
-
-    ```powershell
-    uv sync --locked --all-extras
-    ```
-
-2. 用这个环境的解释器检查还缺什么：
-
-    ```powershell
-    uv run python -m alphalattice.interface.local_application.native_setup doctor
-    ```
-
-    `host_readiness` 中每个缺少的项目都带有 `who_decides` 和修复方法，照做即可。已经具备的项目没有 `who_decides`，不需要处理。命令写在 `facts.commands` 中，构建工作台的命令写在 `facts.command` 中。源码环境常用的修复命令：
-
-    ```powershell
-    uv run python scripts/build_local_web_ui.py --product
-    uv export --locked --all-extras --no-dev --no-emit-project --no-hashes --output-file .venv/alphalattice-runtime-requirements.txt
-    uv run python -c "from pathlib import Path; from scripts.release.wheel_build import runtime_overrides; Path('.venv/alphalattice-runtime-overrides.txt').write_bytes(runtime_overrides().encode())"
-    uv tool install --compile-bytecode --python 3.14 --editable . --with-requirements .venv/alphalattice-runtime-requirements.txt --constraints .venv/alphalattice-runtime-requirements.txt --overrides .venv/alphalattice-runtime-overrides.txt
-    ```
-
-    检索组件的离线安装，原样运行检查结果给出的命令。软件包缓存为空时，改用它给出的联网命令，并遵守其中写明的下载许可。安装后找不到命令时，智能体可以直接使用配置返回的绝对路径，不用重启终端；也可以运行 `uv tool update-shell`，再重启会话或终端。锁定范围以外的依赖，安装前需要你同意。
-
-3. 在同一目录配置智能体项目：
-
-    ```powershell
-    uv run python -m alphalattice.interface.local_application.native_setup configure --host claude-code
-    ```
-
-    Codex 用 `--host codex`，省略这一项时默认也是 Codex。其他应用使用[智能体应用](agent-apps.md)中各自的文件名，或 `--host agent`，并在同一会话中继续。在 Claude Code 中，负责安装的智能体读取 `continue_here` 列出的文件后，在同一会话中继续。在 Codex 中需要在这个文件夹里新开会话，因为服务只在会话开始时启动。在没有智能体会话的终端里，检查时也要写上同样的 `--host`，否则默认按 Codex 检查。
-
-4. 修复和配置完成后，再检查一次。首次使用之前，必需的项目都要齐全。与工作区有关的项目，在服务启动之前可能显示为不可用。可选的用户内容及其备份，不是研究的前提。
-
-5. 选一个新的数据根目录，在新工作区上启动服务，并保留它打印的链接。运行命令的文件夹中，`alphalattice-data` 对 0.3.3 来说必须是新的：
-
-    ```powershell
-    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
-    alphalattice --workspace "workspaces/my-research" serve --no-browser --detach
-    ```
-
-    启动方式因应用而异：
-
-    | 应用 | 怎样启动 |
-    | --- | --- |
-    | Claude Code 桌面版 | 智能体可以在应用的终端面板中启动。没有终端面板时，请在你自己的终端里运行一次回答给出的 `terminal_command`；回答含有 `terminal_environment` 时，先设置其中的环境变量。启动后告诉智能体继续 |
-    | Windows 上的 Codex | 用 AlphaLattice 的 `serve_workspace` 工具，参数由回答给出。没有这个工具时，在该文件夹中新开会话，并在提示时信任文件夹 |
-    | Windows 上在沙盒中运行命令的应用，例如 DeepSeek Harness | 启动会被拒绝，回答给出在沙盒之外运行的命令。在应用中批准它，或在你自己的终端里运行 |
-
-    后台服务没有待处理的工作时，空闲 15 分钟后停止。要让它常驻，为这一次启动加上 `--resident`，或设置 `ALPHALATTICE_HOST_RESIDENT=1`，对以后的启动都有效。启动服务与联网授权是两件事。
-
-    智能体怎样在应用中打开工作台，见[智能体指南](https://github.com/xinglin-li/alphalattice/blob/main/AGENTS.md)。服务已在运行时，执行 `alphalattice --workspace "workspaces/my-research" workbench link`，在应用的面板或浏览器中打开 `workbench.launch_url`。
-
-6. 如果检查结果说项目还没有绑定会话，等服务就绪后，在要使用的智能体会话中，从该项目运行给出的绑定命令，数据根目录保持不变：
-
-    ```powershell
-    alphalattice --workspace "workspaces/my-research" session bind
-    ```
-
-7. 用你的原话和指定的日期开始首次使用：
-
-    ```powershell
-    alphalattice --workspace "workspaces/my-research" first-use prepare --sentence "<your own words>" --date 2026-10-19
-    ```
-
-    已绑定的智能体会话会自动带上目标。没有智能体会话的终端，之后每一步都要写明工作区，并加上回答中的 `--goal <goal_id>`。同一句话、同一日期会沿用这个工作区已有的首次使用，按它给出的下一步继续。
-
-### 从发布的 wheel 安装 {#release-wheel}
-
-不需要源码。锁定依赖的安装方法见[操作说明](https://github.com/xinglin-li/alphalattice/blob/main/.agents/skills/alphalattice-research/references/operating.md)。用已安装工具自己的解释器检查和配置，并指定你的智能体项目文件夹：
-
-```powershell
-$toolDir = uv tool dir
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" doctor --host claude-code
-& "$toolDir/alphalattice/Scripts/python.exe" -m alphalattice.interface.local_application.native_setup --project "<agent-project>" configure --host claude-code
-```
-
-macOS 和 Linux 上，解释器是 `bin/python`。Codex 在两条命令中都用 `--host codex`。配置后读取 `continue_here` 列出的文件，再检查一次。
-
-然后在配置好的智能体项目中，用新的数据根目录和新的工作区启动服务。PowerShell：
-
-```powershell
-$env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'
-alphalattice --workspace "./alphalattice-workspace" serve --no-browser
-```
-
-Bash：
-
-```bash
-export ALPHALATTICE_DATA_ROOT="$PWD/alphalattice-data"
-alphalattice --workspace "./alphalattice-workspace" serve --no-browser
-```
-
-之后的命令沿用这个数据根目录。检查结果要求绑定会话时，在要使用的智能体会话中运行它给出的 `session bind` 命令，并写明这个工作区。首次使用和目标的规则与上文相同。
 
 ## 实测用时与 CPU 上限 {#measured-preparation-and-cpu-budget}
 

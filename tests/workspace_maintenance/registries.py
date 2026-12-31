@@ -15,6 +15,7 @@ from typing import Any
 import pyarrow as pa
 from pyarrow import parquet
 
+from alphalattice.control.data_platform.maintenance.contracts import WorkspaceMaintenanceCycle
 from alphalattice.control.data_platform.maintenance.registry import (
     EVENTS as LIST_EVENTS,
 )
@@ -82,6 +83,19 @@ def market_on_log(workspace: Path) -> MarketDataRepository:
     return store
 
 
+def passes(store: Path) -> list[WorkspaceMaintenanceCycle]:
+    """Each pass of the upkeep of a workspace's lists, the first begun first."""
+    registry = registry_of(store)
+    begun = registry._read(
+        lambda log: log.execute(
+            "SELECT cycle_id FROM maintenance_cycle WHERE workspace_id = ?"
+            " ORDER BY created_us, status_seq",
+            (registry.workspace_id,),
+        ).fetchall()
+    )
+    return [registry.cycle(name) for (name,) in begun]
+
+
 def upkeep_changes(market: MarketDataRepository, symbol: str | None = None) -> list[dict[str, Any]]:
     """What the upkeeps of a workspace's lists changed in the prices of their companies, or of one,
     the newest last."""
@@ -126,7 +140,8 @@ def _stands_elsewhere(log: HostLog, named: str, folder: Path) -> bool:
         row = connection.execute(
             "SELECT folder FROM workspace WHERE workspace_id = ? AND status = 'active'", (named,)
         ).fetchone()
-    return row is not None and row[0] != workspace_folder_key(folder) and Path(row[0]).is_dir()
+    known = None if row is None else row[0]  # a copy's own log may know it by no folder yet
+    return known is not None and known != workspace_folder_key(folder) and Path(known).is_dir()
 
 
 def _which(record: Path) -> tuple[int, int]:

@@ -2,14 +2,42 @@
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 
 import pytest
 
 from alphalattice.kernel import files
+from alphalattice.kernel.resources.cpu_budget import (
+    CPU_BUDGET_FILE,
+    read_cpu_budget,
+    write_cpu_budget,
+)
 
 TEST_SOURCE = "src/alphalattice/kernel/files/__init__.py"
+
+
+@pytest.mark.proves("files.a_held_reader_delays_a_replace_never_refuses_it")
+def test_the_cpu_budget_is_read_after_its_atomic_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A transient sharing refusal leaves the saved setting, and a lasting one is named."""
+    write_cpu_budget(tmp_path, '{"cpu_budget": 3}')
+    target = tmp_path / CPU_BUDGET_FILE
+    original = Path.open
+    refusals = iter((True, False))
+
+    def while_replacing(path, *args, **kwargs):
+        if path == target and next(refusals, True):
+            raise PermissionError("being replaced")
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", while_replacing)
+    monkeypatch.setattr(files, "pause", lambda _: None)
+    assert read_cpu_budget(tmp_path, dict, json.loads) == {"cpu_budget": 3}
+    with pytest.raises(ValueError, match=r"^execution\.cpu_budget_unreadable$"):
+        read_cpu_budget(tmp_path, dict, json.loads)
 
 
 @pytest.mark.proves("files.a_held_reader_delays_a_replace_never_refuses_it")

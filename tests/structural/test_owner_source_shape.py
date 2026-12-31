@@ -519,7 +519,13 @@ def test_publication_refuses_to_return_before_the_index_resolves() -> None:
 def test_a_completed_build_derives_its_stage_instead_of_asserting_it() -> None:
     """A completed build derives its stage instead of asserting it."""
 
-    body = inspect.getsource(FeatureFoundationService.build)
+    body = "".join(
+        textwrap.dedent(inspect.getsource(method))
+        for method in (
+            FeatureFoundationService.build,
+            FeatureFoundationService._base_build_outcome,
+        )
+    )
     assert "build_stage=FeatureBuildStage.TERMINAL_PANEL_COMPLETE" not in body
 
     def outcome(call: ast.Call) -> str:

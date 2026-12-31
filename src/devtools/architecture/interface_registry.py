@@ -7,8 +7,10 @@ import ast
 import inspect
 import json
 import re
+import shlex
 import tomllib
 from collections import defaultdict
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -16,17 +18,20 @@ from griffe import Alias, find_breaking_changes, visit
 from pydantic import BaseModel, TypeAdapter
 
 from alphalattice.capabilities.domain_contracts.runtime_resources import REQUESTS_RESOURCE
-from alphalattice.interface.local_application import cli
+from alphalattice.interface.local_application import cli, command_cards
 from alphalattice.interface.local_application.answers import ANSWERS
 from alphalattice.interface.local_application.cli_contract import SAID_FIELDS
 from alphalattice.interface.local_application.cli_invocation import ForwardedCli
 from alphalattice.interface.local_application.cli_profile import (
     COMMAND_EXAMPLES,
     STRATEGY_FILE_ARGUMENTS,
+    first_line,
+    guidance,
     option_conditions,
-    reference_words,
     registered_commands,
+    when_words,
 )
+from alphalattice.interface.local_application.command_forms import command_parsers
 from alphalattice.interface.local_application.operations import GRAMMAR, OPERATIONS, fields
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
@@ -46,6 +51,7 @@ COMMAND_TABLE = "src/alphalattice/interface/local_application/operations.json"
 COMMAND_REFERENCE = "docs/public-source/commands.md"
 CHINESE_COMMAND_REFERENCE = "docs/site/prose/zh/guide/handbook/commands.md"
 CHINESE_COMMANDS = "docs/site/prose/zh/commands.json"  # what each command does, in Chinese
+_LINE_WIDTH = 96
 _REFERENCE_WORDS: dict[str, Any] = {  # the Chinese ones stand in `CHINESE_COMMANDS`
     "en": {
         "required": "- Required {}.",
@@ -422,7 +428,7 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
     }
     parser = cli.command_parser()
     commands = {
-        child.prog.removeprefix(parser.prog + " "): child for child in cli.command_parsers(parser)
+        child.prog.removeprefix(parser.prog + " "): child for child in command_parsers(parser)
     }
     global_options = _parser_arguments(parser)
     cli_options = {
@@ -457,6 +463,8 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
     for command, operations in sorted(declared_commands.items()):
         guide = guides.get(command)
         lines = [f"### {command}", ""]
+        if gist := first_line(command, language):
+            lines.extend((gist, ""))
         if language == "zh":
             lines.extend((chinese["commands"][command], ""))
         if command in local and language == "zh":
@@ -514,8 +522,7 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
                 lines.append(f"- [Shared options](#shared-options) — {flags}.")
             if lines[-1]:
                 lines.append("")
-        if guide is not None:
-            lines.extend(_reference_example(guide, captures[command], language, words))
+        lines.extend(_reference_example(command, guide, captures.get(command), language, words))
         noun = command.split()[0]
         if noun not in group_of:
             raise ValueError(f"interface_registry.command_help_group_missing: {command}")
@@ -550,28 +557,41 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
     return "\n".join(page).rstrip() + "\n"
 
 
+def _broken(words: Sequence[str]) -> str:
+    """One command line as a page shows it, broken before a word that would run past its width."""
+    lines = [""]
+    for word in map(shlex.quote, words):
+        if lines[-1] and len(lines[-1]) + len(word) > _LINE_WIDTH:
+            lines.append(f"  {word}")
+        else:
+            lines[-1] += f" {word}" if lines[-1] else word
+    return " \\\n".join(lines)
+
+
 def _reference_example(
-    guide: dict[str, Any],
-    answer: dict[str, Any],
+    command: str,
+    guide: dict[str, Any] | None,
+    answer: dict[str, Any] | None,
     language: Language,
     words: dict[str, Any],
 ) -> list[str]:
-    return [
-        *[f"- {part}" for part in reference_words(guide, language)],
-        "",
-        words["example"],
-        "",
-        "```sh",
-        guide["example"]["line"],
-        "```",
-        "",
-        words["answer"],
-        "",
-        "```json",
-        json.dumps(answer, ensure_ascii=False, indent=2),
-        "```",
-        "",
-    ]
+    """What a command's card says after its fields: when another is the one, what comes next and
+    the call that passes, with the answer of one that was run where it is kept."""
+    told = [when_words(guide, language)] if guide else []
+    told += guidance(command, language)
+    lines = [*(f"- {part}" for part in told), *([""] if told else [])]
+    if guide:
+        lines += [words["example"], "", "```sh", guide["example"]["line"], "```", ""]
+    elif typed := command_cards.example_as_typed(command):
+        line, files = typed
+        lines += [words["example"], "", "```sh", _broken(line), "```", ""]
+        for file, held in files.items():
+            text = json.dumps(held, ensure_ascii=False, indent=2)
+            lines += [f"`{file}`:", "", "```json", text, "```", ""]
+    if answer is not None:
+        text = json.dumps(answer, ensure_ascii=False, indent=2)
+        lines += [words["answer"], "", "```json", text, "```", ""]
+    return lines
 
 
 def command_reference_problems(root: Path) -> list[str]:

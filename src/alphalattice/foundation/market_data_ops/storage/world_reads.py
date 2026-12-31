@@ -52,7 +52,7 @@ from alphalattice.foundation.market_data_ops.storage.list_work import ListWork
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_from_filename
 
-from . import market_snapshots, world
+from . import corrections, market_snapshots, world
 from .listing_ids import world_listing
 from .world import ASKED_ALIAS, DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
 
@@ -666,7 +666,7 @@ def revisions(
     workspace_id: str | None = None,
 ) -> str:
     """This workspace's original journal observations at the cutoff; none without its identity."""
-    type_, columns = world.REVISIONS[table]
+    type_, columns = corrections.FACTS[table]
     fields = []
     for name in columns:
         type_sql = (

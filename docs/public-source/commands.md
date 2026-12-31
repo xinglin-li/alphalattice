@@ -115,6 +115,8 @@ Asks the Host to queue one line to a Codex thread, naming the exact read, when t
 
 ### activity recent
 
+Shows what has been done here lately, by whom and for which piece of work.
+
 Lists the newest requests grouped by agent session and goal, each with its read.
 
 - Optional `--limit`.
@@ -125,6 +127,12 @@ Lists the newest requests grouped by agent session and goal, each with its read.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice activity recent --limit=20
+```
 
 ### activity refusals
 
@@ -141,6 +149,8 @@ Counts refusals over the last days (30 by default), most frequent first.
 
 ### activity wait
 
+Waits until a running piece of work ends or needs an answer, then returns at once.
+
 Wait, with no timer, for a Task or a goal's work to end or need you.
 
 - `--output` — Save the full answer.
@@ -151,12 +161,22 @@ Wait, with no timer, for a Task or a goal's work to end or need you.
 - `--each-stage` — With --task: also return as the Task verifies each stage (STAGE_VERIFIED), a coverage run's unit among them.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 
+- Next — Read the work with `task show`.
+
+**Example**
+
+```sh
+alphalattice activity wait --task=01a2bfb2-020
+```
+
 ### data ask
+
+Answers a question put to the prices, companies, lists and filings kept here, written as one SQL query.
 
 Answers one read-only SELECT over the views `data show` lists, at most 1,000 rows; a statement it refuses is told what to change.
 
 - Required `<id>`.
-  - `<id>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column for each factor of the workspace) and the history's views.
+  - `<id>` — One SELECT in DuckDB's SQL, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column a factor) and the history's views.
 
 - `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
@@ -166,8 +186,7 @@ Answers one read-only SELECT over the views `data show` lists, at most 1,000 row
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Ask prices, factor values, companies, lists and filings in one read-only SQL query, with a bounded result.
-- Other cases — Use data take when you need the whole result in a file.
-- Next — Use data take to export the same query.
+- Other cases — `data take` for more than 1,000 rows or a file.
 
 **Example**
 
@@ -202,6 +221,8 @@ alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY s
 
 ### data fetch
 
+Brings in the prices of up to 20 companies or funds that are on none of the lists kept here, and what the companies have reported.
+
 Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo, and each company's list of filings and dated figures from the SEC; naming them is the yes, unless the person has the network off; what is held already is not asked for again.
 
 - Required `<name>`.
@@ -213,7 +234,17 @@ Brings the daily prices, splits and dividends of up to 20 companies no index lis
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Next — Ask about them with `analyze look` or `data ask`.
+
+**Example**
+
+```sh
+alphalattice data fetch RKLB SPY
+```
+
 ### data show
+
+Lists what data are kept here and can be asked about: each table, its columns, the days it covers and its size.
 
 Lists what a question to the data may read: the prices, companies, index lists and filings here, each view with a line for every column, its span, how many rows it holds and questions already put to it; and the history's views.
 
@@ -227,8 +258,7 @@ This command has no command-specific arguments.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — See which market views and columns the workspace offers.
-- Other cases — Use data ask when you already know the view and want rows.
-- Next — Use data ask with a view named in the answer.
+- Next — Put a question with `data ask`.
 
 **Example**
 
@@ -248,12 +278,14 @@ alphalattice data show
 
 ### data take
 
+Writes the prices of the companies named, or a whole table of what is kept here, to a CSV or Parquet file.
+
 Writes a whole table of prices, companies, lists or filings to one CSV file, or Parquet with `--as parquet`: one SELECT's, or that of `--names` or `--list` with the fields and days given.
 
 - Optional `<id>`, `--as`.
 - `--fields`, `--first-day`, `--last-day`. Use these only with company names or a list.
 - `<statement>`, `--names`, `--list`. Supply exactly one input: a SELECT, company names, or a list.
-  - `<id>` — One read-only SELECT in DuckDB's SQL, 1 to 8,192 characters, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column for each factor of the workspace) and the history's views.
+  - `<id>` — One SELECT in DuckDB's SQL, over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `filing` (symbol, form, public_day, period_end, title), `factor` (symbol, day, known_since and a column a factor) and the history's views.
   - `--first-day` — The span's first day, as YYYY-MM-DD.
   - `--last-day` — The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the last session held.
   - `--fields` — The table's columns, with commas between, of `price` and `company` as `data show` lists them; every number of a day when absent.
@@ -269,8 +301,7 @@ Writes a whole table of prices, companies, lists or filings to one CSV file, or 
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Write a market-data query result to CSV or Parquet.
-- Other cases — Use data ask to inspect a small result before exporting.
-- Next — Open the file reported by the command.
+- Other cases — `data ask` to read a few rows here.
 
 **Example**
 
@@ -290,6 +321,8 @@ alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA
 
 ### decision answer
 
+Records what the person answered to a question that was waiting for them.
+
 Records the person's answer to a question an agent asked or to a pending plugin activation; an agent that relays it gives the person's own words in `--person-said`.
 
 - Required `--answer`, `--decision`.
@@ -303,7 +336,18 @@ Records the person's answer to a question an agent asked or to a pending plugin 
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `decision list` for the questions that wait.
+
+**Example**
+
+```sh
+alphalattice decision answer --decision=01a2bfb2-020 --answer=approve \
+  '--person-said=<their words>' '--asked=May AlphaLattice turn on this plugin?'
+```
+
 ### decision list
+
+Lists every question that waits for the person's answer.
 
 Lists everything waiting on a person, each with the request that takes it.
 
@@ -316,7 +360,17 @@ Lists everything waiting on a person, each with the request that takes it.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Next — Ask the person, then `decision answer`.
+
+**Example**
+
+```sh
+alphalattice decision list
+```
+
 ### decision wait
+
+Waits up to two minutes for the person's answer to a question.
 
 Wait at most two minutes for the person's answer to one question you asked, given on the open Workbench or relayed; it returns at the answer.
 
@@ -324,7 +378,15 @@ Wait at most two minutes for the person's answer to one question you asked, give
 - `--decision` — The question's ID.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 
+**Example**
+
+```sh
+alphalattice decision wait --decision=01a2bfb2-020
+```
+
 ### first-use prepare
+
+Takes a person's first request to its positions: brings in the data, then, once they have said yes, builds and starts a strategy for the date they named.
 
 Open the first use from the person's sentence and named date and, under its delegation, prepare its data and, given --dir, build the strategy, run and activate its book, follow the date's update and prepare the review into it, following each Task to its end; the answer echoes the date's sessions and lays out the whole first use. The first stop is the answer.
 
@@ -341,7 +403,18 @@ Open the first use from the person's sentence and named date and, under its dele
 - `--notify` — At the first running Task, register its wake with the Host for this Codex thread (CODEX_THREAD_ID) and return; the wake names this command to run again, which reuses each finished step.
 - [Shared options](#shared-options) — `--new-research`.
 
+- Other cases — `analyze look` for a question about one company; it needs none of this.
+- Next — Ask the person its one question, then run the step it offers.
+
+**Example**
+
+```sh
+alphalattice first-use prepare '--sentence=What should I hold on December 30?' --date=2026-12-30
+```
+
 ### goal abandon
+
+Closes a piece of work that will not be finished, and keeps the reason.
 
 Closes an open goal as abandoned, recording why.
 
@@ -354,6 +427,14 @@ Closes an open goal as abandoned, recording why.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `goal submit` for work that is done.
+
+**Example**
+
+```sh
+alphalattice goal abandon '--reason=The person chose another question.' 01a2bfb2-020
+```
 
 ### goal attach
 
@@ -386,6 +467,8 @@ Returns the draft that continues a study linked to the goal; plans and runs noth
 
 ### goal export
 
+Writes the whole record of a piece of work to a file.
+
 Exports a goal's verified record, with the book deliveries it names, as JSON, YAML or HTML.
 
 - Optional `--revision`, `<id>`.
@@ -398,7 +481,15 @@ Exports a goal's verified record, with the book deliveries it names, as JSON, YA
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice goal export 01a2bfb2-020
+```
+
 ### goal list
+
+Lists the pieces of work begun here, the newest first.
 
 Lists goals newest first, a page at a time, or those of one agent session.
 
@@ -410,6 +501,14 @@ Lists goals newest first, a page at a time, or those of one agent session.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `record list` for what each came to.
+
+**Example**
+
+```sh
+alphalattice goal list --page-size=10
+```
 
 ### goal narrative
 
@@ -426,6 +525,8 @@ Shows a goal's saved revision as recorded, without re-verifying its evidence.
 
 ### goal note
 
+Writes a decision, a conclusion or an open question into the record of the work under way.
+
 Records a decision, conclusion or open hypothesis in the goal's record.
 
 - Required `--reason`, `--file`.
@@ -439,7 +540,27 @@ Records a decision, conclusion or open hypothesis in the goal's record.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice goal note '--reason=A first reading.' --file=goal-statement.json 01a2bfb2-020
+```
+
+`goal-statement.json`:
+
+```json
+{
+  "statement_id": "same-sessions",
+  "kind": "HYPOTHESIS",
+  "attribution": "Research lead",
+  "text": "The two results cover the same sessions.",
+  "disposition": "OPEN"
+}
+```
+
 ### goal open
+
+Begins a piece of work with its question and what will count as answered, so all that follows is kept under it.
 
 Opens a goal from its declaration and binds this agent session to it; the Host mints a new goal's id, and a goal_id opens only an existing goal.
 
@@ -452,6 +573,31 @@ Opens a goal from its declaration and binds this agent session to it; the Host m
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `goal take` to go on with work that is there.
+- Next — When it is answered, `goal submit`.
+
+**Example**
+
+```sh
+alphalattice goal open '--sentence=<their words>' --file=goal-declaration.json
+```
+
+`goal-declaration.json`:
+
+```json
+{
+  "kind": "RESEARCH",
+  "title": "Do last month's losers rebound?",
+  "objective": "Say whether the Nasdaq-100's largest losers of a month beat the list in the next.",
+  "criteria": [
+    {
+      "criterion_id": "answered",
+      "text": "The gap, its uncertainty and the days it rests on are stated."
+    }
+  ]
+}
+```
 
 ### goal profile
 
@@ -509,6 +655,8 @@ This command has no command-specific arguments.
 
 ### goal show
 
+Shows a piece of work: its question, what has been done, what is left and whether its results still stand.
+
 Shows a goal's latest or a chosen revision, re-verifying every reference at its owner.
 
 - Optional `--revision`, `<id>`.
@@ -521,7 +669,15 @@ Shows a goal's latest or a chosen revision, re-verifying every reference at its 
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice goal show 01a2bfb2-020
+```
+
 ### goal submit
+
+Finishes a piece of work with its answer and report, or says what is still missing.
 
 Submits the completion document; the Host seals the goal complete or lists what is missing.
 
@@ -535,7 +691,32 @@ Submits the completion document; the Host seals the goal complete or lists what 
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `goal abandon` for work that is given up.
+
+**Example**
+
+```sh
+alphalattice goal submit --file=goal-submission.json 01a2bfb2-020
+```
+
+`goal-submission.json`:
+
+```json
+{
+  "outcome": "NOT_ACHIEVED",
+  "summary": "Ten years of this list are too short to tell the gap from chance.",
+  "criteria": [
+    {
+      "criterion_id": "answered",
+      "answer": "NOT_MET"
+    }
+  ]
+}
+```
+
 ### goal take
+
+Goes on with work begun in another app or an earlier conversation: says what is done, what failed and what is left; with no id, lists the work there is.
 
 Goes on with a research begun in another app or an earlier conversation: with no id, lists the works that can be gone on with; with an id, or its last eight characters, binds this agent session to it and says what is done, what failed and what is left.
 
@@ -547,6 +728,14 @@ Goes on with a research begun in another app or an earlier conversation: with no
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `goal open` for new work.
+
+**Example**
+
+```sh
+alphalattice goal take 01a2bfb2-020
+```
 
 ### recovery list
 
@@ -563,6 +752,8 @@ This command has no command-specific arguments.
 
 ### recovery run
 
+Takes up again a piece of work that stopped, from where its results still hold.
+
 Resumes a Task that needs recovery, or retries a blocked study whose artifact was repaired.
 
 - Required `<id>`.
@@ -575,7 +766,17 @@ Resumes a Task that needs recovery, or retries a blocked study whose artifact wa
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `recovery show` first, to see whether it may go on.
+
+**Example**
+
+```sh
+alphalattice recovery run 01a2bfb2-020
+```
+
 ### recovery show
+
+Says why a piece of work stopped, what of it still holds and how it may go on.
 
 Shows what stopped a Task, what stays verified and what recovery its owner permits.
 
@@ -587,6 +788,14 @@ Shows what stopped a Task, what stays verified and what recovery its owner permi
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Next — Go on with `recovery run`.
+
+**Example**
+
+```sh
+alphalattice recovery show 01a2bfb2-020
+```
 
 ### reflection read
 
@@ -677,6 +886,8 @@ This command has no command-specific arguments.
 
 ### task cancel
 
+Asks a running piece of work to stop.
+
 Requests cancellation of a Task, optionally against the Task version you read.
 
 - Required `<id>`.
@@ -689,7 +900,17 @@ Requests cancellation of a Task, optionally against the Task version you read.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Next — Confirm it with `task show`.
+
+**Example**
+
+```sh
+alphalattice task cancel 01a2bfb2-020
+```
+
 ### task list
+
+Lists the work that is running, waiting or ended here, with how each stands.
 
 Lists the workspace's Tasks with their states, or one agent session's, a page at a time.
 
@@ -702,7 +923,17 @@ Lists the workspace's Tasks with their states, or one agent session's, a page at
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `record list` for what finished work found.
+
+**Example**
+
+```sh
+alphalattice task list --limit=20
+```
+
 ### task show
+
+Shows how far one piece of work is, how long it has taken, and why it stopped if it did.
 
 Shows one Task's state, stages, timing and incident; may wait for it to move on.
 
@@ -715,20 +946,50 @@ Shows one Task's state, stages, timing and incident; may wait for it to move on.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `activity wait` to be told when it ends.
+
+**Example**
+
+```sh
+alphalattice task show 01a2bfb2-020
+```
+
 ### tryout run
+
+Shows what AlphaLattice does in about five minutes, in a folder of its own.
 
 Open or resume a five-minute trial in its own workspace.
 
 - `--output` — Save the full answer.
 - `--sentence` — The person's trial request.
 
+- Other cases — `first-use prepare` for positions to work with.
+
+**Example**
+
+```sh
+alphalattice tryout run '--sentence=Show me a five-minute trial.'
+```
+
 ### workbench link
+
+Gives a fresh link that opens the Workbench once.
 
 Get a fresh single-use link from the serving Host.
 
 - `--output` — Save the full answer.
 
+- Next — Open it for the person in the app's own browser.
+
+**Example**
+
+```sh
+alphalattice workbench link
+```
+
 ### workbench open
+
+Brings a result up on the Workbench page the person has open.
 
 Show the person a record on their open Workbench page, by its ID or a strategy's name; where they are busy there, the page offers it.
 
@@ -736,13 +997,31 @@ Show the person a record on their open Workbench page, by its ID or a strategy's
 - `<record>` — A work, try, Task or strategy, by its ID or name.
 - `--company` — The ticker of a company the strategy holds.
 
+- Other cases — `workbench link` where no page is open.
+
+**Example**
+
+```sh
+alphalattice workbench open 01a2bfb2-020
+```
+
 ### workbench show
+
+Says what the person is looking at in the Workbench, for when they say "this one".
 
 What the person has open in the Workbench, in words and by ID: read it first when they say it, this or these two and name nothing.
 
 - `--output` — Save the full answer.
 
+**Example**
+
+```sh
+alphalattice workbench show
+```
+
 ### workspace show
+
+Shows where everything stands: the data, the work done and running, and what may be done next.
 
 Shows the workspace's inputs, recent studies and Tasks, data state, and next steps.
 
@@ -756,8 +1035,6 @@ This command has no command-specific arguments.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Confirm the workspace and see what it holds before starting research.
-- Other cases — Use data show for the market views and their columns.
-- Next — Run data show to choose a view to query.
 
 **Example**
 
@@ -876,6 +1153,8 @@ Removes an activated formula factor from the workspace's daily feature catalog.
 
 ### feature list
 
+Lists the factors added here, whether each is in use and how its last test went.
+
 Lists the formula factors the workspace's plans declare, with activation and latest trial.
 
 - Optional `--page`.
@@ -886,6 +1165,12 @@ Lists the formula factors the workspace's plans declare, with activation and lat
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice feature list
+```
 
 ### feature plan
 
@@ -1071,10 +1356,20 @@ Activates a reviewed Alpha model for this workspace's research.
 
 ### model check
 
+Tries a model file on a few made-up days and says whether it runs, or what is wrong and how to mend it.
+
 Run a model's file on a few made-up days in its own guarded process, or an installed model's contract: it passes, or what is wrong is named with what to change.
 
 - `--output` — Save the full answer.
 - `<name>` — The model: its file's name in the workspace's models/, without .py, or an installed model's id.
+
+- Next — Judge it with `strategy judge`.
+
+**Example**
+
+```sh
+alphalattice model check calm-ranker
+```
 
 ### model deactivate
 
@@ -1106,6 +1401,8 @@ Judges a checked strategy or model file, or up to thirty versions of a strategy 
 
 ### model list
 
+Lists the models that score stocks here, those that ship and those added.
+
 Lists installed and extension Alpha models, each with its review packet.
 
 This command has no command-specific arguments.
@@ -1117,13 +1414,30 @@ This command has no command-specific arguments.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice model list
+```
+
 ### model new
+
+Writes a new model file that already runs, to be changed into the model that is wanted.
 
 Write a model's file that runs as it stands into the workspace's models folder; the author then writes how it scores each name on a day.
 
 - `--output` — Save the full answer.
 - `<name>` — The model: its file's name in the workspace's models/, without .py.
 - `--like` — Start with a ridge ranker that tunes on purged folds of its training days.
+
+- Other cases — `strategy new` for a rule that says what to hold.
+- Next — Try it with `model check`.
+
+**Example**
+
+```sh
+alphalattice model new --like=tuned-ranker calm-ranker
+```
 
 ### model sandbox
 
@@ -1144,10 +1458,18 @@ Write a new Alpha model's adapter, declaration and contract test from its YAML d
 
 ### model show
 
+Shows the settings a judged model was tuned to.
+
 Read the tuning settings kept for a judged model's trial.
 
 - `--output` — Save the full answer.
 - `--trial` — The judged model's trial id.
+
+**Example**
+
+```sh
+alphalattice model show --trial=01a2bfb2-020
+```
 
 ### plugin library
 
@@ -1210,6 +1532,8 @@ Run a workspace plugin in its guarded child on its sample, never on the network:
 
 ### study compare
 
+Sets two finished portfolio tests side by side over the same data, and leaves the choice open.
+
 Compares two completed Portfolio books on the same input and support; names no winner.
 
 - Required `--left`, `--right`.
@@ -1221,6 +1545,14 @@ Compares two completed Portfolio books on the same input and support; names no w
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `analyze compare` for two stocks or strategies.
+
+**Example**
+
+```sh
+alphalattice study compare --left=01a2bfb2-020 --right=01a2bfdd-5cb
+```
 
 ### study continue
 
@@ -1282,6 +1614,8 @@ Exports a verified study as JSON, YAML and HTML with an export hash.
 
 ### study list
 
+Lists the studies run here with what each tested.
+
 Lists every study Task with its kind, input and declared choices.
 
 This command has no command-specific arguments.
@@ -1292,6 +1626,12 @@ This command has no command-specific arguments.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice study list
+```
 
 ### study plan
 
@@ -1322,6 +1662,8 @@ Runs an explored study's declaration on its whole universe as a Task, or reuses 
 
 ### study run
 
+Runs a planned study and judges it on days it was not fitted on: whether factors predict later returns, what a model makes of them, or how a portfolio built on them would have done.
+
 Runs a kept plan as a Task, optionally testing a stated hypothesis.
 
 - Required `--plan`.
@@ -1334,7 +1676,18 @@ Runs a kept plan as a Task, optionally testing a stated hypothesis.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `strategy judge` for a rule that says what to hold.
+- Next — Follow it with `activity wait`, then `study show`.
+
+**Example**
+
+```sh
+alphalattice study run --plan=blake3:4109b7592132
+```
+
 ### study show
+
+Shows what a finished study found, or what a planned one would test.
 
 Shows a kept plan by its hash: available, expired, invalid or missing, and what follows.
 
@@ -1352,6 +1705,12 @@ Shows a saved study verified against its sealed evidence, its standing first.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice study show 01a2bfb2-020
+```
 
 ### study summary
 
@@ -1476,6 +1835,8 @@ Shows a feature trial's steps and, once complete, its comparison; changes nothin
 
 ### analyze compare
 
+Says which of two or more stocks, funds or strategies did better over the same days, and whether the difference is real or could be chance.
+
 Which did better, and is the difference real?
 
 - Required `<name>`.
@@ -1491,8 +1852,7 @@ Which did better, and is the difference real?
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Compare returns and risk for several subjects on a shared period.
-- Other cases — Use analyze look to examine one share’s recent movement.
-- Next — Use analyze relate to check co-movement.
+- Other cases — `analyze look` for one name alone.
 
 **Example**
 
@@ -1514,6 +1874,8 @@ alphalattice analyze compare EXA EXB
 
 ### analyze foretell
 
+Gives the range a price may move in over the next day, week or month, and how often such ranges held in the past.
+
 How far may it move next, and how sure is that?
 
 - Required `<name>`.
@@ -1529,8 +1891,6 @@ How far may it move next, and how sure is that?
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Measure what the workspace can support about a named subject’s forward returns.
-- Other cases — Use analyze look to review observed performance.
-- Next — Read the reported coverage before drawing a conclusion.
 
 **Example**
 
@@ -1551,6 +1911,8 @@ alphalattice analyze foretell EXA --ahead week
 
 ### analyze gap
 
+Says whether two prices that have moved apart tend to come back together, and how long that took before.
+
 Does the gap between two prices close again?
 
 - Required `<name>`.
@@ -1562,7 +1924,17 @@ Does the gap between two prices close again?
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `analyze compare` for which of the two did better.
+
+**Example**
+
+```sh
+alphalattice analyze gap KO PEP
+```
+
 ### analyze look
+
+Shows how a stock, a fund or a strategy at work has done: its return, its ups and downs and its deepest fall.
 
 How has it done, and how does it move?
 
@@ -1580,8 +1952,7 @@ How has it done, and how does it move?
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Inspect a share’s returns and recent price movement.
-- Other cases — Use analyze compare to compare several shares on common dates.
-- Next — Use analyze relate to check what moves with it.
+- Other cases — `analyze compare` to say which of several is better.
 
 **Example**
 
@@ -1607,6 +1978,8 @@ alphalattice analyze look EXA
 
 ### analyze relate
 
+Says what a stock moves with, the whole market or its sector, how strongly, and whether that has changed lately.
+
 What does it move with, and has that changed?
 
 - Required `<name>`.
@@ -1622,8 +1995,6 @@ What does it move with, and has that changed?
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Check how daily returns have moved together.
-- Other cases — Use analyze compare for returns and risk side by side.
-- Next — Use analyze table to construct a further test from dated rows.
 
 **Example**
 
@@ -1649,6 +2020,8 @@ alphalattice analyze relate EXA EXB
 
 ### analyze table
 
+Works out a question over many stocks at once: makes a column, sorts by it, and says what came after and whether chance would explain it.
+
 Answers a question over one share, a few or the whole list in steps: describes a column, makes new ones, and says what came after a signal and whether chance alone would bring it.
 
 - Required `<id>`.
@@ -1666,8 +2039,8 @@ Answers a question over one share, a few or the whole list in steps: describes a
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Run a sequence of analysis steps on dated rows.
-- Other cases — Use data ask if a read-only query answers the question.
-- Next — Use --save-as to keep the table for a later analysis.
+- Other cases — `data ask` for a plain query; `strategy judge` for a rule to be held.
+- Next — Go on from the saved table by its name.
 
 **Example**
 
@@ -1687,11 +2060,19 @@ alphalattice analyze table 'SELECT symbol, day, close FROM price ORDER BY symbol
 
 ### script run
 
+Runs a Python file that uses these commands as functions, and keeps what it printed as one step of the work.
+
 Run a Python file of your own that calls these commands as functions (`from alphalattice import script`), as one step of the work: each call is counted as if typed, and what the file printed is kept.
 
 - `--output` — Save the full answer.
 - `<file>` — The Python file.
 - `<args>` — What the file reads as its own arguments.
+
+**Example**
+
+```sh
+alphalattice script run output/try-widths.py
+```
 
 ## Portfolio
 
@@ -1711,6 +2092,8 @@ Drafts a Portfolio book declaration from one candidate of a completed Alpha stud
 
 ### book export
 
+Puts a date's positions, how they compare, their risk and their review into one report file.
+
 Exports one delivery report binding a selected book with its comparison, Risk link and review.
 
 - Optional `--commentary`, `--question`, `--left`, `--review`, `--right`, `--risk-report`.
@@ -1723,7 +2106,16 @@ Exports one delivery report binding a selected book with its comparison, Risk li
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice book export --update=01a2bfb2-020 --update-publication=blake3:4109b7592132 \
+  --basis=OBSERVED_RESEARCH_ENTRY
+```
+
 ### portfolio risk
+
+Says how much a date's positions could lose, what that risk comes from, and what past falls would have cost.
 
 Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right.
 
@@ -1740,8 +2132,7 @@ Shows how a dated book could lose, and how much: what carries its risk, what pas
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Read a book's risk using the Task ID from a dated Portfolio update.
-- Other cases — Use analyze relate to compare the underlying names’ returns.
-- Next — Read the Task’s record for the inputs and decisions behind the result.
+- Other cases — `portfolio show` for the positions themselves.
 
 **Example**
 
@@ -1762,6 +2153,8 @@ alphalattice portfolio risk a1fa0001-000
 
 ### portfolio show
 
+Shows a date's positions with their report, or how those positions have done since.
+
 Reads one exact book's saved report or latest Forward composite.
 
 - Required `<id>`.
@@ -1773,6 +2166,14 @@ Reads one exact book's saved report or latest Forward composite.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `portfolio risk` for what they could lose.
+
+**Example**
+
+```sh
+alphalattice portfolio show 01a2bfb2-020
+```
 
 ### release freeze
 
@@ -1919,14 +2320,16 @@ Run the research strategy's required Alpha and Risk studies on the workspace's o
 
 ### strategy check
 
+Tries a strategy file on a few made-up days and says whether it runs, or what is wrong and how to mend it.
+
 Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change.
 
 - `--output` — Save the full answer.
 - `<name>` — The strategy: its file's name in the workspace's strategies/, without .py.
 
 - Use it — Check that a strategy file can load and run on a small guarded sample. On success, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
-- Other cases — Use strategy judge to submit a checked file for evaluation.
-- Next — Run strategy judge on the checked file.
+- Other cases — `strategy judge` to learn whether it is any good.
+- Next — Judge it with `strategy judge`.
 
 **Example**
 
@@ -1959,6 +2362,8 @@ This command has no command-specific arguments.
 
 ### strategy days
 
+Writes what a strategy sees on each past day to files, for research of one's own; the last year is kept back.
+
 Writes what a strategy's file is given on each day of a span to a folder of Parquet files, for your own research; it ends a year before the last session.
 
 - Required `--first-day`, `--last-day`.
@@ -1970,7 +2375,15 @@ Writes what a strategy's file is given on each day of a span to a folder of Parq
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice strategy days --first-day=2020-01-02 --last-day=2025-06-30
+```
+
 ### strategy deactivate
+
+Stops a strategy that is at work; its history stays readable.
 
 Stops the strategy that runs, or the one named; its history stays readable; a person's.
 
@@ -1984,7 +2397,16 @@ Stops the strategy that runs, or the one named; its history stays readable; a pe
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice strategy deactivate '--person-said=<their words>' \
+  '--asked=Shall I stop the strategy that runs?' strongest-twenty-f7f044115561
+```
+
 ### strategy deploy
+
+Puts a tested strategy to work each day, once the person has said yes to what starts and what stops.
 
 Asks the person one question about putting a strategy to work: what starts, what stops, from which session and what the daily schedule does; their yes starts it.
 
@@ -1998,6 +2420,15 @@ Asks the person one question about putting a strategy to work: what starts, what
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `strategy judge` for one that is not tested yet.
+- Next — Ask the person the question it gives.
+
+**Example**
+
+```sh
+alphalattice strategy deploy low-swings-30
+```
 
 ### strategy install
 
@@ -2013,6 +2444,8 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy judge
+
+Runs a strategy over the past and says whether its lead over holding the whole list is more than chance.
 
 Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.
 
@@ -2039,8 +2472,7 @@ Judges a checked strategy or model file, or up to thirty versions of a strategy 
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.
-- Other cases — Use strategy check to validate the file before entering it.
-- Next — Follow the Task if the answer starts one.
+- Other cases — `strategy check` only tries whether the file runs.
 
 **Example**
 
@@ -2059,6 +2491,8 @@ alphalattice strategy judge example --idea 'Hold the sample list' --label 'Examp
 
 ### strategy limits
 
+Shows the limits set on every strategy: the most in one company or sector, the most traded in a day, the deepest fall allowed.
+
 Shows the owner's limits on every strategy's book, with each one's last change, and the strategies that buy nothing because of a fall.
 
 This command has no command-specific arguments.
@@ -2070,7 +2504,17 @@ This command has no command-specific arguments.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Next — Change one with `strategy set-limit`.
+
+**Example**
+
+```sh
+alphalattice strategy limits
+```
+
 ### strategy new
+
+Writes a new strategy file that already runs, to be changed into the rule that is wanted.
 
 Write a strategy's file that runs as it stands into the workspace's strategies folder; the author then writes what it holds each day.
 
@@ -2086,8 +2530,7 @@ Write a strategy's file that runs as it stands into the workspace's strategies f
 - `--cash` — With --from-table, the share of the money kept in cash; 0 when omitted.
 
 - Use it — Create a strategy file to edit, from a working starter or from a kept table's column.
-- Other cases — Use strategy check if the file already exists.
-- Next — Run strategy check after editing the file.
+- Next — Change its rule, then `strategy check`.
 
 **Example**
 
@@ -2120,6 +2563,8 @@ Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.
 
 ### strategy reproduce
 
+Works a past verdict on a strategy out again from the prices known then, and says whether it comes out the same.
+
 Works a kept verdict out again from the prices known when it was judged and says whether it comes out the same; it enters no try and changes no result.
 
 - Required `<id>`.
@@ -2130,6 +2575,12 @@ Works a kept verdict out again from the prices known when it was judged and says
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice strategy reproduce 01a2bfb2-020
+```
 
 ### strategy run
 
@@ -2147,6 +2598,8 @@ Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies
 
 ### strategy set-limit
 
+Sets how much one company or sector may weigh, how much may be traded in a day, or how deep a strategy may fall; a wider limit needs the person's yes.
+
 Proposes a limit on every strategy's book, or that a strategy buys again after a fall: asks the person one question and does it on their yes; a narrower limit needs none.
 
 - Optional `--deepest-fall`, `--largest-name`, `--largest-sector`, `--open-again`, `--remove`, `--person-said`, `--traded-a-day`.
@@ -2158,6 +2611,14 @@ Proposes a limit on every strategy's book, or that a strategy buys again after a
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `strategy limits` to see those that stand.
+
+**Example**
+
+```sh
+alphalattice strategy set-limit --largest-name=0.05 --largest-sector=0.3
+```
 
 ### strategy show
 
@@ -2175,6 +2636,8 @@ Shows a strategy preparation Task, what it prepared and what is still missing.
 
 ### strategy watch
 
+Says whether each strategy at work still does what its test showed, or since when it has fallen short.
+
 Compares settled results with each running strategy's historical range to show when a sustained shortfall began, with daily results for a named strategy.
 
 - Optional `--package`.
@@ -2188,8 +2651,6 @@ Compares settled results with each running strategy's historical range to show w
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Read the state of strategies the workspace tracks.
-- Other cases — Use strategy judge to evaluate an authored file before installation.
-- Next — Open the record for the strategy you want to investigate.
 
 **Example**
 
@@ -2294,6 +2755,8 @@ Shows how the lead reads a review's Analyst bundles, the person's standing answe
 
 ### bundle prepare
 
+Writes the folder of material that one specialist reads, an analyst or the risk officer for example, and says where the answer goes.
+
 Writes or continues a specialist's complete bundle in its own directory; names its answer file.
 
 - Required `--role`, `--dir`.
@@ -2306,7 +2769,17 @@ Writes or continues a specialist's complete bundle in its own directory; names i
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Next — Give the folder to that specialist, then `bundle submit`.
+
+**Example**
+
+```sh
+alphalattice bundle prepare --role=CRO --dir=output/review/cro --update=01a2bfb2-020
+```
+
 ### bundle submit
+
+Hands in a specialist's answer; it is accepted, or each thing to correct is named.
 
 Submits an agent's answer to its bundle; the Host accepts it or names each problem.
 
@@ -2319,6 +2792,23 @@ Submits an agent's answer to its bundle; the Host accepts it or names each probl
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `review continue` to hand in every answer of a folder.
+
+**Example**
+
+```sh
+alphalattice bundle submit --dir=output/review/cro --file=agent-answer.json
+```
+
+`agent-answer.json`:
+
+```json
+{
+  "findings": [],
+  "notes": "The material held no supported finding."
+}
+```
 
 ### committee ask-daily
 
@@ -2350,6 +2840,8 @@ Sets the person's relayed committee choice for later Daily dates without a floor
 
 ### committee open
 
+Begins the investment committee's discussion of a date's positions, or shows the one already open.
+
 Opens the investment committee on a date's published positions, or reads the one open; offers each member's bundle, which `bundle prepare` writes into a new, empty or matching directory.
 
 - Required `--update`.
@@ -2361,7 +2853,17 @@ Opens the investment committee on a date's published positions, or reads the one
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Next — Write each member's material with `bundle prepare`, then start that member.
+
+**Example**
+
+```sh
+alphalattice committee open --update=01a2bfb2-020
+```
+
 ### committee show
+
+Shows how far the committee's discussion is: who has spoken, what is disputed, and what was decided.
 
 Shows the committee's floor: its stage, members, tension points and the messages a member has not seen.
 
@@ -2375,7 +2877,17 @@ Shows the committee's floor: its stage, members, tension points and the messages
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `committee wait` to wait until something is for one member.
+
+**Example**
+
+```sh
+alphalattice committee show --update=01a2bfb2-020
+```
+
 ### committee submit
+
+Puts one member's message into the committee's discussion: a stance, a challenge, a reply, a ruling or the verdict.
 
 Sends one member's message to the committee's floor, checked by its rules.
 
@@ -2387,6 +2899,22 @@ Sends one member's message to the committee's floor, checked by its rules.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice committee submit --update=01a2bfb2-020 --role=RISK \
+  --key=0123456789abcdef0123456789abcdef --file=committee-message.json
+```
+
+`committee-message.json`:
+
+```json
+{
+  "kind": "PASS",
+  "text": "I have nothing to add."
+}
+```
 
 ### committee verdict
 
@@ -2405,6 +2933,8 @@ Sends one member's message to the committee's floor, checked by its rules.
 
 ### committee wait
 
+Waits, as one member of the committee, until something in the discussion is for that member.
+
 Wait, as one committee member, for what its floor addresses to it: the revealed stances, a challenge, a reply or ruling on its message, or the close.
 
 - `--output` — Save the full answer.
@@ -2415,6 +2945,13 @@ Wait, as one committee member, for what its floor addresses to it: the revealed 
 - `--max-wait` — The only timer, in seconds, at most an hour (3600); omitted, it is the hour.
 - `--notify` — At the first running Task, register its wake with the Host for this Codex thread (CODEX_THREAD_ID) and return; the wake names this command to run again, which reuses each finished step.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
+
+**Example**
+
+```sh
+alphalattice committee wait --update=01a2bfb2-020 --role=RISK \
+  --key=0123456789abcdef0123456789abcdef --seen=4
+```
 
 ### evidence continue
 
@@ -2432,6 +2969,8 @@ Admits one more bounded source-reading session over a prepared packet, as a Task
 
 ### evidence documents
 
+Lists the SEC filings kept on this computer, the newest first.
+
 Lists the workspace's retained SEC documents, newest first, a page at a time; fetches nothing.
 
 - Optional `--page`.
@@ -2442,6 +2981,14 @@ Lists the workspace's retained SEC documents, newest first, a page at a time; fe
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `evidence search` to find new ones at the SEC.
+
+**Example**
+
+```sh
+alphalattice evidence documents --page=1
+```
 
 ### evidence export
 
@@ -2513,6 +3060,8 @@ Previews a book's evidence preparation: scope, sources and prerequisites; no Tas
 
 ### evidence quote
 
+Opens filings that a search found, or puts a company on its list by a sentence quoted from its filing.
+
 Opens filings a search found, or places a company on its list by a sentence its filing holds letter for letter.
 
 - Required `--file`, `--search`.
@@ -2523,6 +3072,20 @@ Opens filings a search found, or places a company on its list by a sentence its 
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice evidence quote --search=01a2bfb2-020 --file=filing-quotes.json
+```
+
+`filing-quotes.json`:
+
+```json
+{
+  "0000320193-26-000026": null
+}
+```
 
 ### evidence refresh
 
@@ -2552,6 +3115,8 @@ Prepares Evidence for a book or the five-minute trial's ranked holdings as a Tas
 
 ### evidence search
 
+Finds which companies' SEC filings use a phrase, and when the SEC accepted each.
+
 Asks the SEC's own full-text search which filings of a list of companies hold a phrase, and reads when each was accepted; opens the text of none.
 
 - Required `--file`.
@@ -2562,6 +3127,31 @@ Asks the SEC's own full-text search which filings of a list of companies hold a 
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Next — Open what it found with `evidence quote`.
+
+**Example**
+
+```sh
+alphalattice evidence search --file=filing-question.json
+```
+
+`filing-question.json`:
+
+```json
+{
+  "phrases": [
+    "single customer",
+    "major customer"
+  ],
+  "companies": "NASDAQ100",
+  "filed_from": "2025-12-28",
+  "filed_to": "2026-12-28",
+  "forms": [
+    "10-K"
+  ]
+}
+```
 
 ### evidence select
 
@@ -2579,6 +3169,8 @@ Records which published analysis a book's review reads; refuses one that is not 
 
 ### evidence show
 
+Shows what the analysts and the risk officer found in the filings of a date's holdings, and how far the review is.
+
 Shows a book's Evidence and CRO state, from preparation to published review.
 
 - Optional `--citation-entity`, `--citation-page`, `--citation-unit`, `--detail`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--review`, `--update-publication`, `--update`, `--view-entity-id`, `--days`, `--view-topic`.
@@ -2589,6 +3181,12 @@ Shows a book's Evidence and CRO state, from preparation to published review.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice evidence show --update=01a2bfb2-020
+```
 
 ### evidence submit
 
@@ -2634,6 +3232,8 @@ This command has no command-specific arguments.
 
 ### review continue
 
+Hands in the answers of the analysts and the risk officer in a folder and takes the review on, up to the question whether to start the strategy.
+
 Submit every specialist answer in a folder and follow each publication; after the Analysts, write the CRO's bundle; after the CRO, read the review and the strategy's activation offer. The first stop is the answer.
 
 - `--output` — Save the full answer.
@@ -2643,6 +3243,14 @@ Submit every specialist answer in a folder and follow each publication; after th
 - `--max-wait` — The only timer, in seconds, at most an hour (3600); omitted, it is the hour.
 - `--notify` — At the first running Task, register its wake with the Host for this Codex thread (CODEX_THREAD_ID) and return; the wake names this command to run again, which reuses each finished step.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
+
+- Other cases — `bundle submit` for one answer alone.
+
+**Example**
+
+```sh
+alphalattice review continue --dir=output/review
+```
 
 ### review dossier
 
@@ -2702,6 +3310,8 @@ Submits a CRO's answer to its dossier; accepted risks publish as a Task.
 
 ### automation set
 
+Turns the daily update of the strategies at work on or off.
+
 Set --enabled with --packages to schedule updates, or --capital-usd with --package to declare one book's capital for the committee.
 
 - Optional `--person-said`.
@@ -2715,7 +3325,18 @@ Set --enabled with --packages to schedule updates, or --capital-usd with --packa
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Next — Read it back with `automation show`.
+
+**Example**
+
+```sh
+alphalattice automation set --enabled=false '--packages=["strongest-twenty-f7f044115561"]' \
+  '--person-said=<their words>' '--asked=Shall I turn the daily update off?'
+```
+
 ### automation show
+
+Says whether the strategies at work are updated each day, which ones, and when the next update is due.
 
 Shows whether the daily research update is on, its packages and next due time.
 
@@ -2727,6 +3348,12 @@ This command has no command-specific arguments.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice automation show
+```
 
 ### calibration plan
 
@@ -2826,6 +3453,8 @@ Shows the workspace's data state and the latest data update Task, or the one nam
 
 ### direction keep
 
+Remembers how the person wants later research to go, in their own words.
+
 Keeps the person's own words on how research should go from now on, which every later research is handed as it opens; it grants nothing and starts nothing.
 
 - Required `--said`.
@@ -2837,7 +3466,17 @@ Keeps the person's own words on how research should go from now on, which every 
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `direction list` for what stands already.
+
+**Example**
+
+```sh
+alphalattice direction keep '--said=<their words>'
+```
+
 ### direction list
+
+Shows what the person has asked of all later research, and what they took back.
 
 Lists what the person said of how research should go, in their own words: the directions that stand, the newest first, and those they took back.
 
@@ -2850,7 +3489,15 @@ This command has no command-specific arguments.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice direction list
+```
+
 ### direction take-back
+
+Takes back one thing the person had asked of later research.
 
 Takes back a direction of the person's, by their own words: no later research is handed it, and it stays in the record.
 
@@ -2862,6 +3509,12 @@ Takes back a direction of the person's, by their own words: no later research is
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice direction take-back --direction=01a2bfb2-020 '--said=<their words>'
+```
 
 ### experience about
 
@@ -2919,6 +3572,8 @@ Reads saved reviews alongside recorded trials, measures, conclusions and lessons
 
 ### experience recall
 
+Finds what earlier work here taught that bears on a question.
+
 Recalls the experiences best by relevance to a query, recency and importance in a workspace, as known at a time, each with its text, its trials' classes and any cited fact that no longer stands; until the retrieval models are installed, from its full-text half alone, naming the missing vector half and its install.
 
 - Required `--query`.
@@ -2931,7 +3586,17 @@ Recalls the experiences best by relevance to a query, recency and importance in 
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `experience research` to read one research whole.
+
+**Example**
+
+```sh
+alphalattice experience recall '--query=does last month'"'"'s loss turn around the month after'
+```
+
 ### experience record
+
+Keeps what a finished piece of work taught, so later work can find it.
 
 Records a review's note on an ended trial or Task, or on a goal, with its verdict; the Host renders the note into an experience, and each of its lessons stands by itself.
 
@@ -2944,7 +3609,29 @@ Records a review's note on an ended trial or Task, or on a goal, with its verdic
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice experience record --reviews=goal:01a2bfb2-020 --verdict=inconclusive \
+  --file=review-note.json
+```
+
+`review-note.json`:
+
+```json
+{
+  "hypothesis": "Last month's largest losers rebound in the next month.",
+  "method": "Sorted the Nasdaq-100 into ten groups each day and read the next 21 sessions.",
+  "conclusion": "The gap between the groups was within chance.",
+  "lessons": [
+    "Over ten years this list is too short to tell a gap of two points a year."
+  ]
+}
+```
+
 ### experience research
+
+Tells one research whole: what it asked, everything that was tried, what came of each and what it taught.
 
 Reads a goal's research whole, as known at a time: its question, what it taught, and each strategy file or study tried for it, in order, with what it came to and the mark it had to pass; without a goal, the tries made for none.
 
@@ -2957,7 +3644,15 @@ Reads a goal's research whole, as known at a time: its question, what it taught,
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice experience research --goal=01a2bfb2-020
+```
+
 ### experience sql
+
+Answers a question put to the record of past research and trials, written as one SQL query.
 
 Answers one read-only SELECT, as `data ask` does, over the history's views and the market's.
 
@@ -2969,6 +3664,15 @@ Answers one read-only SELECT, as `data ask` does, over the history's views and t
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Other cases — `experience recall` to ask in plain words.
+
+**Example**
+
+```sh
+alphalattice experience sql \
+  '--statement=SELECT method, count(*) AS trials FROM experience GROUP BY method ORDER BY trials DESC'
+```
 
 ### experience weigh
 
@@ -3053,6 +3757,8 @@ Shows an input capture Task and the input version it published.
 
 ### issue confirm
 
+Settles a problem in the data by one of the choices offered for it.
+
 Records a data issue's option; for a company the book holds, on a person's yes or grant.
 
 - Required `<id>`, `--evidence-hash`, `--option-hash`, `--option`.
@@ -3065,6 +3771,15 @@ Records a data issue's option; for a company the book holds, on a person's yes o
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Next — Go on with the update that waited for it.
+
+**Example**
+
+```sh
+alphalattice issue confirm --evidence-hash=blake3:0f93d1c8ab42 --option=keep-reported \
+  --option-hash=blake3:4109b7592132 blake3:6be1a2045c7f
+```
 
 ### issue delegate
 
@@ -3083,6 +3798,8 @@ Grants automation the right to confirm one option for a preparation blocked on d
 
 ### issue list
 
+Lists the problems found in the data, what speaks for each and how each may be settled.
+
 Lists data issues with evidence, options, decisions and grants by page or exact case.
 
 - Optional `--case`, `--cursor`, `--limit`.
@@ -3093,6 +3810,14 @@ Lists data issues with evidence, options, decisions and grants by page or exact 
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+- Next — Settle one with `issue confirm`.
+
+**Example**
+
+```sh
+alphalattice issue list --limit=10
+```
 
 ### issue preview
 
@@ -3109,6 +3834,8 @@ Previews one data-issue option's consequences; nothing is applied.
 
 ### issue reopen
 
+Brings back a company that the person had set aside because its price looked wrong.
+
 Takes back a person's decision to set a company aside for its price.
 
 - Required `<id>`.
@@ -3121,6 +3848,13 @@ Takes back a person's decision to set a company aside for its price.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice issue reopen '--person-said=<their words>' \
+  '--asked=Shall RKLB count again from the next update?' RKLB
+```
 
 ### issue revoke
 
@@ -3234,6 +3968,8 @@ Shows the latest preparation Task, or the one named, and the inputs it published
 
 ### record judge
 
+Keeps the person's word on a finished piece of work: adopted, to be done again, or dropped.
+
 Records the person's word on a finished research, factor test or backtest, that it is adopted, to be redone or dropped; it changes no result, starts nothing and is told to their agent.
 
 - Required `<id>`, `--word`.
@@ -3247,7 +3983,16 @@ Records the person's word on a finished research, factor test or backtest, that 
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+**Example**
+
+```sh
+alphalattice record judge --word=adopted '--person-said=<their words>' \
+  '--asked=Do you adopt this strategy test?' 01a2bfb2-020
+```
+
 ### record list
+
+Lists everything done here with what was asked, what it came to and what it taught, the latest first.
 
 Lists everything done in the workspace, the last moved first and a page at a time: each entry's id and title, what was asked, what it came to, what it taught, how it stands and how many files it tried.
 
@@ -3266,8 +4011,8 @@ Lists everything done in the workspace, the last moved first and a page at a tim
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Find saved research entries before opening a specific record.
-- Other cases — Use record show when you already have a record ID.
-- Next — Pass a listed ID to record show.
+- Other cases — `task list` for what is running now.
+- Next — Read one with `record show`.
 
 **Example**
 
@@ -3287,6 +4032,8 @@ alphalattice record list
 
 ### record show
 
+Shows one finished or stopped piece of work whole: its answer, what it rests on, what was not done and what comes next.
+
 Shows one entry whole by its id, or the id's last eight characters: what it rests on, what was not done, what it taught, what comes next, and where it stopped with the request that goes on; with --export, its report as one page too.
 
 - Required `<id>`.
@@ -3302,8 +4049,6 @@ Shows one entry whole by its id, or the id's last eight characters: what it rest
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Open one saved record by its ID.
-- Other cases — Use record list when you need to find its ID.
-- Next — Follow the related records the answer names.
 
 **Example**
 
@@ -3336,6 +4081,8 @@ Plans the stages a running strategy needs through the latest completed session o
 
 ### research-update run
 
+Brings the strategies at work up to the latest day: new data, new positions, and what changed.
+
 Runs a planned research update as one Task, or reuses the identical completed one.
 
 - Required `--plan`.
@@ -3348,7 +4095,18 @@ Runs a planned research update as one Task, or reuses the identical completed on
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `research-update show` for the last update's result.
+- Next — Follow it with `activity wait`, then `research-update show`.
+
+**Example**
+
+```sh
+alphalattice research-update run --plan=blake3:4109b7592132
+```
+
 ### research-update show
+
+Shows how a strategy's latest update went and the positions it gave.
 
 Shows a research update Task, or a strategy's latest, with the book it published.
 
@@ -3360,6 +4118,12 @@ Shows a research update Task, or a strategy's latest, with the book it published
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice research-update show --task=01a2bfb2-020
+```
 
 ### score plan
 
@@ -3508,6 +4272,8 @@ Performs one remedy the Host offers for an open incident: cancel, recover or re-
 
 ### network set
 
+Turns this workspace's access to the network on or off.
+
 Turns this workspace's network access on or off.
 
 - Required `--enabled`.
@@ -3521,7 +4287,18 @@ Turns this workspace's network access on or off.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
+- Other cases — `network show` to see how it stands.
+
+**Example**
+
+```sh
+alphalattice network set --enabled=true '--person-said=<their words>' \
+  --question-code=network.workspace_access
+```
+
 ### network show
+
+Says whether this workspace may use the network, and whose decision that is.
 
 Shows whether this workspace may reach the network and what decided it.
 
@@ -3533,6 +4310,12 @@ This command has no command-specific arguments.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+
+**Example**
+
+```sh
+alphalattice network show
+```
 
 ### source forget
 
@@ -3706,6 +4489,8 @@ This command has no command-specific arguments.
 
 ### answer show
 
+Reads an answer that was saved to a file, whole or one part of it.
+
 Read a saved full answer locally, without a Host or fresh verification. Both views print the selected reading whole. --output saves the full snapshot reading, including the original answer; saved next requests are never sent.
 
 - `--output` — Save the full answer.
@@ -3714,12 +4499,26 @@ Read a saved full answer locally, without a Host or fresh verification. Both vie
 - `--list-sections` — List the saved answer's root paths.
 - `--format`
 
+**Example**
+
+```sh
+alphalattice answer show --file=output/answer.json --list-sections
+```
+
 ### demo
+
+Opens a finished example in the browser, with nothing to set up and nothing to decide.
 
 Open a finished example of the Workbench: no data, no agent and nothing to answer.
 
 - `--port` — The port; the system picks one.
 - `--no-browser` — Print the link alone.
+
+**Example**
+
+```sh
+alphalattice demo
+```
 
 ### demo show
 
@@ -3753,11 +4552,22 @@ Lists every operation with its required and allowed fields, and the request sche
 
 ### problem report
 
+Writes a report of something that went wrong, without private details, for the person to read before it is sent anywhere.
+
 Write a redacted problem report for review; sending needs the person's yes.
 
 - `--output` — Save the full answer.
 - `--sentence` — Safe template: Report the <OPERATION> problem to the developers.
 - `--expected-route` — Expected registered operation names; omitted means untriaged.
+
+- Next — Show it to the person; it is sent only on their yes.
+
+**Example**
+
+```sh
+alphalattice problem report --output output/report.json --sentence \
+  'Report the RESEARCH_UPDATE_RUN problem to the developers.'
+```
 
 ### request
 
@@ -3774,10 +4584,18 @@ Send one whole request document, or one next request of a saved answer.
 
 ### schema show
 
+Gives the whole card of a command: every field, its meaning and the form of what it takes and answers.
+
 A command's request schema (each branch of a two-operation command), its answer's and a YAML template.
 
 - `--output` — Save the full answer.
 - `<command>` — A command as you run it (`study plan`) or an operation's name (`EXPERIMENT_PLAN`, as `operation list` gives it).
+
+**Example**
+
+```sh
+alphalattice schema show 'strategy judge'
+```
 
 ### search docs
 
@@ -3786,6 +4604,8 @@ Say in a sentence what you want to do or know: the section of the documentation,
 - `<sentence>` — What you want to do or to know, in your own words.
 
 ### serve
+
+Starts the service that runs the work and shows the Workbench for this workspace.
 
 Start the Local Web Host on this workspace.
 
@@ -3797,3 +4617,11 @@ Start the Local Web Host on this workspace.
 - `--use-this-copy` — Only on the person's yes: work in this copied folder from now on, in place of the workspace it was copied from.
 - `--port`
 - [Shared options](#shared-options) — `--new-research`.
+
+- Next — Open the link it prints for the person, once.
+
+**Example**
+
+```sh
+alphalattice serve --no-browser --detach
+```

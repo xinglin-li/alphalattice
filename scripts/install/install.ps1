@@ -6,7 +6,7 @@
 # The version is written by the release cut and matches the release's files.
 function Install-AlphaLattice {
     $ErrorActionPreference = 'Continue'  # native output is read through $LASTEXITCODE
-    $Version = '0.3.3.1'
+    $Version = '0.3.3'
     $Base = "https://github.com/xinglin-li/alphalattice/releases/download/v$Version"
     $Chinese = [System.Globalization.CultureInfo]::CurrentUICulture.Name -like 'zh*'
 

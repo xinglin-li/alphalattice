@@ -50,6 +50,7 @@ from alphalattice.interface.local_application.cli_contract import (
     envelope,
     refusal_words,
 )
+from alphalattice.interface.local_application.cli_profile import first_line
 from alphalattice.interface.local_application.failure_codes import FAILURE_DETAIL_WITHHELD
 from alphalattice.interface.local_application.labels import label
 from alphalattice.interface.local_application.portfolio_research import (
@@ -1096,6 +1097,7 @@ raise SystemExit(main(["feature", "--help"]))
             continue
         verb = name.split()[1]
         purpose = " Or: ".join(dict.fromkeys(table["purposes"][op] for op in operations))
+        purpose = first_line(name, "en") or purpose  # what one gets, where a command says it
         assert f"{verb} {purpose}" in text
         starts[verb] = text.index(f"{verb} {purpose}")
     ordered = sorted(starts, key=starts.__getitem__)

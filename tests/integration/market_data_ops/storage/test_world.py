@@ -53,6 +53,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
 from alphalattice.foundation.market_data_ops.storage import (
     company_sectors,
+    corrections,
     coverage,
     market_snapshots,
     world,
@@ -1462,10 +1463,13 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
             assert later.members(next_selection.date()) == ("listing-aapl", "listing-msft")
     finally:
         history.release_history()
-    lake.execute(f"ATTACH '{database.as_posix()}' AS old (READ_ONLY)")
-    revisions = lake.sql("SELECT * FROM old.bar_revision ORDER BY revision_id").to_arrow_table()
-    cutoff = lake.execute("SELECT min(epoch_us(observed_at)) FROM old.bar_revision").fetchone()[0]
-    lake.execute("DETACH old")
+    with store._connect(read_only=True) as connection:
+        own = market_snapshots.pending_table(database, "bar_revision")
+        assert connection.execute(f"SELECT count(*) FROM {own}").fetchone()[0] == 0
+        revisions = connection.sql("FROM bar_revision ORDER BY revision_id").to_arrow_table()
+        (cutoff,) = connection.execute(
+            "SELECT min(epoch_us(observed_at)) FROM bar_revision"
+        ).fetchone()
     original = {
         row["revision_id"]: {
             name: value.isoformat() if isinstance(value, date) else value
@@ -2082,6 +2086,52 @@ def test_world_serves_every_read_outside_a_writing_stage_which_reads_its_buffer(
     assert (unseen[0][0][0]["listing-aapl"]["close"][-1].as_py(), unseen[0][1]) == (105.0, 4)
     with _opened(database.parent.parent):
         _world_is_told_what_the_workspace_alone_knows(store, manifest, database, monkeypatch)
+
+
+@pytest.mark.proves("market_data_ops.a_frozen_input_keeps_its_hash_as_its_corrections_move")
+@pytest.mark.parametrize("again", [False, True], ids=["corrected", "made-again"])
+def test_a_frozen_input_has_one_hash_before_and_after_its_corrections_move_to_the_log(
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    again: bool,
+) -> None:
+    """The store an earlier release left keeps every correction and its number in its own tables,
+    and is frozen from them; once they stand on the log alone it is frozen from there."""
+    store, manifest, database = workspace
+    retire, tables = corrections.retire, [*corrections.FACTS]
+    monkeypatch.setattr(corrections, "retire", lambda *_: None)
+    world.publish_pending(database, "w1")
+    for step, close in enumerate((102.0, 101.0, 102.0) if again else (102.0,), start=1):
+        with store.writing():
+            bars(store, manifest, DAYS[1:2], close, 1 + step / 10)
+
+    def frozen(name: str, held: Sequence[str]) -> tuple[str, list[int]]:
+        with store.database.connect(read_only=False) as connection:
+            own = [market_snapshots.pending_table(database, table) for table in tables]
+            left = [
+                storage.first(connection.execute(f"SELECT count(*) FROM {table}"))[0]
+                for table in own
+            ]
+            archive = world.universe_archive_tables(database, connection)
+            assert {*tables} <= archive.keys()
+            numbered = archive["bar_revision"][corrections.NUMBER]
+            assert again is (numbered.null_count < len(numbered))
+            *_, digest = market_snapshots.write_selection_index(
+                connection,
+                database,
+                tmp_path / name,
+                scratch=tmp_path,
+                archive={one: rows for one, rows in archive.items() if one not in held},
+            )
+        return digest, left
+
+    before, stood = frozen("before.duckdb", tables)
+    with store.database.connect(read_only=False) as connection:
+        retire(connection, database, "w1")
+    after, left = frozen("after.duckdb", ())
+    assert sum(stood) and not any(left)
+    assert after == before
 
 
 @pytest.mark.proves("market_data_ops.a_moved_selection_is_carried_to_its_new_root")

@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:69a0b27a778a0a2f4eb19201434c54582909852b48ead234dc9658fc38748a40",
+   "successor": "blake3:7cb0cac0f9c03080a0fb1cfe5318f601af865e25fda1c6816160cf0b17c7ae51",
+   "change": "Price and dividend corrections are kept in the record of the data folder",
+   "reason": "the moved roles are compared as current and follow the source of the market store they read through; the development replay against the stack reads ALL EQUAL, so no recorded result changes"
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:41dcf1479e2663e746adc70425051b40374127accc92f1120af7b2d37a545f74",
+   "successor": "blake3:06439af0af46e34d80da4f64202e897b89e189dd3b62059121ab86f0b9a98a70",
+   "change": "Price and dividend corrections are kept in the record of the data folder",
+   "reason": "the moved roles are compared as current and follow the source of the market store they read through; the development replay against the stack reads ALL EQUAL, so no recorded result changes"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:c37b8949988fef4724dfab6db1ee76a6c022a73e5a95ee9a45fdd238b8dbf409",
+   "successor": "blake3:b43e7243ff0a88130a8c58510199e648383f13b4fb07621750b53d311c91d820",
+   "change": "Price and dividend corrections are kept in the record of the data folder",
+   "reason": "the moved roles are compared as current and follow the source of the market store they read through; the development replay against the stack reads ALL EQUAL, so no recorded result changes"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:e219a938cc1e62f3acd5d2935c5939a1980d74c89d5a6dd405f9ba0bb589a7f7",
+   "successor": "blake3:ab08ee9393ef2ec143b26f71ee7a3568f62e383adefb8b60081bbdb3eec00ea6",
+   "change": "Price and dividend corrections are kept in the record of the data folder",
+   "reason": "the moved roles are compared as current and follow the source of the market store they read through; the development replay against the stack reads ALL EQUAL, so no recorded result changes"
+  }
+ ]
+}

@@ -6,7 +6,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Final, cast
 
+from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import (
+    agent_session,
     offered_requests,
     outcome_of,
     refusal_words,
@@ -125,9 +127,8 @@ REVIEW_DETAIL = {
     "DISPATCH_ANALYSTS": "Start one fresh Analyst per pack in `analyst_packs`, in order: a "
     "pack lists the bundle folders one Analyst reads one after another, each whole, "
     "submitting each bundle's answer by its route before the next. "
-    f"Keep at most {ANALYSTS_AT_ONCE} active and start the next as one finishes: on Claude "
-    "Code each Agent call runs in the background, and its end wakes you. With more packs than "
-    "run at once, say your progress line in the message that starts the next Analyst, and "
+    f"Keep at most {ANALYSTS_AT_ONCE} active and start the next as one finishes. With more packs "
+    "than run at once, say your progress line in the message that starts the next Analyst, and "
     "close that turn with nothing more; when all are in, tell the person one line. Never end a "
     "turn only to say the review still runs. " + CONTINUE_THE_REVIEW,
     "READ_EVIDENCE": "Evidence is prepared with no Analyst bundle to answer; read its review "
@@ -206,7 +207,14 @@ def analyst_bundle_actions(
         action = "READ_EACH_BUNDLE_HERE"
     else:
         action = "DISPATCH_ANALYSTS" if bundles else "READ_EVIDENCE"
-    return {**reads, "next_action": action, "detail": REVIEW_DETAIL[action]}
+    answer = {**reads, "next_action": action, "detail": REVIEW_DETAIL[action]}
+    if (
+        action == "DISPATCH_ANALYSTS"
+        and (session := agent_session(cli_invocation.environment()))
+        and (invocation := analyst_dispatch_invocation(session[0]))
+    ):
+        answer["next_command"] = invocation
+    return answer
 
 
 def review_assembled(

@@ -3,7 +3,6 @@ numerical owners with recorded source adapters."""
 
 from __future__ import annotations
 
-import json
 import re
 from pathlib import Path
 from uuid import UUID
@@ -22,6 +21,7 @@ from alphalattice.foundation.market_data_ops.storage import market_snapshots
 from tests._support import development_universe
 from tests.portfolio_strategy_lab.host_requests import _json
 from tests.researcher_methodology_surface.real_workspace import OBSERVED_AT
+from tests.workspace_maintenance.registries import passes
 
 
 def test_first_use_continues_after_recoverable_sector_exclusion(tmp_path: Path, monkeypatch):
@@ -128,10 +128,9 @@ def test_first_use_continues_after_recoverable_sector_exclusion(tmp_path: Path, 
         assert source_bars.num_rows and bound.raw_bar_tables({listing: None})[listing].equals(
             source_bars
         )
-        # A sealed manifest document is stored once, the binding's; its Panel bodies are Data's
-        # parts, which the binding names by proof and never copies. The Panel's closure is not
-        # among them: the workspace keeps it on its log, never as files, and the binding's
-        # publisher writes the snapshot's closure into the binding alone.
+        # A sealed document stands once, in the machine's store, where the binding was just read
+        # against its seals: neither its folder nor the workspace's has a file of it. The Panel
+        # bodies are Data's parts, which the binding names by proof and never copies.
         assert bundle.panel_parts and not any(n.endswith(".parquet") for n, _ in bundle.files)
         kept = factor_input_paths(tmp_path, bundle.binding_hash)[0]
         sealed = [
@@ -140,25 +139,19 @@ def test_first_use_continues_after_recoverable_sector_exclusion(tmp_path: Path, 
             if re.search(r"/blake3-[0-9a-f]{64}\.json$", n)
             and not n.startswith("artifacts/feature-panel/closure/")
         ]
-        assert sealed and all((tmp_path / name).samefile(kept / name) for name in sealed)
+        assert sealed
+        assert not any((folder / name).exists() for name in sealed for folder in (tmp_path, kept))
         assert not (tmp_path / "artifacts/feature-panel/closure").exists()
         # One Panel is composed for the counterexample: the first pass
         # stops on the recoverable sector
         # exclusion over the parent, the baseline qualification applies from the rows it
         # left, and one pass completes over the membership every qualification derived and
         # step, so the passes are the cycle's records.
-        connection = market.database.connect(read_only=True)
-        try:
-            cycles = connection.execute(
-                "SELECT phase, status, failure_code, effect_receipts_json "
-                "FROM workspace_maintenance_cycle ORDER BY created_at"
-            ).fetchall()
-        finally:
-            connection.close()
-        assert [row[:3] for row in cycles] == [
+        cycles = passes(market.path)
+        assert [(one.phase, one.status, one.failure_code) for one in cycles] == [
             ("feature", "running", "sector.recoverable_exclusion_applied"),
             ("quality", "running", "feature.baseline_qualification_applied"),
             ("completed", "completed", None),
         ], cycles
-        published = [json.loads(row[3]) for row in cycles if json.loads(row[3])]
+        published = [one.effect_receipts for one in cycles if one.effect_receipts]
         assert len(published) == 1 and published[0][-1] == str(snapshot["snapshot_hash"])

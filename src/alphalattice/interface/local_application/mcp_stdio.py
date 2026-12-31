@@ -86,7 +86,13 @@ from .client import (
     saved_answer_json,
     whole_references,
 )
-from .failure_codes import LocalResearchClientError, client_recovery_fields, host_contact_error
+from .command_cards import commands_beside, refused_form
+from .failure_codes import (
+    DOCUMENT_REFUSALS,
+    LocalResearchClientError,
+    client_recovery_fields,
+    host_contact_error,
+)
 from .host_lookup import LATE_HOST_PROBE_SECONDS, serving_answer, workspace_absence_recovery
 from .lead_steps import NOT_COVERED, STEP_SCHEMA, STEPS, take
 from .native_usage import native_profile
@@ -243,6 +249,8 @@ for _tool_schema in (_WAIT_SCHEMA, _STEP_WAIT_SCHEMA, _ISSUE_SCHEMA, _CALL_SCHEM
 _COMPOSED_RETRIES = frozenset({"wait_task", "resolve_data_issue"})
 _SUMMARY_BYTES = 8 * 1024
 _SUMMARY: Final = "alphalattice.mcp-result-summary.v1"
+_FORM_REFUSALS: Final = DOCUMENT_REFUSALS | {"local_client.usage_invalid"}
+"""The refusals of how a call is written, each answered with its command's card."""
 _RESOURCE_BYTES: Final = 160
 """What the address of a saved answer's resource takes of a head's print."""
 _SUMMARY_FIELDS: Final = (
@@ -593,11 +601,6 @@ def _program(workspace: str | Path | None) -> Sequence[str]:
     return command_prefix() if workspace is None else entry(workspace, full=True)
 
 
-def _command_words(arguments: Mapping[str, Any]) -> str:
-    """The command a `read` or `run` names, by its words alone."""
-    return " ".join(str(arguments["command"]).split()).removeprefix("alphalattice ")
-
-
 def _asked_workspace(arguments: Mapping[str, Any], named: Path | None) -> Path | None:
     """The workspace a call goes to: the one it names, there or as its line does, else this
     connection's."""
@@ -622,11 +625,7 @@ def _command_call(
     the call or the line that does it where this one may not. An answer this server keeps is read
     from `resources`, as its line reads one from a file, and goes on in the workspace and for the
     goal its own call named."""
-    words = _command_words(arguments)
-    given = arguments.get("fields") or {}
-    if words.startswith("schema show ") and not {"command", "operation_name"} & given.keys():
-        given = {**given, "operation_name": words.removeprefix("schema show ")}
-        words = "schema show"
+    words, given = tool_lines.asked(arguments)
     fields = tool_lines.settled(words, given)
     offline = words == "schema show"
     chosen = None if offline else _asked_workspace(arguments, None)
@@ -639,24 +638,27 @@ def _command_call(
     if step := tool_lines.SETUP.get(words):
         line_of_it = [sys.executable, "-m", f"{__package__}.native_setup", step]
         return _for_a_terminal("it sets this machine up", line_of_it)
-    if not known or (unknown := tool_lines.unknown_fields(words, fields)):
+    if not known or tool_lines.unknown_fields(words, fields):
         if command := tool_lines.named_command(words):
             return _OwnerReply(
                 _refusal(
                     tool_lines.CALL_INVALID,
                     detail=worded("local_client.call_form.detail"),
-                    command_form=tool_lines.command_form(command),
-                    **(
-                        {"fields": [field[:100] for field in unknown[:16]]}
-                        if known
-                        else {"command": command}
-                    ),
+                    **({} if known else {"command": command}),
+                    **refused_form(command, given if known else None),
                 )
             )
         sentence = words[:SENTENCE_CHARACTERS]
         look = {"name": "search_docs", "arguments": {"sentence": sentence}}
         ways = {"search_docs": {"mcp_tool": {"server": tool_lines.SERVER, **look}}}
-        return _OwnerReply(_refusal(tool_lines.CALL_INVALID, command=sentence, next_requests=ways))
+        return _OwnerReply(
+            _refusal(
+                tool_lines.CALL_INVALID,
+                command=sentence,
+                next_requests=ways,
+                **({"commands": alike} if (alike := commands_beside(words)) else {}),
+            )
+        )
     goal, kept = fields.get("goal"), b""
     if resources is not None and "saved_answer" in fields:
         try:
@@ -700,10 +702,15 @@ def _command_call(
                 key = None if workspace is None else workspace_connection_key(workspace)
         except WorkspaceDataRootRefusal as error:
             return _OwnerReply(workspace_data_root_refusal(error), door=door)
+    if answer.get("failure_code") in _FORM_REFUSALS:
+        answer = {**refused_form(words, fields), **answer}
     if offline and len(_text(answer)) > _SUMMARY_BYTES:
+        body = {**answer["data"]}
         top = {key: value for key, value in answer.items() if key != "data"}
-        compact = compact_display(answer["data"], budget=_SUMMARY_BYTES - len(_text(top)) - 256)
-        answer = {**top, "representation": _SUMMARY, "data": compact["data"]}
+        kept_whole = {"card": body.pop("card")} if "card" in body else {}
+        room = _SUMMARY_BYTES - len(_text({**top, **kept_whole})) - 256
+        compact = compact_display(body, budget=room)
+        answer = {**top, "representation": _SUMMARY, "data": {**kept_whole, **compact["data"]}}
     # Without the workspace's key no resource can be read back, so none is saved.
     return _OwnerReply(answer, b"" if key else None, key, whole if key else None, door, chosen)
 
@@ -1596,7 +1603,7 @@ def _server(
                 call = partial(_lead_step, named, bind, arguments)
             else:
                 call = partial(_command_call, name, arguments, named, bind, resources=resources)
-            stops = "step" not in document and tool_lines.stops(_command_words(arguments))
+            stops = "step" not in document and tool_lines.stops(tool_lines.asked(arguments)[0])
             call = partial(call, arrived=monotonic())  # its wait for a place is of its deadline
             ran = await grant.run(
                 call, control=stops, line=line, thread=thread, served=served, host=app.host_id

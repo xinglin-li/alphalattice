@@ -15,7 +15,7 @@ seven lines. [Claude Code's file](../../src/alphalattice/control/product_host/pl
 has 83 and [Codex's](../../src/alphalattice/control/product_host/plugins/agent_apps/codex.json) 157,
 because setup also writes into their settings and reads their token use.
 
-Write a new app's file in a [source checkout](getting-started.md#first-run-from-a-source-checkout).
+Write a new app's file in a [source checkout](../../CONTRIBUTING.md#first-run-from-a-source-checkout).
 Codex, Claude Code, VS Code, Cursor, DeepSeek Harness and OpenCode have theirs, and any agent that
 reads `AGENTS.md` and runs shell commands can use the general one, `--host agent`.
 
@@ -155,7 +155,7 @@ finish its review. Tried on 2026-12-27 with OpenCode 2.6.7 on Windows.
 
 ## Check it, then try it
 
-Work in a source checkout with its [locked environment](getting-started.md#first-run-from-a-source-checkout).
+Work in a source checkout with its [locked environment](../../CONTRIBUTING.md#first-run-from-a-source-checkout).
 
 1. Check the file from wherever you wrote it. Nothing is installed.
 

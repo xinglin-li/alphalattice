@@ -253,6 +253,7 @@ LEFT_OUT: Final[Mapping[str, str]] = {
             "universe.bootstrapped",
             "universe.member_added",
             "universe.member_removed",
+            "market.correction_made_again",
         ),
         _DATA,
     ),

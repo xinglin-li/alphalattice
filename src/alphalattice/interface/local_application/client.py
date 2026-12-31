@@ -88,6 +88,7 @@ from alphalattice.interface.local_application.cli_contract import (
     printed_json,
     printed_size,
     reads_stdin,
+    refusal_code,
     refused,
     replace_line_option,
     shell,
@@ -3364,6 +3365,17 @@ def _follow_receipt(
         )
 
 
+def _incident_before_run(incident: dict[str, Any], sent_at: datetime) -> bool:
+    """An incident dated before this same-Task RUN belongs to an earlier attempt."""
+    at = incident.get("detected_at")
+    if not isinstance(at, str):
+        return False
+    try:
+        return datetime.fromisoformat(at) < sent_at
+    except (ValueError, TypeError):
+        return False
+
+
 def _follow(
     client: LocalResearchClient,
     body: dict[str, Any],
@@ -3374,6 +3386,7 @@ def _follow(
     receipt: _FollowReceipt = _follow_receipt,
     rebind: Callable[[LocalResearchClient], None] | None = None,
     until_offer: str | None = None,
+    run_sent_at: datetime | None = None,
 ) -> dict[str, Any]:
     """Follow work across Host restarts, ending at an action, stage boundary or deadline.
 
@@ -3447,7 +3460,7 @@ def _follow(
 
     def follow_once() -> dict[str, Any] | None:
         """One read and its verdict: the follow's last answer, or None while it goes on."""
-        nonlocal client, current, last, began, moved, parts
+        nonlocal client, current, last, began, moved, parts, known
         # A Task's status waits on the Host for the Task to move on (N8); a trial is polled.
         remaining = deadline - time.monotonic()
         request = (
@@ -3505,7 +3518,10 @@ def _follow(
             return final(current, exit_event)
         incident = current.get("incident") or {}
         if incident.get("key") and incident["key"] != known:
-            return final(current, "INCIDENT")
+            if run_sent_at is not None and _incident_before_run(incident, run_sent_at):
+                known = incident["key"]
+            else:
+                return final(current, "INCIDENT")
         if outcome_of(current) != "PENDING":
             return final(current, "ENDED" if outcome_of(current) == "OK" else "STOPPED")
         if until_offer is not None and until_offer in offered_requests(current):
@@ -6412,7 +6428,7 @@ def run(
     args: argparse.Namespace,
     *,
     document_override: dict[str, Any] | Callable[[], dict[str, Any]] | None = None,
-    document_form: Callable[[], dict[str, Any]] | None = None,
+    document_form: Callable[[Mapping[str, Any]], dict[str, Any]] | None = None,
     before_send: Callable[[dict[str, Any]], None] | None = None,
     after_send: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any] | None] | None = None,
 ) -> int:
@@ -6750,6 +6766,7 @@ def run(
                     client, None, {"operation": "STATUS", "task_id": document["task_id"]}
                 )
             directory = _bundle_directory(document)
+            run_sent_at = utc_now() if args.wait and document.get("operation") == "RUN" else None
             if document.get("operation") == "ROAD_RUN":
                 deadline = _deadline(getattr(args, "max_wait", None))
                 thread = _wake_thread(_Chain(client, "road", deadline), args)
@@ -6780,6 +6797,7 @@ def run(
                     deadline=deadline,
                     receipt=args._follow_receipt,
                     rebind=rebind,
+                    run_sent_at=run_sent_at,
                 )
                 remaining = deadline - time.monotonic()
                 if (
@@ -6840,7 +6858,10 @@ def run(
                 if session is not None and one_agent(session[0])
                 else plain_dispatch(body, step, session_tool(session))
             )
-        return answered(client, outcome_of(body))
+        told: dict[str, Any] = {}
+        if document_form is not None and refusal_code(body) in DOCUMENT_REFUSALS:
+            told = document_form({key: document[key] for key in document if key != "operation"})
+        return answered(client, outcome_of(body), **told)
     except LocalResearchClientError as error:
         code = str(error)
         failed_document = error.transport_request or document
@@ -6937,7 +6958,9 @@ def run(
             refusal = refusal._replace(
                 detail=f"{refusal.detail} {worded('local_client.first_use_resume_safe')}"
             )
-        form = document_form() if document_form is not None and code in DOCUMENT_REFUSALS else {}
+        form: dict[str, Any] = {}
+        if document_form is not None and code in DOCUMENT_REFUSALS:
+            form = document_form({key: document[key] for key in document if key != "operation"})
         detail = refusal.detail
         if form:
             detail = f"{detail} {worded('local_client.call_form.detail')}"

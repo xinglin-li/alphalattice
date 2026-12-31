@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
-from functools import partial, wraps
+from functools import cache, partial, wraps
 from importlib import import_module
 from itertools import groupby
 from pathlib import Path
@@ -86,7 +86,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
 from alphalattice.markets import MARKETS
 
-from . import issuers, market_snapshots, own_record_rows, price_basis
+from . import corrections, issuers, market_snapshots, own_record_rows, price_basis
 from .listing_ids import ASKED, asked_listing, world_listing
 from .own_record_rows import JOURNAL
 
@@ -147,45 +147,6 @@ gain, a cash distribution, stays apart from a dividend on its day."""
 FULL_DAY: Final = timedelta(hours=6, minutes=30)
 CALENDAR_REACH: Final = timedelta(days=10)
 """Sessions read past the last valid date, so a date after the last session still finds its next."""
-REVISION_TABLES: Final = ("bar_revision", "corporate_action_revision")
-"""The revision source tables, in REVISIONS' order."""
-REVISIONS: Final = dict(
-    zip(
-        REVISION_TABLES,
-        (
-            (
-                "market.bar_revision",
-                (
-                    "revision_id",
-                    "listing_id",
-                    "provider",
-                    "session_date",
-                    "prior_payload_hash",
-                    "next_payload_hash",
-                    "observed_at",
-                    "reason",
-                ),
-            ),
-            (
-                "market.action_revision",
-                (
-                    "revision_id",
-                    "listing_id",
-                    "provider",
-                    "effective_date",
-                    "action_kind",
-                    "revision_kind",
-                    "prior_payload_hash",
-                    "next_payload_hash",
-                    "observed_at",
-                ),
-            ),
-        ),
-        strict=True,
-    )
-)
-"""The original revision facts, by source table: their registered event type and exact columns.
-Earlier values kept only as digests remain digests; no numerical history is inferred."""
 TABLES: Final = (
     "listing",
     "provider_symbol_mapping",
@@ -197,7 +158,7 @@ TABLES: Final = (
     "universe_manifest_listing",
     "universe_bootstrap",
     "universe_membership_event",
-    *REVISIONS,
+    *corrections.FACTS,
 )
 """The 0.2.7 tables a workspace's market data is written in, and a publish reads."""
 WORKSPACE: Final = "market_workspace"
@@ -1407,15 +1368,17 @@ def _archive_table(connection: Any, name: str, rows: Sequence[tuple[object, ...]
     return pa.Table.from_pylist(values, schema=schema)
 
 
-def _bind_manifest_tables(connection: Any, database: Path) -> None:
-    """Every workspace SQL reader sees the selected manifest rows and its pending writes."""
+def _bind_log_tables(connection: Any, database: Path) -> None:
+    """Every workspace SQL reader sees the selected manifest rows and the log's corrections, and
+    over both the workspace's own pending writes."""
     if database.name != "market-data.duckdb":
         return
+    owner = cache(partial(_universe_home, connection))
 
     def bind() -> None:
         if not _manifest_indexed(connection):
             return
-        home = _universe_home(connection)
+        home = owner()
         if home is None:
             raise ValueError("market_data_ops.catalog_selection_unavailable")
         with _log_connection() as log:
@@ -1435,9 +1398,10 @@ def _bind_manifest_tables(connection: Any, database: Path) -> None:
 
     # The membership name also contains this stem, so one binding makes both relations.
     connection.bind_on_use({"universe_manifest": bind}, before_transaction=False)
+    corrections.bind(connection, database, owner)
 
 
-bind_each_connection(_bind_manifest_tables)
+bind_each_connection(_bind_log_tables)
 
 
 def _universe_home(connection: Any) -> tuple[str, int, str] | None:
@@ -1544,6 +1508,11 @@ def _universe_archive_tables(
             result[name] = connection.sql(overlay).to_arrow_table()
         finally:
             connection.unregister("archived_manifest")
+    from_log = partial(_log_rows, log=log)
+    result |= {
+        table: corrections.archived(connection, database, workspace_id, table, read=from_log)
+        for table in corrections.FACTS
+    }
     for name, table in result.items():
         result[name] = table.sort_by([(field.name, "ascending") for field in table.schema])
     return result
@@ -1796,6 +1765,8 @@ def publish(
         started,
     )
     price_basis.told_basis(connection, workspace_id)
+    if dataset == DATASET:
+        corrections.tell_numbers(port.log, connection, database, workspace_id)
     history.flush()
     if (universe_manifests or universe_stage) and emptying:
         _retire_universe_stage(connection, workspace_id, universe_manifests, universe_stage)
@@ -1811,6 +1782,8 @@ def publish(
         )
     elif through is not None and emptying:
         connection.execute(f"DELETE FROM {JOURNAL} WHERE seq <= ?", [through])
+    if dataset == DATASET and emptying:
+        corrections.retire(connection, database, workspace_id)
     return admitted
 
 
@@ -1889,6 +1862,7 @@ DELTA_READS: Final = (
 )
 """The tables `_delta` reads into WORKSPACE, one statement each: TABLES' first six, then the
 revision tables."""
+REVISION_TABLES: Final = ("bar_revision", "corporate_action_revision")
 REVISED: Final = {"bar_revision": "bars", "corporate_action_revision": "actions"}
 """The revision tables a journal row names rows of by their `revision_id`: with its kind."""
 OBSERVED_US: Final = "_observed_us"
@@ -1912,7 +1886,7 @@ def _delta(
     queries: dict[str, str] = {name: f"SELECT * FROM {name}" for name in DELTA_READS[:6]}
     queries.update(
         (name, f"SELECT {', '.join(columns)} FROM {name}")
-        for name, (_, columns) in REVISIONS.items()
+        for name, (_, columns) in corrections.FACTS.items()
     )
     queries["provider_symbol_mapping"] = (
         f"SELECT *, NULL::BIGINT AS {OBSERVED_US} FROM provider_symbol_mapping"
@@ -1991,7 +1965,7 @@ def _revisions(port: Any, lake: Any, workspace_id: str) -> None:
     """Retain each workspace's original journal row once, at its own observation time."""
     run = lake.execute
     for table in REVISION_TABLES:
-        type_, columns = REVISIONS[table]
+        type_, columns = corrections.FACTS[table]
         history.define(
             "event_type",
             type_,

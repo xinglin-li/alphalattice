@@ -87,10 +87,13 @@ def _published(*, as_of: date, qualified: bool) -> SimpleNamespace:
 
 
 def test_population_refusal_does_not_become_an_empty_diagnoser_retry(tmp_path):
+    from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
     from alphalattice.control.data_platform.maintenance.contracts import MaintenanceStatus
     from alphalattice.foundation.feature_engine.inputs.gateway import (
         FeatureInputAssessment,
         FeatureInputGatewayResult,
+        FeatureInputPolicy,
+        PanelImpactProjection,
     )
 
     owner = _coordinator(MarketDataRepository(tmp_path), acquisition_manifest())
@@ -99,13 +102,29 @@ def test_population_refusal_does_not_become_an_empty_diagnoser_retry(tmp_path):
         decisions=(),
         failure_reasons=("PANEL_SECTOR_BELOW_MINIMUM",),
     )
+    policy = FeatureInputPolicy()
+    owner.feature_input = SimpleNamespace(gateway=SimpleNamespace(policy=policy))
+    impact = PanelImpactProjection(
+        sector_distribution={"Technology": 4, "Health Care": 5},
+        panel_coverage=1.0,
+        available_factor_count=30,
+        lineage_compatible=True,
+    )
+    assert impact.blocking_reasons(policy) == result.failure_reasons
+    governance = SimpleNamespace(result=result, sector_source=None, panel_impact=impact)
     assert owner._handle_governance_result(
-        SimpleNamespace(result=result, sector_source=None),
+        governance,
         maintenance_id=None,
         request=None,
         observed_at=NOW,
         observed_workers=4,
     ) == (MaintenanceStatus.BLOCKED, None, "feature_input.panel_sector_below_minimum")
+    cause = owner._governance_sector_cause(governance, "feature_input.panel_sector_below_minimum")
+    assert cause is not None
+    assert cause["unit"] == "Technology"
+    assert cause["row_count"] == 4
+    words = message_entries()["feature_input.panel_sector_shortfall"]["words"]["en"]
+    assert cause["detail"] == words.format(sector="Technology", count=4, minimum=5)
 
 
 def test_bound_manifests_journal_only_real_membership_changes_after_the_bootstrap(

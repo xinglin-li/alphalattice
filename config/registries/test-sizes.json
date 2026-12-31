@@ -2,6 +2,20 @@
   "schema": "alphalattice.test-sizes.v1",
   "owner": "devtools.testing",
   "selection_readers": {
+    "tests/structural/test_user_pages.py::test_no_page_a_user_reads_is_worse_than_its_ceiling": {
+      "inputs": [
+        "README.md",
+        "README.zh-CN.md",
+        "docs/public-source/*",
+        "docs/site/*"
+      ]
+    },
+    "tests/structural/test_user_pages.py::test_each_command_is_as_its_page_was_last_read_against": {
+      "inputs": [
+        "docs/site/functions.yml",
+        "src/alphalattice/interface/local_application/*"
+      ]
+    },
     "tests/integration/workspace_runtime/test_content_store.py::test_a_files_digest_is_trusted_until_its_stamp_changes": {
       "inputs": [
         "src/alphalattice/control/workspace_runtime/verified_facts.py",
@@ -3483,5 +3497,10 @@
       "reason": "Finds the session-seed module among loaded modules, only to hash seeds a test read in place; a unit copies none."
     }
   ],
-  "data_files": []
+  "data_files": [
+    {
+      "path": "tests/unit/local_application/refused-calls.json",
+      "reason": "The forty-one calls agents wrote that were refused for their form, kept as they were written without the person's words: a call made up inside the test would not hold the faults agents really make."
+    }
+  ]
 }

@@ -26,7 +26,7 @@ from uuid import UUID
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
 from alphalattice.interface.local_application.cli_contract import schema_request
 from alphalattice.interface.local_application.thin_cli import HostContact, host_contact_failure
-from alphalattice.kernel.identity import identity_blake3
+from alphalattice.kernel.identity import identity_blake3, is_blake3
 
 from .cli_contract import (
     command_table,
@@ -36,6 +36,7 @@ from .cli_contract import (
     refusal_words,
     schema_error_path,
     shell,
+    worded,
 )
 
 if TYPE_CHECKING:
@@ -49,6 +50,7 @@ DOCUMENT_REFUSALS: Final = frozenset(
         "local_client.document_empty",
         "local_client.document_not_mapping",
         "local_client.document_unreadable",
+        "local_client.request_invalid",
     }
 )
 
@@ -62,6 +64,9 @@ _FAILURE_FIELDS = frozenset({"failure_code", "refused", "latest_failure_code"})
 class OccupiedHost(TypedDict, total=False):
     workspace: str
     stop_command: str
+    serve_command: str
+    build_version: str
+    build_code: str
 
 
 class WorkspaceAbsence(NamedTuple):
@@ -98,7 +103,29 @@ def host_contact_error(contact: HostContact) -> LocalResearchClientError:
         workspace = contact.record["workspace"]
         stop = join([*entry(workspace, ("host", "stop"), full=True)], shell())
         error.occupied_host = {"workspace": workspace, "stop_command": stop}
+        if contact.other_build:
+            error.occupied_host["serve_command"] = join(
+                [*entry(workspace, ("serve",), full=True)], shell()
+            )
+            version = contact.record.get("build_version")
+            if isinstance(version, str) and re.fullmatch(r"[0-9][0-9A-Za-z.!+-]{0,63}", version):
+                error.occupied_host["build_version"] = version
+            code = contact.record.get("build_code")
+            if isinstance(code, str) and is_blake3(code):
+                error.occupied_host["build_code"] = code
     return error
+
+
+def host_contact_detail(holder: OccupiedHost, default: str) -> str:
+    # The existing serve command names the targeted workspace.
+    if "serve_command" not in holder:
+        return str(worded(default))
+    build = " / ".join(
+        item for item in (holder.get("build_version"), holder.get("build_code")) if item
+    )
+    if build:
+        return str(worded("host.contact.other_build", slots={"build": build}))
+    return str(worded("host.contact.other_build_unknown"))
 
 
 def client_recovery_fields(error: LocalResearchClientError) -> dict[str, Any]:
