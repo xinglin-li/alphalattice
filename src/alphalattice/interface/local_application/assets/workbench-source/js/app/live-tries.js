@@ -68,7 +68,7 @@ const LiveTries = (() => {
     const marks = one.tries.map((x) => scoreOf(x).today), printed = [...new Set(marks.filter(Number.isFinite).map((mark) => fmt(mark, 2)))];
     return Chart.path((away || 'tries') + ':' + Researches.keyOf(one), {label: say('picture'), rows, way: road.map((x) => one.tries.indexOf(x)), unit: say('t'), order: say('order'), line: {name: printed.length > 1 ? say('needed') : say('mark_now', {mark: printed[0]}), values: marks}, act: away ? 'tries-open' : 'card', beside: away === 'first' ? html`<span class="plot-beside">${say('picture')}</span>` : ''});
   }
-  const aheadBy = (v) => Board.led(share(v.ahead), t('workbench.page.strategies_excess')); // over the whole of its days, by the Host's own sum
+  const overSpan = (x) => `${t('workbench.page.strategies_ahead')} \u00b7 ${Researches.years(x.from, x.to)}`, aheadBy = (x, v) => Board.led(share(v.ahead), overSpan(x)); // over the whole of its days, by the Host's own sum
   const lineOver = (v) => v.days.map((date, i) => ({date, ours: v.came_to.strategy[i], index: v.came_to.list[i]}));
   const lined = (x, v, draws = 'net', under = '') => Chart.lines(`try:${x.trial}:${draws}${under}`, {line: lineOver(v), names: [nameOf(x), say('its_list')], draws, under, label: nameOf(x), monthly: v.grain === 'month'});
   const roadSaid = (one) => roadOf(one).length ? html`<span class="plot-said"><span class="plot-key is-line">${say('road')}</span></span>` : '';
@@ -84,7 +84,7 @@ const LiveTries = (() => {
     if (!x) return '';
     if (!alone || ranks(x)) return Board.card('t', {name: say('picture'), ...stood(one, x), tools: roadSaid(one)}, drawn(one, {shown}));
     const v = judged(x) && Researches.tried(x.trial).value, {value, note} = stood(one, x);
-    return Board.card('line', {name: t('workbench.page.strategies_returns'), value: v ? share(v.ahead) : '', note: html`${t('workbench.page.strategies_excess')} \u00b7 ${value} ${note}`}, v ? lined(x, v) : Board.held());
+    return Board.card('line', {name: t('workbench.page.strategies_returns'), value: v ? share(v.ahead) : '', note: html`${overSpan(x)} \u00b7 ${value} ${note}`}, v ? lined(x, v) : Board.held());
   }
   /* The same among the parts of its work's page, where a picture needs two of them. */
   function roads(one) {
@@ -150,7 +150,7 @@ const LiveTries = (() => {
     if (only) return {body: html`${only.measures.length ? Panel.section(say('measures'), strip(only.measures)) : ''}${only.body}`, aside: only.aside.slice(1)};
     if (!x) return {};
     const {value: v, error} = judged(x) ? Researches.tried(x.trial) : {}, to = link(nameOf(x), 'portfolio-studies', 'text-btn', {goal: Researches.keyOf(one), card: x.trial, part: ''});
-    return {body: Panel.section(say('best'), html`${strip(measures(x, v, gained).slice(0, LED))}${error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : v ? html`${aheadBy(v)}${lined(x, v, 'net', 'fall')}` : judged(x) ? Board.held() : ''}`, {said: html`${to}${stateOf(x)}`})};
+    return {body: Panel.section(say('best'), html`${strip(measures(x, v, gained).slice(0, LED))}${error ? notRead(say('try_not_read'), error, '', btn(t('Try again'), 'researches-again')) : v ? html`${aheadBy(x, v)}${lined(x, v, 'net', 'fall')}` : judged(x) ? Board.held() : ''}`, {said: html`${to}${stateOf(x)}`})};
   }
   /* Beside one that did not run, what its research has to show all the same: the strongest that were judged. */
   const THREE = 3;
@@ -182,7 +182,7 @@ const LiveTries = (() => {
     const name = t('workbench.page.strategies_returns');
     if (!v) return Panel.section(name, Board.held(), {ic: 'rise'});
     const draws = Board.choose(say('picture_of'), 'tries-draws', S.draws, ['net', 'excess'].map((one) => [one, t('workbench.page.strategies_' + one)]));
-    return Panel.section(name, html`${aheadBy(v)}${lined(x, v, S.draws, 'fall')}`, {ic: 'rise', tools: draws});
+    return Panel.section(name, html`${aheadBy(x, v)}${lined(x, v, S.draws, 'fall')}`, {ic: 'rise', tools: draws});
   }
   /* How far ahead of its list it was in each of `rows`: in how many, and the farthest either way. */
   const aheadOf = (rows, nameOf) => rows.map((row) => ({...row, name: nameOf(row), ahead: Chart.ahead(row.strategy, row.list)}));

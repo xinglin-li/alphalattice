@@ -1056,6 +1056,8 @@ def _form_problem(text: object, arguments: list[str]) -> str | None:
     other arguments than its message declares, or formats one."""
     if not isinstance(text, str) or not text.strip():
         return "missing form"
+    if "???" in text:  # what a shell without the letters writes in their place
+        return "its letters were lost on the way into the file; write it as UTF-8"
     try:
         parts = list(string.Formatter().parse(text))
     except ValueError as error:

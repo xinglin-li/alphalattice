@@ -25,9 +25,22 @@
   "zh": "收益率低于当日的交易日占比，加上收益率与当日相同的交易日占比的一半。"
  },
  "how": {
-  "en": "Count the days with a lower return and add half the days with the same return. Divide by the number of days with a return.",
-  "zh": "统计收益率低于当日的天数，加上收益率与当日相同的天数的一半，再除以有收益率记录的总天数。"
+  "en": "The last day's return is placed among all the daily returns on record.",
+  "zh": "看最近一日的收益率在全部历史日收益率中排在什么位置。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Place of the last day",
+    "zh": "最近一日的历史分位"
+   },
+   "tex": "\\pi = \\frac{1}{n} \\sum_{t=1}^{n} \\left( \\mathbf{1}\\{r_t < r_n\\} + \\tfrac{1}{2}\\, \\mathbf{1}\\{r_t = r_n\\} \\right)",
+   "where": {
+    "en": "$r_t$ is the simple return on day $t$ and $r_n$ that of the last day. $\\pi$ is the share of the $n$ days with a lower return, equal ones, the last day itself included, counting half.",
+    "zh": "$r_t$ 为第 $t$ 日的简单收益率，$r_n$ 为最近一日的收益率。$\\pi$ 为 $n$ 个交易日中收益率更低的占比，相等的按一半计入，包括最近一日本身。"
+   }
+  }
+ ],
  "numbers": {},
  "ours": {
   "en": "This is a rank statistic. No specific paper is cited.",

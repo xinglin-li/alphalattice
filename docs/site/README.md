@@ -24,6 +24,23 @@ offline.
 The last command builds HTML and verifies the site under `<output>/site`. The generated source
 tree is checked before and after the builds.
 
+Read every page at a phone's widths. A word outside its box is refused by its page.
+
+```console
+node docs/boxes.cjs <output>/site
+```
+
+`functions.yml` names each function's page, code, test and version. The build refuses a function
+of the overview without a row, and a row whose page, code, test or version is gone.
+
+The pictures come from the public example alone. Take them again after the Workbench or the
+example changes.
+
+```console
+alphalattice demo --port 8791 --no-browser
+node docs/pictures.cjs http://127.0.0.1:8791
+```
+
 The [data sources reference](https://alphalattice.dev/docs/guide/handbook/data-sources/) reads
 the adapters' declarations and the retained source checks. Run the two live probes explicitly
 with `python docs/check_data_sources.py --output <new-receipt.json> --scratch <probe-cache>`.

@@ -10,33 +10,65 @@
   "zh": "在亏损最大的二十分之一交易日中，组合平均亏损多少？"
  },
  "asks": {
-  "en": ["expected shortfall", "tail mean", "CVaR", "historical VaR"],
-  "zh": ["预期尾部损失", "条件风险价值", "尾部平均亏损", "历史风险价值"]
+  "en": [
+   "expected shortfall",
+   "tail mean",
+   "CVaR",
+   "historical VaR"
+  ],
+  "zh": [
+   "预期尾部损失",
+   "条件风险价值",
+   "尾部平均亏损",
+   "历史风险价值"
+  ]
  },
  "gives": {
   "en": "The average loss in the worst twentieth of outcomes, estimated from a normal model and historical returns.",
   "zh": "最差二十分之一情形下的平均亏损，同时列出正态模型和历史估计结果。"
  },
  "how": {
-  "en": "The normal model multiplies daily volatility by {normal:.3f}. The historical estimate applies the weights on the report date to a window of up to {window:.0f} trading sessions. Average the losses in the worst twentieth of returns between consecutive sessions. Include only the fraction of the boundary observation needed to reach that share.",
-  "zh": "正态模型用单日波动率乘以 {normal:.3f}。历史法按报告日的持仓权重回溯，最多取最近 {window:.0f} 个交易日，只用相邻交易日之间的收益率。取收益率最低的二十分之一，计算平均亏损。边界观测只计入所需的比例。"
+  "en": "Two estimates of the same quantity. One takes daily returns to be normal and needs only the volatility. The other averages the worst twentieth of the returns that today's holdings would have had over the past year.",
+  "zh": "对同一个量给出两种估计。一种假设日收益率服从正态分布，只需要波动率。另一种用当前持仓回溯过去一年，对最差的二十分之一交易日取平均。"
  },
  "formulas": [
   {
-   "gives": {"en": "Expected shortfall under the normal model", "zh": "正态模型下的预期尾部损失"},
-   "tex": "\\mathrm{ES}=\\sigma\\,\\phi(z)/a",
+   "gives": {
+    "en": "Normal model",
+    "zh": "正态模型"
+   },
+   "tex": "\\mathrm{ES}_{1-\\alpha} = -\\mathbb{E}\\left[ r_{p,t} \\mid r_{p,t} < -\\mathrm{VaR}_{1-\\alpha} \\right], \\qquad \\mathrm{ES}_{1-\\alpha} = \\frac{\\varphi(z)}{\\alpha}\\, \\sigma_p, \\qquad z = \\Phi^{-1}(1 - \\alpha)",
    "where": {
-    "en": "$\\sigma$ is daily portfolio volatility and $\\phi$ is the standard normal density. The probability above the standard normal quantile $z$ is $a$, equal to one twentieth.",
-    "zh": "$\\sigma$ 为组合单日波动率，$\\phi$ 为标准正态分布的密度函数。标准正态分位数 $z$ 对应的右尾概率 $a$ 为二十分之一。"
-   }
+    "en": "$\\mathrm{{ES}}_{{1-\\alpha}}$ is the expected loss on the days when the return $r_{{p,t}}$ falls below $-\\mathrm{{VaR}}_{{1-\\alpha}}$, which happens with probability $\\alpha$, on one day in {one_in}. For normal returns with mean zero it is a multiple of the daily volatility $\\sigma_p$. $\\varphi$ and $\\Phi$ are the density and the distribution function of the standard normal, and $z$ is its quantile.",
+    "zh": "组合收益率 $r_{{p,t}}$ 低于 $-\\mathrm{{VaR}}_{{1-\\alpha}}$ 的概率 $\\alpha$ 为 {one_in} 分之一，$\\mathrm{{ES}}_{{1-\\alpha}}$ 为这些交易日的期望损失。收益率服从均值为零的正态分布时，它是单日波动率 $\\sigma_p$ 的固定倍数。$\\varphi$ 和 $\\Phi$ 为标准正态分布的密度函数与分布函数，$z$ 为对应的分位数。"
+   },
+   "source": "rockafellar_uryasev00"
+  },
+  {
+   "gives": {
+    "en": "Past returns",
+    "zh": "历史收益率"
+   },
+   "tex": "\\widehat{\\mathrm{ES}} = -\\frac{1}{\\alpha n} \\Big( \\sum_{j=1}^{k} r_{(j)} + (\\alpha n - k)\\, r_{(k+1)} \\Big), \\qquad k = \\lfloor \\alpha n \\rfloor",
+   "where": {
+    "en": "$r_{{(1)}} \\le \\dots \\le r_{{(n)}}$ are the last $n$ daily returns of today's holdings, from the worst up, at most {window:.0f}. $k$ is the number of whole days in the worst twentieth. The next day $k+1$ counts by the part of it still needed, as in Acerbi and Tasche (2002), so that exactly $\\alpha n$ days are averaged.",
+    "zh": "$r_{{(1)}} \\le \\dots \\le r_{{(n)}}$ 为当前持仓最近 $n$ 个交易日的收益率，由低到高排列，最多取 {window:.0f} 个。$k$ 为最差的二十分之一中完整的天数。按照 Acerbi 和 Tasche (2002) 的做法，第 $k+1$ 日只计入仍需的部分，使参与平均的天数恰好为 $\\alpha n$。"
+   },
+   "source": "acerbi_tasche02"
   }
  ],
  "numbers": {
-  "normal": "alphalattice.tools.book_risk.work:NORMAL_TAIL_MEAN",
-  "window": "alphalattice.tools.book_risk.work:YEAR"
+  "window": "alphalattice.tools.book_risk.work:YEAR",
+  "one_in": "alphalattice.tools.book_risk.work:TAIL_SESSIONS_DIVISOR"
  },
- "sources": ["rockafellar_uryasev00", "acerbi_tasche02", "skfolio_cvar"],
- "library": ["scipy.stats.norm"],
+ "sources": [
+  "rockafellar_uryasev00",
+  "acerbi_tasche02",
+  "skfolio_cvar"
+ ],
+ "library": [
+  "scipy.stats.norm"
+ ],
  "ours": {
   "en": "Historical losses follow the skfolio cvar convention for equally weighted observations. Cash earns zero. A holding with a missing price receives the weighted average return of the priced holdings that day.",
   "zh": "历史估计沿用 skfolio cvar 对等权观测的定义。现金收益按零计。持仓缺少价格时，使用当日有价格持仓的加权平均收益率。"
@@ -84,13 +116,19 @@
    "print(f\"{losses[-2]:.2%}\")",
    "print(f\"{losses[-1]:.2%}\")"
   ],
-  "prints": ["2.06%", "0.95%", "1.00%"],
+  "prints": [
+   "2.06%",
+   "0.95%",
+   "1.00%"
+  ],
   "means": {
    "en": "The normal model gives an expected shortfall of 2.06%. The historical threshold is 0.95%. Only the worst day enters the historical average, so expected shortfall is 1.00%.",
    "zh": "正态模型估计的预期尾部损失为 2.06%。历史亏损界限为 0.95%。只有最差的一个交易日计入尾部均值，历史预期尾部损失为 1.00%。"
   }
  },
- "parts": ["value-at-risk"],
+ "parts": [
+  "value-at-risk"
+ ],
  "checked": [
   {
    "against": {

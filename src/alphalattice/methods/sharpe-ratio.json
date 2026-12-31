@@ -26,23 +26,37 @@
   "zh": "按年化口径计算的单位波动收益。"
  },
  "how": {
-  "en": "Divide the mean daily return by the sample standard deviation of daily returns. Multiply by the square root of the number of trading sessions per year. Cash earns zero, so the calculation deducts no risk-free rate.",
-  "zh": "日收益率均值除以日收益率的样本标准差，再乘以全年交易日数的平方根。现金收益按零计，不扣除无风险利率。"
+  "en": "The mean daily return divided by the standard deviation of daily returns, scaled to a year.",
+  "zh": "日收益率的均值除以日收益率的标准差，再折算到一年。"
  },
  "formulas": [
+  {
+   "gives": {
+    "en": "Mean and standard deviation",
+    "zh": "均值与标准差"
+   },
+   "tex": "\\bar r = \\frac{1}{n} \\sum_{t=1}^{n} r_t, \\qquad s^2 = \\frac{1}{n - 1} \\sum_{t=1}^{n} (r_t - \\bar r)^2",
+   "where": {
+    "en": "$r_t$ is the simple return on day $t$ after trading costs and $n$ the number of returns. $\\bar r$ is their mean and $s$ their sample standard deviation.",
+    "zh": "$r_t$ 为第 $t$ 日扣除交易成本后的简单收益率，$n$ 为收益率的个数。$\\bar r$ 为均值，$s$ 为样本标准差。"
+   }
+  },
   {
    "gives": {
     "en": "Annualized Sharpe ratio",
     "zh": "年化夏普比率"
    },
-   "tex": "S = \\sqrt{N}\\, \\frac{\\bar{r}}{s}",
+   "tex": "\\hat S = \\frac{A\\, \\bar r}{\\sqrt{A}\\, s} = \\sqrt{A}\\, \\frac{\\bar r}{s}",
    "where": {
-    "en": "$\\bar r$ is the mean daily return, $s$ is its sample standard deviation and $N$ is the number of sessions per year.",
-    "zh": "$\\bar r$ 为日收益率均值，$s$ 为日收益率的样本标准差，$N$ 为全年交易日数。"
-   }
+    "en": "$\\hat S$ is the annualized Sharpe ratio and $A$ = {year:.0f} the trading days in a year. Sharpe (1994) uses the return above a benchmark, usually cash. Here cash is taken to earn nothing, so $r_t$ stands for that excess return.",
+    "zh": "$\\hat S$ 为年化夏普比率，$A$ = {year:.0f} 为全年交易日数。Sharpe (1994) 使用相对基准的超额收益，基准通常为现金。这里假定现金收益为零，所以直接使用 $r_t$。"
+   },
+   "source": "sharpe94"
   }
  ],
- "numbers": {},
+ "numbers": {
+  "year": "alphalattice.capabilities.portfolio_backtesting.active_metrics:TRADING_SESSIONS_PER_YEAR"
+ },
  "sources": [
   "sharpe94"
  ],

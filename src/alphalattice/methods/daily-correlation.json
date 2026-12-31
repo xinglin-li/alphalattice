@@ -26,9 +26,22 @@
   "zh": "日收益率的相关程度，取值范围为 -1 至 1。"
  },
  "how": {
-  "en": "Compute the Pearson correlation using daily returns for sessions shared by both series.",
-  "zh": "取两组数据共有的交易日，用对应的日收益率计算皮尔逊相关系数。"
+  "en": "The Pearson correlation of the daily returns on the days both have.",
+  "zh": "对共同交易日的日收益率计算 Pearson 相关系数。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Correlation",
+    "zh": "相关系数"
+   },
+   "tex": "\\hat\\rho = \\frac{\\sum_{t=1}^{n} (r_{1,t} - \\bar r_1)(r_{2,t} - \\bar r_2)}{\\sqrt{\\sum_{t=1}^{n} (r_{1,t} - \\bar r_1)^2 \\sum_{t=1}^{n} (r_{2,t} - \\bar r_2)^2}}",
+   "where": {
+    "en": "$r_{{1,t}}$ and $r_{{2,t}}$ are the simple returns of the two on day $t$, over the $n$ days they share, and $\\bar r_1$ and $\\bar r_2$ their means. $\\hat\\rho$ lies between $-1$ and $1$.",
+    "zh": "$r_{{1,t}}$ 和 $r_{{2,t}}$ 为两者第 $t$ 日的简单收益率，$n$ 为共同交易日数，$\\bar r_1$ 和 $\\bar r_2$ 为各自的均值。$\\hat\\rho$ 在 $-1$ 与 $1$ 之间。"
+   }
+  }
+ ],
  "numbers": {
   "least": "alphalattice.protocols.plugin_contract.readers:LEAST"
  },

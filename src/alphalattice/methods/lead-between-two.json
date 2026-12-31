@@ -26,13 +26,63 @@
   "zh": "收益率较高的一方，以及差异能否用偶然因素解释。"
  },
  "how": {
-  "en": "Annualize the average daily return difference. Use its block standard error and a two-sided cutoff adjusted for all pairs in the comparison. If the difference is inconclusive, estimate how many more years of similar data would be needed to distinguish the two.",
-  "zh": "先将日收益率之差的均值年化。用区块标准误做双侧检验，临界值按本次成对比较的总次数调整。若差异不显著，再根据同一组数据估计还需多少年才能区分两者。"
+  "en": "The mean daily difference between two returns, set against its block standard error. Either side may lead, so the test is two-sided. If the difference could be chance, the answer says how many more years of similar data it would take to tell the two apart.",
+  "zh": "把两者日收益率之差的均值与它的区块标准误比较。哪一方领先都有可能，因此采用双侧检验。差异可能出于偶然时，再估计还需积累多少年同类数据才能区分。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Annualized difference",
+    "zh": "年化差异"
+   },
+   "tex": "d_t = r_{i,t} - r_{0,t}, \\qquad \\bar d = \\frac{1}{n} \\sum_{t=1}^{n} d_t, \\qquad L = A\\, \\bar d",
+   "where": {
+    "en": "$r_{{i,t}}$ and $r_{{0,t}}$ are the simple returns on day $t$ of asset $i$ and of the first one named, over the $n$ days they share. $d_t$ is the daily difference, $\\bar d$ its mean and $L$ the difference a year, with $A$ = {year:.0f} trading days in a year. If they share less than a year, the answer gives $n\\, \\bar d$ instead.",
+    "zh": "$r_{{i,t}}$ 和 $r_{{0,t}}$ 分别为资产 $i$ 与首个比较对象第 $t$ 日的简单收益率，$n$ 为共同交易日数。$d_t$ 为日收益率之差，$\\bar d$ 为其均值，按全年 $A$ = {year:.0f} 个交易日折算得到年化差异 $L$。共同交易日不足一年时，改为报告 $n\\, \\bar d$。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Hypotheses",
+    "zh": "原假设与备择假设"
+   },
+   "tex": "H_0:\\ \\mathbb{E}[d_t] = 0, \\qquad H_1:\\ \\mathbb{E}[d_t] \\ne 0",
+   "where": {
+    "en": "The null hypothesis $H_0$ says that the expected daily difference is zero. The alternative $H_1$ allows either one to lead.",
+    "zh": "原假设 $H_0$ 认为日收益率之差的期望为零，备择假设 $H_1$ 认为不为零，任一方领先都算。"
+   },
+   "states": true
+  },
+  {
+   "gives": {
+    "en": "Rule of rejection",
+    "zh": "拒绝条件"
+   },
+   "tex": "T = \\frac{\\bar d}{\\widehat{\\mathrm{se}}(\\bar d)}, \\qquad |T| > c_{2m}, \\qquad c_{2m} = F^{-1}_{t_\\nu}\\!\\left((1 - \\alpha)^{1/(2m)}\\right), \\qquad \\nu = \\frac{n}{b} - 1",
+   "where": {
+    "en": "$T$ is the test statistic and $\\widehat{{\\mathrm{{se}}}}(\\bar d)$ the block standard error, from blocks of $b$ = {together} days. Reject $H_0$ when $|T|$ exceeds the threshold $c_{{2m}}$. $m$ is the number of comparisons in the answer, and each counts as two tests because it is read in both directions. $\\alpha$ = {luck:.0%} is the probability that any of them passes by chance, and $F_{{t_\\nu}}$ the distribution function of Student's $t$ with $\\nu$ degrees of freedom. Under {spoken} shared days, no verdict is given.",
+    "zh": "$T$ 为检验统计量，$\\widehat{{\\mathrm{{se}}}}(\\bar d)$ 为区块标准误，区块长度 $b$ = {together} 个交易日。$|T|$ 大于临界值 $c_{{2m}}$ 时拒绝 $H_0$。$m$ 为本次回答中的比较次数，每次比较考虑正反两个方向，因此计作两次检验。$\\alpha$ = {luck:.0%} 为至少有一次因偶然通过的概率，$F_{{t_\\nu}}$ 为自由度 $\\nu$ 的 $t$ 分布函数。共同交易日不足 {spoken} 个时不作判定。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Years still needed",
+    "zh": "还需积累的年数"
+   },
+   "tex": "Y_{+} = \\frac{n}{A} \\left( \\left( \\frac{c_{2m}}{T} \\right)^2 - 1 \\right)",
+   "where": {
+    "en": "$Y_{{+}}$ is given when $H_0$ stands. It takes the difference and the variability of the days seen as they are: the standard error then shrinks with the square root of time, until $|T|$ reaches the threshold. The answer rounds it up to whole years, and leaves it out above {long:.0f}.",
+    "zh": "未拒绝 $H_0$ 时给出 $Y_{{+}}$。它假定差异和波动保持不变，标准误随时间的平方根缩小，直到 $|T|$ 达到临界值。结果向上取整，超过 {long:.0f} 年时不报告。"
+   }
+  }
+ ],
  "numbers": {
   "least": "alphalattice.protocols.plugin_contract.readers:LEAST",
   "year": "alphalattice.tools.compare.work:YEAR",
-  "spoken": "alphalattice.capabilities.validation.chance:SPOKEN_FROM"
+  "spoken": "alphalattice.capabilities.validation.chance:SPOKEN_FROM",
+  "luck": "alphalattice.capabilities.validation.chance:_LUCK",
+  "together": "alphalattice.capabilities.validation.chance:TOGETHER",
+  "long": "alphalattice.tools.compare.work:LONG"
  },
  "ours": {
   "en": "This combines a block standard error with a multiple-testing correction.",

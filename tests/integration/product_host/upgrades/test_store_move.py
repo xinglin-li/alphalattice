@@ -13,6 +13,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -790,10 +791,21 @@ def test_a_backup_made_on_either_side_of_the_move_gives_every_judgement_back(
     backed_up.undo()
     if made.endswith("without prices"):
         monkeypatch.setattr(world_backup, "read", lambda *_: None)
+    elif made == "before the move":  # it holds a table that ended since, by its name of then
+        real, rows = world_backup.read, pa.table({"sector_code": ["Energy"]})
+        ended = [("sector", "2026-08"), ("undated-sector", None)]
+
+        def then(*of: Any) -> Any:
+            if (found := real(*of)) is None:  # the names asked about have no price
+                return None
+            return found[0], (*found[1], *(world_backup.Part(*one, rows) for one in ended))
+
+        monkeypatch.setattr(world_backup, "read", then)
     kept = backups.create(reason="REQUEST")
     assert not [entry.path for entry in kept.entries if "store-move" in entry.path]
     paths = {entry.path for entry in kept.entries}
     assert ("market/data_quality" in paths) == (made != "after it")
+    assert ({"world/sector", "world/undated-sector"} <= paths) == (made == "before the move")
     assert ("world/listing_quality" in paths) == (made == "after it")
     history.close_history()
     monkeypatch.setenv("ALPHALATTICE_DATA_ROOT", str(tmp_path / "another"))

@@ -38,7 +38,8 @@ FROM = date(2026, 8, 6)
 
 def _answer(sector: str | None, listing: str = APPLE) -> company_sectors.Answer:
     return company_sectors.Answer(
-        listing, sector, None, listing, fixture_digest(str(sector)), "evidence"
+        *(listing, sector, sector and sector.lower(), listing),
+        *(fixture_digest(str(sector)), "evidence"),
     )
 
 
@@ -176,6 +177,15 @@ def test_two_workspaces_of_earlier_releases_come_to_one_history(stores: dict[str
     sector_tables.bring(first, "first")
     assert company_sectors.count(first, [APPLE]) == (held[0] + 1, held[1] + 1)
     assert _said(first, again)[0][0] == "Utilities" and len(_joined()) == 1
+
+    held = company_sectors.count(first, [APPLE])
+    # An older backup's answer is the one the lake has, which was replaced since: its list reads it
+    # whole, though the lake has it without its details.
+    _old_store(second, (NOW, "Technology", {}))
+    then = sector_readings.taken(second, [APPLE])[APPLE].observation(APPLE)
+    sector_tables.bring(second, "second")
+    assert sector_readings.taken(second, [APPLE])[APPLE].observation(APPLE) == then
+    assert then["sector_key"] and company_sectors.count(first, [APPLE]) == held
 
 
 @pytest.mark.proves("market_data_ops.each_answer_of_a_sector_is_kept")

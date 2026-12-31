@@ -26,20 +26,21 @@
   "zh": "预测概率与实际结果之差的平方。得分越低，误差越小。"
  },
  "how": {
-  "en": "Code the outcome as one if the strategy’s lead or the model’s ranking measure is positive, and zero otherwise. Square the difference between the recorded probability and that outcome.",
-  "zh": "策略超额收益或模型排序指标大于零时，结果记为一，否则记为零。计算事前概率与该结果之差的平方。"
+  "en": "The stated probability is compared with what happened. An outcome is a success if the strategy's lead, or the model's rank correlation, is above zero.",
+  "zh": "把事先给出的概率与实际结果比较。策略的超额收益或模型的秩相关系数大于零，即视为成功。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Brier score",
-    "zh": "Brier 评分"
+    "en": "Brier score of one forecast",
+    "zh": "单次预测的 Brier 得分"
    },
-   "tex": "(p - o)^2",
+   "tex": "B = (p - o)^2",
    "where": {
-    "en": "$p$ is the probability recorded in advance. The outcome $o$ equals one if the event occurred and zero otherwise.",
-    "zh": "$p$ 为事前记录的概率。事件发生时 $o$ 为一，否则为零。"
-   }
+    "en": "$p$ is the probability stated in advance, and the outcome $o$ is $1$ if the event came true and $0$ if not. $B$ is the score, and $0$ is best. Brier (1950) adds the same square for the event not happening, which doubles the score.",
+    "zh": "$p$ 为事前给出的概率。事件发生时结果 $o$ 为 $1$，否则为 $0$。$B$ 为得分，$0$ 为最好。Brier (1950) 还加上“事件不发生”一项的平方，得分是这里的两倍。"
+   },
+   "source": "brier"
   }
  ],
  "numbers": {},

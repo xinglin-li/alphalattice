@@ -13,7 +13,7 @@
   },
   "ratio_broke": {
     "en": "By {last}, the gap between {one} and {other} had stayed on one side of its usual level long enough to show a break in the ratio fitted from {first} to {fixed}.",
-    "zh": "截至 {last}，{one} 与 {other} 的价差曾长时间停留在常态水平的同一侧，表明用 {first} 至 {fixed} 拟合的比例后来出现失稳。"
+    "zh": "截至 {last}，{one} 与 {other} 的价差曾长时间停留在常态水平的同一侧，表明用 {first} 至 {fixed} 拟合的比例后来失效。"
   },
   "half_time_needed": {
     "en": "A fitted gap that shrinks from one session to the next",

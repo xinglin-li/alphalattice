@@ -101,6 +101,13 @@ jobs:
         env:
           UV_OFFLINE: "1"
         run: uv run --locked --no-sync --only-group docs python docs/verify_reference.py "${{ runner.temp }}/docs"
+      - name: Install the locked browser library
+        working-directory: third_party/playwright
+        run: npm ci --omit=dev --ignore-scripts --no-audit --no-fund
+      - name: Keep every word inside its box on a phone
+        env:
+          QA_CHROME: /usr/bin/google-chrome # the runner image's own
+        run: node docs/boxes.cjs "${{ runner.temp }}/docs/site"
 
   wheel:
     name: Installed wheel

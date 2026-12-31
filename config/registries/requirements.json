@@ -6154,6 +6154,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_word_is_explained_where_its_meaning_is_asked": {
+      "description": "A person who asks what a word on a page means gets its one meaning first, in the word the page shows.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.a_work_stands_under_the_version_it_ran_with": {
       "description": "If a work stood under a version it did not run with, or a member were credited with a work it had no part in, a person would judge the wrong instructions.",
       "owner": "alphalattice.interface.local_application",

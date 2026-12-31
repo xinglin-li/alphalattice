@@ -26,9 +26,57 @@
   "zh": "两种市场状态下分组收益差的均值之差。"
  },
  "how": {
-  "en": "Regress the daily return spread between groups on a market regime indicator. Use robust standard errors with at least {lags} lags, keeping missing sessions in their calendar positions. Adjust the cutoff for all tests.",
-  "zh": "将每日分组收益差对市场状态指示变量做回归。稳健标准误至少考虑 {lags} 个交易日的滞后，缺失观测保留原交易日位置。临界值按全部检验次数调整。"
+  "en": "The daily spread between the groups is regressed on whether the regime held. The standard error allows for days that are related.",
+  "zh": "以是否处于某种市场状态，对每日组间收益差作回归。标准误已考虑相邻交易日之间的相关性。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Difference between the regimes",
+    "zh": "两种状态之差"
+   },
+   "tex": "d_t = \\mu + \\beta S_t + e_t, \\qquad \\hat\\beta = \\bar d_1 - \\bar d_0",
+   "where": {
+    "en": "$d_t$ is the return spread between the highest and the lowest group on day $t$. $S_t$ is $1$ when the regime holds at that day's close and $0$ when it does not. The slope $\\hat\\beta$ is the mean spread in the regime, $\\bar d_1$, less the mean outside it, $\\bar d_0$. $\\mu$ is the intercept and $e_t$ the error.",
+    "zh": "$d_t$ 为第 $t$ 日最高组与最低组的收益差。当日收盘时处于该市场状态，$S_t$ 取 $1$，否则取 $0$。斜率 $\\hat\\beta$ 等于该状态下的平均收益差 $\\bar d_1$ 减去其余时期的平均收益差 $\\bar d_0$。$\\mu$ 为截距，$e_t$ 为误差项。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Newey–West variance",
+    "zh": "Newey–West 方差"
+   },
+   "tex": "\\hat\\Omega = \\sum_{j=-q}^{q} \\Big( 1 - \\tfrac{|j|}{q+1} \\Big) \\sum_t \\hat e_t\\, \\hat e_{t-j}\\, x_t x_{t-j}^{\\top}, \\qquad \\hat C = \\frac{n}{n-2}\\, (X^{\\top} X)^{-1}\\, \\hat\\Omega\\, (X^{\\top} X)^{-1}",
+   "where": {
+    "en": "$X$ has the rows $x_t = (1, S_t)$ of the $n$ days with a spread, and $\\hat e_t$ are the residuals of (1), zero on a day without one. $\\hat\\Omega$ adds up products of residuals $j$ days apart, up to $q$. $q$ is at least {lags}, and more for long holding periods. $\\hat C$ is the covariance matrix of the two coefficients.",
+    "zh": "$X$ 的各行为 $n$ 个有收益差的交易日的 $x_t = (1, S_t)$，$\\hat e_t$ 为 (1) 的残差，缺少收益差的日期取零。$\\hat\\Omega$ 累加相隔 $j$ 日的残差乘积，最多取到 $q$ 日。$q$ 不小于 {lags}，持有期较长时更大。$\\hat C$ 为两个系数的协方差矩阵。"
+   },
+   "source": "newey87"
+  },
+  {
+   "gives": {
+    "en": "Hypotheses",
+    "zh": "原假设与备择假设"
+   },
+   "tex": "H_0:\\ \\beta = 0, \\qquad H_1:\\ \\beta \\ne 0",
+   "where": {
+    "en": "The null hypothesis $H_0$ says that the spread is the same in both regimes, so that the slope $\\beta$ is zero. The alternative $H_1$ says that it differs.",
+    "zh": "原假设 $H_0$ 认为两种状态下收益差相同，即斜率 $\\beta$ 为零。备择假设 $H_1$ 认为不同。"
+   },
+   "states": true
+  },
+  {
+   "gives": {
+    "en": "Rule of rejection",
+    "zh": "拒绝条件"
+   },
+   "tex": "T = \\frac{\\hat\\beta}{\\widehat{\\mathrm{se}}(\\hat\\beta)}, \\qquad |T| > c_{2m}",
+   "where": {
+    "en": "$\\widehat{{\\mathrm{{se}}}}(\\hat\\beta)$, the standard error, is the root of the last entry on the diagonal of $\\hat C$. Reject $H_0$ when the test statistic $T$ is further from zero than the threshold $c_{{2m}}$ for $m$ tests, each read in both directions.",
+    "zh": "标准误 $\\widehat{{\\mathrm{{se}}}}(\\hat\\beta)$ 为 $\\hat C$ 对角线末项的平方根。检验统计量 $T$ 的绝对值大于临界值 $c_{{2m}}$ 时拒绝 $H_0$。$m$ 为检验次数，每次考虑正反两个方向。"
+   }
+  }
+ ],
  "numbers": {
   "lags": "alphalattice.capabilities.validation.chance:TOGETHER",
   "months": "alphalattice.tools.table.blocks:MONTHS"

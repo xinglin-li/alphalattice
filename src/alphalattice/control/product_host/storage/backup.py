@@ -551,7 +551,7 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
             dated = (
                 MARKET_TIME_COLUMNS
                 if store in PRICED
-                else world_backup.DATED
+                else (*world_backup.DATED, *world_backup.ENDED)
                 if store in PRICES_OF
                 else (carried_record.TABLE,)
                 if store == RECORD and self.record is not None

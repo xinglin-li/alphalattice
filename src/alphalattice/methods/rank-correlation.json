@@ -28,9 +28,34 @@
   "zh": "得分排名与后续收益率排名的相关程度和方向。"
  },
  "how": {
-  "en": "On each trading day, rank stocks by score and separately by subsequent return. Assign tied values their average rank. Compute the correlation between the two rankings, then average the daily correlations.",
-  "zh": "每个交易日分别按得分和后续收益率给股票排序，相同值取平均秩。计算两组排名的相关系数，再对各日相关系数取均值。"
+  "en": "The stocks are ranked by score and by the return that follows, and the two rankings are correlated. This is done each day, and the days are averaged.",
+  "zh": "每天分别按得分和之后的收益率对股票排名，计算两个排名的相关系数，再对各日取平均。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Rank correlation on one day",
+    "zh": "单日秩相关系数"
+   },
+   "tex": "\\rho_t = \\frac{\\sum_{i} (u_{i,t} - \\bar u_t)(v_{i,t} - \\bar v_t)}{\\sqrt{\\sum_{i} (u_{i,t} - \\bar u_t)^2 \\sum_{i} (v_{i,t} - \\bar v_t)^2}}",
+   "where": {
+    "en": "On day $t$, $u_{{i,t}}$ is the rank of stock $i$ by score and $v_{{i,t}}$ its rank by the return that follows. Equal values share their mean rank. $\\bar u_t$ and $\\bar v_t$ are the mean ranks of the day, and $\\rho_t$ is the correlation of the two rankings.",
+    "zh": "在第 $t$ 日，$u_{{i,t}}$ 为股票 $i$ 按得分的排名，$v_{{i,t}}$ 为其按之后收益率的排名。数值相同时取平均排名。$\\bar u_t$ 和 $\\bar v_t$ 为当日排名的均值，$\\rho_t$ 为两个排名的相关系数。"
+   },
+   "source": "spearman"
+  },
+  {
+   "gives": {
+    "en": "Mean over days",
+    "zh": "各日均值"
+   },
+   "tex": "\\mathrm{IC} = \\frac{1}{n} \\sum_{t=1}^{n} \\rho_t",
+   "where": {
+    "en": "$\\mathrm{{IC}}$, the information coefficient, is the mean of $\\rho_t$ over $n$ days.",
+    "zh": "$\\mathrm{{IC}}$ 即信息系数，为 $n$ 个交易日 $\\rho_t$ 的均值。"
+   }
+  }
+ ],
  "numbers": {
   "names": "alphalattice.foundation.factor_research.evaluation:MINIMUM_CROSS_SECTION_OBSERVATIONS"
  },

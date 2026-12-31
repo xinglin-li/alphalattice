@@ -100,6 +100,9 @@ what it was checked against come too where one answer has room for them; they le
 the number is and how it is worked out always stay. Where a field is worked out in more than one
 way, `worked_out_by` names each method with its command and when it is used.
 
+Ask what a word of the Workbench or a report means, such as `what does undetermined mean`, and `word`
+gives its meaning in one sentence with the pages that show it, before anything else.
+
 It needs no Host and no workspace, starts nothing, changes nothing and sends nothing off the
 machine. It searches by words and by meaning; until the retrieval model is installed it searches
 by words alone, and `searched_by` says which.

@@ -1,0 +1,19 @@
+# What each outcome of a command means. The names and exit codes are the code's own.
+OK:
+  en: The answer is under `data`.
+  zh: 回答在 `data` 中。
+INVALID_INPUT:
+  en: The request does not parse. Correct what `detail` names.
+  zh: 请求有误。按 `detail` 修改后再试。
+REFUSED:
+  en: The request was understood and not carried out. Follow the next step it offers.
+  zh: 请求有效，但未执行。按给出的下一步处理。
+PENDING:
+  en: The work goes on. Follow the Task in `task_id`.
+  zh: 任务仍在进行。用 `task_id` 跟踪。
+NO_HOST:
+  en: The background service is not running. Start it as the answer says.
+  zh: 后台服务未运行。按回答中的方法启动。
+NO_ANSWER:
+  en: The service runs and did not answer in time. Repeat the command in `next_command`, which reads the same work.
+  zh: 服务正在运行，但未在限定时间内回答。执行 `next_command` 中的命令，它会读取同一项任务。

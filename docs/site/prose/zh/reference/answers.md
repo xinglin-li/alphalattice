@@ -1,0 +1,93 @@
+---
+title: 回答格式、退出码与拒绝
+description: 每条命令返回同一种 JSON：结果、状态、数据、拒绝原因和下一步。
+---
+
+# 回答格式、退出码与拒绝
+
+本页供编写脚本和接入智能体应用的开发者使用。每条命令都返回一个 JSON 对象，外层字段相同，命令自己的内容在 `data` 中。
+
+```json
+{
+  "operation": "ANALYZE_COMPARE",
+  "outcome": "OK",
+  "status": "ANALYZE_COMPARE",
+  "failure_code": null,
+  "detail": null,
+  "next_requests": {},
+  "timing": {"elapsed_seconds": 7.583},
+  "data": {
+    "subjects": [
+      {
+        "name": "JPM",
+        "figures": {
+          "return": {
+            "value": -0.026002,
+            "unit": "fraction",
+            "count": 252,
+            "from": "2025-12-23",
+            "through": "2026-12-24"
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+以上摘自摩根大通与美国银行的[比较](../ask/compare.md)，省略了部分字段。
+
+## 外层字段 {#fields}
+
+| 字段 | 内容 |
+| --- | --- |
+| `operation` | 执行的操作 |
+| `outcome` | 结果，与退出码一一对应 |
+| `status` | 该操作自己的状态 |
+| `data` | 回答的内容，或适合显示的精简版本 |
+| `failure_code` | 被拒绝时的代码 |
+| `detail` | 用一句话说明原因 |
+| `next_action` | 下一步的名称 |
+| `next_requests`、`next_commands` | 可以直接执行的下一步 |
+| `next_templates` | 需要先填写内容的下一步 |
+| `task_id` | 仍在进行的任务 |
+| `omitted_sections` | 精简显示时省略的部分，以及怎样读取 |
+| `timing` | 所用秒数 |
+
+## 数字 {#figures}
+
+每个数字都附有单位和样本：
+
+| 字段 | 内容 |
+| --- | --- |
+| `value` | 数值。单位为 `fraction` 时，0.05 表示 5% |
+| `unit` | 单位 |
+| `count` | 使用了多少个观测值 |
+| `from`、`through` | 起止日期 |
+| `error` | 标准误，仅在有估计误差时给出 |
+
+## 退出码 {#exit-codes}
+
+脚本只需读取退出码，就能决定下一步：
+
+<!-- exit-codes -->
+
+## 拒绝 {#refusals}
+
+拒绝不是故障。它说明缺少什么，或者哪一步需要由人决定。
+
+1. 读取 `failure_code` 和 `detail`。
+2. 按 `next_requests` 或 `next_commands` 继续。
+3. 需要本人决定时，向本人询问，不能代为同意。
+
+每个拒绝代码都可以查询含义和处理方法：
+
+```powershell
+alphalattice lookup "asked_names.source_busy"
+```
+
+## 保存回答 {#save}
+
+`--output` 把 `data` 的完整内容保存为文件。`--view full` 直接显示完整回答，`--section` 只读取指定部分。
+
+HTTP 接口的拒绝格式和长时间任务的跟踪方法，见[使用命令行](https://alphalattice.dev/docs/zh/guide/handbook/cli.md)。

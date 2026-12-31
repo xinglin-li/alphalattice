@@ -17,8 +17,9 @@ _WORDS = {
     word
     for one in MARKETS.values()
     for word in (*one.mics, one.calendar, one.zone.key, one.reference, "_".join(one.mics))
-    if word
+    if word and word != "UTC"
 }
+"""UTC is the clock every record is written in, and says nothing of the markets that keep it."""
 _HELPERS = {"planned_history_floor", "us_session_day_window"} | {
     "next_us_session",
     "next_us_session_day_start",

@@ -26,12 +26,26 @@
   "zh": "近月波动率在该股历史分布中的位置。"
  },
  "how": {
-  "en": "Compare volatility over the latest {month} sessions with earlier nonoverlapping blocks of {month} sessions. Report the historical median and quartiles, and the ratio of recent volatility to the median when the median is positive. Report a percentile only if enough blocks fall on either side of the recent value.",
-  "zh": "将最近 {month} 个交易日的波动率与此前互不重叠的 {month} 日区块比较。列出历史中位数和上下四分位数。中位数为正时，计算近月波动率与中位数的比值。高于和低于近月波动率的区块都足够多时，才报告历史分位。"
+  "en": "The volatility of the last {month} trading days is set against that of every earlier stretch of the same length. The median and the quartiles of those stretches are given too.",
+  "zh": "把最近 {month} 个交易日的波动率与此前每个等长区间比较，并给出这些区间的中位数和四分位数。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Place of the latest month",
+    "zh": "最近一个月的历史分位"
+   },
+   "tex": "\\hat\\sigma_k = \\sqrt{A}\\, s_k, \\qquad \\pi = \\frac{1}{K} \\sum_{k=1}^{K} \\left( \\mathbf{1}\\{\\hat\\sigma_k < \\hat\\sigma_0\\} + \\tfrac{1}{2}\\, \\mathbf{1}\\{\\hat\\sigma_k = \\hat\\sigma_0\\} \\right)",
+   "where": {
+    "en": "The history is cut into stretches of {month} days that do not overlap. $s_k$ is the sample standard deviation of daily returns in stretch $k$, and $\\hat\\sigma_k$ its volatility, with $A$ = {year:.0f} trading days in a year. $k = 0$ is the latest stretch, set against the $K$ before it. $\\pi$ is the share of them that were calmer, equal ones counting half.",
+    "zh": "把历史划分为互不重叠的区间，每个区间 {month} 个交易日。$s_k$ 为第 $k$ 个区间内日收益率的样本标准差，$\\hat\\sigma_k$ 为其波动率，全年按 $A$ = {year:.0f} 个交易日折算。$k = 0$ 为最近的区间，与此前 $K$ 个区间比较。$\\pi$ 为其中波动更小的占比，相等的按一半计入。"
+   }
+  }
+ ],
  "numbers": {
   "month": "alphalattice.tools.look.work:MONTH",
-  "blocks": "alphalattice.tools.look.work:MONTHS"
+  "blocks": "alphalattice.tools.look.work:MONTHS",
+  "year": "alphalattice.capabilities.portfolio_backtesting.active_metrics:TRADING_SESSIONS_PER_YEAR"
  },
  "ours": {
   "en": "Each block is compared with the stock’s own history.",

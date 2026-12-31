@@ -67,6 +67,9 @@ class Named(NamedTuple):
     valid_from: date
     told_us: int
     given_us: int
+    kept: tuple[str | None, str, str] | None = None
+    """Its short name, symbol and evidence, where the catalog has the answer without them: an
+    earlier release forgot them of an answer it replaced, and an older backup still has them."""
 
 
 class Taken(NamedTuple):
@@ -156,7 +159,12 @@ def bring(workspace_id: str, told: Iterable[Mapping[str, Any]]) -> None:
 
 def written(answers: Mapping[str, Named]) -> str:
     """The answers a list took, as its event holds them."""
-    return as_text({one: (*of[:1], of[1].isoformat(), *of[2:]) for one, of in answers.items()})
+    return as_text(
+        {
+            one: (of.source, of.valid_from.isoformat(), of.told_us, of.given_us, *(of.kept or ()))
+            for one, of in answers.items()
+        }
+    )
 
 
 def as_text(said: object) -> str:
@@ -203,26 +211,21 @@ def _taken(database: Path, listings: Collection[str]) -> dict[str, Taken]:
     )
     held = {str(one): (_named(value), str(of), int(at)) for one, value, of, at, _ in rows}
     said = company_sectors.answers(database, {one: of[0] for one, of in held.items()})
-    return {
-        one: Taken(
-            named.source,
-            said[one]["source_symbol"],
-            said[one]["sector"],
-            said[one]["sector_key"],
-            said[one]["payload_hash"],
-            said[one]["evidence_hash"],
-            revision,
-            moment(named.given_us),
-            read_us,
-            named,
+    found = {}
+    for one, (named, revision, read_us) in sorted(held.items()):
+        of = said[one]
+        details = named.kept or (of["sector_key"], of["source_symbol"], of["evidence_hash"])
+        sector_key, symbol, evidence = details
+        found[one] = Taken(
+            *(named.source, symbol, of["sector"], sector_key, of["payload_hash"], evidence),
+            *(revision, moment(named.given_us), read_us, named),
         )
-        for one, (named, revision, read_us) in sorted(held.items())
-    }
+    return found
 
 
 def _named(said: str) -> Named:
-    source, session, told_us, given_us = json.loads(said)
-    return Named(source, date.fromisoformat(session), told_us, given_us)
+    source, session, told_us, given_us, *kept = json.loads(said)
+    return Named(source, date.fromisoformat(session), told_us, given_us, tuple(kept) or None)
 
 
 def _of_old(store: Any, listings: Collection[str]) -> dict[str, Taken]:

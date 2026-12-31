@@ -32,14 +32,15 @@
  "formulas": [
   {
    "gives": {
-    "en": "Daily regression and mean signal slope",
-    "zh": "逐日截面回归及信号斜率均值"
+    "en": "Regression on each day, and the mean slope",
+    "zh": "每日回归与平均斜率"
    },
-   "tex": "z_t(y_{it}) = a_t + b_t z_t(x_{it}) + c_t^{\\mathsf{T}} Z_{it} + e_{it}, \\qquad \\bar b = \\frac{1}{T}\\sum_{t=1}^{T} b_t",
+   "tex": "z(y_{i,t}) = a_t + \\beta_t\\, z(x_{i,t}) + \\gamma_t^{\\top} Z_{i,t} + e_{i,t}, \\qquad \\bar\\beta = \\frac{1}{n} \\sum_{t=1}^{n} \\hat\\beta_t",
    "where": {
-    "en": "For stock $i$ on day $t$, $y$ is the forward return, $x$ the signal, $z$ the daily standardization and $Z$ the control columns. That day’s intercept is $a_t$, its slope on the signal $b_t$, its slopes on the controls $c_t$ and its residuals $e$. $T$ counts the fitted sessions and $\\bar b$ is the mean slope.",
-    "zh": "对第 $t$ 日的股票 $i$，$y$ 为未来收益，$x$ 为信号，$z$ 表示按日标准化，$Z$ 为控制变量。$a_t$、$b_t$、$c_t$ 分别为当日的截距、信号斜率和控制变量斜率，$e$ 为残差。$T$ 为完成拟合的交易日数，$\\bar b$ 为平均斜率。"
-   }
+    "en": "For stock $i$ on day $t$, $y_{{i,t}}$ is the return that follows, $x_{{i,t}}$ the signal and $Z_{{i,t}}$ the controls. $z(\\cdot)$ takes away the day's mean and divides by its standard deviation. $a_t$ is the intercept, $\\beta_t$ the slope on the signal, $\\gamma_t$ the slopes on the controls and $e_{{i,t}}$ the residual. $\\bar\\beta$ is the mean of the slopes over the $n$ days fitted. Fama and MacBeth (1973) average slopes in this way; the daily scaling is AlphaLattice's.",
+    "zh": "对第 $t$ 日的股票 $i$，$y_{{i,t}}$ 为之后的收益，$x_{{i,t}}$ 为信号，$Z_{{i,t}}$ 为控制变量。$z(\\cdot)$ 表示减去当日均值，再除以当日标准差。$a_t$ 为截距，$\\beta_t$ 为信号的斜率，$\\gamma_t$ 为控制变量的斜率，$e_{{i,t}}$ 为残差。$\\bar\\beta$ 为 $n$ 个完成拟合的交易日斜率的均值。对斜率取均值的做法来自 Fama 和 MacBeth (1973)，按日标准化是 AlphaLattice 的做法。"
+   },
+   "source": "fama73"
   }
  ],
  "numbers": {

@@ -918,6 +918,8 @@ def test_message_ids_keep_chinese_when_english_changes_and_refuse_invalid_forms(
             assert set(found) <= set(capsys.readouterr().out.splitlines())
 
     check({"job.ready": entry}, 0, staged=True)
+    lost = entry | {"words": entry["words"] | {"zh-CN": "??? {item}"}}
+    check({"job.lost": lost}, 1, diagnostic="job.lost words.zh-CN: its letters were lost")
     short = entry | {"words": entry["words"] | {"en": "Ready {item}"}}
     check({"job.short": short}, 1, diagnostic="job.short words.en needs by_id")
     check({"job.short": short | {"by_id": True}}, 0)
@@ -927,7 +929,7 @@ def test_message_ids_keep_chinese_when_english_changes_and_refuse_invalid_forms(
     check(pair | {"job.overlap": overlap | {"by_id": True}}, 0)
     fixed = entry | {
         "arguments": [],
-        "words": {"en": "The batch is ready for Meridian", "zh-CN": "?????"},
+        "words": {"en": "The batch is ready for Meridian", "zh-CN": "子午线批次已就绪"},
     }
     check(
         {"job.fixed": fixed, "job.ready": entry},

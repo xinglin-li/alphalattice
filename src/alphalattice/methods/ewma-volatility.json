@@ -28,20 +28,21 @@
   "zh": "当前日波动率的估计值。"
  },
  "how": {
-  "en": "Update the variance by exponentially weighting squared daily log returns with decay {decay}. Start with the sample variance of the first {begin} sessions. Take the square root to obtain volatility.",
-  "zh": "用每日对数收益率的平方更新指数加权方差，衰减系数为 {decay}。以最初 {begin} 个交易日的样本方差为初值，对更新后的方差开平方得到波动率。"
+  "en": "Each day the variance keeps {decay} of its last value and takes the rest from the day's squared return. It starts from the variance of the first {begin} trading days.",
+  "zh": "每天的方差保留前一日估计值的 {decay}，其余来自当日收益率的平方。初始值取前 {begin} 个交易日的样本方差。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Next-session variance",
-    "zh": "下一交易日的方差"
+    "en": "Variance for the next day",
+    "zh": "次日方差"
    },
-   "tex": "\\sigma_{t+1}^2 = \\lambda \\sigma_t^2 + (1 - \\lambda) r_t^2",
+   "tex": "\\hat\\sigma_{t+1}^2 = \\lambda\\, \\hat\\sigma_t^2 + (1 - \\lambda)\\, \\ell_t^2",
    "where": {
-    "en": "$\\lambda$ = {decay} is the decay factor and $r_t$ is the log return on day $t$. A day without a return leaves the variance as it was.",
-    "zh": "$\\lambda$ = {decay} 为衰减系数，$r_t$ 为第 $t$ 日的对数收益率。当日没有收益率时，方差保持不变。"
-   }
+    "en": "$\\hat\\sigma_t$ is the volatility expected for day $t$ from the days before it, and $\\ell_t$ the log return on that day. $\\lambda$ = {decay} sets how slowly the past fades. A day without a return leaves the variance as it was.",
+    "zh": "$\\hat\\sigma_t$ 为根据此前交易日估计的第 $t$ 日波动率，$\\ell_t$ 为当日的对数收益率。$\\lambda$ = {decay} 为衰减系数，决定历史影响消退的快慢。当日没有收益率时，方差保持不变。"
+   },
+   "source": "riskmetrics"
   }
  ],
  "numbers": {

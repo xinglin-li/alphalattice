@@ -58,7 +58,9 @@ schema:
       - name: sector_key
         logicalType: string
         physicalType: VARCHAR
-        description: The source's own short name of it.
+        description: The source's own short name of it; empty where an earlier release did not keep it.
+        customProperties:
+          - {property: compared, value: false}
       - name: kind
         logicalType: string
         physicalType: VARCHAR

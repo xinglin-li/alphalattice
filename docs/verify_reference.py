@@ -6,13 +6,15 @@ import argparse
 import io
 import json
 import logging
+import lzma
 import re
 import shutil
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import redirect_stdout
 from hashlib import sha256
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urljoin, urlsplit
 
 import yaml
@@ -29,13 +31,20 @@ AS_WRITTEN = {
     "docs/guide/handbook/release-notes/",
     "docs/examples/0.2.13/positions-2026-12-08/",
 }
+FUNCTION = re.compile(
+    r"^\| \[[^\]]+\]\(\.\./(?P<page>[^)#]+)\)\{#(?P<id>[a-z0-9-]+)\}"
+    r" \| .+ \| (?P<since>[\d.]+) \|$",
+    re.M,
+)
+"""A function in the overview: its page, its id and the version it is from."""
+FIGURE = re.compile(r"(?<![\w.])\d+\.\d+(?![\w.])")
 TARGETS = {
-    "a": "href",
-    "link": "href",
-    "img": "src",
-    "script": "src",
-    "source": "data-src",
-    "video": "poster",
+    "a": ("href",),
+    "link": ("href",),
+    "img": ("src",),
+    "script": ("src",),
+    "source": ("data-src", "srcset"),
+    "video": ("poster",),
 }
 
 
@@ -57,8 +66,9 @@ class Page(HTMLParser):
             self.ids.add(anchor)
             if tag in {"h2", "h3"}:
                 self.sections.add(anchor)
-        if target := values.get(TARGETS.get(tag, "")):
-            self.links.append(target)
+        for name in TARGETS.get(tag, ()):
+            if target := values.get(name):
+                self.links.append(target)
         if tag == "link" and values.get("type") == "text/markdown":
             self.markdown = values.get("href") or ""
         if tag == "div" and values.get("class") == "math":
@@ -85,6 +95,166 @@ def inventory(stage: Path) -> dict[str, str]:
         file.relative_to(stage).as_posix(): sha256(file.read_bytes()).hexdigest()
         for file in sorted(files)
     }
+
+
+SPOKEN = re.compile(r"\\(?:mathrm|operatorname)\{(\w+)\}|(\\[A-Za-z]+)|([A-Za-z])")
+"""A word, a command or a letter of a formula."""
+SHAPES = re.compile(
+    r"\\(?:frac|sqrt|sum|prod|int|left|right|q?quad|bar|hat|tilde|widehat|math\w+|text|cdot|times"
+    r"|max|min|in|le|ge|ne|[lr]Vert|[lr]vert|top|infty|ln|exp|partial|approx|log|displaystyle|perp"
+    r"|tfrac|big|Big|arg|Pr|mid|dots|[lr]ceil|[lr]floor|varphi)"
+)
+BRACED = r"\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}"
+
+
+def symbols(tex: str) -> set[str]:
+    """The letters a formula speaks with, without their indices and the marks over them."""
+    flat = re.sub(rf"[_^](?:{BRACED}|\\[A-Za-z]+|\w)", "", tex)
+    flat = re.sub(r"\\(?:begin|end)\{\w+\}", "", flat)
+    found = {word or name or letter for word, name, letter in SPOKEN.findall(flat)}
+    return {one for one in found if not SHAPES.fullmatch(one)}
+
+
+def explained(records: Mapping[str, Any], shared: list[dict[str, str]]) -> None:
+    """Every symbol of a record's formulas is one of the notation's, in the notation's sense, or is
+    explained in the record's own words."""
+    kept, faults = {one["base"]: one["said"] for one in shared}, []
+    for key, record in records.items():
+        words = " ".join(formula.where.en for formula in record.formulas).replace("{{", "{")
+        places = [(m.start(), m.end(), symbols(m[1])) for m in re.finditer(r"\$([^$]+)\$", words)]
+        for symbol in sorted(set().union(*(symbols(one.tex) for one in record.formulas), set())):
+            near = [
+                words[max(0, start - 90) : end + 90]
+                for start, end, held in places
+                if symbol in held
+            ]
+            if symbol in kept:
+                if near and not any(re.search(kept[symbol], text, re.I) for text in near):
+                    faults.append(f"{key}: {symbol} is not what the notation says it is")
+            elif not near:
+                faults.append(f"{key}: no word explains {symbol}")
+    if faults:
+        raise ValueError("\n".join(faults))
+
+
+def functions(root: Path) -> dict[str, dict[str, str]]:
+    """Each function of the overview page: its page, code, test and version, all of which stand."""
+    site = root / "docs" / "site"
+    told: dict[str, dict[str, str]] = yaml.safe_load((site / "functions.yml").read_text("utf-8"))
+    released = (root / "docs/public-source/release-notes.md").read_text("utf-8")
+    versions = set(re.findall(r"^## (\d[\d.]*)", released, re.M))
+    for language in ("en", "zh"):
+        overview = (site / "prose" / language / "guide/what-it-does.md").read_text("utf-8")
+        shown = {row["id"]: (row["page"], row["since"]) for row in FUNCTION.finditer(overview)}
+        stands = {name: (row["page"], row["since"]) for name, row in told.items()}
+        if odd := sorted({name for name, _ in shown.items() ^ stands.items()}):
+            raise ValueError(f"docs/site/functions.yml and the {language} overview differ: {odd}")
+    for name, row in told.items():
+        file, _, test = row["test"].partition("::")
+        missing = [
+            what
+            for what, stands in {
+                "page": all((site / "prose" / one / row["page"]).is_file() for one in ("en", "zh")),
+                "code": (root / row["code"]).is_file(),
+                "test": (root / file).is_file()
+                and re.search(rf"\bdef {test}\(", (root / file).read_text("utf-8")),
+                "since": row["since"] in versions,
+            }.items()
+            if not stands
+        ]
+        if missing:
+            raise ValueError(f"docs/site/functions.yml: {name} names no {', '.join(missing)}")
+    return told
+
+
+def recorded(value: Any) -> Iterator[float]:
+    """Every number a record holds, and every one its sentences name."""
+    if isinstance(value, dict):
+        value = list(value.values())
+    if isinstance(value, list):
+        for one in value:
+            yield from recorded(one)
+    elif isinstance(value, str):
+        yield from map(float, re.findall(r"\d+(?:\.\d+)?", value))
+    elif isinstance(value, (int, float)) and not isinstance(value, bool):
+        yield float(value)
+
+
+EXAMPLE_PAGES = (
+    "research/strategy",
+    "research/versions",
+    "research/factors",
+    "guide/strategy-lead",
+)
+"""The pages of research that tell the example's figures beside the first study's own page."""
+
+
+def read_example(root: Path) -> tuple[dict[str, Any], Callable[[str, str], Any]]:
+    """The example workspace's own record, and what one of its addresses answers in a language,
+    where `{study}` in an address is the first study."""
+    assets = root / "src/alphalattice/interface/local_application/assets"
+    held = json.loads(lzma.decompress((assets / "example.json.xz").read_bytes()))
+
+    def read(language: str, address: str) -> Any:
+        named = address.replace("{study}", held["research"][language])
+        return json.loads(held["files"][held["reads"][f"{language} /api/{named}"]])
+
+    return held, read
+
+
+def check_first_study(root: Path) -> None:
+    """The example is told with its own figures: the first study's table of versions row by row, and
+    every figure with a decimal as a number of that study, its versions, a later one or a factor
+    test."""
+    example, read = read_example(root)
+    for language in ("en", "zh"):
+        page = root / "docs/site/prose" / language / "examples/momentum-trials.md"
+        text = page.read_text("utf-8")
+        study = read(language, "experience-research?goal_id={study}")
+        tries = study["tries"]
+        rows = [
+            [cell.strip() for cell in line.strip("|\n ").split("|")]
+            for line in text.partition("data-chart")[2].partition("</figure>")[0].splitlines()
+            if line.startswith("|")
+        ][2:]
+        ends = tries[-1]["mark"]
+        said = [
+            [one["name"], *(f"{value:.2f}" for value in (one["t"], one["mark"], ends))]
+            for one in tries
+        ]
+        if rows != said:
+            raise ValueError(f"{page}: its versions differ from the example's: {said}")
+        others = [
+            json.loads(example["files"][at])
+            for address, at in example["reads"].items()
+            if address.startswith(f"{language} /api/experience-research?")
+        ]
+        judged = [read(language, f"workbench/try?trial={one['trial']}") for one in tries]
+        kept = [{key: one.get(key) for key in ("strategy", "list", "at_costs")} for one in judged]
+        falls = [
+            1 - came[-1] / max(came)
+            for one in judged
+            if (came := [value for value in one["came_to"]["strategy"] if value is not None])
+        ]
+        factors = read(language, "workbench/factors")
+        numbers = set(recorded([others, kept, falls, factors, [one["t"] for one in tries]]))
+        stands = {
+            f"{abs(value) * scale:.{places}f}"
+            for value in numbers
+            for scale in (1, 100)
+            for places in (1, 2)
+        }
+        apart = {
+            f"{abs(one['mark_today' if later else 'mark'] - best['t']):.2f}"
+            for best in [max(tries, key=lambda one: one["t"])]
+            for one in tries
+            for later in (True, False)
+        }
+        for told in (page, *(page.parents[1] / f"{name}.md" for name in EXAMPLE_PAGES)):
+            shown = re.sub(r"^\x60{3}.*?^\x60{3}", "", told.read_text("utf-8"), flags=re.M | re.S)
+            odd = sorted(set(FIGURE.findall(shown)) - stands - apart)
+            if odd:
+                raise ValueError(f"{told}: figures the example's record does not hold: {odd}")
 
 
 def check_generated(stage: Path) -> None:
@@ -221,6 +391,7 @@ def main() -> None:
     check_glyphs(stage)
     if args.examples_only:
         check_examples(stage)
+        check_first_study(Path(__file__).resolve().parent.parent)
         return
     logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
 

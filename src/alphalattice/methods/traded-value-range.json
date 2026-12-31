@@ -24,9 +24,33 @@
   "zh": "预测期内日均成交额的估计区间。"
  },
  "how": {
-  "en": "Compute an exponentially weighted mean of log daily traded value with decay {decay}. For the last {tail} periods, subtract the prior log estimate from the log of each period’s daily average. Add the {low:.0%} quantile, median and {high:.0%} quantile of these errors to the current log estimate and convert back to monetary units.",
-  "zh": "对每日成交额取对数，按衰减系数 {decay} 计算指数加权均值。取最近 {tail} 个区间，计算各区间日均成交额的对数与期初估计值之差。将差值的 {low:.0%} 分位数、中位数和 {high:.0%} 分位数分别加到当前估计值上，再换算为成交额。"
+  "en": "The level of the traded value is a fading average of its logarithm. The range comes from how far past periods strayed from that level.",
+  "zh": "成交额的水平用其对数的指数加权均值表示，区间由历史各段偏离该水平的程度得出。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Level and past errors",
+    "zh": "水平与历史误差"
+   },
+   "tex": "g_{t+1} = \\lambda\\, g_t + (1 - \\lambda) \\log Q_t, \\qquad e_t = \\log\\Big( \\frac{1}{h} \\sum_{j=0}^{h-1} Q_{t+j} \\Big) - g_t",
+   "where": {
+    "en": "$Q_t$ is the value traded on day $t$ and $g_t$ the level of its logarithm expected before that day, with $\\lambda$ = {decay}. $e_t$ is how far the mean of $h$ days, $j$ counting them, came from that level.",
+    "zh": "$Q_t$ 为第 $t$ 日的成交额，$g_t$ 为当日之前预期的对数水平，$\\lambda$ = {decay}。$e_t$ 为从该日起 $h$ 个交易日（以 $j$ 计）的日均成交额与这一水平之差，以对数表示。"
+   }
+  },
+  {
+   "gives": {
+    "en": "Ends of the range",
+    "zh": "区间端点"
+   },
+   "tex": "B(u) = \\exp\\left( g_{n+1} + \\hat Q_e(u) \\right)",
+   "where": {
+    "en": "$\\hat Q_e(u)$ is the quantile of the last {tail} errors of (1), $n$ the number of days seen and $g_{{n+1}}$ the level expected now. $B(u)$ at {low:.0%} and {high:.0%} gives the two ends, and the median the middle.",
+    "zh": "$\\hat Q_e(u)$ 为 (1) 中最近 {tail} 个误差的分位数，$n$ 为已有的交易日数，$g_{{n+1}}$ 为当前预期的水平。$B(u)$ 在 {low:.0%} 和 {high:.0%} 处给出两个端点，取中位数得到中间值。"
+   }
+  }
+ ],
  "numbers": {
   "decay": "alphalattice.investment.risk_research.contracts:DEFAULT_EWMA_DECAY",
   "tail": "alphalattice.tools.foretell.work:TAIL",

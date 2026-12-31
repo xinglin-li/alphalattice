@@ -1,0 +1,93 @@
+---
+title: Answers, exit codes and refusals
+description: Every command returns one form of JSON, with its outcome, status, data, refusal and next step.
+---
+
+# Answers, exit codes and refusals
+
+This page is for scripts and for the agent apps that call AlphaLattice. Every command returns one JSON object. The outer fields are always the same, and the command's own content is under `data`.
+
+```json
+{
+  "operation": "ANALYZE_COMPARE",
+  "outcome": "OK",
+  "status": "ANALYZE_COMPARE",
+  "failure_code": null,
+  "detail": null,
+  "next_requests": {},
+  "timing": {"elapsed_seconds": 7.583},
+  "data": {
+    "subjects": [
+      {
+        "name": "JPM",
+        "figures": {
+          "return": {
+            "value": -0.026002,
+            "unit": "fraction",
+            "count": 252,
+            "from": "2025-12-23",
+            "through": "2026-12-24"
+          }
+        }
+      }
+    ]
+  }
+}
+```
+
+This is part of the [comparison](../ask/compare.md) of JPMorgan and Bank of America, with some fields left out.
+
+## Outer fields {#fields}
+
+| Field | Content |
+| --- | --- |
+| `operation` | What was run |
+| `outcome` | The result, one for each exit code |
+| `status` | The operation's own status |
+| `data` | The answer, or a shorter form of it for display |
+| `failure_code` | The code of a refusal |
+| `detail` | The reason in a sentence |
+| `next_action` | The name of the next step |
+| `next_requests`, `next_commands` | Next steps that can be run as they stand |
+| `next_templates` | Next steps to fill in first |
+| `task_id` | The Task that goes on |
+| `omitted_sections` | What the shorter form leaves out, and how to read it |
+| `timing` | The seconds it took |
+
+## Figures {#figures}
+
+Every figure comes with its unit and its sample:
+
+| Field | Content |
+| --- | --- |
+| `value` | The number. With the unit `fraction`, 0.05 is 5% |
+| `unit` | Its unit |
+| `count` | How many observations it rests on |
+| `from`, `through` | The first and the last day |
+| `error` | The standard error, where there is one |
+
+## Exit codes {#exit-codes}
+
+A script can choose its next step by the exit code alone:
+
+<!-- exit-codes -->
+
+## Refusals {#refusals}
+
+A refusal is not a fault. It says what is missing, or which step is for a person to decide.
+
+1. Read `failure_code` and `detail`.
+2. Go on by `next_requests` or `next_commands`.
+3. Where a person decides, ask that person. Never agree in their place.
+
+The meaning of each code, and the way on, can be looked up:
+
+```powershell
+alphalattice lookup "asked_names.source_busy"
+```
+
+## Keep an answer {#save}
+
+`--output` saves the whole of `data` to a file. `--view full` prints the whole answer, and `--section` reads the named parts alone.
+
+The form of a refusal over HTTP and how to follow a long Task are under [Use the CLI](https://alphalattice.dev/docs/guide/handbook/cli.md).

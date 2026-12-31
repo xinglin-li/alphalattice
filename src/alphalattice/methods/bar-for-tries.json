@@ -2,7 +2,7 @@
  "id": "bar-for-tries",
  "version": 1,
  "name": {
-  "en": "Šidák cutoff for multiple tries",
+  "en": "Threshold for multiple tests (Šidák)",
   "zh": "多重检验的临界值（Šidák 校正）"
  },
  "question": {
@@ -30,19 +30,31 @@
   "zh": "按检验次数调整后的临界值。结果的 t 值须高于该值才算显著。"
  },
  "how": {
-  "en": "The cutoff is one-sided and measures distance above zero in standard errors. The Šidák correction targets a {luck:.0%} probability of at least one false positive across all tries. It uses Student’s t distribution with one fewer degree of freedom than the number of blocks in the sample.",
-  "zh": "临界值为单侧，用高出零的标准误倍数表示。Šidák 校正的目标是将全部检验中至少出现一次误报的概率控制在 {luck:.0%}。临界值取自 t 分布，自由度为样本区块数减一。"
+  "en": "The value a t statistic must exceed. It is set so that, over all tests run so far, the probability of even one false pass is {luck:.0%}.",
+  "zh": "t 统计量必须超过的数值。它使累计全部检验中，哪怕只出现一次误报的概率也控制在 {luck:.0%}。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Critical t value",
-    "zh": "t 分布临界值"
+    "en": "What the threshold has to do",
+    "zh": "临界值应满足的条件"
    },
-   "tex": "c_m = F_{t_\\nu}^{-1}\\!\\left((1 - \\alpha)^{1/m}\\right), \\qquad \\nu = \\frac{n}{b} - 1",
+   "tex": "\\Pr\\Big(\\max_{1 \\le j \\le m} T_j \\le c_m\\Big) = F_{t_\\nu}(c_m)^m = 1 - \\alpha",
    "where": {
-    "en": "$m$ is the number of tries and $n$ is the number of trading sessions. Each block spans $b$ = {together} sessions by default. Models with longer forecast horizons may use longer blocks. The target error rate is $\\alpha$ = {luck:.0%}. $F$ is the cumulative distribution function of Student’s $t$ distribution with $\\nu$ degrees of freedom.",
-    "zh": "$m$ 为检验次数，$n$ 为交易日数。区块长度 $b$ 默认为 {together} 个交易日，模型预测期较长时会增加。$\\alpha$ = {luck:.0%} 表示目标误报率。$F$ 为 $t$ 分布函数，自由度为 $\\nu$。"
+    "en": "$T_j$ is the test statistic of test $j$ and $m$ the number of tests. If none of the strategies leads, the largest statistic should stay at or below the threshold $c_m$ with probability $1 - \\alpha$, where $\\alpha$ = {luck:.0%}. The product holds when the tests are independent, as Šidák (1967) shows. $F_{{t_\\nu}}$ is the distribution function of Student's $t$.",
+    "zh": "$T_j$ 为第 $j$ 次检验的统计量，$m$ 为检验次数。若所有策略都没有真实领先，最大的统计量应以 $1 - \\alpha$ 的概率不超过临界值 $c_m$，其中 $\\alpha$ = {luck:.0%}。各次检验相互独立时，概率可以写成乘积，见 Šidák (1967)。$F_{{t_\\nu}}$ 为 $t$ 分布函数。"
+   },
+   "source": "sidak"
+  },
+  {
+   "gives": {
+    "en": "Threshold",
+    "zh": "临界值"
+   },
+   "tex": "c_m = F^{-1}_{t_\\nu}\\!\\left((1 - \\alpha)^{1/m}\\right), \\qquad \\nu = \\frac{n}{b} - 1",
+   "where": {
+    "en": "Solving (1) gives the threshold $c_m$. The degrees of freedom $\\nu$ count the $n/b$ blocks of $b$ = {together} days in a sample of $n$ days as independent observations, which is AlphaLattice's own approximation. A model that forecasts further ahead uses longer blocks.",
+    "zh": "由 (1) 解出临界值 $c_m$。自由度 $\\nu$ 把 $n$ 个交易日中的 $n/b$ 个区块当作独立观测，区块长度 $b$ = {together} 个交易日，这是 AlphaLattice 采用的近似。预测期较长的模型使用更长的区块。"
    }
   }
  ],
@@ -59,15 +71,15 @@
   "scipy.special.stdtrit"
  ],
  "why": {
-  "en": "With more tries, a positive lead is more likely to occur by chance. The cutoff accounts for both the number of tries and the length of the sample.",
+  "en": "With more tries, a positive lead is more likely to occur by chance. The threshold accounts for both the number of tries and the length of the sample.",
   "zh": "检验次数越多，越容易出现偶然领先的版本。临界值同时取决于检验次数和样本长度。"
  },
  "aside": {
-  "en": "Each simulation covered two years and a hundred tries. The normal cutoff produced at least one false positive in 13% of simulations, compared with 4% for the t cutoff.",
+  "en": "Each simulation covered two years and a hundred tries. The normal threshold produced at least one false positive in 13% of simulations, compared with 4% for the t threshold.",
   "zh": "每组模拟使用两年数据，做一百次检验。采用正态分布临界值时，13% 的模拟至少出现一次误报。改用 t 分布临界值后，这一比例为 4%。"
  },
  "assumes": {
-  "en": "The calculation assumes that all tries are counted and independent. Positive correlation between tries makes the cutoff conservative.",
+  "en": "The calculation assumes that all tries are counted and independent. Positive correlation between tries makes the threshold conservative.",
   "zh": "计算假定所有检验都已计入，且相互独立。各次检验正相关时，临界值偏高。"
  },
  "fails": {
@@ -90,7 +102,7 @@
  },
  "example": {
   "given": {
-   "en": "The sample covers nine years, or 2268 trading sessions. Compare the cutoffs for one, ten and a hundred tries.",
+   "en": "The sample covers nine years, or 2268 trading sessions. Compare the thresholds for one, ten and a hundred tries.",
    "zh": "样本覆盖九年，共 2268 个交易日。比较检验 1 次、10 次和 100 次时的临界值。"
   },
   "run": [
@@ -117,7 +129,7 @@
  "checked": [
   {
    "against": {
-    "en": "The cutoff rises as the number of tries increases or the sample gets shorter.",
+    "en": "The threshold rises as the number of tries increases or the sample gets shorter.",
     "zh": "检验次数增加或样本缩短时，临界值上升。"
    },
    "test": "tests/unit/portfolio_strategy_lab/reporting/test_strategy_lead.py::test_the_bar_rises_with_the_files_tried_and_on_a_shorter_span"

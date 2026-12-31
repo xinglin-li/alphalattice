@@ -26,20 +26,21 @@
   "zh": "达到相同风险分散程度所需的独立持仓数。"
  },
  "how": {
-  "en": "Multiply each holding’s volatility by the absolute value of its weight. Sum these products, divide by portfolio volatility and square the result.",
-  "zh": "将每只股票的波动率乘以其持仓权重的绝对值。求和后除以组合波动率，再将比值平方。"
+  "en": "The volatilities of the holdings, weighted and added up, are set against the volatility of the portfolio as a whole.",
+  "zh": "把各只股票的波动率按权重相加，再与整个组合的波动率比较。"
  },
  "formulas": [
   {
    "gives": {
-    "en": "Effective number of independent holdings",
-    "zh": "等效独立持仓数"
+    "en": "Effective number of holdings",
+    "zh": "等效持仓数"
    },
-   "tex": "N = \\left( \\frac{\\sum_i |w_i| \\sigma_i}{\\sigma_p} \\right)^2",
+   "tex": "\\sigma_p^2 = w^{\\top} \\Sigma\\, w, \\qquad N_{\\mathrm{eff}} = \\left( \\frac{\\sum_i |w_i|\\, \\sigma_i}{\\sigma_p} \\right)^2",
    "where": {
-    "en": "$w_i$ is the weight of holding $i$, $\\sigma_i$ is its volatility and $\\sigma_p$ is portfolio volatility.",
-    "zh": "$w_i$ 为第 $i$ 只股票的持仓权重，$\\sigma_i$ 为该股波动率，$\\sigma_p$ 为组合波动率。"
-   }
+    "en": "$w_i$ is the weight of holding $i$ and $\\sigma_i$ its volatility. $\\Sigma$ is the covariance matrix of the holdings' returns and $\\sigma_p$ the volatility of the portfolio. $N_{{\\mathrm{{eff}}}}$ is the number of equally risky, uncorrelated holdings that would diversify as much. Choueifaty and Coignard (2008) define the ratio inside the brackets.",
+    "zh": "$w_i$ 为第 $i$ 只股票的权重，$\\sigma_i$ 为其波动率。$\\Sigma$ 为持仓收益率的协方差矩阵，$\\sigma_p$ 为组合波动率。$N_{{\\mathrm{{eff}}}}$ 表示分散程度相当于多少只风险相同且互不相关的股票。括号内的比率由 Choueifaty 和 Coignard (2008) 提出。"
+   },
+   "source": "choueifaty"
   }
  ],
  "numbers": {},

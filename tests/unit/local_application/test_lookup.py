@@ -1,0 +1,505 @@
+"""What an answer takes from the search: which things, in what order and in how much room."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from alphalattice.capabilities.knowledge import library_guides
+from alphalattice.capabilities.knowledge.known import entry_told, known_entries, known_sources
+from alphalattice.capabilities.knowledge.methods import methods
+from alphalattice.foundation.feature_engine.catalog.papers import factor_formulas
+from alphalattice.interface.local_application import lookup
+from alphalattice.interface.local_application.cli import needs
+from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.glossary import glossary, word_asked, word_told
+from alphalattice.interface.local_application.tool_shelf import method_uses
+from alphalattice.protocols.plugin_contract import source_reference
+
+TEST_SOURCE = "src/alphalattice/interface/local_application/lookup.py"
+EXPIRED = ("refusal", "research_experiment.preview_expired")
+UNBOUND = ("refusal", "local_client.workspace_unbound")
+COMMANDS, CLAUSES = lookup.commands(needs), lookup.requests()["families"]
+WAY_OUT = refusal_words(EXPIRED[1])["next_action"]
+"""The installed declarations, read once as the module loads: no case reads a file."""
+ENTRIES, SOURCES, SHIPPED = known_entries(), known_sources(), tuple(factor_formulas())
+METHODS, USED = methods(), method_uses()
+WORDS = [word for group in glossary().groups for word in group.words.values()]
+SOURCE_ROWS = {language: source_reference.source_rows(language) for language in ("en", "zh")}
+SOURCE_FILES = {
+    path: (source_reference._PACKAGE / path).read_bytes()
+    for name, owner in source_reference._OWNERS.items()
+    if (path := Path(owner).with_name(f"{name}.source.json"))
+}
+
+
+class _Ranked:
+    """An index that finds its passages in the order they stand."""
+
+    def __init__(self, count: int) -> None:
+        self.count = count
+
+    def search(self, _sentence: str) -> list[tuple[int, float]]:
+        return [(place, 1.0 / (place + 1)) for place in range(self.count)]
+
+
+def _told(
+    sentence: str, *nearest: tuple[str, str], learned: Any = (), sent: Any = lookup._bytes
+) -> dict[str, Any]:
+    """The answer where the search finds these, the nearest first."""
+    passages = tuple(lookup.Passage("", (target,)) for target in nearest)
+    index = _Ranked(len(passages))
+    held = lookup.Search(passages, index, False, COMMANDS, {})
+    return lookup.told(sentence, held, learned, sent=sent)
+
+
+@pytest.mark.proves("local_application.a_named_source_reads_its_declared_coverage")
+@pytest.mark.parametrize(
+    "language, sentence, source",
+    [
+        ("en", "What does SEC EDGAR cover?", "sec-edgar"),
+        ("zh", "SEC EDGAR 的覆盖范围", "sec-edgar"),
+        ("en", "Yahoo Finance", "yahoo-finance"),
+        ("en", "OpenBB", "openbb"),
+        ("zh", "AKShare 的条款", "akshare"),
+        ("en", "CCXT", "ccxt"),
+        ("zh", "本地文件", "local-file"),
+        ("en", "Your own endpoint", "own-endpoint"),
+    ],
+)
+def test_source_name_finds_the_declared_row(language, sentence, source):
+    """Asking for a source by name returns its declared row in the question's language."""
+    row = _told(sentence)["found"][0]
+    assert row == SOURCE_ROWS[language][source]
+    fixed_terms = {
+        "sec-edgar": "https://www.sec.gov/",
+        "yahoo-finance": "https://legal.yahoo.com/",
+    }
+    locale = "zh/" if language == "zh" else ""
+    plugin_terms = f"https://alphalattice.dev/docs/{locale}guide/handbook/plugins/"
+    assert row["terms"].startswith(fixed_terms.get(source, plugin_terms))
+
+
+@pytest.mark.proves("local_application.a_named_source_reads_its_declared_coverage")
+def test_source_check_uses_the_newest_receipt_and_keeps_bilingual_rows(tmp_path):
+    """Both languages keep the same rows and report the date, result and age of the newest check."""
+    captured = tmp_path / "source-checks.json"
+    captured.write_text(
+        json.dumps(
+            [
+                {"source": "sec-edgar", "day": day, "status": status, "seconds": 1, "rows": rows}
+                for day, status, rows in [("2026-01-02", "failed", 0), ("2026-01-01", "passed", 1)]
+            ]
+        ),
+        encoding="utf-8",
+    )
+    en = source_reference.source_rows("en", receipts=captured, today=date(2026, 2, 2))
+    zh = source_reference.source_rows("zh", receipts=captured, today=date(2026, 2, 2))
+    assert list(en) == list(zh)
+    assert en["sec-edgar"]["check"] == "Failed"
+    assert en["sec-edgar"]["last_checked"] == zh["sec-edgar"]["last_checked"] == "2026-01-02"
+    assert en["sec-edgar"]["check_age"] == "31 days ago"
+    assert zh["sec-edgar"]["check_age"] == "31 天前"
+    assert en["ccxt"]["check"] == "Not checked"
+
+
+@pytest.mark.proves("local_application.a_named_source_reads_its_declared_coverage")
+@pytest.mark.parametrize("invalid", ["missing-file", "missing-field", "empty-field"])
+def test_shipped_source_refuses_missing_or_empty_coverage(tmp_path, invalid):
+    """A missing declaration or missing coverage fails at the adapter's own file."""
+    for path, content in SOURCE_FILES.items():
+        dest = tmp_path / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(content)
+    declaration = tmp_path / "protocols/plugin_contract/ccxt.source.json"
+    row = json.loads(declaration.read_bytes())
+    if invalid == "missing-file":
+        declaration.unlink()
+    elif invalid == "missing-field":
+        del row["markets"]
+        declaration.write_text(json.dumps(row), encoding="utf-8")
+    else:
+        row["markets"][0] = ""
+        declaration.write_text(json.dumps(row), encoding="utf-8")
+    problem = "cannot read" if invalid == "missing-file" else "markets"
+    with pytest.raises(ValueError, match=rf"ccxt\.source\.json: {problem}"):
+        source_reference.declarations(tmp_path)
+
+
+@pytest.mark.proves("local_application.a_lookup_is_short_and_says_where_else")
+def test_an_answer_is_short_and_says_what_each_family_does_not_answer() -> None:
+    """At most three things in two kilobytes, each family with its nearest commands, what they
+    change, who decides them and where another question goes; what has no room is named."""
+    judge, stop = "strategy judge", "strategy deactivate"
+    near = [("command", name) for name in (judge, "data ask", stop)]
+    long = {"lesson": "x" * lookup.ANSWER_BYTES, "state": "verified", "experience": "e1"}
+    told = _told("did last year's winners beat the list", *near, learned=[long])
+
+    assert [one["family"] for one in told["found"]] == ["strategy", "data"]
+    assert told["more"] == ["e1"] and "learned_here" not in told
+    assert len(json.dumps(told, ensure_ascii=False).encode()) <= lookup.ANSWER_BYTES
+    strategy = told["found"][0]
+    assert strategy["not_here"] == CLAUSES["strategy"]
+    said = {row["command"].partition(" ")[2]: row for row in strategy["commands"]}
+    assert [*said] == [judge, stop]
+    assert not {"judge", "deactivate"} & {*strategy["also"]} and "new" in strategy["also"]
+    assert (said[stop]["changes"], said[stop]["decides"]) == (True, "the person")
+    assert told["searched_by"] == "words alone"
+    more = [*near, ("command", "study plan"), ("command", "task show")]
+    assert [one["family"] for one in _told("a wish", *more)["found"]] == [
+        "strategy",
+        "data",
+        "study",
+    ]
+    nothing = _told("nothing like it", learned=[long, long | {"lesson": "short"}])
+    assert (nothing["status"], nothing["found"]) == ("NOTHING_FOUND", [])
+    assert [one["lesson"] for one in nothing["learned_here"]] == ["short"]
+    assert nothing["more"] == ["e1"]
+
+
+@pytest.mark.proves("local_application.a_lookup_is_short_and_says_where_else")
+def test_an_answer_keeps_its_room_in_the_form_it_is_sent() -> None:
+    """The room is counted as the answer is sent, escapes, wrapping and the names of what is left
+    out included, and two lessons of one experience are two."""
+
+    def sent(body: dict[str, Any]) -> int:
+        return len(json.dumps({"data": body, "timing": "x" * 300}))
+
+    wishes = [("command", name) for name in ("strategy judge", "data ask", "study plan")]
+    own = [{"lesson": "成本" * n, "state": "verified", "experience": "e1"} for n in (4, 5)]
+    told = _told("a wish", *wishes, learned=own, sent=sent)
+    assert sent(told) <= lookup.ANSWER_BYTES and told["learned_here"] == own
+    long = [own[0], own[1] | {"lesson": "成本" * 99}]
+    told = _told("a wish", *wishes, learned=long, sent=sent)
+    assert sent(told) <= lookup.ANSWER_BYTES
+    assert told["learned_here"] == long[:1] and told["more"] == ["study", "e1"]
+
+
+@pytest.mark.proves("local_application.a_lookup_says_what_a_command_needs")
+@pytest.mark.parametrize(
+    ("command", "needs"),
+    [
+        pytest.param("task show", ["<id>"], id="its-subject"),
+        pytest.param("analyze look", ["<names>..."], id="several-subjects"),
+        pytest.param("study plan", ["--file"], id="a-document"),
+        pytest.param("feature show", ["--task or --plan"], id="either-of-two-requests"),
+        pytest.param("study show", ["--plan or <id>"], id="a-subject-or-an-option"),
+        pytest.param(
+            "book export",
+            ["--task --receipt --session or --update --update-publication --basis"],
+            id="either-of-two-groups",
+        ),
+        pytest.param("backup restore", ["--dir"], id="the-clients-own-option"),
+        pytest.param("strategy new", ["<name>"], id="the-clients-own-subject"),
+        pytest.param("model scaffold", ["--file or --save-declaration"], id="the-clients-own-pair"),
+    ],
+)
+def test_a_command_is_answered_with_what_it_needs(command: str, needs: list[str]) -> None:
+    """Each required input is named as the command's line takes it, with every way to give it."""
+    assert COMMANDS[command]["needs"] == needs
+
+
+@pytest.mark.proves("local_application.a_refusal_is_asked_by_its_code_or_its_words")
+@pytest.mark.parametrize(
+    ("asked", "nearest", "first"),
+    [
+        pytest.param("it expired", [EXPIRED, UNBOUND, ("command", "study plan")], True, id="words"),
+        pytest.param(f"{EXPIRED[1]}: what now?", [("command", "study plan")], True, id="code"),
+        pytest.param("plan a study", [("command", "study plan"), EXPIRED], False, id="a-wish"),
+    ],
+)
+def test_a_refusal_is_answered_first_or_not_at_all(
+    asked: str, nearest: list[tuple[str, str]], first: bool
+) -> None:
+    """A sentence with a refusal's code, or nearest to its words, is answered with it and its way
+    out first; no second refusal follows, and one that is only near a wish stays out."""
+    found = _told(asked, *nearest)["found"]
+    refusals = [one for one in found if "refusal" in one]
+    assert [one["refusal"] for one in refusals] == ([EXPIRED[1]] if first else [])
+    assert not first or (found[0]["says"] and found[0]["way_out"] == WAY_OUT)
+    assert [one["family"] for one in found if "family" in one] == ["study"]
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_one_entry_of_knowledge_stands_beside_the_commands() -> None:
+    """The nearest entry comes whole, in the sentence's language, with the next two by name, and
+    leaves the other places to what can be done."""
+    beta, *others = (name for name in ENTRIES if name.startswith("factor/"))
+    near = [("knowledge", name) for name in (beta, *others[:3])] + [("command", "study plan")]
+    for asked, language in (("do winners go on", "en"), ("涨的还会涨吗", "zh")):
+        found = _told(asked, *near)["found"]
+        said = {"knowledge": beta, **entry_told(beta, language), "also": others[:2]}
+        assert found[0] == said and said["against"]
+        assert said["sources"][0].endswith(tuple(one.address for one in SOURCES.values()))
+        assert [one.get("family") for one in found[1:]] == ["study"]
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_an_entry_is_opened_by_its_name_and_advises_commands_that_exist() -> None:
+    """An entry named by another one, or by a factor it covers, is told first and whole, in room
+    for one answer; each command its advice needs is one this product has."""
+    for name, entry in ENTRIES.items():
+        told = _told(f"open {name}", ("command", "study plan"))
+        assert told["found"][0]["knowledge"] == name
+        assert len(json.dumps(told, ensure_ascii=False).encode()) <= lookup.ANSWER_BYTES, name
+        assert {*entry.use} <= COMMANDS.keys(), name
+    for factor in SHIPPED:
+        for asked in (f"is {factor} any good", f"{factor}好用吗"):
+            (entry, *_) = _told(asked, ("command", "study plan"))["found"]
+            assert factor in ENTRIES[entry["knowledge"]].names.en, asked
+    assert "family" in _told("momentum", ("command", "study plan"))["found"][0]
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+@pytest.mark.parametrize(
+    "asked",
+    [
+        "VaR",
+        "\u5728\u9669\u4ef7\u503c\uff1f",
+        "what is loss_one_day_in_twenty",
+        "open value-at-risk",
+    ],
+    ids=["its short form", "its Chinese name", "a field of an answer", "its record's name"],
+)
+def test_a_method_is_opened_by_whatever_a_person_calls_it(asked: str) -> None:
+    """It is told first, in the sentence's language, with the command whose answer rests on it; a
+    field whose name is a plain word opens nothing."""
+    first, *_ = _told(asked, ("method", "risk-model-check"), ("command", "study plan"))["found"]
+    language = "zh" if asked[0] > "z" else "en"
+    assert (first["method"], first["name"]) == (
+        "value-at-risk",
+        getattr(METHODS["value-at-risk"].name, language),
+    )
+    (use,) = USED["value-at-risk"]
+    assert first["given_by"] == [
+        {"command": "alphalattice portfolio risk", "fields": [*use.fields]}
+    ]
+    assert first["also"] == ["risk-model-check"] and first["sources"]
+    assert first["formulas"] and first["checked"], "whole, where it has room"
+    assert "family" in _told("is the return high", ("command", "study plan"))["found"][0]
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_a_method_with_no_room_for_all_of_it_keeps_its_formulas() -> None:
+    """The words that say what each symbol is go first, then the library and the checks."""
+    first, *_ = _told("open market-beta", ("command", "study plan"))["found"]
+    held = METHODS["market-beta"].formulas
+    assert first["formulas"] == [{"gives": one.gives.en, "tex": one.tex} for one in held]
+    assert first["needs"] and "checked" not in first
+
+
+@pytest.mark.proves("local_application.a_word_is_explained_where_its_meaning_is_asked")
+@pytest.mark.parametrize(
+    "asked, name, method",
+    [
+        ("what does the Sharpe ratio mean?", "Sharpe", "sharpe-ratio"),
+        ("What is IC", "IC", "rank-correlation"),
+        ("Undetermined", "Undetermined", None),
+        (
+            "\u4e34\u754c\u503c\u662f\u4ec0\u4e48\u610f\u601d\uff1f",
+            "\u4e34\u754c\u503c",
+            "bar-for-tries",
+        ),
+        ("\u4ec0\u4e48\u662f\u59d4\u5458\u4f1a", "\u59d4\u5458\u4f1a", None),
+    ],
+)
+def test_a_word_is_explained_before_what_can_be_done(
+    asked: str, name: str, method: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(library_guides, "references", lambda _name, _question: ())
+    told = _told(asked, ("command", "study plan"))
+    assert told["word"]["name"] == name and told["word"]["means"] and told["word"]["shown_on"]
+    first = told["found"][0]
+    assert first.get("method") == method, "how it is worked out comes next, where it has a method"
+    assert lookup._bytes(told) <= lookup.ANSWER_BYTES
+
+
+@pytest.mark.proves("local_application.a_word_is_explained_where_its_meaning_is_asked")
+def test_every_word_is_the_one_a_page_shows_and_opens_its_method() -> None:
+    """Each stands in both languages under one name, and a sentence that only holds one asks for no
+    meaning."""
+    for word in WORDS:
+        for language in ("en", "zh"):
+            told = word_told(word, language)
+            assert told["means"] and word_asked(told["name"]) == (word, word.method is None)
+        assert word.method is None or word.method in METHODS
+    assert word_asked("test momentum on my list") == (None, False)
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_a_field_of_several_recipes_names_each_with_its_command_and_when() -> None:
+    """None is chosen for the asker, and each says which command gives it and when."""
+    told = _told("what is low_price", ("command", "study plan"))
+    analyze = {"command": "alphalattice analyze foretell"}
+    assert told["worked_out_by"]["low_price"] == [
+        {"method": "own-past-range", **analyze, "when": "For the next session."},
+        {
+            "method": "range-over-a-longer-span",
+            **analyze,
+            "when": "For a span of several sessions.",
+        },
+    ]
+    assert told["found"][0]["method"] == "own-past-range"
+    assert told["found"][0]["also"] == ["range-over-a-longer-span"]
+    assert "worked_out_by" not in _told("loss_one_day_in_twenty", ("command", "study plan"))
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_a_method_names_the_command_that_gives_its_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A study's figures are in its summary, never in the plan that comes first in the tool."""
+    monkeypatch.setattr(library_guides, "references", lambda _name, _question: ())
+    (first, *_) = _told("open rank-correlation", ("command", "study plan"))["found"]
+    given = {row["command"]: row["fields"] for row in first["given_by"]}
+    assert given["alphalattice study summary"] == ["result"]
+    assert given["alphalattice trial show"] == ["comparison"]
+    assert "alphalattice study plan" not in given
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_each_method_is_opened_by_its_records_name_in_room_for_one_answer(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """It comes whole, or as what it gives and how where a front escapes Chinese."""
+    citation = {"kind": "guide"}
+    reference = {**citation, "excerpt": "The library's explanation of the method."}
+    monkeypatch.setattr(
+        library_guides, "references", lambda _name, _question: (reference, citation)
+    )
+
+    def sent(body: dict[str, Any]) -> int:
+        return len(json.dumps({"data": body, "timing": "x" * 200}))
+
+    for name in METHODS:
+        for asked in (f"open {name}", f"\u6253\u5f00 {name}"):
+            told = _told(asked, ("command", "study plan"), sent=sent)
+            first = told["found"][0]
+            assert first["method"] == name and first["how"]
+            assert first["library_reference"] == reference
+            assert not first.get("formulas") or first["needs"], "what it assumes goes last"
+            assert sent(told) <= lookup.ANSWER_BYTES, name
+
+    api = _told("What does scipy.stats.spearmanr measure?", ("command", "study plan"))
+    assert api["found"][0]["method"] == "rank-correlation"
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+def test_an_entry_is_told_whole_where_a_front_escapes_chinese() -> None:
+    """Asked for by its name in Chinese, every entry comes whole within the room as it is sent, in
+    Chinese or else in English. Behind another thing it comes as its claim with what that claim
+    rests on, and where the two have no room together, as its name alone."""
+
+    def sent(body: dict[str, Any]) -> int:
+        return len(json.dumps({"data": body, "timing": "x" * 200}))
+
+    languages = set()
+    for name, entry in ENTRIES.items():
+        told = _told(f"打开 {name}", sent=sent)
+        (one,) = told["found"]
+        assert one["sources"] or one["measured"], name
+        assert sent(told) <= lookup.ANSWER_BYTES and "more" not in told, name
+        languages.add("zh" if one["claim"] == entry.claim.zh else "en")
+    assert languages == {"zh", "en"}
+    forms = set()
+    for name, entry in ENTRIES.items():
+        before = (("command", "strategy judge"), ("command", "study plan"))
+        told = _told("能用吗", *before, ("knowledge", name), sent=sent)
+        assert sent(told) <= lookup.ANSWER_BYTES, name
+        behind = [one for one in told["found"] if "knowledge" in one]
+        for one in behind:
+            assert one["claim"] in (entry.claim.zh, entry.claim.en), name
+            assert one["sources"] or one["measured"], name
+        assert behind or name in told["more"]
+        forms.add("claim" if behind else "name")
+    assert forms == {"claim", "name"}
+
+
+@pytest.mark.proves("local_application.a_lookup_gives_what_a_claim_rests_on")
+@pytest.mark.parametrize("state", ["verified", "unverified"])
+def test_what_the_workspace_learned_has_room_and_is_first_once_borne_out(
+    state: str,
+) -> None:
+    """A lesson on an entry's subject stands beside it, first once borne out; one about something
+    else, a share of the same name too, is not told, and one that names nothing never leads."""
+    lesson = {"lesson": "x" * 240, "state": state, "experience": "0" * 36}
+    on = lesson | {"about": [{"kind": "factor", "name": "mom_252_21"}]}
+    other = [{"kind": "factor", "name": "beta_252"}]
+    unfit = {"lesson": "Of beta.", "state": "verified", "experience": "e0", "about": other}
+    near = [("knowledge", "factor/momentum"), ("command", "study plan")]
+    told = _told("do winners go on", *near, learned=[unfit, unfit, on])
+    assert told["learned_here"] == [lesson]
+    for name, entry in ENTRIES.items():
+        about = {"about": [{"kind": name.partition("/")[0], "name": entry.names.zh[0]}]}
+        beside = _told("涨的还会涨吗", ("knowledge", name), learned=[lesson | about])
+        assert beside.get("learned_here") == [lesson], name
+        beside = _told("do they go on", ("knowledge", name), learned=[lesson | about])
+        assert beside.get("learned_here") == [lesson], name
+    gap = ("knowledge", lookup.entry_of_factor()["gap"])
+    for kind, name, stands in (("instrument", "GAP", False), ("factor", "gap", True)):
+        one = lesson | {"about": [{"kind": kind, "name": name}]}
+        assert ("learned_here" in _told("is a gap filled", gap, learned=[one])) is stands
+    silent = _told("do winners go on", *near, learned=[unfit, lesson | {"about": []}])
+    assert silent["learned_here"] == [lesson]
+    assert [*silent].index("learned_here") > [*silent].index("found")
+    assert ([*told].index("learned_here") < [*told].index("found")) is (state == "verified")
+    assert told["found"][0]["knowledge"] == "factor/momentum" and told["more"] == ["study"]
+
+
+@pytest.mark.proves("local_application.a_question_opens_a_new_folder")
+@pytest.mark.parametrize(
+    ("stands", "opens"),
+    [
+        pytest.param("nothing", True, id="a-path-that-is-not-there"),
+        pytest.param("empty", True, id="an-empty-folder"),
+        pytest.param("a file", False, id="a-folder-with-a-file"),
+        pytest.param("recorded", False, id="the-project-has-a-workspace"),
+        pytest.param("beside", False, id="another-stands-beside-it"),
+    ],
+)
+def test_a_question_opens_only_a_new_folder_of_a_project_with_no_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stands: str, opens: bool
+) -> None:
+    """A misspelt path in a project that has its workspace is never made one."""
+    from alphalattice.capabilities.domain_contracts.project_layout import record_research_workspace
+    from alphalattice.interface.local_application import host_lookup, native_bridge
+
+    monkeypatch.setattr(native_bridge, "declares_product", lambda *_: False)
+    project = tmp_path / "project"
+    asked, other = project / "workspaces" / "research", project / "workspaces" / "mine"
+    project.mkdir()
+    if stands != "nothing":
+        asked.mkdir(parents=True)
+    if stands == "a file":
+        (asked / "notes.txt").touch()
+    if stands in {"recorded", "beside"}:
+        other.mkdir()
+        (other / "research-workspace.json").write_text("{}", encoding="utf-8")
+    if stands == "recorded":
+        record_research_workspace(project, other)
+    monkeypatch.chdir(project)
+    assert host_lookup.may_open(asked) is opens
+
+
+@pytest.mark.proves("local_application.a_question_opens_a_new_folder")
+def test_a_misspelt_path_is_judged_by_its_own_project_from_wherever_it_is_asked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller stands outside the project, whose workspace the misspelt folder is not beside."""
+    from alphalattice.interface.local_application import host_lookup, native_bridge
+
+    project = tmp_path / "project"
+    monkeypatch.setattr(native_bridge, "declares_product", lambda folder, _: folder == project)
+    live = project / "workspaces" / "live"
+    live.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    assert host_lookup.may_open(project / "workspcaes" / "live")
+
+    (live / "research-workspace.json").write_text("{}", encoding="utf-8")
+
+    assert not host_lookup.may_open(project / "workspcaes" / "live")
+    assert host_lookup.may_open(tmp_path / "another" / "workspaces" / "live")

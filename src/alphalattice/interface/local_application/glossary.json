@@ -1,0 +1,628 @@
+{
+  "groups": [
+    {
+      "title": {
+        "en": "Returns",
+        "zh": "收益"
+      },
+      "words": {
+        "excess": {
+          "word": "workbench.page.strategies_excess",
+          "also": {
+            "en": [
+              "excess return"
+            ],
+            "zh": [
+              "超额收益",
+              "超额收益率"
+            ]
+          },
+          "means": {
+            "en": "The return of a strategy less the return of its benchmark over the same days.",
+            "zh": "同一时期内，策略收益率减去基准收益率。"
+          },
+          "shown": [
+            "workbench.nav.strategies",
+            "workbench.nav.backtests"
+          ],
+          "method": "strategy-lead",
+          "page": "guide/strategy-lead.md"
+        },
+        "annual-excess": {
+          "word": "report.strategy.excess",
+          "also": {
+            "en": [
+              "annualized excess return"
+            ],
+            "zh": [
+              "年化超额收益"
+            ]
+          },
+          "means": {
+            "en": "The average daily excess, stated for a year of 252 trading days, after trading costs.",
+            "zh": "每日超额收益的平均值，按全年 252 个交易日折算，已扣除交易成本。"
+          },
+          "shown": [
+            "workbench.nav.backtests",
+            "workbench.nav.record"
+          ],
+          "method": "strategy-lead",
+          "page": "guide/strategy-lead.md"
+        },
+        "benchmark": {
+          "word": "workbench.page.strategies_against",
+          "means": {
+            "en": "What a result is compared with. A test uses the same list held in equal amounts, and the daily record also shows the S&P 500.",
+            "zh": "用来对照的收益。检验策略时，是等权持有同一股票池；日常运行时，还会列出标普 500。"
+          },
+          "shown": [
+            "workbench.nav.strategies",
+            "workbench.nav.backtests"
+          ],
+          "page": "guide/strategy-lead.md"
+        },
+        "equal-weight": {
+          "word": "report.strategy.list",
+          "also": {
+            "en": [
+              "equal weight"
+            ],
+            "zh": [
+              "等权",
+              "等权组合"
+            ]
+          },
+          "means": {
+            "en": "The same amount of money in every company of the list. A strategy that cannot beat it gains nothing by choosing.",
+            "zh": "在股票池的每家公司投入相同金额。如果策略赢不了它，说明选股没有带来好处。"
+          },
+          "shown": [
+            "workbench.nav.backtests"
+          ],
+          "method": "strategy-lead",
+          "page": "guide/strategy-lead.md"
+        },
+        "sharpe": {
+          "word": "report.strategy.sharpe",
+          "also": {
+            "en": [
+              "Sharpe ratio"
+            ],
+            "zh": [
+              "夏普比率"
+            ]
+          },
+          "means": {
+            "en": "Return per unit of volatility over a year. Higher means more was earned for the same ups and downs.",
+            "zh": "一年中每承担一单位波动所获得的收益。数值越高，同样的波动换来的收益越多。"
+          },
+          "shown": [
+            "workbench.nav.backtests"
+          ],
+          "method": "sharpe-ratio",
+          "page": "guide/strategy-lead.md"
+        },
+        "turnover": {
+          "word": "workbench.page.tries_traded",
+          "also": {
+            "en": [
+              "turnover"
+            ],
+            "zh": [
+              "换手率"
+            ]
+          },
+          "means": {
+            "en": "How many times over a portfolio is replaced in a year. At 1, all of it has been sold and bought anew once.",
+            "zh": "一年中换掉的持仓相当于整个组合的几倍。等于 1 表示全部更换一次。"
+          },
+          "shown": [
+            "workbench.nav.backtests"
+          ],
+          "page": "research/mistakes.md"
+        },
+        "trading-cost": {
+          "word": "workbench.page.holdings_session_cost",
+          "also": {
+            "en": [
+              "trading costs",
+              "transaction cost"
+            ]
+          },
+          "means": {
+            "en": "What is taken from the return for each purchase and sale. A test takes 0.05% of the amount traded.",
+            "zh": "每次买卖从收益中扣除的费用。检验时按成交金额的 0.05% 计算。"
+          },
+          "shown": [
+            "workbench.nav.holdings"
+          ],
+          "page": "research/mistakes.md"
+        }
+      }
+    },
+    {
+      "title": {
+        "en": "Tests",
+        "zh": "检验"
+      },
+      "words": {
+        "backtest": {
+          "word": "report.strategy.backtest",
+          "means": {
+            "en": "A strategy's rules replayed over past days, with only what was known on each of them.",
+            "zh": "把策略规则放到历史行情中逐日运行，每天只使用当时已知的数据。"
+          },
+          "shown": [
+            "workbench.nav.backtests"
+          ],
+          "page": "research/strategy.md"
+        },
+        "version": {
+          "word": "workbench.page.versions_name",
+          "means": {
+            "en": "One exact form of a strategy. Any change makes another version, and every version tested is counted.",
+            "zh": "策略的一种确定写法。改动任何一处都是新版本，检验过的每个版本都会计数。"
+          },
+          "shown": [
+            "workbench.nav.backtests"
+          ],
+          "page": "research/versions.md"
+        },
+        "t-value": {
+          "word": "workbench.page.tries_t",
+          "also": {
+            "en": [
+              "t statistic",
+              "t-statistic"
+            ],
+            "zh": [
+              "t值",
+              "t 统计量"
+            ]
+          },
+          "means": {
+            "en": "A result divided by its standard error. The further from zero, the harder it is to explain by chance.",
+            "zh": "结果除以它的标准误。离零越远，越难用偶然解释。"
+          },
+          "shown": [
+            "workbench.nav.backtests",
+            "workbench.nav.factors"
+          ],
+          "page": "guide/strategy-lead.md"
+        },
+        "standard-error": {
+          "word": {
+            "en": "Standard error",
+            "zh": "标准误"
+          },
+          "means": {
+            "en": "How far an average may lie from the true value because the sample is limited.",
+            "zh": "样本有限时，平均值与真实值之间通常相差多少。"
+          },
+          "method": "block-error",
+          "page": "guide/strategy-lead.md"
+        },
+        "threshold": {
+          "word": "workbench.page.tries_needed",
+          "also": {
+            "en": [
+              "critical value"
+            ]
+          },
+          "means": {
+            "en": "The t value a result must exceed to pass. It rises with every further version or factor tested.",
+            "zh": "结果要通过检验，t 值必须超过的数。检验的版本或因子越多，临界值越高。"
+          },
+          "shown": [
+            "workbench.nav.backtests",
+            "workbench.nav.factors"
+          ],
+          "method": "bar-for-tries",
+          "page": "research/versions.md"
+        },
+        "passed": {
+          "word": "workbench.page.judged_passed",
+          "means": {
+            "en": "The result exceeds its threshold, and no other test takes it away.",
+            "zh": "结果超过临界值，其他检验也没有否定它。"
+          },
+          "shown": [
+            "workbench.nav.backtests",
+            "workbench.nav.factors"
+          ],
+          "page": "guide/strategy-lead.md"
+        },
+        "failed": {
+          "word": "workbench.page.judged_failed",
+          "also": {
+            "en": [
+              "not passed"
+            ]
+          },
+          "means": {
+            "en": "The evidence is not strong enough to rule out chance. It does not prove that the idea is worthless.",
+            "zh": "证据不足以排除偶然，但不等于证明想法无效。"
+          },
+          "shown": [
+            "workbench.nav.backtests",
+            "workbench.nav.factors"
+          ],
+          "page": "guide/strategy-lead.md"
+        },
+        "undetermined": {
+          "word": "workbench.page.judged_untold",
+          "means": {
+            "en": "The figure is high enough, but the data cannot support a verdict, as when today's members are tested on the past.",
+            "zh": "数值足够高，但数据不足以支持结论，例如用今天的成分股回测历史。"
+          },
+          "shown": [
+            "workbench.nav.backtests",
+            "workbench.nav.factors"
+          ],
+          "page": "guide/strategy-lead.md"
+        },
+        "insufficient-sample": {
+          "word": "workbench.page.judged_short",
+          "means": {
+            "en": "Too few trading days could be tested for a verdict. A strategy needs at least 504, not counting its first year and the latest one.",
+            "zh": "参与检验的交易日太少，无法给出结论。策略至少需要 504 个，不含开头和最近的各一年。"
+          },
+          "shown": [
+            "workbench.nav.backtests",
+            "workbench.nav.models"
+          ],
+          "page": "guide/strategy-lead.md"
+        },
+        "out-of-sample": {
+          "word": "workbench.page.tries_since",
+          "means": {
+            "en": "The trading days after a file last changed. It could not have been fitted to them.",
+            "zh": "策略文件最后一次改动之后的交易日。改动时这段行情还没有发生，因此不可能迎合它。"
+          },
+          "shown": [
+            "workbench.nav.backtests"
+          ],
+          "page": "positions/own-strategy.md"
+        },
+        "prior-confidence": {
+          "word": "report.process.fact.chance",
+          "means": {
+            "en": "The probability of success stated before the test. It is recorded and cannot be changed afterwards.",
+            "zh": "检验之前预计的成功概率。记录后不能修改。"
+          },
+          "shown": [
+            "workbench.nav.record"
+          ],
+          "method": "chance-score",
+          "page": "research/strategy.md"
+        },
+        "survivorship-bias": {
+          "word": {
+            "en": "Survivorship bias",
+            "zh": "幸存者偏差"
+          },
+          "means": {
+            "en": "Testing on companies that are still here leaves out those that failed, and makes the past look better.",
+            "zh": "只检验留存至今的公司，漏掉已经退出的公司，使历史结果偏高。"
+          },
+          "shown": [
+            "workbench.nav.backtests"
+          ],
+          "page": "research/mistakes.md"
+        },
+        "look-ahead-bias": {
+          "word": {
+            "en": "Look-ahead bias",
+            "zh": "前视偏差"
+          },
+          "also": {
+            "en": [
+              "look-ahead"
+            ],
+            "zh": [
+              "未来函数"
+            ]
+          },
+          "means": {
+            "en": "A test that uses a figure before it was public. Its result could not have been had at the time.",
+            "zh": "检验时用到了当时尚未公布的数据，得到的结果在当时无法实现。"
+          },
+          "page": "research/mistakes.md"
+        }
+      }
+    },
+    {
+      "title": {
+        "en": "Factors and models",
+        "zh": "因子与模型"
+      },
+      "words": {
+        "factor": {
+          "word": "workbench.page.factor_factor",
+          "also": {
+            "en": [
+              "factors"
+            ]
+          },
+          "means": {
+            "en": "A number worked out for each stock each day, such as its return over the past year.",
+            "zh": "每天为每只股票算出的一个数，例如过去一年的涨幅。"
+          },
+          "shown": [
+            "workbench.nav.factors"
+          ],
+          "page": "research/factors.md"
+        },
+        "ic": {
+          "word": "workbench.page.factor_ic",
+          "also": {
+            "en": [
+              "information coefficient",
+              "rank IC"
+            ],
+            "zh": [
+              "信息系数",
+              "Rank IC"
+            ]
+          },
+          "means": {
+            "en": "How well the order of a score agrees with the order of later returns, from -1 to 1. Useful factors often reach only a few hundredths.",
+            "zh": "得分排名与之后收益排名的相关程度，在 -1 到 1 之间。有用的因子通常也只有百分之几。"
+          },
+          "shown": [
+            "workbench.nav.factors",
+            "workbench.nav.models"
+          ],
+          "method": "rank-correlation",
+          "page": "research/factors.md"
+        },
+        "return-by-decile": {
+          "word": "workbench.page.model_tenths",
+          "means": {
+            "en": "Stocks sorted by score into ten groups, with the average later return of each.",
+            "zh": "按得分把股票分成十组，分别列出各组之后的平均收益。"
+          },
+          "shown": [
+            "workbench.nav.models"
+          ],
+          "method": "sorted-groups",
+          "page": "research/factors.md"
+        },
+        "momentum": {
+          "word": "workbench.page.factor_family_momentum",
+          "means": {
+            "en": "The tendency of stocks that rose over the past year to go on doing better for some months.",
+            "zh": "过去一年涨幅较大的股票，随后几个月往往继续表现较好的倾向。"
+          },
+          "shown": [
+            "workbench.nav.factors"
+          ],
+          "page": "examples/momentum-trials.md"
+        },
+        "universe": {
+          "word": "workbench.page.record_list",
+          "means": {
+            "en": "The list of companies a study chooses from: an index, an industry or your own list.",
+            "zh": "研究可以选择的公司名单：某个指数、行业或自选名单。"
+          },
+          "shown": [
+            "workbench.nav.record",
+            "workbench.nav.holdings"
+          ],
+          "page": "research/lists.md"
+        }
+      }
+    },
+    {
+      "title": {
+        "en": "Risk",
+        "zh": "风险"
+      },
+      "words": {
+        "volatility": {
+          "word": "report.strategy.volatility",
+          "means": {
+            "en": "How widely daily returns spread around their average, stated for a year.",
+            "zh": "日收益率围绕均值波动的幅度，按年折算。"
+          },
+          "shown": [
+            "workbench.nav.backtests",
+            "workbench.nav.risks"
+          ],
+          "method": "annualized-volatility",
+          "page": "ask/performance.md"
+        },
+        "drawdown": {
+          "word": "workbench.page.strategies_fall",
+          "means": {
+            "en": "How far the value stands below its highest point so far.",
+            "zh": "当前净值比此前最高点低多少。"
+          },
+          "shown": [
+            "workbench.nav.strategies",
+            "workbench.nav.backtests"
+          ],
+          "method": "maximum-drawdown",
+          "page": "guide/strategy-lead.md"
+        },
+        "max-drawdown": {
+          "word": "report.strategy.drawdown",
+          "also": {
+            "en": [
+              "maximum drawdown"
+            ]
+          },
+          "means": {
+            "en": "The largest fall from a high to a later low.",
+            "zh": "从某个高点到之后低点的最大跌幅。"
+          },
+          "shown": [
+            "workbench.nav.strategies",
+            "workbench.nav.backtests"
+          ],
+          "method": "maximum-drawdown",
+          "page": "guide/strategy-lead.md"
+        },
+        "beta": {
+          "word": "report.strategy.read.beta",
+          "also": {
+            "zh": [
+              "贝塔系数"
+            ]
+          },
+          "means": {
+            "en": "How much a portfolio moves on average when the index moves by 1%.",
+            "zh": "指数变动 1% 时，组合平均变动多少。"
+          },
+          "shown": [
+            "workbench.nav.risks"
+          ],
+          "method": "market-beta",
+          "page": "risk/analysis.md"
+        },
+        "var": {
+          "word": "workbench.tools.book_risk_tail_var",
+          "also": {
+            "en": [
+              "VaR",
+              "value at risk"
+            ],
+            "zh": [
+              "VaR",
+              "风险价值"
+            ]
+          },
+          "means": {
+            "en": "A daily loss that is exceeded on about one day in twenty.",
+            "zh": "大约每二十天有一天会超过的单日亏损。"
+          },
+          "shown": [
+            "workbench.nav.risks"
+          ],
+          "method": "value-at-risk",
+          "page": "risk/analysis.md"
+        },
+        "es": {
+          "word": "workbench.tools.book_risk_tail_es",
+          "also": {
+            "en": [
+              "ES",
+              "expected shortfall"
+            ],
+            "zh": [
+              "ES",
+              "预期尾部损失"
+            ]
+          },
+          "means": {
+            "en": "The average loss on the worst day in twenty.",
+            "zh": "最差的二十分之一交易日的平均亏损。"
+          },
+          "shown": [
+            "workbench.nav.risks"
+          ],
+          "method": "expected-shortfall",
+          "page": "risk/analysis.md"
+        },
+        "effective-holdings": {
+          "word": "workbench.tools.book_risk_alike",
+          "means": {
+            "en": "How many unrelated stocks would spread the risk as well. Fifty companies that move together may count as few.",
+            "zh": "相当于持有多少只互不相关的股票。五十家同涨同跌的公司，可能只相当于几只。"
+          },
+          "shown": [
+            "workbench.nav.risks"
+          ],
+          "method": "diversification-ratio",
+          "page": "risk/analysis.md"
+        },
+        "effective-directions": {
+          "word": "workbench.tools.book_risk_ways",
+          "means": {
+            "en": "Over how many separate causes the risk is spread. Near 1, nearly all of it is the market.",
+            "zh": "风险分散在几个独立的来源上。接近 1 时，几乎全部来自大盘。"
+          },
+          "shown": [
+            "workbench.nav.risks"
+          ],
+          "method": "principal-directions",
+          "page": "risk/analysis.md"
+        }
+      }
+    },
+    {
+      "title": {
+        "en": "Positions and reviews",
+        "zh": "持仓与复核"
+      },
+      "words": {
+        "rebalance": {
+          "word": "workbench.nav.changes",
+          "also": {
+            "en": [
+              "rebalancing"
+            ]
+          },
+          "means": {
+            "en": "The purchases and sales that bring the holdings to what the strategy now asks for.",
+            "zh": "通过买卖，使持仓符合策略当天的要求。"
+          },
+          "shown": [
+            "workbench.nav.changes"
+          ],
+          "page": "positions/daily-update.md"
+        },
+        "committee": {
+          "word": "workbench.page.team_committee",
+          "also": {
+            "zh": [
+              "投委会"
+            ]
+          },
+          "means": {
+            "en": "Several agents that question the holdings from different sides and give one opinion. It changes no position.",
+            "zh": "多位智能体从不同角度质疑持仓，并给出一份意见。它不改变持仓。"
+          },
+          "shown": [
+            "workbench.nav.report",
+            "workbench.nav.team"
+          ],
+          "page": "positions/review.md"
+        },
+        "evidence": {
+          "word": "report.entry.rests_on",
+          "also": {
+            "zh": [
+              "证据"
+            ]
+          },
+          "means": {
+            "en": "The filing, figure or test that a statement rests on. Every one can be opened.",
+            "zh": "某项说法所依据的公告、数字或检验，都可以打开查看。"
+          },
+          "shown": [
+            "workbench.nav.record",
+            "workbench.nav.report"
+          ],
+          "page": "record/log.md"
+        },
+        "lesson": {
+          "word": "workbench.page.learned_lessons",
+          "also": {
+            "en": [
+              "lesson"
+            ]
+          },
+          "means": {
+            "en": "What a finished study found, with the tests behind it. The next similar study reads it first.",
+            "zh": "一项研究得出的结论，注明依据哪些检验。下一项相近的研究会先读到它。"
+          },
+          "shown": [
+            "workbench.nav.experience"
+          ],
+          "page": "record/lessons.md"
+        }
+      }
+    }
+  ]
+}

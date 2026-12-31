@@ -1,0 +1,1611 @@
+# A method told by a small case, before its details: what the number says, the case, its picture, the
+# formula and the same formula with the case's numbers. `works` is worked out by the build, in
+# order; `<name:.2f>` in a text is what it came to. `best` is the best version of the first study.
+strategy-lead:
+  given: {lead: 6, error: 2, wider: 3, sessions: 2010, tests: 8}
+  works:
+    t: lead / error
+    less: lead / wider
+    cutoff: bar(tests, sessions)
+  picture: {kind: multiples, of: [lead, error, cutoff]}
+  names:
+    one: {en: "Annualized lead: <lead:g> points", zh: "年化超额收益：<lead:g> 个百分点"}
+    two: {en: "Standard error: <error:g> points each", zh: "标准误：每格 <error:g> 个百分点"}
+    mark: {en: "Threshold: <cutoff:.2f> standard errors", zh: "临界值：标准误的 <cutoff:.2f> 倍"}
+  says:
+    en: >-
+      This test answers two questions. How much more did the strategy earn each year than holding every
+      company on its list equally? And is that lead large enough to rule out chance? The t value answers
+      the second: it counts how many standard errors fit into the lead.
+    zh: >-
+      这项检验回答两个问题：策略平均每年比等权持有同一批股票多赚多少，以及这份领先是否足以排除偶然。
+      第二个问题看 t 值，也就是年化超额收益相当于几个标准误。
+  case:
+    en: >-
+      Take a strategy that led by <lead:g> points a year over eight years, with a standard error of
+      <error:g> points. Eight versions were tested, which puts the threshold at <cutoff:.2f>. The lead is
+      <t:g> standard errors long, so it passes:
+    zh: >-
+      假设一个策略回测八年，平均每年领先 <lead:g> 个百分点，标准误为 <error:g> 个百分点。
+      这条规则共检验过八个版本，临界值为 <cutoff:.2f>。领先相当于 <t:g> 个标准误，因此通过：
+  where:
+    en: "Let $\\one{L}$ be the annualized lead and $\\two{\\widehat{\\mathrm{se}}(L)}$ its standard error. The t value is their ratio:"
+    zh: "记年化超额收益为 $\\one{L}$，它的标准误为 $\\two{\\widehat{\\mathrm{se}}(L)}$。t 值是两者之比："
+  formula: "T = \\frac{\\one{L}}{\\two{\\widehat{\\mathrm{se}}(L)}}"
+  worked: "T = \\frac{\\one{<lead:g>}}{\\two{<error:g>}} = <t:g>"
+  then:
+    en: "With a standard error of <wider:g> points, the same lead would come to a t value of <less:g> and fail."
+    zh: "如果标准误为 <wider:g> 个百分点，同样的领先只有 <less:g> 个标准误，就不能通过。"
+  reads:
+    en: >-
+      A high t value means the lead stands well clear of its own uncertainty. Near zero, it cannot be told
+      from chance. Below zero, the strategy trailed its list. A high value misleads when the list holds only
+      companies that are still there today, or when many versions were tried and not counted.
+    zh: >-
+      t 值越高，领先越不容易用偶然解释。接近零时，领先与随机波动无法区分；低于零表示策略落后。
+      如果股票池只含今天仍在的公司，或者试过很多版本却没有计入，较高的 t 值也会误导。
+  real:
+    en: >-
+      In the [first study](../../examples/momentum-trials.md), the best of eight versions led by
+      <best_lead:.2f> points a year with a standard error of <best_error:.2f> points. Its t value of
+      <best_t:.2f> is below the threshold of <best_cutoff:.2f>, so it failed.
+    zh: >-
+      在[第一项研究](../../examples/momentum-trials.md)中，八个版本里最好的一个年化超额收益为
+      <best_lead:.2f> 个百分点，标准误为 <best_error:.2f> 个百分点。t 值 <best_t:.2f> 低于临界值
+      <best_cutoff:.2f>，因此未通过。
+
+annualized-volatility:
+  given: {days: [1.0, -2.0, 1.5, -0.5, 0.8]}
+  works:
+    mean: average(days)
+    spread: deviation(days)
+    yearly: root(year) * spread
+  picture: {kind: swings, of: [days, mean, spread]}
+  names:
+    one: {en: "Daily return", zh: "日收益率"}
+    two: {en: "One standard deviation to each side: <spread:.2f>%", zh: "上下各一个标准差：<spread:.2f>%"}
+    mark: {en: "Mean: <mean:.2f>%", zh: "均值：<mean:.2f>%"}
+  says:
+    en: >-
+      Volatility tells you how far returns move around their average. It is stated for a year, so that it
+      can stand beside a yearly return. A higher figure means larger moves, up and down alike.
+    zh: >-
+      波动率衡量收益率围绕平均水平变动的幅度，按年表示，便于与年收益率对照。
+      数值越高，上涨和下跌的幅度都越大。
+  case:
+    en: "Take five days with returns of 1%, -2%, 1.5%, -0.5% and 0.8%. Most of them fall inside the band:"
+    zh: "假设五个交易日的收益率为 1%、-2%、1.5%、-0.5% 和 0.8%。多数落在下图的色带以内："
+  where:
+    en: "Let $\\two{s}$ be the standard deviation of the daily returns and $A$ = <year:.0f> the trading days in a year. The annualized volatility is:"
+    zh: "记日收益率的标准差为 $\\two{s}$，全年交易日数为 $A$ = <year:.0f>。年化波动率为："
+  formula: "\\hat\\sigma = \\sqrt{A}\\,\\two{s}"
+  worked: "\\hat\\sigma = \\sqrt{<year:.0f>} \\times \\two{<spread:.2f>\\%} = <yearly:.1f>\\%"
+  then:
+    en: "Five days are too few to rely on. They only show how the figure is worked out."
+    zh: "五个交易日太少，不能用来判断，这里只说明计算过程。"
+  reads:
+    en: >-
+      Compare it with the volatility of the index over the same days. It misleads after a calm stretch,
+      since calm periods end, and it does not tell a steady climb with one crash from an even path.
+      Look at the maximum drawdown as well.
+    zh: >-
+      与同期指数的波动率对照着看。平稳时期算出的波动率可能低估之后的波动。
+      它也分不清平稳上涨后的一次大跌与均匀的涨跌，因此还要看最大回撤。
+  real:
+    en: >-
+      In the [first study](../../examples/momentum-trials.md), the best version had a volatility of
+      <best_volatility:.1f>% a year, against <base_volatility:.1f>% for its list.
+    zh: >-
+      在[第一项研究](../../examples/momentum-trials.md)中，领先最多的版本年化波动率为
+      <best_volatility:.1f>%，等权组合为 <base_volatility:.1f>%。
+
+maximum-drawdown:
+  given: {worth: [1.00, 1.20, 0.90, 1.10, 1.30], high: 1.20, low: 0.90}
+  works:
+    deepest: 100 * (1 - low / high)
+    back: 100 * (high / low - 1)
+  picture: {kind: fall, of: [worth]}
+  names:
+    one: {en: "Value of one dollar", zh: "一元的价值"}
+    two: {en: "The deepest fall: <deepest:.1f>%", zh: "最大跌幅：<deepest:.1f>%"}
+    mark: {en: "The high before it: <high:.2f>", zh: "此前的高点：<high:.2f>"}
+  says:
+    en: >-
+      Maximum drawdown is the deepest fall from a high to a later low. It is what you would have lost with
+      the worst timing: in at the top and out at the bottom.
+    zh: >-
+      最大回撤是从高点到之后低点的最大跌幅，也就是时机最差时的亏损：在最高点买入，在最低点卖出。
+  case:
+    en: "Take a dollar that is worth 1.00, 1.20, 0.90, 1.10 and 1.30 in turn. It ends at a new high, yet it once fell from 1.20 to 0.90:"
+    zh: "假设投入一元，价值依次为 1.00、1.20、0.90、1.10 和 1.30。它最后创出新高，但途中曾从 1.20 跌到 0.90："
+  where:
+    en: "Let $\\one{V_t}$ be the value on day $t$, counted from day 0, and $M_t$ the highest value so far. The drawdown on day $t$ is:"
+    zh: "从第 0 日起计，记第 $t$ 日的价值为 $\\one{V_t}$，截至当天的最高值为 $M_t$。第 $t$ 日的回撤为："
+  formula: "\\two{D_t} = 1 - \\frac{\\one{V_t}}{M_t}"
+  worked: "\\two{D_2} = 1 - \\frac{\\one{<low:.2f>}}{<high:.2f>} = \\two{<deepest:.1f>\\%}"
+  then:
+    en: "A fall of <deepest:.1f>% takes a rise of <back:.1f>% to make good."
+    zh: "下跌 <deepest:.1f>% 之后，需要上涨 <back:.1f>% 才能回到原来的高点。"
+  reads:
+    en: >-
+      Ask whether you could have held on through a fall of that size. Compare drawdowns only over the same
+      dates, because a longer period has had more chances to fall. A short or calm period understates what
+      may still come.
+    zh: >-
+      先想一想，遇到这样的跌幅能否继续持有。只比较相同日期的回撤，因为时间越长，遇到大跌的机会越多。
+      区间较短或行情平稳时，回撤会低估今后的风险。
+  real:
+    en: >-
+      In the [first study](../../examples/momentum-trials.md), the best version fell <best_fall:.1f>% at its
+      deepest, against <base_fall:.1f>% for its list.
+    zh: >-
+      在[第一项研究](../../examples/momentum-trials.md)中，领先最多的版本最大回撤为
+      <best_fall:.1f>%，等权组合为 <base_fall:.1f>%。
+
+sharpe-ratio:
+  given: {mean: 0.05, spread: 1.0}
+  works:
+    earned: year * mean
+    swung: root(year) * spread
+    ratio: earned / swung
+  picture: {kind: bars, of: [earned, swung]}
+  names:
+    one: {en: "Mean return over a year", zh: "全年平均收益"}
+    two: {en: "Volatility over a year", zh: "全年波动率"}
+  says:
+    en: >-
+      The Sharpe ratio is the return earned for each unit of volatility. It lets you compare a calm
+      strategy with a restless one: a higher return is worth more only if it does not come with
+      proportionally larger swings.
+    zh: >-
+      夏普比率是每承担一单位波动所获得的收益，用来比较平稳和剧烈的策略。
+      收益更高但波动同比例放大时，夏普比率并不会提高。
+  case:
+    en: "Take a strategy that earns <mean:.2f>% a day on average, with a daily standard deviation of <spread:.0f>%. Over a year, that comes to:"
+    zh: "假设某策略平均每日收益 <mean:.2f>%，日收益率的标准差为 <spread:.0f>%。折算到全年："
+  where:
+    en: "Let $\\one{A\\bar r}$ be the mean return over a year and $\\two{\\sqrt{A}\\,s}$ the volatility over a year. The Sharpe ratio is:"
+    zh: "记全年平均收益为 $\\one{A\\bar r}$，全年波动率为 $\\two{\\sqrt{A}\\,s}$。夏普比率为："
+  formula: "\\hat S = \\frac{\\one{A\\bar r}}{\\two{\\sqrt{A}\\,s}}"
+  worked: "\\hat S = \\frac{\\one{<earned:.1f>\\%}}{\\two{<swung:.1f>\\%}} = <ratio:.2f>"
+  then:
+    en: "Each point of volatility was paid with <ratio:.2f> points of return."
+    zh: "每承担 1 个百分点的波动，获得 <ratio:.2f> 个百分点的收益。"
+  reads:
+    en: >-
+      Compare it with the index or the list over the same dates. Below zero, the strategy lost money. A high
+      value misleads when large losses are rare and none has happened yet, or when the best of many versions
+      is shown.
+    zh: >-
+      与同期的指数或股票池对照着看。低于零表示策略亏损。
+      如果大额亏损很少出现，而样本期内恰好没有，或者只展示多个版本中最好的一个，较高的夏普比率会误导。
+  real:
+    en: >-
+      In the [first study](../../examples/momentum-trials.md), the best version had a Sharpe ratio of
+      <best_sharpe:.2f>, against <base_sharpe:.2f> for its list. It still failed its test.
+    zh: >-
+      在[第一项研究](../../examples/momentum-trials.md)中，领先最多的版本夏普比率为
+      <best_sharpe:.2f>，等权组合为 <base_sharpe:.2f>，但它仍未通过检验。
+
+market-beta:
+  given: {index: [1.0, -2.0, 1.5, -0.5], book: [0.6, -1.1, 0.8, -0.2]}
+  works:
+    both: products(book, index)
+    alone: products(index, index)
+    slope: both / alone
+    start: average(book) - slope * average(index)
+  picture: {kind: slope, of: [index, book, slope, start]}
+  names:
+    one: {en: "The portfolio's move along the line: <slope:.2f>%", zh: "组合沿直线的变动：<slope:.2f>%"}
+    two: {en: "The index's move: 1%", zh: "指数的变动：1%"}
+    mark: {en: "Line fitted to the four days, each a dot", zh: "由四个交易日拟合的直线，每个点是一天"}
+  says:
+    en: >-
+      Beta tells you how much a portfolio usually moves when the index moves by 1%. At 1 it moves with the
+      index, below 1 it moves less, and above 1 it moves more.
+    zh: >-
+      贝塔系数表示指数变动 1% 时，组合平均变动多少。等于 1 时与指数同幅变动，小于 1 时变动较小，大于 1 时变动较大。
+  case:
+    en: "Take a portfolio with half its money in cash. On four days the index moved 1%, -2%, 1.5% and -0.5%, and the portfolio 0.6%, -1.1%, 0.8% and -0.2%:"
+    zh: "假设某组合有一半资金是现金。四个交易日中，指数变动 1%、-2%、1.5% 和 -0.5%，组合变动 0.6%、-1.1%、0.8% 和 -0.2%："
+  where:
+    en: "Let $\\one{S_{pm}}$ be the sum of the products of both returns, each less its mean, and $\\two{S_{mm}}$ the same sum for the index alone. Beta is the slope of the line:"
+    zh: "两者的收益率各减去均值后，记其乘积之和为 $\\one{S_{pm}}$，指数自身的平方和为 $\\two{S_{mm}}$。贝塔系数就是直线的斜率："
+  formula: "\\hat\\beta = \\frac{\\one{S_{pm}}}{\\two{S_{mm}}}"
+  worked: "\\hat\\beta = \\frac{\\one{<both:.1f>}}{\\two{<alone:.1f>}} = <slope:.2f>"
+  then:
+    en: "Four days are too few to rely on. AlphaLattice uses the last year."
+    zh: "四个交易日太少，不能用来判断。AlphaLattice 使用最近一年的数据。"
+  reads:
+    en: >-
+      A high beta means that market falls hit harder. A low beta does not mean low risk: a portfolio can
+      swing for reasons of its own. It misleads when the holdings have changed a great deal within the year.
+    zh: >-
+      贝塔越高，大盘下跌时受到的影响越大。贝塔低不等于风险低，组合还可能因自身原因剧烈波动。
+      如果一年内持仓的风格变化很大，这个数字的参考价值有限。
+  real:
+    en: "In the example workspace, the portfolio's beta to the S&P 500 is <book_beta:.2f>."
+    zh: "示例工作区中，当前组合相对标普 500 的贝塔系数为 <book_beta:.2f>。"
+
+lead-between-two:
+  given: {lead: 4, error: 3, sessions: 1008}
+  works:
+    years: sessions / year
+    t: lead / error
+    cutoff: bar(2, sessions)
+    needed: cutoff * error
+    more: years * ((cutoff / t) ** 2 - 1)
+  picture: {kind: multiples, of: [lead, error, cutoff]}
+  names:
+    one: {en: "Difference a year: <lead:g> points", zh: "年化差异：<lead:g> 个百分点"}
+    two: {en: "Standard error: <error:g> points each", zh: "标准误：每格 <error:g> 个百分点"}
+    mark: {en: "Threshold: <cutoff:.2f> standard errors", zh: "临界值：标准误的 <cutoff:.2f> 倍"}
+  says:
+    en: >-
+      Over any period, one of two stocks did better. This test asks whether the gap says something about
+      the two, or whether chance would often produce one as large.
+    zh: >-
+      任何一段时间里，两只股票总有一只表现更好。这项检验要回答的是：这个差距说明两者确实不同，
+      还是偶然也常常会出现这么大的差距。
+  case:
+    en: >-
+      Take two funds with four years in common. One earned <lead:g> points a year more than the other, with
+      a standard error of <error:g> points. The difference is <t:.2f> standard errors long, and it would
+      have to reach <cutoff:.2f>:
+    zh: >-
+      假设两只基金有四年的共同历史，其中一只每年多赚 <lead:g> 个百分点，标准误为 <error:g> 个百分点。
+      差异相当于 <t:.2f> 个标准误，而临界值为 <cutoff:.2f>：
+  where:
+    en: "Let $\\one{L}$ be the difference a year and $\\two{\\widehat{\\mathrm{se}}(L)}$ its standard error. The test compares their ratio with the threshold:"
+    zh: "记年化差异为 $\\one{L}$，它的标准误为 $\\two{\\widehat{\\mathrm{se}}(L)}$。检验时把两者之比与临界值比较："
+  formula: "T = \\frac{\\one{L}}{\\two{\\widehat{\\mathrm{se}}(L)}}"
+  worked: "T = \\frac{\\one{<lead:g>}}{\\two{<error:g>}} = <t:.2f>"
+  then:
+    en: >-
+      So the two cannot be told apart yet. The gap would have to be <needed:.1f> points a year. If it stays
+      at <lead:g>, about <more:.0f> more years of data would settle it.
+    zh: >-
+      因此暂时无法区分两者。差距要达到每年 <needed:.1f> 个百分点才算显著。
+      如果差距保持在 <lead:g> 个百分点，大约还需 <more:.0f> 年数据。
+  reads:
+    en: >-
+      A significant difference means that chance alone would rarely give a gap this large. One that is not
+      significant does not mean the two are equal, only that the data cannot tell. The test misleads if one
+      of them was chosen because it had already risen: count from the day you chose it.
+    zh: >-
+      差异显著，表示单凭偶然很少出现这么大的差距。差异不显著，不等于两者相同，只说明现有数据无法区分。
+      如果其中一方是因为已经上涨才被选中，检验会偏向它，这时应从选定它的那一天开始计算。
+  real:
+    en: >-
+      In [JPMorgan and Bank of America](../../ask/compare.md), ten years of shared history show a gap of 4.8
+      points a year with a standard error of 4.2 points. It would take 8.3 points to rule out chance.
+    zh: >-
+      以[摩根大通和美国银行](../../ask/compare.md)为例，两者有十年共同历史，每年相差 4.8 个百分点，
+      标准误为 4.2 个百分点。至少要相差 8.3 个百分点，才能排除偶然。
+
+block-error:
+  given: {days: [2, 3, -1, -2, 1, 3], long: 2}
+  works:
+    count: len(days)
+    mean: average(days)
+    means: means_of_runs(days, long)
+    spread: average([(one - mean) ** 2 for one in means])
+    error: root(long / count * spread)
+    alone: root(average([(one - mean) ** 2 for one in days]) / count)
+  picture: {kind: runs, of: [days, means, long]}
+  names:
+    one: {en: "Lead of each day, 1 to <count:g>; day 1 comes round again", zh: "第 1 至第 <count:g> 日的超额收益，末尾接回第 1 日"}
+    two: {en: "Mean of each block of two days", zh: "每个两日区块的均值"}
+    mark: {en: "Mean of all days: <mean:.1f>", zh: "全部交易日的均值：<mean:.1f>"}
+  says:
+    en: >-
+      The standard error tells you how far an average might be off by chance. Returns on nearby days are
+      often alike, because the holdings hardly change. Treating every day as new evidence would make the
+      error look too small, so AlphaLattice looks at whole blocks of days.
+    zh: >-
+      标准误表示一个均值可能因偶然偏离多少。相邻几天持仓相近，收益率往往也相近。
+      如果把每一天都当作新的证据，误差会显得过小，因此 AlphaLattice 以连续多日组成的区块来估计。
+  case:
+    en: "Take a strategy that led by 2, 3, -1, -2, 1 and 3 on six days, <mean:.0f> on average. Good days and bad days come together. In blocks of two days:"
+    zh: "假设某策略六天的超额收益为 2、3、-1、-2、1 和 3，均值为 <mean:.0f>。好的日子和差的日子都连在一起。以两日为一个区块："
+  where:
+    en: "Let $\\two{\\bar x_i}$ be the mean of the block that starts on day $i$, $\\bar x$ the mean of all $n$ = <count:g> days and $b$ = <long:g> the length of a block. The standard error is:"
+    zh: "记从第 $i$ 日开始的区块均值为 $\\two{\\bar x_i}$，全部 $n$ = <count:g> 天的均值为 $\\bar x$，区块长度为 $b$ = <long:g>。标准误为："
+  formula: "\\widehat{\\mathrm{se}} = \\sqrt{\\frac{b}{n} \\cdot \\frac{1}{n} \\sum_{i=1}^{n} (\\two{\\bar x_i} - \\bar x)^2}"
+  worked: "\\widehat{\\mathrm{se}} = \\sqrt{\\frac{<long:g>}{<count:g>} \\times \\two{<spread:.2f>}} = <error:.2f>"
+  then:
+    en: "Counting each day on its own would give <alone:.2f>, which is too confident."
+    zh: "如果逐日计算，标准误只有 <alone:.2f>，低估了误差。"
+  reads:
+    en: >-
+      Read it beside the average it belongs to. An average several standard errors away from zero is hard to
+      put down to chance. The error is too small when good and bad stretches last longer than a block, so
+      check whether the lead comes from a single period.
+    zh: >-
+      标准误要与对应的均值一起看。均值与零相差好几个标准误时，很难用偶然解释。
+      如果好坏行情持续的时间比区块更长，标准误会偏小，因此还要查看领先是否集中在某一时段。
+  real:
+    en: >-
+      In the [first study](../../examples/momentum-trials.md), the best version led by <best_lead:.2f> points
+      a year, with a standard error of <best_error:.2f> points.
+    zh: >-
+      在[第一项研究](../../examples/momentum-trials.md)中，领先最多的版本年化超额收益为
+      <best_lead:.2f> 个百分点，标准误为 <best_error:.2f> 个百分点。
+
+bar-for-tries:
+  given: {t: 2.2, sessions: 2010, tests: 8, many: 100}
+  works:
+    one: bar(1, sessions)
+    cutoff: bar(tests, sessions)
+    last: bar(many, sessions)
+    share: 0.95 ** (1 / tests)
+    chance: 100 * (1 - 0.95 ** tests)
+  picture: {kind: held to, of: [t, one, cutoff]}
+  names:
+    one: {en: "t value of the strategy: <t:.2f>", zh: "策略的 t 值：<t:.2f>"}
+    two: {en: "Threshold after <tests:g> tests: <cutoff:.2f>", zh: "检验 <tests:g> 次后的临界值：<cutoff:.2f>"}
+    mark: {en: "Threshold after one test: <one:.2f>", zh: "只检验一次时的临界值：<one:.2f>"}
+  says:
+    en: >-
+      The more versions you try, the more likely one looks good by chance. The threshold is the t value a
+      result must exceed, and it rises with every version tested.
+    zh: >-
+      试过的版本越多，越容易有一个碰巧表现好。临界值是 t 值必须超过的数，每多检验一个版本，它就提高一些。
+  case:
+    en: "Take a strategy with a t value of <t:.2f> over eight years. As the only version ever tested, it passes. As the best of <tests:g>, it does not:"
+    zh: "假设某策略回测八年，t 值为 <t:.2f>。如果只检验过这一个版本，它可以通过。如果它是 <tests:g> 个版本中最好的一个，就不能通过："
+  where:
+    en: "Let $m$ be the number of versions tested and $\\alpha$ = 5% the probability accepted that any of them passes by chance. The threshold is a quantile of Student's $t$:"
+    zh: "记检验过的版本数为 $m$，允许至少有一个因偶然通过的概率为 $\\alpha$ = 5%。临界值为 $t$ 分布的分位数："
+  formula: "\\two{c_m} = F^{-1}_{t_\\nu}\\!\\left((1 - \\alpha)^{1/m}\\right)"
+  worked: "\\two{c_{<tests:g>}} = F^{-1}_{t_\\nu}(<share:.4f>) = \\two{<cutoff:.2f>}"
+  then:
+    en: "Without the correction, <tests:g> versions without any merit would produce a pass about <chance:.0f>% of the time. After <many:g> versions, the threshold is <last:.2f>."
+    zh: "如果不作校正，<tests:g> 个毫无优势的版本中，至少有一个通过的概率约为 <chance:.0f>%。检验 <many:g> 个版本后，临界值升至 <last:.2f>。"
+  reads:
+    en: >-
+      A higher threshold does not make a strategy worse. It asks for more evidence, because more was tried.
+      It misleads if some tests were left out of the count, such as versions you tried elsewhere.
+    zh: >-
+      临界值提高，不表示策略变差，而是因为试得更多，所需的证据也更多。
+      如果有些检验没有计入，例如在别处试过的版本，临界值就会偏低。
+  real:
+    en: >-
+      The [first study](../../examples/momentum-trials.md) tested eight versions, so its threshold is
+      <best_cutoff:.2f>. The best of them reached <best_t:.2f>.
+    zh: >-
+      [第一项研究](../../examples/momentum-trials.md)检验了八个版本，临界值为 <best_cutoff:.2f>，
+      其中最好的一个 t 值为 <best_t:.2f>。
+
+added-to-earlier-files:
+  given: {lead: 6.0, before: 8.0, weight: 0.6, error: 1.5, sessions: 2010, tests: 8}
+  works:
+    explained: weight * before
+    rest: lead - explained
+    t: rest / error
+    cutoff: bar(tests, sessions)
+  picture: {kind: left, of: [lead, explained]}
+  names:
+    one: {en: "Lead of the new strategy: <lead:.1f> points a year", zh: "新策略的年化超额收益：<lead:.1f> 个百分点"}
+    two: {en: "Part the earlier strategy explains: <explained:.1f>", zh: "旧策略能解释的部分：<explained:.1f>"}
+    mark: {en: "What is left: <rest:.1f>", zh: "余下的增量：<rest:.1f>"}
+  says:
+    en: >-
+      A new strategy may lead only because it resembles one you already have. This test takes away the part
+      that a fixed mix of earlier strategies would have earned, and asks whether what is left is real.
+    zh: >-
+      新策略领先，可能只是因为它与已有的策略相似。
+      这项检验先扣除旧策略按固定权重组合就能得到的部分，再判断余下的是否显著。
+  case:
+    en: "Take a new strategy that leads its list by <lead:.0f> points a year. An earlier one leads by <before:.0f>, and the new one moves with it at a weight of <weight:.1f>:"
+    zh: "假设新策略每年领先股票池 <lead:.0f> 个百分点，旧策略领先 <before:.0f> 个百分点，拟合得到的权重为 <weight:.1f>："
+  where:
+    en: "Let $\\one{L}$ be the lead of the new strategy, $L_1$ that of the earlier one and $\\hat\\beta_1$ its weight. What the earlier strategy does not explain is:"
+    zh: "记新策略的超额收益为 $\\one{L}$，旧策略的超额收益为 $L_1$，权重为 $\\hat\\beta_1$。旧策略无法解释的部分为："
+  formula: "\\hat a = \\one{L} - \\two{\\hat\\beta_1 L_1}"
+  worked: "\\hat a = \\one{<lead:.1f>} - \\two{<weight:.1f> \\times <before:.1f>} = <rest:.1f>"
+  then:
+    en: "With a standard error of <error:.1f> points, <rest:.1f> points come to a t value of <t:.1f>, far below the threshold of <cutoff:.2f>. The earlier strategy explains the lead."
+    zh: "如果标准误为 <error:.1f> 个百分点，余下的 <rest:.1f> 个百分点对应的 t 值为 <t:.1f>，远低于临界值 <cutoff:.2f>。结论是旧策略已能解释。"
+  reads:
+    en: >-
+      A large remainder with a high t value means the strategy adds something new. Near zero, it repeats what
+      you had. The test knows only the strategies recorded here, and it cannot see one you tried elsewhere.
+    zh: >-
+      余下的部分较大且 t 值较高，说明策略带来了新的收益来源。接近零时，它只是重复了已有的策略。
+      检验只考虑这里记录过的策略，无法计入在别处试过的策略。
+  real:
+    en: >-
+      Once all eight versions of the [first study](../../examples/momentum-trials.md) are counted, none exceeds
+      the threshold, so this test was not needed. [Explained by earlier strategies](../../guide/spanning.md) shows how the verdict is reached.
+    zh: >-
+      [第一项研究](../../examples/momentum-trials.md)的八个版本全部计入后，没有一个超过临界值，因此无须再作这项检验。
+      判定过程见[扣除旧策略后还剩多少超额收益](../../guide/spanning.md)。
+
+value-at-risk:
+  given: {swing: 1.2}
+  works:
+    z: quantile(0.95)
+    loss: z * swing
+    none: 0 * swing
+    days: year / 20
+  picture: {kind: tail, of: [swing, loss, none]}
+  names:
+    one: {en: "Daily volatility: <swing:.1f>%", zh: "单日波动率：<swing:.1f>%"}
+    two: {en: "Worst 5% of days", zh: "最差的 5% 交易日"}
+    mark: {en: "Value at risk: a loss of <loss:.1f>%", zh: "风险价值：亏损 <loss:.1f>%"}
+  says:
+    en: >-
+      Value at risk is the loss you should expect to exceed on one day in twenty. It says where the bad
+      days begin, and nothing about how bad they get.
+    zh: >-
+      风险价值是大约每二十个交易日会有一天超过的亏损。它说明糟糕的日子从哪里开始，但不说明会糟到什么程度。
+  case:
+    en: "Take a portfolio that moves by about <swing:.1f>% a day. If its returns follow the normal curve, the worst 5% of days lie to the left of the dashed line:"
+    zh: "假设某组合的单日波动率为 <swing:.1f>%。如果收益率服从正态分布，最差的 5% 交易日位于虚线左侧："
+  where:
+    en: "Let $\\one{\\sigma_p}$ be the daily volatility and $\\two{\\alpha}$ = 5% the share of worst days. Value at risk is the volatility times a quantile of the normal distribution:"
+    zh: "记单日波动率为 $\\one{\\sigma_p}$，最差交易日的占比为 $\\two{\\alpha}$ = 5%。风险价值等于波动率乘以正态分布的分位数："
+  formula: "\\mathrm{VaR} = \\Phi^{-1}(1 - \\two{\\alpha})\\, \\one{\\sigma_p}"
+  worked: "\\mathrm{VaR} = <z:.3f> \\times \\one{<swing:.1f>\\%} = <loss:.1f>\\%"
+  then:
+    en: "In a year of <year:.0f> trading days, about <days:.0f> should lose more than <loss:.1f>%."
+    zh: "一年 <year:.0f> 个交易日中，预期约有 <days:.0f> 天的亏损超过 <loss:.1f>%。"
+  reads:
+    en: >-
+      Compare it with a loss you could accept on an ordinary bad day. It understates the risk of a crash,
+      because real returns have more extreme days than the normal curve. For those days, look at
+      [expected shortfall](expected-shortfall.md) and at [past market falls](past-falls.md).
+    zh: >-
+      把它与你在普通的坏日子里能接受的亏损比较。实际收益率的极端情形多于正态分布，因此它会低估暴跌的风险。
+      这类情形要看[预期尾部损失](expected-shortfall.md)和[历史下跌情景](past-falls.md)。
+  real:
+    en: "In the example workspace, the portfolio's daily volatility is <book_swing:.2f>%, so its value at risk is <book_loss:.2f>%. Over the past year, the same holdings would have lost more than <book_past_loss:.2f>% on one day in twenty."
+    zh: "示例工作区中，当前组合的单日波动率为 <book_swing:.2f>%，风险价值为 <book_loss:.2f>%。按同一持仓回溯过去一年，最差的二十分之一交易日亏损超过 <book_past_loss:.2f>%。"
+
+expected-shortfall:
+  given: {swing: 1.2}
+  works:
+    z: quantile(0.95)
+    high: density(z)
+    loss: z * swing
+    beyond: high / 0.05 * swing
+  picture: {kind: tail, of: [swing, loss, beyond]}
+  names:
+    one: {en: "Value at risk: <loss:.1f>%", zh: "风险价值：<loss:.1f>%"}
+    two: {en: "Worst 5% of days", zh: "最差的 5% 交易日"}
+    mark: {en: "Expected shortfall, their mean loss: <beyond:.1f>%", zh: "预期尾部损失，即这些交易日的平均亏损：<beyond:.1f>%"}
+  says:
+    en: >-
+      Expected shortfall answers what value at risk leaves open: when a bad day comes, how much does it cost
+      on average? It is the mean loss over the worst 5% of days.
+    zh: >-
+      预期尾部损失回答风险价值没有说明的问题：糟糕的日子真的来了，平均会亏多少。
+      它是最差的 5% 交易日的平均亏损。
+  case:
+    en: "Take a portfolio that moves by about <swing:.1f>% a day. Its bad days begin at a loss of <loss:.1f>%, and on average they lose more:"
+    zh: "假设某组合的单日波动率为 <swing:.1f>%。糟糕的日子从亏损 <loss:.1f>% 开始，平均亏损则更大："
+  where:
+    en: "Let $\\sigma_p$ be the daily volatility, $\\two{\\alpha}$ = 5% the share of worst days, and $\\varphi(z)$ the height of the normal curve where they begin. Their mean loss is:"
+    zh: "记单日波动率为 $\\sigma_p$，最差交易日的占比为 $\\two{\\alpha}$ = 5%，正态曲线在其起点处的高度为 $\\varphi(z)$。平均亏损为："
+  formula: "\\mathrm{ES} = \\frac{\\varphi(z)}{\\two{\\alpha}}\\, \\sigma_p"
+  worked: "\\mathrm{ES} = \\frac{<high:.3f>}{\\two{0.05}} \\times <swing:.1f>\\% = <beyond:.1f>\\%"
+  reads:
+    en: >-
+      It is always larger than value at risk. When the figure from past returns is far above the one from
+      the normal model, the past year held falls that the model does not expect. A calm year makes the
+      figure from past returns too low.
+    zh: >-
+      它总是大于风险价值。如果按历史收益率算出的结果远高于正态模型，说明过去一年出现过模型预料之外的大跌。
+      如果过去一年行情平稳，按历史收益率算出的结果会偏低。
+  real:
+    en: "In the example workspace, the normal model gives <book_shortfall:.2f>%. The same holdings over the past year give <book_past_shortfall:.2f>%."
+    zh: "示例工作区中，正态模型的结果为 <book_shortfall:.2f>%，按同一持仓回溯过去一年的结果为 <book_past_shortfall:.2f>%。"
+
+worst-days-and-months:
+  given: {sessions: 1000, falls: 8, months: 48, first: -18, second: -11, third: -9}
+  works:
+    share: 100 * falls / sessions
+    error: 100 * root(falls / sessions * (1 - falls / sessions) / sessions)
+    mean: average([first, second, third])
+    kept: len([first, second, third])
+  says:
+    en: >-
+      Volatility averages over all days. This page looks only at the bad ones: how often did it lose 5% or
+      more in a day, and how bad were its worst months?
+    zh: >-
+      波动率是所有交易日的平均。这里只看糟糕的日子：单日下跌 5% 以上有多频繁，最差的几个月跌了多少。
+  case:
+    en: "Take a stock with four years of prices. It lost 5% or more on <falls:.0f> of <sessions:.0f> days. Of its <months:.0f> whole months, the worst three returned <first:.0f>%, <second:.0f>% and <third:.0f>%."
+    zh: "假设某只股票有四年价格，<sessions:.0f> 个交易日中有 <falls:.0f> 天下跌 5% 以上。在 <months:.0f> 个完整月份中，最差的三个月收益率为 <first:.0f>%、<second:.0f>% 和 <third:.0f>%。"
+  where:
+    en: "Let $N$ be the number of such days among $n$, and $\\bar R$ the mean of the worst $K$ months, one in twenty rounded up. Then:"
+    zh: "记这类交易日的天数为 $N$，全部交易日数为 $n$。每二十个月取一个并向上取整，得到最差的 $K$ 个月，其均值为 $\\bar R$："
+  formula: "\\hat p = \\frac{N}{n}"
+  worked: "\\hat p = \\frac{<falls:.0f>}{<sessions:.0f>} = <share:.1f>\\% \\qquad \\bar R = \\frac{<first:.0f>\\% <second:.0f>\\% <third:.0f>\\%}{<kept:.0f>} = <mean:.1f>\\%"
+  then:
+    en: "The standard error of the share is <error:.1f> points, so a rate twice as high would be no surprise over another four years."
+    zh: "这个占比的标准误为 <error:.1f> 个百分点，因此再过四年，比例变为现在的一半或接近两倍都不奇怪。"
+  reads:
+    en: >-
+      The worst month tells you what has already happened, and is no limit to what may come. A stock with few
+      years of prices may simply not have met a bad month yet, so check how many months were counted.
+    zh: >-
+      最差月份说明曾经发生过什么，并不是今后亏损的上限。
+      价格历史较短的股票，可能只是还没有遇到糟糕的月份，因此要先看统计了多少个月。
+
+sector-factor-risk:
+  given: {weight: 0.5, first: 20, second: 30, tie: 0.5}
+  works:
+    covariance: tie * first * second
+    crossed: weight ** 2 * covariance
+    alone: (weight * first) ** 2 + crossed
+    other: (weight * second) ** 2 + crossed
+    pull: other / weight
+    variance: alone + other
+    swing: root(variance)
+    share: 100 * other / variance
+  says:
+    en: >-
+      The risk of a portfolio is not the average risk of its stocks. It depends on how large each one is, how
+      much it moves, and which ones move together. This model estimates all three, using sectors to describe
+      what stocks have in common.
+    zh: >-
+      组合的风险不等于各只股票风险的平均值。它取决于每只股票的权重、波动幅度，以及哪些股票会一起变动。
+      这个模型用行业来描述股票之间的共同变动，并据此估计组合的波动率和风险来源。
+  case:
+    en: "Take a portfolio with half in each of two stocks. Their volatilities are <first:.0f>% and <second:.0f>%, and their correlation is <tie:.1f>. Their covariance is then <tie:.1f> × <first:.0f> × <second:.0f> = <covariance:.0f>."
+    zh: "假设某组合由两只股票各占一半，波动率分别为 <first:.0f>% 和 <second:.0f>%，相关系数为 <tie:.1f>，因此协方差为 <tie:.1f> × <first:.0f> × <second:.0f> = <covariance:.0f>。"
+  where:
+    en: "Let $w_i$ be the weights, $\\Sigma$ the covariance matrix and $\\sigma_p$ the volatility of the portfolio. The share of the risk that comes from stock $i$ is:"
+    zh: "记权重为 $w_i$，协方差矩阵为 $\\Sigma$，组合波动率为 $\\sigma_p$。来自第 $i$ 只股票的风险占比为："
+  formula: "\\frac{w_i\\, (\\Sigma w)_i}{\\sigma_p^2}"
+  worked: "(\\Sigma w)_2 = <weight:.1f> \\times <second:.0f>^2 + <weight:.1f> \\times <covariance:.0f> = <pull:.0f> \\qquad \\frac{<weight:.1f> \\times <pull:.0f>}{<variance:.0f>} = <share:.0f>\\%"
+  then:
+    en: "The portfolio's volatility is <swing:.1f>%. The second stock holds half of the money and <share:.0f>% of the risk."
+    zh: "组合波动率为 <swing:.1f>%。第二只股票只占一半资金，却承担了 <share:.0f>% 的风险。"
+  reads:
+    en: >-
+      Compare each share of risk with its weight. A company or sector whose share of risk is far above its
+      weight drives the portfolio. The model sees only sectors, so two companies of different sectors that
+      depend on the same business look more independent than they are.
+    zh: >-
+      把每项风险占比与其权重对照。风险占比明显高于权重的公司或行业，主导着组合的波动。
+      模型只识别行业，因此业务相互依赖、但分属不同行业的公司，看起来会比实际更独立。
+  real:
+    en: "In the example workspace, one sector holds <sector_weight:.1f>% of the money and carries <sector_share:.1f>% of the risk. Movements shared across stocks account for <book_shared:.0f>% of the portfolio's variance."
+    zh: "示例工作区中，风险最集中的行业占组合权重的 <sector_weight:.1f>%，承担了 <sector_share:.1f>% 的风险。组合方差中有 <book_shared:.0f>% 来自股票之间的共同变动。"
+
+past-falls:
+  given: {weight: 60, half: 30, first: -40, second: -20, market: -32}
+  works:
+    loss: weight / 100 * first + half / 100 * second
+  says:
+    en: >-
+      This asks what your holdings of today would have lost in the market falls of the past. It uses what
+      really happened, with no assumption about how returns are distributed.
+    zh: >-
+      这项分析回答：如果当前的持仓经历过去的市场大跌，会损失多少。
+      它直接使用实际发生过的价格，不对收益率的分布作任何假设。
+  case:
+    en: "Take a portfolio with <weight:.0f>% in one stock, <half:.0f>% in another and the rest in cash. In a past fall of the index by 32%, the two stocks lost 40% and 20%."
+    zh: "假设某组合有 <weight:.0f>% 投资于第一只股票，<half:.0f>% 投资于第二只，其余为现金。在指数曾经下跌 32% 的一段时期，两只股票分别下跌 40% 和 20%。"
+  where:
+    en: "Let $w_i$ be today's weights and $R_i$ the return of asset $i$ from the high of the index to its low. The portfolio would have returned:"
+    zh: "记当前权重为 $w_i$，资产 $i$ 从指数高点到低点的收益率为 $R_i$。组合的收益率为："
+  formula: "R_p = \\sum_i w_i R_i"
+  worked: "R_p = 0.6 \\times (<first:.0f>\\%) + 0.3 \\times (<second:.0f>\\%) = <loss:.0f>\\%"
+  reads:
+    en: >-
+      Compare the loss with that of the index over the same days. If your holdings lost more, they are more
+      exposed to that kind of fall. Every fall has its own cause, so a portfolio that stood up well in one may
+      not in the next.
+    zh: >-
+      把组合的损失与同期指数对照。如果组合跌得更多，说明它更容易受这类下跌影响。
+      每次大跌的原因不同，在一次下跌中表现稳健，不代表下一次也会如此。
+  real:
+    en: "In the deepest fall of the index on record in the example workspace, the index lost <worst_index:.1f>%. The portfolio's holdings of today would have lost <worst_book:.1f>%."
+    zh: "在示例工作区记录的指数最大一次下跌中，指数下跌 <worst_index:.1f>%。当前持仓在同一时期会下跌 <worst_book:.1f>%。"
+
+risk-model-check:
+  given: {sessions: 250, beyond: 20, expected: 15, came: 19}
+  works:
+    share: 100 * beyond / sessions
+    due: sessions / 20
+  says:
+    en: >-
+      A risk model makes a forecast every day, so it can be checked. This page sets what the model expected
+      beside what came: the size of the daily moves, and how many days lost more than its value at risk.
+    zh: >-
+      风险模型每天都会给出预测，因此可以事后检验。
+      这项检验把模型的预期与实际结果对照：每日波动有多大，以及有多少天的亏损超过了风险价值。
+  case:
+    en: "Take a model that expected a volatility of <expected:.0f>% over the last <sessions:.0f> trading days. The portfolio's was <came:.0f>%, and <beyond:.0f> days lost more than the value at risk."
+    zh: "假设某模型对最近 <sessions:.0f> 个交易日的预期波动率为 <expected:.0f>%，而组合的实际波动率为 <came:.0f>%，有 <beyond:.0f> 天的亏损超过风险价值。"
+  where:
+    en: "Let $n$ be the number of days and $N$ the number that lost more than the value at risk. If the model is right, about 5% of days do:"
+    zh: "记交易日数为 $n$，亏损超过风险价值的天数为 $N$。如果模型准确，这个比例应接近 5%："
+  formula: "\\frac{N}{n}"
+  worked: "\\frac{<beyond:.0f>}{<sessions:.0f>} = <share:.0f>\\%"
+  then:
+    en: "About <due:.1f> such days were due, and <beyond:.0f> came. This model understated the risk."
+    zh: "预期约有 <due:.1f> 天，实际为 <beyond:.0f> 天，说明这个模型低估了风险。"
+  reads:
+    en: >-
+      More days than expected, or a realized volatility above the expected one, means that the risk was
+      understated. Over <sessions:.0f> days, a few more or fewer than expected can be chance, and the page gives no
+      verdict. In calm times almost any model looks right.
+    zh: >-
+      超出的天数多于预期，或实际波动率高于预期波动率，说明风险被低估。
+      <sessions:.0f> 个交易日内相差几天可能出于偶然，因此这里只列出数字，不作判定。行情平稳时，几乎任何模型看起来都准确。
+  real:
+    en: "In the example workspace, the model expected a volatility of <model_expected:.1f>% over the last 250 trading days, and <model_came:.1f>% came. It expected <model_beyond_expected:.1f> days beyond the value at risk, and <model_beyond:.0f> came."
+    zh: "示例工作区中，最近 250 个交易日的预期波动率为 <model_expected:.1f>%，实际为 <model_came:.1f>%。预期有 <model_beyond_expected:.1f> 天的亏损超过风险价值，实际为 <model_beyond:.0f> 天。"
+
+diversification-ratio:
+  given: {weight: 0.5, swing: 20, tie: 0.5}
+  works:
+    alone: 2 * weight * swing
+    whole: swing * root(2 * weight ** 2 * (1 + tie))
+    count: (alone / whole) ** 2
+    same: 1 + 0 * tie
+  says:
+    en: >-
+      Owning a hundred stocks does not spread the risk a hundred ways if they all move together. This number
+      says how many unrelated holdings of equal risk would spread it as well.
+    zh: >-
+      持有一百只股票，如果它们同涨同跌，风险并没有分散到一百份。
+      这个数字表示：当前组合的分散程度，相当于多少只风险相同且互不相关的股票。
+  case:
+    en: "Take two stocks with half the money in each. Both have a volatility of <swing:.0f>%, and their correlation is <tie:.1f>. The portfolio's volatility is then <whole:.1f>%."
+    zh: "假设两只股票各占一半资金，波动率均为 <swing:.0f>%，相关系数为 <tie:.1f>。此时组合波动率为 <whole:.1f>%。"
+  where:
+    en: "Let $w_i$ and $\\sigma_i$ be the weight and volatility of each stock, and $\\sigma_p$ the volatility of the portfolio. The effective number of holdings is:"
+    zh: "记各只股票的权重和波动率为 $w_i$ 和 $\\sigma_i$，组合波动率为 $\\sigma_p$。等效持仓数为："
+  formula: "N_{\\mathrm{eff}} = \\left( \\frac{\\sum_i |w_i|\\, \\sigma_i}{\\sigma_p} \\right)^2"
+  worked: "N_{\\mathrm{eff}} = \\left( \\frac{<alone:.0f>\\%}{<whole:.1f>\\%} \\right)^2 = <count:.2f>"
+  then:
+    en: "Two stocks spread the risk only as well as <count:.2f> unrelated ones. If they moved in step, the number would be <same:.0f>."
+    zh: "两只股票的分散效果只相当于 <count:.2f> 只互不相关的股票。如果两者完全同步，这个数字为 <same:.0f>。"
+  reads:
+    en: >-
+      A number far below the count of holdings means that most of them move for the same reasons. Adding
+      similar stocks hardly raises it. In a crash, correlations rise and the number falls just when it matters.
+    zh: >-
+      数值远低于持仓数量，说明大部分股票受相同因素影响。继续买入相似的股票，几乎不会提高这个数值。
+      市场暴跌时相关性上升，分散效果恰好在最需要时减弱。
+  real:
+    en: "In the example workspace, the portfolio holds <book_companies:.0f> companies. They spread the risk as well as <book_as_many_as:.1f> unrelated ones."
+    zh: "示例工作区中，当前组合持有 <book_companies:.0f> 家公司，分散效果相当于 <book_as_many_as:.1f> 只互不相关的股票。"
+
+mean-over-overlapping-days:
+  given: {mean: 0.02, alone: 0.01, times: 4}
+  works:
+    error: alone * root(times)
+    t: mean / error
+    naive: mean / alone
+  says:
+    en: >-
+      If each day's figure looks a month ahead, today's and tomorrow's share almost the same month. A
+      hundred such days hold far less than a hundred separate pieces of evidence. This test allows for that,
+      and then asks whether the mean differs from zero.
+    zh: >-
+      如果每天的数值都对应之后一个月的收益，今天和明天的数值就几乎覆盖同一个月。
+      一百个这样的交易日，远没有一百份独立的证据。这项检验先考虑这种重叠，再判断均值是否不同于零。
+  case:
+    en: "Take a daily figure with a mean of <mean:.2f>. Counting the days as unrelated, its standard error is <alone:.2f>. Because the months overlap, the variance of the mean is really <times:.0f> times as large."
+    zh: "假设某个每日数值的均值为 <mean:.2f>。如果把各日当作互不相关，标准误为 <alone:.2f>。由于收益区间相互重叠，均值的方差实际上是它的 <times:.0f> 倍。"
+  where:
+    en: "Let $\\bar x$ be the mean and $\\widehat{\\mathrm{se}}(\\bar x)$ its standard error, overlap included. The t value is:"
+    zh: "记均值为 $\\bar x$，考虑重叠后的标准误为 $\\widehat{\\mathrm{se}}(\\bar x)$。t 值为："
+  formula: "T = \\frac{\\bar x}{\\widehat{\\mathrm{se}}(\\bar x)}"
+  worked: "T = \\frac{<mean:.2f>}{<alone:.2f> \\times \\sqrt{<times:.0f>}} = <t:.1f>"
+  then:
+    en: "Without the correction, the t value would be <naive:.1f>, and the result would look significant."
+    zh: "如果不作校正，t 值为 <naive:.1f>，结果就会显得显著。"
+  reads:
+    en: >-
+      The further the t value is from zero, the harder the mean is to put down to chance. The longer the
+      returns look ahead, the fewer separate periods the sample holds, and with few of them the test still
+      passes too often.
+    zh: >-
+      t 值离零越远，均值越难用偶然解释。收益覆盖的时间越长，样本中相互独立的时段越少。
+      独立时段很少时，这项检验仍会过多地给出显著结果。
+  real:
+    en: "In the example workspace, the strongest of <factors_tested:.0f> factors for the next month's return had a t value of <factor_t:.2f>, against a threshold of <factor_cutoff:.2f>."
+    zh: "示例工作区中，预测未来一个月收益的 <factors_tested:.0f> 个因子里，最强的一个 t 值为 <factor_t:.2f>，临界值为 <factor_cutoff:.2f>。"
+
+false-discovery-rate:
+  given: {first: 0.001, second: 0.02, tests: 4, level: 0.05}
+  works:
+    harmonic: 1 + 1 / 2 + 1 / 3 + 1 / 4
+    limit: level / (tests * harmonic)
+    next: 2 * limit
+  says:
+    en: >-
+      Test fifty factors that predict nothing, and two or three will look good by chance. This rule tightens
+      the limit on each p-value, so that among the factors that pass, only a small share is expected to be
+      false.
+    zh: >-
+      检验五十个毫无预测能力的因子，也会有两三个碰巧看起来有效。
+      这一规则收紧每个 p 值的界限，使通过的因子中，误报的预期占比保持在较低水平。
+  case:
+    en: "Take four factors with p-values of 0.001, 0.020, 0.030 and 0.500. Tested alone, the first three would pass at 5%."
+    zh: "假设四个因子的 p 值依次为 0.001、0.020、0.030 和 0.500。如果单独检验，前三个都能在 5% 的水平上通过。"
+  where:
+    en: "Let $m$ be the number of factors, $h_m$ the sum of $1/i$ up to $m$, and $\\alpha$ = 5%. The factor of rank $k$ is held to the limit:"
+    zh: "记因子数为 $m$，$h_m$ 为 $1/i$ 从 1 到 $m$ 的和，$\\alpha$ = 5%。排名第 $k$ 的因子对应的界限为："
+  formula: "\\frac{k\\, \\alpha}{m\\, h_m}"
+  worked: "\\frac{1 \\times <level:.2f>}{<tests:.0f> \\times <harmonic:.2f>} = <limit:.3f> \\qquad \\frac{2 \\times <level:.2f>}{<tests:.0f> \\times <harmonic:.2f>} = <next:.3f>"
+  then:
+    en: "The first p-value, <first:.3f>, is within its limit and passes. The second, <second:.3f>, is not, and neither are the others."
+    zh: "第一个 p 值 <first:.3f> 在界限以内，因此通过。第二个 <second:.3f> 超过界限，其余两个也未通过。"
+  reads:
+    en: >-
+      The adjusted p-value of a factor is what to compare with 5%. A factor that fails may still have a weak
+      effect, since the rule is strict. It works only if every factor you tested is counted.
+    zh: >-
+      判断时，把因子校正后的 p 值与 5% 比较。这一规则较为严格，未通过的因子仍可能有微弱的作用。
+      只有把检验过的因子全部计入，结论才成立。
+  real:
+    en: "In the example workspace, <factors_tested:.0f> factors were tested against the next month's return and <factors_passed:.0f> passed. The strongest had an adjusted p-value of <factor_q:.2f>."
+    zh: "示例工作区中，用未来一个月的收益检验了 <factors_tested:.0f> 个因子，通过的有 <factors_passed:.0f> 个。最强的因子校正后的 p 值为 <factor_q:.2f>。"
+
+walk-forward:
+  given: {learned: -0.03, came: -0.01}
+  works:
+    tested: -came
+  says:
+    en: >-
+      Anyone can find a rule that fits the past. Here the rule is fixed on one stretch of history and judged
+      on the next, which it has not seen. Then both move forward and it starts again.
+    zh: >-
+      任何人都能找出一条符合历史的规则。这里先用一段历史确定规则，再用之后没有见过的一段来检验，
+      然后两段一起向前移动，重新开始。
+  case:
+    en: "Take a factor whose rank correlation with later returns was <learned:.2f> over the training years. Low values did better, so its direction is turned round. Over the next year the correlation was <came:.2f>."
+    zh: "假设某因子在训练期内与之后收益的秩相关系数为 <learned:.2f>，说明数值低的股票表现更好，因此方向取反。之后一年的相关系数为 <came:.2f>。"
+  where:
+    en: "Let $\\hat\\delta$ be the direction learned, 1 or -1, and $\\rho$ the correlation of the next year. The figure that counts is:"
+    zh: "记训练期确定的方向为 $\\hat\\delta$，取 1 或 -1，之后一年的相关系数为 $\\rho$。用于检验的数值为："
+  formula: "x = \\hat\\delta\\, \\rho"
+  worked: "x = (-1) \\times (<came:.2f>) = <tested:.2f>"
+  then:
+    en: "The direction held in the new year, though the relation was weaker than in training."
+    zh: "方向在新的一年里仍然成立，但关系弱于训练期。"
+  reads:
+    en: >-
+      Look at each year as well as the average. A factor that works in one year out of five may owe its
+      average to that year. Testing many ideas on the same years uses them up, which is why the last year
+      stays closed until the end.
+    zh: >-
+      除了平均值，还要看每一年的结果。如果五年中只有一年有效，平均值可能全靠那一年。
+      反复用同一段历史检验不同的想法，这段历史就不再是没有见过的数据，因此最后一年一直保留到最终检验。
+
+rank-correlation:
+  given: {squares: 4, names: 5}
+  works:
+    below: names * (names ** 2 - 1)
+    rho: 1 - 6 * squares / below
+  says:
+    en: >-
+      Rank correlation tells you how well one ordering matches another, here the order by score and the order
+      by the return that followed. It runs from -1 to 1, and zero means no relation.
+    zh: >-
+      秩相关系数衡量两种排序有多一致，这里比较的是按得分的排序与按之后收益率的排序。
+      取值在 -1 到 1 之间，零表示没有关系。
+  case:
+    en: "Take five stocks ranked 1, 2, 3, 4 and 5 by score. By the return that followed, they ranked 2, 1, 3, 5 and 4. The ranks differ by 1, 1, 0, 1 and 1."
+    zh: "假设五只股票按得分排名为 1、2、3、4、5，按之后的收益率排名为 2、1、3、5、4。两种排名依次相差 1、1、0、1、1。"
+  where:
+    en: "Let $D_i$ be the difference in rank of stock $i$ and $N$ the number of stocks. Without equal values, the correlation is:"
+    zh: "记股票 $i$ 的排名之差为 $D_i$，股票数为 $N$。没有相同数值时，秩相关系数为："
+  formula: "\\rho = 1 - \\frac{6 \\sum_i D_i^2}{N (N^2 - 1)}"
+  worked: "\\rho = 1 - \\frac{6 \\times <squares:.0f>}{<below:.0f>} = <rho:.1f>"
+  then:
+    en: "Real scores are far weaker. A mean of a few hundredths, kept up over many days, is already useful."
+    zh: "实际的得分要弱得多。均值达到百分之几，并在很多交易日里保持，就已经有用。"
+  reads:
+    en: >-
+      Judge the mean over many days together with its t value, never a single day. A high figure misleads if
+      the relation holds only at one end of the ranking, or among stocks too small to trade.
+    zh: >-
+      要看很多交易日的均值及其 t 值，不要看单独一天。
+      如果关系只存在于排名的一端，或只存在于难以成交的小公司，较高的数值会误导。
+  real:
+    en: "In the example workspace, the strongest factor for the next month's return had a mean rank correlation of <factor_ic:.3f>."
+    zh: "示例工作区中，预测未来一个月收益最强的因子，秩相关系数均值为 <factor_ic:.3f>。"
+
+sorted-groups:
+  given: {high: 1.1, low: 0.6, error: 0.2, sessions: 1260}
+  works:
+    gap: high - low
+    t: gap / error
+    cutoff: bar(2, sessions)
+  says:
+    en: >-
+      Sort the stocks by a score, split them into groups, and see what each group earned afterwards. If the
+      score says something about returns, the highest group should differ from the lowest.
+    zh: >-
+      把股票按得分排序并分组，再看每组之后的收益。如果得分与收益有关，最高组与最低组应当有差别。
+  case:
+    en: "Take a score tested over five years. The highest group earned <high:.1f>% in the month that followed and the lowest <low:.1f>%, with a standard error of <error:.1f> points for the difference."
+    zh: "假设某项得分检验了五年。最高组之后一个月平均收益 <high:.1f>%，最低组为 <low:.1f>%，差异的标准误为 <error:.1f> 个百分点。"
+  where:
+    en: "Let $\\bar d$ be the mean spread and $\\widehat{\\mathrm{se}}(\\bar d)$ its standard error. The t value is:"
+    zh: "记平均收益差为 $\\bar d$，它的标准误为 $\\widehat{\\mathrm{se}}(\\bar d)$。t 值为："
+  formula: "T = \\frac{\\bar d}{\\widehat{\\mathrm{se}}(\\bar d)}"
+  worked: "T = \\frac{<high:.1f> - <low:.1f>}{<error:.1f>} = <t:.1f>"
+  then:
+    en: "As the only test, it would have to pass <cutoff:.2f> and does. Every further test raises the threshold."
+    zh: "如果只作这一次检验，临界值为 <cutoff:.2f>，结果显著。检验次数越多，临界值越高。"
+  reads:
+    en: >-
+      A steady rise from the lowest group to the highest is more convincing than a gap between the two ends.
+      Check which industries fill the highest group, since the spread may come from them and not from the
+      score. Trading costs are not included.
+    zh: >-
+      从最低组到最高组逐级上升，比只有两端有差距更可信。
+      还要查看最高组集中在哪些行业，因为差距可能来自行业，而不是得分。结果未计交易成本。
+
+decile-spread:
+  given: {first: 2.0, second: 1.6, third: -0.2, fourth: -0.6}
+  works:
+    top: average([first, second])
+    bottom: average([third, fourth])
+    gap: top - bottom
+  says:
+    en: >-
+      This compares the two ends of a ranking: what the highest tenth of stocks earned, less what the lowest
+      tenth earned. It shows how much a factor is worth where it speaks most clearly.
+    zh: >-
+      这个数值比较排名的两端：最高十分之一股票的平均收益，减去最低十分之一的平均收益。
+      它说明因子在信号最强的地方值多少。
+  case:
+    en: "Take twenty stocks ranked by a factor. The two highest then returned <first:.1f>% and <second:.1f>%, and the two lowest <third:.1f>% and <fourth:.1f>%."
+    zh: "假设有二十只股票按某因子排名。最高的两只之后的收益率为 <first:.1f>% 和 <second:.1f>%，最低的两只为 <third:.1f>% 和 <fourth:.1f>%。"
+  where:
+    en: "Let $\\bar y_{\\mathrm{high}}$ and $\\bar y_{\\mathrm{low}}$ be the mean returns of the two ends. The spread is:"
+    zh: "记两端的平均收益率为 $\\bar y_{\\mathrm{high}}$ 和 $\\bar y_{\\mathrm{low}}$。收益差为："
+  formula: "d = \\bar y_{\\mathrm{high}} - \\bar y_{\\mathrm{low}}"
+  worked: "d = <top:.1f>\\% - (<bottom:.1f>\\%) = <gap:.1f>\\%"
+  reads:
+    en: >-
+      Read it beside the rank correlation, which uses every stock. A large spread with a correlation near zero
+      means that a few stocks at the ends made the difference. No costs are taken off.
+    zh: >-
+      与使用全部股票的秩相关系数对照着看。如果收益差很大而相关系数接近零，
+      说明结果来自两端的少数股票。这里没有扣除交易成本。
+  real:
+    en: "In the example workspace, the strongest factor's spread for the next month was <factor_spread:.2f>%."
+    zh: "示例工作区中，最强因子对应的未来一个月收益差为 <factor_spread:.2f>%。"
+
+beyond-known-factors:
+  given: {whole: 0.05, known: 0.04}
+  works:
+    rest: whole - known
+  says:
+    en: >-
+      A new signal may only repeat what is known, such as past returns or company size in other words. This
+      takes away what known factors already say and shows how much of the signal's link to returns is left.
+    zh: >-
+      新的信号可能只是换一种说法重复已知的内容，例如过去的涨幅或公司规模。
+      这里先扣除已知因子能解释的部分，再看信号与之后收益的关系还剩多少。
+  case:
+    en: "Take a signal whose rank correlation with later returns is <whole:.2f>. The part of it that known factors explain accounts for <known:.2f>."
+    zh: "假设某信号与之后收益率的秩相关系数为 <whole:.2f>，其中已知因子能够解释的部分为 <known:.2f>。"
+  where:
+    en: "Let $\\rho$ be the correlation of the signal and $\\rho_{\\mathrm{known}}$ the part that known factors explain. What remains is:"
+    zh: "记信号的相关系数为 $\\rho$，已知因子能解释的部分为 $\\rho_{\\mathrm{known}}$。余下的部分为："
+  formula: "\\rho^{\\perp} = \\rho - \\rho_{\\mathrm{known}}"
+  worked: "\\rho^{\\perp} = <whole:.2f> - <known:.2f> = <rest:.2f>"
+  then:
+    en: "Four fifths of what this signal knew was known before."
+    zh: "这个信号所含的信息中，五分之四是已知的。"
+  reads:
+    en: >-
+      If little is left, the signal adds nothing to factors you already have, however good it looks alone. If
+      much is left, test it as a strategy. The mix of factors is linear, so a signal that only bends a known
+      factor can still seem new.
+    zh: >-
+      如果余下的很少，无论信号单独看有多好，都没有在已有因子之外增加内容。如果余下较多，可以进一步作为策略检验。
+      这里只扣除因子的线性组合，因此把已知因子稍作变形的信号，仍可能显得是新的。
+
+fama-macbeth-regression:
+  given: {slopes: [0.10, -0.02, 0.07]}
+  works:
+    mean: average(slopes)
+  says:
+    en: >-
+      Two things often go together, such as past return and company size. This method asks what one of them
+      says about later returns while the other is held fixed. It fits one regression a day and averages the
+      slopes.
+    zh: >-
+      两个特征常常同时出现，例如过去的涨幅与公司规模。这种方法回答：控制其中一个之后，
+      另一个与之后的收益还有多大关系。它每天作一次回归，再对斜率取平均。
+  case:
+    en: "Take three days on which the slope on the signal, with size held fixed, was 0.10, -0.02 and 0.07."
+    zh: "假设在控制公司规模之后，三个交易日的信号斜率依次为 0.10、-0.02 和 0.07。"
+  where:
+    en: "Let $\\hat\\beta_t$ be the slope of day $t$ and $n$ the number of days. The result is their mean:"
+    zh: "记第 $t$ 日的斜率为 $\\hat\\beta_t$，交易日数为 $n$。结果为各日斜率的均值："
+  formula: "\\bar\\beta = \\frac{1}{n} \\sum_{t=1}^{n} \\hat\\beta_t"
+  worked: "\\bar\\beta = \\frac{0.10 - 0.02 + 0.07}{3} = <mean:.2f>"
+  then:
+    en: "A stock one standard deviation higher on the signal then returned <mean:.2f> standard deviations more, compared with stocks of the same size."
+    zh: "在规模相同的股票之间，信号每高一个标准差，之后的收益率平均高 <mean:.2f> 个标准差。"
+  reads:
+    en: >-
+      Compare the slope with and without the controls. If it shrinks to nothing, the controls explain the
+      signal. If it hardly changes, the signal says something of its own. A control that is almost the same as
+      the signal makes both slopes unreliable.
+    zh: >-
+      比较加入控制变量前后的斜率。如果斜率几乎消失，说明控制变量已能解释信号。
+      如果变化不大，说明信号有独立的作用。控制变量与信号几乎相同时，两者的斜率都不可靠。
+
+cross-section-residual:
+  given: {value: 1.8, usual: 1.5}
+  works:
+    rest: value - usual
+  says:
+    en: >-
+      A bank and a chip maker differ in many ways before any signal speaks. This takes out what a stock owes
+      to its industry, its size or any other trait you name, and keeps what is its own.
+    zh: >-
+      银行和芯片公司本来就有许多不同。这种方法先扣除股票因行业、规模或其他指定特征而来的部分，只保留它自身的部分。
+  case:
+    en: "Take a stock with a score of <value:.1f>. Judging by its industry and size, a stock like it would score <usual:.1f> on that day."
+    zh: "假设某只股票的得分为 <value:.1f>。根据它的行业和规模，当日同类股票的得分应为 <usual:.1f>。"
+  where:
+    en: "Let $y$ be the score and $\\hat y$ the score expected from the traits. The residual is:"
+    zh: "记得分为 $y$，由这些特征推算的得分为 $\\hat y$。残差为："
+  formula: "\\hat e = y - \\hat y"
+  worked: "\\hat e = <value:.1f> - <usual:.1f> = <rest:.1f>"
+  reads:
+    en: >-
+      Above zero, the stock scores higher than others like it. Use the residual in place of the score to
+      compare stocks fairly across industries. With only a few stocks in a group, the expected score is rough,
+      and so is the residual.
+    zh: >-
+      大于零，表示得分高于同类股票。用残差代替得分，可以在不同行业之间公平比较。
+      如果某个分组只有少数几只股票，推算的得分比较粗略，残差也不可靠。
+
+regime-difference:
+  given: {inside: 0.6, outside: 0.1, error: 0.3, sessions: 2520}
+  works:
+    gap: inside - outside
+    t: gap / error
+    cutoff: bar(2, sessions)
+  says:
+    en: >-
+      A signal may work only when markets are rising, or only when they are calm. This test compares its
+      return spread in one state of the market with the spread in the other.
+    zh: >-
+      有的信号可能只在市场上涨时有效，或只在平稳时期有效。
+      这项检验比较信号在两种市场状态下的收益差是否不同。
+  case:
+    en: "Take a signal whose highest group led the lowest by <inside:.1f>% a month in rising markets and by <outside:.1f>% in falling ones. The standard error of the difference is <error:.1f> points."
+    zh: "假设某信号在上涨行情中，最高组每月领先最低组 <inside:.1f>%，在下跌行情中领先 <outside:.1f>%。两者之差的标准误为 <error:.1f> 个百分点。"
+  where:
+    en: "Let $\\bar d_1$ and $\\bar d_0$ be the mean spreads in the two states, and $\\hat\\beta$ their difference. The t value is:"
+    zh: "记两种状态下的平均收益差为 $\\bar d_1$ 和 $\\bar d_0$，两者之差为 $\\hat\\beta$。t 值为："
+  formula: "T = \\frac{\\hat\\beta}{\\widehat{\\mathrm{se}}(\\hat\\beta)} = \\frac{\\bar d_1 - \\bar d_0}{\\widehat{\\mathrm{se}}(\\hat\\beta)}"
+  worked: "T = \\frac{<inside:.1f> - <outside:.1f>}{<error:.1f>} = <t:.2f>"
+  then:
+    en: "Over ten years the threshold is <cutoff:.2f>. The signal did better in rising markets, but the difference may be chance."
+    zh: "十年数据对应的临界值为 <cutoff:.2f>。信号在上涨行情中表现更好，但这种差异可能出于偶然。"
+  reads:
+    en: >-
+      A significant difference means the signal depends on the state of the market. If it is not significant,
+      do not switch the signal on and off by the market. Rising and falling markets come in long stretches, so
+      even ten years may hold only a few of each.
+    zh: >-
+      差异显著，说明信号的效果取决于市场状态。差异不显著时，不应根据行情开关信号。
+      上涨和下跌行情往往持续很久，因此十年里也可能只有寥寥几段。
+
+total-return:
+  given: {start: 100, middle: 102, end: 104, paid: 1}
+  works:
+    first: 100 * ((middle + paid) / start - 1)
+    second: 100 * (end / middle - 1)
+    whole: 100 * ((middle + paid) / start * end / middle - 1)
+    price: 100 * (end / start - 1)
+  says:
+    en: >-
+      Total return is what a holder really earned: the change in price together with the dividends, each put
+      back into the stock on the day it was paid. The price return leaves the dividends out.
+    zh: >-
+      总收益率是持有人真正得到的收益：既包括价格变动，也包括分红，并假定每次分红当天再投资。
+      仅按价格计算的收益率不含分红。
+  case:
+    en: "Take a stock that goes from <start:.0f> to <middle:.0f> and then to <end:.0f>, and pays a dividend of <paid:.0f> on the first of the two days."
+    zh: "假设某只股票从 <start:.0f> 涨到 <middle:.0f>，再涨到 <end:.0f>，其中第一天分红 <paid:.0f>。"
+  where:
+    en: "Let $r_t$ be the return of day $t$, dividend included. The total return over $n$ days is:"
+    zh: "记第 $t$ 日含分红的收益率为 $r_t$。$n$ 个交易日的总收益率为："
+  formula: "R = \\prod_{t=1}^{n} (1 + r_t) - 1"
+  worked: "R = \\frac{<middle:.0f> + <paid:.0f>}{<start:.0f>} \\times \\frac{<end:.0f>}{<middle:.0f>} - 1 = <whole:.2f>\\%"
+  then:
+    en: "By price alone it is <price:.2f>%. Over many years the difference grows large."
+    zh: "只看价格则为 <price:.2f>%。时间越长，两者的差距越大。"
+  reads:
+    en: >-
+      Compare total returns with total returns, over the same dates. An index quoted without dividends looks
+      weaker than it was. A strategy's return is after trading costs and a stock's is not.
+    zh: >-
+      只比较相同日期、同为含分红的收益率。不含分红的指数看起来会比实际弱。
+      策略的收益已扣除交易成本，个股的收益没有扣除。
+  real:
+    en: "In the [example workspace](../../ask/performance.md), Nvidia returned -24.7% over the last 252 trading days, and the S&P 500 8.8%."
+    zh: "在[示例工作区](../../ask/performance.md)中，英伟达近 252 个交易日的收益率为 -24.7%，标普 500 为 +8.8%。"
+
+usual-volatility:
+  given: {latest: 45, usual: 30, calmer: 88, months: 100}
+  works:
+    times: latest / usual
+    place: 100 * calmer / months
+  says:
+    en: >-
+      A volatility of 45% is wild for a utility and ordinary for a young technology stock. This sets the last
+      month against the stock's own earlier months.
+    zh: >-
+      45% 的波动率对公用事业公司来说很剧烈，对年轻的科技公司却很平常。
+      这里把最近一个月与这只股票自己过去的各个月比较。
+  case:
+    en: "Take a stock whose volatility over the last month was <latest:.0f>%, against a median of <usual:.0f>%. Of its <months:.0f> earlier months, <calmer:.0f> were calmer."
+    zh: "假设某只股票最近一个月的波动率为 <latest:.0f>%，历史中位数为 <usual:.0f>%。此前 <months:.0f> 个月中，有 <calmer:.0f> 个月波动更小。"
+  where:
+    en: "Let $\\hat\\sigma_0$ be the volatility of the last month and $K$ the number of months before it. Its place among them is:"
+    zh: "记最近一个月的波动率为 $\\hat\\sigma_0$，此前的月数为 $K$。它在历史中的位置为："
+  formula: "\\pi = \\frac{\\#\\{ k : \\hat\\sigma_k < \\hat\\sigma_0 \\}}{K}"
+  worked: "\\pi = \\frac{<calmer:.0f>}{<months:.0f>} = <place:.0f>\\%"
+  then:
+    en: "It moved <times:.1f> times as much as in its median month, and more than in <place:.0f>% of them."
+    zh: "它的波动是历史中位数的 <times:.1f> 倍，高于过去 <place:.0f>% 的月份。"
+  reads:
+    en: >-
+      A high place means that something has changed lately, not in which direction the price will go. Calm
+      months tend to follow calm ones, and wild ones wild. For a company that has changed its business, its
+      early years are a poor guide.
+    zh: >-
+      分位较高，说明近期情况有变，但不说明价格会往哪个方向走。平静的月份之后往往仍然平静，剧烈的月份之后往往仍然剧烈。
+      如果公司的业务已经改变，早年的数据参考价值有限。
+  real:
+    en: "In the [example workspace](../../ask/performance.md), Nvidia's volatility over the last 21 trading days was 69.5%. That is 1.76 times its median of 39.4%, and more than in 88% of earlier periods."
+    zh: "在[示例工作区](../../ask/performance.md)中，英伟达近 21 个交易日的年化波动率为 69.5%，是历史中位数 39.4% 的 1.76 倍，高于此前 88% 的区间。"
+
+place-among-its-days:
+  given: {lower: 1, days: 8}
+  works:
+    place: 100 * (lower + 0.5) / days
+  says:
+    en: >-
+      Is a fall of 3% in a day unusual? It depends on the stock. This says what part of its own past days
+      were worse.
+    zh: >-
+      一天下跌 3% 算不算异常？要看是哪只股票。这个数值说明，在它自己的历史中，有多大比例的交易日表现更差。
+  case:
+    en: "Take a stock that fell 3% today. Of its last eight days, today included, one was worse."
+    zh: "假设某只股票今天下跌 3%。包括今天在内的最近八个交易日中，有一天跌得更多。"
+  where:
+    en: "Let $n$ be the number of days. Days with a lower return count in full, and today counts as half:"
+    zh: "记交易日数为 $n$。收益率更低的日子各计一天，今天计半天："
+  formula: "\\pi = \\frac{\\#\\{ t : r_t < r_n \\} + \\frac{1}{2}}{n}"
+  worked: "\\pi = \\frac{<lower:.0f> + 0.5}{<days:.0f>} = <place:.0f>\\%"
+  reads:
+    en: >-
+      Near 0% the day was among its worst, near 100% among its best, and around 50% nothing special. It says
+      how rare the day was, and nothing about its cause. A stock listed lately has few days to compare with.
+    zh: >-
+      接近 0% 表示属于最差的日子，接近 100% 属于最好的日子，50% 左右则很平常。
+      它只说明这一天有多少见，不说明原因。上市不久的股票可比较的日子很少。
+
+average-traded-value:
+  given: {price: 50, shares: 2, second: 51, more: 3}
+  works:
+    first: price * shares
+    last: second * more
+    mean: average([first, last])
+  says:
+    en: >-
+      This is how much money changes hands in a stock on an ordinary day. It tells you whether a position can
+      be bought or sold without moving the price.
+    zh: >-
+      日均成交额表示一只股票平常每天有多少资金成交。它可以帮助判断：买卖一笔持仓，会不会明显影响价格。
+  case:
+    en: "Take a stock that trades <shares:.0f> million shares at <price:.0f> dollars on one day and <more:.0f> million at <second:.0f> on the next."
+    zh: "假设某只股票第一天以 <price:.0f> 美元成交 <shares:.0f> 百万股，第二天以 <second:.0f> 美元成交 <more:.0f> 百万股。"
+  where:
+    en: "Let $Q_t$ be the money traded on day $t$, in millions of dollars. The mean over $n$ days is:"
+    zh: "记第 $t$ 日的成交额为 $Q_t$，单位为百万美元。$n$ 个交易日的均值为："
+  formula: "\\bar Q = \\frac{1}{n} \\sum_{t=1}^{n} Q_t"
+  worked: "\\bar Q = \\frac{<first:.0f> + <last:.0f>}{2} = <mean:.1f>"
+  reads:
+    en: >-
+      A position worth more than a small part of a day's trading takes several days to sell. Results and index
+      changes bring days of heavy trading that lift the mean, so do not expect it every day.
+    zh: >-
+      如果持仓金额占日均成交额的比例较高，往往需要几天才能卖出。
+      财报发布和指数调整会带来成交放大的日子，抬高均值，因此不能指望每天都有这么多成交。
+
+daily-correlation:
+  given: {first: [1.0, -2.0, 1.5, -0.5], second: [0.4, -1.1, 0.8, -0.1]}
+  works:
+    both: products(first, second)
+    one: products(first, first)
+    two: products(second, second)
+    rho: both / root(one * two)
+  says:
+    en: >-
+      Correlation tells you how closely two things move together, from -1 to 1. At 1 they rise and fall in
+      step, at 0 one says nothing about the other, and at -1 they move in opposite directions.
+    zh: >-
+      相关系数衡量两者同步变动的程度，取值在 -1 到 1 之间。
+      等于 1 表示完全同步，等于 0 表示彼此没有关系，等于 -1 表示方向相反。
+  case:
+    en: "Take two stocks over four days. One moved 1%, -2%, 1.5% and -0.5%, the other 0.4%, -1.1%, 0.8% and -0.1%."
+    zh: "假设两只股票四个交易日的涨跌分别为 1%、-2%、1.5%、-0.5% 和 0.4%、-1.1%、0.8%、-0.1%。"
+  where:
+    en: "Let $S_{12}$ be the sum of the products of both returns, each less its mean, and $S_{11}$ and $S_{22}$ the same sums for each stock alone. The correlation is:"
+    zh: "两者的收益率各减去均值后，记乘积之和为 $S_{12}$，各自的平方和为 $S_{11}$ 和 $S_{22}$。相关系数为："
+  formula: "\\hat\\rho = \\frac{S_{12}}{\\sqrt{S_{11} S_{22}}}"
+  worked: "\\hat\\rho = \\frac{<both:.2f>}{\\sqrt{<one:.2f> \\times <two:.2f>}} = <rho:.2f>"
+  then:
+    en: "The second stock moved only half as much, and the correlation is still near 1. It measures how alike the moves are, not how large."
+    zh: "第二只股票的波动只有第一只的一半左右，相关系数仍接近 1。它衡量的是变动是否同步，不是幅度。"
+  reads:
+    en: >-
+      Holdings with a high correlation protect each other little. It does not say that one causes the other. A
+      single extreme day can carry the figure, and correlations rise when markets fall.
+    zh: >-
+      相关系数较高的持仓，彼此的分散作用很小。它不说明因果关系。
+      单独一个极端交易日就可能左右结果，而且市场下跌时相关性往往上升。
+
+slopes-over-time:
+  given: {market: 1.2, sector: 0.6, day: 1.0, own: 2.0}
+  works:
+    expected: market * day + sector * own
+  says:
+    en: >-
+      A stock moves with the market, with its industry and for reasons of its own. This splits its daily moves
+      among them, and says how sure each part is.
+    zh: >-
+      股票的涨跌一部分来自大盘，一部分来自行业，其余来自自身。
+      这种方法把日波动分解到各个来源，并说明每一部分的估计有多可靠。
+  case:
+    en: "Take a stock with a slope of <market:.1f> on the market and <sector:.1f> on its industry. One day the market rises by <day:.0f>% and the industry by <own:.0f>%."
+    zh: "假设某只股票对大盘的斜率为 <market:.1f>，对行业的斜率为 <sector:.1f>。某一天大盘上涨 <day:.0f>%，行业上涨 <own:.0f>%。"
+  where:
+    en: "Let $\\hat\\beta_1$ and $\\hat\\beta_2$ be the slopes and $x_1$ and $x_2$ the two moves. The move expected of the stock is:"
+    zh: "记两个斜率为 $\\hat\\beta_1$ 和 $\\hat\\beta_2$，大盘和行业的涨幅为 $x_1$ 和 $x_2$。这只股票的预期涨幅为："
+  formula: "\\hat r = \\hat\\beta_1 x_1 + \\hat\\beta_2 x_2"
+  worked: "\\hat r = <market:.1f> \\times <day:.0f>\\% + <sector:.1f> \\times <own:.0f>\\% = <expected:.1f>\\%"
+  then:
+    en: "What it moves beyond that is its own."
+    zh: "超出的部分来自它自身。"
+  reads:
+    en: >-
+      The share explained says how much of the daily movement comes from the market and the industry. A slope
+      is worth reading only when it is well over twice its standard error. The market and an industry often
+      move together, so their two slopes can shift between them.
+    zh: >-
+      解释比例说明日波动中有多少来自大盘和行业。斜率明显大于标准误的两倍时，才值得解读。
+      大盘与行业常常同步变动，因此两者的斜率可能此消彼长。
+  real:
+    en: "In the [example workspace](../../ask/moves-with.md), the S&P 500 explains 4.5% of ExxonMobil's daily movement, and the energy industry a further 66.8%."
+    zh: "在[示例工作区](../../ask/moves-with.md)中，标普 500 解释了埃克森美孚日波动的 4.5%，能源行业再增加 66.8%。"
+
+factor-tilts:
+  given: {first: 0.9, second: 0.6, big: 0.7, small: 0.3, usual: 0.5}
+  works:
+    mean: big * first + small * second
+    tilt: mean - usual
+  says:
+    en: >-
+      Picking stocks by one measure often picks another along with it. This shows whether your holdings lean
+      toward past winners, recent losers, volatile stocks or heavily traded ones, compared with the list they
+      came from.
+    zh: >-
+      按某项指标选股，往往会连带选中另一种特征。这里显示：与原股票池相比，
+      你的持仓是否偏向过去涨幅大、近期下跌、波动较高或成交活跃的股票。
+  case:
+    en: "Take a portfolio with <big:.0%> in a stock placed at <first:.1f> on momentum within its industry, and <small:.0%> in one placed at <second:.1f>. The mean of the list is <usual:.1f>."
+    zh: "假设某组合有 <big:.0%> 投资于行业内动量位置为 <first:.1f> 的股票，<small:.0%> 投资于位置为 <second:.1f> 的股票。股票池的均值为 <usual:.1f>。"
+  where:
+    en: "Let $w_i$ be the weights, $g_i$ the places from 0 to 1, and $\\bar g$ the mean of the list. The tilt is:"
+    zh: "记权重为 $w_i$，位置为 $g_i$，取值在 0 到 1 之间，股票池均值为 $\\bar g$。偏离为："
+  formula: "\\delta = \\sum_i w_i\\, g_i - \\bar g"
+  worked: "\\delta = <big:.1f> \\times <first:.1f> + <small:.1f> \\times <second:.1f> - <usual:.1f> = <tilt:.2f>"
+  reads:
+    en: >-
+      Near zero, the holdings are like the list. A clear tilt is no fault if you meant it. If you did not, part
+      of the result may come from it and not from your idea.
+    zh: >-
+      接近零，说明持仓与股票池相似。如果偏离是有意为之，并不是问题。
+      如果不是，那么部分收益可能来自这种偏离，而不是你的想法。
+
+principal-directions:
+  given: {first: 0.8, second: 0.2}
+  works:
+    count: 1 / (first ** 2 + second ** 2)
+  says:
+    en: >-
+      Many holdings often move along a few common lines, such as the whole market or one industry. This counts
+      how many separate directions the risk of a portfolio really has.
+    zh: >-
+      持仓虽多，涨跌却往往只沿着几个共同方向，例如整个大盘或某个行业。
+      这个数值说明组合的风险实际上分散在几个独立的方向上。
+  case:
+    en: "Take a portfolio with <first:.0%> of its variance along one direction and <second:.0%> along another."
+    zh: "假设某组合的方差有 <first:.0%> 来自一个方向，<second:.0%> 来自另一个方向。"
+  where:
+    en: "Let $P_g$ be the share of direction $g$ in the variance. The effective number of directions is:"
+    zh: "记方向 $g$ 占方差的比例为 $P_g$。等效方向数为："
+  formula: "N_{\\mathrm{eff}} = \\frac{1}{\\sum_g P_g^2}"
+  worked: "N_{\\mathrm{eff}} = \\frac{1}{<first:.1f>^2 + <second:.1f>^2} = <count:.2f>"
+  then:
+    en: "Two directions of equal weight would give 2."
+    zh: "如果两个方向各占一半，结果为 2。"
+  reads:
+    en: >-
+      Close to 1 means that one force, usually the market, drives nearly everything. That is normal for a
+      portfolio of stocks alone. Compare the two halves of the history to see whether it has changed.
+    zh: >-
+      接近 1，说明几乎全部风险来自同一个因素，通常是大盘。只持有股票的组合大多如此。
+      可以比较历史前后两半，看它是否发生了变化。
+  real:
+    en: "In the example workspace, the portfolio of <book_companies:.0f> companies has <book_directions:.2f> effective directions. The largest accounts for <book_first_direction:.0f>% of its variance."
+    zh: "示例工作区中，持有 <book_companies:.0f> 家公司的组合，等效方向数为 <book_directions:.2f>，最大的一个方向占方差的 <book_first_direction:.0f>%。"
+
+correlation-groups:
+  given: {ties: [0.5, 0.3, 0.6, 0.4], least: 0.4}
+  works:
+    mean: average(ties)
+  says:
+    en: >-
+      This gathers the holdings that have moved together, whatever their industry label says. A large group is
+      one bet, even when it holds many names.
+    zh: >-
+      这种方法把走势相近的持仓归为一组，不管它们标注为什么行业。一个大组里的股票再多，也相当于同一项押注。
+  case:
+    en: "Take two groups of two stocks each. The four correlations between them are 0.5, 0.3, 0.6 and 0.4."
+    zh: "假设有两组股票，每组两只。两组之间的四个相关系数为 0.5、0.3、0.6 和 0.4。"
+  where:
+    en: "Let $\\hat\\rho_{ij}$ be the correlation of stock $i$ in one group with stock $j$ in the other. The mean between the groups is:"
+    zh: "记一组中的股票 $i$ 与另一组中的股票 $j$ 的相关系数为 $\\hat\\rho_{ij}$。两组之间的均值为："
+  formula: "\\bar\\rho = \\frac{1}{|g|\\,|h|} \\sum_{i \\in g} \\sum_{j \\in h} \\hat\\rho_{ij}"
+  worked: "\\bar\\rho = \\frac{0.5 + 0.3 + 0.6 + 0.4}{2 \\times 2} = <mean:.2f>"
+  then:
+    en: "That is above <least:.1f>, so the two groups become one."
+    zh: "结果高于 <least:.1f>，因此两组合并为一组。"
+  reads:
+    en: >-
+      Look at the share of risk of each group and at the industries in it. A group that crosses industries
+      shows a link the labels hide. Groups come from the last year alone and can change.
+    zh: >-
+      关注每组的风险占比，以及其中包含哪些行业。跨行业的分组揭示了行业标签看不出的联系。
+      分组只依据最近一年的数据，今后可能改变。
+  real:
+    en: "In the example workspace, the largest group holds <group_names:.0f> companies. It has <group_weight:.1f>% of the money and <group_share:.1f>% of the risk."
+    zh: "示例工作区中，风险最大的一组有 <group_names:.0f> 家公司，占组合权重的 <group_weight:.1f>%，承担了 <group_share:.1f>% 的风险。"
+
+when-the-market-falls:
+  given: {days: [-3.0, -1.0, -2.0, 0.5, -1.5]}
+  works:
+    mean: average(days)
+    error: deviation(days) / root(len(days))
+  says:
+    en: >-
+      A stock can look calm for years and still fall hard on the days that matter. This takes only the days on
+      which the market did worst, and shows what the stock did on them.
+    zh: >-
+      有的股票多年来看似平稳，却在最关键的日子里大跌。这里只取大盘表现最差的交易日，看这只股票当天如何。
+  case:
+    en: "Take the five worst days of the market in a sample of a hundred. On them a stock moved -3%, -1%, -2%, 0.5% and -1.5%."
+    zh: "假设在一百个交易日中取大盘最差的五天，某只股票当天的涨跌为 -3%、-1%、-2%、0.5% 和 -1.5%。"
+  where:
+    en: "Let $r_{(j)}$ be the stock's return on the $j$-th worst day of the market and $K$ the number of days. The mean is:"
+    zh: "记这只股票在大盘第 $j$ 差的交易日的收益率为 $r_{(j)}$，天数为 $K$。均值为："
+  formula: "\\bar r_K = \\frac{1}{K} \\sum_{j=1}^{K} r_{(j)}"
+  worked: "\\bar r_K = \\frac{-3 - 1 - 2 + 0.5 - 1.5}{5}\\% = <mean:.1f>\\%"
+  then:
+    en: "The standard error is <error:.1f> points, so five days give only a rough idea."
+    zh: "标准误为 <error:.1f> 个百分点，因此五天只能给出粗略的印象。"
+  reads:
+    en: >-
+      Compare it with the market's own mean on the same days. A stock that falls less gives some protection. A
+      calm sample has mild worst days, and says little about a crash.
+    zh: >-
+      与大盘在同一批交易日的均值比较。跌得更少的股票能提供一定保护。
+      如果样本期行情平稳，最差的日子也不算严重，对暴跌的参考价值有限。
+  real:
+    en: "In the [example workspace](../../ask/moves-with.md), ExxonMobil returned 0.1% on average on the 13 worst days of the S&P 500, which itself lost 2.3%."
+    zh: "在[示例工作区](../../ask/moves-with.md)中，标普 500 跌幅最大的 13 个交易日平均下跌 2.3%，埃克森美孚同期平均收益率为 +0.1%。"
+
+lead-and-lag:
+  given: {slope: 0.06, error: 0.025, sessions: 1260, names: 3}
+  works:
+    t: slope / error
+    pairs: names * (names - 1)
+    alone: bar(2, 21 * sessions)
+    cutoff: bar(2 * pairs, 21 * sessions)
+  says:
+    en: >-
+      Does one stock move first and another follow the day after? This tests every pair, in both orders, after
+      allowing for what the second stock and the market did on the first day.
+    zh: >-
+      是否有一只股票先动，另一只在次日跟随？这项检验对每一对股票按两种先后顺序分别检验，
+      并先扣除第二只股票自身和大盘当天的变动。
+  case:
+    en: "Take <names:.0f> stocks, which make <pairs:.0f> ordered pairs. In one of them, a move of 1% in the first is followed by <slope:.2f>% in the second, with a standard error of <error:.3f>."
+    zh: "假设有 <names:.0f> 只股票，构成 <pairs:.0f> 个有序股票对。其中一对，第一只变动 1% 后，第二只次日平均变动 <slope:.2f>%，标准误为 <error:.3f>。"
+  where:
+    en: "Let $\\hat\\beta$ be the slope and $\\widehat{\\mathrm{se}}(\\hat\\beta)$ its standard error. The t value is:"
+    zh: "记斜率为 $\\hat\\beta$，标准误为 $\\widehat{\\mathrm{se}}(\\hat\\beta)$。t 值为："
+  formula: "T = \\frac{\\hat\\beta}{\\widehat{\\mathrm{se}}(\\hat\\beta)}"
+  worked: "T = \\frac{<slope:.2f>}{<error:.3f>} = <t:.1f>"
+  then:
+    en: "For a single pair the threshold is about <alone:.2f>, and this would pass. For all <pairs:.0f> it is about <cutoff:.2f>, and it does not."
+    zh: "如果只检验这一对，临界值约为 <alone:.2f>，可以通过。计入全部 <pairs:.0f> 对后，临界值约为 <cutoff:.2f>，不能通过。"
+  reads:
+    en: >-
+      Even a significant lead is usually too small to pay for trading on it. A stock that trades seldom can
+      seem to follow only because its last price of the day is old.
+    zh: >-
+      即使结果显著，这种领先通常也不足以覆盖交易成本。
+      成交稀少的股票可能只是因为当天最后成交价较旧，才显得像在跟随。
+
+engle-granger:
+  given: {start: 8, kept: 0.95}
+  works:
+    half: log(0.5) / log(kept)
+    later: start * kept ** 20
+  picture: {kind: closing, of: [start, kept, half]}
+  names:
+    one: {en: "Gap between the two prices, day by day", zh: "两者的价差，逐日变化"}
+    two: {en: "Half-time: <half:.1f> trading days", zh: "半衰期：<half:.1f> 个交易日"}
+    mark: {en: "No gap", zh: "价差为零"}
+  says:
+    en: >-
+      Two companies in the same business often keep a steady ratio between their prices. This asks whether
+      the gap that opens between them tends to close again, or whether each simply goes its own way.
+    zh: >-
+      业务相似的两家公司，股价之间常常保持稳定的比例。
+      这项检验要回答的是：价格偏离这一比例后，价差是会重新收敛，还是两者各走各的。
+  case:
+    en: "Take two stocks whose prices have drifted <start:.0f>% away from their usual ratio. If <kept:.0%> of the gap is left after each day, it closes like this:"
+    zh: "假设两只股票的价格偏离通常的比例 <start:.0f>%。如果每过一天价差保留 <kept:.0%>，它会这样收敛："
+  where:
+    en: "Let $\\hat\\theta$ be the part of the gap left after a day. The time in which it halves is:"
+    zh: "记价差经过一天后保留的比例为 $\\hat\\theta$。缩小一半所需的时间为："
+  formula: "\\two{h} = \\frac{\\ln(1/2)}{\\ln \\hat\\theta}"
+  worked: "\\two{h} = \\frac{\\ln 0.5}{\\ln <kept:.2f>} = \\two{<half:.1f>}"
+  then:
+    en: "After twenty days, <later:.1f>% of the <start:.0f>% would be left."
+    zh: "二十个交易日后，<start:.0f>% 的价差还剩 <later:.1f>%。"
+  reads:
+    en: >-
+      Read the verdict first: only when all three tests agree that the gap returns does the half-time mean
+      anything. Then see whether the ratio held in the second half. Test enough pairs and some will seem to
+      return by chance, so choose the two before looking at their prices.
+    zh: >-
+      先看结论：只有三项检验都认为价差会收敛，半衰期才有意义。再看比例在后半段是否仍然成立。
+      检验的组合多了，总有一些会碰巧显得收敛，因此应在查看价格之前选定两个标的。
+  real:
+    en: "In the [example workspace](../../ask/price-gap.md), the ratio between Coca-Cola and Pepsi was fitted on the first five years and broke in the next. The gap was wide on 636 of the 1,258 trading days that followed."
+    zh: "在[示例工作区](../../ask/price-gap.md)中，可口可乐与百事的比例用前五年数据拟合，之后不再成立：后续 1,258 个交易日中，有 636 个的价差超过两倍标准差。"
+
+own-past-range:
+  given: {swing: 1.5, low: 1.2, high: 1.3}
+  works:
+    bottom: 100 * (exp(-swing * low / 100) - 1)
+    top: 100 * (exp(swing * high / 100) - 1)
+  says:
+    en: >-
+      This gives a range for tomorrow's return that should hold four days in five. It takes how much the stock
+      moves now, and how its own past moves were spread around that.
+    zh: >-
+      这种方法给出下一交易日收益率的区间，预期五天中有四天落在其中。
+      它结合了股票当前的波动幅度，以及自身历史涨跌的分布。
+  case:
+    en: "Take a stock with a volatility of <swing:.1f>% a day at present. One past day in ten fell by more than <low:.1f> times the volatility of its time, and one in ten rose by more than <high:.1f> times."
+    zh: "假设某只股票当前的单日波动率为 <swing:.1f>%。历史上有十分之一的日子，跌幅超过当时波动率的 <low:.1f> 倍；另有十分之一，涨幅超过 <high:.1f> 倍。"
+  where:
+    en: "Let $\\hat\\sigma$ be the volatility now and $\\hat Q$ the two past multiples, negative for a fall. Each end of the range is:"
+    zh: "记当前波动率为 $\\hat\\sigma$，历史上的两个倍数为 $\\hat Q$，下跌取负号。区间的两个端点为："
+  formula: "B = \\exp(\\hat\\sigma\\, \\hat Q) - 1"
+  worked: "e^{<swing:.1f>\\% \\times (-<low:.1f>)} - 1 = <bottom:.1f>\\% \\qquad e^{<swing:.1f>\\% \\times <high:.1f>} - 1 = <top:.1f>\\%"
+  reads:
+    en: >-
+      One day in five should fall outside, so a miss is no failure. The range says nothing about direction. It
+      does not know the calendar: on the day a company reports, the real range is wider.
+    zh: >-
+      预期五天中有一天落在区间之外，因此偶尔未命中并不代表失败。区间不预测方向。
+      它也不知道日程安排：公司发布财报当天，实际波动会更大。
+
+range-over-a-longer-span:
+  given: {swing: 1.5, days: 5, own: -1.1, normal: -1.28}
+  works:
+    kept: 1 / root(days)
+    other: 1 - kept
+    mixed: kept * own + other * normal
+    bottom: 100 * (exp(root(days) * swing * mixed / 100) - 1)
+  says:
+    en: >-
+      Over a week or a month, moves add up and partly cancel. The range grows with the square root of the time,
+      and its shape comes closer to the normal curve.
+    zh: >-
+      一周或一个月的涨跌会相互叠加，也会部分抵消。区间随时间的平方根变宽，形状逐渐接近正态分布。
+  case:
+    en: "Take a stock with a volatility of <swing:.1f>% a day and a range for the next <days:.0f> days. At the lower end, its own past gives <own:.2f> and the normal curve <normal:.2f>, both in units of volatility."
+    zh: "假设某只股票的单日波动率为 <swing:.1f>%，要估计未来 <days:.0f> 个交易日的区间。在下端，自身历史给出 <own:.2f>，正态分布给出 <normal:.2f>，均以波动率为单位。"
+  where:
+    en: "Let $h$ be the number of days. The weight on the stock's own past is $1/\\sqrt{h}$, and the rest goes to the normal curve:"
+    zh: "记天数为 $h$。自身历史的权重为 $1/\\sqrt{h}$，其余归于正态分布："
+  formula: "q = \\frac{1}{\\sqrt{h}}\\, \\hat Q + \\Big( 1 - \\frac{1}{\\sqrt{h}} \\Big) \\Phi^{-1}"
+  worked: "q = <kept:.2f> \\times (<own:.2f>) + <other:.2f> \\times (<normal:.2f>) = <mixed:.2f>"
+  then:
+    en: "Over <days:.0f> days, the lower end of the range is a return of <bottom:.1f>%."
+    zh: "未来 <days:.0f> 个交易日，区间下端对应的收益率为 <bottom:.1f>%。"
+  reads:
+    en: >-
+      The range is for the close on the last day; on the way there, the price can leave it and come back. The
+      further ahead, the wider it gets. It assumes that volatility stays as it is now.
+    zh: >-
+      区间针对最后一日的收盘价，途中价格可能超出后再回来。时间越远，区间越宽。计算时假定波动率保持当前水平。
+  real:
+    en: "In the [example workspace](../../ask/range.md), Apple's range for the following week ran from -3.6% to 3.9%."
+    zh: "在[示例工作区](../../ask/range.md)中，苹果未来一周的区间为 -3.6% 至 +3.9%。"
+
+ewma-volatility:
+  given: {before: 1.0, move: -4.0, kept: 0.94}
+  works:
+    variance: kept * before ** 2 + (1 - kept) * move ** 2
+    after: root(variance)
+  says:
+    en: >-
+      Volatility changes: wild days follow wild days, and calm ones calm. This estimate gives recent days more
+      weight than old ones, so it reacts within days when a storm begins.
+    zh: >-
+      波动率会变化：剧烈的日子往往接着剧烈的日子，平静的日子接着平静的日子。
+      这种估计对近期给予更大的权重，因此行情突变时，几天之内就会有反应。
+  case:
+    en: "Take a stock with an estimated volatility of <before:.0f>% a day. Then it falls by 4% in one day."
+    zh: "假设某只股票的单日波动率估计为 <before:.0f>%，随后某一天下跌 4%。"
+  where:
+    en: "Let $\\hat\\sigma_t$ be the estimate before the day, $\\ell_t$ the return of the day and $\\lambda$ = <kept:.2f> the part of the old estimate that is kept:"
+    zh: "记当日之前的估计值为 $\\hat\\sigma_t$，当日收益率为 $\\ell_t$，保留旧估计的比例为 $\\lambda$ = <kept:.2f>："
+  formula: "\\hat\\sigma_{t+1}^2 = \\lambda\\, \\hat\\sigma_t^2 + (1 - \\lambda)\\, \\ell_t^2"
+  worked: "\\hat\\sigma_{t+1}^2 = <kept:.2f> \\times 1^2 + 0.06 \\times 4^2 = <variance:.2f>"
+  then:
+    en: "The new estimate is the root of that, <after:.2f>% a day. If calm returns, it fades back."
+    zh: "取平方根，新的估计值为每日 <after:.2f>%。如果行情恢复平静，它会逐渐回落。"
+  reads:
+    en: >-
+      Compare it with the volatility of the whole year. Far above it, the stock is in a rough stretch now. The
+      first large move after a calm time always finds this estimate too low.
+    zh: >-
+      与全年波动率比较。如果明显更高，说明股票正处于剧烈波动时期。平静之后的第一次大幅变动，总是超出这一估计。
+
+coverage-of-past-ranges:
+  given: {held: 41, spans: 50, meant: 80}
+  works:
+    share: 100 * held / spans
+    due: meant / 100 * spans
+  says:
+    en: >-
+      A range that claims to hold eight times in ten can be checked: go back, work it out with what was known
+      then, and count how often it held.
+    zh: >-
+      如果一个区间声称十次中有八次命中，就可以检验：回到过去，只用当时已知的数据估计区间，再统计实际命中多少次。
+  case:
+    en: "Take a stock with <spans:.0f> past weeks. The range was meant to hold in <meant:.0f>% of them, and the price ended inside it in <held:.0f>."
+    zh: "假设某只股票有 <spans:.0f> 个过去的星期可供检验，区间的目标命中率为 <meant:.0f>%，实际有 <held:.0f> 周落在区间以内。"
+  where:
+    en: "Let $K$ be the number of periods. The share that held is:"
+    zh: "记区间数为 $K$。命中率为："
+  formula: "\\hat p = \\frac{\\text{held}}{K}"
+  worked: "\\hat p = \\frac{<held:.0f>}{<spans:.0f>} = <share:.0f>\\%"
+  then:
+    en: "About <due:.0f> were due, so the method did well for this stock."
+    zh: "预期约为 <due:.0f> 周，说明这种方法在这只股票上表现良好。"
+  reads:
+    en: >-
+      A share far below the aim means that the ranges were too narrow. Far above it, they were too wide to be of
+      use. With few periods, such as months, a single one moves the share by several points.
+    zh: >-
+      命中率远低于目标，说明区间过窄；远高于目标，说明区间过宽，用处不大。
+      区间数较少时，例如按月检验，单独一次就会使命中率变动几个百分点。
+  real:
+    en: "In the [example workspace](../../ask/range.md), Apple's weekly ranges held in 345 of 439 past weeks, or 79%."
+    zh: "在[示例工作区](../../ask/range.md)中，苹果的周度区间在过去 439 周中命中 345 周，即 79%。"
+
+traded-value-range:
+  given: {level: 200, low: 0.3, high: 0.4}
+  works:
+    bottom: level * exp(-low)
+    top: level * exp(high)
+  says:
+    en: >-
+      How much of this stock will change hands over the next days? The answer is a range, worked out from the
+      level of trading now and how far past periods strayed from theirs.
+    zh: >-
+      这只股票未来几天会有多少资金成交？回答是一个区间，根据当前的成交水平和历史上偏离该水平的程度得出。
+  case:
+    en: "Take a stock that trades about <level:.0f> million dollars a day at present. In the past, one period in ten came out <low:.1f> below its level or lower, and one in ten <high:.1f> above it or higher, in logarithms."
+    zh: "假设某只股票目前每天约成交 <level:.0f> 百万美元。历史上有十分之一的区间比当时水平低 <low:.1f> 或更多，十分之一高 <high:.1f> 或更多，均以对数表示。"
+  where:
+    en: "Let $G$ be the level now and $\\hat Q$ the two past errors. Each end of the range is:"
+    zh: "记当前水平为 $G$，历史上的两个误差为 $\\hat Q$。区间的两个端点为："
+  formula: "B = G\\, e^{\\hat Q}"
+  worked: "<level:.0f> \\times e^{-<low:.1f>} = <bottom:.0f> \\qquad <level:.0f> \\times e^{<high:.1f>} = <top:.0f>"
+  reads:
+    en: >-
+      Use the lower end when you plan how fast to sell. Trading swells around company results and index changes
+      and thins out around holidays, and the range does not know when those come.
+    zh: >-
+      计划卖出速度时，应参考区间下端。财报发布和指数调整前后成交会放大，节假日前后会减少，而区间并不知道这些日期。
+
+chance-score:
+  given: {first: 0.7, second: 0.5}
+  works:
+    good: (1 - first) ** 2
+    bad: first ** 2
+    even: second ** 2
+  says:
+    en: >-
+      Before a test, you or your agent can say how likely it is to succeed. This score compares the statement
+      with what happened. Zero is perfect, and one is as wrong as possible.
+    zh: >-
+      检验之前，你或智能体可以先说出成功的概率。这项评分把事先的说法与实际结果比较，零分最好，一分最差。
+  case:
+    en: "Take a statement that a strategy will lead its list with a probability of <first:.0%>. It does lead."
+    zh: "假设事先认为某策略有 <first:.0%> 的概率领先股票池，结果确实领先。"
+  where:
+    en: "Let $p$ be the probability stated and $o$ the outcome, 1 if it came true and 0 if not. The score is:"
+    zh: "记事先给出的概率为 $p$，结果为 $o$，发生取 1，未发生取 0。得分为："
+  formula: "B = (p - o)^2"
+  worked: "B = (<first:.1f> - 1)^2 = <good:.2f>"
+  then:
+    en: "Had it not led, the score would be <bad:.2f>. Saying <second:.0%> every time always gives <even:.2f>."
+    zh: "如果没有领先，得分为 <bad:.2f>。每次都说 <second:.0%>，得分总是 <even:.2f>。"
+  reads:
+    en: >-
+      Judge the mean over many statements. Below 0.25, they were better than always saying 50%. A single score
+      means little, since even a good statement of 70% is wrong three times in ten.
+    zh: >-
+      要看多次预测的平均分。低于 0.25，说明比每次都说 50% 更准。
+      单独一次得分说明不了什么，因为准确的 70% 预测，十次中也会有三次落空。
+
+condition-against-its-like:
+  given: {met: 1.4, rest: 0.9, error: 0.3, sessions: 1260}
+  works:
+    gap: met - rest
+    t: gap / error
+    cutoff: bar(2, sessions)
+    least: (cutoff + quantile(0.8)) * error
+  says:
+    en: >-
+      Do stocks do better after some event, such as a new high? To answer, they must be compared with other
+      stocks on the same days, since the whole market may have risen.
+    zh: >-
+      股票在某种情况之后会表现更好吗，例如创出新高之后？要回答这个问题，必须与同一天的其他股票比较，
+      因为可能只是整个市场都在上涨。
+  case:
+    en: "Take a condition tested over five years. Stocks that met it returned <met:.1f>% over the month that followed, and the others <rest:.1f>%. The standard error of the difference is <error:.1f> points."
+    zh: "假设某个条件检验了五年。满足条件的股票之后一个月平均收益 <met:.1f>%，其余股票为 <rest:.1f>%，差异的标准误为 <error:.1f> 个百分点。"
+  where:
+    en: "Let $\\bar d$ be the mean difference and $\\widehat{\\mathrm{se}}(\\bar d)$ its standard error. The t value is:"
+    zh: "记平均差异为 $\\bar d$，标准误为 $\\widehat{\\mathrm{se}}(\\bar d)$。t 值为："
+  formula: "T = \\frac{\\bar d}{\\widehat{\\mathrm{se}}(\\bar d)}"
+  worked: "T = \\frac{<met:.1f> - <rest:.1f>}{<error:.1f>} = <t:.2f>"
+  then:
+    en: "The threshold is <cutoff:.2f>, so the difference may be chance. The test would reliably find only a difference of <least:.1f> points or more."
+    zh: "临界值为 <cutoff:.2f>，因此差异可能出于偶然。这项检验只有在差异达到 <least:.1f> 个百分点时，才能较可靠地识别出来。"
+  reads:
+    en: >-
+      Not significant does not mean no effect; look at the smallest difference the test could have found. A
+      significant one may come from another trait of the stocks that met the condition, such as their size.
+    zh: >-
+      不显著不等于没有影响，还要看检验能识别的最小差异是多少。
+      结果显著时，也可能是因为满足条件的股票具有其他共同特征，例如规模。

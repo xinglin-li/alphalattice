@@ -26,9 +26,58 @@
   "zh": "平均秩相关系数或首尾两组的平均收益差是否显著偏离零。"
  },
  "how": {
-  "en": "Divide the sample mean by its Newey–West standard error. Use the larger of the holding period minus one and the lag from the Newey–West rule, capped at the sample size minus one. Compute the two-sided p-value from the standard normal distribution.",
-  "zh": "将样本均值除以 Newey–West 稳健标准误。滞后阶数取持有期减一与 Newey–West 规则给出值中的较大者，上限为样本量减一。按标准正态分布计算双侧 p 值。"
+  "en": "The mean divided by a standard error that allows for returns whose days overlap.",
+  "zh": "用均值除以标准误，标准误已考虑收益区间相互重叠的影响。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Newey–West standard error",
+    "zh": "Newey–West 标准误"
+   },
+   "tex": "\\hat\\gamma_j = \\frac{1}{n} \\sum_{t=j+1}^{n} (x_t - \\bar x)(x_{t-j} - \\bar x), \\qquad \\widehat{\\mathrm{se}}(\\bar x) = \\sqrt{\\frac{1}{n} \\Big( \\hat\\gamma_0 + 2 \\sum_{j=1}^{q} \\big( 1 - \\tfrac{j}{q+1} \\big) \\hat\\gamma_j \\Big)}",
+   "where": {
+    "en": "$x_t$ is the daily figure tested, such as a rank correlation, and $\\bar x$ its mean over $n$ days. $\\hat\\gamma_j$ is the covariance of values $j$ days apart, up to $q$ days. $\\widehat{{\\mathrm{{se}}}}(\\bar x)$ is the standard error of the mean; the weights fall in a straight line, so that the variance cannot be negative.",
+    "zh": "$x_t$ 为被检验的每日数值，例如秩相关系数，$\\bar x$ 为其 $n$ 个交易日的均值。$\\hat\\gamma_j$ 为相隔 $j$ 日的自协方差，最多取到 $q$ 日。$\\widehat{{\\mathrm{{se}}}}(\\bar x)$ 为均值的标准误，权重线性递减，以保证方差不为负。"
+   },
+   "source": "newey87"
+  },
+  {
+   "gives": {
+    "en": "Lag",
+    "zh": "滞后期数"
+   },
+   "tex": "q = \\min\\left\\{ n - 1,\\ \\max\\{ h - 1,\\ q_n \\} \\right\\}, \\qquad q_n = \\left\\lfloor 4 \\left( \\tfrac{n}{100} \\right)^{2/9} \\right\\rfloor",
+   "where": {
+    "en": "$h$ is the number of days each return covers. Neighboring returns share days, so the lag $q$ is at least $h - 1$. $q_n$ is the rule of Newey and West (1994) for a sample of $n$ days.",
+    "zh": "$h$ 为每个收益率所覆盖的交易日数。相邻收益率共用部分交易日，所以滞后期数 $q$ 不小于 $h - 1$。$q_n$ 为 Newey 和 West (1994) 对 $n$ 个交易日给出的经验规则。"
+   },
+   "source": "newey94"
+  },
+  {
+   "gives": {
+    "en": "Hypotheses",
+    "zh": "原假设与备择假设"
+   },
+   "tex": "H_0:\\ \\mathbb{E}[x_t] = 0, \\qquad H_1:\\ \\mathbb{E}[x_t] \\ne 0",
+   "where": {
+    "en": "The null hypothesis $H_0$ says that the expected value of $x_t$ is zero, and the alternative $H_1$ that it is not.",
+    "zh": "原假设 $H_0$ 认为 $x_t$ 的期望为零，备择假设 $H_1$ 认为不为零。"
+   },
+   "states": true
+  },
+  {
+   "gives": {
+    "en": "Statistic and p-value",
+    "zh": "检验统计量与 p 值"
+   },
+   "tex": "T = \\frac{\\bar x}{\\widehat{\\mathrm{se}}(\\bar x)}, \\qquad p = 2\\, \\big( 1 - \\Phi(|T|) \\big)",
+   "where": {
+    "en": "$T$ is the test statistic, with the standard error of (1). Under $H_0$ it is close to a standard normal in a large sample, with distribution function $\\Phi$. $p$ is the probability of a value at least as far from zero.",
+    "zh": "$T$ 为检验统计量，标准误按 (1) 计算。$H_0$ 成立且样本足够大时，它近似服从标准正态分布，$\\Phi$ 为其分布函数。$p$ 为出现同样偏离或更大偏离的概率。"
+   }
+  }
+ ],
  "numbers": {},
  "sources": [
   "newey87",

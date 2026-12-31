@@ -1,0 +1,25 @@
+# One meaning a symbol, on every page of the methods. `said` is what a record's English words may call
+# it where they name it: a record that calls it something else is refused, and so is a formula with a
+# symbol that neither this file nor the record's own words explain.
+- {tex: "r_{i,t}", base: r, en: "Simple return of asset $i$ on day $t$", zh: "资产 $i$ 第 $t$ 日的简单收益率", said: "return"}
+- {tex: "\\ell_t", base: "\\ell", en: "Log return on day $t$", zh: "第 $t$ 日的对数收益率", said: "log return"}
+- {tex: "w_i", base: w, en: "Weight of asset $i$ in the portfolio", zh: "资产 $i$ 在组合中的权重", said: "weight"}
+- {tex: "V_t", base: V, en: "Value of the portfolio at the close of day $t$", zh: "第 $t$ 日收盘时的组合价值", said: "value"}
+- {tex: "n", base: n, en: "Number of trading days in the sample", zh: "样本中的交易日数", said: "day|session|return"}
+- {tex: "A", base: A, en: "Trading days in a year, 252", zh: "全年交易日数，取 252", said: "trading days in a year"}
+- {tex: "\\bar x", base: "\\bar", en: "Sample mean of $x$", zh: "$x$ 的样本均值", said: "mean"}
+- {tex: "\\hat\\theta", base: "\\hat", en: "Estimate of $\\theta$ from the sample", zh: "由样本得到的 $\\theta$ 的估计值", said: "estimate"}
+- {tex: "s", base: s, en: "Sample standard deviation, with divisor $n-1$", zh: "样本标准差，除数为 $n-1$", said: "standard deviation"}
+- {tex: "\\sigma", base: "\\sigma", en: "Volatility", zh: "波动率", said: "volatilit"}
+- {tex: "\\Sigma", base: "\\Sigma", en: "Covariance matrix of returns", zh: "收益率的协方差矩阵", said: "covariance matrix"}
+- {tex: "\\beta", base: "\\beta", en: "Slope of a regression, such as beta to the index", zh: "回归斜率，例如相对指数的贝塔", said: "beta|slope|weight"}
+- {tex: "\\widehat{\\mathrm{se}}(\\cdot)", base: se, en: "Estimated standard error", zh: "估计的标准误", said: "standard error"}
+- {tex: "b", base: b, en: "Block length, in trading days", zh: "区块长度，以交易日计", said: "block"}
+- {tex: "m", base: m, en: "Number of tests", zh: "检验次数", said: "test|tries"}
+- {tex: "\\alpha", base: "\\alpha", en: "Level of a test", zh: "检验的显著性水平", said: "probability|level|rate"}
+- {tex: "\\nu", base: "\\nu", en: "Degrees of freedom", zh: "自由度", said: "degrees of freedom"}
+- {tex: "c_m", base: c, en: "Threshold after $m$ tests", zh: "检验 $m$ 次后的临界值", said: "threshold"}
+- {tex: "T", base: T, en: "Test statistic", zh: "检验统计量", said: "statistic|exceeds the threshold"}
+- {tex: "H_0,\\ H_1", base: H, en: "Null and alternative hypotheses", zh: "原假设与备择假设", said: "hypothes|alternative"}
+- {tex: "\\mathbb{E}[x]", base: E, en: "Expected value of $x$", zh: "$x$ 的期望", said: "expected"}
+- {tex: "F^{-1}", base: F, en: "Quantile function of a distribution", zh: "分布的分位数函数", said: "distribution"}

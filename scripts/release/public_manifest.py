@@ -431,8 +431,11 @@ RULES = [
             "docs/index.md",
             "docs/generate_reference.py",
             "docs/check_data_sources.py",
+            "docs/drawing.py",
             "docs/reference_hooks.py",
             "docs/verify_reference.py",
+            "docs/boxes.cjs",
+            "docs/pictures.cjs",
             "mkdocs.yml",
         ],
         "reason": (

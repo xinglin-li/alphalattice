@@ -26,20 +26,32 @@
   "zh": "日均值的估计标准误。"
  },
  "how": {
-  "en": "Start a block of {together} sessions on each trading day, wrapping back to the start of the sample as needed. Divide the sample length by the block length to get the effective block count. Divide the standard deviation of the block means by the square root of this count. For forward returns, use {run} times the holding period if that gives a longer block.",
-  "zh": "从每个交易日开始取连续 {together} 个交易日，到样本末尾后接回首日。用样本天数除以区块长度，得到样本相当于多少个区块。将区块均值的标准差除以该数的平方根。检验后续收益时，若持有期的 {run} 倍更长，就用该长度划分区块。"
+  "en": "The sample is cut into every run of {together} consecutive trading days, and the error is worked out from how far the means of those runs spread. When forward returns are tested, a block is at least {run} times the holding period.",
+  "zh": "把样本切成每一段连续 {together} 个交易日，根据各段均值的分散程度计算误差。检验后续收益时，区块长度不短于持有期的 {run} 倍。"
  },
  "formulas": [
+  {
+   "gives": {
+    "en": "Means of the sample and of its blocks",
+    "zh": "样本均值与区块均值"
+   },
+   "tex": "\\bar x = \\frac{1}{n} \\sum_{t=1}^{n} x_t, \\qquad \\bar x_i = \\frac{1}{b} \\sum_{j=0}^{b-1} x_{i+j}",
+   "where": {
+    "en": "$x_t$ is the observation on day $t$, $\\bar x$ the mean of all $n$ days and $\\bar x_i$ the mean of the block of $b$ days that starts on day $i$. A block that runs past the last day goes on from the first.",
+    "zh": "$x_t$ 为第 $t$ 日的观测值，$\\bar x$ 为全部 $n$ 个交易日的均值，$\\bar x_i$ 为从第 $i$ 日起连续 $b$ 个交易日的区块均值。区块超出样本末尾时，从首日接续。"
+   }
+  },
   {
    "gives": {
     "en": "Standard error of the mean",
     "zh": "均值的标准误"
    },
-   "tex": "\\mathrm{se} = \\sqrt{\\frac{b}{n} \\cdot \\frac{1}{n} \\sum_{i=1}^{n} \\left(\\bar{x}_i - \\bar{x}\\right)^2}",
+   "tex": "\\widehat{\\mathrm{se}}(\\bar x) = \\sqrt{\\frac{b}{n} \\cdot \\frac{1}{n} \\sum_{i=1}^{n} (\\bar x_i - \\bar x)^2}",
    "where": {
-    "en": "$\\bar x$ is the mean over $n$ sessions. The block mean $\\bar x_i$ covers $b$ sessions starting on day $i$, wrapping from the last day back to the first.",
-    "zh": "$\\bar x$ 为 $n$ 个交易日的均值。$\\bar x_i$ 为从第 $i$ 日起连续 $b$ 个交易日的均值，超过样本末尾时接回首日。"
-   }
+    "en": "$\\widehat{{\\mathrm{{se}}}}(\\bar x)$ is the standard error of the mean. The second factor is the variance of the $n$ block means in (1), and $n/b$ is the number of blocks the sample holds. Künsch (1989) lets no block run past the end of the sample; wrapping gives each day equal weight.",
+    "zh": "$\\widehat{{\\mathrm{{se}}}}(\\bar x)$ 为均值的标准误。根号内第二个因子是 (1) 中 $n$ 个区块均值的方差，$n/b$ 为样本包含的区块数。Künsch (1989) 的区块不超出样本末尾；这里首尾相接，使每个交易日权重相同。"
+   },
+   "source": "kunsch"
   }
  ],
  "numbers": {

@@ -28,9 +28,23 @@
   "zh": "下一个交易日收益率的估计区间。"
  },
  "how": {
-  "en": "Divide each of the last {tail} daily log returns by the volatility known at the previous close. Take the {low:.0%} and {high:.0%} quantiles, multiply each by current volatility and convert the bounds to simple returns.",
-  "zh": "将最近 {tail} 个交易日的对数收益率分别除以前一日收盘时已知的波动率。取 {low:.0%} 和 {high:.0%} 分位数，分别乘以当前波动率，再换算成简单收益率，得到区间上下限。"
+  "en": "Past moves are divided by the volatility expected at the time. Their {low:.0%} and {high:.0%} quantiles are then multiplied by the volatility of today.",
+  "zh": "把过去的涨跌除以当时的预期波动率，取 {low:.0%} 和 {high:.0%} 分位数，再乘以当前的波动率。"
  },
+ "formulas": [
+  {
+   "gives": {
+    "en": "Ends of the range",
+    "zh": "区间端点"
+   },
+   "tex": "x_t = \\frac{\\ell_t}{\\hat\\sigma_t}, \\qquad B(u) = \\exp\\left( \\hat\\sigma_{n+1}\\, \\hat Q(u) \\right) - 1",
+   "where": {
+    "en": "$\\ell_t$ is the log return on day $t$ and $\\hat\\sigma_t$ the volatility expected for that day from the days before. $\\hat Q(u)$ is the quantile of the last {tail} values of $x_t$. $B(u)$, taken at $u$ = {low:.0%} and {high:.0%}, gives the two ends for the next day as simple returns, with the volatility $\\hat\\sigma_{{n+1}}$ expected for it.",
+    "zh": "$\\ell_t$ 为第 $t$ 日的对数收益率，$\\hat\\sigma_t$ 为根据此前交易日估计的当日波动率。$\\hat Q(u)$ 为最近 {tail} 个 $x_t$ 的分位数。取 $u$ = {low:.0%} 和 {high:.0%}，结合下一交易日的预期波动率 $\\hat\\sigma_{{n+1}}$，$B(u)$ 给出区间的两个端点，以简单收益率表示。"
+   },
+   "source": "barone"
+  }
+ ],
  "numbers": {
   "tail": "alphalattice.tools.foretell.work:TAIL",
   "low": "alphalattice.tools.foretell.work:ENDS.0",

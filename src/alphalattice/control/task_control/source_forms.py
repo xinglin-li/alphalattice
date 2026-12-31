@@ -149,7 +149,8 @@ class _Fill:
 
         source, table, days = self.source, self.table, self.table.column("day")
         assert source.market is not None and source.prices_are and source.volume_is
-        each = "coin" if source.volume_is == "coins" or self.market == "24/7" else "share"
+        always_open = self.calendar is not None and self.calendar.weekmask == "1111111"
+        each = "coin" if source.volume_is == "coins" or always_open else "share"
         money = {
             "unit": f"currency_per_{each}",
             "currency": pc.fill_null(table.column("currency"), source.market.currency),

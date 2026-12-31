@@ -4889,6 +4889,25 @@
         "path_expression": "In-memory REVISIONS_READ in its module"
       },
       "description": "Keeps each goal revision this process has read and proved against its hash."
+    },
+    "src/alphalattice/interface/local_application/glossary.py::glossary::the-glossarys-words": {
+      "owner": "alphalattice.interface.local_application",
+      "defined_by": [
+        "src/alphalattice/interface/local_application/glossary.py::glossary"
+      ],
+      "definition_line": 97,
+      "key": "none: one value a process",
+      "dependency_coverage": "Exact: the words the installed package ships, read whole",
+      "invalidation_rule": "none needed: a package's files change with its installation, and the process with it",
+      "size_bound": "1 value a process, the package's own words",
+      "bound_scope": "per process",
+      "eviction": "none; it lives as long as the process",
+      "safe_to_drop": "Yes: read again from the package",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory functools.cache of glossary"
+      },
+      "description": "Keeps the words of the glossary the package ships after their first reading, so a question reads no file again."
     }
   }
 }

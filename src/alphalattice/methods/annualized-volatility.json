@@ -26,30 +26,41 @@
   "zh": "日收益率的年化标准差。"
  },
  "how": {
-  "en": "Use the latest {year} trading sessions, or the full backtest period for a strategy test. Multiply the sample standard deviation of daily returns by the square root of the number of trading sessions in a year. When reported, the standard error reflects the fourth moment of returns. Extreme daily returns increase the estimate’s uncertainty.",
-  "zh": "取最近 {year} 个交易日的日收益率。检验策略时，取整个回测区间。将日收益率的样本标准差乘以全年交易日数的平方根，得到年化波动率。若报告标准误，计算时还要用到收益率的四阶矩。极端涨跌越多，标准误越大。"
+  "en": "The standard deviation of daily returns, scaled to a year. An answer uses the latest {year} trading days, and a strategy test uses its whole period.",
+  "zh": "把日收益率的标准差折算到一年。提问时取最近 {year} 个交易日，检验策略时取整个回测区间。"
  },
  "formulas": [
+  {
+   "gives": {
+    "en": "Standard deviation of daily returns",
+    "zh": "日收益率的标准差"
+   },
+   "tex": "\\bar r = \\frac{1}{n} \\sum_{t=1}^{n} r_t, \\qquad s^2 = \\frac{1}{n - 1} \\sum_{t=1}^{n} (r_t - \\bar r)^2",
+   "where": {
+    "en": "$r_t$ is the simple return on day $t$ and $n$ the number of returns. $\\bar r$ is their mean and $s$ their sample standard deviation, whose divisor $n - 1$ allows for the estimated mean.",
+    "zh": "$r_t$ 为第 $t$ 日的简单收益率，$n$ 为收益率的个数，$\\bar r$ 为均值。$s$ 为样本标准差，均值由同一样本估计，所以除数取 $n - 1$。"
+   }
+  },
   {
    "gives": {
     "en": "Annualized volatility",
     "zh": "年化波动率"
    },
-   "tex": "\\sigma = \\sqrt{N}\\, s",
+   "tex": "\\hat\\sigma = \\sqrt{A}\\, s",
    "where": {
-    "en": "$s$ is the sample standard deviation of daily returns. $N$ is the number of trading sessions in a year.",
-    "zh": "$s$ 为日收益率的样本标准差，$N$ 为全年交易日数。"
+    "en": "$\\hat\\sigma$ is the annualized volatility and $A$ = {year:.0f} the trading days in a year. The square root holds when the returns of different days are uncorrelated and equally variable.",
+    "zh": "$\\hat\\sigma$ 为年化波动率，$A$ = {year:.0f} 为全年交易日数。各日收益率互不相关且波动相同时，波动率按时间的平方根增长。"
    }
   },
   {
    "gives": {
-    "en": "Standard error of annualized volatility",
-    "zh": "年化波动率的标准误"
+    "en": "Standard error of the volatility",
+    "zh": "波动率的标准误"
    },
-   "tex": "\\mathrm{se}(\\sigma) = \\frac{\\sigma}{2} \\sqrt{\\frac{\\kappa - 1}{n}}",
+   "tex": "\\widehat{\\mathrm{se}}(\\hat\\sigma) = \\frac{\\hat\\sigma}{2} \\sqrt{\\frac{\\hat\\kappa - 1}{n}}, \\qquad \\hat\\kappa = \\frac{\\frac{1}{n} \\sum_{t=1}^{n} (r_t - \\bar r)^4}{\\left(\\frac{1}{n} \\sum_{t=1}^{n} (r_t - \\bar r)^2\\right)^2}",
    "where": {
-    "en": "$\\kappa$ is the kurtosis of daily returns, the fourth central moment divided by the squared variance. It equals three for a normal distribution. $n$ = {year:.0f} is the number of daily returns.",
-    "zh": "$\\kappa$ 为日收益率的峰度，即四阶中心矩除以方差的平方，正态分布的峰度为三。$n$ = {year:.0f} 为日收益率的观测数。"
+    "en": "$\\widehat{{\\mathrm{{se}}}}(\\hat\\sigma)$ is the large-sample standard error of the volatility, reported for the last $n$ = {year:.0f} returns. $\\hat\\kappa$ is their sample kurtosis, which is $3$ for a normal distribution. The more often returns are extreme, the larger $\\hat\\kappa$ and the less certain the volatility.",
+    "zh": "$\\widehat{{\\mathrm{{se}}}}(\\hat\\sigma)$ 为波动率的大样本标准误，取最近 $n$ = {year:.0f} 个收益率计算。$\\hat\\kappa$ 为样本峰度，正态分布的峰度为 $3$。极端涨跌越多，$\\hat\\kappa$ 越大，波动率的估计越不确定。"
    }
   }
  ],

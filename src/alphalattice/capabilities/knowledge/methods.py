@@ -85,7 +85,11 @@ class Formula(DomainModel):
     tex: Words
     """In TeX. A number stands in it as a letter, which `where` gives from the code."""
     where: Told
-    """What each letter is."""
+    """What each letter is. `(3)` in it is the record's third formula, as a page numbers them."""
+    states: bool = False
+    """It states what a test asks, and works out no number."""
+    source: str | None = None
+    """The paper this formula follows, by its key; `where` says in what ours differs."""
 
 
 class Guide(DomainModel):
@@ -104,6 +108,25 @@ class Guide(DomainModel):
     """Where a reader finds the section."""
 
 
+class Verdict(DomainModel):
+    """One answer a test can give, and when it gives it."""
+
+    says: Told
+    """The word a reader meets in the Workbench or in an answer."""
+    when: Told
+
+
+class Hypothesis(DomainModel):
+    """What a test asks, told before any formula."""
+
+    null: Told
+    """What holds unless the test speaks against it."""
+    statistic: Told
+    error: Told
+    """How the statistic's error is estimated."""
+    verdicts: tuple[Verdict, ...] = Field(min_length=1)
+
+
 class Method(DomainModel):
     """One result by one recipe. A change of its goal, its clock or what may be said of it is
     another method; a change of a number alone is the next `version` of the same."""
@@ -119,6 +142,8 @@ class Method(DomainModel):
     """What a person may type for it: the trade's words, its short forms, and words near to it."""
     gives: Told
     how: Told
+    tests: Hypothesis | None = None
+    """Absent where the method tests nothing."""
     formulas: tuple[Formula, ...] = ()
     """Its calculations, where a formula says them best."""
     numbers: dict[
@@ -229,8 +254,29 @@ def method_told(key: str, language: Language = "en") -> dict[str, Any]:
         "id": key,
         "version": one.version,
         **{part: said(getattr(one, part)) for part in SAID},
+        **(
+            {
+                "tests": {
+                    **{
+                        part: said(getattr(one.tests, part))
+                        for part in ("null", "statistic", "error")
+                    },
+                    "verdicts": [
+                        {"says": said(verdict.says), "when": said(verdict.when)}
+                        for verdict in one.tests.verdicts
+                    ],
+                }
+            }
+            if one.tests
+            else {}
+        ),
         "formulas": [
-            {"gives": said(formula.gives), "tex": formula.tex, "where": said(formula.where)}
+            {
+                "gives": said(formula.gives),
+                "tex": formula.tex,
+                "where": said(formula.where),
+                **({"source": formula.source} if formula.source else {}),
+            }
             for formula in one.formulas
         ],
         "sources": [
@@ -314,9 +360,11 @@ __all__ = [
     "Failing",
     "Formula",
     "Guide",
+    "Hypothesis",
     "Method",
     "MethodId",
     "Told",
+    "Verdict",
     "in_code",
     "library_distribution",
     "library_object",

@@ -117,6 +117,12 @@ DATED: Final = (
 """The tables kept by month: world's, what ended their versions, when each of their admissions was
 committed, and the workspace's selection where it is not each key's newest version as world wrote
 it."""
+ENDED: Final = {
+    "sector": ("sector_classification_current", "sector_classification_revision"),
+}
+"""World's tables that ended, by the name an earlier release's backup holds each under, with the
+workspace's own tables it was copied from. The same backup holds those, and the upgrade after a
+restore brings them over (`company_sectors_move`), so rows under an ended name are not read."""
 UNDATED: Final = "undated-"
 """Before a table's name: its rows known before every day."""
 _NAMES: Final = {**LINEAGES, "market_id": "market"}
@@ -595,7 +601,7 @@ def name(part: Part) -> str:
     return part.table if dated else UNDATED + part.table
 
 
-WHOLE: Final = frozenset({"definition", *(UNDATED + table for table in DATED)})
+WHOLE: Final = frozenset({"definition", *(UNDATED + table for table in (*DATED, *ENDED))})
 """The parts of no month, as a backup's entries name them."""
 
 

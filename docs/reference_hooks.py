@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import posixpath
 import re
 from html import escape
 
@@ -54,7 +55,10 @@ def on_page_markdown(markdown: str, page, config, files) -> str:
                 formula = "\n".join(math).strip()
                 if not formula:
                     raise ValueError(f"{page.file.src_uri}: an empty formula")
-                rendered.append(f'<div class="math">{"".join(map(display, beside(formula)))}</div>')
+                formula, _, tag = formula.partition(r"\tag{")
+                number = f'<span class="number">({tag.rstrip("}")})</span>' if tag else ""
+                shown = "".join(map(display, beside(formula.strip())))
+                rendered.append(f'<div class="math"><div>{shown}</div>{number}</div>')
                 math = None
         elif math is not None:
             math.append(line)
@@ -97,11 +101,15 @@ def inline(found: re.Match[str]) -> str:
     if found.group("tex") is None:
         return found.group(0)
     kept = "".join(f"&#{ord(one)};" if one in '\\_*|&<>"' else one for one in found.group("tex"))
-    return f'<span class="tex">{kept}</span>'
+    shown, mark = f'<span class="tex">{kept}</span>', found.group("mark")
+    return f'<span class="keep">{shown}{mark}</span>' if mark else shown
 
 
 # A closing mark follows no space and precedes no digit, so two prices are no formula.
-INLINE = re.compile(r"\x60[^\x60]*\x60|(?<![\w\\$])\$(?P<tex>[^\s$](?:[^$]*[^\s$])?)\$(?![\d$])")
+INLINE = re.compile(
+    r"\x60[^\x60]*\x60|(?<![\w\\$])\$(?P<tex>[^\s$](?:[^$]*[^\s$])?)\$(?![\d$])"
+    "(?P<mark>[\uff0c\u3002\u3001\uff1b\uff1a\uff09,.;:)]?)"  # it never begins the next line
+)
 LIST_ITEM = re.compile(r"\s*(?:[-*+]|1\.)\s+\S")
 CODE = re.compile(r'<(pre|code)\b.*?</\1>|<(div|span) class="tex">.*?</\2>', re.S)
 LEFT_AS_WRITTEN = re.compile(
@@ -121,8 +129,16 @@ def check_shown(html: str, page, config) -> None:
             raise ValueError(f"{page.file.src_uri}: a reader would see {near!r}")
 
 
+SAID = re.compile(
+    r'<pre class="highlight">(<code class="language-text">'
+    r"[^<]*[.?!\u3002\uff1f\uff01]\s*</code></pre>)"
+)
+"""A block that ends as a sentence does: what a person says to an agent, and no output."""
+
+
 def on_page_content(html: str, page, config, files) -> str:
     check_shown(html, page, config)
+    html = SAID.sub(r'<pre class="highlight say">\1', html)
     said = page.meta.get("description")
     if "</h1>" not in html:
         raise ValueError(f"{page.file.src_uri}: a first-level heading is required")
@@ -149,12 +165,22 @@ def on_page_content(html: str, page, config, files) -> str:
         flags=re.S,
     )
 
+    pictures = {posixpath.basename(file.src_uri) for file in files}
+
     def shot(found: re.Match[str]) -> str:
+        """The picture for each theme; a phone gets the one taken at its own width, where it is."""
         alt, src = found.group(1), found.group(2)
-        dark = f'<img class="dk" alt="{alt}" src="{src}" loading="lazy">'
-        light = (
-            f'<img class="lt" alt="{alt}" src="{src.replace("-dark", "-light")}" loading="lazy">'
-        )
-        return f'<figure class="shotbox">{dark}{light}<figcaption>{alt}</figcaption></figure>'
+        shown = ""
+        for theme, name in (("dark", "dk"), ("light", "lt")):
+            wide = src.replace("-dark.", f"-{theme}.")
+            phone = wide.replace(f"-{theme}.", f"-phone-{theme}.")
+            source = (
+                f'<source media="(max-width: 600px)" srcset="{phone}">'
+                if posixpath.basename(phone) in pictures
+                else ""
+            )
+            image = f'<img class="{name}" alt="{alt}" src="{wide}" loading="lazy">'
+            shown += f"<picture>{source}{image}</picture>"
+        return f'<figure class="shotbox">{shown}<figcaption>{alt}</figcaption></figure>'
 
     return re.sub(r'<p><img alt="([^"]*)" class="shot"[^>]*? src="([^"]*)" ?/?></p>', shot, html)

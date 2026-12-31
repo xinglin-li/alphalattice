@@ -246,26 +246,46 @@ def tell(moving: Moving) -> None:
     rows, events = moving.kept(company_sectors.TABLE), moving.kept(_TOLD)
     columns = (events[name].to_numpy(zero_copy_only=False).tolist() for name in _EVENTS.names)
     told = [dict(zip(_EVENTS.names, one, strict=True)) for one in zip(*columns, strict=True)]
-    if rows.num_rows:
-        told += _joined(moving, rows, [one for one in told if one["text"]])
+    takes = [one for one in told if one["type"] == sector_readings.TAKEN and one["text"]]
+    if listings := sorted({one for event in takes for one in json.loads(event["text"])}):
+        with world_reads.session() as cursor:
+            assert cursor is not None  # the lake has just taken the answers
+            held, params = company_sectors.of_lake(listings)
+            others = cursor.sql(held, params=params).to_arrow_table()
+        names = pa.table({"listing": listings, "id": [world_listing(one) for one in listings]})
+        _keep(rows, others, names, takes)
+        told += _joined(moving, rows, others, names, [one for one in told if one["text"]])
     sector_readings.bring(moving.workspace_id, told)
 
 
-def _joined(moving: Moving, rows: pa.Table, told: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _keep(rows: pa.Table, others: pa.Table, names: pa.Table, takes: list[dict[str, Any]]) -> None:
+    """Name each answer with its details where the lake has it without them (`Named.kept`)."""
+    with store_move.beside(own=rows, others=others, names=names) as both:
+        answers = both.execute(
+            "SELECT n.listing, epoch_us(o.observed_at) AS told_us, o.sector_key, o.source_symbol,"
+            " o.evidence_hash FROM own o JOIN names n ON n.id = o.listing_id JOIN others h"
+            " ON h.listing_id = n.listing AND h.scheme = o.scheme_id"
+            " AND h.valid_from = o.valid_from AND h.told_us = epoch_us(o.observed_at)"
+            " WHERE h.evidence_hash IS NULL AND o.evidence_hash IS NOT NULL"
+        ).fetchnumpy()
+    columns = (answers[name].tolist() for name in answers)
+    kept = {(listing, told_us): said for listing, told_us, *said in zip(*columns, strict=True)}
+    for event in takes if kept else ():
+        text = json.loads(event["text"])
+        for listing, named in text.items():
+            named += kept.get((listing, named[2]), ())
+        event["text"] = sector_readings.as_text(text)
+
+
+def _joined(
+    moving: Moving,
+    rows: pa.Table,
+    others: pa.Table,
+    names: pa.Table,
+    told: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
     """The one event that names each company whose earlier days another workspace of this computer
     had been told more of by then; none where no past day reads another sector than it did."""
-    listings = sorted({one for event in told if event["type"] == sector_readings.TAKEN
-                       for one in json.loads(event["text"])})  # fmt: skip
-    if not listings:
-        return []
-    with world_reads.session() as cursor:
-        if cursor is None:
-            return []
-        held, params = company_sectors.of_lake(listings)
-        others = cursor.sql(held, params=params).to_arrow_table()
-    if not others.num_rows:
-        return []
-    names = pa.table({"listing": listings, "id": [world_listing(one) for one in listings]})
     own = (
         "SELECT n.listing AS listing_id, o.scheme_id AS scheme, o.valid_from,"
         " epoch_us(o.observed_at) AS told_us, o.sector, o.kind, 0 AS place"

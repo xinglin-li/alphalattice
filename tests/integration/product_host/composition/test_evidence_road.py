@@ -4512,7 +4512,7 @@ def test_restart_of_an_unreceived_combined_first_use_reaches_the_dated_cro(
     from alphalattice.protocols.actor_execution.answers import AnswerVerdict
 
     host, roads, old = _first_use_at_its_book(scripted, tmp_path / "ws" / "review")
-    host.observer.session_worked = lambda _session: None
+    host.observer.session_worked = lambda *_: None
     host.states[host.update] = host.states[host.install] = "SUCCEEDED"
     roads.task_moved(host.install)
     held = _ran(roads, old, None)
