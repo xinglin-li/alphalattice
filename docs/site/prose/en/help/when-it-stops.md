@@ -34,6 +34,8 @@ Only you can decide these. Your agent cannot agree for you:
 | Starting a strategy | Asked for each strategy file |
 | Deleting data | You see what will go, then you are asked |
 
+Answer on **Overview** in the Workbench or in the conversation. The first answer stands, and a later one from the other place is refused.
+
 ## There is no verdict {#verdict}
 
 | What it says | Why | What to do |

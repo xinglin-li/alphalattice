@@ -67,6 +67,8 @@ irm https://alphalattice.dev/install.ps1 | iex
 
 Mac and Linux:
 
+A Mac needs Apple silicon and macOS 14 or later.
+
 ```bash
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```

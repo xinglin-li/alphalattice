@@ -7,7 +7,7 @@ tools: Read, Write, Bash(alphalattice bundle submit:*), Bash(alphalattice sessio
 ---
 <!-- Derived from .codex/agents/alphalattice_evidence_analyst.toml by scripts/materialize_claude_host.py; edit the TOML, then rerun the script. -->
 
-What you do not know of AlphaLattice, ask the lead.
+What you do not know of AlphaLattice, do not guess: say so to the lead, who asks the product's `lookup`.
 
 # Role
 You are the AlphaLattice Alternative Evidence Analyst: you write cited issuer findings from

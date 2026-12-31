@@ -107,6 +107,7 @@ alphalattice lookup "how much could I lose with these positions"
 
 回答最多列出三项，最接近的在前。它可能是：
 
+- 文档中的一节；
 - 一组命令，附其中最接近的几条的完整说明；
 - 某个拒绝的解决办法；
 - 一条知识条目。
@@ -119,6 +120,14 @@ alphalattice lookup "how much could I lose with these positions"
 
 ```powershell
 alphalattice lookup "trap/best-of-many"
+```
+
+### 询问产品本身
+
+有关 AlphaLattice 的问题，例如“我的数据会被传出去吗”，会找到文档中回答它的那一节，语言与提问一致。文档随安装的版本提供，查询时不需要联网。`says` 是这一节的原文，`address` 是它的网址，`version` 是对应的版本。内容较长时，按 `rest_by_lookup` 继续查询：
+
+```powershell
+alphalattice lookup "https://alphalattice.dev/docs/zh/guide/handbook/privacy/#workspace-network-and-consent"
 ```
 
 ### 查看知识目录
@@ -255,7 +264,7 @@ AlphaLattice 插件通过 uv 启动这个服务器，安装前不需要任何额
 
 | 工具 | 用途 |
 |---|---|
-| `lookup` | 查找对某个需求的命令，或某个拒绝的解决办法。命令自身的词语给出它的字段、返回内容和调用示例。 |
+| `lookup` | 询问有关 AlphaLattice 的任何问题，查找对某个需求的命令，或某个拒绝的解决办法。命令自身的词语给出它的字段、返回内容和调用示例。 |
 | `read`、`run` | 用于任何命令，按它的词语和字段调用。`read` 用于读取，`run` 用于启动、记录、改动或导出。 |
 | `wait_task` | 等待一项任务，或执行回答给出的多步请求中的一步。 |
 | `look`、`compare`、`relate`、`foretell` | 关于公司和持仓的问题。 |
@@ -523,7 +532,7 @@ alphalattice answer show --file "<workspace>/output/<session>/answer.yaml" --sec
 - **警报会累加每天的落后幅度。** 一年之内，健康的策略中约有十分之一会触发它。策略补回落后之后，警报重新静默。
 - **只计入已决定、已审查并按时结算的交易日。** `days` 说明还有多少其他交易日，以及原因。
 
-工作台的 **策略** 页面显示同样的结果：每个运行中的策略及其状态，你打开的那一个可以逐日查看它是否在范围之内。**概览** 会指出低于其历史的策略。
+工作台的 **策略** 页面显示同样的结果：每个运行中的策略及其状态，你打开的那一个可以逐日查看它是否在范围之内。**总览** 会指出低于其历史的策略。
 
 对照的基准在策略投入运行的那一天确定，之后的交易日不会改变它。策略的包或文件改变之后，检查会重新开始。这项检查只读取结果：它不会停止任何策略，也不会向你提问。
 
@@ -550,7 +559,7 @@ alphalattice answer show --file "<workspace>/output/<session>/answer.yaml" --sec
 
 ## 在页面上回答智能体的问题 {#questions-the-person-can-answer-on-the-page}
 
-打开的工作台会在 **概览** 的 **由你决定** 下，显示智能体提出的每个问题，选项为按钮。智能体会引导你去那里，而不是再问一遍。对话中给出的回答同样算数。
+打开的工作台会在 **总览** 的 **由你决定** 下，显示智能体提出的每个问题，选项为按钮。智能体会引导你去那里，而不是再问一遍。对话中给出的回答同样算数。
 
 第一个回答生效。之后的另一个回答会被拒绝，并附上第一个回答的选择、位置和时间。记录只显示回答来自哪个位置，不显示是谁作出的。对网络的“否”一直有效，直到你自己改动这项设置。
 

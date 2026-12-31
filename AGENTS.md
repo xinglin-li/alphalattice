@@ -1,6 +1,11 @@
 # AlphaLattice: guide for your research agent
 Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
+**What you do not know of AlphaLattice, ask it:** `lookup`, with a plain sentence in the
+person's language, the tool or `alphalattice lookup "<sentence>"`. It answers from the
+documents, the commands, the ways out of a refusal and what is known of the trade. Ask before
+you guess, read this folder's code or search the web for how AlphaLattice works.
+
 Read these files once at session start if present. Claude Code imports them.
 
 ```powershell
@@ -110,9 +115,7 @@ When they say how later work goes: `alphalattice direction keep --said "<sentenc
 For others:
 `alphalattice experience recall --query "<sentence>"` for a question,
 `alphalattice experience brief --goal <goal-id>` for a Goal and
-`alphalattice experience list` for trials and notes. Compare methods with
-`alphalattice data ask "SELECT method, count(*) FROM experience GROUP BY method"`; it
-reads prices, companies and filings too (`alphalattice data show`).
+`alphalattice experience list` for trials and notes.
 For dated research, use an ISO-8601 `--known-at` with its offset. See the
 [request index](.agents/skills/alphalattice-research/references/intents.md).
 
@@ -155,8 +158,6 @@ python -m alphalattice.interface.local_application.native_setup --project . doct
 
 Outside release folders, fill doctor's `host_readiness` by `who_decides`. Disclose locked installs
 and repairs. Use `--offline` only if asked. Ask once before installing outside the lock.
-For a locked DuckLake or SQLite scanner refusal, use `uv sync --locked --extra data` in a checkout,
-`--reinstall` after `uvx` in its launch, or `uv tool install --reinstall` for a manual wheel.
 
 After installing, read the guide and Skill in `configure`'s `continue_here`; give its `disclosure`.
 Pass the role as `agent_type` to Codex `spawn_agent` or `subagent_type` to Claude Code `Agent`.

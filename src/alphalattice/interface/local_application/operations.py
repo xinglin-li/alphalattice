@@ -125,7 +125,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "bundle",
         "submit",
         "Submits an agent's answer to its bundle; the Host accepts it or names each problem.",
-        listed="Use when you hold a review bundle, to hand in the answer it asks for.",
+        listed="Use to hand in the answer a review bundle asks for.",
     ),
     "AGENT_BUNDLE_PREPARE": Command(
         "bundle",
@@ -805,7 +805,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Shows a goal's latest or a chosen revision, re-verifying every reference at its owner.",
         "goal_id",
         effect="reads",
-        listed="Use to see where the research goal stands and what it still lacks.",
+        listed="Use to see where the research goal stands and what it lacks.",
     ),
     "GOAL_SUBMIT": Command(
         "goal",
@@ -1031,15 +1031,15 @@ GRAMMAR: Final[dict[str, Command]] = {
         "experience_statement",
         record_select=True,
         effect="reads",
-        listed="Use for any figure one read-only SELECT can give, over what `data show` lists; "
-        "1,000 rows at most.",
+        listed="Use for any other figure, by one SELECT: price history, market data, "
+        "revenue, earnings and filings. `data show` lists the views.",
     ),
     "DATA_FETCH": Command(
         "data",
         "fetch",
         "Brings the daily prices, splits and dividends of up to 20 companies no index list here "
-        "holds, by symbol or name, from Yahoo under the workspace's network setting, and each "
-        "company's filings and dated figures from the SEC once the person has agreed to filings; "
+        "holds, by symbol or name, from Yahoo, and each company's list of filings and dated "
+        "figures from the SEC; naming them is the yes, unless the person has the network off; "
         "what is held already is not asked for again.",
         "companies",
     ),
@@ -1229,7 +1229,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows a research update Task, or a strategy's latest, with the book it published.",
         effect="reads",
-        listed="Use to read a research date's update: its state, and the book it published.",
+        listed="Use to read a research date's update: its state and its book.",
     ),
     "RESEARCH_UPDATE_RUN": Command(
         "research-update",
@@ -1419,7 +1419,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "show",
         "Shows the workspace's inputs, recent studies and Tasks, data state, and next steps.",
         effect="reads",
-        listed="Use first in a session, to see what the workspace holds, runs and waits for.",
+        listed="Use to see what the workspace holds, runs and waits for.",
     ),
     **{
         operation: Command(

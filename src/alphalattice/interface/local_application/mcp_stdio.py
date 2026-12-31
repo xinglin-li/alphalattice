@@ -301,9 +301,9 @@ TOOLS = {
     **_journey(),
     "lookup": (
         "LOOKUP",
-        "Use when an answer offers no next step, or before a command you have not called. A "
-        "sentence or a refusal finds the nearest commands or way out; a command's words give its "
-        "fields, what comes back and an example call.",
+        "Use to ask anything about AlphaLattice: what it can do, install, update, privacy, a "
+        "refusal, a wish. A plain sentence finds its pages, commands or the way out; a command's "
+        "words give its fields, answer and an example call.",
         _LOOKUP_SCHEMA,
     ),
     "read": (

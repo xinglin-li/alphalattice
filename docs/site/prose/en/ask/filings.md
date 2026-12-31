@@ -37,6 +37,9 @@ The search lists every company it found, with dates and links. Your agent opens 
 | Who mentions something | Which S&P 500 companies mention a labor shortage in this quarter's filings? |
 | Who says it for the first time | Which of them had not said so before? |
 | A few companies only | Do Deere and Walmart mention tariffs? |
+| What a press release says | Which of these retailers raised their outlook in a press release? |
+
+[Three worked questions](https://alphalattice.dev/docs/guide/handbook/cli.md#find-what-a-list-of-companies-says-in-its-filings) show the search behind each and what the filings answered on December 24, 2026. For one, 59 companies in the S&P 500 wrote of a labor shortage that quarter, and only Apple for the first time.
 
 ## Limits {#limits}
 

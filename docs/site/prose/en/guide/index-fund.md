@@ -9,23 +9,17 @@ We do not promise that. An index fund gives you the market's return, less a smal
 
 ## What our own example found {#example}
 
-We tested eight ways of buying the stocks that had risen most over the past year, on 2,010 trading days up to December 2025. The best one led by 8.1 points a year after costs. None of the eight passed the test, because luck alone can give a lead of that size. See [the eight versions](../examples/momentum-trials.md).
+We tested eight ways of buying the stocks that had risen most over the past year, on 2,010 trading days up to December 2025. The best one led by 15.7 points a year after costs, over holding the whole list in equal parts. None of the eight passed the test, because luck alone can give a lead of that size among eight tries. See [Your first study](../examples/momentum-trials.md).
 
 ## Compare your strategy with the fund {#compare}
 
-A strategy's test sets it beside holding every company of its list in equal parts. An index fund holds more of the larger companies, so ask for the fund as well:
+A strategy is tested against holding every company of its list in equal parts. An index fund holds more of the larger companies, so ask for the fund as well:
 
 ```text
 Has my strategy done better than the S&P 500 over the same days?
 ```
 
-What the answer can compare depends on the strategy:
-
-- **One of yours that is in use:** the difference, how sure it is, and the days it rests on. Those are the days it has been held, so a recent one has little to tell yet.
-- **One that comes with AlphaLattice and was tested here:** the same, over the years of its last test.
-- **One of yours that was only tested:** the test tells its lead over its own list, and the fund cannot be set beside it yet. A lead over that list is not a lead over the S&P 500.
-
-Before you rely on a test, check three things:
+The answer gives [the difference, how sure it is](../ask/compare.md), and the days it rests on. Before you rely on it, check three things:
 
 - **Costs.** A test charges 0.05% on each purchase and each sale. It does not count tax or your broker's own fees.
 - **The list.** Testing today's companies on past years flatters every strategy, since those that failed are missing. Such a test cannot pass, and its scorecard says why.

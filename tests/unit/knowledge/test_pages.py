@@ -19,7 +19,7 @@ description: What the page is for.
 ---
 
 # One page
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-28 against 0.3.3
 
 It opens with [a link](there.md) and **bold
 type** over two lines.
@@ -28,7 +28,7 @@ type** over two lines.
 
 ```console
 # no heading, a comment
-alphalattice search docs "a question"
+alphalattice lookup "a question"
 ```
 
 ### Twice
@@ -99,7 +99,7 @@ def test_a_long_section_is_told_part_by_part_to_its_end() -> None:
             part = pages.told(name, opened=False)[0]
             assert not part["says"].endswith((":", "\uff1a", "---|", "--- |")), part["says"][-60:]
             told.append(part["says"])
-            name = part.get("rest_by_search")
+            name = part.get("rest_by_lookup")
             assert name is None or pages.named(f"see {name}.") == name
         assert "".join("".join(told).split()) == "".join(PAGES[address].words.split())
 

@@ -12,6 +12,7 @@ import pytest
 from alphalattice.capabilities.knowledge import library_guides
 from alphalattice.capabilities.knowledge.known import entry_told, known_entries, known_sources
 from alphalattice.capabilities.knowledge.methods import methods
+from alphalattice.capabilities.knowledge.pages import SAID, section_at
 from alphalattice.foundation.feature_engine.catalog.papers import factor_formulas
 from alphalattice.interface.local_application import lookup
 from alphalattice.interface.local_application.cli import needs
@@ -47,13 +48,30 @@ class _Ranked:
         return [(place, 1.0 / (place + 1)) for place in range(self.count)]
 
 
+class _Paged:
+    """The pages' index: what people ask is so near, and no word stands on a page alone."""
+
+    def __init__(self, near: float) -> None:
+        self.near = near
+
+    def nearest(self, _sentence: str, places: range, _shares: object) -> tuple[int, float]:
+        return places.start, self.near
+
+    def shares(self, _sentence: str) -> dict[int, float]:
+        return {}
+
+
 def _told(
-    sentence: str, *nearest: tuple[str, str], learned: Any = (), sent: Any = lookup._bytes
+    sentence: str,
+    *nearest: tuple[str, str],
+    learned: Any = (),
+    sent: Any = lookup._bytes,
+    pages: lookup.PageSearch | None = None,
 ) -> dict[str, Any]:
     """The answer where the search finds these, the nearest first."""
     passages = tuple(lookup.Passage("", (target,)) for target in nearest)
     index = _Ranked(len(passages))
-    held = lookup.Search(passages, index, False, COMMANDS, {})
+    held = lookup.Search(passages, index, False, COMMANDS, {}, pages)
     return lookup.told(sentence, held, learned, sent=sent)
 
 
@@ -503,3 +521,49 @@ def test_a_misspelt_path_is_judged_by_its_own_project_from_wherever_it_is_asked(
 
     assert not host_lookup.may_open(project / "workspcaes" / "live")
     assert host_lookup.may_open(tmp_path / "another" / "workspaces" / "live")
+
+
+COST = section_at("guide/handbook/third-party-and-data#cost-and-scope", "en")
+THREE = [("command", name) for name in ("strategy judge", "data ask", "backup run")]
+
+
+@pytest.mark.proves("local_application.a_page_leads_an_answer_only_when_it_is_near")
+@pytest.mark.parametrize(
+    ("asked", "over", "place"),
+    [
+        pytest.param("the cost of data", 0.1, 0, id="near-leads"),
+        pytest.param("the cost of data", -0.1, 2, id="less-near-stands-last"),
+        pytest.param("the cost of data", -0.9, None, id="far-is-not-told"),
+        pytest.param("is it free", -0.3, 0, id="of-the-product-is-nearer"),
+        pytest.param("你们收费吗", -0.3, 0, id="in-chinese-too"),
+    ],
+)
+def test_a_page_takes_the_place_its_nearness_gives_it(
+    asked: str, over: float, place: int | None
+) -> None:
+    """A near page comes first, a less near one last of three, and a far one leaves the answer as
+    it is; a sentence that speaks of the product itself is nearer. Behind another thing it is told
+    by its first sentence."""
+    paged = lookup.PageSearch(_Paged(lookup.LEADS + over), (COST,), ())
+    told = _told(asked, *THREE, pages=paged)
+    at = [one.get("address") for one in told["found"]]
+    assert (at.index(COST) if COST in at else None) == place
+    if place is not None:
+        page = told["found"][place]
+        assert page["section"] == "Cost and scope" and page["version"]
+        assert page["says"].startswith("Built-in acquisition and retrieval use no paid data feed")
+        assert (". " in page["says"]) is (place == 0)
+    assert lookup._bytes(told) <= lookup.ANSWER_BYTES
+
+
+@pytest.mark.proves("local_application.a_page_leads_an_answer_only_when_it_is_near")
+def test_what_a_sentence_names_comes_before_a_page() -> None:
+    """A refusal's code, however near a page is, keeps its place; an address opens its section
+    alone, as much of it as one answer holds."""
+    paged = lookup.PageSearch(_Paged(3.0), (COST,), ())
+    told = _told(f"why {EXPIRED[1]}", EXPIRED, *THREE, pages=paged)
+    assert told["found"][0]["refusal"] == EXPIRED[1]
+    network = section_at("guide/handbook/privacy#workspace-network-and-consent", "en")
+    (only,) = _told(network, *THREE, pages=paged)["found"]
+    assert only["address"] == network and len(only["says"]) > 2 * SAID
+    assert only["rest_by_lookup"].startswith(f"{network} from ")

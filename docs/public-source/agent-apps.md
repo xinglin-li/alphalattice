@@ -115,6 +115,9 @@ the general research session. The date records the verification shown in that ro
 
 <!-- agent-app-status -->
 
+Claude Code and Codex have AlphaLattice's tools from the plugin. In the other apps setup lists them in the
+app's settings in your project, such as `.cursor/mcp.json` for Cursor and `.mcp.json` for VS Code. DeepSeek
+Harness keeps no such settings in a project: your agent works by AlphaLattice's commands there.
 
 | App | What to know |
 |---|---|

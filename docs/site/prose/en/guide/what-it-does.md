@@ -11,6 +11,13 @@ For a first look, tell your agent: "Show me a five-minute trial."
 
 ![The Workbench: a strategy beside the S&P 500, and the day's work.](../assets/overview-dark.webp){ .shot data-light="../assets/overview-light.webp" }
 
+## Whom it is for {#who}
+
+- **Private investors.** You ask in your own words and need no code, since your agent writes it.
+- **Professionals.** Every rule, figure and step can be opened and checked, and you can add strategies, factors and models of your own.
+
+Each workspace belongs to one person on one computer. There is no shared account for a team. A company may use AlphaLattice too: see [Commercial use](https://alphalattice.dev/docs/guide/handbook/third-party-and-data.md#commercial-use).
+
 ## Ask a question {#ask}
 
 | Function | What it does | Since |
@@ -72,10 +79,12 @@ For a first look, tell your agent: "Show me a five-minute trial."
 ## What it does not do {#not-yet}
 
 - It connects to no broker and places no order. Nothing here is investment advice.
+- It does not promise to beat the market. See [Is this better than an index fund?](index-fund.md)
 - Studies and strategies use daily data of the US market, and hold long positions only. Other markets can be [asked about](../ask/performance.md#markets), and their shares [compared](../ask/compare.md#markets).
 - Factors, models and strategies do not read a data source of your own yet. A file of your own scores [can be tested](../extend/data-source.md#scores).
 - Factor and model studies do not run on the Nasdaq-100 yet.
 - A filing larger than 20 MB is not read, and the report names the company.
+- It writes in English and Chinese only. See [which language it writes in](#languages).
 
 ## Apps and systems {#apps}
 
@@ -86,7 +95,15 @@ For a first look, tell your agent: "Show me a five-minute trial."
 | DeepSeek Harness, OpenCode | With a script in the model's place |
 | VS Code, Cursor | Can be set up; not tested whole |
 
-Windows is supported. On macOS and Linux, installation and an offline first run are tested. AlphaLattice is free. Your agent app charges for its model under your own account.
+Windows is supported. On macOS and Linux, installation and an offline first run are tested. A Mac needs Apple silicon and macOS 14 or later; AlphaLattice does not install on an Intel Mac. AlphaLattice is free. Your agent app charges for its model under your own account.
+
+In DeepSeek Harness your agent works by commands, since setup cannot list AlphaLattice's tools there. See [Agent apps](https://alphalattice.dev/docs/guide/handbook/agent-apps.md#what-we-saw-in-each-app).
+
+## Which language it writes in {#languages}
+
+AlphaLattice writes in English and Chinese. In the conversation, your agent answers in the language you write in. A report you save is in the language of your question; longer notes on a filing may stay in English.
+
+The Workbench opens in English. Choose the language in **Settings**, and its pages follow. What you and your agent wrote stays as it was written. After the service restarts, you may have to choose again.
 
 ## Time and cost {#measured}
 

@@ -59,6 +59,8 @@ irm https://alphalattice.dev/install.ps1 | iex
 
 macOS 与 Linux：
 
+Mac 需要 Apple 芯片和 macOS 14 或更新版本。
+
 ```bash
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```

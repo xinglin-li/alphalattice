@@ -3,6 +3,12 @@ Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608
 
 AlphaLattice is Apache-2.0. Software, models and data retain their terms; [NOTICE](../../NOTICE) lists included material and separately installed model licenses.
 
+## Commercial use
+
+Yes. The Apache-2.0 license lets anyone use AlphaLattice for commercial work, change it and pass it on, free of
+charge, as long as the license and its notices stay with it. It gives no right to the data. Yahoo Finance and
+every other source have their own terms, which may not allow commercial use, so read them first.
+
 ## Network and installation
 
 The [agent guide](../../AGENTS.md) owns first-use authority and [your choices](../../AGENTS.md#what-only-a-person-decides). Acquisition starts closed; `ALPHALATTICE_NETWORK_DISABLED=1` forces it offline; calculations stay offline. Installation's `--network` consent is separate from workspace authority, and the override still holds the download offline. Local import accepts held pinned files.

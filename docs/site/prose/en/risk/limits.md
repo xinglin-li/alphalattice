@@ -24,6 +24,8 @@ Your agent may tighten a limit that stands. Setting, widening or removing one ne
 
 ## Limits {#limits}
 
+- None is set until you set it.
+- Each is a share of one strategy's own positions, so two strategies are held to it one by one.
 - They apply to research positions. No order is placed.
 - A rising price can lift a holding past its limit. It is then not added to.
 - A strategy's own file can cap one stock too, for that strategy alone. Where both apply, the lower one holds.

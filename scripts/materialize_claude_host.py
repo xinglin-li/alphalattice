@@ -837,12 +837,12 @@ BUNDLE_LOCAL_METHOD = (
 )
 
 ASK_FIRST = (
-    f'What you do not know of AlphaLattice, ask it: `{COMMAND} search docs "<sentence>"`, '
+    f'What you do not know of AlphaLattice, ask it: `{COMMAND} lookup "<sentence>"`, '
     "before you guess, read this folder's code or search the web for how AlphaLattice works."
 )
 ASK_THE_LEAD = (
     "What you do not know of AlphaLattice, do not guess: say so to the lead, who asks the "
-    "product's `search_docs`."
+    "product's `lookup`."
 )
 """What each card says first, by whether its role may run the command."""
 
@@ -865,10 +865,7 @@ def card_text(path: Path) -> str:
     ]
     bundled = path.stem in BUNDLE_ROLES or path.stem == CRO_COMMITTEE_AGENT
     paragraphs[0] = paragraphs[0].lstrip("\n")
-    ask = ASK_THE_LEAD if bundled else ASK_FIRST
-    if ("search", "docs") not in _cli_reference()[0]:
-        ask = "What you do not know of AlphaLattice, ask the lead."
-    paragraphs.insert(0, "\n" + ask)
+    paragraphs.insert(0, "\n" + (ASK_THE_LEAD if bundled else ASK_FIRST))
     paragraphs[-1] = paragraphs[-1].rstrip("\n")
     if bundled:
         local_method = BUNDLE_LOCAL_METHOD

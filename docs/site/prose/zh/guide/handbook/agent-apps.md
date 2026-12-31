@@ -92,6 +92,8 @@ AlphaLattice 在你已经在用的智能体应用中运行。每个应用对应�
 
 以下是各应用需要知道的事。
 
+在 Claude Code 和 Codex 中，AlphaLattice 的工具随插件接入。在其他应用中，由设置程序写入项目里该应用的配置，例如 Cursor 的 `.cursor/mcp.json` 和 VS Code 的 `.mcp.json`。DeepSeek Harness 没有项目级的配置，智能体在其中通过 AlphaLattice 的命令完成工作。
+
 | 应用 | 需要知道的事 |
 |---|---|
 | Codex | 它的卡片无法把辅助智能体的 shell 限制为一条命令。卡片的文字指明应运行哪条命令，而套件的密钥只接受该套件的回答。 |

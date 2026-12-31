@@ -1,4 +1,4 @@
-"""Every page of the documentation is one `search_docs` reads, or is left out here by name."""
+"""Every page of the documentation is one `lookup` reads, or is left out here by name."""
 
 from __future__ import annotations
 
@@ -20,6 +20,8 @@ ROOT = Path(__file__).resolve().parents[2]
 LEFT_OUT = {
     "guide/strategy-lead.md": "the methods' records say it",
     "guide/spanning.md": "the methods' records say it",
+    "methods/notation.md": "a table made from the methods' records",
+    "methods/glossary.md": "a word asked about is explained from the glossary itself",
     "guide/handbook/cli.md": "each command says it itself",
     "guide/handbook/commands.md": "each command says it itself",
     "guide/handbook/telemetry.md": "a table made from the telemetry's declarations",

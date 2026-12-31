@@ -202,7 +202,7 @@ alphalattice data ask 'SELECT symbol, count(*) AS sessions FROM price GROUP BY s
 
 ### data fetch
 
-Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo under the workspace's network setting, and each company's filings and dated figures from the SEC once the person has agreed to filings; what is held already is not asked for again.
+Brings the daily prices, splits and dividends of up to 20 companies no index list here holds, by symbol or name, from Yahoo, and each company's list of filings and dated figures from the SEC; naming them is the yes, unless the person has the network off; what is held already is not asked for again.
 
 - Required `<name>`.
 
@@ -3740,7 +3740,7 @@ Records an event this client declares about its own work in the activity feed.
 
 ### lookup
 
-Say in a sentence what you want to do or know: the commands, the way out of a refusal or the knowledge nearest to it. It needs no Host or workspace and changes nothing.
+Say in a sentence what you want to do or know: the section of the documentation, the commands, the way out of a refusal or the knowledge nearest to it. It needs no Host or workspace and changes nothing.
 
 - `<sentence>` — What you want to do or to know, in your own words.
 

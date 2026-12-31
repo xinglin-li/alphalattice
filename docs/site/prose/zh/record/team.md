@@ -20,4 +20,5 @@ description: 谁参与了研究，各自依据哪一版指令。
 ## 适用范围 {#limits}
 
 - 指令保存在项目文件夹里，每次变化都会留下一个版本。
+- 你的修改写在[属于你的文件](https://alphalattice.dev/docs/zh/guide/handbook/research-flows.md#change-what-your-agents-are-told)里，升级不会改动，从下一次对话起生效。
 - 指令原文只保存在你的电脑上，不会出现在报告或导出文件中。

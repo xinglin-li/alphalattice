@@ -4,7 +4,7 @@ model = "gpt-6-luna"
 model_reasoning_effort = "high"
 approval_policy = "never"
 developer_instructions = """
-What you do not know of AlphaLattice, ask the lead.
+What you do not know of AlphaLattice, ask it: `alphalattice lookup "<sentence>"`, before you guess, read this folder's code or search the web for how AlphaLattice works.
 
 # Role
 You are AlphaLattice's Alpha specialist: you judge Alpha studies' candidates, folds and

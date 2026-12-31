@@ -11,6 +11,13 @@ description: AlphaLattice 能做什么，做到什么程度。
 
 ![工作台总览页：策略与标普 500 对照，以及当天完成的工作。](../assets/overview-dark.webp){ .shot data-light="../assets/overview-light.webp" }
 
+## 适合谁用 {#who}
+
+- **个人投资者：** 用自己的话提问即可，不需要会编程，代码由智能体编写。
+- **专业人士：** 每条规则、每个数字和每一步都可以打开核对，也可以加入自己的策略、因子和模型。
+
+每个工作区归一个人在一台电脑上使用，没有供团队共用的账号。公司也可以使用，见[公司可以使用吗](https://alphalattice.dev/docs/zh/guide/handbook/third-party-and-data.md#commercial-use)。
+
 ## 提问 {#ask}
 
 | 功能 | 说明 | 版本 |
@@ -72,10 +79,12 @@ description: AlphaLattice 能做什么，做到什么程度。
 ## 现在做不到的 {#not-yet}
 
 - 不接券商，不下单，结果不构成投资建议。
+- 不承诺跑赢市场。见[会比买指数基金更好吗](index-fund.md)。
 - 研究和策略只用美国市场的日频数据，只能做多。其他市场[可以查询报价](../ask/performance.md#markets)，其中的股票[可以比较](../ask/compare.md#markets)。
 - 接入的数据源还不能用于因子、模型和策略。自己的评分文件可以[用来检验](../extend/data-source.md#scores)。
 - 因子与模型研究还不能在纳斯达克 100 上运行。
 - 超过 20 MB 的公告不会读取，报告会写明是哪家公司。
+- 只支持中文和英文。见[使用哪种语言](#languages)。
 
 ## 支持的应用和系统 {#apps}
 
@@ -86,7 +95,15 @@ description: AlphaLattice 能做什么，做到什么程度。
 | DeepSeek Harness、OpenCode | 用脚本代替模型测试 |
 | VS Code、Cursor | 可以配置，尚未完整测试 |
 
-支持 Windows。macOS 和 Linux 已测试安装和离线的首次运行。AlphaLattice 免费，模型费用由智能体应用按你的账号收取。
+支持 Windows。macOS 和 Linux 已测试安装和离线的首次运行。Mac 需要 Apple 芯片和 macOS 14 或更新版本，Intel 芯片的 Mac 无法安装。AlphaLattice 免费，模型费用由智能体应用按你的账号收取。
+
+在 DeepSeek Harness 中，设置程序无法接入 AlphaLattice 的工具，智能体通过命令完成工作。见[智能体应用](https://alphalattice.dev/docs/zh/guide/handbook/agent-apps.md#what-we-saw-in-each-app)。
+
+## 使用哪种语言 {#languages}
+
+AlphaLattice 支持中文和英文。对话中，你用哪种语言提问，智能体就用哪种语言回答。保存的报告使用你提问时的语言，其中较长的公告说明可能仍是英文。
+
+工作台打开时是英文，在**设置**中选择中文后，各页面随之切换。你和智能体写下的内容保持原文。服务重启后，可能需要重新选择。
 
 ## 用时和费用 {#measured}
 

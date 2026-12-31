@@ -28,6 +28,7 @@ from alphalattice.capabilities.knowledge.methods import (
     method_told,
     methods,
 )
+from alphalattice.capabilities.knowledge.pages import page_sections
 from alphalattice.capabilities.portfolio_backtesting.active_metrics import (
     TRADING_SESSIONS_PER_YEAR,
 )
@@ -987,6 +988,8 @@ def prepare(
         configuration(stage, language, site, layout, titles)
     write(stage / "markdown" / "docs" / "llms.txt", "\n".join(index))
     shutil.copyfile(SITE / "NOTICE.md", stage / "markdown" / "docs" / "NOTICE.md")
+    told = [address for language in LANGUAGES for address in page_sections(language)]
+    write(stage / "lookup.json", json.dumps(told, ensure_ascii=False))
     write(stage / "noto-docs-glyphs.txt", glyphs(stage, SITE / "theme"))
     write(stage / "generated.json", json.dumps(inventory(stage), indent=2, sort_keys=True))
 

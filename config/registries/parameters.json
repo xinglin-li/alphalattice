@@ -1,5 +1,40 @@
 {
 "entries": {
+"src/alphalattice/capabilities/knowledge/pages.py::NOTES_KEPT::2": {
+"class": "LIMIT",
+"count": 1,
+"description": "How many versions' notes a question is answered from, the newest first: those before them tell of what a later one changed."
+},
+"src/alphalattice/capabilities/knowledge/pages.py::SAID::600": {
+"class": "LIMIT",
+"count": 1,
+"description": "How wide a searched passage and the words told of a section are, so that a page and the nearest commands share one answer."
+},
+"src/alphalattice/capabilities/knowledge/pages.py::above::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The first level of heading below a page's title, where the path of headings above a section begins."
+},
+"src/alphalattice/capabilities/knowledge/pages.py::pieces::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The length of the blank line between two blocks of a section, which its words keep."
+},
+"src/alphalattice/capabilities/knowledge/pages.py::sections_of::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The level of heading that names a version on a page of notes."
+},
+"src/alphalattice/foundation/data_layer/passages.py::rare::0.5": {
+"class": "METHOD",
+"count": 2,
+"description": "BM25's own smoothing of how rare a word is, the form SQLite's full text ranks by, kept positive for a word most passages hold."
+},
+"src/alphalattice/capabilities/knowledge/pages.py::maxsize::2": {
+"class": "LIMIT",
+"count": 1,
+"description": "One set of sections for each language the documentation is written in."
+},
 "src/alphalattice/foundation/market_data_ops/sources/h10_rates.py::_MAX_BYTES::1000000": {
 "class": "EXECUTION",
 "count": 1,
