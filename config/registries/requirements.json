@@ -3372,7 +3372,7 @@
       "seconds": 30
     },
     "data_layer.repair_appends_each_owed_event_once": {
-      "description": "Repair appends each event a catalog snapshot carried and the log lacks once, with its writer's envelope and snapshot, at the next start even below the free-space floor that refuses staging.",
+      "description": "Each event a catalog snapshot carried, an admission's or its producer's own, is in the log once, with its writer's envelope and snapshot, by the next start at the latest, even below the free-space floor.",
       "lower_layer": "The owed event is read from a real DuckLake snapshot's commit info and appended through the Host's write path into a real log.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
@@ -5011,6 +5011,13 @@
       "seconds": 5,
       "lower_layer": "It compares the capability's ranking owner with the Factor desk's masked form of it, two packages one unit cannot hold."
     },
+    "feature_engine.a_backup_carries_the_rows_a_workspace_reads": {
+      "description": "A backup carries the factor rows a workspace reads, a file a build, and a restored workspace reads the same bits whatever its new machine holds.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The rows are read from one machine's catalog and made choices in another's, both on real files."
+    },
     "feature_engine.a_bad_price_is_set_aside_only_over_whole_sectors": {
       "description": "If setting a listing aside were offered while a Sector is unknown, a listing could leave a panel nobody had judged; if it were not offered over whole Sectors, one bad quote would stop the day.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -5022,10 +5029,23 @@
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
       "seconds": 1,
-      "lower_layer": "The rule is one query over the store's receipts, which only DuckDB can run."
+      "lower_layer": "A build stands in the log's events and a panel in the store's receipts, which a Host and DuckDB write."
+    },
+    "feature_engine.a_build_counts_once_its_event_stands": {
+      "description": "A build's rows and choices are read only once its event stands in the log; one stopped before leaves what stood, and one that failed leaves nothing.",
+      "lower_layer": "Values, choices and the build's event stand together only by one DuckLake commit and the log's repair; no fake keeps both.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 10
     },
     "feature_engine.a_build_publishes_its_closure_once_per_bounded_group": {
       "description": "A Feature build publishes its held writes once they pass both the count bound and the cell budget, so a Daily publishes its closure once.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "feature_engine.a_build_says_what_it_read_and_where_no_value_stood": {
+      "description": "A factor build's receipts name what each listing's span of sessions was worked out from, which factors, and every span without a value with its reason.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "unit",
       "seconds": 1
@@ -5086,8 +5106,9 @@
     "feature_engine.a_day_with_no_row_is_known_by_its_builds": {
       "description": "If a restored workspace read a day no kept build covers as if it had no values, a kept verdict would seem to differ.",
       "owner": "alphalattice.foundation.feature_engine",
-      "layer": "unit",
-      "seconds": 1
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "The builds are told by the log's events and the receipts kept beside them, which a Host writes."
     },
     "feature_engine.a_decision_on_a_refused_row_holds_for_that_row": {
       "description": "If a decision on a price row its refresh refused held for one day only, the same row would stop every later day until it left the window.",
@@ -5106,7 +5127,8 @@
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
       "seconds": 30,
-      "lower_layer": "It runs real Feature builds over a fixture workspace's genesis closure, its ledger and its stored rows."
+      "lower_layer": "It runs real Feature builds over a fixture workspace's genesis closure, its ledger and its stored rows.",
+      "retired": "2026-12-28: the ledger of factor rows ended; feature_engine.a_build_counts_once_its_event_stands proves that a build's rows, choices and record stand in one commit"
     },
     "feature_engine.a_fit_learns_only_what_its_day_knew": {
       "description": "If a fit had a return that ended after its own day, or a price corrected later, its past run would know what no live day does.",
@@ -5114,6 +5136,13 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "The days read are kept in a real file while fits are made, and their reader reaches the calendar and the store."
+    },
+    "feature_engine.a_frozen_input_reads_the_rows_it_was_frozen_with": {
+      "description": "A research input reads the factor rows its workspace read when it was frozen, whatever was corrected since, and they stay while the input is held.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The moment is the log's and the rows are the catalog's, so both stand on real files."
     },
     "feature_engine.a_late_company_is_measured_from_its_first_whole_session": {
       "description": "A company listed after its list's first prices enters the Panel once it has every factor; taken in sooner the Panel would be refused, and taken in for all its past, every kept day would move.",
@@ -5174,6 +5203,13 @@
       "seconds": 6,
       "lower_layer": "The prices and factors known at a moment are read from the workspace's own store after the product's update rewrote it."
     },
+    "feature_engine.a_replaced_value_goes_once_nobody_names_it": {
+      "description": "A factor row that was replaced, or whose factor a catalog holds no more, is removed after a week, once no workspace and no research input reads it.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The removal is one commit of a real catalog, asked of a real log."
+    },
     "feature_engine.a_research_table_ends_a_year_before_the_last_session": {
       "description": "If the last open day were counted wrong, a table made for research would reach the year that judges a file.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -5199,6 +5235,13 @@
       "seconds": 10,
       "lower_layer": "The proof is read back from the sealed receipts, the goal's own record and the manifest in a workspace's stores."
     },
+    "feature_engine.a_sample_of_taken_rows_is_held_to_what_was_worked_out": {
+      "description": "Factor rows a build takes as they stand are held to its own once a month, and one that differs is a data issue with both values.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The rows that stand are a real catalog's, and the sample is told by a real log."
+    },
     "feature_engine.a_session_counts_once_it_has_closed": {
       "description": "If an early close were read by the usual hour, or a day before its close, a strategy would be asked too late or on prices nobody had.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -5212,6 +5255,20 @@
       "layer": "unit",
       "seconds": 1
     },
+    "feature_engine.a_standing_panel_binding_keeps_its_hash": {
+      "description": "A Panel's binding names the sector map it was made with, and one sealed while the factor rows had a closure loads by its own hash.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The binding is published to and read back from the closure store's own files."
+    },
+    "feature_engine.a_stopped_build_is_finished_by_the_next": {
+      "description": "A factor build stopped after its rows stood in the lake leaves them readable, and the next build of the same sources writes no row, receipt or choice again.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It stops a real build between the store's commit and its own answer, over a fixture workspace."
+    },
     "feature_engine.a_stopped_export_leaves_nothing_that_looks_finished": {
       "description": "If a stopped export left a folder under its name, half a span would be read as the whole.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -5224,6 +5281,26 @@
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "unit",
       "seconds": 1
+    },
+    "feature_engine.a_value_row_is_named_by_its_source_rows": {
+      "description": "A value row's digest moves with the rows its look-back read and nothing later, so a history built at once or daily has one set of digests.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "feature_engine.a_value_stands_once_and_a_workspace_chooses_it": {
+      "description": "A factor value is one row on the machine, shared by every workspace whose source rows were the same, and each workspace reads the rows its own newest build chose.",
+      "lower_layer": "Values, choices and the build's event stand together only by one DuckLake commit and the log's repair; no fake keeps both.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 10
+    },
+    "feature_engine.a_workspace_reads_the_rows_it_chose": {
+      "description": "A reader is given the factor rows a workspace chose, for the listings and sessions it asks, and a layered catalog's where every part has one.",
+      "lower_layer": "The rows are one DuckDB query over the lake's values and choices; a fake would restate the query it is to prove.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 7
     },
     "feature_engine.aligned_gap_names_missing_observation": {
       "description": "An unavailable formula names an aligned missing observation within its declared source window, retaining the formula's calendar horizon and economic skip.",
@@ -5245,6 +5322,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The export writes real Parquet files and marks the machine's log."
+    },
+    "feature_engine.an_old_workspaces_factor_rows_are_read_in_the_lake": {
+      "description": "The factor rows, receipts and reasons an earlier release kept in a workspace are read in the lake after the upgrade, and a research input reads those it was frozen with.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It reads a store in the earlier form and writes a real catalog and log."
     },
     "feature_engine.an_older_workspace_keeps_its_method": {
       "description": "If a workspace an earlier release made moved to another price method, its first update would rebuild its whole Panel, its backup would copy it again and its approved schedule would ask again.",
@@ -5281,7 +5365,8 @@
       "description": "If the closure ledger lost its place across a failed store write or misread its revisions, Feature panels would rebuild wrongly or recompute published work.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "retired": "2026-12-28: the ledger's heads and transitions ended with the workspace's own factor rows; feature_engine.a_build_counts_once_its_event_stands proves a commit cut short"
     },
     "feature_engine.closure_moves_onto_the_log_all_equal": {
       "description": "The upgrade keeps every file of a workspace's Panel closure folder on the log under its hold, reads each back equal, and the closure store then reads its children there.",
@@ -5308,7 +5393,8 @@
       "description": "If the coordinator handed the store identities it never derived, a Feature store could hold its data under another closure's name.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "retired": "2026-12-28: no closure names the factor rows any more; feature_engine.a_value_row_is_named_by_its_source_rows proves what names one"
     },
     "feature_engine.closure_writes_go_to_the_log_and_rollback_reads_the_folder": {
       "description": "After the move the closure store writes only to the log, across a restart, and leaves the folder unchanged.",
@@ -5408,7 +5494,8 @@
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
       "seconds": 5,
-      "lower_layer": "The limit belongs to a real DuckDB instance the storage port opens on a workspace file and every connection shares, which no fake connection holds."
+      "lower_layer": "The limit belongs to a real DuckDB instance the storage port opens on a workspace file and every connection shares, which no fake connection holds.",
+      "retired": "2026-12-28: a Panel's build opens no workspace database: it reads its factor rows from the lake and writes its availability there"
     },
     "feature_engine.prices_say_whether_they_moved_since_a_moment": {
       "description": "If prices published after a moment went unsaid, a work gone on with would rest on data its first tries never read.",
@@ -5438,10 +5525,11 @@
       "retired": "2026-12-28: a sealed sector map reads its own entries, and what the sources said of a company is read from the one table of sectors; market_data_ops.each_answer_of_a_sector_is_kept proves that"
     },
     "feature_engine.source_prefix_proof_tells_changed_rows_apart": {
-      "description": "If materialization identity blurred null, NaN, signed zero or absent rows, or kept a sealed year after a write, stale Feature stores would pass as current.",
+      "description": "The proof of a scope's factor rows over a prefix moves with any row worked out again or added in it, and with no other day, listing or factor.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "lower_layer": "The proof folds what a workspace's choices name, which a real catalog and a real log answer together."
     },
     "feature_engine.the_availability_stage_holds_its_cells_column_for_column": {
       "description": "If the availability stage built by columns differed from one built row by row, a Panel's availability hashes and revisions would move with no change in what was measured.",
@@ -5455,6 +5543,13 @@
       "layer": "unit",
       "seconds": 1,
       "retired": "2026-11-20: ALPHALATTICE_FEATURE_READS is retired"
+    },
+    "feature_engine.the_host_writes_and_any_process_reads_factor_rows": {
+      "description": "A build's group is written through the Host's store alone, and why a factor has no value on a session comes from the newest build that worked it out.",
+      "lower_layer": "The Host's store, its log and the read-only catalog of another process are one path only with a real data root.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 8
     },
     "feature_engine.the_live_and_the_past_day_are_one_projection": {
       "description": "If the day a strategy is asked live came from another reader than its past days, the same file could answer the two differently.",
@@ -7856,7 +7951,8 @@
       "description": "A runner binds its process within its inherited logical processor allowance and reads the bound back from the operating system.",
       "owner": "alphalattice.control.observation_runtime",
       "layer": "integration",
-      "seconds": 4.0
+      "seconds": 4.0,
+      "lower_layer": "The allowance is the operating system's: it is set on this very process and read back from it."
     },
     "observation_runtime.question_digest_uses_bounded_facts": {
       "description": "A digest accounts for one question within its read and response bounds and credits only evidenced work and advice.",
@@ -9472,6 +9568,13 @@
       "owner": "alphalattice.control.product_host",
       "layer": "contract",
       "seconds": 1
+    },
+    "product_host.a_history_kept_before_0_3_4_is_taken_up_as_it_stands": {
+      "description": "A score history an earlier release kept, proved by the factors' values, is taken up as it stands at the first update after the upgrade, and no company is worked out again.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "The capture reads a real workspace's market and Feature stores through the product host's score-input owner, which a unit test may not import."
     },
     "product_host.a_holdings_record_says_who_answered_whom": {
       "description": "What a committee said of a holding stands in the order it was said, each answer under the message it answers and after how long, in words without the floor's own references.",
@@ -12532,6 +12635,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "workspace_runtime.a_request_cache_stays_within_its_bytes": {
+      "description": "If a request's cache kept a value larger than its bound, or kept every value it evicted for, a long request would end the Host at its memory budget.",
+      "owner": "alphalattice.control.workspace_runtime",
+      "layer": "unit",
+      "seconds": 1
+    },
     "workspace_runtime.a_request_only_value_ends_with_its_request": {
       "description": "If a request-only value outlived its request, a Host would hold a build's settled decodes after their reader ended; if a source build's checks built it apart from the build, a build would repeat its decode.",
       "owner": "alphalattice.control.workspace_runtime",
@@ -12554,7 +12663,8 @@
       "description": "If a workspace connection asked DuckDB's function catalog before every digest statement, each availability write would pay a catalog scan of tens of milliseconds for a function its instance installed at open.",
       "owner": "alphalattice.control.workspace_runtime",
       "layer": "unit",
-      "seconds": 1
+      "seconds": 1,
+      "retired": "2026-12-28: no statement calls the digest in SQL, so no connection holds it."
     },
     "workspace_runtime.a_writer_seals_what_it_writes": {
       "description": "If a writer read its published file back to hash it, every sealed write would pay a second full read; if its record outlived an edit, a read would trust bytes nobody hashed.",

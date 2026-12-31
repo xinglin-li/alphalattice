@@ -1018,7 +1018,6 @@
     "alphalattice.foundation.factor_research.experiments.development_evidence": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",
     "alphalattice.foundation.factor_research.programs.program": "Load the Factor program readback at full Host composition so its first Query can read the existing program projection; dependencies: pyarrow.",
     "alphalattice.foundation.feature_engine.panels.development_overlay": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
-    "alphalattice.foundation.feature_engine.runtime.closure_genesis": "Defer this numerical or optional implementation until its owner requests it; dependencies: duckdb.",
     "alphalattice.foundation.market_data_ops.publication.session_marks": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.foundation.market_data_ops.runtime.universe_onboarding": "Load the market-data runtime only for the dated first-use calendar boundary; making this import eager added320ms in the CLI startup profile.",
     "alphalattice.foundation.research_foundation.publication.sponsorship": "Defer this numerical or optional implementation until its owner requests it; dependencies: pyarrow.",

@@ -1630,7 +1630,6 @@ def test_an_unknown_accumulated_listing_is_still_refused(current_member_seed, tm
         max_live_symbols=1000,
     )
     try:
-        runtime.prepare_feature_closure()
         gate = WorkspaceReadinessGate(
             market_data=runtime.market_data,
             feature_state=runtime.feature_state,

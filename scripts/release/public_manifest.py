@@ -171,7 +171,6 @@ RULES = [
             "tests/integration/scripts/test_live_closure_entry_points.py",
             "tests/integration/alternative_evidence/test_evidence_review_route.py",
             "tests/integration/product_host/test_retrieval_product_acceptance.py",
-            "tests/integration/feature_engine/test_feature_closure_genesis.py",
             "tests/integration/feature_engine/test_panel_runtime_authority.py",
             "tests/integration/portfolio_strategy_lab/test_frozen_strategy_packages.py",
             "tests/integration/local_application/test_native_answer_route_class.py",

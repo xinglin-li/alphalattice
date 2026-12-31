@@ -2,7 +2,9 @@
   "schema": "alphalattice.playpen.storage-authority-registry",
   "groups": [
     {
-      "tables": ["knowledge_lexical_terms"],
+      "tables": [
+        "knowledge_lexical_terms"
+      ],
       "database": "log connection temp schema",
       "semantic_role": "normalized term and position stream used to rebuild the native lexical view",
       "generation_model": "OPERATIONAL_PROJECTION",
@@ -12,7 +14,9 @@
       "artifact_relationship": "OPERATIONAL_PROJECTION"
     },
     {
-      "tables": ["passage_text"],
+      "tables": [
+        "passage_text"
+      ],
       "database": "an in-memory connection of the asking process",
       "semantic_role": "the words of the product's own declared texts, searched by a sentence",
       "generation_model": "OPERATIONAL_PROJECTION",
@@ -22,7 +26,9 @@
       "artifact_relationship": "OPERATIONAL_PROJECTION"
     },
     {
-      "tables": ["decision"],
+      "tables": [
+        "decision"
+      ],
       "database": "decisions.sqlite3",
       "semantic_role": "workspace decision questions, scoped person answers, and one-use approvals",
       "generation_model": "OPERATIONAL_PROJECTION",
@@ -127,9 +133,7 @@
     },
     {
       "tables": [
-        "feature_daily_revision",
-        "sector_panel_rebuild_requirement",
-        "workspace_token_bucket"
+        "sector_panel_rebuild_requirement"
       ],
       "database": "workspace",
       "semantic_role": "Feature input, eligibility, reference, and sector state",
@@ -144,31 +148,6 @@
     },
     {
       "tables": [
-        "feature_daily_current",
-        "feature_catalog_current"
-      ],
-      "database": "workspace",
-      "semantic_role": "single active listing-local base Feature state and catalog binding",
-      "generation_model": "SINGLE_CURRENT",
-      "authority_owner": "feature_engine.storage.FeatureStateRepository",
-      "retention_owner": "current-state storage governance",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "BASE_FOR_IMMUTABLE_PANEL"
-    },
-    {
-      "tables": [
-        "feature_input_cutoff_set"
-      ],
-      "database": "workspace",
-      "semantic_role": "deduplicated active Feature input-cutoff dictionary",
-      "generation_model": "SINGLE_CURRENT",
-      "authority_owner": "feature_engine.storage.FeatureStateRepository",
-      "retention_owner": "current-state storage governance",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "NORMALIZED_LINEAGE_DICTIONARY"
-    },
-    {
-      "tables": [
         "verified_year_fact"
       ],
       "database": "workspace",
@@ -178,36 +157,6 @@
       "retention_owner": "current-state storage governance",
       "rebuildability": "RECOMPUTABLE_FROM_BASE_AND_POLICY",
       "artifact_relationship": "OPERATIONAL_PROJECTION"
-    },
-    {
-      "tables": [
-        "feature_ineligibility_run"
-      ],
-      "database": "workspace",
-      "semantic_role": "feature eligibility assessment generations",
-      "generation_model": "BY_CATALOG",
-      "authority_owner": "feature_engine.storage.FeatureStateRepository",
-      "retention_owner": "catalog reachability",
-      "rebuildability": "REASSESSMENT_ALLOWED",
-      "artifact_relationship": "PROVENANCE_ONLY",
-      "schema_writers": [
-        "market_data_ops"
-      ]
-    },
-    {
-      "tables": [
-        "feature_materialization_receipt"
-      ],
-      "database": "workspace",
-      "semantic_role": "durable Feature computation and reference receipts",
-      "generation_model": "BY_REVISION",
-      "authority_owner": "feature_engine.storage.FeatureStateRepository",
-      "retention_owner": "artifact reachability",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "RECEIPT_EVIDENCE",
-      "schema_writers": [
-        "market_data_ops"
-      ]
     },
     {
       "tables": [

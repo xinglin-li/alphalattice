@@ -24,6 +24,7 @@ from alphalattice.foundation.data_layer.panel_storage import (
     open_panel_manifest_part,
     panel_manifest_hashes,
 )
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -41,6 +42,7 @@ from alphalattice.foundation.feature_engine.panels.identity import (
     PANEL_IDENTITY_COLUMNS,
     panel_chunk_order,
 )
+from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage import sector_readings, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import storage
@@ -106,11 +108,14 @@ class PanelClosureSourceRepository:
         database_path: Path,
         resolver: ArtifactResolver,
         snapshot_hashes: frozenset[str] | None = None,
+        installed_catalog: FeatureCatalog | None = None,
     ) -> None:
-        """Bind the source database, resolver, and optional snapshot scope."""
+        """Bind the source database, resolver, optional snapshot scope and the catalog whose
+        parts' rows are read, the shipped one by default."""
         self._database_path = database_path.resolve()
         self._resolver = PanelArtifactResolver(resolver.root)
         self._snapshot_hashes = snapshot_hashes
+        self._installed_catalog = installed_catalog
 
     def inventory_snapshots(self) -> tuple[PanelSnapshotSource, ...]:
         """List admitted Panel snapshots and their durable manifests."""
@@ -287,9 +292,26 @@ class PanelClosureSourceRepository:
             raise ValueError("base closure source scope cannot be empty")
         if required_keys.column_names != ["session_date", "listing_id"]:
             raise ValueError("base closure source keys have an invalid schema")
+        days = pc.min_max(required_keys["session_date"])
+        rows = FeatureStateRepository(
+            self._database_path.parent, installed_catalog=self._installed_catalog
+        ).feature_rows(
+            listing_ids=tuple(
+                pc.unique(required_keys["listing_id"]).to_numpy(zero_copy_only=False)
+            ),
+            catalog_hash=catalog_hash,
+            start=days["min"].as_py(),
+            end=days["max"].as_py(),
+            factor_ids=factor_ids,
+        )
+        if not rows.num_columns:  # no build wrote any
+            named = [("session_date", pa.date32()), ("listing_id", pa.string())]
+            schema = pa.schema([*named, *((factor, pa.float64()) for factor in factor_ids)])
+            rows = schema.empty_table()
         connection = open_workspace_database(self._database_path, read_only=True)
         try:
             connection.register("panel_required_keys", required_keys)
+            connection.register("panel_base_rows", rows)
             table = connection.sql(
                 f"""
                 SELECT CAST(k.session_date AS DATE) AS session_date,
@@ -297,13 +319,11 @@ class PanelClosureSourceRepository:
                        f.listing_id IS NOT NULL AS source_row_present,
                        {", ".join(f'f."{factor_id}"' for factor_id in factor_ids)}
                 FROM panel_required_keys AS k
-                LEFT JOIN feature_daily_runtime AS f
-                  ON f.catalog_hash = ?
-                 AND f.session_date = k.session_date
+                LEFT JOIN panel_base_rows AS f
+                  ON f.session_date = k.session_date
                  AND f.listing_id = k.listing_id
                 ORDER BY k.session_date, k.listing_id
-                """,
-                params=[catalog_hash],
+                """
             ).to_arrow_table()
             present = table.column("source_row_present")
             if table.num_rows != required_keys.num_rows:

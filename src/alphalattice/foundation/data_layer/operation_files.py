@@ -33,7 +33,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     write_sealed_file,
 )
 from alphalattice.foundation.data_layer.arrays import parquet_bytes, read_parquet_file
-from alphalattice.foundation.data_layer.history_runtime import _array_reader, held, opened_log
+from alphalattice.foundation.data_layer.history_runtime import held, log_reader, opened_log
 from alphalattice.foundation.data_layer.list_updates import Forms, define, tell
 from alphalattice.foundation.data_layer.log import HostLog, envelope
 from alphalattice.foundation.data_layer.operation_folder import (
@@ -162,12 +162,12 @@ class OperationFiles:
     operation: str
 
     def _folder(self) -> Path:
-        with _array_reader() as (root, _read):
+        with log_reader() as (root, _read):
             return Path(root / FOLDER / folder_name(self.workspace_id, self.operation))
 
     def waiting(self, table: str | None = None, state: State | None = None) -> list[Kept]:
         """The files that stand, in their places."""
-        with _array_reader() as (_root, read):
+        with log_reader() as (_root, read):
             rows = read(
                 "SELECT place, table_name, state, row_count, file_digest, text"
                 " FROM operation_file JOIN event_text ON seq = kept_seq"
@@ -334,7 +334,7 @@ class OperationFiles:
 
 
 def _log() -> HostLog:
-    """The log `_array_reader` reads, to write to."""
+    """The log `log_reader` reads, to write to."""
     opened = opened_log()
     return opened[0] if opened is not None else held()
 

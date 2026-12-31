@@ -10,7 +10,6 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.sealing import scoped_model_digest
-from alphalattice.foundation.feature_engine.panels.closure_contracts import ClosureArtifactRef
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 
 Hash = str
@@ -18,181 +17,6 @@ Hash = str
 
 class _Contract(BaseModel):  # type: ignore[misc]
     model_config = ConfigDict(extra="forbid", frozen=True)
-
-
-class FeatureBaseClosureCatalogRoot(_Contract):
-    """Bind a catalog to its admitted Panel and base Feature closure."""
-
-    kind: Literal["FeatureBaseClosureCatalogRoot"] = "FeatureBaseClosureCatalogRoot"
-    catalog_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    active_panel_snapshot_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    phase_one_failure_receipt_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    retention_assessment_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    derivation_recipe_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    base_closure_manifest_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    listing_ids: tuple[str, ...]
-    sessions: tuple[date, ...]
-    factor_ids: tuple[str, ...]
-    feature_row_hash_digest: Hash = Field(pattern=BLAKE3_PATTERN)
-    root_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def validate_root(self) -> FeatureBaseClosureCatalogRoot:
-        """Check the closure axes and the root content hash."""
-        _validate_axes(self.listing_ids, self.sessions, self.factor_ids)
-        _validate_hash(self, "root_hash")
-        return self
-
-
-class FeatureBaseClosureGenesisRoot(_Contract):
-    """Opens a catalog's closure on a workspace that has never published a Panel.
-
-    ``FeatureBaseClosureCatalogRoot`` records the admission of Phase-1 evidence
-    for a Panel that already existed, so it requires a failure receipt, a
-    retention assessment, and an active snapshot. None of those exist before the
-    first Panel, and a workspace cannot build one without an open closure.
-
-    This root carries no predecessor and no prior Panel, and says so by
-    structure rather than by zero-filling the fields it cannot honour. It is a
-    separate schema in a separate category, so the frozen roots keep their exact
-    identity and a loader never has to guess which contract it is holding.
-    """
-
-    kind: Literal["FeatureBaseClosureGenesisRoot"] = "FeatureBaseClosureGenesisRoot"
-    schema_id: Literal["alphalattice.feature-closure.genesis-root.v1"] = (
-        "alphalattice.feature-closure.genesis-root.v1"
-    )
-    origin: Literal["GENESIS_PANEL_PUBLICATION"] = "GENESIS_PANEL_PUBLICATION"
-    catalog_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    manifest_revision: Hash = Field(pattern=BLAKE3_PATTERN)
-    listing_ids: tuple[str, ...]
-    factor_ids: tuple[str, ...]
-    feature_row_hash_digest: Hash = Field(pattern=BLAKE3_PATTERN)
-    root_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def validate_genesis_root(self) -> FeatureBaseClosureGenesisRoot:
-        """Check first-publication axes and the genesis root hash."""
-        if not self.listing_ids or self.listing_ids != tuple(sorted(set(self.listing_ids))):
-            raise ValueError("genesis closure listing axis must be sorted and unique")
-        if not self.factor_ids or len(self.factor_ids) != len(set(self.factor_ids)):
-            raise ValueError("genesis closure factor axis must be non-empty and unique")
-        _validate_hash(self, "root_hash")
-        return self
-
-
-class FeatureBaseClosureHead(_Contract):
-    """Identify the current catalog closure root and transition cursor."""
-
-    kind: Literal["FeatureBaseClosureHead"] = "FeatureBaseClosureHead"
-    catalog_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    root_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    predecessor_head_hash: Hash | None = Field(default=None, pattern=BLAKE3_PATTERN)
-    last_transition_hash: Hash | None = Field(default=None, pattern=BLAKE3_PATTERN)
-    transition_cursor: int = Field(ge=0)
-    feature_row_hash_digest: Hash = Field(pattern=BLAKE3_PATTERN)
-    head_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def validate_head(self) -> FeatureBaseClosureHead:
-        """Check the head content hash."""
-        _validate_hash(self, "head_hash")
-        return self
-
-
-class FeatureBaseClosurePatch(_Contract):
-    """Describe a row patch against one catalog closure head."""
-
-    kind: Literal["FeatureBaseClosurePatch"] = "FeatureBaseClosurePatch"
-    catalog_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    base_head_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    idempotency_key: str = Field(min_length=1)
-    factor_ids: tuple[str, ...]
-    row_count: int = Field(gt=0)
-    first_session: date
-    last_session: date
-    listing_ids: tuple[str, ...]
-    artifact: ClosureArtifactRef
-    patch_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def validate_patch(self) -> FeatureBaseClosurePatch:
-        """Check patch range, axes, and content hash."""
-        if self.first_session > self.last_session:
-            raise ValueError("Feature closure patch range is inverted")
-        if not self.factor_ids or len(self.factor_ids) != len(set(self.factor_ids)):
-            raise ValueError("Feature closure patch factor axis is invalid")
-        if not self.listing_ids or self.listing_ids != tuple(sorted(set(self.listing_ids))):
-            raise ValueError("Feature closure patch listing axis must be sorted and unique")
-        _validate_hash(self, "patch_hash")
-        return self
-
-
-class PreparedFeatureBaseClosureTransition(_Contract):
-    """Record the expected row and Store receipts before closure changes."""
-
-    kind: Literal["PreparedFeatureBaseClosureTransition"] = "PreparedFeatureBaseClosureTransition"
-    catalog_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    base_head_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    patch_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    idempotency_key: str = Field(min_length=1)
-    prior_row_hashes: tuple[tuple[str, str, Hash | None], ...]
-    next_row_hashes: tuple[tuple[str, str, Hash], ...]
-    expected_receipt_hashes: tuple[Hash, ...]
-    prepared_at: datetime
-    transition_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def validate_transition(self) -> PreparedFeatureBaseClosureTransition:
-        """Check transition clock, row keys, receipts, and hash."""
-        if self.prepared_at.tzinfo is None or self.prepared_at.utcoffset() is None:
-            raise ValueError("Feature closure transition clock must be timezone-aware")
-        keys = list(map(_ROW_KEY, self.next_row_hashes))
-        if not keys or len(keys) != len(set(keys)):
-            raise ValueError("Feature closure transition row keys are invalid")
-        if list(map(_ROW_KEY, self.prior_row_hashes)) != keys:
-            raise ValueError("Feature closure transition prior and next keys differ")
-        if not self.expected_receipt_hashes:
-            raise ValueError("Feature closure transition has no expected Store receipt")
-        _validate_hash(self, "transition_hash")
-        return self
-
-
-class FeatureBaseClosureTransitionReceipt(_Contract):
-    """Record Store readback and revision identities for a transition."""
-
-    kind: Literal["FeatureBaseClosureTransitionReceipt"] = "FeatureBaseClosureTransitionReceipt"
-    transition_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    patch_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    store_receipt_hashes: tuple[Hash, ...]
-    revision_ids: tuple[Hash, ...]
-    readback_disposition: Literal["NEXT_STATE_VERIFIED", "PRIOR_STATE_SAFE_TO_RETRY"]
-    observed_at: datetime
-    receipt_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def validate_receipt(self) -> FeatureBaseClosureTransitionReceipt:
-        """Check receipt clock and content hash."""
-        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
-            raise ValueError("Feature closure receipt clock must be timezone-aware")
-        _validate_hash(self, "receipt_hash")
-        return self
-
-
-class FeatureBaseClosureTransitionMarker(_Contract):
-    """Commit a verified transition to its next closure head."""
-
-    kind: Literal["FeatureBaseClosureTransitionMarker"] = "FeatureBaseClosureTransitionMarker"
-    transition_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    receipt_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    next_head_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    marker_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def validate_marker(self) -> FeatureBaseClosureTransitionMarker:
-        """Check the marker content hash."""
-        _validate_hash(self, "marker_hash")
-        return self
 
 
 class PanelColumnClosureHead(_Contract):
@@ -206,8 +30,8 @@ class PanelColumnClosureHead(_Contract):
 class PanelRecoveryClosureBinding(_Contract):
     """Bind a Panel snapshot to the closure and source state used to recover it.
 
-    A layered catalog's Panel binds its base closure's head as every Panel binds its own, and
-    each column catalog's head beside it; any other binding holds no column and keeps its hash.
+    The factor rows are bound by ``panel_source_state_hash``. A Panel published while the factor
+    rows had a closure of their own also names its head, and a layered catalog's each column's.
     """
 
     kind: Literal["PanelRecoveryClosureBinding"] = "PanelRecoveryClosureBinding"
@@ -215,8 +39,12 @@ class PanelRecoveryClosureBinding(_Contract):
     panel_content_hash: Hash = Field(pattern=BLAKE3_PATTERN)
     panel_binding_hash: Hash = Field(pattern=BLAKE3_PATTERN)
     catalog_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    closure_head_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    closure_transition_cursor: int = Field(ge=0)
+    closure_head_hash: Hash | None = Field(
+        default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda value: value is None
+    )
+    closure_transition_cursor: int | None = Field(
+        default=None, ge=0, exclude_if=lambda value: value is None
+    )
     sector_map_hash: Hash = Field(pattern=BLAKE3_PATTERN)
     listing_ids: tuple[str, ...]
     sessions: tuple[date, ...]
@@ -262,32 +90,6 @@ _ROW_KEY = itemgetter(0, 1)
 """A transition row's key: its session and listing."""
 
 
-class FeatureClosureFirstLoad(_Contract):
-    """A column part's first build, its rows written without per-key transitions.
-
-    Prepared while the part's head is its genesis head and the part holds no row: the build
-    writes the part's rows as it computes them, and completion advances the head to the digest
-    of every row the part then holds, naming this load as its last transition. A first load a
-    later build finds pending was interrupted: the part's rows are discarded, back to the empty
-    part its genesis head attests, and the part is built again.
-    """
-
-    kind: Literal["FeatureClosureFirstLoad"] = "FeatureClosureFirstLoad"
-    catalog_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    base_head_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    idempotency_key: str = Field(min_length=1)
-    prepared_at: datetime
-    first_load_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def validate_first_load(self) -> FeatureClosureFirstLoad:
-        """Check the load's clock and content hash."""
-        if self.prepared_at.tzinfo is None or self.prepared_at.utcoffset() is None:
-            raise ValueError("Feature closure first load clock must be timezone-aware")
-        _validate_hash(self, "first_load_hash")
-        return self
-
-
 def _validate_axes(
     listing_ids: tuple[str, ...], sessions: tuple[date, ...], factor_ids: tuple[str, ...]
 ) -> None:
@@ -306,15 +108,7 @@ def _validate_hash(model: BaseModel, field_name: str) -> None:
 
 
 __all__ = [
-    "FeatureBaseClosureCatalogRoot",
-    "FeatureBaseClosureGenesisRoot",
-    "FeatureBaseClosureHead",
-    "FeatureBaseClosurePatch",
-    "FeatureBaseClosureTransitionMarker",
-    "FeatureBaseClosureTransitionReceipt",
-    "FeatureClosureFirstLoad",
     "PanelColumnClosureHead",
     "PanelRecoveryClosureBinding",
-    "PreparedFeatureBaseClosureTransition",
     "SectorRevisionMapActivationReceipt",
 ]

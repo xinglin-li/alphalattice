@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, Final, Literal, NamedTuple, TypedDict
 
 from alphalattice.foundation.data_layer import tables
-from alphalattice.foundation.data_layer.history_runtime import _array_reader, held
+from alphalattice.foundation.data_layer.history_runtime import held, log_reader
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.kernel.identity import blake3_filename
@@ -101,7 +101,7 @@ _NAMES: Final = (
 def standing(workspace_id: str, universe: str) -> Standing | None:
     """The tables the workspace's tries name, on the log of this process's data root, with what its
     list, the `universe`, said then; None where no try names one."""
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         found = [
             made
             for name, content in read(_NAMED, (workspace_id,))

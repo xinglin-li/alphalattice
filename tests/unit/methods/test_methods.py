@@ -413,7 +413,7 @@ def _verdict(rng: np.random.Generator) -> Pair:
 
 def _two(d: Series, m: int = 1) -> tuple[dict[str, float], str]:
     """What a comparison answers of one that leads the first by `d` a day, `m` compared with it."""
-    sessions = np.arange(np.datetime64("2010-01-04"), np.datetime64("2010-01-04") + len(d) + 1)
+    sessions = np.datetime64("2010-01-04") + np.arange(len(d) + 1).astype("timedelta64[D]")
     days = Together(
         opens=False,
         starts=sessions[:-1],

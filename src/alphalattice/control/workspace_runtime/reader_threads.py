@@ -48,7 +48,6 @@ if TYPE_CHECKING:
     import duckdb
 
 _LOCK = Lock()
-_DIGEST_REGISTRATION = Lock()
 _THREADS: list[int] = []
 _ARROW_SET: list[bool] = []
 
@@ -134,7 +133,7 @@ def sql_row_hashes(
     """The one owner of SQL row hashing: ``sql`` builds each row hash's wire in SQL, under the
     column names ``hashed``; this thread fetches the statement's Arrow result in one parallel
     statement and replaces each wire column, in place and under its name, by its digests
-    (`_identity_batch`, the digest `alphalattice_blake3` gives), built a slice of
+    (`_identity_batch`), built a slice of
     `SQL_ROW_HASH_SLICE_ROWS` at a time so their scratch is bounded. DuckDB's threads call no
     Python, so the hashing takes the interpreter lock on this thread, never per DuckDB batch."""
     import pyarrow as pa  # lazy: only a hashing statement needs Arrow.
@@ -156,34 +155,6 @@ def sql_row_hashes(
         del wire  # the next hashed column's slices are not built beside this one's wire
         table = table.set_column(index, name, digests)
     return table
-
-
-def _register_blake3_sql(connection: duckdb.DuckDBPyConnection) -> None:
-    from duckdb.sqltypes import VARCHAR  # lazy: the driver has just opened DuckDB.
-
-    connection.create_function(
-        "alphalattice_blake3", _identity_batch, [VARCHAR], VARCHAR, type="arrow"
-    )
-
-
-def install_blake3_sql(connection: duckdb.DuckDBPyConnection) -> None:
-    """Install the digest on an already open instance for the one view that calls it in SQL, a
-    layered catalog's runtime view (current_storage._runtime_view); every other SQL row hash goes
-    through `sql_row_hashes` (the `sql-row-hash-udf` rule refuses a new SQL call). A
-    connection whose owner installs it on every instance at its open says so
-    (`BLAKE3_SQL_INSTALLED`), and no catalog is asked: the catalog scan costs tens of
-    milliseconds once an instance has loaded extensions. A new instance takes the registration
-    at once; one that already holds the digest refuses it, and binding a call (never running
-    it) shows it is there."""
-    if getattr(type(connection), "BLAKE3_SQL_INSTALLED", False):
-        return
-    import duckdb  # lazy: the driver has just opened DuckDB.
-
-    with _DIGEST_REGISTRATION:
-        try:
-            _register_blake3_sql(connection)
-        except (duckdb.CatalogException, duckdb.NotImplementedException):
-            connection.sql("SELECT alphalattice_blake3('')")  # refuses if another holds the name
 
 
 MEMORY_LIMIT_BYTES = 2_000_000_000
@@ -227,8 +198,6 @@ class _DuckDB:
         connection = duckdb.connect(target, read_only=read_only, config={**held, **config})
         try:
             if target == storage.MEMORY:
-                # The process's shared in-memory instance installs once, before opening cursors.
-                _register_blake3_sql(connection)
                 return connection
             return configure_duckdb(connection)
         except BaseException:

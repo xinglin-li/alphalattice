@@ -130,6 +130,16 @@
 "count": 1,
 "description": "The hour in New York from which the SEC shows a day's filings: EDGAR runs from 06:00 to 22:00."
 },
+"src/alphalattice/foundation/data_layer/array_uses.py::_JOINED::2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The version of the list of uses that the receipts of a factor build joined it at."
+},
+"src/alphalattice/foundation/data_layer/array_uses.py::_VERSION::2": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The newest version of the list of uses, registered on a log after every one before it."
+},
 "src/alphalattice/foundation/data_layer/named_files.py::maxsize::32": {
 "class": "LIMIT",
 "count": 1,
@@ -180,6 +190,16 @@
 "count": 1,
 "description": "Hold at most two MiB of original wires per Task stage, and per call, to reuse a digest by comparing the same bytes."
 },
+"src/alphalattice/foundation/feature_engine/panels/materialization_identity.py::_ARROW_IDENTITY_MIN_ROWS::128": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Use Arrow for Feature row batches of at least 128 rows, above the measured crossover where conversion setup pays for itself."
+},
+"src/alphalattice/foundation/feature_engine/storage/value_digests.py::ANCHOR_MONTHS::13": {
+"class": "METHOD",
+"count": 1,
+"description": "The months a factor row's look-back reaches back at least, for the factors that read a month's first session a year before the last month's."
+},
 "src/alphalattice/foundation/data_layer/root.py::UNMOVED::17": {
 "class": "METHOD",
 "count": 1,
@@ -204,6 +224,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "Days of a run asked again in another order, which finds a file that answers one day in twenty differently 96 times in a hundred."
+},
+"src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::MANY::100": {
+"class": "METHOD",
+"count": 1,
+"description": "The most tries a lead is said to bear: this many says so many or more."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/application/strategy_trial.py::JUDGE::1": {
 "class": "METHOD",
@@ -429,6 +454,31 @@
 "class": "LIMIT",
 "count": 1,
 "description": "A tradability build admits its chunks to the catalog in runs of at least this many rows: one commit per run, with memory bounded by the run."
+},
+"src/alphalattice/foundation/feature_engine/storage/carried_values.py::NAMES_AT_MOST::400": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound the bytes the names of one factor row take in a backup, so its size is told before a row is read."
+},
+"src/alphalattice/foundation/feature_engine/storage/carried_values.py::ROWS_AT_ONCE::500000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Bound the factor rows a backup orders and holds at once: with eight threads and 1.8 GiB, a statement that ordered 1.18 million of 60 columns ran out of memory."
+},
+"src/alphalattice/foundation/feature_engine/storage/lake_values.py::READ_ROWS::65536": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Bound the rows the move of an earlier store holds in memory beside those of the year it is reading."
+},
+"src/alphalattice/foundation/feature_engine/storage/carried_values.py::_named::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Take the two counts off the end of a file's name, before which its build stands."
+},
+"src/alphalattice/foundation/feature_engine/storage/carried_values.py::bytes_at_most::8": {
+"class": "METHOD",
+"count": 1,
+"description": "Count eight bytes for each factor value, the size of a double."
 },
 "src/alphalattice/foundation/feature_engine/storage/repositories.py::_FEATURE_READ_BATCH_ROWS::65536": {
 "class": "LIMIT",
@@ -3369,22 +3419,6 @@
 "class": "METHOD",
 "count": 1
 },
-"src/alphalattice/foundation/feature_engine/inputs/closure_source.py::_DIGEST_BATCH_ROWS::131072": {
-"class": "EXECUTION",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/inputs/closure_source.py::_MARK_ROWS::65536": {
-"class": "EXECUTION",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/inputs/closure_source.py::_framed_rows::3": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/inputs/closure_source.py::prefixes::4": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/foundation/feature_engine/inputs/gateway.py::__post_init__::64": {
 "class": "METHOD",
 "count": 3
@@ -3508,11 +3542,6 @@
 "src/alphalattice/foundation/feature_engine/panels/development_overlay.py::materialize_prepared::8": {
 "class": "METHOD",
 "count": 1
-},
-"src/alphalattice/foundation/feature_engine/panels/feature_closure_coordinator.py::_ARROW_IDENTITY_MIN_ROWS::128": {
-"class": "LIMIT",
-"count": 1,
-"description": "Use Arrow for Feature row batches of at least 128 rows, above the measured crossover where conversion setup pays for itself."
 },
 "src/alphalattice/foundation/feature_engine/panels/feature_closure_ledger.py::_pointer_name::64": {
 "class": "METHOD",
@@ -5042,6 +5071,11 @@
 "count": 1,
 "description": "The most sessions back the last close of the month thirteen before stands, which a factor chosen by the calendar's months reads."
 },
+"src/alphalattice/foundation/feature_engine/runtime/past_rows.py::key::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Group a past day's rows by their first three fields, of which the part is the third."
+},
 "src/alphalattice/foundation/feature_engine/runtime/service.py::PREPARATION_HOST_LISTINGS::17": {
 "class": "LIMIT",
 "count": 1,
@@ -5057,9 +5091,15 @@
 "count": 1,
 "description": "Bound in-Host Feature preparation to two calendar years of history, counting both endpoints and allowing for leap days."
 },
-"src/alphalattice/foundation/feature_engine/runtime/service.py::_PANEL_CONNECTION_SESSION_BUDGET::630": {
+"src/alphalattice/foundation/feature_engine/runtime/service.py::_PANEL_BLOCK_SESSION_BUDGET::630": {
 "class": "LIMIT",
-"count": 1
+"count": 1,
+"description": "Bound the sessions of one block of a Panel's chunks, whose factor rows are read and sent before its first answer is taken."
+},
+"src/alphalattice/foundation/feature_engine/runtime/service.py::_LOADED_GROUPS::64": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Merge a first load's files each 64 groups of listings: every statement lists each file, and at 5,000 names a commit had grown from half a second to three and a half."
 },
 "src/alphalattice/foundation/feature_engine/runtime/service.py::_SET_READ_LISTINGS::25": {
 "class": "EXECUTION",
@@ -5069,43 +5109,25 @@
 "class": "LIMIT",
 "count": 1
 },
-"src/alphalattice/foundation/feature_engine/runtime/service.py::anchor_month::12": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/runtime/service.py::anchor_month::13": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/runtime/service.py::calendar_anchor_position::12": {
-"class": "METHOD",
-"count": 1
-},
 "src/alphalattice/foundation/feature_engine/runtime/service.py::max_workers::2": {
 "class": "LIMIT",
 "count": 1
-},
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::consume_workspace_tokens::2": {
-"class": "METHOD",
-"count": 2
-},
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::consume_workspace_tokens::20": {
-"class": "METHOD",
-"count": 2
 },
 "src/alphalattice/foundation/feature_engine/storage/repositories.py::feature_input_case_documents::51": {
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/foundation/feature_engine/storage/repositories.py::feature_source_prefix_proofs::12": {
+"class": "METHOD",
+"count": 1,
+"description": "Name December, the month in which a year's proof is taken."
+},
+"src/alphalattice/foundation/feature_engine/storage/repositories.py::feature_source_prefix_proofs::31": {
+"class": "METHOD",
+"count": 1,
+"description": "Name the last day of December, by which a year's proof is taken."
+},
 "src/alphalattice/foundation/feature_engine/storage/repositories.py::mismatches::5.0": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::panel_write_connection::1000000000": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::panel_write_connection::256000000": {
 "class": "METHOD",
 "count": 1
 },
@@ -5114,9 +5136,30 @@
 "count": 1,
 "description": "Reuse a verified sector answer for 30 days from its retrieval time."
 },
-"src/alphalattice/foundation/feature_engine/storage/repositories.py::seconds::2": {
+"src/alphalattice/foundation/feature_engine/storage/lake_values.py::SAMPLED::50": {
 "class": "LIMIT",
-"count": 1
+"count": 1,
+"description": "Bound the rows a monthly sample holds to what the build worked out."
+},
+"src/alphalattice/foundation/feature_engine/storage/lake_values.py::WITHIN::1e-09": {
+"class": "METHOD",
+"count": 1,
+"description": "Allow a stored value and one worked out again to differ by one part in a billion, far above the last bits a moved first session changes."
+},
+"src/alphalattice/foundation/feature_engine/storage/value_store.py::_FOLD_ROWS::65536": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Bound the digests held at once while a scope's rows are folded into its proof."
+},
+"src/alphalattice/foundation/feature_engine/storage/value_store.py::asked::12": {
+"class": "METHOD",
+"count": 1,
+"description": "Name December, the month in which each closed year's fold is kept."
+},
+"src/alphalattice/foundation/feature_engine/storage/value_store.py::asked::31": {
+"class": "METHOD",
+"count": 1,
+"description": "Name the last day of December, at which each closed year's fold is kept."
 },
 "src/alphalattice/foundation/market_data_ops/publication/projection.py::ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH::5.0": {
 "class": "METHOD",
@@ -14658,6 +14701,11 @@
 "count": 1,
 "description": "The share of a derived file's rows that must be dead before idle maintenance rewrites the file."
 },
+"src/alphalattice/foundation/data_layer/store.py::DERIVED_ROW_GROUP::8192": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The rows of one Parquet block of a derived table kept by session, so a day's read decodes one block of a year."
+},
 "src/alphalattice/foundation/data_layer/store.py::FREQUENT_MERGE_BELOW::131072": {
 "class": "LIMIT",
 "count": 1,
@@ -14707,6 +14755,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The days the catalog keeps each snapshot, which sets how far back past commits can be read."
+},
+"src/alphalattice/foundation/data_layer/store.py::SMALL_FILE::16000000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Merge only files under 16 MB while a load goes on: one group of listings writes about one a year, and a file merged from 64 of them is larger, so none is written again until the load ends."
 },
 "src/alphalattice/foundation/data_layer/store.py::limit::4": {
 "class": "EXECUTION",

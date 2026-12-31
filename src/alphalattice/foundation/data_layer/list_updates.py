@@ -18,8 +18,8 @@ from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.history_runtime import (
-    _array_reader,
     held,
+    log_reader,
     opened_log,
     workspace_folder_key,
 )
@@ -43,7 +43,7 @@ def define(
 def log_rows(sql: str, given: Sequence[object]) -> Sequence[Sequence[Any]]:
     """The rows of one read of the log: the one this process holds, else the data root's as it is
     committed. A data root with no log yet has none."""
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         rows: Sequence[Sequence[Any]] = read(sql, given)
     return rows
 

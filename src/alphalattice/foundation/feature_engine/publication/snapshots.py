@@ -22,7 +22,6 @@ from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutati
 from alphalattice.foundation.data_layer.panel_catalog import PanelStorageBinding
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver, open_panel_part
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
-from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.contracts import (
     PANEL_ROW_IDENTITY_BY_BINDING,
     PANEL_ROW_IDENTITY_BY_CROSS_SECTION,
@@ -309,7 +308,6 @@ class FeaturePanelSnapshotPublisher:
         # second writer for the same artifact would be a second identity.
         self.semantic_index = semantic_index or FeaturePanelSemanticIndexService(resolver)
         self.catalog = catalog if catalog is not None else FeatureCatalog.load()
-        self.layer = FeatureCatalogLayer.over(self.catalog)
         self.kernel_registry = (
             kernel_registry if kernel_registry is not None else default_extension_kernel_registry()
         )
@@ -332,14 +330,6 @@ class FeaturePanelSnapshotPublisher:
         now = observed_at or observation_time()
         if now.tzinfo is None:
             raise ValueError("snapshot publication time must be timezone-aware")
-        # Before anything is composed: a row of the right shape carrying another
-        # catalog would be published as this catalog's output without any method
-        # having recomputed it. Rows the rotation left behind are absent from the
-        # runtime view and recomputed by maintenance; rows that are present and
-        # wrong are refused here, by identity, not by count.
-        self.feature_state.assert_installed_catalog_rows(
-            catalog_hash=self.catalog.binding.catalog_hash
-        )
         source = self._read_consistent_source(
             manifest=manifest,
             history_start=history_start,
@@ -562,12 +552,6 @@ class FeaturePanelSnapshotPublisher:
             factor_ids=self.catalog.factor_ids,
             chunks=tuple(item.to_payload() for item in chunks),
             panel_source_state_hash=str(active["source_state_hash"]),
-            parts=(
-                self.layer.part_hashes
-                if self.layer.layered
-                and str(active["catalog_hash"]) == self.catalog.binding.catalog_hash
-                else ()
-            ),
         )
         with span("hash", "panel_logical_identity"):
             self.logical_identity.publish_snapshot(descriptor.uri, published_at=now)
@@ -626,7 +610,7 @@ class FeaturePanelSnapshotPublisher:
         No Feature value is recomputed and none is republished. The Panel's
         immutable manifest and chunks already exist and are the input; the index
         owner reads row identities out of them and derives its own identity from
-        the durable manifest. Nothing here touches ``feature_daily_runtime``,
+        the durable manifest. Nothing here touches a stored factor row,
         composes a Panel, or moves any lifecycle. Recovering a missing index by
         rebuilding the Panel would discard correct work to produce bytes that are
         already correct.

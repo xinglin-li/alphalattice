@@ -449,7 +449,6 @@ def _implementation() -> str:
             "src/alphalattice/control/data_platform/data_decision_rule.py",
             "src/alphalattice/control/product_host/composition/workspace.py",
             "src/alphalattice/control/product_host/research_authoring/factor_inputs.py",
-            "src/alphalattice/foundation/feature_engine/runtime/closure_genesis.py",
             "src/alphalattice/kernel/shared_kernel/persistence.py",
         ),
     )
@@ -2387,7 +2386,6 @@ class WorkspacePreparationApplication:
                 {"phase": stage, "status": "PREPARING_FEATURE_CLOSURE"},
                 progress=True,
             )
-            runtime.prepare_feature_closure()
             coordinator = runtime.maintenance_coordinator(
                 readiness_gate=gate,
                 clock=self.clock,

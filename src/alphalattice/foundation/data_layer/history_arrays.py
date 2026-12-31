@@ -19,10 +19,10 @@ from alphalattice.foundation.data_layer.array_uses import (
     unnamed,
 )
 from alphalattice.foundation.data_layer.history_runtime import (
-    _array_reader,
     _held_log,
     held,
     kept_file_workspace,
+    log_reader,
 )
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import (
@@ -63,7 +63,7 @@ def read_array(content_digest: str, *, packed: bool = False) -> Any:
     C-order bytes with `packed`; from any process."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         return (arrays.read_packed if packed else arrays.read_columns)(root, read, content_digest)
 
 
@@ -72,7 +72,7 @@ def array_profile(content_digest: str) -> dict[str, Any] | None:
     body state); None when the door holds none."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         return arrays.profile(read, content_digest)
 
 
@@ -84,14 +84,14 @@ def array_let_go(content_digest: str) -> bool:
 
 def arrays_by_use() -> list[dict[str, Any]]:
     """The data root's arrays by what they are kept for (`array_uses.by_use`)."""
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         return by_use(read)
 
 
 def let_go_arrays(folder: Path) -> list[LetGo]:
     """The bodies the workspace at `folder` held that were let go (`array_uses.bodies_let_go`)."""
     workspace = kept_file_workspace(folder)
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         return [] if workspace is None else bodies_let_go(read, workspace)
 
 
@@ -160,7 +160,7 @@ def array_body_path(content_digest: str) -> Path:
     """The array owner's body path for a sealed-source cache; read through the door."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         known = arrays.profile(read, content_digest)
         if known is not None and known["body_state"] == "collected":
             raise let_go(read, known["artifact_id"], content_digest)
@@ -174,7 +174,7 @@ def array_held_by(content_hash: str, workspace: str | None) -> bool:
     """Whether an array is present and, when named, held by this workspace."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         profile = arrays.profile(read, content_hash)
         if profile is None or profile["body_state"] != "present":
             return False
@@ -191,5 +191,5 @@ def arrays_lacking(digests: Iterable[str]) -> list[str]:
     """The digests the door holds no array for, in one read of the log."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         return [digest for digest in digests if arrays.profile(read, digest) is None]

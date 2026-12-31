@@ -137,6 +137,8 @@ CARRIED: Final[Mapping[str, str]] = {
     "maintenance.noted": _HERE,
     "action_audit.received": _HERE,
     "data_update.received": _HERE,
+    "feature.built": _HERE,
+    "feature.parts_ended": _HERE,
     "remediation.failed": _HERE,
     "listing.set_aside": _HERE,
     "listing.taken_back": _HERE,

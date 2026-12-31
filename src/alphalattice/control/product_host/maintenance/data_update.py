@@ -2869,8 +2869,6 @@ class WorkspaceDataUpdateApplication:
                         *bound_to, stage, runtime.progress_publisher
                     )
                 gate = self._readiness(runtime.market_data)
-
-                runtime.prepare_feature_closure()
                 runtime.maintenance_registry = runtime.maintenance_registry.owned_by(owner)
                 coordinator = runtime.maintenance_coordinator(
                     readiness_gate=gate,

@@ -28,6 +28,7 @@ import os
 from datetime import UTC, date, datetime
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -43,9 +44,6 @@ from alphalattice.foundation.feature_engine.panels.artifacts import (
 from alphalattice.foundation.feature_engine.panels.semantic_index import (
     FeaturePanelSemanticIndex,
     FeaturePanelSemanticIndexService,
-)
-from alphalattice.foundation.feature_engine.publication.persistence import (
-    FeatureClosureDisposition,
 )
 from alphalattice.foundation.feature_engine.publication.snapshots import (
     FeaturePanelSnapshotPublisher,
@@ -111,18 +109,6 @@ class _StubPanelState:
         return {"gateway_qualified": self.gateway_qualified}
 
 
-class _StubClosure:
-    def __init__(self, disposition: FeatureClosureDisposition) -> None:
-        self.disposition = disposition
-        self.expected_listing_ids: tuple[str, ...] = ()
-
-    def closure_disposition(
-        self, catalog_hash: str, *, expected_listing_ids: Any
-    ) -> FeatureClosureDisposition:
-        self.expected_listing_ids = tuple(expected_listing_ids)
-        return self.disposition
-
-
 class _PoisonedFeatureState:
     """Any Feature-store access at all fails the test that touches it."""
 
@@ -152,25 +138,24 @@ def _service(
     *,
     resolver: ArtifactResolver,
     panel_state: _StubPanelState,
-    closure: _StubClosure,
+    held: frozenset[str] = frozenset({"listing-a"}),
 ) -> FeatureFoundationService:
     """The real service, given only the collaborators this question needs.
 
-    ``_durable_build_stage`` reads the closure owner, the Panel state, the
+    ``_durable_build_stage`` reads the listings with rows, the Panel state, the
     artifact resolver and the Universe journal (for the calculation axis the
-    closure must hold) and nothing else, so the rest stay unbuilt rather
+    rows must cover) and nothing else, so the rest stay unbuilt rather
     than faked into something that looks like a workspace.
     """
 
     return FeatureFoundationService(
         market_data=cast(Any, _StubMarketData()),
-        feature_state=cast(Any, None),
+        feature_state=cast(Any, SimpleNamespace(values=SimpleNamespace(held=lambda *_: held))),
         panel_state=cast(Any, panel_state),
         manifest=_manifest(),
         provider=cast(Any, None),
         mutation_gate=WorkspaceMutationGate(),
         panel_artifacts=PanelArtifactCompositionOwner(resolver),
-        feature_persistence=cast(Any, closure),
         sector_activation=cast(Any, None),
     )
 
@@ -206,7 +191,6 @@ def test_recovery_stages_name_one_recovery_each() -> None:
     assert {stage.value for stage in FeatureBuildStage} == {
         "base_closure_incomplete",
         "base_closure_complete_panel_pending",
-        "transition_recovery_pending",
         "closure_authority_unavailable",
         "panel_published_awaiting_gateway_admission",
         "panel_semantic_index_pending",
@@ -214,29 +198,14 @@ def test_recovery_stages_name_one_recovery_each() -> None:
     }
 
 
-@pytest.mark.parametrize(
-    ("disposition", "expected"),
-    [
-        ("CLOSURE_ABSENT", FeatureBuildStage.BASE_CLOSURE_INCOMPLETE),
-        ("MEMBERSHIP_INCOMPLETE", FeatureBuildStage.BASE_CLOSURE_INCOMPLETE),
-        ("TRANSITION_RECOVERY_PENDING", FeatureBuildStage.TRANSITION_RECOVERY_PENDING),
-        ("CLOSURE_AUTHORITY_UNAVAILABLE", FeatureBuildStage.CLOSURE_AUTHORITY_UNAVAILABLE),
-    ],
-)
-def test_the_closure_owner_decides_the_closure_half_of_the_stage(
-    tmp_path: Path, disposition: str, expected: FeatureBuildStage
+def _check_a_base_that_lacks_a_listing_is_not_terminal(
+    tmp_path: Path, _monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The closure owner decides the closure half of the stage."""
+    """A published, admitted and indexed Panel underneath does not make it so."""
 
     resolver = ArtifactResolver(tmp_path / "artifacts")
-    closure = _StubClosure(cast(FeatureClosureDisposition, disposition))
-    panel_state = _StubPanelState(
-        snapshot={"snapshot_hash": SNAPSHOT_HASH, "manifest_uri": MANIFEST_URI},
-        gateway_qualified=True,
-    )
-    service = _service(resolver=resolver, panel_state=panel_state, closure=closure)
-    # A published, gateway-qualified, fully indexed Panel sits underneath, so the
-    # only reason any of these is not terminal is the closure itself.
+    panel_state = _StubPanelState(snapshot=None, gateway_qualified=True)
+    service = _service(resolver=resolver, panel_state=panel_state, held=frozenset())
     _publish_index(resolver, catalog_hash=service.catalog.binding.catalog_hash)
     panel_state.snapshot = {
         "snapshot_hash": SNAPSHOT_HASH,
@@ -244,8 +213,7 @@ def test_the_closure_owner_decides_the_closure_half_of_the_stage(
         "catalog_hash": service.catalog.binding.catalog_hash,
     }
 
-    assert service._durable_build_stage() == expected
-    assert closure.expected_listing_ids == ("listing-a",)
+    assert service._durable_build_stage() == FeatureBuildStage.BASE_CLOSURE_INCOMPLETE
 
 
 def _check_an_active_snapshot_without_a_semantic_index_is_not_terminal(
@@ -254,9 +222,8 @@ def _check_an_active_snapshot_without_a_semantic_index_is_not_terminal(
     """An active snapshot without a semantic index is not terminal."""
 
     resolver = ArtifactResolver(tmp_path / "artifacts")
-    closure = _StubClosure("MEMBERSHIP_COMPLETE")
     panel_state = _StubPanelState(snapshot=None, gateway_qualified=True)
-    service = _service(resolver=resolver, panel_state=panel_state, closure=closure)
+    service = _service(resolver=resolver, panel_state=panel_state)
     catalog_hash = service.catalog.binding.catalog_hash
 
     assert service._durable_build_stage() == FeatureBuildStage.BASE_CLOSURE_COMPLETE_PANEL_PENDING
@@ -1375,6 +1342,7 @@ def _check_a_panel_admission_read_keeps_the_engines_wal_index(
             _check_an_active_snapshot_without_a_semantic_index_is_not_terminal,
             id="semantic-handoff",
         ),
+        pytest.param(_check_a_base_that_lacks_a_listing_is_not_terminal, id="a-listing-missing"),
         pytest.param(
             _check_a_panel_admission_read_keeps_the_engines_wal_index, id="engine-held-catalog"
         ),

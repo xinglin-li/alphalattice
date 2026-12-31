@@ -9,13 +9,13 @@ from typing import Any
 
 from alphalattice.foundation.data_layer.history_carried_results import carry_panel_parts
 from alphalattice.foundation.data_layer.history_runtime import (
-    _array_reader,
     _held_log,
     _once,
     _open,
     _query,
     held,
     holding,
+    log_reader,
     open_first,
     workspace_folder_key,
 )
@@ -34,14 +34,14 @@ def research_input_root(binding_hash: str, workspace: Path) -> Path:
     the binding."""
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         holder = _workspace_id(read, workspace) or "-"
         return inputs.view(root, read, binding_hash, holder, door=workspace / inputs.DOOR)
 
 
 def research_input_workspace(holder: Path) -> Path | None:
     """The workspace folder a view's `views/<workspace_id>` stands for, as the log records it."""
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         rows = read("SELECT folder FROM workspace WHERE workspace_id = ?", (holder.name,))
         return Path(rows[0][0]) if rows and rows[0][0] else None
 
@@ -51,7 +51,7 @@ def research_input_kept(binding_hash: str, workspace: Path | None = None) -> boo
     its own door, for a workspace on another volume that keeps it there, else the data root."""
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         holder = _workspace_id(read, workspace) if workspace is not None else None
         door = workspace / inputs.DOOR if workspace is not None else None
         return inputs.kept(root, read, binding_hash, holder, door=door)
@@ -61,7 +61,7 @@ def research_input_manifest_held(binding_hash: str, payload: bytes) -> bool:
     """Whether the bytes are the binding document kept by the input door."""
     import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
 
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         return inputs.manifest_held(root, read, binding_hash, payload)
 
 

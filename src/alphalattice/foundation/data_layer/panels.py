@@ -25,7 +25,7 @@ from alphalattice.control.workspace_runtime.artifacts import (
 )
 from alphalattice.control.workspace_runtime.named_files import NamedFiles
 from alphalattice.foundation.data_layer import history_runtime
-from alphalattice.foundation.data_layer.history_runtime import _array_reader, held, opened_log
+from alphalattice.foundation.data_layer.history_runtime import held, log_reader, opened_log
 from alphalattice.foundation.data_layer.input_decisions import LATEST
 from alphalattice.foundation.data_layer.list_updates import Forms, tell
 from alphalattice.foundation.data_layer.log import HostLog, define_in, envelope
@@ -215,7 +215,7 @@ class Panels:
     """The last moment a research input's copy knows of."""
 
     def _read(self, sql: str, *given: object) -> Sequence[Sequence[Any]]:
-        with _array_reader() as (_root, read):
+        with log_reader() as (_root, read):
             rows: Sequence[Sequence[Any]] = read(sql, (self.workspace_id, *given))
         return rows
 

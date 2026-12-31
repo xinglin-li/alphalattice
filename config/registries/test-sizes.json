@@ -3117,13 +3117,6 @@
       "review_date": "2026-12-03"
     },
     {
-      "pattern": "tests/structural/test_owner_source_shape.py::test_publication_refuses_rows_from_another_catalog_before_composing*",
-      "law": "identity",
-      "reason": "Publication refuses records belonging to another catalog.",
-      "escape_class": "publication accepts a row from another catalog",
-      "review_date": "2026-12-03"
-    },
-    {
       "pattern": "tests/structural/test_documented_commands.py::test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows*",
       "law": "identity",
       "reason": "Kept facts follow the source bytes and sealed rows.",

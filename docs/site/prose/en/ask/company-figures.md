@@ -40,6 +40,7 @@ Each figure carries the period it covers, its unit, the form it came from and th
 - It needs your agreement to read SEC filings. The companies on your lists are then read one after another, and an answer says how many are done. A company outside your lists is fetched when you ask.
 - A figure stands only where the company reported it. A bank, for example, has no inventory.
 - Companies seldom report a fourth quarter by itself. It is worked out as the year less the first nine months, and marked so.
+- Figures reported under an earlier SEC number are included. The list of such changes covers the 1,500 largest companies.
 - To use figures in a strategy or a test, ask for them by day. Each day then sees only what was public.
 
 ## Ask next {#next}

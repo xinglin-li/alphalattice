@@ -125,7 +125,7 @@ def test_a_build_cut_at_the_lakes_commit_leaves_a_panel_whole_or_none(
         if when == "after them":
             ending.setattr(lake_store, "repair", cut)
         else:
-            ending.setattr(lake_store.StorePort, "telling", cut)
+            ending.setattr(lake_store.StorePort, "owe", cut)
         with pytest.raises(Cut):
             build("one")
     history.close_history()

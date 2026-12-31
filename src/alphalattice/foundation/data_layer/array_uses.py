@@ -39,6 +39,7 @@ FEATURE_INPUT: Final = "feature-input"
 SCORE: Final = "score"
 PORTFOLIO_STUDY: Final = "portfolio-study"
 DOCUMENT: Final = "document"
+BUILD_RECEIPTS: Final = "build-receipts"
 UNKNOWN: Final = "unknown"
 """The use of a body no document tells: read as every other, never written with one."""
 
@@ -66,6 +67,11 @@ USES: Final[Mapping[str, Use]] = {
         "a table a portfolio study read or made", "Run the same study again.", False
     ),
     DOCUMENT: Use("a document of the workspace", _FROM_BACKUP, False),
+    BUILD_RECEIPTS: Use(
+        "what a build of factor values read",
+        "A build that was never recorded reads its sources again.",
+        True,
+    ),
     UNKNOWN: Use("an array whose use was never written down", _FROM_BACKUP, False),
 }
 """Every use there is."""
@@ -97,8 +103,10 @@ def layout_use(layout: str) -> str | None:
 
 KEY: Final = "array_use"
 LET_GO: Final = "data_layer.array_collected"
-_VERSION: Final = 1
+_VERSION: Final = 2
 """The version of the tag's definition, whose values are USES: a change to the list is the next."""
+_JOINED: Final = {BUILD_RECEIPTS: 2}
+"""The version a use joined the list at, where it is not the first."""
 
 type Read = Callable[[str, tuple[Any, ...]], list[Any]]
 
@@ -117,16 +125,17 @@ def admitted(use: str | None) -> str:
 def registered(log: HostLog, workspace: str | None) -> None:
     """Register the list on `log`, once per version."""
     with log.unit() as con:
-        define_in(
-            log,
-            con,
-            "tag",
-            KEY,
-            "What an array is kept for.",
-            {"values": list(USES)},
-            workspace=workspace,
-            version=_VERSION,
-        )
+        for version in range(1, _VERSION + 1):  # a version follows the one before it
+            define_in(
+                log,
+                con,
+                "tag",
+                KEY,
+                "What an array is kept for.",
+                {"values": [use for use in USES if _JOINED.get(use, 1) <= version]},
+                workspace=workspace,
+                version=version,
+            )
 
 
 def name_use(log: HostLog, artifact: str, use: str, workspace: str | None) -> None:

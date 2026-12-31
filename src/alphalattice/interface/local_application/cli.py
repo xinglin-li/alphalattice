@@ -1136,7 +1136,7 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
                     for part in (
                         "required unless --from supplies it;" if set(documents) & required else "",
                         _field_help(documents[0], set()) or "The command's document",
-                        "(YAML or JSON; - reads stdin).",
+                        "(YAML or JSON; `-` reads stdin).",
                     )
                     if part
                 ),

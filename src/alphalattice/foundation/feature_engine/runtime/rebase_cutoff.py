@@ -82,7 +82,7 @@ def rebase_moved(
     for part in service.layer.parts:
         stored = service.feature_state.feature_rows(
             listing_ids=(listing_id,), catalog_hash=part.binding.catalog_hash,
-            start=calendar[0], end=as_of_session, include_lineage=False,
+            start=calendar[0], end=as_of_session,
         ).to_pandas()  # fmt: skip
         days = pd.to_datetime(stored["session_date"]).dt.date
         held = fresh.reindex(days)
@@ -176,7 +176,7 @@ def _panel_moved(
     axis_ids, factors = membership.listing_ids, tuple(sorted(service.catalog.factor_ids))
     rows = service.feature_state.feature_rows(
         listing_ids=axis_ids, catalog_hash=service.catalog.binding.catalog_hash, start=days[0],
-        end=days[-1], factor_ids=factors, include_lineage=False,
+        end=days[-1], factor_ids=factors,
     ).to_pandas()  # fmt: skip
     rows["session_date"] = pd.to_datetime(rows.session_date).dt.date
     rows = rows.loc[rows.session_date.isin(days)].copy()

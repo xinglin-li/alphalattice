@@ -56,7 +56,7 @@ TITLES = {
         "calculation": "The calculation",
         "sources": "Sources",
         "uses": "Methods it uses",
-        "real": "In the example workspace",
+        "real": "In the English example",
         "follows": " Source: {}.",
         "colon": ": ",
         "python": "In Python",
@@ -87,7 +87,7 @@ TITLES = {
         "calculation": "计算方法",
         "sources": "出处",
         "uses": "用到的方法",
-        "real": "示例工作区中的结果",
+        "real": "中文示例中的结果",
         "follows": "出处：{}。",  # noqa: RUF001
         "colon": "：",  # noqa: RUF001  # noqa: RUF001
         "python": "用 Python 计算",
@@ -290,14 +290,14 @@ def words_told(language: Language, route: str, records: dict[str, str]) -> str:
     """The words the product shows, each with its meaning, the pages that show it and the page that
     says more."""
     heads = ["Word", "Meaning", "Shown on"] if language == "en" else ["词", "含义", "出现在"]
-    parts = []
+    parts, comma = [], ", " if language == "en" else "\u3001"
     for at, group in enumerate(glossary().groups, 1):
         rows = []
         for key, word in group.words.items():
             target = records[word.method] if word.method else word.page
             named = f"{link(word.written(language), route, target)}{{#{key}}}"
-            shown = "<br>".join(word.places(language))
-            rows.append([named, getattr(word.means, language), shown or "—"])
+            shown = f"{comma}<br>".join(word.places(language))
+            rows.append([named, getattr(word.means, language), shown])
         table = f'<div class="glossary" markdown="1">\n\n{grid(heads, rows)}\n\n</div>'
         parts += [heading(getattr(group.title, language), f"words-{at}"), table]
     return "\n\n".join(parts)

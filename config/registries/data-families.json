@@ -434,14 +434,14 @@
       ]
     },
     "feature-input-state": {
-      "summary": "Feature input and eligibility state and its revisions",
+      "summary": "the Panel rebuild a change of sectors asks for",
       "class": "derived",
       "tier": 3,
       "home": "derived cache validity in log cache_entry",
       "location": "workspace-database",
       "bytes": 2359296,
       "covers": [
-        "table:feature_daily_revision"
+        "table:sector_panel_rebuild_requirement"
       ],
       "authority_owners": [
         "feature_engine.storage.FeatureStateRepository"
@@ -457,110 +457,9 @@
         "data_platform.remediation_case",
         "data_platform.runtime",
         "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
         "feature_engine.producers.reference_data",
         "feature_engine.publication.sector_map_activation",
         "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references"
-      ]
-    },
-    "feature-values-current": {
-      "summary": "the single active listing-local base Feature values and their catalog binding",
-      "class": "derived",
-      "tier": 4,
-      "home": "catalog derived.feature_set_<name>",
-      "location": "workspace-database",
-      "bytes": 509083648,
-      "covers": [
-        "table:feature_daily_current"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.FeatureStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references"
-      ]
-    },
-    "feature-input-cutoffs": {
-      "summary": "the deduplicated active Feature input-cutoff dictionary",
-      "class": "derived",
-      "tier": 1,
-      "home": "log selection (cutoff_us)",
-      "location": "workspace-database",
-      "bytes": 1572864,
-      "covers": [
-        "table:feature_input_cutoff_set"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.FeatureStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
         "feature_engine.runtime.service",
         "feature_engine.storage.listing_proofs",
         "portfolio_inputs.benchmark",
@@ -595,55 +494,6 @@
       ],
       "writers": [],
       "readers": []
-    },
-    "feature-eligibility-runs": {
-      "summary": "Feature eligibility assessment generations",
-      "class": "derived",
-      "tier": 3,
-      "home": "log trial and measure",
-      "location": "workspace-database",
-      "bytes": 1310720,
-      "covers": [
-        "table:feature_ineligibility_run"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.FeatureStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references"
-      ]
     },
     "market-audit-receipts": {
       "summary": "the checks of companies' prices and distributions against their source, and the remedies carried out",
@@ -704,55 +554,6 @@
         "product_host.research_authoring.risk_handoff",
         "product_host.storage.input_references",
         "risk_research.surfaces.returns"
-      ]
-    },
-    "feature-receipts": {
-      "summary": "Feature computation and sector reference receipts",
-      "class": "event-log",
-      "tier": 3,
-      "home": "log event and event_artifact",
-      "location": "workspace-database",
-      "bytes": 786432,
-      "covers": [
-        "table:feature_materialization_receipt"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.FeatureStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references"
       ]
     },
     "observation-ledger": {
@@ -1304,11 +1105,9 @@
       ],
       "readers": [
         "alpha_research.inputs.workspace",
-        "feature_engine.panels.feature_closure_coordinator",
         "feature_engine.panels.logical_identity",
         "feature_engine.panels.recovery_binding",
         "feature_engine.publication.sector_map_activation",
-        "feature_engine.runtime.closure_genesis",
         "portfolio_strategy_lab.application.resolution",
         "product_host.composition.portfolio_result_context",
         "product_host.composition.workspace",
@@ -1334,11 +1133,9 @@
       ],
       "readers": [
         "alpha_research.inputs.workspace",
-        "feature_engine.panels.feature_closure_coordinator",
         "feature_engine.panels.logical_identity",
         "feature_engine.panels.recovery_binding",
         "feature_engine.publication.sector_map_activation",
-        "feature_engine.runtime.closure_genesis",
         "portfolio_strategy_lab.application.resolution",
         "product_host.composition.portfolio_result_context",
         "product_host.composition.workspace",
@@ -1481,11 +1278,9 @@
       ],
       "readers": [
         "alpha_research.inputs.workspace",
-        "feature_engine.panels.feature_closure_coordinator",
         "feature_engine.panels.logical_identity",
         "feature_engine.panels.recovery_binding",
         "feature_engine.publication.sector_map_activation",
-        "feature_engine.runtime.closure_genesis",
         "portfolio_strategy_lab.application.resolution",
         "product_host.composition.portfolio_result_context",
         "product_host.composition.workspace",
@@ -3012,7 +2807,6 @@
       ],
       "readers": [
         "data_platform.maintenance.registry",
-        "feature_engine.inputs.closure_source",
         "feature_engine.panels.closure_source",
         "feature_engine.panels.retention_residue",
         "feature_engine.storage.repositories",
@@ -3727,9 +3521,15 @@
       "home": "machine/knowledge-lexical-v1, committed by the log's Host",
       "location": "machine-data-root",
       "bytes": null,
-      "writers": ["data_layer.knowledge:_LexicalView"],
-      "covers": ["table:knowledge_lexical_terms"],
-      "readers": ["data_layer.knowledge:KnowledgeStore"],
+      "writers": [
+        "data_layer.knowledge:_LexicalView"
+      ],
+      "covers": [
+        "table:knowledge_lexical_terms"
+      ],
+      "readers": [
+        "data_layer.knowledge:KnowledgeStore"
+      ],
       "placement_reason": "The view is refreshed from the log's chunk and term rows and rebuilt when its chunk stamp no longer matches. It owns no source body or admission."
     },
     "sentence-search": {
@@ -3740,8 +3540,12 @@
       "location": "process-memory",
       "bytes": null,
       "writers": [],
-      "covers": ["table:passage_text"],
-      "readers": ["data_layer.passages:Passages"],
+      "covers": [
+        "table:passage_text"
+      ],
+      "readers": [
+        "data_layer.passages:Passages"
+      ],
       "placement_reason": "It is made again from the installed declarations at a process's first question and ends with the process, so no copy or backup holds it."
     },
     "knowledge-vector-index": {
@@ -3751,8 +3555,13 @@
       "home": "machine/knowledge-index.f32, machine/knowledge-index.npz, machine/knowledge-index.tail and machine/knowledge-index.scope.npz, maintained by the Host",
       "location": "machine-data-root",
       "bytes": null,
-      "writers": ["data_layer.knowledge:NumpyVectorIndex"],
-      "readers": ["data_layer.knowledge:NumpyVectorIndex", "data_layer.recall"],
+      "writers": [
+        "data_layer.knowledge:NumpyVectorIndex"
+      ],
+      "readers": [
+        "data_layer.knowledge:NumpyVectorIndex",
+        "data_layer.recall"
+      ],
       "placement_reason": "The stamped index is rebuilt from the event log's knowledge rows and embedding cache. The files carry no facts and are excluded from data-root backups."
     },
     "data-root": {

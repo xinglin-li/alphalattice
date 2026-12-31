@@ -1693,13 +1693,9 @@ body[data-page] .holding-name strong {
 .feature-row.quiet .feature-icon {
   color: var(--accent, var(--muted));
 }
-/* A page head's lede inside the meta block: one sentence, a goal's criteria as a list under it, then the meta facts on their line. */
-.object-header .object-meta > :is(p.lede, .record-lines) {
+/* A goal's objective, and its criteria as a list under it: each a line of its own, then the facts on theirs. */
+.object-context > .object-meta > :is(p.lede, .record-lines) {
   flex: 0 0 100%;
-  width: 100%;
-  max-width: none;
-  box-sizing: border-box;
-  padding-right: clamp(0px, var(--share-lede-reserve), var(--width-xs));
   margin: 0 0 var(--space-2);
 }
 .nowrap {

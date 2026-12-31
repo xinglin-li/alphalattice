@@ -1591,11 +1591,6 @@ def _lint(path: str, tree: ast.Module, judged_with: ast.Module | None = None) ->
             ):
                 continue
             writes = list(WRITE.finditer(_sql(node.args[0], values)))
-            if any(
-                match.group(1).lower().rsplit(".", 1)[-1].strip('"`') == "feature_ineligibility"
-                for match in writes
-            ):
-                found.add(f"{path}:{node.lineno}: view mutation; write feature_ineligibility_run")
             if (
                 writes
                 and id(node) in loop_calls

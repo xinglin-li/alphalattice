@@ -54,6 +54,7 @@ from alphalattice.foundation.feature_engine.panels.rematerialization import (
 from alphalattice.foundation.feature_engine.producers.preprocessing.robust_cross_section import (
     PanelCrossSectionKernel,
 )
+from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.returns.sector_revision_identity import (
     sector_revision_hash,
 )
@@ -327,7 +328,7 @@ def test_base_probe_judges_partial_groups_by_retained_cells_and_proven_scope(
     connection = duckdb.connect(str(database))
     try:
         connection.execute(
-            "UPDATE feature_daily_current SET factor_a = factor_a * 3.0 WHERE listing_id = 'L03'"
+            "UPDATE fixture_base_rows SET factor_a = factor_a * 3.0 WHERE listing_id = 'L03'"
         )
     finally:
         connection.close()
@@ -723,6 +724,23 @@ def _fixture_workspace(
     return resolver, database, snapshot_hash
 
 
+@pytest.fixture(autouse=True)
+def fixture_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The factor rows of these cases stand in their fixture's own database: no build made them."""
+
+    def rows(feature, *, listing_ids, catalog_hash, start, end, factor_ids):
+        named = ", ".join(f'"{name}"' for name in factor_ids)
+        with duckdb.connect(str(feature.database.path), read_only=True) as connection:
+            return connection.sql(
+                f"SELECT listing_id, session_date, {named} FROM fixture_base_rows WHERE"
+                " catalog_hash = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
+                " AND session_date BETWEEN ? AND ?",
+                params=[catalog_hash, list(listing_ids), start, end],
+            ).to_arrow_table()
+
+    monkeypatch.setattr(FeatureStateRepository, "feature_rows", rows)
+
+
 def _populate_database(
     *,
     database: Path,
@@ -738,11 +756,9 @@ def _populate_database(
     try:
         connection.execute(
             """
-            CREATE TABLE feature_daily_current (
+            CREATE TABLE fixture_base_rows (
                 listing_id VARCHAR, session_date DATE, catalog_hash VARCHAR, factor_a DOUBLE
             );
-            CREATE VIEW feature_daily_runtime AS
-            SELECT * FROM feature_daily_current;
             CREATE TABLE sector_classification_current (
                 listing_id VARCHAR, provider VARCHAR, provider_symbol VARCHAR,
                 sector_name VARCHAR, sector_key VARCHAR, payload_hash VARCHAR,
@@ -777,7 +793,7 @@ def _populate_database(
             [(listing, listing) for listing in listings],
         )
         connection.executemany(
-            "INSERT INTO feature_daily_current VALUES (?, ?, ?, ?)",
+            "INSERT INTO fixture_base_rows VALUES (?, ?, ?, ?)",
             [(row["listing_id"], session, catalog_hash, row["factor_a"]) for row in base_rows],
         )
         connection.executemany(

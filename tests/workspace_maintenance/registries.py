@@ -37,6 +37,7 @@ from alphalattice.foundation.data_layer.list_updates import workspace_of
 from alphalattice.foundation.data_layer.log import HostLog, read_committed_log
 from alphalattice.foundation.data_layer.panels import Panels
 from alphalattice.foundation.data_layer.root import data_root
+from alphalattice.foundation.feature_engine.storage import carried_values, lake_values
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.company_audits import EVENTS as AUDIT_EVENTS
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -45,9 +46,15 @@ from alphalattice.foundation.market_data_ops.storage.list_work import EVENTS as 
 from alphalattice.foundation.research_foundation.storage.repository import EVENTS as REBUILD_EVENTS
 from tests.pytest_environment import replace_for_good
 from tests.workspace_maintenance import kept_panels
+from tests.workspace_maintenance.factor_rows import (
+    admit_factor_rows,
+    bring_factor_rows,
+    carry_factor_rows,
+)
 
 KINDS = frozenset().union(
-    LIST_EVENTS, INPUT_EVENTS, WORK_EVENTS, CHANGE_EVENTS, REBUILD_EVENTS, AUDIT_EVENTS, GOAL_EVENTS
+    *(LIST_EVENTS, INPUT_EVENTS, WORK_EVENTS, CHANGE_EVENTS, REBUILD_EVENTS, AUDIT_EVENTS),
+    *(GOAL_EVENTS, {lake_values.BUILT}),
 )
 """The kinds of event a kept workspace brings with it: what its own tables held once."""
 MARK = "kept-by-the-tests"
@@ -109,6 +116,7 @@ def _known_here(folder: Path, *, opened: bool = True) -> str:
             taken[folder] = (named, *_which(record))
     else:
         carried_record.admit(folder)  # what a restore left, as a first open takes it in
+    bring_factor_rows(folder, named, log)
     kept_panels.take_in(folder, named, log)
     return named
 
@@ -179,6 +187,7 @@ def read_kept_workspaces() -> None:
     whatever hands one out in this process says so."""
     replace_for_good(world_reads, "decisions", _decisions)
     replace_for_good(carried_record, "_left", _left)
+    replace_for_good(carried_values, "admit", admit_factor_rows)
     replace_for_good(world_reads, "panels", _panels)
     replace_for_good(history_runtime, "kept_file_workspace", _kept_files)
     kept_panels.read_kept_panels()
@@ -205,6 +214,8 @@ def carry_list_updates(source: Path, copy: Path, *, root: Path | None = None) ->
         months = [(one.stem, parquet.read_table(one)) for one in sorted(lists.iterdir())]
     else:
         return
+    if own is not None:
+        carry_factor_rows(machine, own, source, copy)
     named = named_workspace_id(copy)
     for month, rows in months:
         if rows.num_rows:

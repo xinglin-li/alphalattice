@@ -884,8 +884,9 @@ info written before it is one envelope, which reads as a list of one (`owed_even
 
 
 def owed_events(info: str) -> list[dict[str, Any]]:
-    """The `admission.committed` envelopes an admission snapshot's commit info carries, in their
-    admissions' order. Refused by name: a version this Host does not read."""
+    """The envelopes an admission snapshot's commit info carries: each `admission.committed` in its
+    admissions' order, then its producer's own (`StorePort.owe`). Refused by name: a version this
+    Host does not read."""
     carried = json.loads(info)
     if "event_id" in carried:  # one envelope, as a commit before OWED_EVENTS_VERSION wrote it
         return [carried]

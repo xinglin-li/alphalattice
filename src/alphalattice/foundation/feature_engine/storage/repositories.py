@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import json
-import math
-import time
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, closing, contextmanager, nullcontext
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -23,21 +21,14 @@ from typing import (
 )
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
 from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
     WorkspaceRepository,
     checkpoint_workspace_database,
-    table_info,
 )
 from alphalattice.control.workspace_runtime.storage.readiness import (
     WorkspaceReadinessRepository,
-)
-from alphalattice.control.workspace_runtime.verified_facts import (
-    forget_year_facts,
-    record_year_facts,
-    year_facts,
 )
 from alphalattice.foundation.data_layer.input_decisions import (
     Deciding,
@@ -61,31 +52,16 @@ from alphalattice.foundation.feature_engine.inputs.contracts import (
     quarantine_qualification_domain,
 )
 from alphalattice.foundation.feature_engine.panels import availability as panel_availability
-from alphalattice.foundation.feature_engine.panels.materialization_identity import (
-    feature_materialization_coverage,
-    feature_materialization_receipt_hash,
-    feature_row_content_hash,
-    feature_row_is_numerically_identical,
-)
 from alphalattice.foundation.feature_engine.publication.current_storage import (
-    FeatureStorageLayout,
-    assert_current_catalog,
-    assert_rows_carry_installed_catalog,
-    canonical_cutoff_set,
-    classify_feature_storage_layout,
-    ensure_feature_current_schema,
+    layered_row_hash,
     refuse_before_0_2_7,
-    runtime_view_hash,
 )
-from alphalattice.foundation.feature_engine.publication.persistence import group_admitted
 from alphalattice.foundation.feature_engine.storage.contracts import (
     BindableSectorEvidence,
-    FeatureMaterializationWrite,
-    FeatureRowIdentity,
-    FeatureSourceWindow,
     PanelContentIdentity,
     SectorReferenceState,
 )
+from alphalattice.foundation.feature_engine.storage.value_store import FeatureValueStore
 from alphalattice.foundation.market_data_ops.publication.projection import (
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
     DailyPriceBasis,
@@ -115,8 +91,6 @@ from alphalattice.foundation.market_data_ops.storage import (
 )
 from alphalattice.foundation.market_data_ops.storage.company_audits import ActionAuditReceipt
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
-    FeaturePersistenceSqlProfiler,
-    FeaturePersistenceTimingSink,
     MarketDataRepository,
     _canonical_hash,
     _selected_providers,
@@ -124,14 +98,12 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     _utc_naive,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.clock import observation_time, utc_now
-from alphalattice.kernel.execution import interruptible
+from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.identity import blake3_digest, is_blake3
 
 if TYPE_CHECKING:
     import duckdb
     import numpy as np
-    import pandas as pd
     import pyarrow as pa
 
 
@@ -164,36 +136,6 @@ class _QuarantineContinuationLike(Protocol):
     def document(self) -> dict[str, object]: ...
 
 
-FEATURE_YEAR = "feature_year"
-"""The year fact a closed year's Feature rows are sealed by: every listing and stored factor of
-the catalog in that year, hashed, under the runtime view's definition (`runtime_view_hash`)."""
-
-_INELIGIBILITY_RUN_COLUMNS = (
-    "run_id",
-    "listing_id",
-    "catalog_hash",
-    "factor_id",
-    "reason",
-    "first_session",
-    "last_session",
-    "first_observation_count",
-    "observation_cap",
-    "materialization_receipt_hash",
-    "updated_at",
-)
-_INELIGIBILITY_FACT_COLUMNS = (
-    "listing_id",
-    "session_date",
-    "catalog_hash",
-    "factor_id",
-    "reason",
-    "observation_count",
-    "materialization_receipt_hash",
-    "updated_at",
-)
-"""One diagnostic fact per session and factor, as ``_compress_ineligibility_rows`` takes them."""
-
-
 _SECTOR_OBSERVATION_MAX_AGE_DAYS: Final = 30
 
 
@@ -210,156 +152,6 @@ def _staged_rows(columns: Sequence[str], rows: Sequence[Sequence[object]]) -> pa
     return pa.table(
         {name: pa.array(values) for name, values in zip(columns, by_column, strict=True)}
     )
-
-
-def _canonical_stage(
-    columns: Sequence[str],
-    cells: Sequence[tuple[date, str, str]],
-    factor_values: np.ndarray,
-    *,
-    constants: Mapping[str, object],
-    verification: tuple[str | None, ...],
-) -> pa.Table:
-    """The Arrow table of canonical Feature rows, in ``columns`` order.
-
-    One row per cell of ``cells`` -- its session, cutoff column value and row hash --
-    with ``factor_values`` its factor cells (a row per cell, a column per factor, the
-    factors ending ``columns``) and ``constants`` the columns every row shares. Typed
-    as ``_staged_rows`` types a row list's values: strings, dates, a microsecond
-    timestamp and doubles, NaN kept. ``verification`` holds, when given, the
-    ``source_verification_receipt_hash`` every row carries.
-    """
-    import pyarrow as pa  # lazy: only feature row staging builds these columns
-
-    count = len(cells)
-    sessions, cutoffs, row_hashes = (list(values) for values in zip(*cells, strict=True))
-    by_cell = {
-        "session_date": pa.array(sessions, pa.date32()),
-        "cutoff_set_hash": pa.array(cutoffs, pa.string()),
-        "input_cutoffs_json": pa.array(cutoffs, pa.string()),
-        "row_hash": pa.array(row_hashes, pa.string()),
-    }
-    payload: dict[str, pa.Array] = {}
-    for name in columns[: len(columns) - factor_values.shape[1]]:
-        if name in by_cell:
-            payload[name] = by_cell[name]
-        elif name == "updated_at":
-            payload[name] = pa.array([constants[name]] * count, pa.timestamp("us"))
-        else:
-            payload[name] = pa.array([constants[name]] * count, pa.string())
-    factors = columns[len(columns) - factor_values.shape[1] :]
-    for index, name in enumerate(factors):
-        payload[name] = pa.array(factor_values[:, index], pa.float64())
-    if verification:
-        payload["source_verification_receipt_hash"] = pa.array(
-            [verification[0]] * count, pa.string()
-        )
-    return pa.table(payload)
-
-
-def _ineligibility_facts(
-    ineligibility: Sequence[Mapping[str, object]] | pd.DataFrame,
-    *,
-    range_start: date,
-    range_end: date,
-    rebuilt_factor_ids: Sequence[str],
-) -> tuple[list[date], list[str], list[str], list[int]]:
-    """Each diagnostic fact's session, factor, reason and observation count, checked.
-
-    A fact's session is its value's ISO date; it must lie in the rebuilt range, and its
-    factor in the rebuilt scope. A frame is read column by column. A frame whose facts do
-    not all pass, or whose values the columns cannot take as they are, and every sequence
-    of mappings, go through the checks fact by fact, so the first failing fact raises what
-    it always raised.
-    """
-    import pandas as pd  # lazy: only this adapter reads DataFrame input
-
-    required = ("session_date", "factor_id", "reason", "observation_count")
-    if isinstance(ineligibility, pd.DataFrame):
-        if not set(required).issubset(ineligibility.columns):
-            raise ValueError("feature ineligibility frame is missing required columns")
-        columns = [ineligibility[name].tolist() for name in required]
-        try:
-            parsed = {value: date.fromisoformat(str(value)) for value in set(columns[0])}
-            factors = [str(value) for value in columns[1]]
-            in_range = not parsed or (
-                range_start <= min(parsed.values()) and max(parsed.values()) <= range_end
-            )
-            if in_range and set(factors) <= set(rebuilt_factor_ids):
-                return (
-                    [parsed[value] for value in columns[0]],
-                    factors,
-                    [str(value) for value in columns[2]],
-                    [int(value) for value in columns[3]],
-                )
-        except (TypeError, ValueError):
-            pass
-        items: Iterable[tuple[object, ...]] = zip(*columns, strict=True)
-    else:
-        items = (tuple(item[name] for name in required) for item in ineligibility)
-    sessions: list[date] = []
-    factors = []
-    reasons: list[str] = []
-    observations: list[int] = []
-    for session_value, factor_value, reason_value, observation_value in items:
-        session = date.fromisoformat(str(session_value))
-        if not range_start <= session <= range_end:
-            raise ValueError("feature ineligibility is outside rebuilt range")
-        if str(factor_value) not in rebuilt_factor_ids:
-            raise ValueError("feature ineligibility is outside rebuilt factor scope")
-        sessions.append(session)
-        factors.append(str(factor_value))
-        reasons.append(str(reason_value))
-        observations.append(int(cast(Any, observation_value)))
-    return sessions, factors, reasons, observations
-
-
-@dataclass
-class _FeatureWriteBatch:
-    """What a batch's listing writes share in their one transaction.
-
-    The table's shape and the installed catalog, read once; the cutoff sets an earlier write
-    of the batch inserted, which a later one does not offer again; the receipts, which no write
-    of the batch reads, inserted once before the commit; and, when every write is of another
-    listing, the ineligibility runs, which only their own listing's write reads or replaces.
-    """
-
-    storage_layout: FeatureStorageLayout
-    has_verification: bool
-    offered_cutoff_sets: set[str]
-    receipts: list[list[object]]
-    runs: list[list[object]] | None
-    changed_years: set[int]
-
-
-_RECEIPT_STAGE_COLUMNS = (
-    "receipt_hash",
-    "listing_id",
-    "range_start",
-    "range_end",
-    "catalog_hash",
-    "raw_input_hash",
-    "action_set_hash",
-    "market_reference_revision",
-    "idempotency_key",
-    "coverage_summary_json",
-    "observed_at",
-)
-"""A deferred receipt's values, in the order a listing's write gathers them."""
-
-
-def _first_by_identity(rows: Sequence[list[object]]) -> list[list[object]]:
-    """Each row whose identity (its first value) no earlier row has, in order."""
-    first: dict[object, list[object]] = {}
-    for row in rows:
-        first.setdefault(row[0], row)
-    return list(first.values())
-
-
-def _storage_shape(connection: duckdb.DuckDBPyConnection) -> tuple[FeatureStorageLayout, bool]:
-    """The current table's layout and whether its rows carry a source verification receipt."""
-    columns = {name for _, name, *_ in table_info(connection, "feature_daily_current")}
-    return classify_feature_storage_layout(columns), "source_verification_receipt_hash" in columns
 
 
 @dataclass(frozen=True)
@@ -582,6 +374,17 @@ _FEATURE_READ_BATCH_ROWS = 65_536
 _EPOCH: Final = datetime.fromtimestamp(0, UTC)
 
 
+def _composed_row_hashes(rows: pa.Table, catalog_hash: str) -> pa.Table:
+    """A layered catalog's rows with their hash made of their parts' (`layered_row_hash`), which a
+    read gives beside each other; one part's rows as they are."""
+    held = rows["row_hash"].to_numpy(zero_copy_only=False)
+    if not len(held) or "|" not in held[0]:
+        return rows
+    composed = [layered_row_hash(catalog_hash, hashes.split("|")) for hashes in held]
+    at = rows.column_names.index("row_hash")
+    return rows.set_column(at, "row_hash", [composed])
+
+
 def _us(value: datetime) -> int:
     return (value.astimezone(UTC) - _EPOCH) // timedelta(microseconds=1)
 
@@ -712,6 +515,11 @@ class FeatureStateRepository(WorkspaceRepository):
             self._installed_catalog = FeatureCatalog.load()
         return self._installed_catalog
 
+    @property
+    def values(self) -> FeatureValueStore:
+        """The workspace's factor rows, under the installed catalog's layer."""
+        return FeatureValueStore(self.database.path, self._resolve_catalog_layer())
+
     def _resolve_catalog_layer(self) -> FeatureCatalogLayer:
         """The parts whose rows compose the installed catalog's, derived once."""
 
@@ -743,215 +551,6 @@ class FeatureStateRepository(WorkspaceRepository):
             raise ValueError("feature-input candidate binding has drifted")
         return manifest
 
-    def _ensure_feature_ineligibility_view(self, connection: duckdb.DuckDBPyConnection) -> None:
-        """Expose the diagnostic-only view over the ineligibility runs."""
-        connection.execute(
-            """
-            CREATE OR REPLACE VIEW feature_ineligibility AS
-            WITH expanded AS (
-                SELECT
-                    run.run_id,
-                    run.listing_id,
-                    feature.session_date,
-                    run.catalog_hash,
-                    run.factor_id,
-                    run.reason,
-                    run.first_observation_count,
-                    run.observation_cap,
-                    row_number() OVER (
-                        PARTITION BY run.run_id ORDER BY feature.session_date
-                    ) - 1 AS run_offset,
-                    run.materialization_receipt_hash,
-                    run.updated_at
-                FROM feature_ineligibility_run AS run
-                JOIN feature_daily_runtime AS feature
-                  ON feature.listing_id = run.listing_id
-                 AND feature.catalog_hash = run.catalog_hash
-                 AND feature.session_date BETWEEN run.first_session AND run.last_session
-            )
-            SELECT
-                listing_id,
-                session_date,
-                catalog_hash,
-                factor_id,
-                reason,
-                least(first_observation_count + run_offset, observation_cap)::INTEGER
-                    AS observation_count,
-                materialization_receipt_hash,
-                updated_at
-            FROM expanded
-            """
-        )
-
-    @staticmethod
-    def _compress_ineligibility_rows(
-        facts: Mapping[str, Sequence[object]],
-        session_positions: Mapping[date, int],
-    ) -> list[list[object]]:
-        """Losslessly encode contiguous diagnostic facts as bounded runs.
-
-        ``facts`` holds each fact's value in every column of
-        ``_INELIGIBILITY_FACT_COLUMNS``, one fact per position, observation
-        counts as integers. The facts are grouped by factor (as text), then
-        session, ties in the order given; a run continues while factor, reason,
-        receipt and time stay the same, the session is the next feature session
-        and the observation count steps as the run's second fact stepped (0 or
-        1). Held by column, not as a mapping per fact: a first build hands over
-        about a million facts, and the mappings, their sort and their lookups
-        cost its single writer about 4 s.
-        """
-        import numpy as np  # lazy: only this compression sorts NumPy arrays
-
-        sessions = facts["session_date"]
-        factors = facts["factor_id"]
-        reasons = facts["reason"]
-        receipts = facts["materialization_receipt_hash"]
-        updated = facts["updated_at"]
-        observations = [int(value) for value in facts["observation_count"]]
-        positions = [
-            session_positions.get(session) if isinstance(session, date) else None
-            for session in sessions
-        ]
-        if None in positions:
-            raise ValueError("ineligibility row has no feature-session position")
-        factor_ranks = {name: rank for rank, name in enumerate(sorted({str(v) for v in factors}))}
-        order: list[int] = np.lexsort(
-            (
-                np.fromiter(
-                    (cast(date, session).toordinal() for session in sessions),
-                    dtype=np.int64,
-                    count=len(sessions),
-                ),
-                np.fromiter(
-                    (factor_ranks[str(value)] for value in factors),
-                    dtype=np.int64,
-                    count=len(factors),
-                ),
-            )
-        ).tolist()
-        # (first fact, last fact, observation cap) of each run, in sorted order.
-        groups: list[tuple[int, int, int]] = []
-        first = previous = -1
-        cap = 0
-        observation_step: int | None = None
-        for index in order:
-            position = cast(int, positions[index])
-            observation = observations[index]
-            if previous < 0:
-                first, cap = index, observation
-                previous = index
-                continue
-            next_step = observation - observations[previous]
-            if (
-                factors[index] == factors[previous]
-                and reasons[index] == reasons[previous]
-                and receipts[index] == receipts[previous]
-                and updated[index] == updated[previous]
-                and position == cast(int, positions[previous]) + 1
-                and next_step in (0, 1)
-                and (observation_step is None or next_step == observation_step)
-            ):
-                if observation_step is None:
-                    observation_step = next_step
-                cap = max(cap, observation)
-            else:
-                groups.append((first, previous, cap))
-                first, cap = index, observation
-                observation_step = None
-            previous = index
-        if previous >= 0:
-            groups.append((first, previous, cap))
-        encoded: list[list[object]] = []
-        for first, last, cap in groups:
-            payload = {
-                "listing_id": facts["listing_id"][first],
-                "catalog_hash": facts["catalog_hash"][first],
-                "factor_id": factors[first],
-                "reason": reasons[first],
-                "first_session": sessions[first],
-                "last_session": sessions[last],
-                "first_observation_count": observations[first],
-                "observation_cap": cap,
-                "materialization_receipt_hash": receipts[first],
-                "updated_at": updated[first],
-            }
-            encoded.append([_canonical_hash(payload), *payload.values()])
-        return encoded
-
-    def assert_installed_catalog_rows(self, *, catalog_hash: str) -> None:
-        """Refuse live rows whose computing catalog is not the installed one, or its part."""
-        layer = self._resolve_catalog_layer()
-        parts = (
-            layer.part_hashes
-            if layer.layered and catalog_hash == layer.catalog.binding.catalog_hash
-            else ()
-        )
-        connection = self._connect(read_only=True)
-        try:
-            assert_rows_carry_installed_catalog(connection, catalog_hash=catalog_hash, parts=parts)
-        finally:
-            connection.close()
-
-    def retire_rows_outside_layer(self, *, _connection: duckdb.DuckDBPyConnection) -> int:
-        """Delete the rows and runs no part of the installed catalog computed.
-
-        Rows of two catalogs share no key, so after a catalog rotation the earlier
-        catalog's rows stay beside the new ones until the build has written every part;
-        then they answer for nothing and would refuse every publication
-        (``assert_installed_catalog_rows``). That holds as well for a listing an earlier
-        manifest held and a manifest transition dropped, and for the column of a factor
-        a person deactivated.
-
-        Returns:
-            The number of rows deleted.
-        """
-        admitted = list(self._resolve_catalog_layer().part_hashes)
-        counted = storage.first(
-            _connection.execute(
-                "DELETE FROM feature_daily_current "
-                "WHERE NOT list_contains(?::VARCHAR[], catalog_hash)",
-                [admitted],
-            )
-        )
-        retired = int(counted[0]) if counted is not None else 0
-        if retired:
-            _connection.execute(
-                "DELETE FROM feature_ineligibility_run "
-                "WHERE NOT list_contains(?::VARCHAR[], catalog_hash)",
-                [admitted],
-            )
-            self._clear_feature_year_seals(_connection)
-        return retired
-
-    def discard_part_rows(
-        self, catalog_hash: str, *, _connection: duckdb.DuckDBPyConnection
-    ) -> int:
-        """Delete the rows and runs an interrupted first load wrote for a part: an activation's
-        column or first use's base.
-
-        Its genesis head attests no row, so the part goes back to empty and its build writes it
-        again. Only a part of the installed catalog's layer is discarded, and only by the closure
-        coordinator's reconciliation of a first load whose genesis head is still current.
-
-        Returns:
-            The number of rows deleted.
-        """
-        parts = {part.binding.catalog_hash for part in self._resolve_catalog_layer().parts}
-        if catalog_hash not in parts:
-            raise ValueError("feature.catalog_outside_layer")
-        with storage.transaction(_connection):
-            counted = storage.first(
-                _connection.execute(
-                    "DELETE FROM feature_daily_current WHERE catalog_hash = ?",
-                    [catalog_hash],
-                )
-            )
-            _connection.execute(
-                "DELETE FROM feature_ineligibility_run WHERE catalog_hash = ?", [catalog_hash]
-            )
-            self._clear_feature_year_seals(_connection)
-        return int(counted[0]) if counted is not None else 0
-
     @contextmanager
     def feature_build_connection(self):
         """Reuse one writer-compatible connection across a deterministic build."""
@@ -975,8 +574,6 @@ class FeatureStateRepository(WorkspaceRepository):
                 )
             )
             refuse_before_0_2_7(tables or {})
-            self._ensure_feature_current_storage(connection)
-            self._ensure_feature_ineligibility_view(connection)
         finally:
             connection.close()
 
@@ -993,16 +590,6 @@ class FeatureStateRepository(WorkspaceRepository):
             raise ValueError("feature.catalog_binding_mismatch")
         self._feature_factor_ids_by_catalog[catalog_hash] = factor_ids
         return factor_ids
-
-    def _ensure_feature_current_storage(self, connection: duckdb.DuckDBPyConnection) -> None:
-        layer = self._resolve_catalog_layer()
-        ensure_feature_current_schema(
-            connection,
-            catalog_hash=layer.catalog.binding.catalog_hash,
-            factor_ids=layer.catalog.factor_ids,
-            activated_at=_utc_naive(observation_time()),
-            parts=layer.storage_parts(),
-        )
 
     def projected_feature_frame(
         self,
@@ -1218,948 +805,6 @@ class FeatureStateRepository(WorkspaceRepository):
             )
         return out
 
-    def upsert_feature_materialization(
-        self,
-        *,
-        listing_id: str,
-        catalog_hash: str,
-        rows: Sequence[Mapping[str, object]] | pd.DataFrame,
-        ineligibility: Sequence[Mapping[str, object]] | pd.DataFrame,
-        raw_input_hash: str,
-        action_set_hash_value: str,
-        market_reference_revision: str,
-        idempotency_key: str,
-        revision_reason: str,
-        observed_at: datetime,
-        factor_ids: Sequence[str] | None = None,
-        rows_are_canonical: bool = False,
-        source_window: FeatureSourceWindow | None = None,
-        row_identities: Sequence[FeatureRowIdentity] | None = None,
-        existing_rows: Mapping[date, Mapping[str, object]] | None = None,
-        timing_sink: FeaturePersistenceTimingSink | None = None,
-        sql_profiler: FeaturePersistenceSqlProfiler | None = None,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-        _manage_transaction: bool = True,
-        _batch: _FeatureWriteBatch | None = None,
-    ) -> str:
-        """Atomically merge one listing/time feature block with no-op replay.
-
-        The receipt is a safe operation record.  A current row only creates a
-        revision when its canonical business content really differs; repeated
-        feature builds therefore cannot grow the revision history.
-
-        ``row_identities`` are the canonical rows' identities the closure
-        coordinator derived from these same rows for this same write (one per
-        row, in row order); given, they are consumed instead of derived again
-        here. Without them every identity is derived from the rows.
-
-        ``existing_rows`` are the runtime rows held at these rows' sessions, by
-        session (each a mapping of the runtime row's columns), as the closure
-        coordinator read them for its whole transition before this write, with
-        nothing written in between; given, they are consumed instead of read
-        again here, per listing. Without them they are read.
-        """
-        import pandas as pd  # lazy: only materialization writes accept a DataFrame
-        import pyarrow as pa  # lazy: materialization writes build Arrow rows
-
-        def record(stage: str, started: float) -> None:
-            if timing_sink is not None:
-                timing_sink(stage, time.perf_counter() - started)
-
-        def profile(
-            connection: duckdb.DuckDBPyConnection, stage: str
-        ) -> AbstractContextManager[None]:
-            if sql_profiler is None:
-                return nullcontext()
-            return sql_profiler(connection, stage)
-
-        started = time.perf_counter()
-        catalog_factor_ids = self._feature_factor_ids(catalog_hash)
-        rebuilt_factor_ids = (
-            tuple(sorted(set(str(item) for item in factor_ids)))
-            if factor_ids is not None
-            else catalog_factor_ids
-        )
-        if not rebuilt_factor_ids or not set(rebuilt_factor_ids).issubset(catalog_factor_ids):
-            raise ValueError("feature materialization factor scope is outside the catalog")
-        record("catalog_load", started)
-        started = time.perf_counter()
-        canonical_frame: pd.DataFrame | None = None
-        normalized_rows: tuple[Mapping[str, object], ...] = ()
-        if isinstance(rows, pd.DataFrame):
-            required_columns = {
-                "listing_id",
-                "session_date",
-                "input_cutoffs_json",
-                *catalog_factor_ids,
-            }
-            if not required_columns.issubset(rows.columns):
-                raise ValueError("feature row frame is missing required columns")
-            if rows.empty:
-                raise ValueError("feature materialization must contain at least one row")
-            if not rows["listing_id"].eq(listing_id).all():
-                raise ValueError("feature rows have another listing identity")
-            if rows_are_canonical:
-                canonical_frame = rows
-            else:
-                normalized_rows = tuple(rows.to_dict("records"))
-        else:
-            if rows_are_canonical:
-                raise ValueError("canonical feature rows must use the columnar frame contract")
-            normalized_rows = tuple(rows)
-        if canonical_frame is None and not normalized_rows:
-            raise ValueError("feature materialization must contain at least one row")
-
-        def normalized_session(value: object) -> date:
-            return value if isinstance(value, date) else date.fromisoformat(str(value))
-
-        row_sessions = (
-            tuple(normalized_session(value) for value in canonical_frame["session_date"])
-            if canonical_frame is not None
-            else tuple(normalized_session(row["session_date"]) for row in normalized_rows)
-        )
-        if canonical_frame is None and any(
-            str(row.get("listing_id")) != listing_id for row in normalized_rows
-        ):
-            raise ValueError("feature rows have another listing identity")
-        range_start = min(row_sessions)
-        range_end = max(row_sessions)
-        coverage = feature_materialization_coverage(
-            rows=len(row_sessions),
-            factor_count=len(catalog_factor_ids),
-            rebuilt_factor_count=len(rebuilt_factor_ids),
-            ineligible_count=len(ineligibility),
-            source_window=source_window.to_payload() if source_window is not None else None,
-        )
-        receipt_hash = feature_materialization_receipt_hash(
-            listing_id=listing_id,
-            range_start=range_start,
-            range_end=range_end,
-            catalog_hash=catalog_hash,
-            raw_input_hash=raw_input_hash,
-            action_set_hash=action_set_hash_value,
-            market_reference_revision=market_reference_revision,
-            idempotency_key=idempotency_key,
-            coverage=coverage,
-        )
-        observed = _utc_naive(observed_at)
-        record("prepare_contract", started)
-        if (_connection is None) != _manage_transaction:
-            raise ValueError("feature persistence connection ownership is inconsistent")
-        owns_connection = _connection is None
-        if owns_connection:
-            started = time.perf_counter()
-            connection = self._connect()
-            record("connect", started)
-        else:
-            connection = _connection
-        assert connection is not None
-        try:
-            storage_layout, has_verification = (
-                _storage_shape(connection)
-                if _batch is None
-                else (_batch.storage_layout, _batch.has_verification)
-            )
-            if source_window is not None and not has_verification:
-                raise ValueError("feature.source_verification_storage_unavailable")
-            if storage_layout == "CURRENT_BY_ROW_CATALOG":
-                # The rows of a layered catalog are its parts': each is written under its own.
-                layer = self._resolve_catalog_layer()
-                if _batch is None:
-                    assert_current_catalog(
-                        connection, catalog_hash=layer.catalog.binding.catalog_hash
-                    )
-                if catalog_hash not in layer.part_hashes:
-                    raise ValueError("feature catalog hash does not match current storage binding")
-                columns = (
-                    "listing_id",
-                    "session_date",
-                    "catalog_hash",
-                    "raw_input_hash",
-                    "action_set_hash",
-                    "market_reference_revision",
-                    "cutoff_set_hash",
-                    "row_hash",
-                    "updated_at",
-                    *catalog_factor_ids,
-                )
-            else:
-                columns = (
-                    "listing_id",
-                    "session_date",
-                    "catalog_hash",
-                    "raw_input_hash",
-                    "action_set_hash",
-                    "market_reference_revision",
-                    "input_cutoffs_json",
-                    "row_hash",
-                    "updated_at",
-                    *catalog_factor_ids,
-                )
-            quoted_columns = ", ".join(f'"{item}"' for item in columns)
-            with storage.transaction(connection) if _manage_transaction else nullcontext():
-                receipt_row: list[object] = [
-                    receipt_hash,
-                    listing_id,
-                    range_start,
-                    range_end,
-                    catalog_hash,
-                    raw_input_hash,
-                    action_set_hash_value,
-                    market_reference_revision,
-                    idempotency_key,
-                    json.dumps(coverage, sort_keys=True, separators=(",", ":")),
-                    observed,
-                ]
-                if _batch is not None:
-                    _batch.receipts.append(receipt_row)
-                else:
-                    started = time.perf_counter()
-                    with profile(connection, "receipt_write"):
-                        connection.execute(
-                            """
-                        INSERT INTO feature_materialization_receipt
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?)
-                        ON CONFLICT (receipt_hash) DO NOTHING
-                        """,
-                            receipt_row,
-                        )
-                    record("receipt_write", started)
-                started = time.perf_counter()
-                existing_by_session: dict[date, Sequence[object]]
-                if existing_rows is not None:
-                    # As the read below lays them out, by column name: (row hash, cutoffs, factors).
-                    existing_by_session = {
-                        session: (
-                            row["row_hash"],
-                            row["input_cutoffs_json"],
-                            *(row[factor_id] for factor_id in catalog_factor_ids),
-                        )
-                        for session, row in existing_rows.items()
-                    }
-                else:
-                    with profile(connection, "existing_row_read"):
-                        factor_projection = ", ".join(
-                            f'"{factor_id}"' for factor_id in catalog_factor_ids
-                        )
-                        held_rows = connection.execute(
-                            f"""
-                        SELECT session_date, row_hash, input_cutoffs_json, {factor_projection}
-                        FROM feature_daily_runtime
-                        WHERE listing_id = ? AND catalog_hash = ?
-                          AND session_date BETWEEN ? AND ?
-                        """,
-                            [listing_id, catalog_hash, range_start, range_end],
-                        ).fetchall()
-                    existing_by_session = {row[0]: row[1:] for row in held_rows}
-                record("existing_row_read", started)
-                inserts: list[list[object]] = []
-                revisions: list[list[object]] = []
-                cutoff_sets: dict[str, str] = {}
-                # The canonical rows to insert: their positions in the frame and each one's
-                # (session, cutoff column value, row hash), staged column by column below.
-                staged_positions: list[int] = []
-                staged_cells: list[tuple[date, str, str]] = []
-                # Verification may advance without changing a value or its original
-                # provenance. Partial/legacy writes prove no full row.
-                verified_receipt = (
-                    receipt_hash
-                    if source_window is not None
-                    and set(rebuilt_factor_ids) == set(catalog_factor_ids)
-                    else None
-                )
-
-                def storage_values(
-                    *,
-                    session: date,
-                    cutoff_json: str,
-                    row_hash: str,
-                    row_values: Sequence[object],
-                    cutoff_set: tuple[str, str] | None = None,
-                ) -> list[object]:
-                    if storage_layout == "LEGACY_BY_CATALOG":
-                        return [
-                            listing_id,
-                            session,
-                            catalog_hash,
-                            raw_input_hash,
-                            action_set_hash_value,
-                            market_reference_revision,
-                            cutoff_json,
-                            row_hash,
-                            observed,
-                            *row_values,
-                        ]
-                    canonical_json, cutoff_hash = cutoff_set or canonical_cutoff_set(
-                        cutoff_json, factor_ids=catalog_factor_ids
-                    )
-                    cutoff_sets[cutoff_hash] = canonical_json
-                    return [
-                        listing_id,
-                        session,
-                        # The row records what computed it. Reading the identity from
-                        # the current binding at query time is what let a rotation
-                        # relabel values nothing recomputed.
-                        catalog_hash,
-                        raw_input_hash,
-                        action_set_hash_value,
-                        market_reference_revision,
-                        cutoff_hash,
-                        row_hash,
-                        observed,
-                        *row_values,
-                    ]
-
-                started = time.perf_counter()
-                if canonical_frame is not None:
-                    cutoff_values = canonical_frame["input_cutoffs_json"].to_numpy()
-                    if not all(isinstance(value, str) for value in cutoff_values):
-                        raise ValueError("canonical feature rows require serialized input cutoffs")
-                    try:
-                        first_cutoffs = json.loads(str(cutoff_values[0]))
-                    except json.JSONDecodeError as exc:
-                        raise ValueError(
-                            "feature row has invalid factor-level input cutoffs"
-                        ) from exc
-                    if not isinstance(first_cutoffs, Mapping) or set(first_cutoffs) != set(
-                        catalog_factor_ids
-                    ):
-                        raise ValueError("feature row input-cutoff scope does not match catalog")
-                    canonical_first = json.dumps(
-                        first_cutoffs, sort_keys=True, separators=(",", ":")
-                    )
-                    if canonical_first != cutoff_values[0]:
-                        raise ValueError(
-                            "canonical feature row cutoffs are not canonically encoded"
-                        )
-                    # One float per cell, as the rows are stored; a row's cells become
-                    # Python floats only for a row hashed or compared by value here.
-                    factor_matrix = canonical_frame.loc[:, list(catalog_factor_ids)].to_numpy(
-                        dtype=float
-                    )
-                    if row_identities is not None and (
-                        len(row_identities) != len(row_sessions)
-                        or any(
-                            identity.session_date != session
-                            for identity, session in zip(row_identities, row_sessions, strict=True)
-                        )
-                    ):
-                        raise ValueError("feature row identities do not align with the rows")
-                    canonical_items = zip(
-                        range(len(row_sessions)),
-                        row_sessions,
-                        cutoff_values,
-                        row_identities
-                        if row_identities is not None
-                        else (None,) * len(row_sessions),
-                        strict=True,
-                    )
-                else:
-                    canonical_items = zip((), (), (), (), strict=True)
-
-                for position, session, cutoff_value, identity in canonical_items:
-                    cutoff_json = str(cutoff_value)
-                    row_values: list[float] | None = None
-                    if identity is not None:
-                        row_hash = identity.row_hash
-                        cutoff_set: tuple[str, str] | None = (
-                            identity.canonical_cutoffs,
-                            identity.cutoff_set_hash,
-                        )
-                    else:
-                        parsed = json.loads(cutoff_json)
-                        assert isinstance(parsed, Mapping)
-                        row_values = factor_matrix[position].tolist()
-                        row_hash = feature_row_content_hash(
-                            listing_id=listing_id,
-                            session_date=session,
-                            catalog_hash=catalog_hash,
-                            input_cutoffs=parsed,
-                            factor_ids=catalog_factor_ids,
-                            values=row_values,
-                        )
-                        cutoff_set = None
-                    existing = existing_by_session.get(session)
-                    existing_hash = str(existing[0]) if existing is not None else None
-                    if existing_hash == row_hash:
-                        continue
-                    if existing is not None:
-                        parsed_cutoffs = json.loads(cutoff_json)
-                        if not isinstance(parsed_cutoffs, Mapping) or set(parsed_cutoffs) != set(
-                            catalog_factor_ids
-                        ):
-                            raise ValueError(
-                                "feature row input-cutoff scope does not match catalog"
-                            )
-                        if feature_row_is_numerically_identical(
-                            existing_cutoffs=str(existing[1]),
-                            existing_values=existing[2:],
-                            next_cutoffs=parsed_cutoffs,
-                            next_values=(
-                                row_values
-                                if row_values is not None
-                                else factor_matrix[position].tolist()
-                            ),
-                        ):
-                            continue
-                    if storage_layout == "LEGACY_BY_CATALOG":
-                        cutoff_column = cutoff_json
-                    else:
-                        canonical_json, cutoff_column = cutoff_set or canonical_cutoff_set(
-                            cutoff_json, factor_ids=catalog_factor_ids
-                        )
-                        cutoff_sets[cutoff_column] = canonical_json
-                    staged_positions.append(position)
-                    staged_cells.append((session, cutoff_column, row_hash))
-                    if existing_hash is not None:
-                        revision_id = _canonical_hash(
-                            [listing_id, session.isoformat(), catalog_hash, existing_hash, row_hash]
-                        )
-                        revisions.append(
-                            [
-                                revision_id,
-                                listing_id,
-                                session,
-                                catalog_hash,
-                                existing_hash,
-                                row_hash,
-                                revision_reason,
-                                receipt_hash,
-                                observed,
-                            ]
-                        )
-
-                for row in normalized_rows:
-                    session = normalized_session(row["session_date"])
-                    cutoff_value = row.get("input_cutoffs_json")
-                    if isinstance(cutoff_value, str):
-                        try:
-                            parsed_cutoffs = json.loads(cutoff_value)
-                        except json.JSONDecodeError as exc:
-                            raise ValueError(
-                                "feature row has invalid factor-level input cutoffs"
-                            ) from exc
-                    else:
-                        parsed_cutoffs = cutoff_value
-                    if not isinstance(parsed_cutoffs, Mapping):
-                        raise ValueError("feature row is missing factor-level input cutoffs")
-                    if set(parsed_cutoffs) != set(catalog_factor_ids):
-                        raise ValueError("feature row input-cutoff scope does not match catalog")
-                    cutoffs = dict(parsed_cutoffs)
-                    cutoff_json = (
-                        cutoff_value
-                        if isinstance(cutoff_value, str)
-                        else json.dumps(cutoffs, sort_keys=True, separators=(",", ":"))
-                    )
-                    row_hash = feature_row_content_hash(
-                        listing_id=listing_id,
-                        session_date=session,
-                        catalog_hash=catalog_hash,
-                        input_cutoffs=cutoffs,
-                        factor_ids=catalog_factor_ids,
-                        values=tuple(row.get(factor_id) for factor_id in catalog_factor_ids),
-                    )
-                    existing = existing_by_session.get(session)
-                    existing_hash = str(existing[0]) if existing is not None else None
-                    if existing_hash == row_hash:
-                        continue
-                    if existing is not None and feature_row_is_numerically_identical(
-                        existing_cutoffs=str(existing[1]),
-                        existing_values=existing[2:],
-                        next_cutoffs=cutoffs,
-                        next_values=tuple(row.get(factor_id) for factor_id in catalog_factor_ids),
-                    ):
-                        continue
-                    values = storage_values(
-                        session=session,
-                        cutoff_json=cutoff_json,
-                        row_hash=row_hash,
-                        row_values=tuple(row.get(factor_id) for factor_id in catalog_factor_ids),
-                    )
-                    inserts.append(values)
-                    if existing_hash is not None:
-                        revision_id = _canonical_hash(
-                            [listing_id, session.isoformat(), catalog_hash, existing_hash, row_hash]
-                        )
-                        revisions.append(
-                            [
-                                revision_id,
-                                listing_id,
-                                session,
-                                catalog_hash,
-                                existing_hash,
-                                row_hash,
-                                revision_reason,
-                                receipt_hash,
-                                observed,
-                            ]
-                        )
-                record("row_normalize_hash", started)
-                if inserts or staged_positions:
-                    # A set an earlier write of the batch inserted is in this transaction's
-                    # table already, so it is not offered again.
-                    offered = _batch.offered_cutoff_sets if _batch is not None else set()
-                    ordered = sorted(item for item in cutoff_sets.items() if item[0] not in offered)
-                    offered.update(item[0] for item in ordered)
-                    if ordered:
-                        # One cutoff set per session, so a full listing offers ~2,515
-                        # of them and every listing after the first offers the same
-                        # ones again -- the sessions are shared, so all but the first
-                        # listing's are conflicts that do nothing. Submitted through
-                        # `executemany` that is one statement per row: 1.17M
-                        # single-row inserts over a 466-listing rebuild, and 3.3 s of
-                        # the 3.5 s each listing takes. Offered as one relation it is
-                        # a single insert, and the conflict clause still decides what
-                        # is kept.
-                        cutoff_stage = "feature_cutoff_set_stage"
-                        connection.register(
-                            cutoff_stage,
-                            pa.table(
-                                {
-                                    "cutoff_set_hash": pa.array(
-                                        [item[0] for item in ordered], pa.string()
-                                    ),
-                                    "input_cutoffs_json": pa.array(
-                                        [item[1] for item in ordered], pa.string()
-                                    ),
-                                    "factor_count": pa.array(
-                                        [len(catalog_factor_ids)] * len(ordered), pa.int32()
-                                    ),
-                                }
-                            ),
-                        )
-                        try:
-                            with profile(connection, "cutoff_set_write"):
-                                connection.execute(
-                                    f"""
-                                INSERT INTO feature_input_cutoff_set
-                                SELECT cutoff_set_hash, input_cutoffs_json, factor_count
-                                FROM {cutoff_stage}
-                                ON CONFLICT (cutoff_set_hash) DO NOTHING
-                                """
-                                )
-                        finally:
-                            connection.unregister(cutoff_stage)
-                    stage_name = "feature_daily_stage"
-                    started = time.perf_counter()
-                    inserted_columns = quoted_columns
-                    if staged_positions:
-                        # The canonical rows by column, as `_staged_rows` would type them
-                        # from a row list: the frame's own floats for the factors, not a
-                        # Python float per cell and back. The verification receipt goes in
-                        # with them rather than by a second statement over the same rows.
-                        stage_table = _canonical_stage(
-                            columns,
-                            staged_cells,
-                            factor_matrix[staged_positions],
-                            constants={
-                                "listing_id": listing_id,
-                                "catalog_hash": catalog_hash,
-                                "raw_input_hash": raw_input_hash,
-                                "action_set_hash": action_set_hash_value,
-                                "market_reference_revision": market_reference_revision,
-                                "updated_at": observed,
-                            },
-                            verification=(verified_receipt,) if has_verification else (),
-                        )
-                        if has_verification:
-                            inserted_columns += ', "source_verification_receipt_hash"'
-                    else:
-                        stage_table = _staged_rows(columns, inserts)
-                    record("current_arrow_encode", started)
-                    started = time.perf_counter()
-                    connection.register(
-                        stage_name,
-                        stage_table,
-                    )
-                    insert_mode = "INSERT OR REPLACE" if revisions else "INSERT"
-                    with profile(connection, "current_write"):
-                        connection.execute(
-                            f"{insert_mode} INTO feature_daily_current ({inserted_columns}) "
-                            f"SELECT {inserted_columns} FROM {stage_name}"
-                        )
-                        self._clear_feature_year_seals(connection, row_sessions, batch=_batch)
-                    connection.unregister(stage_name)
-                    record("current_write", started)
-                if revisions:
-                    started = time.perf_counter()
-                    with profile(connection, "revision_write"):
-                        revision_columns = (
-                            "revision_id",
-                            "listing_id",
-                            "session_date",
-                            "catalog_hash",
-                            "prior_row_hash",
-                            "next_row_hash",
-                            "revision_reason",
-                            "materialization_receipt_hash",
-                            "observed_at",
-                        )
-                        revision_stage_name = "feature_revision_stage"
-                        revision_stage = _staged_rows(revision_columns, revisions)
-                        connection.register(revision_stage_name, revision_stage)
-                        connection.execute(
-                            """
-                        INSERT INTO feature_daily_revision
-                        SELECT revision_id, listing_id, session_date, catalog_hash,
-                               prior_row_hash, next_row_hash, revision_reason,
-                               materialization_receipt_hash, observed_at
-                        FROM feature_revision_stage
-                        ON CONFLICT DO NOTHING
-                        """
-                        )
-                        connection.unregister(revision_stage_name)
-                    record("revision_write", started)
-                # Durable mutation is run-native.  The compatibility view can
-                # expand millions of rows and is never an engine input.
-                started = time.perf_counter()
-                with profile(connection, "rle_overlap_read"):
-                    rebuilt_factor_marks = ", ".join("?" for _ in rebuilt_factor_ids)
-                    overlapping_runs = connection.execute(
-                        f"""
-                    SELECT run_id, listing_id, catalog_hash, factor_id, reason,
-                           first_session, last_session, first_observation_count,
-                           observation_cap, materialization_receipt_hash, updated_at
-                    FROM feature_ineligibility_run
-                    WHERE listing_id = ? AND catalog_hash = ?
-                      AND factor_id IN ({rebuilt_factor_marks})
-                      AND first_session <= ? AND last_session >= ?
-                    ORDER BY factor_id, first_session
-                    """,
-                        [
-                            listing_id,
-                            catalog_hash,
-                            *rebuilt_factor_ids,
-                            range_end,
-                            range_start,
-                        ],
-                    ).fetchall()
-                record("rle_overlap_read", started)
-                started = time.perf_counter()
-                retained_runs: list[list[object]] = []
-                if overlapping_runs:
-                    overlap_start = min(row[5] for row in overlapping_runs)
-                    overlap_end = max(row[6] for row in overlapping_runs)
-                    with profile(connection, "rle_session_read"):
-                        feature_sessions = [
-                            row[0]
-                            for row in connection.execute(
-                                """
-                            SELECT session_date FROM feature_daily_runtime
-                            WHERE listing_id = ? AND catalog_hash = ?
-                              AND session_date BETWEEN ? AND ?
-                            ORDER BY session_date
-                            """,
-                                [listing_id, catalog_hash, overlap_start, overlap_end],
-                            ).fetchall()
-                        ]
-                    session_positions = {
-                        session: position for position, session in enumerate(feature_sessions)
-                    }
-
-                    def retained_fragment(
-                        run: tuple[object, ...], first_session: date, last_session: date
-                    ) -> list[object]:
-                        old_first = run[5]
-                        if old_first not in session_positions:
-                            raise ValueError(
-                                "stored ineligibility run has no feature-session origin"
-                            )
-                        first_offset = (
-                            session_positions[first_session] - session_positions[old_first]
-                        )
-                        last_offset = session_positions[last_session] - session_positions[old_first]
-                        first_observation = min(int(run[7]) + first_offset, int(run[8]))
-                        last_observation = min(int(run[7]) + last_offset, int(run[8]))
-                        payload = {
-                            "listing_id": run[1],
-                            "catalog_hash": run[2],
-                            "factor_id": run[3],
-                            "reason": run[4],
-                            "first_session": first_session,
-                            "last_session": last_session,
-                            "first_observation_count": first_observation,
-                            "observation_cap": last_observation,
-                            "materialization_receipt_hash": run[9],
-                            "updated_at": run[10],
-                        }
-                        return [_canonical_hash(payload), *payload.values()]
-
-                    for run in overlapping_runs:
-                        run_first = run[5]
-                        run_last = run[6]
-                        if run_first < range_start:
-                            left_sessions = [
-                                session
-                                for session in feature_sessions
-                                if run_first <= session < range_start and session <= run_last
-                            ]
-                            if left_sessions:
-                                retained_runs.append(
-                                    retained_fragment(run, left_sessions[0], left_sessions[-1])
-                                )
-                        if run_last > range_end:
-                            right_sessions = [
-                                session
-                                for session in feature_sessions
-                                if run_first <= session <= run_last and session > range_end
-                            ]
-                            if right_sessions:
-                                retained_runs.append(
-                                    retained_fragment(run, right_sessions[0], right_sessions[-1])
-                                )
-                    with profile(connection, "rle_overlap_delete"):
-                        connection.execute(
-                            f"""
-                        DELETE FROM feature_ineligibility_run
-                        WHERE listing_id = ? AND catalog_hash = ?
-                          AND factor_id IN ({rebuilt_factor_marks})
-                          AND first_session <= ? AND last_session >= ?
-                        """,
-                            [
-                                listing_id,
-                                catalog_hash,
-                                *rebuilt_factor_ids,
-                                range_end,
-                                range_start,
-                            ],
-                        )
-                fact_sessions, fact_factors, fact_reasons, fact_observations = _ineligibility_facts(
-                    ineligibility,
-                    range_start=range_start,
-                    range_end=range_end,
-                    rebuilt_factor_ids=rebuilt_factor_ids,
-                )
-                facts = len(fact_sessions)
-                input_positions = {
-                    session: index for index, session in enumerate(sorted(row_sessions))
-                }
-                new_runs = self._compress_ineligibility_rows(
-                    {
-                        "listing_id": [listing_id] * facts,
-                        "session_date": fact_sessions,
-                        "catalog_hash": [catalog_hash] * facts,
-                        "factor_id": fact_factors,
-                        "reason": fact_reasons,
-                        "observation_count": fact_observations,
-                        "materialization_receipt_hash": [receipt_hash] * facts,
-                        "updated_at": [observed] * facts,
-                    },
-                    input_positions,
-                )
-                runs = [*retained_runs, *new_runs]
-                record("rle_prepare", started)
-                if runs and _batch is not None and _batch.runs is not None:
-                    _batch.runs.extend(runs)
-                elif runs:
-                    run_columns = _INELIGIBILITY_RUN_COLUMNS
-                    started = time.perf_counter()
-                    run_stage = "feature_ineligibility_run_stage"
-                    connection.register(run_stage, _staged_rows(run_columns, runs))
-                    with profile(connection, "rle_write"):
-                        connection.execute(
-                            f"""
-                        INSERT INTO feature_ineligibility_run
-                        SELECT * FROM {run_stage}
-                        ON CONFLICT (run_id) DO NOTHING
-                        """
-                        )
-                    connection.unregister(run_stage)
-                    record("rle_write", started)
-                if has_verification:
-                    # Every row at these sessions carries the verification: an inserted
-                    # canonical row already does; each other row is stamped here.
-                    inserted = {cell[0] for cell in staged_cells}
-                    unstamped = [session for session in row_sessions if session not in inserted]
-                    if unstamped:
-                        connection.execute(
-                            """UPDATE feature_daily_current SET source_verification_receipt_hash = ?
-                           WHERE listing_id = ? AND catalog_hash = ?
-                             AND session_date IN (SELECT unnest(?))""",
-                            [verified_receipt, listing_id, catalog_hash, unstamped],
-                        )
-                        self._clear_feature_year_seals(connection, unstamped, batch=_batch)
-        finally:
-            if owns_connection:
-                started = time.perf_counter()
-                connection.close()
-                record("close", started)
-        return receipt_hash
-
-    def upsert_feature_materialization_batch(
-        self,
-        writes: Sequence[FeatureMaterializationWrite],
-        *,
-        timing_sink: FeaturePersistenceTimingSink | None = None,
-        sql_profiler: FeaturePersistenceSqlProfiler | None = None,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> tuple[str, ...]:
-        """Atomically persist a bounded batch while retaining listing receipts."""
-
-        bounded = tuple(writes)
-        if not bounded:
-            raise ValueError("feature materialization batch is empty")
-        width = min(
-            len(self._feature_factor_ids(catalog_hash))
-            for catalog_hash in {write.catalog_hash for write in bounded}
-        )
-        if not group_admitted(bounded, width):
-            raise ValueError("feature materialization batch exceeds the bounded desktop limit")
-
-        def record(stage: str, started: float) -> None:
-            if timing_sink is not None:
-                timing_sink(stage, time.perf_counter() - started)
-
-        owns_connection = _connection is None
-        if owns_connection:
-            started = time.perf_counter()
-            connection = self._connect()
-            record("batch_connect", started)
-        else:
-            connection = _connection
-        assert connection is not None
-        try:
-            started = time.perf_counter()
-            with storage.transaction(connection):
-                record("batch_begin", started)
-                storage_layout, has_verification = _storage_shape(connection)
-                if storage_layout == "CURRENT_BY_ROW_CATALOG":
-                    assert_current_catalog(
-                        connection,
-                        catalog_hash=self._resolve_catalog_layer().catalog.binding.catalog_hash,
-                    )
-                listing_ids = [write.listing_id for write in bounded]
-                batch = _FeatureWriteBatch(
-                    storage_layout=storage_layout,
-                    has_verification=has_verification,
-                    offered_cutoff_sets=set(),
-                    receipts=[],
-                    runs=[] if len(set(listing_ids)) == len(listing_ids) else None,
-                    changed_years=set(),
-                )
-                receipts = tuple(
-                    self.upsert_feature_materialization(
-                        listing_id=write.listing_id,
-                        catalog_hash=write.catalog_hash,
-                        rows=write.rows,
-                        ineligibility=write.ineligibility,
-                        raw_input_hash=write.raw_input_hash,
-                        action_set_hash_value=write.action_set_hash_value,
-                        market_reference_revision=write.market_reference_revision,
-                        idempotency_key=write.idempotency_key,
-                        revision_reason=write.revision_reason,
-                        observed_at=write.observed_at,
-                        factor_ids=write.factor_ids,
-                        rows_are_canonical=write.rows_are_canonical,
-                        source_window=write.source_window,
-                        row_identities=write.row_identities,
-                        existing_rows=write.existing_rows,
-                        timing_sink=timing_sink,
-                        sql_profiler=sql_profiler,
-                        _connection=connection,
-                        _manage_transaction=False,
-                        _batch=batch,
-                    )
-                    for write in bounded
-                )
-                self._write_batch_rows(connection, batch, record=record)
-                if batch.changed_years:
-                    forget_year_facts(connection, FEATURE_YEAR, years=batch.changed_years)
-                started = time.perf_counter()
-            record("batch_commit", started)
-        finally:
-            if owns_connection:
-                started = time.perf_counter()
-                connection.close()
-                record("batch_close", started)
-        return receipts
-
-    @staticmethod
-    def _write_batch_rows(
-        connection: duckdb.DuckDBPyConnection,
-        batch: _FeatureWriteBatch,
-        *,
-        record: Callable[[str, float], None],
-    ) -> None:
-        """Insert what the batch's writes gathered: their receipts, and their runs if deferred.
-
-        Each row once, the first offered kept, as the conflict clause keeps the first written.
-        """
-        if batch.receipts:
-            started = time.perf_counter()
-            connection.register(
-                "feature_receipt_stage",
-                _staged_rows(_RECEIPT_STAGE_COLUMNS, _first_by_identity(batch.receipts)),
-            )
-            try:
-                connection.execute(
-                    """
-                    INSERT INTO feature_materialization_receipt
-                    SELECT receipt_hash, listing_id, range_start, range_end, catalog_hash,
-                           raw_input_hash, action_set_hash, market_reference_revision,
-                           idempotency_key, 'COMPLETED', coverage_summary_json, observed_at
-                    FROM feature_receipt_stage
-                    ON CONFLICT (receipt_hash) DO NOTHING
-                    """
-                )
-            finally:
-                connection.unregister("feature_receipt_stage")
-            record("receipt_write", started)
-        if batch.runs:
-            started = time.perf_counter()
-            connection.register(
-                "feature_ineligibility_run_stage",
-                _staged_rows(_INELIGIBILITY_RUN_COLUMNS, _first_by_identity(batch.runs)),
-            )
-            try:
-                connection.execute(
-                    """
-                    INSERT INTO feature_ineligibility_run
-                    SELECT * FROM feature_ineligibility_run_stage
-                    ON CONFLICT (run_id) DO NOTHING
-                    """
-                )
-            finally:
-                connection.unregister("feature_ineligibility_run_stage")
-            record("rle_write", started)
-
-    def find_feature_ineligibility_runs(
-        self,
-        *,
-        listing_ids: Sequence[str],
-        factor_ids: Sequence[str],
-        start: date,
-        end: date,
-    ) -> pa.Table:
-        """Read physical interval columns without expanding the compatibility view."""
-        import pyarrow as pa  # lazy: this reader only needs an empty table for an empty scope
-
-        listing_scope = tuple(sorted(set(listing_ids)))
-        factor_scope = tuple(sorted(set(factor_ids)))
-        if not listing_scope or not factor_scope:
-            return pa.table({})
-        if start > end:
-            raise ValueError("feature ineligibility range start is after end")
-        listing_placeholders = ", ".join("?" for _ in listing_scope)
-        factor_placeholders = ", ".join("?" for _ in factor_scope)
-        connection = self._connect(read_only=True)
-        try:
-            return connection.sql(
-                f"""
-                SELECT run_id, listing_id, catalog_hash, factor_id, reason,
-                       first_session, last_session, first_observation_count,
-                       observation_cap, materialization_receipt_hash, updated_at
-                FROM feature_ineligibility_run
-                WHERE listing_id IN ({listing_placeholders})
-                  AND factor_id IN ({factor_placeholders})
-                  AND first_session <= ? AND last_session >= ?
-                ORDER BY listing_id, factor_id, first_session
-                """,
-                params=[*listing_scope, *factor_scope, end, start],
-            ).to_arrow_table()
-        finally:
-            connection.close()
-
     @overload
     def feature_rows(self, *, stream: Literal[False] = False, **selection: Any) -> pa.Table: ...
 
@@ -2171,16 +816,20 @@ class FeatureStateRepository(WorkspaceRepository):
     def feature_rows(
         self, *, stream: bool = False, **selection: Any
     ) -> pa.Table | Iterator[pa.RecordBatch]:
-        """Read the Feature projection as a table or a bounded stream of batches."""
+        """The factor rows a workspace reads (`_feature_row_query`), as a table or a bounded
+        stream of batches; no column at all where no build wrote any."""
         import pyarrow as pa  # lazy: only an empty read needs a table constructor
 
         if stream:
             return self._feature_row_batches(**selection)
         with self._feature_row_query(**selection) as relation:
-            return pa.table({}) if relation is None else relation.to_arrow_table()
+            table = pa.table({}) if relation is None else relation.to_arrow_table()
+        if "row_hash" not in table.column_names:
+            return table
+        return _composed_row_hashes(table, selection["catalog_hash"])
 
     def _feature_row_batches(self, **selection: Any) -> Iterator[pa.RecordBatch]:
-        """Stream the same ordered projection with the query connection held for the read."""
+        """Stream the same ordered projection with the look at the lake held for the read."""
         with self._feature_row_query(**selection) as relation:
             if relation is not None:
                 with relation.to_arrow_reader(_FEATURE_READ_BATCH_ROWS) as reader:
@@ -2195,53 +844,37 @@ class FeatureStateRepository(WorkspaceRepository):
         start: date,
         end: date,
         factor_ids: Sequence[str] | None = None,
-        include_lineage: bool = True,
         include_values: bool = True,
-        include_verification: bool = False,
-        _connection: duckdb.DuckDBPyConnection | None = None,
+        row_hashes: bool = False,
+        cutoffs: bool = False,
         _order_rows: bool = True,
     ) -> Iterator[duckdb.DuckDBPyRelation | None]:
-        """The trusted read-back projection and the lifetime of its connection."""
-        if not listing_ids:
-            yield None
-            return
+        """The rows of these listings in a span of sessions, `listing_id`, `session_date` and
+        `input_digest` first; `row_hashes` adds a row's hash under its `catalog_hash`, `cutoffs`
+        the text of its input cutoffs, of one part's rows."""
         catalog_factors = self._feature_factor_ids(catalog_hash)
         factors = tuple(factor_ids) if factor_ids is not None else catalog_factors
         if not factors or not set(factors).issubset(catalog_factors):
             raise ValueError("feature row projection contains an unknown factor")
-        columns = ", ".join(f'"{factor}"' for factor in factors)
-        if not include_values:
-            columns = ""
-        leading_columns = (
-            "listing_id, session_date, catalog_hash, raw_input_hash, action_set_hash, "
-            "market_reference_revision, input_cutoffs_json, row_hash"
-            if include_lineage
-            else "listing_id, session_date"
-        )
-        marks = ", ".join("?" for _ in listing_ids)
-        ordering = "ORDER BY session_date, listing_id" if _order_rows else ""
-        with (
-            nullcontext(_connection)
-            if _connection is not None
-            else self._connect(read_only=True) as connection,
-            interruptible(connection.interrupt),
-        ):
-            if include_verification:
-                names = {name for _, name, *_ in table_info(connection, "feature_daily_runtime")}
-                verification = (
-                    "source_verification_receipt_hash"
-                    if "source_verification_receipt_hash" in names
-                    else "NULL"
+        with self.values.reading() as rows:
+            query = (
+                None
+                if rows is None
+                else rows.relation(
+                    catalog_hash,
+                    listing_ids,
+                    (start, end),
+                    factors if include_values else (),
+                    row_hash=row_hashes,
+                    cutoffs=cutoffs,
                 )
-                leading_columns += f", {verification} AS source_verification_receipt_hash"
-            query = f"""
-                SELECT {leading_columns}{(", " + columns) if columns else ""}
-                FROM feature_daily_runtime
-                WHERE listing_id IN ({marks}) AND catalog_hash = ?
-                  AND session_date BETWEEN ? AND ?
-                {ordering}
-                """
-            yield connection.sql(query, params=[*listing_ids, catalog_hash, start, end])
+            )
+            if rows is None or query is None:
+                yield None
+                return
+            ordering = " ORDER BY session_date, listing_id" if _order_rows else ""
+            named = f"'{catalog_hash}' AS catalog_hash, " if row_hashes else ""
+            yield rows.cursor.sql(f"SELECT {named}* FROM ({query}){ordering}")
 
     def feature_source_prefix_proof(
         self,
@@ -2251,38 +884,14 @@ class FeatureStateRepository(WorkspaceRepository):
         start: date,
         end: date,
         factor_ids: Sequence[str],
-        _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> str:
-        """Prove actual selected Feature values over an exact historical source scope.
-
-        This is the bounded row selection of ``feature_rows``, hashed from the
-        live keys, selected values and actual cutoff/source-verification lineage
-        rather than trusting stored row hashes or lineage counters. Separate
-        null bits distinguish a null cell from a valid NaN;
-        actual row keys distinguish a missing row from an all-null observation.
-        Numerical bits, including negative zero, are retained in canonical Arrow.
-
-        Args:
-            listing_ids: Nonempty unique listing scope, normalized to sorted order.
-            catalog_hash: Exact installed computing catalog.
-            start: First included session.
-            end: Last included session.
-            factor_ids: Nonempty unique stored factor selection, normalized to sorted order.
-            _connection: Optional connection already held in a consistent read snapshot.
-
-        Returns:
-            SHA256 binding request scope and exact current selected keys, values and nulls.
-
-        Raises:
-            ValueError: The request or selected catalog factors are invalid.
-        """
+        """The proof of one prefix (`feature_source_prefix_proofs`)."""
         return self.feature_source_prefix_proofs(
             listing_ids=listing_ids,
             catalog_hash=catalog_hash,
             start=start,
             ends=(end,),
             factor_ids=factor_ids,
-            _connection=_connection,
         )[0]
 
     def feature_source_prefix_proofs(
@@ -2293,16 +902,14 @@ class FeatureStateRepository(WorkspaceRepository):
         start: date,
         ends: Sequence[date],
         factor_ids: Sequence[str],
-        _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> tuple[str, ...]:
-        """Prove selected Feature prefixes from their year seals and one read of the open year.
+        """Prove which factor rows a scope reads over each prefix of its history.
 
-        Each proof (``FeatureSourcePrefixProofV2``) binds its scope and selection, the seal of
-        every calendar year before its cutoff's (`_feature_year_seals`), and the open year's
-        selected rows from its first session (or ``start``) to the cutoff, hashed as canonical
-        Arrow from one read (`_prefix_arrow_hashes`). A seal covers every listing and factor of
-        its year, and every write to a year's rows removes it, so a change anywhere in the prefix
-        moves the proof; only the open year is read each time.
+        Each proof (``FeatureSourcePrefixProofV3``) binds its scope and selection and, for every
+        calendar year up to its cutoff, the fold of the digests the scope's choices name there
+        (`FeatureValueStore.prefix_folds`). A digest is of what a row was worked out from and one
+        value row stands under it, so a restated, added or missing row moves the proof, and no
+        value is read for it.
 
         Args:
             listing_ids: Nonempty unique listing scope, normalized to sorted order.
@@ -2310,7 +917,6 @@ class FeatureStateRepository(WorkspaceRepository):
             start: First included session.
             ends: Nonempty requested cutoff sequence; duplicate cutoffs are allowed.
             factor_ids: Nonempty unique stored factor selection, normalized to sorted order.
-            _connection: Optional connection already held in a consistent read snapshot.
 
         Returns:
             Exact source proofs in the requested cutoff order.
@@ -2332,348 +938,93 @@ class FeatureStateRepository(WorkspaceRepository):
         scope, factors = tuple(sorted(scope)), tuple(sorted(factors))
         if not set(factors) <= set(self._feature_factor_ids(catalog_hash)):
             raise ValueError("feature row projection contains an unknown factor")
-        boundary = (
-            self.database.read_transaction() if _connection is None else nullcontext(_connection)
-        )
-        with boundary as connection:
-            statement = self._feature_prefix_statement(connection, factors, scoped=True)
-            # The open year of each cutoff is read whole from its first session (or `start`);
-            # every earlier year answers by its seal.
-            opens: dict[date, list[date]] = {}
-            for end in dict.fromkeys(cutoffs):
-                opens.setdefault(max(start, date(end.year, 1, 1)), []).append(end)
-            open_values: dict[date, str] = {}
-            for open_start, open_ends in opens.items():
-                open_values.update(
-                    self._prefix_arrow_hashes(
-                        connection, statement, [scope, catalog_hash], open_start, open_ends
-                    )
-                )
-            seals = self._feature_year_seals(
-                connection, catalog_hash, range(start.year, max(cutoffs).year)
-            )
+        folds = self.values.prefix_folds(catalog_hash, scope, start, cutoffs)
         return tuple(
             _canonical_hash(
                 {
-                    "kind": "FeatureSourcePrefixProofV2",
+                    "kind": "FeatureSourcePrefixProofV3",
                     "listing_ids": scope,
                     "catalog_hash": catalog_hash,
                     "start": start,
                     "end": end,
                     "factor_ids": factors,
-                    "closed_years": [[year, seals[year]] for year in range(start.year, end.year)],
-                    "open_values": open_values[end],
+                    "closed_years": [
+                        [year, folds[date(year, 12, 31)]] for year in range(start.year, end.year)
+                    ],
+                    "open_year": folds[end],
                 }
             )
             for end in cutoffs
         )
 
-    def _feature_prefix_statement(
-        self,
-        connection: duckdb.DuckDBPyConnection,
-        factors: Sequence[str],
-        *,
-        scoped: bool,
-    ) -> str:
-        """The proved projection of the runtime rows, its listing scope first when ``scoped``.
-
-        Parameters: the scope (when ``scoped``), the catalog, the first and the last session.
-        """
-        if not factors:
-            raise ValueError("feature.source_prefix_catalog_empty")
-        projection = ", ".join(
-            f'COALESCE("{factor}", 0::DOUBLE) AS value_{index}, "{factor}" IS NULL AS null_{index}'
-            for index, factor in enumerate(factors)
-        )
-        columns = {name for _, name, *_ in table_info(connection, "feature_daily_runtime")}
-        verification = (
-            "source_verification_receipt_hash"
-            if "source_verification_receipt_hash" in columns
-            else "NULL::VARCHAR"
-        )
-        listing_filter = "listing_id IN (SELECT unnest(?)) AND " if scoped else ""
-        return f"""
-            SELECT listing_id, session_date, catalog_hash,
-                   COALESCE(raw_input_hash, '') AS raw_input_hash,
-                   raw_input_hash IS NULL AS raw_input_is_null,
-                   COALESCE(action_set_hash, '') AS action_set_hash,
-                   action_set_hash IS NULL AS action_set_is_null,
-                   COALESCE(market_reference_revision, '') AS market_reference_revision,
-                   market_reference_revision IS NULL AS market_reference_is_null,
-                   COALESCE(input_cutoffs_json, '') AS input_cutoffs_json,
-                   input_cutoffs_json IS NULL AS cutoffs_is_null,
-                   COALESCE({verification}, '') AS source_verification_receipt_hash,
-                   {verification} IS NULL AS verification_is_null,
-                   {projection}
-            FROM feature_daily_runtime
-            WHERE {listing_filter}catalog_hash = ?
-              AND session_date BETWEEN ? AND ?
-            ORDER BY session_date, listing_id
-            """
-
-    @staticmethod
-    def _prefix_arrow_hashes(
-        connection: duckdb.DuckDBPyConnection,
-        statement: str,
-        leading: list[object],
-        start: date,
-        ends: Sequence[date],
-    ) -> dict[date, str]:
-        """Each cutoff's rows from ``start``, hashed as canonical Arrow from one read.
-
-        The largest prefix uses the original SQL projection. Earlier prefixes are exported
-        through the same connection to preserve the original Arrow bytes, including null flags
-        and negative zero; slicing or taking Arrow rows alone does not preserve that encoding. A
-        prefix that still spans multiple original chunks uses their original buffers before
-        normalization. A single-chunk prefix of a multi-chunk export retains per-cutoff SQL,
-        including its original Boolean padding. Prefixes are hashed and released in turn,
-        retaining only the full table and one earlier prefix. Arrow and IPC buffers are not
-        automatically bounded by DuckDB's memory limit.
-        """
-        import numpy as np  # lazy: only the prefix reader searches the NumPy session axis
-
-        latest = max(ends)
-        rows = connection.sql(statement, params=[*leading, start, latest]).to_arrow_table()
-        multiple_chunks = any(column.num_chunks > 1 for column in rows.columns)
-        session_axis = None
-        if multiple_chunks:
-            session_axis = rows.column("session_date").to_numpy(zero_copy_only=False)
-            if not np.issubdtype(session_axis.dtype, np.datetime64):
-                raise ValueError("feature.source_prefix_session_axis_invalid")
-        hashes: dict[date, str] = {}
-        for end in dict.fromkeys(ends):
-            if end == latest:
-                prefix = rows
-            elif session_axis is not None:
-                stop = int(np.searchsorted(session_axis, np.datetime64(end), side="right"))
-                bounded = rows.slice(0, stop)
-                if all(column.num_chunks > 1 for column in bounded.columns):
-                    prefix = bounded
-                else:
-                    prefix = connection.sql(
-                        statement, params=[*leading, start, end]
-                    ).to_arrow_table()
-            else:
-                prefix = (
-                    connection.from_arrow(rows)
-                    .filter(f"session_date <= DATE '{end.isoformat()}'")
-                    .order("session_date, listing_id")
-                    .to_arrow_table()
-                )
-            hashes[end] = arrow_table_content_hash(prefix)
-            del prefix
-        return hashes
-
-    def _feature_year_seals(
-        self, connection: duckdb.DuckDBPyConnection, catalog_hash: str, years: Iterable[int]
-    ) -> dict[int, str]:
-        """Each year's seal digest: a stored seal that still vouches, else computed now.
-
-        A seal vouches under the runtime view it was made under and in the store's current
-        seal epoch (`WorkspaceDatabase.seal_epoch`); a write to a year's rows removed it in the
-        write's own transaction. One computed here is not stored: it is only slower.
-        """
-        wanted = tuple(years)
-        stored = year_facts(
-            connection,
-            kind=FEATURE_YEAR,
-            scope=catalog_hash,
-            basis=runtime_view_hash(connection),
-            epoch=self.database.seal_epoch(),
-            years=wanted,
-        )
-        return {
-            year: stored[year]
-            if year in stored
-            else self._feature_year_digest(connection, catalog_hash, year)
-            for year in wanted
-        }
-
-    def _feature_year_digest(
-        self, connection: duckdb.DuckDBPyConnection, catalog_hash: str, year: int
-    ) -> str:
-        """One calendar year of the catalog's rows: every listing and stored factor, hashed.
-
-        A superset of any proof's scope and selection, so a change outside them can only cost
-        a rebuild, never pass unseen.
-        """
-        factors = tuple(sorted(self._feature_factor_ids(catalog_hash)))
-        statement = self._feature_prefix_statement(connection, factors, scoped=False)
-        params = [catalog_hash, date(year, 1, 1), date(year + 1, 1, 1) - timedelta(days=1)]
-        with (
-            interruptible(connection.interrupt),
-            connection.sql(statement, params=params).to_arrow_reader() as reader,
-        ):
-            rows = reader.read_all()
-        return arrow_table_content_hash(rows)
-
-    def seal_closed_feature_years(
-        self, catalog_hash: str, *, _connection: duckdb.DuckDBPyConnection
-    ) -> tuple[int, ...]:
-        """Seal each closed year of the catalog's rows that no seal of this epoch vouches for.
-
-        A year is closed once a later year holds a row: a daily write no longer reaches it, so
-        its seal holds until a correction's write removes it. Runs in its own transaction on
-        the build's connection.
-
-        Returns:
-            The years sealed now.
-        """
-        connection = _connection
-        with storage.transaction(connection):
-            bounds = storage.first(
-                connection.execute(
-                    "SELECT min(session_date), max(session_date) FROM feature_daily_runtime "
-                    "WHERE catalog_hash = ?",
-                    [catalog_hash],
-                )
-            )
-            sealed: list[int] = []
-            if bounds is not None and bounds[0] is not None:
-                fact = {
-                    "kind": FEATURE_YEAR,
-                    "scope": catalog_hash,
-                    "basis": runtime_view_hash(connection),
-                    "epoch": self.database.seal_epoch(),
-                }
-                closed = range(bounds[0].year, bounds[1].year)
-                held = year_facts(connection, **fact, years=closed)
-                sealed = [year for year in closed if year not in held]
-                record_year_facts(
-                    connection,
-                    **fact,
-                    values={
-                        year: self._feature_year_digest(connection, catalog_hash, year)
-                        for year in sealed
-                    },
-                )
-        return tuple(sealed)
-
-    @staticmethod
-    def _clear_feature_year_seals(
-        connection: duckdb.DuckDBPyConnection,
-        sessions: Iterable[date] | None = None,
-        *,
-        batch: _FeatureWriteBatch | None = None,
-    ) -> None:
-        """A write ends its years' seals for every catalog in the writer's transaction."""
-        if sessions is None:
-            forget_year_facts(connection, FEATURE_YEAR)
-            return
-        years = {session.year for session in sessions}
-        if batch is None:
-            forget_year_facts(connection, FEATURE_YEAR, years=years)
-        else:
-            batch.changed_years.update(years)
-
-    def materialization_source_windows(
-        self,
-        *,
-        listing_id: str,
-        catalog_hash: str,
-        receipt_hashes: Sequence[str],
-        partial: bool = False,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> dict[str, tuple[FeatureSourceWindow, date, date]]:
-        """Verify existing receipts before a caller compares their numerical inputs. With
-        `partial`, also of builds that kept the factors a correction does not reach: a caller
-        that works whole rows out needs their windows alone."""
-
-        if not receipt_hashes:
-            return {}
-        connection = _connection or self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """SELECT receipt_hash, range_start, range_end, raw_input_hash, action_set_hash,
-                          market_reference_revision, idempotency_key,
-                          coverage_summary_json, work_status
-                   FROM feature_materialization_receipt WHERE listing_id = ? AND catalog_hash = ?
-                     AND receipt_hash IN (SELECT unnest(?))""",
-                [listing_id, catalog_hash, tuple(receipt_hashes)],
-            ).fetchall()
-        finally:
-            if _connection is None:
-                connection.close()
-        result = {}
-        factor_count = len(self._feature_factor_ids(catalog_hash))
-        for identity, start, end, raw, actions, market, key, encoded, status in rows:
-            coverage = json.loads(encoded)
-            if not isinstance(coverage, dict):
-                raise ValueError("feature.source_verification_receipt_invalid")
-            expected = feature_materialization_receipt_hash(
-                listing_id=listing_id,
-                range_start=start,
-                range_end=end,
-                catalog_hash=catalog_hash,
-                raw_input_hash=raw,
-                action_set_hash=actions,
-                market_reference_revision=market,
-                idempotency_key=key,
-                coverage=coverage,
-            )
-            if (
-                expected != identity
-                or status != "COMPLETED"
-                or (
-                    coverage.get("factor_count") != factor_count
-                    or not isinstance(rebuilt := coverage.get("rebuilt_factor_count"), int)
-                    or not (1 if partial else factor_count) <= rebuilt <= factor_count
-                )
-                or not isinstance(coverage.get("source_window"), dict)
-            ):
-                raise ValueError("feature.source_verification_receipt_invalid")
-            window = FeatureSourceWindow.from_payload(coverage["source_window"])
-            if not window.first_output_session <= start <= end <= window.input_end:
-                raise ValueError("feature.source_verification_receipt_invalid")
-            result[str(identity)] = (window, start, end)
-        if result.keys() != set(receipt_hashes):
-            raise ValueError("feature.source_verification_receipt_absent")
-        return result
-
     def feature_sessions(
+        self, *, listing_ids: Sequence[str], catalog_hash: str, start: date, end: date
+    ) -> list[date]:
+        """Return the bounded panel schedule without loading a feature matrix."""
+        with self.values.reading() as rows:
+            query = None if rows is None else rows.relation(catalog_hash, listing_ids, (start, end))
+            if rows is None or query is None:
+                return []
+            found = rows.cursor.sql(
+                f"SELECT DISTINCT session_date FROM ({query}) ORDER BY session_date"
+            ).fetchnumpy()
+        return [day.item() for day in found["session_date"].astype("datetime64[D]")]
+
+    def panel_source_state_hash(
         self,
         *,
         listing_ids: Sequence[str],
         catalog_hash: str,
-        start: date,
-        end: date,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> list[date]:
-        """Return the bounded panel schedule without loading a feature matrix."""
-        if not listing_ids:
-            return []
-        marks = ", ".join("?" for _ in listing_ids)
-        connection = _connection or self._connect(read_only=True)
-        owns_connection = _connection is None
-        try:
-            rows = connection.execute(
-                f"""
-                SELECT DISTINCT session_date FROM feature_daily_runtime
-                WHERE listing_id IN ({marks}) AND catalog_hash = ?
-                  AND session_date BETWEEN ? AND ?
-                ORDER BY session_date
-                """,
-                [*listing_ids, catalog_hash, start, end],
-            ).fetchall()
-        finally:
-            if owns_connection:
-                connection.close()
-        return [row[0] for row in rows]
+        as_of_session: date,
+        allow_missing_market_observations: bool = False,
+    ) -> str:
+        """Hash current base rows and, when admitted, confirmed source absences.
 
-    def feature_revision_count(self, listing_id: str) -> int:
-        """Count persisted Feature revisions for one listing."""
-        connection = self._connect(read_only=True)
-        try:
-            return int(
-                storage.first(
-                    connection.execute(
-                        "SELECT count(*) FROM feature_daily_revision WHERE listing_id = ?",
-                        [listing_id],
-                    )
-                )[0]
+        Missing Feature computation is never evidence of missing market data.
+        Only the current partial-coverage policy may carry an absent raw bar as
+        an absent Feature row; its kernel still enforces the nominal coverage
+        denominator. A recovered source changes this commitment before reuse.
+        """
+        if not listing_ids:
+            raise ValueError("panel source state requires active listings")
+        held = self.feature_rows(
+            listing_ids=listing_ids,
+            catalog_hash=catalog_hash,
+            start=as_of_session,
+            end=as_of_session,
+            include_values=False,
+            row_hashes=True,
+        )
+        rows: list[tuple[str, str | None]] = []
+        if held.num_rows:
+            named = (
+                held[name].to_numpy(zero_copy_only=False) for name in ("listing_id", "row_hash")
             )
-        finally:
-            connection.close()
+            rows = sorted(zip(*named, strict=True))
+        missing = tuple(sorted(set(listing_ids) - {listing for listing, _ in rows}))
+        if missing and allow_missing_market_observations:
+            with self._market_data.market_reads(listings=missing) as (reading, tables):
+                has_source = reading.execute(
+                    f"""
+                    SELECT DISTINCT listing_id FROM {tables["bars"]}
+                    WHERE session_date = ? AND listing_id IN (SELECT unnest(?))
+                    """,
+                    [as_of_session, missing],
+                ).fetchall()
+            if has_source:
+                raise ValueError("feature.panel_member_row_not_materialized")
+            rows = sorted([*rows, *((listing_id, None) for listing_id in missing)])
+        if len(rows) != len(set(listing_ids)):
+            raise ValueError("panel source state is missing an active as-of feature row")
+        return _canonical_hash(
+            {
+                "catalog_hash": catalog_hash,
+                "as_of_session": as_of_session.isoformat(),
+                "rows": [
+                    (str(row[0]), str(row[1]) if row[1] is not None else None) for row in rows
+                ],
+            }
+        )
 
     def upsert_market_reference(
         self,
@@ -2898,68 +1249,6 @@ class FeatureStateRepository(WorkspaceRepository):
             return current if revision == current["revision_hash"] else None
         finally:
             connection.close()
-
-    def consume_workspace_tokens(
-        self,
-        *,
-        bucket_id: str,
-        requested: int,
-        now: datetime,
-        capacity: int = 20,
-        refill_every_seconds: int = 2,
-    ) -> tuple[bool, datetime]:
-        """Consume a serial provider budget without sleeping or queues."""
-        if requested != 1 or capacity != 20 or refill_every_seconds != 2:
-            raise ValueError(
-                "sector token policy is fixed at 20 tokens and one token per two seconds"
-            )
-        observed = _utc_naive(now)
-        connection = self._connect()
-        try:
-            with storage.transaction(connection):
-                row = storage.first(
-                    connection.execute(
-                        """
-                SELECT available_tokens, last_refilled_at FROM workspace_token_bucket
-                WHERE bucket_id = ?
-                """,
-                        [bucket_id],
-                    )
-                )
-                if row is None:
-                    available = float(capacity)
-                    last = observed
-                    connection.execute(
-                        """
-                    INSERT INTO workspace_token_bucket VALUES (?, ?, ?, ?, ?, ?)
-                    """,
-                        [bucket_id, capacity, available, refill_every_seconds, last, observed],
-                    )
-                else:
-                    available = float(row[0])
-                    last = row[1]
-                    elapsed = max(0.0, (observed - last).total_seconds())
-                    added = math.floor(elapsed / refill_every_seconds)
-                    if added:
-                        available = min(float(capacity), available + added)
-                        last = last + timedelta(seconds=added * refill_every_seconds)
-                if available >= 1.0:
-                    available -= 1.0
-                    granted = True
-                else:
-                    granted = False
-                connection.execute(
-                    """
-                UPDATE workspace_token_bucket
-                SET available_tokens = ?, last_refilled_at = ?, updated_at = ?
-                WHERE bucket_id = ?
-                """,
-                    [available, last, observed, bucket_id],
-                )
-        finally:
-            connection.close()
-        retry_after = now if granted else (last.replace(tzinfo=UTC) + timedelta(seconds=2))
-        return granted, retry_after
 
     def save_sector_progress(
         self,
@@ -3401,17 +1690,6 @@ class PanelStateRepository(WorkspaceRepository):
         super().__init__(workspace)
         self._market_data = market_data or MarketDataRepository(self.database)
 
-    @contextmanager
-    def panel_write_connection(self):
-        """Reuse one trusted connection while retaining per-chunk transactions. The panel writes
-        work under their instance's memory limit, which its opener sets (`reader_threads`)."""
-        connection = self._connect()
-        try:
-            yield connection
-            checkpoint_workspace_database(connection)
-        finally:
-            connection.close()
-
     @property
     def _panels(self) -> Panels:
         """The workspace's Panels on the log; for a research input's copy, as it knew them."""
@@ -3435,63 +1713,6 @@ class PanelStateRepository(WorkspaceRepository):
             "knowledge_cutoff_at": panel_moment(told.get("knowledge_cutoff_us")),
             "activated_at": panel_moment(told["activated_us"]),
         }
-
-    def panel_source_state_hash(
-        self,
-        *,
-        listing_ids: Sequence[str],
-        catalog_hash: str,
-        as_of_session: date,
-        allow_missing_market_observations: bool = False,
-    ) -> str:
-        """Hash current base rows and, when admitted, confirmed source absences.
-
-        Missing Feature computation is never evidence of missing market data.
-        Only the current partial-coverage policy may carry an absent raw bar as
-        an absent Feature row; its kernel still enforces the nominal coverage
-        denominator. A recovered source changes this commitment before reuse.
-        """
-        if not listing_ids:
-            raise ValueError("panel source state requires active listings")
-        connection = self._connect(read_only=True)
-        try:
-            placeholders = ", ".join("?" for _ in listing_ids)
-            rows = connection.execute(
-                f"""
-                SELECT listing_id, row_hash
-                FROM feature_daily_runtime
-                WHERE catalog_hash = ? AND session_date = ?
-                  AND listing_id IN ({placeholders})
-                ORDER BY listing_id
-                """,
-                [catalog_hash, as_of_session, *listing_ids],
-            ).fetchall()
-            missing = tuple(sorted(set(listing_ids) - {str(row[0]) for row in rows}))
-            if missing and allow_missing_market_observations:
-                with self._market_data.market_reads(listings=missing) as (reading, tables):
-                    has_source = reading.execute(
-                        f"""
-                        SELECT DISTINCT listing_id FROM {tables["bars"]}
-                        WHERE session_date = ? AND listing_id IN (SELECT unnest(?))
-                        """,
-                        [as_of_session, missing],
-                    ).fetchall()
-                if has_source:
-                    raise ValueError("feature.panel_member_row_not_materialized")
-                rows = sorted([*rows, *((listing_id, None) for listing_id in missing)])
-        finally:
-            connection.close()
-        if len(rows) != len(set(listing_ids)):
-            raise ValueError("panel source state is missing an active as-of feature row")
-        return _canonical_hash(
-            {
-                "catalog_hash": catalog_hash,
-                "as_of_session": as_of_session.isoformat(),
-                "rows": [
-                    (str(row[0]), str(row[1]) if row[1] is not None else None) for row in rows
-                ],
-            }
-        )
 
     def record_panel_materialization(
         self,

@@ -32,6 +32,7 @@ passes, the word is that it cannot be told from the files before it (`REPEATS_SA
 
 from __future__ import annotations
 
+from bisect import bisect_left
 from enum import StrEnum
 from typing import Final, NamedTuple
 
@@ -70,6 +71,10 @@ REPEATS_SAID: Final = message_entries()["report.strategy.repeats"]["words"]["en"
 """What a person or an agent reads where the word is `REPEATS`, the same everywhere."""
 
 
+MANY: Final = 100
+"""The most tries `tries_borne` tells apart: this many says so many or more."""
+
+
 class Lead(NamedTuple):
     """A strategy's yearly return above holding its list, and that number's error."""
 
@@ -94,6 +99,16 @@ def lead(strategy: FloatArray, held_list: FloatArray) -> Lead:
         float(ahead.mean()) * TRADING_SESSIONS_PER_YEAR,
         None if found is None else found * TRADING_SESSIONS_PER_YEAR,
     )
+
+
+def tries_borne(found: Lead, sessions: int) -> int:
+    """How many files could have been tried, at the most, for a lead over `sessions` still to pass
+    its bar: none where it does not pass as the only one, and `MANY` where it passes as one of
+    that many or more. It is what can be said of a lead whose maker tried nobody knows how many."""
+    if not found.error:
+        return 0
+    errors = found.yearly / found.error
+    return bisect_left(range(1, MANY + 1), errors, key=lambda files: bar(files, sessions))
 
 
 def added_needs(found: Lead, adds: Lead, files: int, sessions: int) -> float:
@@ -138,6 +153,7 @@ def word(
 
 
 __all__ = [
+    "MANY",
     "REPEATS_SAID",
     "UNTOLD_SAID",
     "UNTOLD_WAY",
@@ -145,5 +161,6 @@ __all__ = [
     "Word",
     "added_needs",
     "lead",
+    "tries_borne",
     "word",
 ]

@@ -31,7 +31,7 @@ The search lists every company it found, with dates and links. Your agent opens 
 
 - The SEC's search finds words, not meanings. If nothing comes back, ask again with other words.
 - A filing says what a company disclosed. It does not say what that means for the price. To find out, [test it as a signal](../research/signal.md).
-- A company is looked up under its present SEC number. Filings from before a change of number are not seen.
+- A company that changed its SEC number is searched under the earlier one too. The list of such changes covers the 1,500 largest companies, so a smaller one may lack its earlier filings.
 - It needs the network and your agreement to read SEC filings.
 
 ## Ask next {#next}

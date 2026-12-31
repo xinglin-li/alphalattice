@@ -26,7 +26,7 @@ if(all)s+=`<path d="M${edge} ${y(bar(n-1))}H${end}" stroke="var(--ink)" stroke-w
 g.innerHTML=s+said;g.setAttribute('viewBox',`0 0 ${w} ${H}`);g.setAttribute('aria-valuenow',i+1);g.setAttribute('aria-valuetext',rows[i][0]+' '+rows[i][1]+' / '+bar(i));q('output').innerHTML=`<strong>${i+1} / ${n}　${rows[i][0]}</strong>　${+rows[i][1]>bar(i)?t('高于临界值','Above the threshold'):t('低于临界值','Below the threshold')}`;q('[data-prev]').disabled=!i;q('[data-next]').disabled=i===n-1;q('[data-all]').setAttribute('aria-pressed',all);q('[data-then]').setAttribute('aria-pressed',!all)};
 const step=k=>{i=Math.max(0,Math.min(n-1,k));draw()};q('[data-all]').onclick=()=>{all=true;draw()};q('[data-then]').onclick=()=>{all=false;draw()};q('[data-prev]').onclick=()=>step(i-1);q('[data-next]').onclick=()=>step(i+1);
 const pick=e=>step(Math.round((n-1)*((e.clientX-g.getBoundingClientRect().left-34)/(g.clientWidth-34)-.5/n)*n/(n-1)));g.onpointerdown=e=>{g.setPointerCapture(e.pointerId);pick(e)};g.onpointermove=e=>{if(g.hasPointerCapture(e.pointerId))pick(e)};g.onkeydown=e=>{const m={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:n-1};if(e.key in m){e.preventDefault();step(m[e.key])}};new ResizeObserver(draw).observe(g);draw()});
-/* On a phone, a table whose names break over three lines sets each name on a line and its text under it. */
+/* On a phone, a table whose names break over three lines sets each name on a line and its text under it. The glossary does in every language. */
 const tables = $$('main table').filter(t => !t.closest('.interactive,.reference-index'));
 const lines = c => { const words = document.createRange(); words.selectNodeContents(c); return words.getBoundingClientRect().height / parseFloat(getComputedStyle(c).lineHeight); };
 const stack = () => tables.forEach((t, k) => {
@@ -34,7 +34,7 @@ const stack = () => tables.forEach((t, k) => {
   t.classList.toggle('again', !!k && !!t.tHead && t.tHead.innerHTML === tables[k - 1].tHead?.innerHTML);
   if (innerWidth > 600) return;
   const rows = [...t.tBodies[0].rows], heads = [...t.querySelectorAll('thead th')].map(h => h.innerText);
-  const narrow = rows.some(r => lines(r.cells[0]) > 2.5 || [...r.cells].some(c => lines(c) > 4.5));
+  const narrow = t.closest('.glossary') || rows.some(r => lines(r.cells[0]) > 2.5 || [...r.cells].some(c => lines(c) > 4.5));
   if (!narrow || rows.some(r => [...r.cells].slice(1).some(c => getComputedStyle(c).textAlign === 'right'))) return;
   if (heads.length > 2) rows.forEach(r => [...r.cells].forEach((c, k) => k > 1 && (c.dataset.head = heads[k])));
   t.classList.add('stacked');

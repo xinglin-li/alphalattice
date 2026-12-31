@@ -166,7 +166,6 @@ AFTER: dict[str, tuple[str, ...]] = {
         "control.workspace_runtime.database._Instance.catalog_lock",
         "control.workspace_runtime.database._STATE",
         "control.workspace_runtime.lock._LOCK_INITIALIZATION_GUARD",
-        "control.workspace_runtime.reader_threads._DIGEST_REGISTRATION",
         "control.task_control.source_child.HostLine._lock",
         "control.workspace_runtime.reader_threads._LOCK",
         "foundation.data_layer.arrays._placing",

@@ -2392,7 +2392,7 @@ Sends one member's message to the committee's floor, checked by its rules.
 
 Sends one member's message to the committee's floor, checked by its rules.
 
-- `--file` — required unless --from supplies it; One committee message, as its YAML or JSON file. (YAML or JSON; - reads stdin).
+- `--file` — required unless --from supplies it; One committee message, as its YAML or JSON file. (YAML or JSON; `-` reads stdin).
 - `--key` — required unless --from supplies it; That member's key, from its bundle, or from the PM's own open.
 - `--role` — required unless --from supplies it; The committee member who speaks or reads. (one of PM, ALPHA, RISK, CRO)
 - `--update` — required unless --from supplies it; The Portfolio update Task a book comes from.

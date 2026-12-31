@@ -1839,10 +1839,130 @@ def _a_read_keeps_one_state_while_the_log_is_written(root):
         assert len(reading.answer(session, "trials_and_notes", {})[1]) == 1
 
 
+def _built(tool: str) -> dict:
+    """A producer's own event: a tool it called."""
+    return envelope("tool.call", attrs={"tool": tool})
+
+
+def _hand_over(port: StorePort, yf: str, event: dict, *, keep: bool = True) -> None:
+    """A block that admits one bar and hands over an event."""
+    with port.admitting(keep=keep):
+        port.publish("raw_bar", yf, bars(1))
+        port.owe(event)
+
+
+def _told(log: HostLog) -> list[tuple[str, str | None, int]]:
+    """Each admission's and each producer's event in the log's order: its type, tool, snapshot."""
+    rows = log.read(
+        "SELECT type, attrs ->> 'tool' AS tool, attrs ->> 'catalog_snapshot' AS snapshot FROM event"
+        " WHERE type IN ('admission.committed', 'tool.call') ORDER BY seq"
+    )
+    return [(row["type"], row["tool"], int(row["snapshot"])) for row in rows]
+
+
+def _follows_its_block(port, yf, monkeypatch):
+    """After every admission of its block, one handed over later included."""
+    with port.admitting():
+        port.publish("raw_bar", yf, bars(1))
+        port.owe(_built("first"))
+        port.publish("raw_bar", yf, bars(2))
+    return ["admission.committed", "admission.committed", "first"]
+
+
+def _outlives_a_stop(port, yf, monkeypatch):
+    """The process stops between the commit and the log; the next start writes it."""
+
+    def stopped(*_, **__):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as stop:
+        stop.setattr(storeport, "repair", stopped)
+        with pytest.raises(KeyboardInterrupt):
+            _hand_over(port, yf, _built("first"))
+    assert _told(port.log) == []
+    return ["admission.committed", "first"]
+
+
+def _stands_without_a_snapshot(port, yf, monkeypatch):
+    """A block that wrote no row has no snapshot to carry it."""
+    port.publish("raw_bar", yf, bars(1))
+    _hand_over(port, yf, _built("first"))  # its bar is held already
+    return ["admission.committed", "first"]
+
+
+def _goes_with_its_block(port, yf, monkeypatch):
+    """A block taken back takes its event back."""
+    _hand_over(port, yf, _built("first"), keep=False)
+    return []
+
+
+def _is_refused_at_once(port, yf, monkeypatch, *, event, refusal):
+    """One the log would refuse is refused before the commit; after it, it could not be written."""
+    with pytest.raises(refusal):
+        _hand_over(port, yf, event)
+    return ["admission.committed"]
+
+
+_refused_by_its_type = partial(_is_refused_at_once, event=envelope("tool.call"), refusal=DataError)
+_refused_by_its_projection = partial(
+    _is_refused_at_once,
+    event=envelope("step.completed", ("task", "none"), {"step": "s"}),
+    refusal=sqlite3.IntegrityError,
+)
+
+
+def _a_producers_event_is_written_once(root, told):
+    """An event handed to a block is in the log once, naming its snapshot, exactly when the block's
+    rows are committed, whatever stops in between."""
+    with HostLog.open(root) as log:
+        port = open_store_fixture(root, log)
+        with pytest.MonkeyPatch.context() as patch:
+            expected = told(port, log.require_lineage("provider", "yf"), patch)
+        port.close()
+        port = open_store_fixture(root, log)
+        events = _told(log)
+        newest = port.lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchone()[0]
+        again = repair(log, port.lake)
+        port.close()
+    assert [tool or kind for kind, tool, _ in events] == expected
+    assert again == []
+    assert {snapshot for *_, snapshot in events} <= {newest}
+
+
 @pytest.mark.proves("data_layer.one_block_of_admissions_is_one_snapshot")
 @pytest.mark.parametrize(
     "scenario",
     [
+        pytest.param(
+            partial(_a_producers_event_is_written_once, told=_follows_its_block),
+            id="event-after-its-admissions",
+            marks=pytest.mark.proves("data_layer.repair_appends_each_owed_event_once"),
+        ),
+        pytest.param(
+            partial(_a_producers_event_is_written_once, told=_outlives_a_stop),
+            id="event-a-stop-before-the-log",
+            marks=pytest.mark.proves("data_layer.repair_appends_each_owed_event_once"),
+        ),
+        pytest.param(
+            partial(_a_producers_event_is_written_once, told=_stands_without_a_snapshot),
+            id="event-no-row-written",
+            marks=pytest.mark.proves("data_layer.repair_appends_each_owed_event_once"),
+        ),
+        pytest.param(
+            partial(_a_producers_event_is_written_once, told=_goes_with_its_block),
+            id="event-a-block-taken-back",
+            marks=pytest.mark.proves("data_layer.repair_appends_each_owed_event_once"),
+        ),
+        pytest.param(
+            partial(_a_producers_event_is_written_once, told=_refused_by_its_type),
+            id="event-its-type-refuses",
+            marks=pytest.mark.proves("data_layer.repair_appends_each_owed_event_once"),
+        ),
+        pytest.param(
+            partial(_a_producers_event_is_written_once, told=_refused_by_its_projection),
+            id="event-its-projection-refuses",
+            marks=pytest.mark.proves("data_layer.repair_appends_each_owed_event_once"),
+        ),
         pytest.param(partial(_one_snapshot, refused=False), id="whole"),
         pytest.param(partial(_one_snapshot, refused=True), id="a-refusal-inside"),
         pytest.param(_published_once_they_commit, id="a-record-naming-its-rows"),

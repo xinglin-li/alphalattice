@@ -87,9 +87,7 @@ def read_workbench_factor(
     days = state.feature_sessions(**of, start=held[1] - _LOOKBACK, end=held[1])
     if not days:
         return nothing
-    rows = state.feature_rows(
-        **of, factor_ids=(factor,), include_lineage=False, start=days[-1], end=days[-1]
-    )
+    rows = state.feature_rows(**of, factor_ids=(factor,), start=days[-1], end=days[-1])
     names = rows["listing_id"].to_numpy(zero_copy_only=False).astype(str)
     values = rows[factor].to_numpy(zero_copy_only=False).astype(float)
     held_by = np.flatnonzero(~np.isnan(values))

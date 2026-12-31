@@ -31,10 +31,6 @@ from alphalattice.control.workspace_runtime.database import WorkspaceDatabase
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
-from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
-from alphalattice.foundation.feature_engine.inputs.closure_source import (
-    FeatureClosureSourceRepository,
-)
 from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputGateway,
     FeatureInputGovernanceService,
@@ -42,9 +38,6 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
 from alphalattice.foundation.feature_engine.panels.artifacts import PanelArtifactCompositionOwner
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
-    FeatureLayerClosures,
 )
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
     FeatureClosureLedger,
@@ -203,14 +196,6 @@ class WorkspaceRuntime:
             artifact_resolver = ArtifactResolver(artifact_root)
             panel_artifacts = PanelArtifactCompositionOwner(artifact_resolver)
             closure_ledger = FeatureClosureLedger(PanelClosureArtifactStore(artifact_resolver))
-            # One closure per part of the catalog's layer: the shipped base and a column per
-            # activated factor.
-            feature_persistence = FeatureLayerClosures(
-                store=feature_state,
-                source=FeatureClosureSourceRepository(database.path),
-                ledger=closure_ledger,
-                layer=FeatureCatalogLayer.over(catalog),
-            )
             sector_activation = SectorRevisionMapActivationCoordinator(
                 store=feature_state, mutation_gate=mutation_gate, ledger=closure_ledger
             )
@@ -232,7 +217,6 @@ class WorkspaceRuntime:
                 provider=provider,
                 mutation_gate=mutation_gate,
                 panel_artifacts=panel_artifacts,
-                feature_persistence=feature_persistence,
                 sector_activation=sector_activation,
                 progress_sink=progress_publisher.publish,
                 installed_catalog=catalog,
@@ -269,24 +253,6 @@ class WorkspaceRuntime:
             if owns_lease:
                 lease.close()
             raise
-
-    def prepare_feature_closure(self) -> None:
-        """Open the existing genesis owner only on an uninitialized publication plane.
-
-        Each part of the catalog's layer opens its own closure: a person's
-        activation opens its column's beside the held base's.
-        """
-        from alphalattice.foundation.feature_engine.runtime.closure_genesis import (
-            FeatureClosureGenesisService,
-        )
-
-        for part in self.feature_foundation.layer.parts:
-            if self.closure_ledger.current_head(part.binding.catalog_hash) is None:
-                FeatureClosureGenesisService(
-                    panel_state=self.panel_state,
-                    source=FeatureClosureSourceRepository(self.database.path),
-                    ledger=self.closure_ledger,
-                ).open_genesis(manifest=self.manifest, catalog=part)
 
     def maintenance_coordinator(
         self,

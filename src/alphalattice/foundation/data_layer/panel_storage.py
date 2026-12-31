@@ -567,7 +567,7 @@ def _compatibility_admission(
     """Read the physical proof of a compatibility body of `kind`; none for a pre-change body."""
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
-    with history_runtime._array_reader() as (root, read):
+    with history_runtime.log_reader() as (root, read):
         rows = read(
             "SELECT a.artifact_id, a.body_state FROM artifact a"
             " JOIN definition d ON d.definition_id = a.type_id AND d.version = a.type_version"
@@ -796,7 +796,7 @@ def _held_admission(
     """The part's exact active hold, read as `open_panel_catalog_part` reads it first."""
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
-    with history_runtime._array_reader() as (_root, read):
+    with history_runtime.log_reader() as (_root, read):
         return _authorize_panel_catalog_part(read, workspace, binding, content_hash, input_binding)
 
 
@@ -812,7 +812,7 @@ def open_panel_catalog_part(
 
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
-    with history_runtime._array_reader() as (root, read):
+    with history_runtime.log_reader() as (root, read):
         binding, body_bytes = _authorize_panel_catalog_part(
             read, workspace, binding, content_hash, input_binding
         )
@@ -864,7 +864,7 @@ def _open_panel_catalog_parts(
 
     from alphalattice.foundation.data_layer import history_runtime  # lazy: live catalog owner
 
-    with history_runtime._array_reader() as (root, read):
+    with history_runtime.log_reader() as (root, read):
         authorized = [
             (
                 *_authorize_panel_catalog_part(read, workspace, binding, digest, input_binding),
@@ -978,7 +978,7 @@ def _input_panel_binding(artifact_root: Path) -> _PanelInputBinding | None:
         source_id = entry.get("panel_source_workspace_id") if isinstance(entry, dict) else None
         if source_id is None:
             return None  # an older bundle holds its own original file parts
-        with history_runtime._array_reader() as (root, read):
+        with history_runtime.log_reader() as (root, read):
             if not manifest_held(root, read, binding_hash, body):
                 raise ValueError(f"feature_panel.chunk_unserved: input binding {binding_hash}")
         proofs = tuple(sorted(tuple(proof) for proof in entry["panel_parts"]))
@@ -1067,7 +1067,7 @@ def open_panel_part(
             raise ValueError(f"feature_panel.chunk_unserved: input part {content_hash}")
         from alphalattice.foundation.data_layer import history_runtime  # lazy: input authority
 
-        with history_runtime._array_reader() as (root, read):
+        with history_runtime.log_reader() as (root, read):
             return open_legacy_input_part(
                 root, read, bound.binding_hash, bound.source_workspace_id, expected
             )
@@ -1377,7 +1377,7 @@ def panel_reachability(
         for path in _panel_entries(panel_root / "chunks", ".parquet")
         if (identity := blake3_from_filename(path.stem)) is not None
     }
-    with history_runtime._array_reader() as (_, read):
+    with history_runtime.log_reader() as (_, read):
         held = read(
             "SELECT a.content_digest FROM artifact a"
             " JOIN definition d ON d.definition_id = a.type_id AND d.version = a.type_version"
@@ -1512,7 +1512,7 @@ def legacy_panel_retirement_targets(
     retained = local_paths(current)
     for identity in protected - {active}:
         retained.update(local_paths(entries(identity)))
-    with history_runtime._array_reader() as (_, read):
+    with history_runtime.log_reader() as (_, read):
         held = read(
             "SELECT DISTINCT p.value FROM artifact b"
             " JOIN live_ref h ON h.artifact_id = b.artifact_id AND h.root_kind = 'workspace'"

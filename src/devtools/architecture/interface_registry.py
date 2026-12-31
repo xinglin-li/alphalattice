@@ -59,6 +59,12 @@ _REFERENCE_WORDS: dict[str, Any] = {  # the Chinese ones stand in `CHINESE_COMMA
         "answer": "**Answer excerpt**",
         "find": "## Find a command",
         "all": "## All commands",
+        "global": "## Global options",
+        "shared": (
+            "## Shared options",
+            "",
+            "Each command lists the shared options it accepts.",
+        ),
         "opening": (
             "# Command reference",
             "",
@@ -403,7 +409,7 @@ def _argument_line(names: tuple[str, ...], help_text: str) -> str:
 
 
 def command_reference_text(root: Path, language: Language = "en") -> str:
-    """Generate English from the complete CLI and Chinese from its authored command guide."""
+    """Generate one language's reference of the complete CLI; the Chinese words are authored."""
     table = json.loads((root / COMMAND_TABLE).read_text(encoding="utf-8"))
     chinese = json.loads((root / CHINESE_COMMANDS).read_text(encoding="utf-8"))
     words = (_REFERENCE_WORDS | {"zh": chinese["page"]})[language]
@@ -440,16 +446,14 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
         for words, row in registered_commands().local.items()
         if " ".join(words) in guides
     }
-    translated_commands = table["commands"] | dict.fromkeys(local, ())
+    declared_commands = dict.fromkeys(commands, ()) | table["commands"]
     for kind, named, known in (
-        ("commands", chinese["commands"], translated_commands),
+        ("commands", chinese["commands"], declared_commands),
         ("sections", chinese["sections"], sections),
+        ("global_options", chinese["global_options"], [names[-1] for names in global_options]),
     ):
         if odd := sorted(set(named) ^ set(known)):
             raise ValueError(f"interface_registry.chinese_{kind}_differ: {', '.join(odd)}")
-    declared_commands = (
-        dict.fromkeys(commands, ()) | table["commands"] if language == "en" else translated_commands
-    )
     for command, operations in sorted(declared_commands.items()):
         guide = guides.get(command)
         lines = [f"### {command}", ""]
@@ -469,6 +473,11 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
         child = commands.get(command)
         if language == "en" and child is not None and not operations:
             lines.extend(((child.description or "").strip(), ""))
+        if language == "zh" and command not in local and not operations:
+            own = [name for name in cli_options[command] if name not in global_options]
+            if own:
+                flags = words["join"].join(f"`{names[-1]}`" for names in own)
+                lines.extend((words["accepts"].format(flags), ""))
         positionals = {
             action.dest: action
             for action in (child._actions if child is not None else ())
@@ -513,9 +522,7 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
         sections[group_of[noun]].extend(lines)
 
     page = [
-        "<!-- Generated from the CLI parser and the command registry. -->"
-        if language == "en"
-        else "<!-- Generated from the command registry. -->",
+        "<!-- Generated from the CLI parser and the command registry. -->",
         *words["opening"],
         "",
         words["find"],
@@ -524,13 +531,16 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
     for path in requested["reference_paths"]:
         target = " → ".join(f"[{name}](#{name.replace(' ', '-')})" for name in path["commands"])
         page.append(f"- {path['asks'][language]} — {target}")
+    page.extend(("", words["global"], ""))
+    page.extend(
+        _argument_line(names, said if language == "en" else chinese["global_options"][names[-1]])
+        for names, said in global_options.items()
+    )
+    page.extend(("", *words["shared"], ""))
     if language == "en":
-        page.extend(("", "## Global options", ""))
-        page.extend(_argument_line(names, words) for names, words in global_options.items())
-        page.extend(
-            ("", "## Shared options", "", "Each command lists the shared options it accepts.", "")
-        )
-        page.extend(_argument_line(names, words) for names, words in sorted(shared.items()))
+        page.extend(_argument_line(names, said) for names, said in sorted(shared.items()))
+    else:
+        page.append(words["join"].join(f"`{names[-1]}`" for names in sorted(shared)) + "\u3002")
     page.extend(("", words["all"], ""))
     for group, entries in sections.items():
         if entries:

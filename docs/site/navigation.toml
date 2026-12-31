@@ -371,6 +371,11 @@ group = "record"
 kind = "prose"
 
 [[pages]]
+path = "record/counts.md"
+group = "record"
+kind = "prose"
+
+[[pages]]
 path = "record/evaluation.md"
 group = "record"
 kind = "prose"

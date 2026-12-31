@@ -2540,6 +2540,9 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
             "StorePort._statements",
             "StorePort._supersede",
             "StorePort._derived",  # derive's insert, inside its BEGIN and commit message
+            "StorePort.choose",  # a build's values and choices, in the block its event is owed by
+            "StorePort.end_choices",  # the end of a part's, likewise
+            "StorePort.let_go_replaced",  # what no choice names any more, in one snapshot
             "StorePort._collect",  # collect's delete of unrooted cache parts, one snapshot
             "StorePort._carried",
             "StorePort._stand",  # a declared table's own replaced versions, under its new id

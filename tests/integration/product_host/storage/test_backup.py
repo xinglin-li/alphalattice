@@ -52,6 +52,7 @@ from alphalattice.foundation.data_layer.history import own_root
 from alphalattice.foundation.data_layer.history_file_tries import entry_of
 from alphalattice.foundation.data_layer.log import read_committed_log, uuid7
 from alphalattice.foundation.feature_engine.runtime import strategy_tables
+from alphalattice.foundation.feature_engine.storage import carried_values
 from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
@@ -697,34 +698,17 @@ def test_a_restored_workspaces_update_fetches_only_the_days_since(
     assert sorted(here.calls) == sorted(there.calls)
 
 
-_OF_A_KIND = {"VARCHAR": "'read'", "DATE": "DATE '2026-08-05'", "BIGINT": "3"} | {
-    "TIMESTAMP": "TIMESTAMP '2026-08-05 21:00:00'"
-}
-
-
-def _built(connection: Any) -> dict[str, list[tuple[Any, ...]]]:
-    """What the factor builds of a store say they read, by their receipt."""
-    names = ("feature_materialization_receipt",)
-    return {name: connection.execute(f"SELECT * FROM {name}").fetchall() for name in names}
-
-
 @pytest.mark.proves("product_host.a_restored_workspace_has_who_left_its_lists")
 def test_a_company_that_left_a_list_comes_back_with_the_receipts_that_prove_it(
     tmp_path: Path,
 ) -> None:
     """Its price, dividend and settled receipt, as they were known, in no selection of the
-    workspace; and what the factor builds read of a day, which proves the day built again."""
-    store, manifest = _written(tmp_path)
+    workspace."""
+    _, manifest = _written(tmp_path)
     workspace, market = tmp_path / "workspace", manifest.profile
     backups = WorkspaceBackups(workspace, workspace_id="w1", root=tmp_path / "backups")
     bar = RawDailyBar("-", market.provider, DAYS[0], 9.0, 10.0, 8.0, 9.5, 1_000)
     paid = CorporateActionEvent("-", market.provider, DAYS[0], "CASH_DIVIDEND", None, 0.25)
-    with store.database.connect(read_only=False) as connection:
-        for name in _built(connection):
-            columns = connection.execute(f"DESCRIBE {name}").fetchall()
-            values = ", ".join(_OF_A_KIND[kind] for _, kind, *_ in columns)
-            connection.execute(f"INSERT INTO {name} SELECT {values}")
-        built = _built(connection)
     with _host(workspace, tmp_path / "data") as port:
         backups.create(reason="REQUEST")  # before anyone had left: it holds none, and says so
         filed = FilingPriceStore("w1", "S&P 100", market)
@@ -753,7 +737,6 @@ def test_a_company_that_left_a_list_comes_back_with_the_receipts_that_prove_it(
         assert port.lake.execute(closes, (gone,)).fetchall() == [(9.5,)]
         again = MarketDataRepository(tmp_path / "restored")
         with again.database.connect(read_only=True) as connection:
-            assert _built(connection) == built
             chosen = connection.execute(
                 f"SELECT count(*) FROM {market_snapshots.VERSIONS} WHERE catalog_listing_id = ?",
                 [gone],
@@ -780,7 +763,9 @@ def test_an_older_generation_says_its_prices_are_fetched_again(
     held = ("bar_revision", "workspace_maintenance_event", "universe_manifest")
     with monkeypatch.context() as older:
         older.setattr(world_backup, "read", lambda *_: None)
-        older.setattr(backup_module, "MARKET_TABLES", held)
+        older.setattr(backup_module, "MARKET_ROWS", held)
+        older.setattr(carried_record, "read", lambda *_: None)
+        older.setattr(carried_values, "read", lambda *_: iter(()))
         assert backups.create(reason="REQUEST").prices is None
     restored = tmp_path / "restored"
     answer = backups.restore(restored)
@@ -788,6 +773,7 @@ def test_an_older_generation_says_its_prices_are_fetched_again(
     assert answer["asked_prices"] == backup_module.NO_ASKED_HELD
     assert answer["past_members"] == backup_module.NO_MEMBERS_HELD
     assert answer["record"] == backup_module.NO_RECORD_HELD
+    assert answer["factors"] == backup_module.NO_FACTORS_HELD
     source = recording_provider()
     with history.own_root(tmp_path / "another"), _served(restored, source) as service:
         _prepared(service)

@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:b675900c90c88f00e04f6972df60850c44373f0e01e90f73b667c6070a094727",
+   "successor": "blake3:60c20dad8440455b0ca7da2796a7c5d8dc0814f156436626837e057e3b49327d",
+   "change": "A file that reads a kept table is checked again",
+   "reason": "The check runs where no log is open, so its workspace is passed and not asked for; and the count of tries a lead would bear has its function"
+  }
+ ]
+}

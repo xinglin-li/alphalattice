@@ -93,6 +93,7 @@ from alphalattice.foundation.data_layer.history_surfaces import (
     ALPHA_SELECTED_SCORE,
 )
 from alphalattice.foundation.data_layer.upgrade import UpgradeRunner
+from alphalattice.foundation.feature_engine.storage import carried_values
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world, world_backup
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.thin_cli import (
@@ -777,6 +778,7 @@ class WorkspaceApplicationSession:
                     world.publish_pending(root / store, workspace_id)
                 # after the prices, or each table would read as older than its own market
                 carried_tables.admit(root, workspace_id)
+                carried_values.admit(root, workspace_id)
                 evidence_world.admit(
                     runtime / "artifacts", runtime / "evidence-knowledge", workspace_id
                 )

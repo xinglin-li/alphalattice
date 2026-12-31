@@ -123,17 +123,17 @@ def new_by_rule(
             "failed": failed,
             "next_action": "CHANGE_THE_RULE",
         }
-    within = min(rows.known + _longest_gap(rows) - 1, MOST_READ)
+    within = min(rows.known + _longest_gap(rows, ident) - 1, MOST_READ)
     text = strategy_rule.text(replace(rule, table=made.name), file=name, within=within)
     return write_new(workspace, STRATEGY, name, text, factors)
 
 
-def _longest_gap(rows: KeptRows) -> int:
+def _longest_gap(rows: KeptRows, workspace: str) -> int:
     """How many sessions lie at most between a table's one day and its next."""
     days = np.unique(rows.days[rows.scored])
     if len(days) < 2:
         return 1
-    at = np.searchsorted(_sessions([rows], days[-1].item()), days)
+    at = np.searchsorted(_sessions([rows], days[-1].item(), workspace), days)
     return int(np.diff(at).max(initial=1))
 
 
@@ -234,7 +234,7 @@ def of_the_day(
         lacked = said["tables"][name]["without"]
         right = partial(_require_right, file, day, span, judged, lacked, borne)
         now.append(_made_for(operations, judged, columns, (day.isoformat(), known_us), right))
-    return TableDays(now, borne, sessions=_sessions(now, day), within=file.rows_within)
+    return TableDays(now, borne, sessions=_sessions(now, day, ident), within=file.rows_within)
 
 
 def _require_right(
@@ -258,7 +258,7 @@ def _require_right(
     for held, through in ((was, span[1]), (rows, day)):
         borne[name] = _borne(log.read, ident, held, lacked)
         without |= companies(borne[name], lacked)  # one may have another symbol now, or be new
-        sessions = _sessions([held], through)
+        sessions = _sessions([held], through, ident)
         sides.append(TableDays([held], borne, sessions=sessions, within=file.rows_within))
     then, now = sides
     if not now.counts_on(day):
@@ -394,14 +394,14 @@ def _days(
     read: tables.Read, workspace: str, file: StrategyFile, held: Sequence[KeptRows], through: date
 ) -> TableDays:
     borne = {rows.name: _borne(read, workspace, rows) for rows in held}
-    sessions = _sessions(held, through)
+    sessions = _sessions(held, through, workspace)
     return TableDays(held, borne, sessions=sessions, within=file.rows_within)
 
 
-def _sessions(held: Sequence[KeptRows], through: date) -> NDArray[np.datetime64]:
-    """The exchange's sessions from the first row of some tables through a day."""
+def _sessions(held: Sequence[KeptRows], through: date, workspace: str) -> NDArray[np.datetime64]:
+    """The sessions of a workspace's market from the first row of some tables through a day."""
     first = min((rows.days.min().item() for rows in held if len(rows.days)), default=through)
-    of = list_market(ledger()[1], OWN_LIST)
+    of = list_market(workspace, OWN_LIST)
     return market_days.sessions(of, min(first, through), through)
 
 

@@ -23,6 +23,14 @@ Each day a model gives every stock on the list a score. A higher score means tha
 
 It learns only from days that were already past.
 
+## Let it choose its settings {#tune}
+
+```text
+Write a ridge regression that chooses its own strength on past days, then test it.
+```
+
+It tries several settings on the training days, which all lie before the test, and keeps the best. The whole search counts as one version. The record holds the settings it tried and the one it chose. This is available since 0.3.4.
+
 ## The result of its test {#read}
 
 ```text

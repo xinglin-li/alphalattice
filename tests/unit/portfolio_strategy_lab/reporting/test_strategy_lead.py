@@ -14,12 +14,14 @@ from alphalattice.capabilities.validation.chance import (
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import (
+    MANY,
     REPEATS_SAID,
     UNTOLD_SAID,
     UNTOLD_WAY,
     Lead,
     Word,
     lead,
+    tries_borne,
     word,
 )
 
@@ -93,6 +95,18 @@ def test_the_bar_rises_with_the_files_tried_and_on_a_shorter_span(
     """At every count the chance aimed at that one passes by luck alone is five in a hundred:
     Student's t with 23 and with 107 degrees of freedom, as its printed tables have it."""
     assert [round(bar(files, sessions), 2) for files in (1, 10, 100, 1000)] == bars
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_files_word_follows_its_lead_and_the_files_tried")
+@pytest.mark.parametrize("sessions", [504, 1000, 2261])
+def test_the_tries_a_lead_bears_are_those_whose_bar_it_passes(sessions: int) -> None:
+    """Held against the bar itself, count by count: the last it passes, and the next it does not."""
+    bars = np.array([bar(files, sessions) for files in range(1, MANY + 1)])
+    leads = np.linspace(-1.0, 5.0, 31)
+    said = [tries_borne(Lead(lead, 1.0), sessions) for lead in leads]
+    assert said == [np.count_nonzero(lead > bars) for lead in leads] and {0, MANY} < set(said)
+    assert tries_borne(Lead(bar(7, sessions), 1.0), sessions) == 6, "on its bar is not above it"
+    assert tries_borne(Lead(0.0, 0.0), sessions) == 0, "the list itself"
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_files_word_follows_its_lead_and_the_files_tried")

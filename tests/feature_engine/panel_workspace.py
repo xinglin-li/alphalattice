@@ -1,8 +1,8 @@
 """The offline Feature workspace the Panel suites build and publish against.
 
 A fixture provider over a deterministic 1,600-session walk, the fifteen-name
-fixture manifest, the seeded Market Data workspace with its genesis closure,
-and the Feature service plus snapshot publisher composed the way the product
+fixture manifest, the seeded Market Data workspace, and the Feature service plus
+snapshot publisher composed the way the product
 composes them. Test support beside its owner (the Feature Foundation proof);
 nothing here is product authority.
 """
@@ -34,9 +34,6 @@ from alphalattice.foundation.feature_engine.contracts import (
     FeatureInvalidation,
     PanelCrossSectionRange,
 )
-from alphalattice.foundation.feature_engine.inputs.closure_source import (
-    FeatureClosureSourceRepository,
-)
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelArtifactCompositionOwner,
 )
@@ -49,9 +46,6 @@ from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
 )
 from alphalattice.foundation.feature_engine.panels.closure_source import (
     PanelClosureSourceRepository,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
-    FeatureBaseClosureCoordinator,
 )
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
     FeatureClosureLedger,
@@ -76,9 +70,6 @@ from alphalattice.foundation.feature_engine.publication.sector_map_activation im
 from alphalattice.foundation.feature_engine.publication.snapshots import (
     FeaturePanelSnapshotPublisher,
     resolve_panel_preprocessing_lineage,
-)
-from alphalattice.foundation.feature_engine.runtime.closure_genesis import (
-    FeatureClosureGenesisService,
 )
 from alphalattice.foundation.feature_engine.runtime.service import (
     FeatureFoundationService,
@@ -160,39 +151,6 @@ def fixture_session_authority(*, calendar_ids, start, end, as_of_timestamp):
     assert as_of_timestamp.tzinfo is not None
     return build_trading_session_authority(
         calendar_ids=calendar_ids, sessions=tuple(day for day in SESSIONS if start <= day <= end)
-    )
-
-
-def open_closure(
-    *,
-    market_data: MarketDataRepository,
-    panel_state: PanelStateRepository,
-    feature_state: FeatureStateRepository,
-    resolver: ArtifactResolver,
-    manifest: UniverseManifest,
-    reopened: bool = False,
-) -> tuple[FeatureClosureLedger, FeatureBaseClosureCoordinator]:
-    """Open a real genesis closure and return the product persistence owner.
-
-    A workspace cannot persist Feature rows before a closure exists, which is
-    what the genesis service establishes. Composing the real coordinator here
-    rather than a bypass is what keeps this case honest about the ordering the
-    product actually enforces.
-    """
-
-    catalog = FeatureCatalog.load()
-    ledger = FeatureClosureLedger(PanelClosureArtifactStore(resolver))
-    source = FeatureClosureSourceRepository(market_data.database.path)
-    genesis = FeatureClosureGenesisService(
-        panel_state=panel_state, source=source, ledger=ledger
-    ).open_genesis(manifest=manifest, catalog=catalog)
-    if genesis.disposition != ("REUSED_EXACT" if reopened else "GENESIS_READY"):
-        raise AssertionError(f"unexpected genesis disposition: {genesis.disposition}")
-    return ledger, FeatureBaseClosureCoordinator(
-        store=feature_state,
-        source=source,
-        ledger=ledger,
-        factor_ids=catalog.factor_ids,
     )
 
 
@@ -455,14 +413,7 @@ def panel_workspace(
     # The product layout: artifacts beside the database, which the residue
     # owner resolves from the workspace root.
     resolver = ArtifactResolver(market_data.workspace / "artifacts")
-    ledger, feature_persistence = open_closure(
-        market_data=market_data,
-        panel_state=panel_state,
-        feature_state=feature_state,
-        resolver=resolver,
-        manifest=manifest,
-        reopened=not seed,
-    )
+    ledger = FeatureClosureLedger(PanelClosureArtifactStore(resolver))
     service = FeatureFoundationService(
         market_data=market_data,
         feature_state=feature_state,
@@ -471,7 +422,6 @@ def panel_workspace(
         provider=provider,
         mutation_gate=gate,
         panel_artifacts=PanelArtifactCompositionOwner(resolver),
-        feature_persistence=feature_persistence,
         sector_activation=SectorRevisionMapActivationCoordinator(
             store=feature_state, mutation_gate=gate, ledger=ledger
         ),

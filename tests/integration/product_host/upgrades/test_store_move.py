@@ -40,7 +40,9 @@ from alphalattice.foundation.data_layer.backup import (
 from alphalattice.foundation.data_layer.log import attach
 from alphalattice.foundation.data_layer.project import LATER_TABLES
 from alphalattice.foundation.data_layer.root import SCHEMA_VERSION, UNMOVED, schema_text
+from alphalattice.foundation.data_layer.store import CHOICES
 from alphalattice.foundation.data_layer.upgrade import Family
+from alphalattice.foundation.feature_engine.storage.lake_values import BUILT
 from alphalattice.foundation.market_data_ops.storage import (
     listing_quality,
     listing_quality_move,
@@ -49,7 +51,7 @@ from alphalattice.foundation.market_data_ops.storage import (
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.world_upgrade import BEFORE_THE_LAKE
 from alphalattice.kernel import storage
-from tests._support.old_stores import QUALITY, TOLD, old_workspace
+from tests._support.old_stores import FACTOR_DAYS, QUALITY, TOLD, old_workspace
 
 pytestmark = pytest.mark.proves("product_host.an_old_store_moves_whole_or_stands")
 TEST_SOURCE = "src/alphalattice/control/product_host/upgrades/store_move.py"
@@ -102,8 +104,13 @@ def asked(store: MarketDataRepository) -> StoreMove:
 
 
 def old_table(store: MarketDataRepository) -> int | None:
-    """How many rows the list's old table holds; None once it is gone, from both stores."""
-    named = "SELECT count(*) FROM duckdb_tables() WHERE table_name = 'data_quality'"
+    """How many rows the list's old table holds; None once it is gone, from both stores, and the
+    view that read it with it."""
+    named = (
+        "SELECT count(*) FROM (SELECT table_name AS name FROM duckdb_tables()"
+        " UNION ALL SELECT view_name FROM duckdb_views())"
+        " WHERE name IN ('data_quality', 'quality_told')"
+    )
     asked = WorkspaceDatabase(store.path.parent, filename=ASKED_NAMES_DATABASE_FILENAME)
     beside = None  # a backup gives a store without a price no file
     if asked.path.is_file():
@@ -139,6 +146,26 @@ def listed(workspace_id: str) -> dict[str, int]:
         (workspace_id,),
     )
     return {str(kind): int(count) for kind, count in rows}
+
+
+def factor_days(workspace_id: str) -> int:
+    """How many days of the company's factor rows the workspace reads in the lake."""
+    port = history.store()
+    assert port is not None
+    with storage.cursor(port.lake) as cursor:
+        made = "SELECT count(*) FROM duckdb_tables() WHERE table_name = ?"
+        if not storage.first(cursor.execute(made, [CHOICES]))[0]:
+            return 0
+        read = f"SELECT count(DISTINCT session_date) FROM lake.derived.{CHOICES}"
+        found = cursor.execute(f"{read} WHERE workspace_id = ?", [workspace_id])
+        return int(storage.first(found)[0])
+
+
+def built(workspace_id: str) -> int:
+    """How many builds of factor rows the workspace's log tells of."""
+    said = "SELECT count(*) FROM event WHERE workspace_id = ? AND type = ?"
+    ((found,),) = history.held().read(said, (workspace_id, BUILT))
+    return int(found)
 
 
 def later_tables() -> tuple[list[Any], list[Any]]:
@@ -225,13 +252,14 @@ def cut_in_turn(
         marked = between or step in {"switch", "settle"}
         assert number(history.data_root()) == (SCHEMA_VERSION if marked else UNMOVED), (step, when)
         assert listed(workspace_id) == (TOLD if taken else {}), (step, when)
+        assert factor_days(workspace_id) == (FACTOR_DAYS if taken or between else 0), (step, when)
         history.close_history()
 
     last = start(store)
     if last is not None:
         last.run()
     assert old_table(store) is None and moved(workspace_id) == WHOLE and start(store) is None
-    assert listed(workspace_id) == TOLD
+    assert listed(workspace_id) == TOLD and factor_days(workspace_id) == FACTOR_DAYS
     given, new = later_tables()
     assert given == new and len(new) > len(LATER_TABLES)
     assert not (store.path.parent / store_move.FOLDER).exists()
@@ -786,6 +814,7 @@ def test_an_upgrade_begun_by_the_earlier_list_ends_by_it_before_the_move_begins(
         "company-audits",
         "panel-availability",
         "panel-names",
+        "factor-rows",
     )
     asked(store).run()
     assert moved(workspace_id) == WHOLE and start(store) is None
@@ -858,6 +887,8 @@ def test_a_backup_made_on_either_side_of_the_move_gives_every_judgement_back(
     if made == "after it":  # the updates are in its record, which a first open takes in
         assert carried_record.admit(restored)
     assert listed(workspace_id) == {k: n for k, n in TOLD.items() if k not in IN_NO_BACKUP}
+    # An earlier release's backup held the receipts alone: a past day is worked out from them.
+    assert built(workspace_id) == 1 and factor_days(workspace_id) == 0
 
 
 def test_every_known_table_and_family_is_declared() -> None:

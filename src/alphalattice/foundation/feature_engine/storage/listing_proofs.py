@@ -1,22 +1,22 @@
-"""Prove each listing's selected Feature values over a prefix, its closed years apart.
+"""Prove which factor rows each listing reads over a prefix, its closed years apart.
 
-The scope's proof (`FeatureStateRepository.feature_source_prefix_proofs`) answers closed
-years by their seals, so any restatement moves it for every listing. A reader of the kept
+The scope's proof (`FeatureStateRepository.feature_source_prefix_proofs`) is of every listing at
+once, so any restatement moves it for each. A reader of the kept
 score-input history compares these per-listing proofs to rebuild only the listings whose own
 values moved.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from contextlib import nullcontext
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date
 from typing import TYPE_CHECKING
 
-import duckdb
 import numpy as np
+import pyarrow as pa
 
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
+from alphalattice.foundation.feature_engine.storage.value_store import text_bytes
 from alphalattice.kernel.identity import integrity_blake3, tagged_blake3
 
 if TYPE_CHECKING:
@@ -34,17 +34,14 @@ def feature_source_listing_proofs(
     ends: Sequence[date],
     factor_ids: Sequence[str],
     closed: Sequence[str] = (),
-    _connection: duckdb.DuckDBPyConnection | None = None,
 ) -> tuple[tuple[dict[str, str], ...], tuple[str, ...]]:
-    """Each listing's selected Feature values from ``start`` to each cutoff, and its closed years.
+    """The factor rows each listing reads from ``start`` to each cutoff, and in its closed years.
 
-    The proof (``FeatureSourceListingProofV2``) binds the listing, the cutoff, the selection,
-    the digest of its rows before the cutoffs' calendar year (its closed years) and the
-    sessions, values and null flags of its rows in that year, in the scope proof's own
-    projection; a restatement of one listing moves its own proof only. As the scope proof
-    answers closed years by their seals, a caller that proved them unchanged passes the closed
-    digests it holds and only the open year is read. Values, not stored payload hashes, are the
-    evidence, as the scope's proof holds.
+    The proof (``FeatureSourceListingProofV3``) binds the listing, the cutoff, the selection,
+    the digest of its rows before the cutoffs' calendar year (its closed years) and the sessions
+    and digests of its rows in that year; a restatement of one listing moves its own proof only.
+    A caller that proved the closed years unchanged passes the digests it holds and only the open
+    year is read.
 
     Args:
         feature: The workspace's Feature store.
@@ -54,7 +51,6 @@ def feature_source_listing_proofs(
         ends: Nonempty requested cutoff sequence, in one calendar year when ``closed`` is given.
         factor_ids: Nonempty unique stored factor selection, normalized to sorted order.
         closed: The scope's closed-year digests, in its sorted order, proved unchanged.
-        _connection: Optional connection already held in a consistent read snapshot.
 
     Returns:
         Each cutoff's proof of every listing in the requested cutoff order, and the closed-year
@@ -71,31 +67,86 @@ def feature_source_listing_proofs(
     opening = date(max(cutoffs).year, 1, 1)
     if closed and (len(closed) != len(scope) or min(cutoffs) < opening):
         raise ValueError("feature.source_prefix_request_invalid")
-    boundary = (
-        feature.database.read_transaction() if _connection is None else nullcontext(_connection)
+    since = max(start, opening) if closed else start
+    rows = feature.values.listing_rows(catalog_hash, scope, (since, max(cutoffs)))
+    digests = text_bytes(rows.column("input_digest"))
+    said = {
+        "kind": "FeatureSourceListingProofV3",
+        "catalog_hash": catalog_hash,
+        "start": start,
+        "factor_ids": factors,
+    }
+    return _proofs(rows, lambda first, last: (digests[first:last],), said, scope, cutoffs, closed)
+
+
+def feature_value_listing_proofs(
+    feature: FeatureStateRepository,
+    *,
+    listing_ids: Sequence[str],
+    catalog_hash: str,
+    start: date,
+    end: date,
+    factor_ids: Sequence[str],
+) -> dict[str, str]:
+    """Each listing's proof as a history kept before 0.3.4 holds it: of the values and null flags
+    of its rows (``FeatureSourceListingProofV2``), so such a history is taken up as it stands. Its
+    arguments are `feature_source_listing_proofs`', for one cutoff."""
+    scope, factors = tuple(sorted(listing_ids)), tuple(sorted(factor_ids))
+    with feature._feature_row_query(
+        listing_ids=scope,
+        catalog_hash=catalog_hash,
+        start=start,
+        end=end,
+        factor_ids=factors,
+        _order_rows=False,
+    ) as query:
+        if query is None:
+            return {}
+        rows = query.order("listing_id, session_date").to_arrow_table()
+    columns: list[np.ndarray] = []
+    for name in factors:
+        values = rows.column(name)
+        columns += [
+            np.ascontiguousarray(values.fill_null(0.0).to_numpy()),
+            np.ascontiguousarray(values.is_null().to_numpy()),
+        ]
+    said = {
+        "kind": "FeatureSourceListingProofV2",
+        "catalog_hash": catalog_hash,
+        "start": start,
+        "factor_ids": factors,
+    }
+    ((proofs,), _) = _proofs(
+        rows,
+        lambda first, last: (one[first:last].tobytes() for one in columns),
+        said,
+        scope,
+        (end,),
+        (),
     )
-    names = [f"{kind}_{index}" for index in range(len(factors)) for kind in ("value", "null")]
-    with boundary as connection:
-        # The scope proof's own projection; only its values are read, ordered by listing.
-        statement = feature._feature_prefix_statement(connection, factors, scoped=True)
-        rows = connection.sql(
-            f"SELECT listing_id, session_date, {', '.join(names)} FROM ({statement}) "
-            "ORDER BY listing_id, session_date",
-            params=[scope, catalog_hash, max(start, opening) if closed else start, max(cutoffs)],
-        ).to_arrow_table()
+    return proofs
+
+
+def _proofs(
+    rows: pa.Table,
+    told: Callable[[int, int], Iterable[bytes | memoryview]],
+    said: Mapping[str, object],
+    scope: Sequence[str],
+    cutoffs: Sequence[date],
+    closed: Sequence[str],
+) -> tuple[tuple[dict[str, str], ...], tuple[str, ...]]:
+    """Each cutoff's proof of every listing of rows in listing and session order, of what `told`
+    gives of a run of them, and the closed years' digests."""
     ids = rows.column("listing_id").to_numpy(zero_copy_only=False)
     days = rows.column("session_date").to_numpy(zero_copy_only=False).astype("datetime64[D]")
-    values = [
-        np.ascontiguousarray(rows.column(name).to_numpy(zero_copy_only=False)) for name in names
-    ]
     keys = np.asarray(scope, dtype=object)
     bounds: list[int] = np.asarray(np.searchsorted(ids, keys, side="left"), np.int64).tolist()
     stops: list[int] = np.asarray(np.searchsorted(ids, keys, side="right"), np.int64).tolist()
 
     def digest(first: int, last: int) -> str:
         rows_hash = integrity_blake3(days[first:last].astype(np.int64).tobytes())
-        for column in values:
-            rows_hash.update(column[first:last].tobytes())
+        for part in told(first, last):
+            rows_hash.update(part)
         return tagged_blake3(rows_hash)
 
     def split(year: int) -> list[int]:
@@ -120,12 +171,9 @@ def feature_source_listing_proofs(
                 listing: str(
                     canonical_hash(
                         {
-                            "kind": "FeatureSourceListingProofV2",
+                            **said,
                             "listing_id": listing,
-                            "catalog_hash": catalog_hash,
-                            "start": start,
                             "end": end,
-                            "factor_ids": factors,
                             "closed": prior,
                             "rows": digest(
                                 cut, cut + int(np.searchsorted(days[cut:stop], bound, "right"))

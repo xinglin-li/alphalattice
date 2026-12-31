@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Final, NamedTuple
 
 from alphalattice.foundation.data_layer import private_store
-from alphalattice.foundation.data_layer.history_runtime import _array_reader, held, opened_log
+from alphalattice.foundation.data_layer.history_runtime import held, log_reader, opened_log
 from alphalattice.foundation.data_layer.list_updates import Forms
 from alphalattice.foundation.data_layer.log import HostLog, define_in
 
@@ -196,7 +196,7 @@ class GoalRecord:
             yield Writing(log, connection, self.workspace_id)
 
     def _read(self, sql: str, *given: object) -> tuple[Path, Sequence[Sequence[Any]]]:
-        with _array_reader(self.root) as (root, read):
+        with log_reader(self.root) as (root, read):
             rows: Sequence[Sequence[Any]] = read(sql, given)
         return root, rows
 
@@ -273,12 +273,12 @@ class GoalRecord:
     def seed(self, task: str) -> str | None:
         """The seed the keys of a committee's members come from; None where it was restored
         without."""
-        with _array_reader(self.root) as (root, _read):
+        with log_reader(self.root) as (root, _read):
             return private_store.kept(root, self.workspace_id, private_store.SEED, task)
 
     def keep_seed(self, task: str, seed: str) -> None:
         """Keep a seed before the committee is placed; one kept already stands."""
-        with _array_reader(self.root) as (root, _read):
+        with log_reader(self.root) as (root, _read):
             private_store.keep(root, self.workspace_id, private_store.SEED, {task: seed})
 
 

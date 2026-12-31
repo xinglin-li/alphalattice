@@ -10,13 +10,16 @@ it done (`builds`).
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import date
-from itertools import groupby
+from itertools import groupby, product
 from operator import itemgetter
-from typing import TYPE_CHECKING, Any, NamedTuple
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import numpy as np
+import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.feature_engine.panels.materialization_identity import (
@@ -40,12 +43,17 @@ from alphalattice.foundation.feature_engine.runtime.service import (
     catalog_reads_as_traded,
     feature_source_frame,
 )
+from alphalattice.foundation.feature_engine.storage.contracts import FeatureSourceWindow
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureSourceInputs,
     FeatureStateRepository,
 )
+from alphalattice.foundation.feature_engine.storage.value_store import (
+    FeatureValueStore,
+    builds_of,
+    receipts_of,
+)
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
-from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -53,7 +61,6 @@ if TYPE_CHECKING:
     from numpy.typing import NDArray
 
     from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
-    from alphalattice.foundation.feature_engine.storage.contracts import FeatureSourceWindow
     from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 
 type Written = Mapping[tuple[str, str], tuple[date, ...]]
@@ -78,89 +85,100 @@ class ReadAt(NamedTuple):
 
 
 def builds(
-    connection: Any,
+    database: Path,
     now_us: int,
     *,
     published: Sequence[int],
     panels: Sequence[int],
-    of: tuple[str, Collection[str]] | None = None,
+    of: tuple[Collection[str], Collection[str]] | None = None,
 ) -> Builds:
-    """The workspace's completed factor builds; `of` a catalog, by its hash, and these listings
-    alone where they are given. One was published by the first data update to complete, or the first
-    panel to begin, after it began; one no record shows done counts as published now. `published`
-    holds the hours its updates completed (`list_updates.published_hours`), and `panels` those its
-    panels began (`Panels.begun_hours`)."""
-    catalog, listings = of or (None, ())
-    alone = " AND catalog_hash = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))" if of else ""
-    rows = connection.execute(
-        "WITH done(ended, itself) AS (SELECT make_timestamp(unnest(?::BIGINT[])), true UNION ALL"
-        " SELECT make_timestamp(unnest(?::BIGINT[])), false),"
-        " wrote AS (SELECT DISTINCT observed_at AS began, range_start, range_end"
-        f" FROM feature_materialization_receipt WHERE work_status = 'COMPLETED'{alone}),"
-        " shown AS (SELECT began, epoch_us(min(ended)) AS published"
-        " FROM (SELECT DISTINCT began FROM wrote) LEFT JOIN done"
-        " ON ended > began OR (itself AND ended = began) GROUP BY began)"
-        " SELECT epoch_us(began) AS began, range_start, range_end,"
-        " greatest(epoch_us(began), coalesce(published, ?)) AS published"
-        " FROM wrote JOIN shown USING (began)",
-        [list(published), list(panels), *((catalog, sorted(listings)) if of else ()), now_us],
-    ).fetchnumpy()
-    first, last = (rows[name].astype("datetime64[D]") for name in ("range_start", "range_end"))
-    return Builds(rows["began"], rows["published"], first, last)
+    """The completed factor builds of the workspace in `database`; `of` these catalog parts, by
+    their hashes, and these listings alone where they are given. One was published by the first
+    data update to complete, or the first panel to begin, after it began; one no record shows done
+    counts as published now. `published` holds the hours its updates completed
+    (`list_updates.published_hours`), and `panels` those its panels began (`Panels.begun_hours`)."""
+    if of is None:
+        spans = [(one.began_us, *span) for one in builds_of(database) for span in one.spans]
+    else:
+        parts, listings = of
+        columns = ("part", "listing_id", "first_session", "last_session")
+        told = receipts_of(database, listings, columns=columns)
+        told = told.filter(pc.field("part").isin(sorted(parts)))
+        rows = told.group_by(["began_us", "first_session", "last_session"]).aggregate([])
+        names = ("began_us", "first_session", "last_session")
+        spans = list(
+            zip(*(rows[name].to_numpy(zero_copy_only=False) for name in names), strict=True)
+        )
+    spans = sorted(spans)
+    began, first, last = (
+        np.asarray([span[at] for span in spans], dtype=kind)
+        for at, kind in enumerate((np.int64, "datetime64[D]", "datetime64[D]"))
+    )
+    shown = np.minimum(
+        _next(np.sort(np.asarray(published, dtype=np.int64)), began, "left", now_us),
+        _next(np.sort(np.asarray(panels, dtype=np.int64)), began, "right", now_us),
+    )
+    return Builds(began, np.maximum(began, shown), first, last)
+
+
+def _next(
+    ends: NDArray[np.int64], began: NDArray[np.int64], side: Literal["left", "right"], none: int
+) -> NDArray[np.int64]:
+    """The first of the rising `ends` after each beginning, one at it included from the `left`;
+    `none` where there is none."""
+    return np.append(ends, none).astype(np.int64)[np.searchsorted(ends, began, side=side)]
 
 
 def written_since(
-    connection: Any,
+    values: FeatureValueStore,
     *,
+    parts: Collection[str],
     listing_ids: Collection[str],
     known: Mapping[date, int],
     made: Builds,
     now_us: int,
 ) -> dict[int, Written]:
-    """The stored rows of `known`'s sessions published after the moment each was known at, in
-    microseconds, by that moment."""
-    began, own = np.unique(made.began, return_index=True)
-    rows = connection.execute(
-        "SELECT asked.known_us, listing_id, catalog_hash, session_date FROM feature_daily_current"
-        " JOIN (SELECT unnest(?::DATE[]) AS session_date, unnest(?::BIGINT[]) AS known_us) asked"
-        " USING (session_date)"
-        " LEFT JOIN (SELECT unnest(?::BIGINT[]) AS began, unnest(?::BIGINT[]) AS published) build"
-        " ON build.began = epoch_us(updated_at)"
-        " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
-        " AND coalesce(published, greatest(epoch_us(updated_at), ?)) > asked.known_us"
-        " ORDER BY asked.known_us, listing_id, catalog_hash, session_date",
-        [
-            *(list(known), list(known.values())),
-            *(began.tolist(), made.published[own].tolist(), sorted(listing_ids), now_us),
-        ],
-    ).fetchnumpy()
-    return _by_moment(rows)
+    """The rows of `known`'s sessions, by these catalog parts, published after the moment each was
+    known at, in microseconds, by that moment."""
+    began = {one.event_id: one.began_us for one in builds_of(values.database)}
+    shown = dict(zip(made.began.tolist(), made.published.tolist(), strict=True))
+    axis = np.asarray(sorted(known), dtype="datetime64[D]")
+    moments = np.asarray([known[day] for day in axis.tolist()], dtype=np.int64)
+    with values.reading() as rows:
+        query = (
+            rows.of_parts(sorted(parts), sorted(listing_ids), (axis[0].item(), axis[-1].item()))
+            if rows is not None and len(axis)
+            else None
+        )
+        if rows is None or query is None:
+            return {}
+        held = rows.cursor.sql(query).fetchnumpy()
+    days = held["session_date"].astype("datetime64[D]")
+    at = np.minimum(np.searchsorted(axis, days), len(axis) - 1)
+    names, own = np.unique(held["build"].astype(str), return_inverse=True)
+    wrote = [began[name] for name in names.tolist()]
+    done = np.asarray([shown.get(us, max(us, now_us)) for us in wrote], dtype=np.int64)
+    later = (axis[at] == days) & (done[own] > moments[at])
+    named = (held[name][later].tolist() for name in ("listing_id", "part"))
+    return _by_moment(zip(moments[at][later].tolist(), *named, days[later].tolist(), strict=True))
 
 
-def _by_moment(rows: Mapping[str, Any]) -> dict[int, Written]:
-    """Rows in order of moment, listing, part and session, as the sessions of each."""
-    sessions = rows["session_date"].astype("datetime64[D]").tolist()
-    names = ("known_us", "listing_id", "catalog_hash")
-    keys = zip(*(rows[name].tolist() for name in names), strict=True)
+def _by_moment(rows: Iterable[tuple[int, str, str, date]]) -> dict[int, Written]:
+    """Rows, each a moment, listing, part and session, as the sessions of each, all in order."""
     written: dict[int, dict[tuple[str, str], tuple[date, ...]]] = {}
-    for (known_us, *row), of_one in groupby(zip(keys, sessions, strict=True), key=itemgetter(0)):
-        written.setdefault(known_us, {})[row[0], row[1]] = tuple(day for _, day in of_one)
+    for (known_us, listing, part), of_one in groupby(sorted(set(rows)), key=itemgetter(0, 1, 2)):
+        written.setdefault(known_us, {})[listing, part] = tuple(day for *_, day in of_one)
     return {**written}
 
 
-def holds_rows(connection: Any) -> bool:
-    """Whether the workspace has a factor table: a restored one has none until it is prepared."""
-    (tables,) = storage.first(
-        connection.execute(
-            "SELECT count(*) FROM information_schema.tables"
-            " WHERE table_name = 'feature_daily_runtime'"
-        )
-    )
-    return bool(tables)
+def holds_rows(values: FeatureValueStore) -> bool:
+    """Whether the workspace reads any factor row: a restored one has none until it is prepared."""
+    with values.reading() as rows:
+        return rows is not None and rows.any()
 
 
 def rows_held(
-    connection: Any,
+    values: FeatureValueStore,
     *,
     listings: Sequence[str],
     parts: Sequence[str],
@@ -180,36 +198,40 @@ def rows_held(
                 on = np.isin(axis, np.asarray(sessions, dtype="datetime64[D]"))
                 held[lane[part], row[listing], on] = there
 
-    if not holds_rows(connection):
+    if not holds_rows(values):
         for of_moment in built_by(
-            connection, listing_ids=listings, parts=parts, known=known
+            values.database, listing_ids=listings, parts=parts, known=known
         ).values():
             mark(of_moment, there=True)
         return held.all(axis=0)
-    stored = connection.sql(
-        "SELECT listing_id, catalog_hash, list(session_date) AS sessions"
-        " FROM feature_daily_current WHERE session_date BETWEEN ? AND ?"
-        " AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
-        " AND catalog_hash IN (SELECT unnest(?::VARCHAR[])) GROUP BY ALL",
-        params=[axis[0].item(), axis[-1].item(), list(listings), list(parts)],
-    ).to_arrow_table()
-    names, of_part, sessions = (
-        stored.column(name).combine_chunks() for name in ("listing_id", "catalog_hash", "sessions")
-    )
-    days, ends = sessions.values.to_numpy(zero_copy_only=False), sessions.offsets.to_numpy()
-    keys = (column.to_numpy(zero_copy_only=False) for column in (names, of_part))
-    for at, key in enumerate(zip(*keys, strict=True)):
-        mark({key: days[ends[at] : ends[at + 1]]}, there=True)
+    with values.reading() as rows:
+        within = (axis[0].item(), axis[-1].item())
+        query = None if rows is None else rows.of_parts(parts, listings, within)
+        if rows is not None and query is not None:
+            stored = rows.cursor.sql(query).fetchnumpy()
+            days = stored["session_date"].astype("datetime64[D]")
+            at = np.minimum(np.searchsorted(axis, days), len(axis) - 1)
+            on = axis[at] == days
+            of = [lane[name] for name in stored["part"][on].tolist()]
+            named = [row[name] for name in stored["listing_id"][on].tolist()]
+            held[of, named, at[on]] = True
     # What was written after a session's own moment is not what it held, unless a build published
     # by then had written it before (`past_rows` gives such a row back).
     lived = {day: us for day, us in known.items() if us < now_us}
     later = (
-        written_since(connection, listing_ids=listings, known=lived, made=made, now_us=now_us)
+        written_since(
+            values,
+            parts=parts,
+            listing_ids=listings,
+            known=lived,
+            made=made,
+            now_us=now_us,
+        )
         if lived
         else {}
     )
     lost_since = {key: own for written in later.values() for key, own in written.items()}
-    receipts = _receipts(connection, lost_since, max(later)) if lost_since else {}
+    receipts = _receipts(values.database, lost_since, max(later)) if lost_since else {}
     for us, written in later.items():
         published = set(made.began[made.published <= us].tolist())
         mark(
@@ -225,21 +247,19 @@ def rows_held(
 
 def _never_built(
     sessions: Iterable[date],
-    receipts: Sequence[tuple[str, int, date, date]],
+    receipts: Sequence[_Receipt],
     published: Collection[int],
 ) -> tuple[date, ...]:
     """Those of `sessions` no published build had written."""
     return tuple(
         day
         for day in sessions
-        if not any(
-            first <= day <= last and began in published for _, began, first, last in receipts
-        )
+        if not any(one.first <= day <= one.last and one.began in published for one in receipts)
     )
 
 
 def built_by(
-    connection: Any,
+    database: Path,
     *,
     listing_ids: Collection[str],
     parts: Collection[str],
@@ -252,22 +272,22 @@ def built_by(
         DataError: `feature.past_row_unavailable` names a day no build of a catalog part is kept
             for.
     """
-    rows = connection.execute(
-        "SELECT DISTINCT asked.known_us, listing_id, catalog_hash, session_date"
-        " FROM feature_materialization_receipt"
-        " JOIN (SELECT unnest(?::DATE[]) AS session_date, unnest(?::BIGINT[]) AS known_us) asked"
-        " ON session_date BETWEEN range_start AND range_end"
-        " AND epoch_us(observed_at) <= asked.known_us"
-        " WHERE work_status = 'COMPLETED' AND listing_id IN (SELECT unnest(?::VARCHAR[]))"
-        " AND catalog_hash IN (SELECT unnest(?::VARCHAR[]))"
-        " ORDER BY known_us, listing_id, catalog_hash, session_date",
-        [list(known), list(known.values()), sorted(listing_ids), sorted(parts)],
-    ).fetchnumpy()
-    written = _by_moment(rows)
+    days = sorted(known)
+    built = _receipts(
+        database,
+        dict.fromkeys(product(listing_ids, parts), tuple(days)),
+        max(known.values()),
+    )
+    written = _by_moment(
+        (known[day], listing, part, day)
+        for (listing, part), wrote in built.items()
+        for day in days
+        if any(one.first <= day <= one.last and one.began <= known[day] for one in wrote)
+    )
     told: dict[tuple[int, str], set[date]] = {(us, part): set() for us in written for part in parts}
     for us, of_one in written.items():
-        for (_, part), days in of_one.items():
-            told[us, part].update(days)
+        for (_, part), wrote_on in of_one.items():
+            told[us, part].update(wrote_on)
     for day, us in known.items():
         if any(day not in told.get((us, part), ()) for part in parts):
             raise _unavailable("the list", day, "the record of their build", "was not kept")
@@ -309,7 +329,7 @@ def past_rows(
         default_extension_kernel_registry(),
     )
     layer = feature._resolve_catalog_layer()
-    built = _receipts(connection, written, moment_us)
+    built = _receipts(feature.values.database, written, moment_us)
     published = set(made.began[made.published <= moment_us].tolist())
     asked: list[tuple[str, FeatureCatalog, list[tuple[FeatureSourceWindow, list[date]]]]] = []
     missing: list[tuple[str, FeatureCatalog, list[date]]] = []
@@ -317,23 +337,16 @@ def past_rows(
         if part_hash not in layer.part_hashes:
             raise _unavailable(listing, sessions[0], "its factor definitions")
         part = layer.part(part_hash)
-        rows: dict[str, list[date]] = {}
+        rows: dict[FeatureSourceWindow, list[date]] = {}
         absent: list[date] = []
         receipts = built.get((listing, part_hash), ())
         for session in sessions:
-            wrote = [one for one in receipts if one[2] <= session <= one[3]]
-            held = next((name for name, began, *_ in wrote if began in published), None)
+            wrote = [one for one in receipts if one.first <= session <= one.last]
+            held = next((one.window for one in wrote if one.began in published), None)
             if wrote and held is None:
                 raise _unavailable(listing, session, "their build", "was not known to be done then")
             (absent if held is None else rows.setdefault(held, [])).append(session)
-        windows = feature.materialization_source_windows(
-            listing_id=listing,
-            catalog_hash=part_hash,
-            receipt_hashes=tuple(rows),
-            partial=True,
-            _connection=connection,
-        )
-        asked.append((listing, part, [(windows[held][0], days) for held, days in rows.items()]))
+        asked.append((listing, part, list(rows.items())))
         if absent:
             missing.append((listing, part, absent))
     past.read((listing, window) for listing, _, of_one in asked for window, _ in of_one)
@@ -442,31 +455,36 @@ class _Past:
         )
 
 
+class _Receipt(NamedTuple):
+    """What one build says of the rows it wrote for a listing and catalog part."""
+
+    began: int
+    first: date
+    last: date
+    coverage: str
+
+    @property
+    def window(self) -> FeatureSourceWindow:
+        """The source window its rows were worked out from."""
+        return FeatureSourceWindow.from_payload(json.loads(self.coverage)["source_window"])
+
+
 def _receipts(
-    connection: Any, written: Written, moment_us: int
-) -> dict[tuple[str, str], list[tuple[str, int, date, date]]]:
-    """Each written listing's and part's completed builds begun by the moment, newest first, with
-    when each began and the sessions it wrote."""
-    listings, parts = (sorted(set(names)) for names in zip(*written, strict=True))
-    rows = connection.execute(
-        "SELECT listing_id, catalog_hash, receipt_hash, epoch_us(observed_at) AS began,"
-        " range_start, range_end"
-        " FROM feature_materialization_receipt"
-        " WHERE listing_id IN (SELECT unnest(?::VARCHAR[]))"
-        " AND catalog_hash IN (SELECT unnest(?::VARCHAR[])) AND work_status = 'COMPLETED'"
-        " AND epoch_us(observed_at) <= ?"
-        " ORDER BY listing_id, catalog_hash, observed_at DESC, receipt_hash",
-        [listings, parts, moment_us],
-    ).fetchnumpy()
-    first, last = (
-        rows[name].astype("datetime64[D]").tolist() for name in ("range_start", "range_end")
-    )
-    keys = zip(rows["listing_id"].tolist(), rows["catalog_hash"].tolist(), strict=True)
-    begun = zip(rows["receipt_hash"].tolist(), rows["began"].tolist(), first, last, strict=True)
-    return {
-        key: [build for _, build in of_one]
-        for key, of_one in groupby(zip(keys, begun, strict=True), key=itemgetter(0))
-    }
+    database: Path, written: Written, moment_us: int
+) -> dict[tuple[str, str], list[_Receipt]]:
+    """Each written listing's and part's completed builds begun by the moment, newest first."""
+    listings = {listing for listing, _ in written}
+    days = [day for sessions in written.values() for day in sessions]
+    names = ("part", "listing_id", "first_session", "last_session", "coverage")
+    told = receipts_of(database, listings, (min(days), max(days)), by_us=moment_us, columns=names)
+    built: dict[tuple[str, str], list[_Receipt]] = {}
+    for part, listing, first, last, coverage, began in zip(
+        *(told[name].to_numpy(zero_copy_only=False) for name in (*names, "began_us")), strict=True
+    ):
+        if (listing, part) in written:
+            of_one = _Receipt(int(began), first.astype(object), last.astype(object), coverage)
+            built.setdefault((listing, part), []).append(of_one)
+    return built
 
 
 def _unavailable(listing: str, session: date, what: str, how: str = "moved since") -> DataError:

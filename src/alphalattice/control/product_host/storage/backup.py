@@ -125,6 +125,7 @@ from alphalattice.foundation.data_layer.governance import kept_bytes
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import link_body, sql_path, sync_body
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
+from alphalattice.foundation.feature_engine.storage import carried_values
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_backup
 from alphalattice.foundation.market_data_ops.storage import world as market_world
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
@@ -194,8 +195,6 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     "corporate_action_current",
     "provider_adjusted_close_current",
     "workspace_readiness",
-    # What each factor build read, which proves a past day's factors once they are built again.
-    "feature_materialization_receipt",
 )
 """The market store's held tables, as the storage registry names them. Its prices stand in the
 machine's catalog, and a generation holds them beside these (`world_backup`)."""
@@ -219,6 +218,7 @@ MOVED_TABLES: Final = (
     "feature_input_delegation",
     "feature_input_provider_deferred",
     "feature_input_candidate_binding",
+    "feature_materialization_receipt",
     "panel_materialization_receipt",
     "current_universe_onboarding",
     "current_universe_onboarding_listing",
@@ -330,8 +330,8 @@ NO_OWN_FILES_HELD: Final = (
 """What a restore says of them, by whether the generation was made to hold them."""
 PRICES_HELD: Final = (
     "The prices of the workspace's lists are in this backup, each as it was known on its day; they"
-    " are read from the workspace's first start on. Prepare the workspace once: it works out its"
-    " features from them and fetches no price it has; then update it."
+    " are read from the workspace's first start on. Prepare the workspace once: it fetches no"
+    " price it has; then update it."
 )
 NO_PRICES_HELD: Final = (
     "This backup holds no list's prices: preparing the workspace fetches them again, and what was"
@@ -356,6 +356,15 @@ NO_MEMBERS_HELD: Final = (
     " strategy is judged on that list."
 )
 """What a restore says of the companies that have left a list, by the same."""
+FACTORS_HELD: Final = (
+    "The factor values the workspace reads are in this backup as they were worked out, so what was"
+    " judged on them is judged on the same values from the first start on."
+)
+NO_FACTORS_HELD: Final = (
+    "This backup holds no factor values: preparing the workspace works them out again from its"
+    " prices."
+)
+"""What a restore says of the factor values, by the same."""
 RECORD_HELD: Final = (
     "The whole research record is in this backup: every question, idea and try, what each came to,"
     " what was learned, what you said of it, and each day the positions ran forward, on its own"
@@ -483,6 +492,12 @@ class BackupGeneration(BaseModel):  # type: ignore[misc]
         exclude_if=lambda value: value is None,
         description="What it holds of the kept tables the workspace's strategies name; none in one "
         "written before a backup held them, or where no strategy names a table.",
+    )
+    factors: carried_values.Held | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="The factor rows the workspace reads that it holds; none in one written before "
+        "a backup held them, or where no build wrote any.",
     )
     generation_hash: str = Field(pattern=BLAKE3_PATTERN)
 
@@ -946,6 +961,7 @@ class _Captured(NamedTuple):
     """What it kept of the prices of each store that has any."""
     record: carried_record.Record | None
     strategy_tables: carried_tables.Held | None
+    factors: carried_values.Held | None
 
 
 class WorkspaceBackups:
@@ -997,6 +1013,7 @@ class WorkspaceBackups:
         """
         mine = self.workspace_id
         held: int = kept_bytes(log, mine) + carried_tables.bytes_at_most(log, mine)
+        held += carried_values.bytes_at_most(mine)
         machine = history.data_root() / "machine"
         written = (machine / "log.sqlite", machine / "log.sqlite-wal")
         held += sum(path.stat().st_size for path in written if path.is_file())
@@ -1058,6 +1075,7 @@ class WorkspaceBackups:
             },
             record=captured.record,
             strategy_tables=captured.strategy_tables,
+            factors=captured.factors,
             let_go=tuple(history.let_go_arrays(self.workspace)) or None,
         )
         self._publish(generation)
@@ -1308,6 +1326,7 @@ class WorkspaceBackups:
                     body = world_backup.encode(rows)
                     keep(f"{RECORD}/{carried_record.TABLE}", month, rows, body)
             strategy_tables = self._capture_strategy_tables(staging, ask, read_file, entries)
+            factors = self._capture_factors(staging, ask, read_file, entries)
             # The lanes the machine holds for the workspace go as a copy carries them: a restore
             # writes them back there, and the Host that opens it moves them onto its log.
             history.carry_arrays(self.workspace, staging, place=place)
@@ -1408,7 +1427,40 @@ class WorkspaceBackups:
         return _Captured(
             *(entries, absent, monthly_tables, market_store_format, prices, record),
             strategy_tables,
+            factors,
         )
+
+    def _capture_factors(
+        self,
+        staging: Path,
+        ask: Callable[[], None],
+        read_file: Callable[[Path, bool], tuple[str, int]],
+        entries: list[BackupEntry],
+    ) -> carried_values.Held | None:
+        """List the factor rows the workspace reads, a file a build. A file that another
+        generation here holds whole is listed as it stands, and neither read nor written again."""
+        inside = f"{carried_values.STORE}/"
+        kept = {
+            entry.path: entry
+            for generation in self.generation_collection()[0]
+            for entry in generation.entries
+            if entry.path.startswith(inside) and self.objects.whole(entry.digest, entry.size)
+        }
+        held = carried_values.Held(builds=0, rows=0)
+        files = carried_values.read(self.workspace_id, lambda name: inside + name in kept)
+        for name, count, rows in files:
+            ask()
+            entry = kept.get(inside + name)
+            if rows is not None:
+                written = staging / name
+                arrays.write_parquet_file(written, rows, carried_values.distinct(rows))
+                digest, size = read_file(written, True)
+                entry = BackupEntry(kind="FILE", path=inside + name, digest=digest, size=size)
+            assert entry is not None
+            entries.append(entry)
+            held["builds"] += 1
+            held["rows"] += count
+        return held if held["builds"] else None
 
     def _capture_strategy_tables(
         self,
@@ -1841,12 +1893,15 @@ class WorkspaceBackups:
             carried_record.known_form(chosen.record["format"])
         files = [entry for entry in chosen.entries if entry.kind == "FILE"]
         named = [one for one in files if one.path.startswith(f"{carried_tables.STORE}/")]
+        factors = [one for one in files if one.path.startswith(f"{carried_values.STORE}/")]
         for entry in files:
-            if entry not in named:
+            if entry not in named and entry not in factors:
                 self._restore_file(entry, target / entry.path)
         _refuse_made_here(target)
         held = target / "held-state"
         held.mkdir()
+        for entry in factors:
+            self._restore_file(entry, resolve_confined(held, entry.path))
         strategy_tables = self._restore_strategy_tables(target, chosen, named)
         held_tables = self._restore_monthly_tables(chosen, held)
         tables = len(held_tables)
@@ -1917,6 +1972,7 @@ class WorkspaceBackups:
             "prices": NO_PRICES_HELD if chosen.prices is None else PRICES_HELD,
             "asked_prices": NO_ASKED_HELD if chosen.asked is None else ASKED_HELD,
             "past_members": NO_MEMBERS_HELD if chosen.members is None else MEMBERS_HELD,
+            "factors": NO_FACTORS_HELD if chosen.factors is None else FACTORS_HELD,
             **_record_held(chosen.record),
             "strategy_tables": _tables_said(strategy_tables),
             **({"events_without_their_cause": lone} if lone else {}),

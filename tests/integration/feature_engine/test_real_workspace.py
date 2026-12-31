@@ -16,15 +16,6 @@ import pytest
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.data_layer import named_files
-from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-    PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
-    FeatureBaseClosureGenesisRoot,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    FeatureClosureLedger,
-)
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.named_documents import lay_lifecycles
@@ -62,24 +53,6 @@ def fresh_workspace(tmp_path_factory: pytest.TempPathFactory, tmp_path: Path) ->
     seed = session_fresh_seed(tmp_path_factory, DEVELOPMENT_SYMBOLS)
     restore_seed(seed[0])
     return copy_fresh_workspace(seed, tmp_path / "fresh-real-workspace", DEVELOPMENT_SYMBOLS)
-
-
-def test_closure_opened_at_genesis_and_never_claimed_admission(
-    fresh_workspace: RealRiskWorkspace,
-) -> None:
-    """The closure ledger opens at genesis without claiming feature admission."""
-
-    ledger = FeatureClosureLedger(
-        PanelClosureArtifactStore(ArtifactResolver(fresh_workspace.artifact_root))
-    )
-    binding = ledger.panel_binding(fresh_workspace.panel_snapshot_hash)
-    assert binding is not None
-    head = ledger.require_head(binding.catalog_hash)
-
-    assert ledger.is_genesis_root(head.root_hash)
-    assert isinstance(ledger.closure_root_for_head(head), FeatureBaseClosureGenesisRoot)
-    with pytest.raises(ValueError, match=r"feature_closure\.genesis_root_not_admissible"):
-        ledger.root_for_head(head)
 
 
 def test_return_surface_reads_back_through_the_production_reader(

@@ -54,6 +54,7 @@ description: AlphaLattice 能做什么，做到什么程度。
 | 功能 | 说明 | 版本 |
 | --- | --- | --- |
 | [研究记录](../record/log.md){#record-log} | 每项研究的结论、证据和步骤 | 0.3.0 |
+| [运行统计](../record/counts.md){#record-counts} | 完成、中断和被拒绝的次数 | 0.3.4 |
 | [审阅](../record/evaluation.md){#record-evaluation} | 审阅完成的研究，留下意见 | 0.3.3 |
 | [经验和要求](../record/lessons.md){#record-lessons} | 下一项相近的研究会先读到 | 0.3.1 |
 | [跨应用继续](../record/go-on.md){#record-handover} | 在新对话里接着做之前的研究 | 0.3.2 |
@@ -71,7 +72,7 @@ description: AlphaLattice 能做什么，做到什么程度。
 ## 现在做不到的 {#not-yet}
 
 - 不接券商，不下单，结果不构成投资建议。
-- 研究和策略只用美国市场的日频数据，只能做多。其他市场[只能查询报价](../ask/performance.md#markets)。
+- 研究和策略只用美国市场的日频数据，只能做多。其他市场[可以查询报价](../ask/performance.md#markets)，其中的股票[可以比较](../ask/compare.md#markets)。
 - 接入的数据源还不能用于因子、模型和策略。自己的评分文件可以[用来检验](../extend/data-source.md#scores)。
 - 因子与模型研究还不能在纳斯达克 100 上运行。
 - 超过 20 MB 的公告不会读取，报告会写明是哪家公司。

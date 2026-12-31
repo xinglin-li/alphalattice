@@ -933,18 +933,6 @@ def test_performance_lints_resolve_aliases_and_spare_queries_batches_and_migrati
         "for row in rows:\n    logger.execute('INSERT INTO records VALUES (?)', row)\n",
     ):
         assert not problems(path, None, clean)
-    for sql in (
-        "INSERT INTO feature_ineligibility VALUES (?)",
-        'DELETE FROM main."feature_ineligibility"',
-    ):
-        assert problems(path, None, f"connection.execute({sql!r})\n")
-    for sql in (
-        "INSERT INTO feature_ineligibility_run VALUES (?)",
-        "DELETE FROM feature_ineligibility_legacy",
-        "CREATE OR REPLACE VIEW feature_ineligibility AS SELECT 1",
-        "ALTER TABLE feature_ineligibility RENAME TO feature_ineligibility_legacy",
-    ):
-        assert not problems(path, None, f"connection.execute({sql!r})\n")
 
 
 def _packed_tools(modules: Path, package: Path, cache: Path) -> bytes:

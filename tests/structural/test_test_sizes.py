@@ -2041,7 +2041,6 @@ def test_a_declared_reach_scopes_the_merge_and_fast_lanes(tmp_path, monkeypatch,
         "tests/structural/test_task_record_collections.py::test_every_whole_task_reader_keeps_its_reviewed_authority_requirement",
         "tests/structural/test_plan_retention.py::test_every_plan_is_sealed_on_disk_until_it_expires",
         "tests/structural/test_answer_continuations.py::test_every_compact_locator_restores_by_the_same_rule",
-        "tests/structural/test_owner_source_shape.py::test_publication_refuses_rows_from_another_catalog_before_composing",
         "tests/structural/test_documented_commands.py::test_kept_facts_follow_the_bytes_read_and_serve_only_sealed_rows",
         "tests/structural/test_owner_source_shape.py::test_publication_refuses_to_return_before_the_index_resolves",
     ):

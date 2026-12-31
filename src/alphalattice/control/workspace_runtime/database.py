@@ -58,7 +58,6 @@ from alphalattice.capabilities.domain_contracts.spans import span, spanned
 from alphalattice.control.workspace_runtime.reader_threads import (
     configure_duckdb,
     connect_duckdb,
-    install_blake3_sql,
 )
 from alphalattice.kernel import storage
 from alphalattice.kernel.execution import interruptible
@@ -251,9 +250,6 @@ def _fresh_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConnecti
     try:
         if os.name != "nt" and before[0] is None:
             file = _store_object(path)  # a newly created store has its identity now
-        # Layered Feature views persist across closes. Reattach to an already
-        # open instance through _attached_connection, which inherits the function.
-        install_blake3_sql(raw)
         record = _seal_record(path)
         epoch = record.get("epoch")
         unsealed = None
@@ -338,10 +334,6 @@ class WorkspaceConnection:
         "_transaction_binds",
         "_view",
     )
-
-    BLAKE3_SQL_INSTALLED: Final = True
-    """Every instance this owner opens installs the digest at its open (`_fresh_connection`),
-    and its connections share it, so `install_blake3_sql` asks no catalog for them."""
 
     def __init__(
         self,

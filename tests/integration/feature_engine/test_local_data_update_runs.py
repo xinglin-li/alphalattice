@@ -36,7 +36,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
     read_workspace_inputs,
 )
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
-from alphalattice.foundation.data_layer.history import data_root, held
+from alphalattice.foundation.data_layer.history import data_root, held, own_root
 from alphalattice.foundation.data_layer.panel_storage import PanelArtifactResolver
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildOutcome,
@@ -60,6 +60,7 @@ from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_filename
 from tests._support import development_universe, sufficient_universe
 from tests._support.goal_stores import damaged
+from tests._support.history_fixtures import workspace_recorded
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import BOOK
 from tests._support.storage_place_checks import assert_storage_places_known
@@ -1796,12 +1797,16 @@ def test_plan_and_binding_refusals_preserve_portfolio(qualified, tmp_path):
         service.stop()
 
 
-def _feature_rows(workspace: Path, catalog) -> dict[tuple[str, date], dict[str, object]]:
+def _feature_rows(
+    workspace: Path, catalog, *, cutoffs: bool = False
+) -> dict[tuple[str, date], dict[str, object]]:
+    """The factor rows the workspace in a folder reads, a kept one's taken in as its Host would."""
     from alphalattice.foundation.feature_engine.storage.repositories import (
         FeatureStateRepository,
     )
 
-    market = MarketDataRepository(workspace)
+    with workspace_recorded("data-update-qa", workspace):
+        market = market_on_log(workspace)
     readiness = market.readiness.load("us-current-index-research")
     listings = tuple(
         item.listing_id
@@ -1814,6 +1819,8 @@ def _feature_rows(workspace: Path, catalog) -> dict[tuple[str, date], dict[str, 
             catalog_hash=catalog.binding.catalog_hash,
             start=HISTORY_START,
             end=NOW.date(),
+            row_hashes=True,
+            cutoffs=cutoffs,
         )
         .to_pylist()
     )
@@ -1821,16 +1828,16 @@ def _feature_rows(workspace: Path, catalog) -> dict[tuple[str, date], dict[str, 
     return {(str(row["listing_id"]), row["session_date"]): row for row in rows}
 
 
-def _stored_catalogs(workspace: Path) -> dict[str, int]:
-    connection = MarketDataRepository(workspace).database.connect(read_only=True)
-    try:
-        return dict(
-            connection.execute(
-                "SELECT catalog_hash, count(*) FROM feature_daily_current GROUP BY 1"
-            ).fetchall()
-        )
-    finally:
-        connection.close()
+def _stored_catalogs(workspace: Path, catalog) -> dict[str, int]:
+    """How many rows the workspace reads of each part of the catalog, for those it reads any."""
+    from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
+    from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+
+    feature = FeatureStateRepository(workspace, installed_catalog=catalog)
+    listings = tuple({listing for listing, _ in _feature_rows(workspace, catalog)})
+    parts = FeatureCatalogLayer.over(catalog).part_hashes
+    counted = {part: feature.values.sessions_held(part, listings).num_rows for part in parts}
+    return {part: rows for part, rows in counted.items() if rows}
 
 
 def _same_value(old: object, new: object) -> bool:
@@ -1845,40 +1852,22 @@ def test_an_activation_computes_its_column_and_the_update_carries_every_other_va
     from alphalattice.control.product_host.research_authoring.feature_activations import (
         workspace_feature_catalog,
     )
-    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-    from alphalattice.foundation.data_layer import history
     from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
     from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
-    from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-        PanelClosureArtifactStore,
-    )
-    from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-        FeatureClosureLedger,
-    )
 
     layered, whole = tmp_path / "layered", tmp_path / "whole"
-    admitted(shutil.copytree(activated_seed, layered))  # read below with no Host of its own
-    shutil.copytree(qualified, whole)
     shipped = FeatureCatalog.load()
-    before = _feature_rows(qualified, shipped)
+    # Read here and below with no Host of their own.
+    before = _feature_rows(admitted(shutil.copytree(qualified, tmp_path / "before")), shipped)
+    shutil.copytree(activated_seed, layered)
+    shutil.copytree(qualified, whole)
     assert before
     spec = _formula("formula_reversal_5", "close / lag(close, 5) - 1")
     extended = workspace_feature_catalog(layered)
     layer = FeatureCatalogLayer.over(extended)
     assert layer.layered and layer.base.binding.catalog_hash == shipped.binding.catalog_hash
     column = layer.columns[0].binding.catalog_hash
-    # The layered Panel binds the shipped head and its column's.
-    ledger = FeatureClosureLedger(
-        PanelClosureArtifactStore(ArtifactResolver(layered / "artifacts"))
-    )
-    panel = _active_panel_manifest(layered)
-    binding = ledger.panel_binding(str(panel["snapshot_hash"]))
-    assert binding is not None
-    assert binding.closure_head_hash == ledger.require_head(shipped.binding.catalog_hash).head_hash
-    assert [(item.catalog_hash, item.closure_head_hash) for item in binding.column_closures] == [
-        (column, ledger.require_head(column).head_hash)
-    ]
-    with history.own_root(tmp_path / "whole-root"), monkeypatch.context() as unlayered:
+    with own_root(tmp_path / "whole-root"), monkeypatch.context() as unlayered:
         # The whole build an unlayered store makes, for the equivalence below, on a log of its own:
         # it is another copy of the same workspace.
         unlayered.setattr(
@@ -1888,20 +1877,25 @@ def test_an_activation_computes_its_column_and_the_update_carries_every_other_va
         )
         _activate(whole, spec)
         _run_data_update(whole)
-        wholly, built = _stored_catalogs(whole), _feature_rows(whole, extended)
+        built = _feature_rows(whole, extended, cutoffs=True)
+        assert _stored_catalogs(whole, extended) == {extended.binding.catalog_hash: len(built)}
+        at_once = _active_panel_manifest(whole)
 
-    held = _feature_rows(layered, shipped)
+    # The two folders are one workspace, each with an update of its own: read this one's on
+    # another machine.
+    with own_root(tmp_path / "layered-data"), workspace_recorded("data-update-qa", layered):
+        held = _feature_rows(admitted(layered), shipped)
+        stored = _stored_catalogs(layered, extended)
+        composed = _feature_rows(layered, extended)
+        of_parts = [_feature_rows(layered, part, cutoffs=True) for part in layer.parts]
+        panel = _active_panel_manifest(layered)
     assert all(held[key]["row_hash"] == row["row_hash"] for key, row in before.items())
-    stored = _stored_catalogs(layered)
     assert stored == {shipped.binding.catalog_hash: len(held), column: len(held)}, stored
-    assert wholly == {extended.binding.catalog_hash: len(held)}
 
-    composed = _feature_rows(layered, extended)
     assert composed.keys() == built.keys() == held.keys()
     for key, row in built.items():
-        assert json.loads(str(composed[key]["input_cutoffs_json"])) == json.loads(
-            str(row["input_cutoffs_json"])
-        ), key
+        said = [json.loads(str(rows[key]["input_cutoffs_json"])) for rows in of_parts]
+        assert said[0] | said[1] == json.loads(str(row["input_cutoffs_json"])), key
         for factor_id in extended.factor_ids:
             assert _same_value(row[factor_id], composed[key][factor_id]), (factor_id, key)
     for key, row in before.items():
@@ -1911,7 +1905,7 @@ def test_an_activation_computes_its_column_and_the_update_carries_every_other_va
     assert sum(value is not None and value == value for value in computed) > len(computed) // 2
 
     assert panel["safe_summary"]["lineage"]["catalog_hash"] == extended.binding.catalog_hash
-    assert panel["panel_content_hash"] == _active_panel_manifest(whole)["panel_content_hash"]
+    assert panel["panel_content_hash"] == at_once["panel_content_hash"]
 
 
 def test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation(activated_seed, tmp_path):
@@ -1946,7 +1940,8 @@ def test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation(activated_
     assert {key: row["row_hash"] for key, row in _feature_rows(workspace, shipped).items()} == {
         key: row["row_hash"] for key, row in base.items()
     }
-    assert _stored_catalogs(workspace) == {part: len(base) for part in grown.part_hashes}
+    stored = _stored_catalogs(workspace, grown.catalog)
+    assert stored == {part: len(base) for part in grown.part_hashes}
     assert (
         _active_panel_manifest(workspace)["safe_summary"]["lineage"]["catalog_hash"]
         == grown.catalog.binding.catalog_hash
@@ -1954,7 +1949,7 @@ def test_a_layer_grows_by_an_activation_and_shrinks_by_a_deactivation(activated_
 
     _activate(workspace)
     _run_data_update(workspace)
-    assert _stored_catalogs(workspace) == {shipped.binding.catalog_hash: len(base)}
+    assert _stored_catalogs(workspace, shipped) == {shipped.binding.catalog_hash: len(base)}
     assert {key: row["row_hash"] for key, row in _feature_rows(workspace, shipped).items()} == {
         key: row["row_hash"] for key, row in base.items()
     }
@@ -2208,7 +2203,7 @@ def test_a_feature_build_that_failed_names_its_cause_beside_its_code(
         "detail": "",
         "traceback": (
             "service.py:1143 in build",
-            "repositories.py:2402 in seal_closed_feature_years",
+            "value_store.py:148 in persist",
         ),
     }
 

@@ -77,9 +77,6 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputGateway,
     FeatureInputGovernanceService,
 )
-from alphalattice.foundation.feature_engine.publication.current_storage import (
-    canonical_cutoff_set,
-)
 from alphalattice.foundation.feature_engine.storage import repositories
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
@@ -1030,6 +1027,7 @@ def test_unconsumed_feature_source_change_set_survives_cycle_and_manifest_change
     coordinator.feature_foundation = SimpleNamespace(
         catalog=FeatureCatalog.earlier() if older else FeatureCatalog.load(),
         panel=SimpleNamespace(policy_hash="legacy"),
+        feature_state=SimpleNamespace(values=SimpleNamespace(sessions_held=lambda *_: None)),
     )
 
     change_set = coordinator._unconsumed_feature_source_change_set(
@@ -1063,13 +1061,6 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
     feature_state = FeatureStateRepository(market_data.database, market_data=market_data)
     PanelStateRepository(market_data.database, market_data=market_data)
     market_data.bootstrap(manifest)
-    feature_state.ensure_current_storage()
-    catalog = FeatureCatalog.load()
-    catalog_hash = catalog.binding.catalog_hash
-    cutoff_payload, cutoff_hash = canonical_cutoff_set(
-        {factor_id: None for factor_id in catalog.factor_ids},
-        factor_ids=catalog.factor_ids,
-    )
     connection = market_data._connect()
     try:
         for session, value in (
@@ -1105,54 +1096,28 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
                     NOW,
                 ],
             )
-        connection.execute(
-            """
-            INSERT INTO feature_input_cutoff_set VALUES (?, ?, ?)
-            """,
-            [cutoff_hash, cutoff_payload, len(catalog.factor_ids)],
-        )
-        connection.execute(
-            # A Feature row names the catalog that computed it. The column is
-            # NOT NULL on purpose: a row whose producing catalog is unknown is a
-            # row a catalog rotation could relabel for free.
-            """
-            INSERT INTO feature_daily_current (
-                listing_id, session_date, catalog_hash, raw_input_hash,
-                action_set_hash, market_reference_revision,
-                cutoff_set_hash, row_hash, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                "listing-aapl",
-                date(2026, 7, 31),
-                catalog_hash,
-                "a" * 64,
-                "b" * 64,
-                "c" * 64,
-                cutoff_hash,
-                "d" * 64,
-                NOW,
-            ],
-        )
     finally:
         connection.close()
 
+    consumed = pa.table(
+        {"listing_id": ["listing-aapl"], "session_date": pa.array([date(2026, 7, 31)], pa.date32())}
+    )
     appends = market_data.feature_source_appends(
         manifest,
-        catalog_hash=catalog_hash,
+        consumed=consumed,
         through=date(2026, 8, 3),
     )
     assert len(appends) == 1
     assert appends[0].sessions == (date(2026, 8, 3),)
     assert (
         market_data.feature_source_appends(
-            manifest, catalog_hash=catalog_hash, through=date(2026, 8, 3), include_incomplete=True
+            manifest, consumed=consumed, through=date(2026, 8, 3), include_incomplete=True
         )
         == appends
     )
     assert market_data.verified_feature_source_session_sets(
         manifest,
-        catalog_hash=catalog_hash,
+        consumed=consumed,
         through=date(2026, 8, 3),
     ) == frozenset({"listing-aapl"})
 
@@ -1171,17 +1136,17 @@ def test_feature_source_appends_require_raw_and_adjusted_authority(tmp_path: Pat
         connection.close()
     assert not market_data.verified_feature_source_session_sets(
         manifest,
-        catalog_hash=catalog_hash,
+        consumed=consumed,
         through=date(2026, 8, 3),
     )
     with pytest.raises(ValueError, match="missing provider adjusted close"):
         market_data.feature_source_appends(
             manifest,
-            catalog_hash=catalog_hash,
+            consumed=consumed,
             through=date(2026, 8, 3),
         )
     incomplete = market_data.feature_source_appends(
-        manifest, catalog_hash=catalog_hash, through=date(2026, 8, 3), include_incomplete=True
+        manifest, consumed=consumed, through=date(2026, 8, 3), include_incomplete=True
     )
     assert incomplete[0].sessions == appends[0].sessions
     assert incomplete[0].evidence_hash != appends[0].evidence_hash

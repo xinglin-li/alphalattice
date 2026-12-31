@@ -52,6 +52,7 @@ from alphalattice.foundation.feature_engine.inputs.gateway import (
     QuarantineContinuationRefusal,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
+from alphalattice.foundation.feature_engine.storage.value_store import rows_apart
 from alphalattice.foundation.market_data_ops.runtime.remediation import (
     PolicyDecision,
     RemediationAction,
@@ -63,6 +64,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.world import world_listing
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     refusal_words,
@@ -1503,6 +1505,8 @@ class WorkspaceDataIssueApplication:
             ]
         if refused_cases:
             answer["refused_cases"] = refused_cases
+        if apart := self._factor_rows_apart(active_manifest):
+            answer["factor_rows_apart"] = apart
         return answer
 
     def _failure_reason(self, code: str | None, task_kind: str) -> dict[str, object] | None:
@@ -1750,6 +1754,22 @@ class WorkspaceDataIssueApplication:
             }
 
         return self.session.mutation_gate.run(issue)
+
+    def _factor_rows_apart(self, manifest: UniverseManifest | None) -> dict[str, object] | None:
+        """The stored factor rows the newest sample worked out otherwise, by company and day."""
+        found = rows_apart(self.market.path)
+        if not found:
+            return None
+        named = self._symbols(manifest) if manifest is not None else {}
+        symbols = {world_listing(listing): symbol for listing, symbol in named.items()}
+        return {
+            "detail": (
+                f"{len(found)} stored factor rows differ from what the last update worked out from"
+                " the same prices. Research goes on with the stored values. Report these rows with"
+                " this version of AlphaLattice."
+            ),
+            "rows": [{"symbol": symbols.get(row["listing"]), **row} for row in found],
+        }
 
     def _personal_quarantines(
         self, manifest: UniverseManifest, choices: Iterable[tuple[str, dict[str, object]]]

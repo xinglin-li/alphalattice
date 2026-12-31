@@ -74,6 +74,7 @@ from alphalattice.foundation.feature_engine.producers.factors.session_observatio
 )
 from alphalattice.foundation.feature_engine.storage.listing_proofs import (
     feature_source_listing_proofs,
+    feature_value_listing_proofs,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
@@ -373,7 +374,6 @@ def _workspace_history_prefix_proof(
                 start=sessions[0],
                 end=sessions[-1],
                 factor_ids=factor_ids,
-                _connection=connection,
             )
             if feature_prefix_proof is None
             else feature_prefix_proof
@@ -744,8 +744,8 @@ def _restated(
     feature: Mapping[str, str],
 ) -> tuple[int, ...] | None:
     """The listings whose own proof moved while the shared axes held: only they rebuild (a
-    corrected action, a restated history). None of them moved when only lineage did, a row
-    written again with its values; None where the axes moved, or the head holds no such proof."""
+    corrected action, a restated history). A row worked out again from the same sources moves none.
+    None where the axes moved, or the head holds no such proof."""
     if head.axes_proof != proof.axes or len(head.listing_digests) != len(listings):
         return None
     digests, current = head.listing_digests, proof.listings(feature)
@@ -786,7 +786,6 @@ def _fill_feature_values(
     targets: Mapping[str, FloatArray],
     sessions: tuple[date, ...],
     listings: tuple[str, ...],
-    connection: object = None,
 ) -> None:
     """Fill the arrays from bounded Arrow batches keyed by session and listing."""
     import pyarrow as pa  # lazy: only a stored Feature read needs these arrays
@@ -794,7 +793,6 @@ def _fill_feature_values(
 
     session_axis = pa.array(sessions, pa.date32())
     listing_axis = pa.array(listings, pa.string())
-    extra = {} if connection is None else {"_connection": connection}
     for ids, start in reads:
         for batch in feature.feature_rows(
             stream=True,
@@ -803,9 +801,7 @@ def _fill_feature_values(
             start=start,
             end=end,
             factor_ids=factor_ids,
-            include_lineage=False,
             _order_rows=False,
-            **extra,
         ):
             at = pc.index_in(batch["session_date"], value_set=session_axis)
             if at.null_count:
@@ -1099,10 +1095,7 @@ def _kept_history_reuse(
         if candidate_sessions is not None and same_columns
         else (sessions[-1],)
     )
-    with (
-        market.database.read_transaction() as connection,
-        span("verify", "feature_prefix_proofs"),
-    ):
+    with span("verify", "feature_prefix_proofs"):
         start = sessions[0]
         feature_proofs = feature.feature_source_prefix_proofs(
             listing_ids=listings,
@@ -1110,7 +1103,6 @@ def _kept_history_reuse(
             start=start,
             ends=ends,
             factor_ids=selected_stored,
-            _connection=connection,
         )
         # A wider kept history's prefix is proved over its own Features, apart.
         kept_proof = (
@@ -1122,7 +1114,6 @@ def _kept_history_reuse(
                 start=start,
                 ends=(candidate_sessions[-1],),
                 factor_ids=kept_stored,
-                _connection=connection,
             )[0]
         )
     kept_prefix, whole = None, False
@@ -1165,6 +1156,17 @@ def _kept_history_reuse(
         restated = (
             _restated(head, kept_prefix, listings, listing_proofs[0]) if listing_ends[1:] else None
         )
+        if restated is not None and len(restated) == len(listings):
+            # Every listing at once: a history kept before 0.3.4 was proved by the values.
+            by_value = feature_value_listing_proofs(
+                feature,
+                listing_ids=listings,
+                catalog_hash=catalog,
+                start=start,
+                end=listing_ends[0],
+                factor_ids=selected_stored,
+            )
+            restated = _restated(head, kept_prefix, listings, by_value)
         if whole or restated is not None:
             restored = rebased(_kept_columns(columns, kept), listings, head.rebases)
     with span("verify", "history_prefix_proof"):
@@ -1517,7 +1519,6 @@ def _read_workspace_component_inputs(
                     observed,
                     sessions,
                     listings,
-                    connection,
                 )
     else:
         if sessions != prepared.formation_sessions[: len(sessions)] or not set(listings) <= set(

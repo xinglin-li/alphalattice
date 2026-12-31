@@ -161,7 +161,7 @@ from alphalattice.kernel.config import (
     longest_wait,
     one_agent,
 )
-from alphalattice.kernel.files import publish_new, replace_with_retry
+from alphalattice.kernel.files import publish_new, read_held, replace_with_retry
 from alphalattice.kernel.identity import (
     BLAKE3_TAG,
     blake3_digest,
@@ -1790,13 +1790,13 @@ def pages_apart(
 def _holds(path: Path, payload: bytes) -> bool:
     """Whether the file holds these bytes, written now where no file stands."""
     try:
-        return path.read_bytes() == payload
+        return bool(read_held(path) == payload)
     except FileNotFoundError:
         pass
     try:
         publish_whole(path, payload)
     except FileExistsError:
-        return path.read_bytes() == payload
+        return bool(read_held(path) == payload)
     return True
 
 

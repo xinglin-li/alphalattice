@@ -18,7 +18,8 @@ names each new version by an id the engine mints, inserts the rows, writes the s
 every world version they replace and carries in its commit info the whole envelope of the
 `admission.committed` it owes, in a versioned list (`owed_events`): one envelope for a lone commit,
 each admission's for a block of them (`StorePort.admitting`), which share one snapshot while each
-keeps its own id, provider and lag rule. Then `repair` appends each event, durably, and the staging
+keeps its own id, provider and lag rule, and after them the events its producer hands over
+(`StorePort.owe`). Then `repair` appends each event, durably, and the staging
 folders are deleted. `start` runs the same `repair`
 when the Host opens, so the normal path and crash recovery are one path, and collects what no
 snapshot or write owns. Every file leaves through `delete`: one another process holds open waits
@@ -130,10 +131,21 @@ DERIVED_KEYS: Final = {rule["table"]: tuple(rule["key"]) for rule in ADMISSION_R
 """The derived caches StorePort admits, with their keys: a feature set's table by its prefix
 (feature_table). A cache is rebuildable and no row references it, so its key may hold a digest;
 its rows are written only by `StorePort.derive`, and the log's cache_entry says which are valid."""
+DERIVED_ROW_GROUP: Final = 8192
+"""The rows of one block of a derived table of listings by session: some sixteen days of 500 names,
+so a day's read decodes one block; blocks a quarter as large read a whole history half as fast."""
 DERIVED_PARTS: Final = {rule["table"]: rule["part"] for rule in ADMISSION_RULES["derived"]}
 """Each derived table's partition of a row, as cache_entry's `part` names it: a year, a month and
 listing (a feature set's: a build's batch writes whole listings, and a day's append moves one
 month of each), or an as-of date."""
+SMALL_FILE: Final = 16_000_000
+"""The bytes below which a file is one commit's, as `merge_derived` tells them."""
+CHOICES: Final = "feature_choice"
+"""The derived table of what each workspace reads of the tables of listings by session: for a
+recipe, a listing and a session, the digest its newest build chose (`StorePort.choose`)."""
+OWN_BITS: Final = "#"
+"""Between a digest and a row's hash in the name of a restored row whose bits its new machine
+lacks: another row stands there under the digest."""
 CHANGES: Final = "__ducklake_metadata_lake.main.ducklake_snapshot_changes"
 LAYOUT_CHANGES: Final = (
     "inline_flush",
@@ -250,23 +262,33 @@ def expirable(
     )
 
 
+class Published(NamedTuple):
+    """What a build's rows came to (`StorePort.choose`)."""
+
+    written: int
+    """Value rows no build of any workspace had written."""
+    taken: int
+    """Value rows that stood already; what stands is what is read, not what was worked out."""
+    chosen: int
+    """Choices that are new, or name another digest than before."""
+
+
 class _TakenBack(Exception):
     """A block without `keep` ended well, and its unit of the log is rolled back all the same."""
 
 
 class _Block:
-    """The admissions one `StorePort.admitting` block has made: the events its snapshot owes, the
-    staging folders its commit settles, the records naming its rows that its commit publishes
-    (`StorePort.after_commit`), what its producer has the commit carry besides
-    (`StorePort.telling`), whether an admission's writes are under way, which a failure
-    then rolls back with the whole block, the world lookups it holds read (`LOOKUPS`), and the
-    temp tables it made for them, read again or not, which its commit drops. `keep` says whether
-    it has a commit at all."""
+    """The admissions one `StorePort.admitting` block has made: the events its snapshot owes, those
+    its producer hands over after them (`StorePort.owe`), the staging folders its commit settles,
+    the records naming its rows that its commit publishes (`StorePort.after_commit`), whether an
+    admission's writes are under way, which a failure then rolls back with the whole block, the
+    world lookups it holds read (`LOOKUPS`), and the temp tables it made for them, read again or
+    not, which its commit drops. `keep` says whether it has a commit at all."""
 
     def __init__(self, *, keep: bool) -> None:
         self.keep = keep
         self.owed: list[dict[str, Any]] = []
-        self.told: dict[str, Any] | None = None
+        self.told: list[dict[str, Any]] = []
         self.result_tables: dict[str, Any] = {}
         self.result_files: dict[str, Any] = {}
         self.staging: list[str] = []
@@ -552,11 +574,9 @@ class StorePort:
         try:
             for name in sorted(block.made):
                 run(LOOKUPS[name][3]).complete()
-            if block.owed:
+            if block.owed or block.told:
                 info = _commit_info(
-                    [*block.owed, *([block.told] if block.told else ())],
-                    block.result_tables,
-                    block.result_files,
+                    [*block.owed, *block.told], block.result_tables, block.result_files
                 )
                 if self._run is not None:
                     info["run"] = self._run
@@ -568,7 +588,9 @@ class StorePort:
             self._rolled_back(error)
             raise
         run("COMMIT").complete()  # outside the rollback: a failed COMMIT raises its own cause
-        repair(self.log, self.lake, self._repaired)
+        repair(self.log, self.lake, self._repaired, told=block.told)
+        if block.told:  # with no row written no snapshot carries them, so the disk must
+            self.log.flush()
         for admission in block.staging:
             delete(self.root, self.log, f"staging/{admission}")
         if block.owed:
@@ -577,8 +599,6 @@ class StorePort:
                 (block.owed[-1]["subject_id"],),
             )
             self._repaired = int(found[0][0])  # the repair closed every gap up to this commit
-        elif block.told:  # it admitted nothing new, so no commit carries it
-            self.log.append(block.told)
         for publish in block.published:
             publish()
 
@@ -628,15 +648,16 @@ class StorePort:
             else:
                 self._block.published.append(publish)
 
-    def telling(self, event: Mapping[str, Any]) -> None:
-        """Have the commit of the block that is open carry this event, which names what its rows
-        are of. It is told after the block's admissions; a start that finds the commit without it
-        tells it (`repair`)."""
+    def owe(self, event: dict[str, Any]) -> None:
+        """Hand the open block an event of its producer's own (`envelope`, with no text): it is
+        appended after the block's admissions, once, naming their snapshot, exactly when they
+        commit, by the next start's repair where the process stops in between. One the log would
+        refuse is refused here, since after the commit it could never be written."""
         with self._writer:
-            if self._block is None:
-                raise RuntimeError("an event is carried by the commit of a block")
-            assert self._block.told is None, "a block's commit names one thing"
-            self._block.told = dict(event)
+            assert self._block is not None, "an event is owed by the commit of an open block"
+            with self._tried():
+                self.log.append(_as_appended(event, 0))
+            self._block.told.append(event)
 
     def result_receipts(
         self, requested: Mapping[str, Sequence[str]]
@@ -795,6 +816,7 @@ class StorePort:
     def _rolled_back(self, error: BaseException | None) -> None:
         """Roll back an open block; a ROLLBACK that fails is noted on the block's `error`, which
         stays the cause, and is raised where the block had none."""
+        self._columns.clear()  # a derived table it widened is as it was
         try:
             self.lake.execute("ROLLBACK").complete()
         except Exception as failed:
@@ -1284,7 +1306,7 @@ class StorePort:
                     self._named(derivation, rows, parts)
                 for (rows, _), derivation in zip(names, derivations, strict=True):
                     if derivation.table.startswith("feature_set_"):
-                        self._feature_set(derivation.table, rows)
+                        self.derived_table(derivation.table, rows)
                 with storage.transaction(self.lake, begin="BEGIN") as held:
                     infos = []
                     for (rows, parts), derivation in zip(names, derivations, strict=True):
@@ -1357,6 +1379,218 @@ class StorePort:
         )
         return int(inserted.fetchall()[0][0])
 
+    def choose(
+        self,
+        table: str,
+        rows: Any,
+        recipe: str,
+        workspace: str,
+        build: str | None,
+        *,
+        restored: bool = False,
+    ) -> Published:
+        """Write a build's rows of one recipe to a derived table of listings by session, and make
+        them what `workspace` reads (`CHOICES`), inside the open block, a `whole` one, whose
+        commit carries the build's event. A row whose digest stands for its listing and session
+        is taken as it stands. A key whose choice names another digest is chosen anew, and the
+        choice it had says which build replaced it. No cache entry and no root of the log is kept:
+        the choices are the roots.
+
+        `restored` rows come from a backup or an earlier release's store. Each may name its own
+        `build`, and the build it was `replaced_by`, whose choice a frozen input reads. A key the
+        workspace has a choice for keeps it, and a row whose hash is not the one standing under
+        its digest goes by a name of its own beside it (OWN_BITS)."""
+        values, choices = f"lake.derived.{table}", f"lake.derived.{CHOICES}"
+        run, on = (
+            self.lake.execute,
+            "h.listing_id = a.listing_id AND h.session_date = a.session_date",
+        )
+        with self._writer:
+            self.lake.register("arrived", rows)  # a failure's rollback drops it, as the tables
+            named = "" if build is None else f", '{build}' AS build"
+            if "replaced_by" not in rows.column_names:
+                named += ", NULL::VARCHAR AS replaced_by"
+            run(
+                "CREATE OR REPLACE TEMP TABLE arriving AS SELECT ? AS recipe_key,"
+                f" * REPLACE (listing_id::UUID AS listing_id){named} FROM arrived",
+                (recipe,),
+            ).complete()
+            self.lake.unregister("arrived")
+            self.derived_table(table, f"(SELECT a.* {_VALUES} FROM arriving a)")
+            self.derived_table(CHOICES, f"({_chosen('arriving', workspace)})")
+            if restored:
+                here = "s.listing_id = a.listing_id AND s.session_date = a.session_date"
+                run(
+                    f"DELETE FROM arriving a WHERE EXISTS (SELECT 1 FROM {choices} s WHERE {here}"
+                    " AND s.workspace_id = ? AND s.recipe_key = ? AND (s.build = a.build"
+                    " OR a.replaced_by IS NULL AND s.replaced_by IS NULL))",
+                    (workspace, recipe),
+                ).complete()
+                run(
+                    f"UPDATE arriving a SET input_digest = a.input_digest || '{OWN_BITS}' ||"
+                    f" a.row_hash FROM {values} s WHERE {here}"
+                    " AND s.input_digest = a.input_digest AND s.row_hash <> a.row_hash"
+                ).complete()
+            # Read by session, the order the tables are kept in, never by a list of digests.
+            (first, last, arrived) = storage.first(
+                run("SELECT min(session_date), max(session_date), count(*) FROM arriving")
+            )
+            held = (
+                " WHERE recipe_key = ? AND session_date BETWEEN ? AND ?"
+                " AND listing_id IN (SELECT listing_id FROM arriving)"
+            )
+            # A price corrected and corrected back is chosen by two builds under one digest.
+            once = " QUALIFY row_number() OVER (PARTITION BY a.listing_id, a.session_date,"
+            once = f"{once} a.input_digest) = 1" if restored else ""
+            (written,) = storage.first(
+                run(
+                    f"INSERT INTO {values} BY NAME SELECT a.* {_VALUES} FROM arriving a ANTI JOIN"
+                    f" (SELECT * FROM {values}{held}) h"
+                    f" ON {on} AND h.input_digest = a.input_digest{once}"
+                    " ORDER BY a.session_date, a.listing_id",
+                    (recipe, first, last),
+                )
+            )
+            own = f"{held} AND workspace_id = ? AND replaced_by IS NULL"
+            standing = f"(SELECT * FROM {choices}{own}{' AND false' if restored else ''})"
+            run(
+                "CREATE OR REPLACE TEMP TABLE moving AS SELECT a.recipe_key, a.listing_id,"
+                " a.session_date, a.input_digest, a.build, a.replaced_by,"
+                " h.input_digest IS NOT NULL AS replaces"
+                f" FROM arriving a LEFT JOIN {standing} h ON {on}"
+                " WHERE h.input_digest IS DISTINCT FROM a.input_digest",
+                (recipe, first, last, workspace),
+            ).complete()
+            (moved, replaced) = storage.first(
+                run("SELECT count(*), count(*) FILTER (replaces) FROM moving")
+            )
+            if replaced:
+                run(
+                    f"UPDATE {choices} SET replaced_by = ?{own} AND (listing_id, session_date)"
+                    " IN (SELECT (listing_id, session_date) FROM moving WHERE replaces)",
+                    (build, recipe, first, last, workspace),
+                ).complete()
+            run(
+                f"INSERT INTO {choices} BY NAME {_chosen('moving', workspace)}"
+                " ORDER BY session_date, listing_id"
+            ).complete()
+        return Published(written, arrived - written, moved)
+
+    def chosen_names(self, table: str, column: str) -> list[str]:
+        """What the rows the block's last `choose` named in this table hold in a column, once
+        each: of those it took, what their own writer put there."""
+        with self._writer:
+            found = self.lake.execute(
+                f"SELECT DISTINCT v.{column} FROM lake.derived.{table} v SEMI JOIN arriving a"
+                " USING (recipe_key, listing_id, session_date, input_digest)"
+            ).fetchnumpy()
+        return sorted(map(str, found[column].tolist()))
+
+    def taken_beside(self, table: str, most: int) -> tuple[Any, Any]:
+        """Up to `most` rows of the newest sessions the block's last `choose` took as they stood
+        though their hash is another: as they came, and as they stand, in one order."""
+        key = "(recipe_key, listing_id, session_date, input_digest)"
+        with self._writer:
+            self.lake.execute(
+                "CREATE OR REPLACE TEMP TABLE beside AS SELECT a.recipe_key, a.listing_id,"
+                f" a.session_date, a.input_digest FROM arriving a JOIN lake.derived.{table} v"
+                f" USING {key} WHERE v.row_hash <> a.row_hash"
+                " ORDER BY a.session_date DESC, a.listing_id LIMIT ?",
+                (most,),
+            ).complete()
+            kept = f"SEMI JOIN beside b USING {key} ORDER BY o.session_date DESC, o.listing_id"
+            came = self.lake.sql(f"SELECT o.* {_VALUES} FROM arriving o {kept}").to_arrow_table()
+            stands = self.lake.sql(f"FROM lake.derived.{table} o {kept}").to_arrow_table()
+        return came, stands.select(came.column_names)
+
+    def end_choices(self, workspace: str, kept: Sequence[str], by: str) -> int:
+        """End what `workspace` reads of every recipe but the `kept`, by the event `by` that the
+        open block owes: the choices ended, whose values go as replaced ones do."""
+        named = ", ".join(f"'{recipe}'" for recipe in kept)
+        with self._writer:
+            (ended,) = storage.first(
+                self.lake.execute(
+                    f"UPDATE lake.derived.{CHOICES} SET replaced_by = ? WHERE workspace_id = ?"
+                    f" AND replaced_by IS NULL AND recipe_key NOT IN ({named})",
+                    (by, workspace),
+                )
+            )
+        return int(ended)
+
+    def let_go_replaced(self, now: datetime) -> int:
+        """Remove the choices that ended more than KEEP_SNAPSHOTS ago and those of a deleted
+        workspace, then the values no choice names any more; the choices removed. One that ended
+        since a research input of its workspace was frozen stays while the workspace holds that
+        input, which reads it. It is asked and removed in one commit under the writer, with no
+        block open, so no build is choosing what goes."""
+        choices, run = f"lake.derived.{CHOICES}", self.lake.execute
+        with self._writer:
+            made = run(
+                "SELECT 1 FROM duckdb_tables() WHERE database_name = 'lake' AND table_name = ?",
+                (CHOICES,),
+            )
+            if self._block is not None or storage.first(made) is None:
+                return 0
+            named = run(
+                f"SELECT DISTINCT unnest([build, replaced_by]) AS event FROM {choices}"
+                " WHERE replaced_by IS NOT NULL"
+            ).fetchnumpy()["event"]
+            told = self.log.read(
+                "SELECT event_id, occurred_us FROM event"
+                " WHERE event_id IN (SELECT value FROM json_each(?))",
+                (json.dumps([str(one) for one in named]),),
+            )
+            frozen = [(whose, at) for whose, _, at in self.log.read(FROZEN)]
+            deleted = self.log.read("SELECT workspace_id FROM workspace WHERE status = 'deleted'")
+            since = now - KEEP_SNAPSHOTS - datetime.fromtimestamp(0, now.tzinfo)
+            before = since // timedelta(microseconds=1)
+            if not deleted and all(at >= before for _, at in told):
+                return 0
+            self.lake.register("told_events", _moments(told))
+            self.lake.register("frozen_inputs", _moments(frozen))
+            try:
+                with storage.transaction(self.lake, begin="BEGIN") as held:
+                    run(
+                        "CREATE OR REPLACE TEMP TABLE leaving AS SELECT c.workspace_id, c.build,"
+                        " c.recipe_key, c.listing_id, c.session_date, c.input_digest"
+                        f" FROM {choices} c LEFT JOIN told_events b ON b.name = c.build"
+                        " LEFT JOIN told_events e ON e.name = c.replaced_by"
+                        " WHERE c.workspace_id IN (SELECT unnest(?::VARCHAR[])) OR e.at_us < ?"
+                        " AND NOT EXISTS (SELECT 1 FROM frozen_inputs i"
+                        " WHERE i.name = c.workspace_id"
+                        " AND i.at_us < e.at_us AND i.at_us >= coalesce(b.at_us, 0))",
+                        ([str(one) for (one,) in deleted], before),
+                    ).complete()
+                    (count, parts) = storage.first(
+                        run("SELECT count(*), list(DISTINCT recipe_key) FROM leaving")
+                    )
+                    if count:
+                        key = ("recipe_key", "listing_id", "session_date", "input_digest")
+                        value = " AND ".join(f"o.{name} = t.{name}" for name in key)
+                        run(
+                            f"DELETE FROM {choices} t WHERE EXISTS (SELECT 1 FROM leaving o WHERE"
+                            f" {value} AND o.workspace_id = t.workspace_id AND o.build = t.build)"
+                        ).complete()
+                        unnamed = (
+                            "DELETE FROM lake.derived.{} t WHERE EXISTS (SELECT 1 FROM leaving o"
+                            f" WHERE {value}) AND NOT EXISTS (SELECT 1 FROM {choices} o"
+                            f" WHERE {value})"
+                        )
+                        run(
+                            ";".join(unnamed.format(feature_table(part)) for part in parts)
+                        ).complete()
+                        info = canonical({"table": CHOICES, "let_go": count}).decode()
+                        run(
+                            "CALL lake.set_commit_message('host', 'derived', extra_info => ?)",
+                            (info,),
+                        ).complete()
+                    else:
+                        held.discard()
+            finally:
+                self.lake.unregister("told_events")
+                self.lake.unregister("frozen_inputs")
+        return int(count)
+
     def collect(self, table: str | None = None) -> int:
         """Drop a derived table's partitions whose cache entries no workspace roots (the log's
         cache_root), as one catalog snapshot, and those entries: a cache holds no fact, so a
@@ -1423,13 +1657,15 @@ class StorePort:
         """`collect_unheld` under this StorePort's writer: the artifacts collected."""
         return collect_unheld(self.root, self.log, self.lake, self._writer)
 
-    def _feature_set(self, table: str, rows: str) -> None:
-        """A feature set's wide table as catalog.sql declares it, made on its first partition and
-        given a column for each one the rows bring that it does not hold yet, typed as the rows
-        type it: a DOUBLE per factor, and the lineage the build stamps on each row. Every change
-        is one catalog commit, so the table gains one schema version, never one per column: a
-        read scans each schema version's inlined rows, and seventy versions cost a reader's first
-        query seconds."""
+    def derived_table(self, table: str, rows: str) -> None:
+        """A derived table of listings by session, as catalog.sql declares a feature set's, made
+        for its first rows and given a column for each one the rows bring that it does not hold
+        yet, typed as the rows type it: a DOUBLE per factor, and the lineage the build stamps on
+        each row. Every change is one catalog commit, or the open block's, so the table gains one
+        schema version, never one per column: a read scans each schema version's inlined rows,
+        and seventy versions cost a reader's first query seconds. It keeps its order through a
+        merge, which without one only joins its files: a day's read then skips no part of a
+        year."""
         run, target = self.lake.execute, f"lake.derived.{table}"
         made = run(
             "SELECT 1 FROM duckdb_tables() WHERE database_name = 'lake' AND schema_name = 'derived'"
@@ -1447,7 +1683,8 @@ class StorePort:
         if made and not added:
             return
         self._columns.clear()  # this session's DDL
-        with storage.transaction(self.lake, begin="BEGIN"):
+        joined = self._block is not None
+        with nullcontext() if joined else storage.transaction(self.lake, begin="BEGIN"):
             if not made:
                 run(
                     f"CREATE TABLE {target} (recipe_key VARCHAR NOT NULL,"
@@ -1455,10 +1692,32 @@ class StorePort:
                     " session_date DATE NOT NULL)"
                 ).complete()
                 run(f"ALTER TABLE {target} SET PARTITIONED BY (year(session_date))").complete()
+                run(f"ALTER TABLE {target} SET SORTED BY (session_date, listing_id)").complete()
                 held = {"recipe_key", "input_digest", "listing_id", "session_date"}
             for column, kind in added:
                 if column not in held:
                     run(f'ALTER TABLE {target} ADD COLUMN "{column}" {kind}').complete()
+        if not made:  # a table's own setting waits for the commit that makes the table
+            setting = f"'parquet_row_group_size', '{DERIVED_ROW_GROUP}'"
+            whose = f"schema => 'derived', table_name => '{table}'"
+            self.after_commit(lambda: run(f"CALL lake.set_option({setting}, {whose})").complete())
+
+    def merge_derived(self, tables: Sequence[str], *, small: bool = False) -> bool:
+        """Merge each derived table's files into its declared order (`derived_table`), after many
+        commits that left one beside another: a read of one session then skips the rest of its
+        year. Left to idle maintenance, and False, while a backup copies the files. `small`: only
+        the files of single commits, while more are to come: every statement lists each file, so a
+        long load that left them lying would pay for all of them at each of its commits."""
+        if not governance.COPYING.acquire(blocking=False):
+            return False
+        try:
+            with self._writer:
+                merge = "CALL ducklake_merge_adjacent_files('lake', '{}', schema => 'derived'"
+                merge += f", max_file_size => {SMALL_FILE})" if small else ")"
+                self.lake.execute(";".join(map(merge.format, tables))).complete()
+        finally:
+            governance.COPYING.release()
+        return True
 
     def maintain_idle(self, now: datetime | None = None) -> None:
         """Run the existing maintenance once per age or write interval at an idle opportunity."""
@@ -1511,6 +1770,7 @@ class StorePort:
         run = self.lake.execute
         receipt: dict[str, int | list[dict[str, str | int]]] = {"expired": 0, "deleted": 0}
         with self._writer:
+            self.let_go_replaced(now)
             if oversized := self._compact():
                 receipt["oversized_rewrites"] = oversized
             snapshots = [
@@ -2164,11 +2424,7 @@ class StorePort:
         if self._block is not None and self._block.owed:
             self._block.owed.append(owed)
             return
-        snapshot = self.newest_snapshot()
-        row = {column: owed[column] for column in ENVELOPE if column in owed and column != "seq"}
-        attrs = json.loads(owed["attrs"]) | {"catalog_snapshot": snapshot}
-        row["attrs"] = canonical(attrs).decode()
-        self.log.append(row, durable=True)
+        self.log.append(_as_appended(owed, self.newest_snapshot()), durable=True)
 
     def _known(
         self,
@@ -2690,6 +2946,40 @@ def newest(table: str, table_id: str | None = None) -> str:
     )
 
 
+FROZEN: Final = """
+SELECT r.root_id, a.content_digest, coalesce(
+  (SELECT s.cutoff_us FROM selection s WHERE s.workspace_id = r.root_id
+    AND json_extract(s.spec, '$.binding_hash') = a.content_digest ORDER BY s.made_seq LIMIT 1),
+  (SELECT min(e.occurred_us) FROM event e WHERE e.type = 'artifact.produced'
+    AND e.subject_id = a.artifact_id))
+FROM live_ref r JOIN artifact a USING (artifact_id)
+WHERE r.root_kind = 'workspace' AND a.type_id = (SELECT definition_id FROM definition_name
+  WHERE family = 'artifact_type' AND name = 'research_input_binding')
+"""
+"""Each research input a workspace holds, by the workspace and the binding, and the moment it was
+frozen at: its selection's, or when it was kept where none was made."""
+
+
+def _moments(rows: Sequence[Sequence[Any]]) -> Any:
+    """A `name` and a moment, `at_us`, a row."""
+    import pyarrow as pa  # lazy: the optional data extra, as DuckDB
+
+    names, moments = ([row[at] for row in rows] for at in (0, 1))
+    return pa.table({"name": pa.array(names, pa.string()), "at_us": pa.array(moments, pa.int64())})
+
+
+_VALUES: Final = "EXCLUDE (build, replaced_by)"
+"""Of an arriving row's columns, those of its value."""
+
+
+def _chosen(rows: str, workspace: str) -> str:
+    """The choices of `workspace` in `rows`, a relation of a recipe's keys, digests and builds."""
+    return (
+        f"SELECT '{workspace}' AS workspace_id, recipe_key, listing_id, session_date, input_digest,"
+        f" build, replaced_by FROM {rows}"
+    )
+
+
 def feature_table(feature_set_id: str) -> str:
     """A feature set's table in `derived`, named by its lineage's id and never its name, so a
     renamed feature set keeps every cached partition: feature_set_ and the id's hex digits."""
@@ -2942,14 +3232,24 @@ def as_columns(rows: list[dict[str, Any]]) -> dict[str, list[Any]]:
     return {name: [row.get(name) for row in rows] for name in names}
 
 
-def repair(log: HostLog, lake: Any, after: int = 0) -> list[str]:
+def _as_appended(owed: Mapping[str, Any], snapshot: int) -> dict[str, Any]:
+    """An owed event as the log takes it: every field its writer made, and its snapshot named."""
+    row = {column: owed[column] for column in ENVELOPE if column in owed and column != "seq"}
+    attrs = json.loads(owed["attrs"]) | {"catalog_snapshot": snapshot}
+    return row | {"attrs": canonical(attrs).decode()}
+
+
+def repair(
+    log: HostLog, lake: Any, after: int = 0, *, told: Sequence[dict[str, Any]] = ()
+) -> list[str]:
     """Append each event a catalog snapshot after `after` carried and the log lacks; returns their
-    ids. The start reads every snapshot; a commit only those after the last it closed.
+    ids. The start reads every snapshot; a commit only those after the last it closed, and then
+    what its block was `told` (`StorePort.owe`), which no snapshot carries when it wrote no row.
 
     An owed event keeps every field its writer made, its id, version, workspace, actor, trace and
     time included; only its recording time is new, after the moment it carries, and its
-    attributes name the snapshot. Running it again adds none. Only an admission's commit owes an
-    event; a derived write's commit info only describes its rows.
+    attributes name the snapshot. Running it again adds none. Only an admission's commit, or its
+    block's (`StorePort.owe`), owes an event; a derived write's commit info only describes its rows.
     """
     carried = lake.execute(  # the changes table alone: lake.snapshots() lists every snapshot whole
         f"SELECT snapshot_id, commit_extra_info FROM {CHANGES}"
@@ -2957,17 +3257,17 @@ def repair(log: HostLog, lake: Any, after: int = 0) -> list[str]:
         " AND snapshot_id > ? ORDER BY snapshot_id",
         (after,),
     ).fetchall()
+    events = [(snapshot, owed) for snapshot, info in carried for owed in owed_events(info)]
+    if told:
+        newest = storage.first(lake.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))
+        events += [(int(newest[0]), owed) for owed in told]
     added = []
-    for snapshot, info in carried:
-        for owed in owed_events(info):
-            if log.read("SELECT 1 FROM event WHERE event_id = ?", (owed["event_id"],)):
-                continue
-            attrs = json.loads(owed["attrs"])
-            row = {c: owed[c] for c in ENVELOPE if c in owed and c != "seq"}
-            row["attrs"] = canonical(attrs | {"catalog_snapshot": snapshot}).decode()
-            log.clock(at_least=attrs.get("known_us", 0))
-            log.append(row)
-            added.append(owed["event_id"])
+    for snapshot, owed in events:
+        if log.read("SELECT 1 FROM event WHERE event_id = ?", (owed["event_id"],)):
+            continue
+        log.clock(at_least=json.loads(owed["attrs"]).get("known_us", 0))
+        log.append(_as_appended(owed, snapshot))
+        added.append(owed["event_id"])
     return added
 
 

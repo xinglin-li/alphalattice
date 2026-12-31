@@ -183,7 +183,6 @@ def _evidence_number(value: float | None) -> object:
     return value.hex() if type(value) is float else (type(value), value)
 
 
-FeaturePersistenceTimingSink = Callable[[str, float], None]
 _ACTION_SCHEMA: Final = pa.schema(
     [
         ("listing_id", pa.string()),
@@ -210,11 +209,6 @@ _ACTION_REVISION_COLUMNS = (
     "next_payload_hash",
 )
 _hash_evidence_wire = functools.partial(stage_canonical_digest, already_encoded=True)
-
-
-FeaturePersistenceSqlProfiler = Callable[
-    [duckdb.DuckDBPyConnection, str], AbstractContextManager[None]
-]
 
 
 class WaitingUniverseList(NamedTuple):
@@ -494,10 +488,6 @@ MARKET_TABLES: Final = (
     "provider_adjusted_close_current",
     "verified_year_fact",
     "workspace_readiness",
-    "feature_daily_revision",
-    "feature_ineligibility_run",
-    "feature_materialization_receipt",
-    "workspace_token_bucket",
     "sector_panel_rebuild_requirement",
     "market_delta",
 )
@@ -1550,68 +1540,6 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
     )
     ensure_year_fact_schema(connection)
     WorkspaceReadinessRepository.ensure_schema(connection)
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_daily_revision (
-            revision_id VARCHAR PRIMARY KEY,
-            listing_id VARCHAR NOT NULL,
-            session_date DATE NOT NULL,
-            catalog_hash VARCHAR NOT NULL,
-            prior_row_hash VARCHAR NOT NULL,
-            next_row_hash VARCHAR NOT NULL,
-            revision_reason VARCHAR NOT NULL,
-            materialization_receipt_hash VARCHAR NOT NULL,
-            observed_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_ineligibility_run (
-            run_id VARCHAR PRIMARY KEY,
-            listing_id VARCHAR NOT NULL,
-            catalog_hash VARCHAR NOT NULL,
-            factor_id VARCHAR NOT NULL,
-            reason VARCHAR NOT NULL,
-            first_session DATE NOT NULL,
-            last_session DATE NOT NULL,
-            first_observation_count INTEGER NOT NULL,
-            observation_cap INTEGER NOT NULL,
-            materialization_receipt_hash VARCHAR NOT NULL,
-            updated_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_materialization_receipt (
-            receipt_hash VARCHAR PRIMARY KEY,
-            listing_id VARCHAR NOT NULL,
-            range_start DATE NOT NULL,
-            range_end DATE NOT NULL,
-            catalog_hash VARCHAR NOT NULL,
-            raw_input_hash VARCHAR NOT NULL,
-            action_set_hash VARCHAR NOT NULL,
-            market_reference_revision VARCHAR NOT NULL,
-            idempotency_key VARCHAR NOT NULL,
-            work_status VARCHAR NOT NULL,
-            coverage_summary_json VARCHAR NOT NULL,
-            observed_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS workspace_token_bucket (
-            bucket_id VARCHAR PRIMARY KEY,
-            capacity INTEGER NOT NULL,
-            available_tokens DOUBLE NOT NULL,
-            refill_every_seconds INTEGER NOT NULL,
-            last_refilled_at TIMESTAMP NOT NULL,
-            updated_at TIMESTAMP NOT NULL
-        )
-        """
-    )
     connection.execute(
         """
         CREATE TABLE IF NOT EXISTS sector_panel_rebuild_requirement (
@@ -5653,7 +5581,7 @@ class MarketDataRepository(WorkspaceRepository):
         self,
         manifest: UniverseManifest,
         *,
-        catalog_hash: str,
+        consumed: pa.Table,
         through: date,
         include_incomplete: bool = False,
     ) -> tuple[FeatureSourceDelta, ...]:
@@ -5662,18 +5590,19 @@ class MarketDataRepository(WorkspaceRepository):
         Strict callers require both sources. An availability-aware caller may
         schedule incomplete rows, whose evidence retains the absent adjusted
         hash as None. This is invalidation scope, never numerical admission.
+        ``consumed`` holds each `listing_id` and `session_date` with a factor row.
         """
         connection = self._connect(read_only=True)
         try:
+            connection.register("consumed_sessions", consumed)
             batches = _market_evidence_batches(
                 connection,
                 """
                 WITH latest_feature AS (
                     SELECT member.listing_id, max(feature.session_date) AS latest_session
                     FROM universe_manifest_listing AS member
-                    LEFT JOIN feature_daily_runtime AS feature
+                    LEFT JOIN consumed_sessions AS feature
                       ON feature.listing_id = member.listing_id
-                     AND feature.catalog_hash = ?
                     WHERE member.manifest_id = ?
                     GROUP BY member.listing_id
                 )
@@ -5691,7 +5620,7 @@ class MarketDataRepository(WorkspaceRepository):
                   AND raw.session_date <= ?
                 ORDER BY raw.listing_id, raw.session_date
                 """,
-                [catalog_hash, manifest.manifest_id, manifest.profile.provider, through],
+                [manifest.manifest_id, manifest.profile.provider, through],
             )
         finally:
             connection.close()
@@ -5726,7 +5655,7 @@ class MarketDataRepository(WorkspaceRepository):
         self,
         manifest: UniverseManifest,
         *,
-        catalog_hash: str,
+        consumed: pa.Table,
         through: date,
     ) -> frozenset[str]:
         """Return listings whose source calendar is a verified tail append.
@@ -5736,9 +5665,11 @@ class MarketDataRepository(WorkspaceRepository):
         source session through the materialized prefix must still have a
         feature row, and no feature row may outlive either source.  Sessions
         beyond the prefix are therefore the only admissible set change.
+        ``consumed`` holds each `listing_id` and `session_date` with a factor row.
         """
         connection = self._connect(read_only=True)
         try:
+            connection.register("consumed_sessions", consumed)
             rows = connection.execute(
                 """
                 WITH members AS (
@@ -5749,9 +5680,8 @@ class MarketDataRepository(WorkspaceRepository):
                     SELECT member.listing_id,
                            max(feature.session_date) AS latest_session
                     FROM members AS member
-                    LEFT JOIN feature_daily_runtime AS feature
+                    LEFT JOIN consumed_sessions AS feature
                       ON feature.listing_id = member.listing_id
-                     AND feature.catalog_hash = ?
                      AND feature.session_date <= ?
                     GROUP BY member.listing_id
                 ), checked AS (
@@ -5767,9 +5697,8 @@ class MarketDataRepository(WorkspaceRepository):
                              ON adjusted.listing_id = raw.listing_id
                             AND adjusted.provider = raw.provider
                             AND adjusted.session_date = raw.session_date
-                           LEFT JOIN feature_daily_runtime AS feature
+                           LEFT JOIN consumed_sessions AS feature
                              ON feature.listing_id = raw.listing_id
-                            AND feature.catalog_hash = ?
                             AND feature.session_date = raw.session_date
                            WHERE raw.listing_id = member.listing_id
                              AND raw.provider = ? AND raw.session_date <= ?
@@ -5795,7 +5724,7 @@ class MarketDataRepository(WorkspaceRepository):
                              AND raw.session_date IS NULL
                        )
                        AND NOT EXISTS (
-                           SELECT 1 FROM feature_daily_runtime AS feature
+                           SELECT 1 FROM consumed_sessions AS feature
                            LEFT JOIN raw_daily_bar_current AS raw
                              ON raw.listing_id = feature.listing_id
                             AND raw.provider = ?
@@ -5805,7 +5734,6 @@ class MarketDataRepository(WorkspaceRepository):
                             AND adjusted.provider = ?
                             AND adjusted.session_date = feature.session_date
                            WHERE feature.listing_id = member.listing_id
-                             AND feature.catalog_hash = ?
                              AND feature.session_date <= ?
                              AND (raw.session_date IS NULL
                                   OR adjusted.session_date IS NULL)
@@ -5817,18 +5745,15 @@ class MarketDataRepository(WorkspaceRepository):
                 """,
                 [
                     manifest.manifest_id,
-                    catalog_hash,
                     through,
-                    manifest.profile.provider,
-                    through,
-                    catalog_hash,
                     manifest.profile.provider,
                     through,
                     manifest.profile.provider,
                     through,
                     manifest.profile.provider,
+                    through,
                     manifest.profile.provider,
-                    catalog_hash,
+                    manifest.profile.provider,
                     through,
                 ],
             ).fetchnumpy()["listing_id"]

@@ -49,7 +49,7 @@ import marshal
 import os
 import threading
 import zipfile
-from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
 from dataclasses import asdict, dataclass
 from functools import partial
@@ -1133,9 +1133,11 @@ def read_parquet_file(
     return table
 
 
-def parquet_table(payload: bytes | memoryview) -> pa.Table:
-    """Decode a kept Parquet body in hand, its schema metadata kept."""
-    return pq.read_table(pa.BufferReader(payload))
+def parquet_table(payload: bytes | memoryview, *, columns: Sequence[str] | None = None) -> pa.Table:
+    """Decode a kept Parquet body in hand, or its `columns`, its schema metadata kept."""
+    return pq.read_table(
+        pa.BufferReader(payload), columns=None if columns is None else list(columns)
+    )
 
 
 def parquet_bytes(table: pa.Table) -> bytes:
@@ -1145,11 +1147,16 @@ def parquet_bytes(table: pa.Table) -> bytes:
     return bytes(output.getvalue().to_pybytes())
 
 
-def write_parquet_file(path: Path, table: pa.Table) -> str:
-    """Write `table` as a Zstandard Parquet file sealed as it is written; return its file seal."""
-    return cast(
-        str, write_sealed_file(path, lambda out: pq.write_table(table, out, compression="zstd"))
-    )
+def write_parquet_file(path: Path, table: pa.Table, distinct: Collection[str] = ()) -> str:
+    """Write `table` as a Zstandard Parquet file sealed as it is written; return its file seal.
+    `distinct`: the columns whose values seldom repeat, written with no dictionary and their
+    numbers split by byte, smaller and in under half the time."""
+    packed: dict[str, Any] = {"compression": "zstd"}
+    if distinct:
+        numbers = [name for name in distinct if pa.types.is_float64(table.schema.field(name).type)]
+        packed["use_dictionary"] = [name for name in table.column_names if name not in distinct]
+        packed["column_encoding"] = dict.fromkeys(numbers, "BYTE_STREAM_SPLIT")
+    return cast(str, write_sealed_file(path, lambda out: pq.write_table(table, out, **packed)))
 
 
 def _encode_table(table: Any, sink: Any, codec: str, *, statistics: bool) -> None:

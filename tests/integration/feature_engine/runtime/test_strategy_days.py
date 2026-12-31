@@ -7,7 +7,7 @@ ever after.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any, NamedTuple
 from uuid import UUID, uuid4
 
-import duckdb
 import numpy as np
 import pandas as pd
 import pytest
@@ -32,6 +31,7 @@ from alphalattice.control.product_host.maintenance.data_update import bind_exist
 from alphalattice.control.task_control.strategy_learning import Learns
 from alphalattice.foundation.data_layer import history, history_runtime, log, project
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildRequest,
     FeatureBuildStatus,
@@ -53,14 +53,18 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     moments,
 )
 from alphalattice.foundation.feature_engine.runtime.strategy_training import past_days
+from alphalattice.foundation.feature_engine.storage import lake_values
+from alphalattice.foundation.feature_engine.storage.value_store import FeatureValueStore
 from alphalattice.foundation.market_data_ops.runtime.remediation import DataOperationsRequest
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.market_moments import markets_at
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
+from tests._support.factor_writes import rows_set_aside
 from tests._support.workspace_maintenance_fixtures import qualified as qualified
 from tests._support.workspace_maintenance_fixtures import qualified_seed as qualified_seed
+from tests.feature_engine.panel_workspace import extended_formula_layer
 from tests.portfolio_strategy_lab.local_web_support import admit_market_fixture
 from tests.pytest_environment import ConfigMonkeyPatch, closure_on_log
 from tests.researcher_methodology_surface.real_workspace import SYMBOLS
@@ -109,6 +113,8 @@ class Lived(NamedTuple):
     after: int
     seen: StrategyDay
     learned: tuple[str, float]
+    captured: dict[str, dict[str, float]]
+    """FORMED's factor values as the Daily's own scoring captured them then."""
 
 
 LEARNS = Learns("quarter", 60, 5)
@@ -162,9 +168,11 @@ def updated(qualified: Path, tmp_path_factory: pytest.TempPathFactory) -> Iterat
             _published(workspace, NOW - timedelta(hours=46))
             (seen,) = read(workspace, before, FORMED)
             given = learned(workspace, before, FORMED)
+            captured = _captured(workspace, seen.table.factor_ids)
             _correct(workspace)
             _published(workspace, DONE)
-            yield Lived(workspace, before, us(NOW + timedelta(hours=1)), seen, given)
+            after = us(NOW + timedelta(hours=1))
+            yield Lived(workspace, before, after, seen, given, captured)
         finally:
             history.close_history()
 
@@ -299,16 +307,14 @@ def test_a_fit_made_again_after_a_correction_is_given_what_it_had(updated: Lived
 
 
 @pytest.mark.proves("feature_engine.the_live_and_the_past_day_are_one_projection")
-def test_a_day_replays_what_the_daily_captured(updated: Lived, qualified: Path) -> None:
-    """The Daily captures the day where no bar of it was restated and no later day came, in the
-    workspace `updated` began as. Read again after both, the day holds each listing's own value of
-    each factor, to the byte."""
+def test_a_day_replays_what_the_daily_captured(updated: Lived) -> None:
+    """The Daily captured the day before a bar of it was restated and a later day came. Read again
+    after both, the day holds each listing's own value of each factor, to the byte."""
     (again,) = read(updated.workspace, updated.after, FORMED, lived={FORMED: updated.before})
     (today,) = read(updated.workspace, updated.after, FORMED, lived={FORMED: updated.after})
 
-    held = _captured(qualified, again.table.factor_ids)
     captured = np.array(
-        [[held[name][one] for name in again.table.factor_ids] for one in again.listings]
+        [[updated.captured[name][one] for name in again.table.factor_ids] for one in again.listings]
     )
 
     assert captured.tobytes() == again.table.factors.tobytes()
@@ -518,30 +524,17 @@ def test_a_row_of_an_unfinished_build_was_not_known(updated: Lived) -> None:
 
 
 @contextmanager
-def _restored(workspace: Path, *, lost: str = "false") -> Iterator[None]:
-    """The workspace as a backup gives it back: its factor table gone, the record of its builds
-    kept but for those `lost` names."""
-    view = "feature_daily_runtime"
-    database = MarketDataRepository(workspace).database
-    with database.transaction() as connection:
-        (made,) = connection.execute(
-            "SELECT sql FROM duckdb_views() WHERE view_name = ?", [view]
-        ).fetchone()
-        connection.execute(f"DROP VIEW {view}")
-        connection.execute("ALTER TABLE feature_daily_current RENAME TO set_aside")
-        connection.execute(
-            f"UPDATE feature_materialization_receipt SET work_status = 'LOST' WHERE {lost}"
-        )
-    try:
+def _restored(workspace: Path, *, kept: Callable[[int], bool] = lambda _: True) -> Iterator[None]:
+    """The workspace without the factor rows it read, the record of its builds kept but for those
+    begun at a time `kept` does not take."""
+    made = lake_values.builds
+
+    def left(*asked: Any, **of: Any) -> list[lake_values.Build]:
+        return [one for one in made(*asked, **of) if kept(one.began_us)]
+
+    with rows_set_aside(workspace), pytest.MonkeyPatch.context() as patch:
+        patch.setattr(lake_values, "builds", left)
         yield
-    finally:
-        with database.transaction() as connection:
-            connection.execute("ALTER TABLE set_aside RENAME TO feature_daily_current")
-            connection.execute(made)
-            connection.execute(
-                "UPDATE feature_materialization_receipt SET work_status = 'COMPLETED'"
-                " WHERE work_status = 'LOST'"
-            )
 
 
 @pytest.mark.proves("feature_engine.a_past_day_reads_as_it_was_known")
@@ -584,32 +577,36 @@ def test_who_had_factors_on_a_day_is_told_as_the_day_is_read(updated: Lived) -> 
     assert held(then).tolist() == [[True, False]] * len(listings)
     with _restored(updated.workspace):
         assert held(now).tolist() == today
-    with MarketDataRepository(updated.workspace).database.read_transaction() as connection:
-        another = rows_held(
-            connection,
-            listings=listings,
-            parts=("blake3:" + "0" * 64,),
-            known=dict.fromkeys(then, updated.after),
-            now_us=updated.after,
-            made=builds(connection, updated.after, published=(), panels=()),
-        )
+    layer = FeatureCatalogLayer.over(extended_formula_layer(FeatureCatalog.load())[0])
+    database = MarketDataRepository(updated.workspace).database
+    another = rows_held(
+        FeatureValueStore(database.path, layer),
+        listings=listings,
+        parts=layer.part_hashes[1:],
+        known=dict.fromkeys(then, updated.after),
+        now_us=updated.after,
+        made=builds(database.path, updated.after, published=(), panels=()),
+    )
     assert not another.any()
 
 
 @pytest.mark.proves("feature_engine.a_past_day_that_moved_is_refused_by_name")
 @pytest.mark.parametrize(
-    ("lost", "code"),
+    ("kept", "code"),
     [
-        pytest.param("true", "strategy_days.workspace_not_prepared", id="no-build-is-kept"),
         pytest.param(
-            "observed_at = (SELECT min(observed_at) FROM feature_materialization_receipt)",
+            lambda _: False, "strategy_days.workspace_not_prepared", id="no-build-is-kept"
+        ),
+        pytest.param(
+            lambda began: began >= us(NOW),
             "feature.past_row_unavailable",
             id="the-days-own-build-is-not",
         ),
     ],
 )
-def test_a_restored_day_whose_build_was_not_kept_is_refused(updated: Lived, lost, code) -> None:
-    with _restored(updated.workspace, lost=lost), pytest.raises(DataError) as refused:
+def test_a_restored_day_whose_build_was_not_kept_is_refused(updated: Lived, kept, code) -> None:
+    """It is refused by name, whether another build's record is kept or none is."""
+    with _restored(updated.workspace, kept=kept), pytest.raises(DataError) as refused:
         read(updated.workspace, updated.after, FORMED, lived={FORMED: updated.before})
 
     assert refused.value.failure.code == code
@@ -656,26 +653,3 @@ def test_a_day_lived_through_is_known_at_its_own_moment(day, known, lived) -> No
     read = moments(made, [asked], now_us=aug(12, 0), lived={date(2026, 8, 4): aug(4, 21)})
 
     assert read == {asked: (known, lived)}
-
-
-@pytest.mark.proves("feature_engine.a_build_counts_once_a_record_shows_it_done")
-def test_a_build_is_published_by_the_first_record_that_shows_it_done() -> None:
-    """An update that ends at or after a build's start shows it done, and so does a panel begun
-    later, never one begun with it; a build that nothing shows done is published now. Asked of one
-    company and one catalog's factors, neither another company's builds nor other factors' count."""
-    with duckdb.connect() as store:
-        store.execute(
-            "CREATE TABLE feature_materialization_receipt AS SELECT make_timestamp(us) AS"
-            " observed_at, DATE '2026-07-01' AS range_start, DATE '2026-07-31' AS range_end,"
-            " 'COMPLETED' AS work_status, listing_id, catalog_hash FROM (VALUES (10, 'its own',"
-            " 'read'), (10, 'its own', 'read'), (30, 'another', 'read'), (50, 'its own', 'other'))"
-            " t(us, listing_id, catalog_hash)"
-        )
-        begun = (10, 20, 30)
-        alone = builds(store, 99, published=(), panels=begun)
-        both = builds(store, 99, published=(30, 40), panels=begun)
-        own = builds(store, 99, published=(30, 40), panels=begun, of=("read", {"its own"}))
-
-    assert dict(zip(*alone[:2], strict=True)) == {10: 20, 30: 99, 50: 99}
-    assert dict(zip(*both[:2], strict=True)) == {10: 20, 30: 30, 50: 99}
-    assert dict(zip(*own[:2], strict=True)) == {10: 20}

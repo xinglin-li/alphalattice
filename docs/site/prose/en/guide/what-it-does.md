@@ -54,6 +54,7 @@ For a first look, tell your agent: "Show me a five-minute trial."
 | Function | What it does | Since |
 | --- | --- | --- |
 | [Research log](../record/log.md){#record-log} | Conclusion, evidence, steps | 0.3.0 |
+| [Activity](../record/counts.md){#record-counts} | What finished, stopped, was refused | 0.3.4 |
 | [Evaluation](../record/evaluation.md){#record-evaluation} | Your word on finished work | 0.3.3 |
 | [Lessons](../record/lessons.md){#record-lessons} | What the next study reads first | 0.3.1 |
 | [Go on](../record/go-on.md){#record-handover} | In another app or conversation | 0.3.2 |
@@ -71,7 +72,7 @@ For a first look, tell your agent: "Show me a five-minute trial."
 ## What it does not do {#not-yet}
 
 - It connects to no broker and places no order. Nothing here is investment advice.
-- Studies and strategies use daily data of the US market, and hold long positions only. Other markets [give a quote alone](../ask/performance.md#markets).
+- Studies and strategies use daily data of the US market, and hold long positions only. Other markets can be [asked about](../ask/performance.md#markets), and their shares [compared](../ask/compare.md#markets).
 - Factors, models and strategies do not read a data source of your own yet. A file of your own scores [can be tested](../extend/data-source.md#scores).
 - Factor and model studies do not run on the Nasdaq-100 yet.
 - A filing larger than 20 MB is not read, and the report names the company.

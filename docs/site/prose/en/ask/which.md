@@ -12,6 +12,7 @@ description: Eight kinds of question, each with a page of its own. Start from th
 | What a stock follows | [Does Exxon follow the market or the energy sector?](moves-with.md) |
 | How far it may move next | [How far may Apple move next week?](range.md) |
 | The gap between two prices | [Does the gap between Coca-Cola and Pepsi close again?](price-gap.md) |
+| A price in another market | [Where did 0700.HK close last?](performance.md#markets) |
 | A company's figures | [How much did Nvidia earn last quarter?](company-figures.md) |
 | What companies say in filings | [Which companies on my list say they depend on one customer?](filings.md) |
 | Any other count | [How many companies on my list are in each sector?](sql.md) |

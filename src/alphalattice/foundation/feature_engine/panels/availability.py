@@ -263,7 +263,7 @@ def keep(workspace_id: str, rows: pa.Table, at: datetime, *, named: Mapping[str,
             dropped := admit(port, workspace_id, dated(rows, at), provider=provider)
         ):
             raise ValueError(f"{NOT_KEPT}: {dropped}")
-        port.telling(named)
+        port.owe(dict(named))
 
 
 def _encoded_counts(counts: object, seen: dict[tuple[tuple[object, object], ...], str]) -> str:

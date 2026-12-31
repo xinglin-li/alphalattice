@@ -970,7 +970,7 @@ def _record_result_count(log: HostLog, artifact: str, count: int) -> None:
 def kept_file_workspace(folder: Path) -> str | None:
     """The id of the registered workspace whose folder is `folder`, or None when the log holds
     none: its kept files (`kept_files`) are named by it."""
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         rows = read(
             "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
             (workspace_folder_key(folder),),
@@ -981,7 +981,7 @@ def kept_file_workspace(folder: Path) -> str | None:
 def active_workspace_peers(workspace: Path) -> tuple[Path, ...]:
     """Other active folders bound to this data root, available only to a registered workspace."""
     folder = workspace_folder_key(workspace)
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         rows = read(
             "SELECT peer.folder FROM workspace peer WHERE peer.status = 'active'"
             " AND peer.folder IS NOT NULL AND peer.folder != ?"
@@ -996,7 +996,7 @@ def read_kept_file(workspace_id: str, name: str) -> bytes | None:
     """The workspace's kept file `name`, proved, or None when it is not kept."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         found: bytes | None = kept_files.read(root, read, workspace_id, name)
     return found
 
@@ -1005,7 +1005,7 @@ def read_document(digest: str) -> bytes | None:
     """The kept document a digest names, whichever workspace named it (`kept_files.document`)."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (root, read):
+    with log_reader() as (root, read):
         found: bytes | None = kept_files.document(root, read, digest)
     return found
 
@@ -1014,7 +1014,7 @@ def document_kept(digest: str) -> bool:
     """Whether the log keeps the document a digest names, its body unread."""
     import alphalattice.foundation.data_layer.arrays as arrays  # lazy: numpy, BLAKE3 and Parquet
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         known = arrays.profile(read, digest)
     return known is not None and known["body_state"] == "present"
 
@@ -1023,7 +1023,7 @@ def kept_file_digest(workspace_id: str, name: str) -> str | None:
     """The digest of the workspace's kept file `name`, or None when it is not kept."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         digest: str | None = kept_files.digest_of(read, workspace_id, name)
     return digest
 
@@ -1033,7 +1033,7 @@ def kept_file_names(workspace_id: str, folder: str, *, by_write: bool = False) -
     one written last at the end."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         found: list[str] = kept_files.names(read, workspace_id, folder, by_write=by_write)
     return found
 
@@ -1042,7 +1042,7 @@ def kept_files_held(workspace_id: str) -> dict[str, str]:
     """Every kept file of the workspace: its name and its newest digest."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         held_files: dict[str, str] = kept_files.held(read, workspace_id)
     return held_files
 
@@ -1057,7 +1057,7 @@ def keep_workspace_file(
     also: Collection[str] = (),
 ) -> str:
     """Keep `data` as the workspace's file `name` on the log this process holds, the one its kept
-    files are read from (`_array_reader`): a Host's, else its data root's, opened (`held`).
+    files are read from (`log_reader`): a Host's, else its data root's, opened (`held`).
     Returns its digest. `rewrite` and `also`: `kept_files.keep`'s."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
@@ -1095,7 +1095,7 @@ def workspace_files_alone(workspace_id: str, inside: str) -> tuple[int, dict[str
     with them, by its digest (`kept_files.alone`)."""
     import alphalattice.foundation.data_layer.kept_files as kept_files  # lazy: the array door
 
-    with _array_reader() as (_root, read):
+    with log_reader() as (_root, read):
         found = kept_files.alone(read, workspace_id, inside)
     return len(found.names), dict(found.bodies.values())
 
@@ -1119,7 +1119,7 @@ def forget_workspace_files(workspace_id: str, inside: str) -> int:
 
 def _kept_file_log() -> HostLog:
     """The log a kept file is written to: the one this process holds, whatever its root, as reads
-    take it (`_array_reader`); else the data root's, opened and held."""
+    take it (`log_reader`); else the data root's, opened and held."""
     log: HostLog | None = _open.get("log")
     return log if log is not None else held()
 
@@ -1274,14 +1274,14 @@ def read_by_name(where: Path) -> Iterator[None]:
 
 
 @contextmanager
-def _array_reader(of: Path | None = None) -> Iterator[tuple[Path, Callable[..., Any]]]:
+def log_reader(root: Path | None = None) -> Iterator[tuple[Path, Callable[..., Any]]]:
     """The data root and a query on its log: the log this process holds, else a read-only
-    attachment for this read. `of` names the root of a workspace that another Host may serve."""
+    attachment for this read. With `root`, that of a data root another Host may serve."""
     log: HostLog | None = _open.get("log")
-    if log is not None and (of is None or of.resolve() == Path(_open["root"]).resolve()):
+    if log is not None and (root is None or root.resolve() == Path(_open["root"]).resolve()):
         yield Path(_open["root"]), log.read
         return
-    where = of or data_root()
+    where = root or data_root()
     if not (where / "machine" / "log.sqlite").is_file():
         yield where, lambda _sql, _args: []  # a root with no log yet holds no array
         return

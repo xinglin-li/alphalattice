@@ -568,10 +568,21 @@ def _tables_of(store: MarketDataRepository) -> frozenset[str]:
 
 
 def _drop(store: MarketDataRepository, tables: tuple[str, ...]) -> None:
-    """Drop the tables from a store of the workspace, where it has one."""
+    """Drop the tables from a store of the workspace, where it has one, and the views an earlier
+    release kept that read them."""
     if tables and store.path.is_file():
         with store.database.transaction() as connection:
-            connection.execute(";".join(f'DROP TABLE IF EXISTS "{name}"' for name in tables))
+            (views,) = storage.first(
+                connection.execute(
+                    "SELECT list(view_name) FROM duckdb_views() WHERE NOT internal"
+                    " AND NOT temporary AND database_name = current_database()"
+                    " AND list_has_any(regexp_extract_all(sql, '\\w+'), ?)",
+                    [list(tables)],
+                )
+            )
+            gone = [f'VIEW IF EXISTS "{name}"' for name in views or ()]
+            gone += [f'TABLE IF EXISTS "{name}"' for name in tables]
+            connection.execute(";".join(f"DROP {one}" for one in gone))
 
 
 def _counted(store: MarketDataRepository) -> dict[str, int] | str:

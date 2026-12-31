@@ -20,6 +20,19 @@ Say where the data is and what each column holds. Your agent writes the declarat
 
 The sources already checked are under [Data sources](https://alphalattice.dev/docs/guide/handbook/data-sources.md).
 
+## Read your own database {#database}
+
+```text
+My prices are in a PostgreSQL database. Read them from there.
+```
+
+- **It only reads.** Your agent writes one query, and nothing is written to your database. A SQLite file is copied first, and the copy is read.
+- **Your password stays with you.** You set it on your own computer, never in the conversation.
+- **The connection is encrypted** unless the database is on this computer. If yours cannot be, you are asked first.
+- **One read brings up to 100,000 rows**, within 16 MB and two minutes. If it goes beyond, nothing is kept.
+
+PostgreSQL and MySQL need a small download, whose size you see before you agree. Reading from SQLite and PostgreSQL has been tested. MySQL has not yet been tried against a running server. Databases can be read since 0.3.4.
+
 ## Test scores of your own {#scores}
 
 If you already have a score for each stock, you need no data source:

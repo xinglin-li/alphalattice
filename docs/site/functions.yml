@@ -96,6 +96,11 @@ record-log:
   code: src/alphalattice/control/product_host/composition/record_operations.py
   test: tests/integration/composition/test_record_operations.py::test_the_list_says_each_work_in_its_own_words
   since: 0.3.0
+record-counts:
+  page: record/counts.md
+  code: src/alphalattice/control/product_host/counts/pages.py
+  test: tests/integration/product_host/counts/test_pages.py::test_the_works_are_counted_as_the_record_has_them
+  since: 0.3.4
 record-evaluation:
   page: record/evaluation.md
   code: src/alphalattice/foundation/data_layer/work_words.py

@@ -22,11 +22,11 @@ from alphalattice.foundation.data_layer.history_portfolio_results import (
     write_portfolio_result,
 )
 from alphalattice.foundation.data_layer.history_runtime import (
-    _array_reader,
     _lifecycle,
     _open,
     flush,
     holding,
+    log_reader,
     own_root,
     store,
     workspace_folder_key,
@@ -106,7 +106,7 @@ def carry_results(
 
 
 def _carry_results(workspace: Path, copy: Path, place: PlaceCarried) -> int:
-    with _array_reader() as (_, read):
+    with log_reader() as (_, read):
         known = read(
             "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
             (workspace_folder_key(workspace),),
@@ -155,7 +155,7 @@ def carry_panel_parts(root: Path, workspace: Path, copy: Path, artifacts: tuple[
     if not artifacts:
         return
     local = holding() is not None and Path(_open["root"]) == root
-    with nullcontext() if local else own_root(root), _array_reader() as (_, read):
+    with nullcontext() if local else own_root(root), log_reader() as (_, read):
         for artifact in artifacts:
             found = read(
                 "SELECT a.content_digest, a.shape FROM artifact a"

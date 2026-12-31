@@ -6,7 +6,7 @@ row the store holds and copy every value into a new closure. Layered, the shippe
 the store's **base** and each added factor is a **column catalog** of its own: the catalog
 restricted to that factor, its recipe and the maintenance entries naming it, under the catalog's
 observation clock. Each part keeps its own rows and its own Feature closure, and the installed
-catalog's rows are presented composed from them (`current_storage.py`). A catalog that changes
+catalog's rows are presented composed from them (`repositories.py`). A catalog that changes
 anything but added columns is its own base, unlayered, as every catalog was before.
 """
 

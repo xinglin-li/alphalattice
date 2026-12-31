@@ -2419,12 +2419,18 @@ class WorkspaceMaintenanceCoordinator:
             if current_listing_ids <= prior_listing_ids
             else (prior_manifest, self.manifest)
         )
+        values = self.feature_foundation.feature_state.values
+        catalog_hash = self.feature_foundation.catalog.binding.catalog_hash
+        consumed = [
+            values.sessions_held(catalog_hash, tuple(one.listing_id for one in scope.listings))
+            for scope in scopes
+        ]
         appends = tuple(
             delta
-            for scope in scopes
+            for scope, held in zip(scopes, consumed, strict=True)
             for delta in self.market_data.feature_source_appends(
                 scope,
-                catalog_hash=self.feature_foundation.catalog.binding.catalog_hash,
+                consumed=held,
                 through=through,
                 include_incomplete=allows_missing_source_rows(
                     self.feature_foundation.panel.policy_hash
@@ -2447,10 +2453,10 @@ class WorkspaceMaintenanceCoordinator:
         )
         verified_session_sets = frozenset(
             listing_id
-            for scope in scopes
+            for scope, held in zip(scopes, consumed, strict=True)
             for listing_id in self.market_data.verified_feature_source_session_sets(
                 scope,
-                catalog_hash=self.feature_foundation.catalog.binding.catalog_hash,
+                consumed=held,
                 through=through,
             )
         )

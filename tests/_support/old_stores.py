@@ -7,11 +7,12 @@ still makes, so a store of theirs is one of ours with these beside them."""
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager, nullcontext
-from datetime import datetime, timedelta
+from contextlib import closing, contextmanager, nullcontext
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+import duckdb
 from pyarrow import parquet
 
 from alphalattice.control.product_host.composition.research_workspace import (
@@ -25,6 +26,8 @@ from alphalattice.control.workspace_runtime.database import (
 from alphalattice.foundation.data_layer import carried_record, history
 from alphalattice.foundation.data_layer.history_runtime import held, workspace_on_log
 from alphalattice.foundation.data_layer.store_move import MovedFamily, Moving
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
@@ -475,6 +478,10 @@ QUALITY: dict[str, tuple[str, str, datetime]] = {
 }
 
 
+FACTOR_DAYS = 3
+"""The days the company has factor rows of."""
+
+
 def old_workspace(folder: Path) -> tuple[MarketDataRepository, str]:
     """A workspace two companies stand in, one of them refused, and its id; a company asked about
     stands in its second store."""
@@ -505,6 +512,13 @@ def old_workspace(folder: Path) -> tuple[MarketDataRepository, str]:
         keep_rows(connection, LIST_CHANGES, CHANGES)
         keep_rows(connection, COMPANY_AUDITS, AUDITS)
         connection.execute(DATA_QUALITY)
+        # Views over their tables, as they kept of the factor rows.
+        connection.execute("CREATE VIEW quality_told AS SELECT summary FROM data_quality")
+        for part in FeatureCatalogLayer.over(FeatureCatalog.load()).parts:
+            hour = int(NOW.timestamp() * 1_000_000)
+            days = [NOW.date() - timedelta(days=one) for one in range(FACTOR_DAYS)]
+            named = part.binding.catalog_hash
+            keep_factor_rows(connection, part.factor_ids, named, hour, "listing-aapl", days)
         for listing, (state, why, at) in QUALITY.items():
             connection.execute(
                 "INSERT INTO data_quality VALUES (?, ?, ?, ?, ?)",
@@ -519,6 +533,7 @@ __all__ = [
     "COMPANY_AUDITS",
     "DATA_QUALITY",
     "DECISIONS",
+    "FACTOR_DAYS",
     "LIST_CHANGES",
     "LIST_DECISIONS",
     "LIST_PANELS",
@@ -532,6 +547,97 @@ __all__ = [
     "keep_rows",
     "old_workspace",
 ]
+
+
+def factor_tables(factors: Sequence[str]) -> str:
+    """The six tables of a workspace's factor rows, for a catalog of these factors."""
+    columns = ", ".join(f'"{name}" DOUBLE' for name in factors)
+    return f"""
+    CREATE TABLE feature_catalog_current (
+        singleton BOOLEAN PRIMARY KEY, catalog_hash VARCHAR NOT NULL,
+        factor_count INTEGER NOT NULL, factor_axis_hash VARCHAR NOT NULL,
+        activated_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE feature_input_cutoff_set (
+        cutoff_set_hash VARCHAR PRIMARY KEY, input_cutoffs_json VARCHAR NOT NULL,
+        factor_count INTEGER NOT NULL
+    );
+    CREATE TABLE feature_daily_current (
+        listing_id VARCHAR NOT NULL, session_date DATE NOT NULL, catalog_hash VARCHAR NOT NULL,
+        raw_input_hash VARCHAR NOT NULL, action_set_hash VARCHAR NOT NULL,
+        market_reference_revision VARCHAR NOT NULL, cutoff_set_hash VARCHAR NOT NULL,
+        row_hash VARCHAR NOT NULL, updated_at TIMESTAMP NOT NULL, {columns},
+        source_verification_receipt_hash VARCHAR,
+        PRIMARY KEY (catalog_hash, listing_id, session_date)
+    );
+    CREATE TABLE feature_daily_revision (
+        revision_id VARCHAR PRIMARY KEY, listing_id VARCHAR NOT NULL, session_date DATE NOT NULL,
+        catalog_hash VARCHAR NOT NULL, prior_row_hash VARCHAR, next_row_hash VARCHAR NOT NULL,
+        revision_reason VARCHAR NOT NULL, materialization_receipt_hash VARCHAR NOT NULL,
+        observed_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE feature_ineligibility_run (
+        run_id VARCHAR PRIMARY KEY, listing_id VARCHAR NOT NULL, catalog_hash VARCHAR NOT NULL,
+        factor_id VARCHAR NOT NULL, reason VARCHAR NOT NULL, first_session DATE NOT NULL,
+        last_session DATE NOT NULL, first_observation_count INTEGER NOT NULL,
+        observation_cap INTEGER NOT NULL, materialization_receipt_hash VARCHAR NOT NULL,
+        updated_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE feature_materialization_receipt (
+        receipt_hash VARCHAR PRIMARY KEY, listing_id VARCHAR NOT NULL, range_start DATE NOT NULL,
+        range_end DATE NOT NULL, catalog_hash VARCHAR NOT NULL, raw_input_hash VARCHAR NOT NULL,
+        action_set_hash VARCHAR NOT NULL, market_reference_revision VARCHAR NOT NULL,
+        idempotency_key VARCHAR NOT NULL, work_status VARCHAR NOT NULL,
+        coverage_summary_json VARCHAR NOT NULL, observed_at TIMESTAMP NOT NULL
+    )
+    """
+
+
+def keep_factor_rows(
+    connection: Any,
+    factors: Sequence[str],
+    part: str,
+    hour_us: int,
+    listing: str,
+    days: Sequence[date],
+    value: float = 1.0,
+    reason: tuple[str, str, Sequence[date]] | None = None,
+) -> None:
+    """A build of the earlier release, begun at `hour_us`: a listing's rows of these days, every
+    factor `value`, in place of those it had, with its receipt, and why one factor had no value."""
+    if not connection.execute(
+        "SELECT 1 FROM duckdb_tables() WHERE table_name = 'feature_daily_current'"
+    ).fetchone():
+        connection.execute(factor_tables(factors))
+        cutoffs = "INSERT INTO feature_input_cutoff_set VALUES ('cutoffs', '{}', ?)"
+        connection.execute(cutoffs, [len(factors)])
+    name, hour = f"{listing}{hour_us}", "make_timestamp(?::BIGINT)"
+    connection.execute(
+        "INSERT INTO feature_materialization_receipt VALUES (?, ?, ?, ?, ?, ?, 'actions', 'spy', ?,"
+        f" 'COMPLETED', '{{}}', {hour})",
+        [name, listing, min(days), max(days), part, f"raw{name}", f"key{name}", hour_us],
+    )
+    marks = ", ".join("?" for _ in factors)
+    for day in days:
+        connection.execute(
+            "INSERT OR REPLACE INTO feature_daily_current VALUES (?, ?, ?, ?, 'actions', 'spy',"
+            f" 'cutoffs', ?, {hour}, {marks}, NULL)",
+            [listing, day, part, f"raw{name}", f"{listing}{day}{value}", hour_us]
+            + [value] * len(factors),
+        )
+    if reason is not None:
+        factor, why, spanned = reason
+        connection.execute(
+            f"INSERT INTO feature_ineligibility_run VALUES (?, ?, ?, ?, ?, ?, ?, 1, 21, ?, {hour})",
+            [name, listing, part, factor, why, min(spanned), max(spanned), name, hour_us],
+        )
+
+
+@contextmanager
+def old_store(path: Path | None = None) -> Iterator[Any]:
+    """An empty store of an earlier release, in memory or in a file."""
+    with closing(duckdb.connect(":memory:" if path is None else path)) as connection:
+        yield connection
 
 
 @contextmanager

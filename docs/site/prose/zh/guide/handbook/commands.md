@@ -1,4 +1,4 @@
-<!-- Generated from the command registry. -->
+<!-- Generated from the CLI parser and the command registry. -->
 # 命令清单
 
 列出全部命令，按用途分组。平时直接对智能体提要求即可，它会选用合适的命令；想自己在终端中运行，或想了解智能体能做什么时，再查这一页。
@@ -13,6 +13,22 @@
 - 查看组合风险 — [portfolio risk](#portfolio-risk)
 - 查找已保存的研究记录 — [record list](#record-list) → [record show](#record-show)
 - 确认当前工作区 — [workspace show](#workspace-show)
+
+## 通用选项 {#global-options}
+
+- `-h`, `--help` — 显示帮助并退出。
+- `--workspace` — 工作区所在的文件夹。省略时，使用当前智能体会话绑定的工作区（`session bind`）。
+- `--data-root` — 这条命令和它启动的服务使用的数据根目录。省略时使用 ALPHALATTICE_DATA_ROOT；仍未设置时，使用应用数据文件夹。
+- `--view` — 读取有长度上限的摘要，并指出完整回答的位置。
+- `--request-timeout` — 限定一次请求从连接到应答的时长。
+- `--goal` — 在目标命令中指明目标 ID；在其他命令中，如果没有智能体会话认领目标，指明这次请求属于哪个目标。
+- `--lang` — 回答说明使用的语言。代码和后续操作的名称保持英文。
+
+## 共用选项 {#shared-options}
+
+以下选项由多条命令共用，怎样填写可用 `--help` 查看。
+
+`--basis`、`--chance`、`--change`、`--changed-from`、`--choices`、`--citation-entity`、`--citation-page`、`--citation-unit`、`--considered`、`--cursor`、`--detail`、`--evidence-hash`、`--expected`、`--from-workspace`、`--handoff`、`--hypothesis`、`--idea`、`--known-at`、`--label`、`--lesson`、`--lifecycle`、`--list-next`、`--new-research`、`--next-from`、`--option`、`--option-hash`、`--part`、`--question-code`、`--question-id`、`--read-at`、`--recovery-task-hash`、`--recovery-task-id`、`--repeat`、`--review`、`--road-id`、`--road-inputs`、`--search-overrun-reason`、`--session-id`、`--since`、`--source`、`--through`、`--tried-in-scripts`、`--tryout-ranking`、`--unit`、`--until-offered`、`--update-publication`、`--vary`、`--view-entity-id`、`--view-topic`、`--wait`、`--wait-seconds`。
 
 ## 全部命令 {#all-commands}
 
@@ -42,6 +58,12 @@
 统计最近若干天（默认 30 天）内的拒绝次数，按出现频次从高到低排列，便于找出最常被拒绝的操作。
 
 - 可选：`--days`。
+
+### activity wait
+
+等待一个任务或某个目标下的工作结束，或等到需要你决定为止。`--max-wait` 设定最长等待时间，至多一小时。
+
+- 接受的参数：`--output`、`--task`、`--max-wait`、`--notify`、`--each-stage`、`--section`。
 
 ### data ask
 
@@ -156,6 +178,18 @@ alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA
 列出所有等待你决定的事项，每项附带处理它的请求。
 
 - 可选：`--decision`、`--wait-seconds`。
+
+### decision wait
+
+等待你回答一个问题，最多两分钟。你在打开的工作台上回答，或由智能体转达后，命令立即返回。
+
+- 接受的参数：`--output`、`--decision`、`--section`。
+
+### first-use prepare
+
+按你的原话和指定日期开始首次使用，并在授权范围内准备数据。给出 `--dir` 时，还会构建策略、运行并启用持仓、完成当日更新，再把审查材料写入该文件夹。每个任务都跟踪到结束，遇到第一处需要停下的地方就返回。回答会写明该日期对应的交易日和首次使用的全部步骤。
+
+- 接受的参数：`--output`、`--sentence`、`--date`、`--list`、`--new-research`、`--dir`、`--package`、`--update`、`--as-of`、`--preparation`、`--max-wait`、`--notify`。
 
 ### goal abandon
 
@@ -298,6 +332,24 @@ alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA
 
 - 可选：`--road`、`--road-checkpoint`、`--road-decision`、`--road-id`、`--road-inputs`、`--wait-seconds`、`--thread`。
 
+### session bind
+
+请工作区的服务（Host）把当前智能体会话绑定到所在项目。绑定后，该会话和它的子智能体执行命令时可以省略 --workspace。钩子是否受信任、之后的子智能体能否被观察，另行检查。
+
+- 接受的参数：`--output`、`--usage`。
+
+### session exporters
+
+显示智能体应用向当前服务导出用量所需的设置。只有经你同意，才会写入 Claude Code 的项目设置；Codex 的用户配置只显示，不写入。
+
+- 接受的参数：`--output`、`--configure-claude`。
+
+### session unbind
+
+解除当前项目的绑定：可以由已绑定的会话自己解除，也可以由你在智能体会话之外的终端中解除。研究内容不受影响。
+
+- 接受的参数：`--output`。
+
 ### session usage
 
 读取已绑定会话的数值型原生遥测数据（来自目录）。它只读取数据，不运行任何其他内容。遥测读取关闭时，它不读取任何内容。
@@ -323,6 +375,30 @@ alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA
 
 - 必填：`<task>`。
 - 可选：`--until-offered`、`--section`、`--wait-seconds`。
+
+### tryout run
+
+在单独的工作区中开始或继续五分钟试用。
+
+- 接受的参数：`--output`、`--sentence`。
+
+### workbench link
+
+向正在运行的服务取得一个新的一次性链接。
+
+- 接受的参数：`--output`。
+
+### workbench open
+
+按 ID 或策略名称，在你已打开的工作台页面上显示一条记录。你正在页面上操作时，只在页面上提示，由你决定是否打开。
+
+- 接受的参数：`--output`、`<record>`、`--company`。
+
+### workbench show
+
+用文字和 ID 说明你在工作台上打开了什么。你只说“这个”或“这两个”而没有给出名称时，智能体先读取这里。
+
+- 接受的参数：`--output`。
 
 ### workspace show
 
@@ -486,6 +562,12 @@ alphalattice workspace show
 - 必填：`<model>`。
 - 可选：`--person-said`。
 
+### model check
+
+在受限进程中，用几天虚构数据试运行一个模型文件，或检查已安装模型的约定。通过，或指出问题和修改方法。
+
+- 接受的参数：`--output`、`<name>`。
+
 ### model deactivate
 
 把已启用的 Alpha 模型从本工作区的目录中移除。
@@ -493,11 +575,47 @@ alphalattice workspace show
 - 必填：`<model>`。
 - 可选：`--person-said`。
 
+### model judge
+
+对已检查的策略或模型文件做检验，或把某策略的至多 30 个版本作为一组检验。只给名称重复执行时，读取最新的检验结果；中断后，或有一个月的新数据时，会接着继续。
+
+- 接受的参数：`<name>`、`--changed-from`、`--sentence`、`--search-overrun-reason`、`--chance`、`--change`、`--considered`、`--idea`、`--label`、`--vary`、`--tried-in-scripts`、`--from`、`--choices`、`--output`、`--format`、`--wait`、`--max-wait`、`--list-next`、`--next-from`、`--section`。
+
 ### model list
 
 列出已安装的 Alpha 模型和扩展 Alpha 模型，各附其审查材料。
 
 没有专用参数。
+
+### model new
+
+在工作区的模型文件夹中写入一个可以直接运行的模型文件，之后由作者写明每天怎样为每只股票评分。
+
+- 接受的参数：`--output`、`<name>`、`--like`。
+
+### model sandbox
+
+在工作区的静止副本上试用一个模型：做一次 Alpha 研究，并在前后核对副本中保存的每个对象，结果留待你决定是否启用。
+
+- 接受的参数：`--output`、`<id>`、`--file`、`--keep`。
+
+### model scaffold
+
+根据 YAML 声明，生成新 Alpha 模型的适配器、声明和约定测试。
+
+- 接受的参数：`--output`、`--file`、`--save-declaration`。
+
+### model show
+
+读取某个已检验模型在选择参数时保留的设置。
+
+- 接受的参数：`--output`、`--trial`。
+
+### plugin library
+
+说明一个数据插件要从 PyPI 安装哪些软件包、共多少 MB、会访问哪些地址。经你同意后安装，与产品本身的环境分开。
+
+- 接受的参数：`--output`、`<name>`、`--confirm`、`--person-said`、`--asked`。
 
 ### plugin list
 
@@ -505,12 +623,30 @@ alphalattice workspace show
 
 没有专用参数。
 
+### plugin new
+
+在工作区的插件文件夹中写入插件的清单、入口模块、样本和测试，可以是因子，也可以是数据源。之后作者只需编写它的逻辑。
+
+- 接受的参数：`--output`、`<name>`、`--kind`。
+
+### plugin record
+
+向数据插件的真实地址请求一次样本中列出的内容，并把回答保存在插件旁。执行前会先列出地址，并需要工作区允许联网。
+
+- 接受的参数：`--output`、`<name>`。
+
 ### plugin run
 
 以输入格式允许的参数运行一项已安装能力，并返回其回执。
 
 - 必填：`<capability>`。
 - 可选：`--params`。
+
+### plugin verify
+
+在受限的子进程中，用样本运行一个工作区插件，全程不联网。全部检查通过，或指出第一处问题和修改方法。
+
+- 接受的参数：`--output`、`<name>`。
 
 ### study compare
 
@@ -795,6 +931,12 @@ alphalattice analyze table 'SELECT symbol, day, close FROM price ORDER BY symbol
 }
 ```
 
+### script run
+
+把你自己的一个 Python 文件作为这项工作的一个步骤运行，文件可以把这些命令当作函数调用（`from alphalattice import script`）。每次调用都像直接输入命令一样计数，文件打印的内容也会保存。
+
+- 接受的参数：`--output`、`<file>`、`<args>`。
+
 ## 组合 {#portfolio}
 
 ### book draft
@@ -907,6 +1049,12 @@ alphalattice portfolio risk a1fa0001-000
 
 - 必填：`<task>`。
 - 可选：`--dir`、`--person-said`。
+
+### strategy build
+
+按默认设置，在工作区的同一份输入上完成研究策略所需的 Alpha 和风险研究，再准备并安装策略。下一项 Alpha 研究的区间确定后，风险研究与它同时进行。每个任务都跟踪到结束，遇到第一处需要停下的地方就返回。
+
+- 接受的参数：`--output`、`--study`、`--max-wait`、`--notify`。
 
 ### strategy check
 
@@ -1093,6 +1241,12 @@ alphalattice strategy watch
 - 必填：`--file`。
 - 可选：`--recovery-task-hash`、`--recovery-task-id`。
 
+### strategy-book review
+
+运行或复用已安装策略在完整区间上的持仓；给出 `--update` 时，读取某日已公布的持仓。随后准备证据，并写出每位分析师的文件包。每个任务都跟踪到结束，遇到第一处需要停下的地方就返回。
+
+- 接受的参数：`--output`、`--package`、`--dir`、`--cro-dir`、`--update`、`--as-of`、`--preparation`、`--max-wait`、`--notify`。
+
 ### strategy-book run
 
 依据控件运行已安装策略的持仓，或复用完全相同的已保存结果。
@@ -1160,6 +1314,18 @@ alphalattice strategy watch
 把一位成员的消息提交到投委会的一轮会议，并依其规则检查。
 
 - 必填：`--key`、`--file`、`--role`、`--update`。
+
+### committee verdict
+
+把一位成员的消息发送到投委会的会议，并依其规则检查。
+
+- 接受的参数：`--file`、`--key`、`--role`、`--update`、`--from`、`--choices`、`--output`、`--format`、`--wait`、`--max-wait`、`--list-next`、`--next-from`、`--section`。
+
+### committee wait
+
+以一位投委会成员的身份等待会议发给它的内容：公开的立场、质询、对其消息的回复或裁定，或会议结束。
+
+- 接受的参数：`--output`、`--update`、`--role`、`--key`、`--seen`、`--max-wait`、`--notify`、`--section`。
 
 ### evidence continue
 
@@ -1262,6 +1428,12 @@ alphalattice strategy watch
 显示官方 SEC 获取的同意情况，以及它允许的预算。
 
 没有专用参数。
+
+### review continue
+
+提交文件夹中每位成员的答复，并跟踪各项公布。分析师完成后，写出首席风险官（CRO）的文件包；CRO 完成后，读取审查结果和策略的启用提议。遇到第一处需要停下的地方就返回。
+
+- 接受的参数：`--output`、`--dir`、`--cro-dir`、`--package`、`--max-wait`、`--notify`、`--section`。
 
 ### review dossier
 
@@ -1649,6 +1821,12 @@ alphalattice record show 00000102
 
 没有专用参数。
 
+### backup restore
+
+只凭备份根目录，把某一代备份中的内容恢复到一个新文件夹。
+
+- 接受的参数：`--output`、`--dir`、`--generation`、`--workspace-id`、`--root`。
+
 ### backup run
 
 把工作区无法重建的内容备份到工作区之外，并保留最新的若干代。
@@ -1699,6 +1877,12 @@ alphalattice record show 00000102
 
 没有专用参数。
 
+### source forget
+
+列出你的一个数据源带来的内容，经你确认后删除，备份中的副本也一并删除。
+
+- 接受的参数：`--output`、`<name>`、`--confirm`、`--person-said`、`--asked`。
+
 ### storage cap
 
 显示运营方设定的存储上限、其自动估算值，以及可用磁盘空间。
@@ -1730,6 +1914,12 @@ alphalattice record show 00000102
 已弃用：拒绝执行。检索存储不保留证据索引。
 
 - 必填：`--index`。
+
+### storage reclaim
+
+列出具体的存储清理计划，经你确认后执行。
+
+- 接受的参数：`--output`、`--confirm`、`--person-said`、`--asked`。
 
 ### storage set
 
@@ -1770,14 +1960,60 @@ alphalattice record show 00000102
 
 ## CLI 本身 {#the-cli-itself}
 
+### answer show
+
+在本地读取一份已保存的完整回答，不需要服务，也不重新核对。两种视图都会完整显示所选内容。`--output` 保存完整的快照读数，包括原来的回答；其中保存的后续请求不会发送。
+
+- 接受的参数：`--output`、`--file`、`--section`、`--list-sections`、`--format`。
+
+### demo
+
+打开一个已完成的工作台示例，不需要数据和智能体，也不需要回答任何问题。
+
+- 接受的参数：`--port`、`--no-browser`。
+
+### demo show
+
+读取示例中的研究，作为第一次研究前的参考。它不是证据。
+
 ### event declare
 
 记录本客户端就其自身工作在活动流中声明的一个事件。
 
 - 必填：`--file`。
 
+### lookup
+
+用一句话说明你想做什么或想知道什么，返回最接近的命令、被拒绝时的解决办法或相关知识。问一个词的含义时，会先用一句话解释。不需要服务或工作区，也不改变任何内容。
+
+- 接受的参数：`<sentence>`。
+
 ### operation list
 
 列出每项操作及其必填和允许的字段，以及请求格式。
 
 - 可选：`--schema-operation`、`--package`。
+
+### problem report
+
+写出一份已去除敏感信息的问题报告，供你查看。发送前需要你同意。
+
+- 接受的参数：`--output`、`--sentence`、`--expected-route`。
+
+### request
+
+发送一份完整的请求文件，或已保存回答中的一个后续请求。
+
+- 接受的参数：`--file`、`--from`、`--action`、`--choices`、`--output`、`--format`、`--save-declaration`、`--wait`、`--max-wait`。
+
+### schema show
+
+显示一条命令的请求格式（一条命令含两种操作时分别列出）、回答格式和 YAML 模板。
+
+- 接受的参数：`--output`、`<command>`。
+
+### serve
+
+为当前工作区启动本机网页服务（Host）。
+
+- 接受的参数：`--stop-on-stdin`、`--detach`、`--resident`、`--no-resident`、`--no-browser`、`--new-research`、`--use-this-copy`、`--port`。

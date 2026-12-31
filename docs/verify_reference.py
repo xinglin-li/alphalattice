@@ -138,11 +138,14 @@ def explained(records: Mapping[str, Any], shared: list[dict[str, str]]) -> None:
 
 
 def functions(root: Path) -> dict[str, dict[str, str]]:
-    """Each function of the overview page: its page, code, test and version, all of which stand."""
+    """Each function of the overview page: its page, code and test, which stand, and its version, a
+    released one or the next."""
     site = root / "docs" / "site"
     told: dict[str, dict[str, str]] = yaml.safe_load((site / "functions.yml").read_text("utf-8"))
     released = (root / "docs/public-source/release-notes.md").read_text("utf-8")
     versions = set(re.findall(r"^## (\d[\d.]*)", released, re.M))
+    major, minor, patch, *_ = max(tuple(map(int, one.split("."))) for one in versions)
+    versions |= {f"{major}.{minor}.{patch + 1}", f"{major}.{minor + 1}.0"}  # the one being made
     for language in ("en", "zh"):
         overview = (site / "prose" / language / "guide/what-it-does.md").read_text("utf-8")
         shown = {row["id"]: (row["page"], row["since"]) for row in FUNCTION.finditer(overview)}

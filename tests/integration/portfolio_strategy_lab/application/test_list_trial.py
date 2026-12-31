@@ -51,6 +51,7 @@ from alphalattice.investment.portfolio_strategy_lab.application import (
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
 from alphalattice.kernel.clock import utc_now
+from tests._support.factor_writes import rows_set_aside
 from tests._support.judged_strategies import (
     ENTRY,
     EQUAL,
@@ -455,19 +456,9 @@ def without_factors(live: LocalPortfolioWebSession, count: int) -> Iterator[set[
     names = {one.listing_id: one.symbol for one in workspace_manifest(store).listings[:count]}
     now_us = world_reads.cutoff(utc_now())
     span = strategy_trial.judged_span(live.session.workspace, None, now_us=now_us, ahead=0)
-    some = "listing_id IN (SELECT unnest(?::VARCHAR[])) AND session_date > ?"
-    asked = [list(names), span.first + (span.last - span.first) * 0.6]
-    with store.database.transaction() as connection:
-        connection.execute(
-            f"CREATE TABLE set_aside AS SELECT * FROM feature_daily_current WHERE {some}", asked
-        )
-        connection.execute(f"DELETE FROM feature_daily_current WHERE {some}", asked)
-    try:
+    after = span.first + (span.last - span.first) * 0.6
+    with rows_set_aside(live.session.workspace, names, after):
         yield set(names.values())
-    finally:
-        with store.database.transaction() as connection:
-            connection.execute("INSERT INTO feature_daily_current SELECT * FROM set_aside")
-            connection.execute("DROP TABLE set_aside")
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_on_the_list_it_names")

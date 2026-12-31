@@ -9229,6 +9229,11 @@
 "owner": "feature",
 "category": "FAILED_PRECONDITION"
 },
+"feature.values_need_host": {
+"owner": "feature",
+"category": "FAILED_PRECONDITION",
+"classification_note": "Only the workspace's Host writes factor values, in the machine's lake; start it, then build again."
+},
 "feature.worker_kernel_capability_mismatch": {
 "owner": "feature",
 "category": "FAILED_PRECONDITION"

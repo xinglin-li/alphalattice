@@ -2025,26 +2025,6 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches panel partition identity columns by chunk hash until composition finalization clears them."
     },
-    "src/alphalattice/foundation/feature_engine/panels/feature_closure_coordinator.py::FeatureBaseClosureCoordinator.__init__.self._digest_states::feature-closure-running-digest-states": {
-      "owner": "alphalattice.foundation.feature_engine",
-      "defined_by": [
-        "src/alphalattice/foundation/feature_engine/panels/feature_closure_coordinator.py::FeatureBaseClosureCoordinator.__init__.self._digest_states"
-      ],
-      "definition_line": 78,
-      "key": "catalog hash + current head hash",
-      "dependency_coverage": "Yes: head equality checked before reuse",
-      "invalidation_rule": "transition updates head; coordinator lifecycle",
-      "size_bound": "unbounded",
-      "bound_scope": "unbounded",
-      "eviction": "replace per catalog",
-      "safe_to_drop": "Conditional: reload head/digest state, not active first-load state",
-      "location": {
-        "scope": "process",
-        "path_expression": "In-memory FeatureBaseClosureCoordinator.__init__.self._digest_states in its module, instance, or call namespace"
-      },
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Caches a catalog's running feature-row digest at its last sealed head, extending it only from that head and replacing it after each transition."
-    },
     "src/alphalattice/foundation/feature_engine/producers/consumption_audit.py::_CoreEvaluator.__init__.self._cache::core-feature-evaluator-memo": {
       "owner": "alphalattice.foundation.feature_engine",
       "defined_by": [
@@ -2124,6 +2104,26 @@
       },
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches rebuilt feature-kernel registries by installed capability hash until the worker process exits."
+    },
+    "src/alphalattice/foundation/feature_engine/runtime/service.py::<module>._WORKER_REFERENCES::feature-worker-reference-folds": {
+      "owner": "alphalattice.foundation.feature_engine",
+      "defined_by": [
+        "src/alphalattice/foundation/feature_engine/runtime/service.py::_WORKER_REFERENCES"
+      ],
+      "definition_line": 226,
+      "key": "how a build reads its sources, the hash of the market reference's rows included -> that reference's folds by look-back",
+      "dependency_coverage": "The hash covers every stored column and action a row's name reads of the reference; basis, provider series and warm-up are in the key",
+      "invalidation_rule": "worker end; another reference has another key",
+      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
+      "bound_scope": "per worker process",
+      "eviction": "LRU at capacity; worker end",
+      "safe_to_drop": "Yes, folded again from the reference's rows",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _WORKER_REFERENCES in its module"
+      },
+      "source_commit": "568bbaf9b0c7fff418aed0d63c9fadadcd0464d1",
+      "description": "Holds the market reference's folds, which a build's listings share, so a worker hashes each look-back of it once."
     },
     "src/alphalattice/foundation/feature_engine/runtime/service.py::<module>._WORKER_CUTOFF_SETS::feature-worker-cutoff-set-memo": {
       "owner": "alphalattice.foundation.feature_engine",

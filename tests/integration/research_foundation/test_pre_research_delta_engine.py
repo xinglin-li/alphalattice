@@ -619,7 +619,9 @@ def test_unconsumed_feature_source_change_set_rejects_unknown_session_change(
     coordinator.market_data = coordinator.feature_state = store
     coordinator.manifest = manifest
     coordinator.feature_foundation = SimpleNamespace(
-        catalog=FeatureCatalog.load(), panel=SimpleNamespace(policy_hash="legacy")
+        catalog=FeatureCatalog.load(),
+        panel=SimpleNamespace(policy_hash="legacy"),
+        feature_state=SimpleNamespace(values=SimpleNamespace(sessions_held=lambda *_: None)),
     )
     reconcile = partial(
         coordinator._unconsumed_feature_source_change_set,

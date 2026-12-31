@@ -289,9 +289,7 @@ def _read(
     if held is None:
         raise _not_kept()
     sectors = company_sectors.at(market.path, listings, moments)
-    # The market's own tables stay unbound: this reads the features alone.
-    with market.database.read_transaction(bind_relations=False) as connection:
-        held_rows = holds_rows(connection)
+    held_rows = holds_rows(feature.values)
     ready = (
         _Ready.of(run, at, sectors[run.known_us], manifest, listings)
         for run, at in zip(runs, held, strict=True)
@@ -482,13 +480,12 @@ def _moments(
 def _moments_read(
     market: MarketDataRepository, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
 ) -> tuple[Builds, dict[date, tuple[int, bool]]]:
-    with market.database.read_transaction(bind_relations=False) as connection:
-        made = builds(
-            connection,
-            now_us,
-            published=published_hours(market.database.workspace),
-            panels=world_reads.panels(market.path).begun_hours(),
-        )
+    made = builds(
+        market.database.path,
+        now_us,
+        published=published_hours(market.database.workspace),
+        panels=world_reads.panels(market.path).begun_hours(),
+    )
     return made, moments(made, days, now_us=now_us, lived=lived)
 
 
@@ -610,15 +607,14 @@ def factors_held(
     market = MarketDataRepository(workspace)
     parts = FeatureStateRepository(market.database, installed_catalog=catalog)
     at = at or read_at(workspace, sessions, now_us=now_us, lived=lived)
-    with market.database.read_transaction(bind_relations=False) as connection:
-        return rows_held(
-            connection,
-            listings=listings,
-            parts=tuple(parts._resolve_catalog_layer().part_hashes),
-            known={day: at.known[day] for day in sessions},
-            now_us=now_us,
-            made=at.made,
-        )
+    return rows_held(
+        parts.values,
+        listings=listings,
+        parts=tuple(parts._resolve_catalog_layer().part_hashes),
+        known={day: at.known[day] for day in sessions},
+        now_us=now_us,
+        made=at.made,
+    )
 
 
 def industries(workspace: Path, session: date, *, known_us: int) -> dict[str, str | None]:
@@ -761,7 +757,7 @@ def _factor_values(
     values = np.full((len(stretch), len(listings), len(factor_ids)), np.nan)
     axis = np.asarray([day for day, _ in stretch], dtype="datetime64[D]")
     made = builds(
-        connection,
+        feature.database.path,
         now_us,
         published=published_hours(feature.database.workspace),
         panels=world_reads.panels(feature.database.path).begun_hours(),
@@ -772,11 +768,9 @@ def _factor_values(
         stored = feature.feature_rows(
             catalog_hash=catalog.binding.catalog_hash,
             factor_ids=factor_ids,
-            include_lineage=False,
             listing_ids=listings,
             start=stretch[0][0],
             end=stretch[-1][0],
-            _connection=connection,
         )
         sessions = stored.column("session_date").to_numpy().astype("datetime64[D]")
         rows = np.searchsorted(axis, sessions)
@@ -786,16 +780,19 @@ def _factor_values(
         for lane, factor in enumerate(factor_ids):
             values[rows[asked], columns, lane] = stored.column(factor).to_numpy()[asked]
     known = {day: run.run.known_us for day, run in stretch}
+    parts = feature._resolve_catalog_layer().part_hashes
     try:
         since = (
-            written_since(connection, listing_ids=listings, known=known, made=made, now_us=now_us)
-            if held
-            else built_by(
-                connection,
+            written_since(
+                feature.values,
+                parts=parts,
                 listing_ids=listings,
-                parts=feature._resolve_catalog_layer().part_hashes,
                 known=known,
+                made=made,
+                now_us=now_us,
             )
+            if held
+            else built_by(feature.database.path, listing_ids=listings, parts=parts, known=known)
         )
     except DataError as error:
         return values[:0], error
