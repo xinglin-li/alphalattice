@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -33,21 +36,28 @@ from alphalattice.foundation.feature_engine.panels.closure_contracts import (
     SectorRevisionMap,
     durable_payload,
 )
-from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
-    SectorRevisionMapActivationReceipt,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    copy_sector_history,
-    sector_history_as_of,
+from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import identified
+from alphalattice.foundation.feature_engine.panels.sector_maps import (
+    named_map,
+    sector_history,
+    sector_map,
 )
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
 )
+from alphalattice.foundation.market_data_ops.returns.sector_revision_identity import (
+    sector_revision_hash,
+)
+from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.sources.sector_forward import (
     sector_effective_session,
 )
-from alphalattice.foundation.market_data_ops.storage import company_sectors
+from alphalattice.foundation.market_data_ops.storage import (
+    company_sectors,
+    sector_readings,
+    world_reads,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.world_reads import LATEST
 from tests._support import sector_tables
@@ -251,87 +261,120 @@ def test_a_store_sealed_before_the_forward_rule_reads_no_reclassification(
     assert told.current == first and told.changes == [] and not told.lost
 
 
-def _map(revision: str, sectors: dict[str, str]) -> SectorRevisionMap:
-    entries = tuple(
-        SectorRevisionEntry(
-            listing_id=listing,
-            provider="fixture",
-            provider_symbol=listing.upper(),
-            sector_name=sector,
-            sector_key=None,
-            payload_hash=canonical_hash(["payload", listing, sector]),
-            evidence_hash=canonical_hash(["evidence", listing]),
+def _taking(
+    folder: Path,
+) -> tuple[UniverseManifest, FeatureStateRepository, Callable[..., str]]:
+    """A workspace, and a call that takes sectors into use for its list on a day of August."""
+    manifest = replace(acquisition_manifest(), revision_sha256=fixture_digest("a list"))
+    market = MarketDataRepository(folder)
+    feature_state = FeatureStateRepository(market.database, market_data=market)
+    PanelStateRepository(market.database, market_data=market)
+    market.bootstrap(manifest)
+
+    def take(day: int, *sectors: str) -> str:
+        revision, *_ = feature_state.activate_sector_revision(
+            manifest=manifest,
+            observations=_observations(
+                manifest, dict(zip(("listing-aapl", "listing-msft"), sectors, strict=True))
+            ),
+            observed_at=datetime(2026, 8, day, 21, tzinfo=UTC),
         )
-        for listing, sector in sorted(sectors.items())
-    )
-    manifest_revision = fixture_digest("manifest-revision")
-    draft = SectorRevisionMap.model_construct(
-        manifest_revision=manifest_revision, sector_revision=revision, entries=entries, map_hash=""
-    )
-    return SectorRevisionMap(
-        manifest_revision=manifest_revision,
-        sector_revision=revision,
-        entries=entries,
-        map_hash=canonical_hash(draft.model_dump(mode="json", exclude={"map_hash"})),
-    )
+        return revision
+
+    return manifest, feature_state, take
 
 
-def _receipt(
-    sector_map: SectorRevisionMap, observed: datetime, effective: date | None
-) -> SectorRevisionMapActivationReceipt:
-    values: dict[str, object] = {
-        "manifest_revision": sector_map.manifest_revision,
-        "sector_revision": sector_map.sector_revision,
-        "sector_map_hash": sector_map.map_hash,
-        "store_receipt_hash": canonical_hash(["store", sector_map.map_hash]),
-        "changed": True,
-        "observed_at": observed,
-        "effective_session": effective,
-    }
-    draft = SectorRevisionMapActivationReceipt.model_construct(**values, receipt_hash="0" * 64)
-    return SectorRevisionMapActivationReceipt(
-        **values,
-        receipt_hash=canonical_hash(draft.model_dump(mode="json", exclude={"receipt_hash"})),
-    )
-
-
+@pytest.mark.usefixtures("panel_machine")
 @pytest.mark.proves("feature_engine.closure_history_folds_its_revisions")
-def test_the_ledger_rebuilds_a_history_and_folds_what_came_before_the_rule(
+def test_each_revision_gives_its_own_map_and_the_history_known_when_it_was_taken(
     tmp_path: Path,
 ) -> None:
-    """Requirement: the history as of a revision is its map, then the changes its
-    activation receipts recorded with an effective session; a receipt written before the rule
-    folds into the backfill; a copy of what it reads answers the same history elsewhere."""
+    """A change no Panel had read folds into what was there; one after a published session holds
+    from the next; and a revision taken before it still answers as it did, by its name or by its
+    map's hash."""
+    workspace = tmp_path / "workspace"
+    manifest, feature_state, take = _taking(workspace)
+    folded = take(3, "Health", "Technology"), take(4, "Energy", "Technology")
+    market = MarketDataRepository(workspace)
+    panel_state = PanelStateRepository(market.database, market_data=market)
+    _publish_through(panel_state, manifest, WEDNESDAY)
+    forward = take(5, "Energy", "Health")
 
-    store = PanelClosureArtifactStore(ArtifactResolver(tmp_path / "artifacts"))
-    one = _map(fixture_digest("initial-sector-revision"), {"a": "Technology", "b": "Technology"})
-    two = _map(fixture_digest("backfilled-revision"), {"a": "Energy", "b": "Technology"})
-    three = _map(fixture_digest("forward-revision"), {"a": "Energy", "b": "Health"})
-    for value in (one, two, three):
-        store.publish_json(
-            category="sector-maps", content_hash=value.map_hash, payload=durable_payload(value)
-        )
-    receipts = (
-        _receipt(one, datetime(2026, 8, 3, 21, tzinfo=UTC), None),
-        _receipt(two, datetime(2026, 8, 4, 21, tzinfo=UTC), None),
-        _receipt(three, datetime(2026, 8, 5, 21, tzinfo=UTC), THURSDAY),
+    maps = [sector_map(workspace, one) for one in (*folded, forward)]
+    assert [[entry.sector_name for entry in one.entries] for one in maps] == [
+        ["Health", "Technology"],
+        ["Energy", "Technology"],
+        ["Energy", "Health"],
+    ]
+    assert {one.manifest_revision for one in maps} == {manifest.revision_sha256}
+    assert [named_map(workspace, one.map_hash, root=tmp_path / "book") for one in maps] == maps
+
+    before, after = (sector_history(workspace, one) for one in (folded[1], forward))
+    assert before.reclassifications == () and dict(before) == {
+        "listing-aapl": "Energy",
+        "listing-msft": "Technology",
+    }
+    assert after.reclassifications == (
+        SectorReclassification("listing-msft", THURSDAY, "Technology", "Health"),
     )
-    for value in receipts:
-        store.publish_json(
-            category="sector-activation-receipts",
-            content_hash=value.receipt_hash,
-            payload=durable_payload(value),
-        )
-    folded = sector_history_as_of(store, two.sector_revision)
-    assert folded.reclassifications == () and dict(folded) == {"a": "Energy", "b": "Technology"}
-    forward = sector_history_as_of(store, three.sector_revision)
-    assert forward.reclassifications == (
-        SectorReclassification("b", THURSDAY, "Technology", "Health"),
+    assert after.at(WEDNESDAY) == dict(before) and after == feature_state.sector_history(manifest)
+    assert not (workspace / "artifacts" / "feature-panel").exists(), "no file is written of them"
+
+
+@pytest.mark.usefixtures("panel_machine")
+@pytest.mark.proves("feature_engine.closure_history_folds_its_revisions")
+def test_a_revision_told_without_its_answers_is_read_from_the_map_sealed_then(
+    tmp_path: Path,
+) -> None:
+    """An earlier release sealed each map in a file and its upgrade tells an old revision without
+    its answers. That map is read where it was sealed; one kept nowhere is refused by name."""
+    workspace = tmp_path / "workspace"
+    manifest, _state, take = _taking(workspace)
+    taken = sector_map(workspace, take(3, "Technology", "Technology"))
+    old = _of_before(taken)
+    with pytest.raises(ValueError, match=r"feature_closure\.sector_map_capture_failed"):
+        sector_map(workspace, old.sector_revision)
+    PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts")).publish_json(
+        category="sector-maps", content_hash=old.map_hash, payload=durable_payload(old)
     )
-    assert forward.at(WEDNESDAY) == {"a": "Energy", "b": "Technology"}
-    copy = PanelClosureArtifactStore(ArtifactResolver(tmp_path / "copy"))
-    assert copy_sector_history(store, copy, three.sector_revision) == forward
-    assert sector_history_as_of(copy, three.sector_revision) == forward
+    assert sector_map(workspace, old.sector_revision) == old
+    assert named_map(workspace, old.map_hash, root=tmp_path / "book") == old
+    with pytest.raises(ValueError, match=r"feature_closure\.sector_map_capture_failed"):
+        sector_history(workspace, old.sector_revision)  # no list here ever took it
+    told = {"sector_revision": old.sector_revision, "read_us": LATEST, "listings": 2}
+    sector_readings.bring(
+        str(world_reads.workspace(workspace / "market-data.duckdb")),
+        [
+            {
+                "type": sector_readings.TAKEN,
+                "subject": manifest.revision_sha256,
+                "attrs": json.dumps(told | {"receipt_hash": "r"}),
+                "text": None,
+                "occurred_us": 1,
+            }
+        ],
+    )
+    assert dict(sector_history(workspace, old.sector_revision)) == {
+        "listing-aapl": "Technology",
+        "listing-msft": "Technology",
+    }
+
+
+def _of_before(taken: SectorRevisionMap) -> SectorRevisionMap:
+    """The same sectors, as a list that is gone took them."""
+    manifest_revision = fixture_digest("a list of before")
+    entries = [one.model_dump(mode="python") for one in taken.entries]
+    return identified(
+        SectorRevisionMap,
+        {
+            "manifest_revision": manifest_revision,
+            "sector_revision": sector_revision_hash(
+                manifest_revision=manifest_revision, observations=entries
+            ),
+            "entries": taken.entries,
+        },
+        "map_hash",
+    )
 
 
 def test_the_forward_treatment_is_stated_only_where_a_reclassification_is_in_force() -> None:

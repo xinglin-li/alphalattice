@@ -44,15 +44,10 @@ from alphalattice.control.product_host.research_authoring.timing import binding_
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.content_store import verified_model_read_scope
 from alphalattice.foundation.causal_outcomes.execution.readers import planned_local_qa_schedule
-from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-    PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.panels.closure_contracts import SectorRevisionMap
-from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
-    SectorRevisionMapActivationReceipt,
-)
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    sector_history_as_of,
+from alphalattice.foundation.feature_engine.panels.sector_maps import (
+    named_map,
+    sector_history,
+    sector_map,
 )
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
@@ -393,9 +388,7 @@ def universe_listing_ids(workspace: Path) -> dict[str, str]:
         surface = RiskReturnArtifactStore(artifact_root).load_manifest(
             authority.risk_return_surface_hash
         )
-        classification = PanelClosureArtifactStore(ArtifactResolver(artifact_root)).load_model(
-            category="sector-maps", content_hash=authority.sector_map_hash, model=SectorRevisionMap
-        )
+        classification = named_map(workspace, authority.sector_map_hash, root=artifact_root)
         if (
             surface.surface_hash != authority.risk_return_surface_hash
             or classification.manifest_revision != surface.epoch.universe_manifest_revision
@@ -529,7 +522,7 @@ def saved_portfolio_context(
             "state_transition_binding_hash": authority.transition.binding_hash,
         }
         context["sectors"], context["listing_labels"] = saved_sector_context(
-            root, program.sector_map_hash, session
+            workspace, root, program.sector_map_hash, session
         )
     except (ValueError, OSError, KeyError) as error:
         context["source"] = {
@@ -560,44 +553,27 @@ def saved_portfolio_sectors(
         root, authority = installed
         if authority.sector_map_hash != program.sector_map_hash:
             raise ValueError("portfolio_application.saved_source_binding_mismatch")
-        sectors, _ = saved_sector_context(root, program.sector_map_hash, session)
+        sectors, _ = saved_sector_context(workspace, root, program.sector_map_hash, session)
         return sectors
     except (ValueError, OSError, KeyError) as error:
         return {"status": "UNAVAILABLE", "reason": str(error), "by_listing": {}}
 
 
 def saved_sector_context(
-    artifact_root: Path, sector_map_hash: str, session: date
+    workspace: Path, artifact_root: Path, sector_map_hash: str, session: date
 ) -> tuple[dict[str, Any], dict[str, str]]:
     """One sealed classification reader shared by historical and forward positions."""
-    closure_store = PanelClosureArtifactStore(ArtifactResolver(artifact_root))
-    sector = closure_store.load_model(
-        category="sector-maps", content_hash=sector_map_hash, model=SectorRevisionMap
-    )
+    sector = named_map(workspace, sector_map_hash, root=artifact_root)
     return (
         {
             "status": "BOOK_EXECUTION",
             "sector_revision": sector.sector_revision,
             "coverage_hash": sector.map_hash,
             "formation_session": session.isoformat(),
-            "by_listing": _sectors_on(closure_store, sector, session),
+            "by_listing": sector_history(workspace, sector.sector_revision).at(session),
         },
         {value.listing_id: value.provider_symbol for value in sector.entries},
     )
-
-
-def _sectors_on(
-    store: PanelClosureArtifactStore, sector: SectorRevisionMap, session: date
-) -> dict[str, str]:
-    """Each listing's Sector on one session as of a map: its own names where every change on
-    record was in force by then, else what the map's history says, which names every map before."""
-    if store.find_models(
-        category="sector-activation-receipts",
-        model=SectorRevisionMapActivationReceipt,
-        matches=lambda one: one.effective_session is not None and one.effective_session > session,
-    ):
-        return sector_history_as_of(store, sector.sector_revision).at(session)
-    return {entry.listing_id: entry.sector_name for entry in sector.entries}
 
 
 def portfolio_report_context(
@@ -1169,11 +1145,8 @@ def _dated_book(
     root, authority = installed
     surface = RiskReturnArtifactStore(root).load_manifest(authority.risk_return_surface_hash)
     reader = CausalRiskReturnReader(root)
-    closure = PanelClosureArtifactStore(ArtifactResolver(root))
     sessions = reader.available_sessions(surface)
-    classification = closure.load_model(
-        category="sector-maps", content_hash=authority.sector_map_hash, model=SectorRevisionMap
-    )
+    classification = named_map(workspace, authority.sector_map_hash, root=root)
     classified = {entry.listing_id for entry in classification.entries}
     listings = tuple(v for v in surface.epoch.ordered_listing_ids if v in classified)
     calendar = (
@@ -1203,7 +1176,7 @@ def _dated_book(
             return _unevaluated("risk_research.return_surface_short_of_the_date", covered)
         columns = [surface.epoch.ordered_listing_ids.index(v) for v in listings]
         source = canonical_hash({"surface": surface.surface_hash, "carried": hashes})
-        sectors = sector_history_as_of(closure, classification.sector_revision).subset(listings)
+        sectors = sector_history(workspace, classification.sector_revision).subset(listings)
 
         def model() -> FactorIdiosyncraticRiskSurface:
             returns = np.vstack([reader.read_sessions(surface, kept)[:, columns], forward])
@@ -1257,13 +1230,8 @@ def _listed_book(
     state = None if mine is None else FeatureStateRepository(workspace).current_sector_state(mine)
     if state is None:
         raise ValueError("feature_closure.sector_map_capture_failed")
-    closure = PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
-    history = sector_history_as_of(closure, state.sector_revision)  # refuses all but one map
-    [classification] = closure.find_models(
-        category="sector-maps",
-        model=SectorRevisionMap,
-        matches=lambda one: one.sector_revision == state.sector_revision,
-    )
+    classification = sector_map(workspace, state.sector_revision)
+    history = sector_history(workspace, state.sector_revision)
     held = {k: w for k, w in zip(readback["listing_labels"], positions.weights, strict=True) if w}
     members = listed(workspace, (day,), now_us=known_us, lived={day: known_us})[day]
     known = {entry.listing_id for entry in classification.entries}

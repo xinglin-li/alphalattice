@@ -40,10 +40,7 @@ from alphalattice.foundation.factor_research.inputs.execution_target import (
     build_factor_target_policy_for_method,
     compile_factor_target_surface,
 )
-from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-    PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.panels.closure_contracts import SectorRevisionMap
+from alphalattice.foundation.feature_engine.panels.sector_maps import sector_revisions
 from alphalattice.investment.alpha_research.inputs.workspace import load_sector_history
 from alphalattice.investment.alpha_research.scaling.catalog import (
     CrossSectionalScaleCatalog,
@@ -296,7 +293,7 @@ class CanonicalAlphaDevelopmentService:
         return surface
 
     def resolved_sector_revision(self, stated: str | None = None) -> str:
-        """Read the Sector revision out of the Panel closure, or take the stated one.
+        """The one Sector revision the source workspace took, or the stated one.
 
         Resolved rather than required, because a source workspace is an input
         *location* and not an authority: the Host reads the lineage out of what
@@ -311,20 +308,9 @@ class CanonicalAlphaDevelopmentService:
 
         if stated is not None:
             return stated
-        store = PanelClosureArtifactStore(self._resolver)
-        revisions = sorted(
-            {
-                store.load_model(
-                    category="sector-maps",
-                    content_hash=name.removesuffix(".json"),
-                    model=SectorRevisionMap,
-                ).sector_revision
-                for name in store.files.names("sector-maps")
-                if name.endswith(".json")
-            }
-        )
+        revisions = sector_revisions(Path(self._resolver.root).parent)
         if len(revisions) != 1:
-            # More than one published map is not an error in the Panel; it is an
+            # More than one set of sectors taken is not an error in the Panel; it is an
             # ambiguity this service must not resolve by picking.
             raise CanonicalDevelopmentError("alpha_research.canonical_sector_revision_ambiguous")
         return str(revisions[0])

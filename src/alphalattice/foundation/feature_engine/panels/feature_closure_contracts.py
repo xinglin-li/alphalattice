@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date
 from operator import itemgetter
 from typing import Literal
 
@@ -63,29 +63,6 @@ class PanelRecoveryClosureBinding(_Contract):
         return self
 
 
-class SectorRevisionMapActivationReceipt(_Contract):
-    """Record activation of a sector revision map and its Store receipt."""
-
-    kind: Literal["SectorRevisionMapActivationReceipt"] = "SectorRevisionMapActivationReceipt"
-    manifest_revision: Hash = Field(pattern=BLAKE3_PATTERN)
-    sector_revision: Hash = Field(pattern=BLAKE3_PATTERN)
-    sector_map_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    store_receipt_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-    changed: bool
-    observed_at: datetime
-    effective_session: date | None = Field(default=None, exclude_if=lambda value: value is None)
-    """The session its reclassifications take effect from; absent before the rule."""
-    receipt_hash: Hash = Field(pattern=BLAKE3_PATTERN)
-
-    @model_validator(mode="after")  # type: ignore[untyped-decorator]
-    def validate_receipt(self) -> SectorRevisionMapActivationReceipt:
-        """Check activation clock and receipt content hash."""
-        if self.observed_at.tzinfo is None or self.observed_at.utcoffset() is None:
-            raise ValueError("sector activation receipt clock must be timezone-aware")
-        _validate_hash(self, "receipt_hash")
-        return self
-
-
 _ROW_KEY = itemgetter(0, 1)
 """A transition row's key: its session and listing."""
 
@@ -110,5 +87,4 @@ def _validate_hash(model: BaseModel, field_name: str) -> None:
 __all__ = [
     "PanelColumnClosureHead",
     "PanelRecoveryClosureBinding",
-    "SectorRevisionMapActivationReceipt",
 ]

@@ -152,7 +152,7 @@ def with_catalog(held: PanelWorkspace, manifest, catalog: FeatureCatalog) -> Pan
         mutation_gate=held.gate,
         panel_artifacts=PanelArtifactCompositionOwner(held.resolver),
         sector_activation=SectorRevisionMapActivationCoordinator(
-            store=feature_state, mutation_gate=held.gate, ledger=held.ledger
+            store=feature_state, mutation_gate=held.gate
         ),
         session_authority_resolver=fixture_session_authority,
         installed_catalog=catalog,
@@ -1251,7 +1251,7 @@ def test_feature_materialization_failure_keeps_bounded_diagnostics(
         mutation_gate=held.gate,
         panel_artifacts=PanelArtifactCompositionOwner(held.resolver),
         sector_activation=SectorRevisionMapActivationCoordinator(
-            store=held.feature_state, mutation_gate=held.gate, ledger=held.ledger
+            store=held.feature_state, mutation_gate=held.gate
         ),
         session_authority_resolver=fixture_session_authority,
         kernel_registry=(

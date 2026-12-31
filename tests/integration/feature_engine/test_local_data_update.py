@@ -1486,12 +1486,6 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
     from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
     from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_part
-    from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-        PanelClosureArtifactStore,
-    )
-    from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-        FeatureClosureLedger,
-    )
     from alphalattice.foundation.feature_engine.producers.reference_data import SectorRefreshStager
     from alphalattice.foundation.feature_engine.publication.sector_map_activation import (
         SectorRevisionMapActivationCoordinator,
@@ -1530,9 +1524,6 @@ def test_a_removed_historical_member_still_receives_its_owed_pre_exit_tail(
             activation_coordinator=SectorRevisionMapActivationCoordinator(
                 store=features,
                 mutation_gate=mutation_gate,
-                ledger=FeatureClosureLedger(
-                    PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
-                ),
             ),
         )
         assert stager.acquire(observed_at=NOW).status == "completed"

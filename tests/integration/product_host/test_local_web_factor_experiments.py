@@ -3433,51 +3433,6 @@ def _published(link, plan):
     return body
 
 
-def _retain_sizing_sector_map(workspace, input_binding_hash):
-    """Retain the bound input's Sector map in the writable test workspace."""
-    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-    from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-        PanelClosureArtifactStore,
-    )
-    from alphalattice.foundation.feature_engine.panels.closure_contracts import (
-        SectorRevisionEntry,
-        SectorRevisionMap,
-    )
-    from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-        FeatureClosureLedger,
-        identified,
-    )
-    from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
-    from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-
-    bundle = read_factor_bundle(workspace, input_binding_hash)
-    source, artifacts = factor_input_paths(workspace, input_binding_hash)
-    resolver = ArtifactResolver(artifacts)
-    panel = resolver.load_feature_panel_manifest(
-        resolver.feature_panel_manifest_uri(bundle.panel_snapshot_hash)
-    )
-    lineage = panel["safe_summary"]["lineage"]
-    market = MarketDataRepository(source)
-    manifest = market.load_universe_manifest_revision(lineage["manifest_revision"])
-    evidence = FeatureStateRepository(market.database, market_data=market).bindable_sector_evidence(
-        manifest
-    )
-    assert evidence is not None and evidence.sector_revision == lineage["sector_revision"]
-    sector_map = identified(
-        SectorRevisionMap,
-        {
-            "manifest_revision": manifest.revision_sha256,
-            "sector_revision": evidence.sector_revision,
-            "entries": tuple(SectorRevisionEntry(**entry) for entry in evidence.observations),
-        },
-        "map_hash",
-    )
-    ledger = FeatureClosureLedger(
-        PanelClosureArtifactStore(ArtifactResolver(workspace / "artifacts"))
-    )
-    ledger.publish_sector_map(sector_map)
-
-
 def _install_book_for_sizing_replay(live, book, portfolio_inputs, sessions, monkeypatch):
     """Supply a prepared Alpha refit's two projections and follow the offered install route."""
     from dataclasses import replace
@@ -3582,7 +3537,6 @@ def _install_book_for_sizing_replay(live, book, portfolio_inputs, sessions, monk
         publish_research_workspace_manifest(
             workspace, manifest.with_bindings(model_training_inputs=(admission,))
         )
-        _retain_sizing_sector_map(workspace, book.input_binding_hash)
     with monkeypatch.context() as fixture:
         fixture.setattr(
             owner,

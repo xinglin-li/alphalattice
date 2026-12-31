@@ -1100,8 +1100,7 @@
         "feature_engine.panels.FeatureClosureLedger"
       ],
       "writers": [
-        "feature_engine.panels.feature_closure_ledger:FeatureClosureLedger",
-        "feature_engine.panels.feature_closure_ledger:copy_sector_history"
+        "feature_engine.panels.feature_closure_ledger:FeatureClosureLedger"
       ],
       "readers": [
         "alpha_research.inputs.workspace",
@@ -1834,9 +1833,7 @@
       "authority_owners": [
         "portfolio_strategy_lab.publication.PortfolioFinalizationStore"
       ],
-      "writers": [
-        "product_host.research_authoring.frozen_portfolio:prepare_frozen_portfolio_authority"
-      ],
+      "writers": [],
       "readers": [
         "chief_risk_officer.decision.book_evidence",
         "portfolio_strategy_lab.application.candidate_freeze",
@@ -1845,7 +1842,8 @@
         "product_host.composition.local_web_session",
         "product_host.composition.portfolio_finalization",
         "product_host.data_preparation.research_strategy"
-      ]
+      ],
+      "persistence_owner": "portfolio_strategy_lab.publication.finalization_ledger:PortfolioFinalizationStore"
     },
     "portfolio-public-ledger": {
       "summary": "Strategy Lab content-addressed descendants and the by-program reuse index",

@@ -197,7 +197,7 @@ class WorkspaceRuntime:
             panel_artifacts = PanelArtifactCompositionOwner(artifact_resolver)
             closure_ledger = FeatureClosureLedger(PanelClosureArtifactStore(artifact_resolver))
             sector_activation = SectorRevisionMapActivationCoordinator(
-                store=feature_state, mutation_gate=mutation_gate, ledger=closure_ledger
+                store=feature_state, mutation_gate=mutation_gate
             )
             operations = PreFactorDataOperations(
                 market_data=market_data,

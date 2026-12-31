@@ -289,11 +289,9 @@ def risk_source(
         f"{blake3_filename(authority.authority_hash)}.json"
     )
     monkeypatch.setattr(context.PortfolioResearchArtifactStore, "load", lambda *_a, **_k: authority)
+    monkeypatch.setattr(context, "named_map", lambda *_a, **_k: classification)
     monkeypatch.setattr(
-        context.PanelClosureArtifactStore, "load_model", lambda *_a, **_k: classification
-    )
-    monkeypatch.setattr(
-        context, "sector_history_as_of", lambda *_a: SimpleNamespace(subset=lambda _v: history)
+        context, "sector_history", lambda *_a: SimpleNamespace(subset=lambda _v: history)
     )
     monkeypatch.setattr(context, "RiskReturnArtifactStore", lambda _root: stores)
     monkeypatch.setattr(context, "CausalRiskReturnReader", lambda _root: reader)
@@ -595,13 +593,13 @@ def test_a_files_day_is_weighed_again_once_its_returns_are_read_on_another_basis
     holds = SimpleNamespace(
         path=tmp_path, current_quality_filtered_research_manifest=lambda **_: listed
     )
-    kept = context.PanelClosureArtifactStore.load_model()
+    kept = context.named_map()
     for owner, name, answer in (
         (context, "MarketDataRepository", holds),
         (context, "FeatureStateRepository", SimpleNamespace(current_sector_state=lambda _: sector)),
         (context, "sessions_held", (s.days[0], s.days[-1])),
         (context, "listed", {day: held}),
-        (context.PanelClosureArtifactStore, "find_models", [kept]),
+        (context, "sector_map", kept),
         (strategy_days, "MarketDataRepository", holds),
         (strategy_days, "workspace_manifest", listed),
         (strategy_days, "markets_at", (market,)),

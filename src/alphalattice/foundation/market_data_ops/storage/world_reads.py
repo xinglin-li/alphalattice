@@ -385,9 +385,15 @@ def written(database: Path) -> tuple[str, int | None]:
     return str(store_fingerprint(database)), None if port is None else port.newest_snapshot()
 
 
+def home(database: Path) -> Path | None:
+    """The folder of the workspace owning this database: a research input's copy has the one it
+    was taken from."""
+    return _copy_workspace(database) if binding(database) is not None else database.parent
+
+
 def workspace(database: Path) -> str | None:
     """The registered workspace owning this database, if its folder is unambiguous."""
-    folder = _copy_workspace(database) if binding(database) is not None else database.parent
+    folder = home(database)
     if folder is None:
         return None
     rows = _log_rows(

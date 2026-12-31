@@ -583,7 +583,7 @@ def _replayed(operations: _PortfolioOperationsCore, book: UUID, day: date | None
     if bound is None:
         return _Book(day, rows, {}, {}, None, {})
     root, authority = bound
-    sectors, tickers = _classified(root, program, rows[day].formed)
+    sectors, tickers = _classified(workspace, root, program, rows[day].formed)
     if (recipe := book_recipe(authority, program.policy_recipe_hash)) is None:
         return None
     scored = kept_scores(root, authority, recipe, rows[day].formed, SPAN)
@@ -629,7 +629,7 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
         if (bound := _bound(workspace, manifest, program)) is not None:
             kept = kept_scores(*bound, recipe, formed, SPAN)
             scored = {score: kept.get(score, {}) | days for score, days in scored.items()} or kept
-            sectors, _ = _classified(bound[0], program, formed)
+            sectors, _ = _classified(workspace, bound[0], program, formed)
     elif isinstance(checkpoint, PortfolioFileCheckpoint):
         sectors = told_industries(workspace, readback, formed.isoformat())
     return _Book(
@@ -767,12 +767,12 @@ def _bound(
 
 
 def _classified(
-    root: Path, program: PortfolioExecutionProgram, formed: date
+    workspace: Path, root: Path, program: PortfolioExecutionProgram, formed: date
 ) -> tuple[Mapping[str, str | None], Mapping[str, str]]:
     """Each listing's industry on a session, as a saved book's strategy classified it, and its
     ticker; none where the record is no longer kept."""
     try:
-        sectors, tickers = saved_sector_context(root, program.sector_map_hash, formed)
+        sectors, tickers = saved_sector_context(workspace, root, program.sector_map_hash, formed)
     except (ValueError, OSError, KeyError):
         return {}, {}
     return sectors["by_listing"], tickers

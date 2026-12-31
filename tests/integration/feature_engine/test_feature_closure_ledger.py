@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 from datetime import UTC, date, datetime
-from pathlib import Path
 
 import pyarrow as pa
 import pytest
@@ -21,7 +20,6 @@ from alphalattice.foundation.feature_engine.panels.closure_contracts import (
 )
 from alphalattice.foundation.feature_engine.panels.feature_closure_contracts import (
     PanelRecoveryClosureBinding,
-    SectorRevisionMapActivationReceipt,
 )
 from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
     FeatureClosureLedger,
@@ -31,7 +29,6 @@ from alphalattice.foundation.feature_engine.panels.recovery_binding import (
     PanelRecoveryBindingPublisher,
 )
 from alphalattice.kernel import files as kernel_files
-from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest as _hash
 from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 
@@ -49,25 +46,29 @@ def _ledger(tmp_path) -> tuple[PanelClosureArtifactStore, FeatureClosureLedger]:
     return store, FeatureClosureLedger(store)
 
 
-def _sector_activation_receipt(map_hash: str) -> SectorRevisionMapActivationReceipt:
+def _binding(source_state: str) -> PanelRecoveryClosureBinding:
+    """One Panel's binding, over a source state of this name."""
     return identified(
-        SectorRevisionMapActivationReceipt,
+        PanelRecoveryClosureBinding,
         {
-            "manifest_revision": _hash("manifest"),
-            "sector_revision": REVISION,
-            "sector_map_hash": map_hash,
-            "store_receipt_hash": _hash("store-receipt"),
-            "changed": False,
-            "observed_at": NOW,
+            **{
+                name: _hash(name)
+                for name in (
+                    *("snapshot_hash", "panel_content_hash", "panel_binding_hash"),
+                    *("catalog_hash", "sector_map_hash"),
+                )
+            },
+            "listing_ids": ("listing-a",),
+            "sessions": (NOW.date(),),
+            "factor_ids": ("factor-a",),
+            "panel_source_state_hash": _hash(source_state),
         },
-        "receipt_hash",
+        "binding_hash",
     )
 
 
 @pytest.mark.proves("feature_engine.a_standing_panel_binding_keeps_its_hash")
-def test_a_panels_binding_names_the_sector_map_its_revision_was_activated_with(
-    tmp_path, panel_machine
-) -> None:
+def test_a_panels_binding_names_the_sector_map_of_its_revision(tmp_path, panel_machine) -> None:
     """It holds the sessions of the Panel's parts, and a revision no map stands for is refused."""
     history.workspace_on_log(tmp_path, tmp_path.name)
     _artifact_store, ledger = _ledger(tmp_path)
@@ -116,8 +117,7 @@ def test_a_panels_binding_names_the_sector_map_its_revision_was_activated_with(
         },
         "map_hash",
     )
-    ledger.publish_sector_map(sector_map)
-    ledger.publish_sector_activation(_sector_activation_receipt(sector_map.map_hash))
+    ledger.publish_model("sector-maps", sector_map.map_hash, sector_map)
     binding = publisher.publish(**panel)
     assert (binding.sessions, binding.sector_map_hash) == ((session,), sector_map.map_hash)
     assert ledger.panel_binding(binding.snapshot_hash) == binding
@@ -149,38 +149,6 @@ def test_a_binding_made_while_the_rows_had_a_closure_reads_as_it_was_sealed(tmp_
     assert not {"closure_head_hash", "closure_transition_cursor"} & now.model_dump().keys()
 
 
-def test_republishing_an_unchanged_sector_activation_leaves_its_pointer_alone(
-    tmp_path, monkeypatch
-) -> None:
-    """Control: Republishing unchanged sector activation leaves its pointer alone."""
-
-    _artifact_store, ledger = _ledger(tmp_path)
-    receipt = _sector_activation_receipt
-    replaced: list[tuple[str, str]] = []
-    real_replace = os.replace
-
-    def counted_replace(source, destination):  # type: ignore[no-untyped-def]
-        replaced.append((str(source), str(destination)))
-        real_replace(source, destination)
-
-    monkeypatch.setattr(os, "replace", counted_replace)
-
-    ledger.publish_sector_activation(receipt(_hash("first-map")))
-    pointer_name = f"{blake3_filename(REVISION)}.json"
-    pointer = [d for _s, d in replaced if d.endswith(pointer_name)]
-    assert len(pointer) == 1
-    pointer_path = Path(pointer[0])
-    before = pointer_path.read_bytes()
-
-    ledger.publish_sector_activation(receipt(_hash("first-map")))
-    assert [d for _s, d in replaced if d.endswith(pointer_name)] == pointer
-    assert pointer_path.read_bytes() == before
-
-    ledger.publish_sector_activation(receipt(_hash("another-map")))
-    assert len([d for _s, d in replaced if d.endswith(pointer_name)]) == 2
-    assert pointer_path.read_bytes() != before
-
-
 def test_changed_pointer_outlives_a_transient_sharing_violation_and_refuses_a_lasting_one(
     tmp_path, monkeypatch
 ) -> None:
@@ -190,17 +158,19 @@ def test_changed_pointer_outlives_a_transient_sharing_violation_and_refuses_a_la
     from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceConflictError
 
     artifact_store, ledger = _ledger(tmp_path)
-    receipt = _sector_activation_receipt
     monkeypatch.setattr(kernel_files, "pause", lambda _seconds: None)
 
-    ledger.publish_sector_activation(receipt(_hash("first-map")))
-    pointer = artifact_store.root / ledger._pointer_name("sector-maps", REVISION)
+    ledger.publish_panel_binding(_binding("first"))
+    pointer = artifact_store.root / ledger._pointer_name("panel-bindings", _hash("snapshot_hash"))
     before = pointer.read_bytes()
+    with monkeypatch.context() as still:
+        still.setattr(os, "replace", None)  # the same binding again moves no file
+        ledger.publish_panel_binding(_binding("first"))
     staged_glob = f".{pointer.name}.*.tmp"
 
     # A violation on the pointer's replace that clears after two refusals
-    # (the receipt and marker published before it are content the store
-    # already accepts once).
+    # (the binding published before it is content the store already
+    # accepts once).
     real_replace = os.replace
     refusals = {"left": 2, "pointer_calls": 0}
 
@@ -215,10 +185,10 @@ def test_changed_pointer_outlives_a_transient_sharing_violation_and_refuses_a_la
         real_replace(source, destination)
 
     monkeypatch.setattr(persistence.os, "replace", flaky_replace)
-    ledger.publish_sector_activation(receipt(_hash("second-map")))
+    ledger.publish_panel_binding(_binding("second"))
     assert refusals["pointer_calls"] == 3
     assert json.loads(pointer.read_text(encoding="utf-8")) == {
-        "sector_map_hash": _hash("second-map")
+        "binding_hash": _binding("second").binding_hash
     }
     assert list(pointer.parent.glob(staged_glob)) == []
     second = pointer.read_bytes()
@@ -234,7 +204,7 @@ def test_changed_pointer_outlives_a_transient_sharing_violation_and_refuses_a_la
     refusals["pointer_calls"] = 0
     monkeypatch.setattr(persistence.os, "replace", blocked_replace)
     with pytest.raises(WorkspaceConflictError) as blocked:
-        ledger.publish_sector_activation(receipt(_hash("third-map")))
+        ledger.publish_panel_binding(_binding("third"))
     assert blocked.value.failure.code == "catalog.replace_blocked"
     assert isinstance(blocked.value.__cause__, PermissionError)
     assert refusals["pointer_calls"] == len(persistence.DURABLE_REPLACE_DELAYS) + 1
@@ -251,31 +221,31 @@ def test_changed_pointer_outlives_a_transient_sharing_violation_and_refuses_a_la
 
     monkeypatch.setattr(persistence.os, "replace", counting_replace)
     # The pointer reads back naming another map, through the store's own files.
-    pointer_name = ledger._pointer_name("sector-maps", REVISION)
+    pointer_name = ledger._pointer_name("panel-bindings", _hash("snapshot_hash"))
     real_read = FolderFiles.read
 
     def forged(files: FolderFiles, name: str) -> bytes | None:
         data = real_read(files, name)
         if name == pointer_name and data:
-            return json.dumps({"sector_map_hash": _hash("wrong-map")}).encode("utf-8")
+            return json.dumps({"binding_hash": _binding("wrong").binding_hash}).encode("utf-8")
         return data
 
     monkeypatch.setattr(FolderFiles, "read", forged)
     with pytest.raises(ValueError, match="readback"):
-        ledger.publish_sector_activation(receipt(_hash("third-map")))
+        ledger.publish_panel_binding(_binding("third"))
     assert refusals["pointer_calls"] == 1
     monkeypatch.undo()
     monkeypatch.setattr(kernel_files, "pause", lambda _seconds: None)
 
-    # The next legitimate attempt converges: the receipt and marker the store
-    # already holds are not rewritten, only the pointer moves.
-    receipts_dir = artifact_store.root / "sector-activation-receipts"
-    receipt_files = sorted(p.stat().st_mtime_ns for p in receipts_dir.glob("*.json"))
-    ledger.publish_sector_activation(receipt(_hash("third-map")))
+    # The next legitimate attempt converges: the binding the store already
+    # holds is not rewritten, only the pointer moves.
+    bindings_dir = artifact_store.root / "panel-recovery-bindings"
+    binding_files = sorted(p.stat().st_mtime_ns for p in bindings_dir.glob("*.json"))
+    ledger.publish_panel_binding(_binding("third"))
     assert json.loads(pointer.read_text(encoding="utf-8")) == {
-        "sector_map_hash": _hash("third-map")
+        "binding_hash": _binding("third").binding_hash
     }
-    assert sorted(p.stat().st_mtime_ns for p in receipts_dir.glob("*.json")) == receipt_files
+    assert sorted(p.stat().st_mtime_ns for p in bindings_dir.glob("*.json")) == binding_files
     assert list(pointer.parent.glob(staged_glob)) == []
     assert before != second
 

@@ -5362,10 +5362,11 @@
       "seconds": 1
     },
     "feature_engine.closure_history_folds_its_revisions": {
-      "description": "If the closure ledger rebuilt a history from anything but its map and revisions, a Feature panel would mix sector facts from another time.",
+      "description": "If a revision of a list's sectors gave another map or history than the one it was taken with, a Panel, a study or a kept book would mix sector facts from another time.",
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "integration",
-      "seconds": 5
+      "lower_layer": "A revision is named by an event of the log and its answers are rows of the lake, so only a workspace open in a Host has both to read.",
+      "seconds": 10
     },
     "feature_engine.closure_ledger_survives_a_failed_commit": {
       "description": "If the closure ledger lost its place across a failed store write or misread its revisions, Feature panels would rebuild wrongly or recompute published work.",

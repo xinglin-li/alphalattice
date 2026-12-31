@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from datetime import date
+from pathlib import Path
 
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.foundation.data_layer.panel_storage import open_panel_manifest_parts
@@ -14,6 +15,7 @@ from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import
     FeatureClosureLedger,
     identified,
 )
+from alphalattice.foundation.feature_engine.panels.sector_maps import sector_map
 
 
 class PanelRecoveryBindingPublisher:
@@ -43,7 +45,7 @@ class PanelRecoveryBindingPublisher:
         binding through the ledger and read it back before returning. The
         factor rows it was made of are bound by ``panel_source_state_hash``.
         """
-        sector_map = self._ledger.sector_map(sector_revision)
+        sectors = sector_map(Path(self._resolver.root).parent, sector_revision)
         sessions: set[date] = set()
         for part in open_panel_manifest_parts(self._resolver, chunks):
             session_column = part.rows(["session_date"])["session_date"]
@@ -55,7 +57,7 @@ class PanelRecoveryBindingPublisher:
                 "panel_content_hash": panel_content_hash,
                 "panel_binding_hash": panel_binding_hash,
                 "catalog_hash": catalog_hash,
-                "sector_map_hash": sector_map.map_hash,
+                "sector_map_hash": sectors.map_hash,
                 "listing_ids": tuple(listing_ids),
                 "sessions": tuple(sorted(sessions)),
                 "factor_ids": tuple(factor_ids),

@@ -38,19 +38,10 @@ from alphalattice.foundation.causal_outcomes.execution.readers import (
     planned_local_qa_schedule,
     read_local_qa_execution_rows,
 )
-from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
-    PanelClosureArtifactStore,
-)
-from alphalattice.foundation.feature_engine.panels.closure_contracts import SectorRevisionMap
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    copy_sector_history,
-)
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReader
+from alphalattice.foundation.feature_engine.panels.sector_maps import sector_history, sector_map
 from alphalattice.foundation.market_data_ops.publication.session_marks import (
     SessionMarkArtifactStore,
-)
-from alphalattice.foundation.market_data_ops.returns.sector_revision_identity import (
-    sector_revision_hash,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.alpha_research.experiments.development_artifacts import (
@@ -455,42 +446,16 @@ def prepare_frozen_portfolio_authority(
         source_returns.admit(chunk)  # one chunk on the machine: the output's manifest names it
     target_returns.publish_manifest(returns, origin=source_returns)
     expected_sector = panel["safe_summary"]["lineage"]["sector_revision"]
-    maps = {}
-    # Captured inputs may omit the separate map. Its creating workspace may
-    # retain that immutable artifact; verify its semantic revision against the
-    # sealed input, never a current pointer or just a self-declared label.
-    for source_root in (artifacts, workspace / "artifacts"):
-        for value in PanelClosureArtifactStore(ArtifactResolver(source_root)).find_models(
-            category="sector-maps",
-            model=SectorRevisionMap,
-            matches=lambda value: (
-                value.manifest_revision == context.universe_revision
-                and value.sector_revision == expected_sector
-            ),
-        ):
-            if (
-                sector_revision_hash(
-                    manifest_revision=value.manifest_revision,
-                    observations=[entry.model_dump(mode="json") for entry in value.entries],
-                )
-                != expected_sector
-            ):
-                raise ValueError("frozen_portfolio.sector_revision_not_its_evidence")
-            maps[value.map_hash] = (value, source_root)
-    if len(maps) != 1:
+    # What the workspace took under the revision the sealed input names, never what it has in use
+    # now: a revision is the identity of its own answers.
+    try:
+        sector = sector_map(source, expected_sector)
+        history = sector_history(source, expected_sector)
+    except ValueError as error:
+        raise ValueError("frozen_portfolio.sector_map_unresolved") from error
+    if sector.manifest_revision != context.universe_revision:
         raise ValueError("frozen_portfolio.sector_map_unresolved")
-    sector, sector_root = next(iter(maps.values()))
-    target_store = PanelClosureArtifactStore(ArtifactResolver(output_root))
-    target_store.publish_json(
-        category="sector-maps", content_hash=sector.map_hash, payload=sector.model_dump(mode="json")
-    )
-    # The history its sessions read, with the receipts that record it, so the book's Portfolio
-    # reads what its Panel read; refused when the two disagree.
-    history = copy_sector_history(
-        PanelClosureArtifactStore(ArtifactResolver(sector_root)),
-        target_store,
-        sector.sector_revision,
-    )
+    # Refused where the sessions would read another history than the Panel they come from read.
     held = history.subset(listing for listing in listings if listing in history)
     if (
         SectorHistory.of_panel(panel["safe_summary"]["lineage"], held.current).reclassifications

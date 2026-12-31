@@ -423,7 +423,7 @@ def panel_workspace(
         mutation_gate=gate,
         panel_artifacts=PanelArtifactCompositionOwner(resolver),
         sector_activation=SectorRevisionMapActivationCoordinator(
-            store=feature_state, mutation_gate=gate, ledger=ledger
+            store=feature_state, mutation_gate=gate
         ),
         session_authority_resolver=fixture_session_authority,
     )

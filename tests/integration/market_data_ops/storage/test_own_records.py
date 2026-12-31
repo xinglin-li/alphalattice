@@ -229,4 +229,5 @@ def test_a_new_store_holds_none_of_the_tables_that_ended(tmp_path: Path) -> None
     store.bootstrap(acquisition_manifest())
     with closing(store._connect()) as connection:
         declare_market_store(connection)
-        assert [table for table in MOVED_TABLES if table_columns(connection, table)] == []
+        ended = (*MOVED_TABLES, "sector_reference_progress", "sector_reference_staging")
+        assert [table for table in ended if table_columns(connection, table)] == []

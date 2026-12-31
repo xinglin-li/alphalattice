@@ -48,9 +48,7 @@ from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
 from alphalattice.foundation.feature_engine.panels.closure_contracts import (
     SectorRevisionMap,
 )
-from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import (
-    sector_history_as_of,
-)
+from alphalattice.foundation.feature_engine.panels.sector_maps import named_map, sector_history
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     WORKSPACE_DEFAULT_STRATEGY_PACKAGE_ID,
     OwnerCoverage,
@@ -551,20 +549,18 @@ def _sector_map(artifact_root: Path, *, manifest_revision: str) -> SectorRevisio
 
 
 def _sector_history(
-    artifact_root: Path, classification: SectorRevisionMap, listings: tuple[str, ...]
+    workspace: Path, classification: SectorRevisionMap, listings: tuple[str, ...]
 ) -> SectorHistory:
     """The Sector each formation reads over the book's listings, as of its revision."""
 
     try:
-        history = sector_history_as_of(
-            PanelClosureArtifactStore(ArtifactResolver(artifact_root)),
-            classification.sector_revision,
-        )
+        history: SectorHistory = sector_history(workspace, classification.sector_revision)
     except ValueError as error:
         raise PortfolioResearchCompositionError(
             "portfolio_application.sector_history_unavailable"
         ) from error
-    return history.subset(listings)
+    held: SectorHistory = history.subset(listings)
+    return held
 
 
 def _sector_history_hash(history: SectorHistory) -> str | None:
@@ -767,11 +763,7 @@ class SharedPortfolioInputResolver:
                 artifact_root, manifest_revision=risk_surface.epoch.universe_manifest_revision
             )
             if binding is None
-            else PanelClosureArtifactStore(ArtifactResolver(artifact_root)).load_model(
-                category="sector-maps",
-                content_hash=binding.sector_map_hash,
-                model=SectorRevisionMap,
-            )
+            else named_map(workspace, binding.sector_map_hash, root=artifact_root)
         )
         if classification.manifest_revision != risk_surface.epoch.universe_manifest_revision:
             raise PortfolioResearchCompositionError(
@@ -817,7 +809,7 @@ class SharedPortfolioInputResolver:
                 risk_surface=risk_surface,
                 risk_sessions=tuple(risk_sessions),
                 classification=classification,
-                sectors=_sector_history(artifact_root, classification, listings),
+                sectors=_sector_history(workspace, classification, listings),
                 tradability=None,
                 listings=listings,
                 common_sessions=common_sessions,
@@ -852,7 +844,7 @@ class SharedPortfolioInputResolver:
             risk_surface=risk_surface,
             risk_sessions=tuple(risk_sessions),
             classification=classification,
-            sectors=_sector_history(artifact_root, classification, listings),
+            sectors=_sector_history(workspace, classification, listings),
             tradability=tradability,
             listings=listings,
             common_sessions=common_sessions,

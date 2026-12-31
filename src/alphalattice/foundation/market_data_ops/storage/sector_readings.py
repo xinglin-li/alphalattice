@@ -18,6 +18,7 @@ from typing import Any, Final, NamedTuple
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
+from alphalattice.control.workspace_runtime.database import table_columns
 from alphalattice.foundation.data_layer import history
 
 from . import company_sectors, world_reads
@@ -93,6 +94,16 @@ class Taken(NamedTuple):
         names = ("provider", "provider_symbol", "sector_name", "sector_key")
         kept = {name: getattr(self, name) for name in (*names, "payload_hash", "evidence_hash")}
         return {"listing_id": listing_id, **kept}
+
+
+class Take(NamedTuple):
+    """One set of sectors a list took into use."""
+
+    manifest_revision: str
+    read_us: int
+    """The moment the list's sectors are read at: when it took them."""
+    answers: dict[str, Taken]
+    """By listing; empty where an earlier release took them and did not keep which."""
 
 
 def us(at: datetime) -> int:
@@ -196,20 +207,69 @@ _IN_USE: BoundedMemo[tuple[object, ...], dict[str, Taken]] = BoundedMemo(
 def _taken(database: Path, listings: Collection[str]) -> dict[str, Taken]:
     with company_sectors.storage_of(database) as own:
         if own is not None and company_sectors.held_before(own) is not None:
-            return _of_old(own, listings)
-    until = world_reads.selected(database)
+            return _of_old(own, "listing_id IN (SELECT unnest(?::VARCHAR[]))", list(listings))
     rows = _log_rows(
         "SELECT one.key, one.value, json_extract(e.attrs, '$.sector_revision'),"
         " json_extract(e.attrs, '$.read_us'), max(e.seq)"
         " FROM event e JOIN event_text x USING (seq), json_each(x.text) one"
         " WHERE e.type = ? AND e.workspace_id = ? AND e.recorded_us <= ?"
         " AND one.key IN (SELECT value FROM json_each(?)) GROUP BY one.key",
-        (
-            *(TAKEN, world_reads.workspace(database)),
-            *(LATEST if until is None else until, json.dumps(sorted(listings))),
-        ),
+        (*_whose(database), json.dumps(sorted(listings))),
     )
-    held = {str(one): (_named(value), str(of), int(at)) for one, value, of, at, _ in rows}
+    return _answers(
+        database,
+        {str(one): (_named(json.loads(value)), str(of), int(at)) for one, value, of, at, _ in rows},
+    )
+
+
+def revisions(database: Path) -> list[str]:
+    """Every set of sectors the workspace took, newest first; those that stand in a store that was
+    not brought over."""
+    with company_sectors.storage_of(database) as own:
+        if own is not None and company_sectors.held_before(own) is not None:
+            held = own.execute(
+                f"SELECT DISTINCT sector_revision AS one FROM {company_sectors.OLD[0]} ORDER BY 1"
+            )
+            return [str(one) for one in held.fetchnumpy()["one"].tolist()]
+    rows = _log_rows(
+        "SELECT json_extract(attrs, '$.sector_revision') AS revision, max(seq) FROM event"
+        " WHERE type = ? AND workspace_id = ? AND recorded_us <= ? GROUP BY revision"
+        " ORDER BY 2 DESC",
+        _whose(database),
+    )
+    return [str(revision) for revision, _ in rows]
+
+
+def take_of(database: Path, sector_revision: str) -> Take | None:
+    """The newest time a list took one set of sectors; None where none did."""
+    with company_sectors.storage_of(database) as own:
+        if own is not None and company_sectors.held_before(own) is not None:
+            return _take_of_old(own, sector_revision)
+    rows = _log_rows(
+        "SELECT e.subject_id, json_extract(e.attrs, '$.read_us'), x.text"
+        " FROM event e LEFT JOIN event_text x USING (seq) WHERE e.type = ? AND e.workspace_id = ?"
+        " AND e.recorded_us <= ? AND json_extract(e.attrs, '$.sector_revision') = ?"
+        " ORDER BY e.seq DESC LIMIT 1",
+        (*_whose(database), sector_revision),
+    )
+    if not rows:
+        return None
+    ((manifest, at, text),) = rows
+    named = {
+        listing: (_named(said), sector_revision, int(at))
+        for listing, said in json.loads(text or "{}").items()
+    }
+    return Take(str(manifest), int(at), _answers(database, named))
+
+
+def _whose(database: Path) -> tuple[str, str | None, int]:
+    """What an event of a take is found by: its type, its workspace, and by when it was told."""
+    until = world_reads.selected(database)
+    return TAKEN, world_reads.workspace(database), LATEST if until is None else until
+
+
+def _answers(database: Path, held: Mapping[str, tuple[Named, str, int]]) -> dict[str, Taken]:
+    """What the source said, of each answer named with its revision and the moment it is read at."""
     said = company_sectors.answers(database, {one: of[0] for one, of in held.items()})
     found = {}
     for one, (named, revision, read_us) in sorted(held.items()):
@@ -223,18 +283,35 @@ def _taken(database: Path, listings: Collection[str]) -> dict[str, Taken]:
     return found
 
 
-def _named(said: str) -> Named:
-    source, session, told_us, given_us, *kept = json.loads(said)
+def _named(said: Sequence[Any]) -> Named:
+    source, session, told_us, given_us, *kept = said
     return Named(source, date.fromisoformat(session), told_us, given_us, tuple(kept) or None)
 
 
-def _of_old(store: Any, listings: Collection[str]) -> dict[str, Taken]:
+def _take_of_old(store: Any, sector_revision: str) -> Take | None:
+    """The same of a store that was not brought over, which keeps of a revision what still stands
+    under it, and not when it was taken. One with no receipts does not say which list it was."""
+    answers = _of_old(store, "sector_revision = ?", sector_revision)
+    receipts = "sector_reference_receipt"
+    lists = (
+        store.execute(
+            f"SELECT manifest_revision FROM {receipts} WHERE sector_revision = ?", [sector_revision]
+        ).fetchnumpy()["manifest_revision"]
+        if table_columns(store, receipts)
+        else ()
+    )
+    if not answers and not len(lists):
+        return None
+    return Take(str(next(iter(lists), "")), LATEST, answers)
+
+
+def _of_old(store: Any, which: str, asked: object) -> dict[str, Taken]:
     """What stands in a store that was not brought over, which no list takes again."""
     rows = store.execute(
         "SELECT listing_id, provider, provider_symbol, sector_name, sector_key, payload_hash,"
         f" evidence_hash, sector_revision, retrieved_at FROM {company_sectors.OLD[0]}"
-        " WHERE listing_id IN (SELECT unnest(?::VARCHAR[])) ORDER BY listing_id",
-        [list(listings)],
+        f" WHERE {which} ORDER BY listing_id",
+        [asked],
     ).fetchnumpy()
     found = {}
     for listing, *said, retrieved in zip(*(rows[name].tolist() for name in rows), strict=True):
@@ -337,7 +414,9 @@ __all__ = [
     "defer",
     "moment",
     "progress",
+    "revisions",
     "take",
+    "take_of",
     "taken",
     "times_told",
     "us",

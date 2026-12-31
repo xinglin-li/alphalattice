@@ -411,13 +411,8 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
         assert (store.root, content_hash) == (root / "data-operations/risk-returns", risk_hash)
         return surface
 
-    def load_sector(store, **options):
-        assert store.root == root / "feature-panel/closure"
-        assert options == dict(
-            category="sector-maps",
-            content_hash=sector_hash,
-            model=portfolio_result_context.SectorRevisionMap,
-        )
+    def load_sector(workspace, map_hash, **options):
+        assert (workspace, map_hash, options) == (tmp_path, sector_hash, {"root": root})
         return classification
 
     monkeypatch.setattr(
@@ -426,9 +421,7 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
     monkeypatch.setattr(
         portfolio_result_context.RiskReturnArtifactStore, "load_manifest", load_risk
     )
-    monkeypatch.setattr(
-        portfolio_result_context.PanelClosureArtifactStore, "load_model", load_sector
-    )
+    monkeypatch.setattr(portfolio_result_context, "named_map", load_sector)
     old_binding, _ = _package(tmp_path)
     original = ResearchWorkspaceManifest.create(
         workspace_id="source-setup",

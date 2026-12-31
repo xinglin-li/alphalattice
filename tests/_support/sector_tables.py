@@ -182,7 +182,7 @@ def write_back(database: Path, whose: str | None = None) -> None:
     then, told = EarlierRelease(), []
     for manifest, attrs, text, occurred_us in taken:
         answers = json.loads(text).items()
-        named = {one: sector_readings._named(json.dumps(of)) for one, of in answers}
+        named = {one: sector_readings._named(of) for one, of in answers}
         said = company_sectors.answers(database, named)
         told.append((manifest, json.loads(attrs), named, occurred_us, said))
     for manifest, attrs, named, occurred_us, said in told:
