@@ -7,28 +7,28 @@
    "predecessor": "blake3:0c8a0e9e5c10270daea1411e1c79eed7321ddd84db0811634918fda4511b22b5",
    "successor": "blake3:b7f9e4bde753017376da43ba1cc7339e945245e1d87b051a9482c84f8168408b",
    "change": "Two markets are compared by the closes known at one hour, and two listings of one company count as one",
-   "reason": "Compare, relate and the pair join each close with the last one known there by then, in own and in one currency; the replay is equal in 47,174 records (December 28)"
+   "reason": "Compare, relate and the pair join each close with the last one known there by then, in own and in one currency; the replay is equal in 47,174 records"
   },
   {
    "role": "product_host.strategy_file_daily",
    "predecessor": "blake3:76da63c65f2ff3ca7dfbae458f5fa09243b2d572aa4c26ade5e4e632a0415094",
    "successor": "blake3:b675900c90c88f00e04f6972df60850c44373f0e01e90f73b667c6070a094727",
    "change": "Two markets are compared by the closes known at one hour, and two listings of one company count as one",
-   "reason": "Compare, relate and the pair join each close with the last one known there by then, in own and in one currency; the replay is equal in 47,174 records (December 28)"
+   "reason": "Compare, relate and the pair join each close with the last one known there by then, in own and in one currency; the replay is equal in 47,174 records"
   },
   {
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:d1a4758cb4598c41ab27a436ab881fb913daf01c64681571c87fe95d3ea179f8",
    "successor": "blake3:4f90a6d6d659ac7c3fe54980b02dfabf5a941a50355936de9db3bc17455ba3d6",
    "change": "Two markets are compared by the closes known at one hour, and two listings of one company count as one",
-   "reason": "Compare, relate and the pair join each close with the last one known there by then, in own and in one currency; the replay is equal in 47,174 records (December 28)"
+   "reason": "Compare, relate and the pair join each close with the last one known there by then, in own and in one currency; the replay is equal in 47,174 records"
   },
   {
    "role": "portfolio_strategy_lab.public_path",
    "predecessor": "blake3:01defa89b0248d41312dc94ab0a3096a08ff69dc05772b52cf03aa0fa15d8283",
    "successor": "blake3:f5cb54240129436fc55597f7666ec26b8028a2e80ba22524b058370a93eeacca",
    "change": "Two markets are compared by the closes known at one hour, and two listings of one company count as one",
-   "reason": "Compare, relate and the pair join each close with the last one known there by then, in own and in one currency; the replay is equal in 47,174 records (December 28)"
+   "reason": "Compare, relate and the pair join each close with the last one known there by then, in own and in one currency; the replay is equal in 47,174 records"
   }
  ]
 }

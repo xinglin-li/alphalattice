@@ -19,12 +19,13 @@ from functools import partial
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
-from alphalattice.interface.local_application import cli_invocation
+from alphalattice.interface.local_application import cli_invocation, command_forms
 from alphalattice.interface.local_application.answer_heads import ASKS, at
 from alphalattice.interface.local_application.cli import (
     command_parser,
     command_parsers,
     read_line,
+    schema,
 )
 from alphalattice.interface.local_application.cli_contract import (
     CONTROL_OPERATIONS,
@@ -35,6 +36,7 @@ from alphalattice.interface.local_application.cli_contract import (
 )
 from alphalattice.interface.local_application.cli_invocation import WAIT_SECONDS as WAIT_SECONDS
 from alphalattice.interface.local_application.cli_profile import LocalCommand, registered_commands
+from alphalattice.interface.local_application.command_forms import WITHHELD, Field
 from alphalattice.interface.local_application.request_offers import STAND_IN, split
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
 
@@ -42,11 +44,6 @@ SERVER: Final = "alphalattice"
 CALL_INVALID: Final = "local_client.call_invalid"
 CALL_BY_RUN: Final = "local_client.call_by_run"
 TERMINAL_ONLY: Final = "local_client.terminal_only"
-WITHHELD: Final = frozenset(
-    {"output", "declaration", "data_root", "from_answer", "choices", "format", "lang", "help"}
-)
-"""What a line takes and no call does. Each but the last three names a file the line reads or writes
-wherever the caller says, and this server runs outside the caller's own sandbox."""
 TERMINAL: Final[Mapping[str, str]] = {
     "serve": "it holds its terminal; `serve_workspace` starts the Host where the app has it",
     "demo": "it holds its terminal",
@@ -110,8 +107,6 @@ STAYS: Final[Mapping[str, str]] = {
 """What a printed line may say that no call can, each with why: such a line stays a line, as one
 of a `TERMINAL` command does, and no other line of a command's does. One that saves its answer
 with `--output` is the same call without it: the server keeps each long answer whole."""
-_NEEDED: Final = "required unless --from supplies it; "
-"""How a line says that a field is required, whose `--from` no call has."""
 _SKETCH: Final = re.compile(r"<\w+: (\{.*\}) with ([\w, ]+)>", re.DOTALL)
 """A document a line begins for its reader: what its owner wrote, and the fields left to write."""
 _LINE_AT: Final = re.compile(r"<(?:their|your) words|person_confirmation")
@@ -123,22 +118,6 @@ _ABOUT_THE_QUESTION: Final = {
 _PIPED: Final = re.compile(r"^& \{ \$OutputEncoding = .*?; '((?:[^']|'')*)' \| .*request --file -")
 
 
-class Field(NamedTuple):
-    """One field a command takes, as its own parser has it."""
-
-    option: str
-    """What the line writes before it; empty for the one it writes alone."""
-    switch: bool = False
-    many: bool = False
-    repeated: bool = False
-    """Whether the line gives several values by saying the option again for each."""
-    document: bool = False
-    """Whether it is a document, which the line takes from `--file`."""
-    words: str = ""
-    required: bool = False
-    choices: tuple[str, ...] = ()
-
-
 def command_of(name: str) -> argparse.ArgumentParser | None:
     """A command's own parser, by its words; None for a name that is no command."""
     parser = command_parser(frozenset({name.partition(" ")[0]}))
@@ -147,39 +126,27 @@ def command_of(name: str) -> argparse.ArgumentParser | None:
 
 
 def fields_of(name: str) -> dict[str, Field]:
-    """What a command takes, by the names its request has them under; none for no command."""
-    if (own := command_of(name)) is None:
-        return {}
-    table = command_table()
-    documents = [
-        field
-        for field in table["primary"]
-        if any(field in table["fields"][op]["allowed"] for op in table["commands"].get(name, ()))
-    ]
-    found: dict[str, Field] = {}
-    for action in own._actions:
-        if action.dest in WITHHELD:
-            continue
-        said = "" if action.help in (None, argparse.SUPPRESS) else str(action.help)
-        if action.dest == "primary_file":
-            alone = len(documents) == 1 and action.required
-            found |= {
-                one: Field("--file", document=True, words=said, required=alone) for one in documents
-            }
-            continue
-        option = next((one for one in action.option_strings if one.startswith("--")), "")
-        many = isinstance(action.nargs, int | str) and str(action.nargs) in "*+"
-        needed = said.startswith(_NEEDED)
-        found[action.dest] = Field(
-            option,
-            action.nargs == 0,
-            many,
-            isinstance(action, argparse._AppendAction),
-            words=said.removeprefix(_NEEDED),
-            required=action.required or needed,
-            choices=tuple(str(one) for one in action.choices or ()),
-        )
-    return found
+    """What the command\'s parser declares."""
+    return command_forms.fields_of(name, command_of(name))
+
+
+def named_command(words: str) -> str | None:
+    """The most specific catalogued command at the start of the call."""
+    parts = words.split()
+    known = names()
+    return next(
+        (
+            name
+            for count in range(min(len(parts), 2), 0, -1)
+            if (name := " ".join(parts[:count])) in known
+        ),
+        None,
+    )
+
+
+def command_form(name: str) -> dict[str, Any]:
+    """Show the parser's fields and a filled example from the request catalogue."""
+    return command_forms.command_form(name, fields_of(name), schema)
 
 
 def local_row(name: str) -> LocalCommand | None:
@@ -207,6 +174,8 @@ def settled(name: str, given: Mapping[str, Any]) -> dict[str, Any]:
     by_option = {
         one.option[2:].replace("-", "_"): field for field, one in own.items() if one.option
     }
+    if name == "schema show" and "operation_name" not in given:
+        by_option["command"] = "operation_name"
     return {
         key if key in own else by_option.get(key.replace("-", "_"), key): value
         for key, value in given.items()

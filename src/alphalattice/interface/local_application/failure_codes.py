@@ -44,6 +44,14 @@ if TYPE_CHECKING:
 FAILURE_DETAIL_WITHHELD = "activity.failure_detail_withheld"
 """Served or persisted in place of any failure text that is not a typed product code."""
 
+DOCUMENT_REFUSALS: Final = frozenset(
+    {
+        "local_client.document_empty",
+        "local_client.document_not_mapping",
+        "local_client.document_unreadable",
+    }
+)
+
 _FAILURE_CODE = re.compile(
     r"^[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)*(?::[A-Za-z0-9_.,:<>=+\- ]{1,160})?$"
 )

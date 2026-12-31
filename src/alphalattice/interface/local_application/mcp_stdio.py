@@ -623,8 +623,13 @@ def _command_call(
     from `resources`, as its line reads one from a file, and goes on in the workspace and for the
     goal its own call named."""
     words = _command_words(arguments)
-    fields = tool_lines.settled(words, arguments.get("fields") or {})
-    chosen = _asked_workspace(arguments, None)
+    given = arguments.get("fields") or {}
+    if words.startswith("schema show ") and not {"command", "operation_name"} & given.keys():
+        given = {**given, "operation_name": words.removeprefix("schema show ")}
+        words = "schema show"
+    fields = tool_lines.settled(words, given)
+    offline = words == "schema show"
+    chosen = None if offline else _asked_workspace(arguments, None)
     fields.pop("workspace", None)
     deadline = arguments.get("deadline_seconds")
     known = words in tool_lines.names()
@@ -635,10 +640,23 @@ def _command_call(
         line_of_it = [sys.executable, "-m", f"{__package__}.native_setup", step]
         return _for_a_terminal("it sets this machine up", line_of_it)
     if not known or (unknown := tool_lines.unknown_fields(words, fields)):
-        look = {"name": "lookup", "arguments": {"sentence": words[:SENTENCE_CHARACTERS]}}
+        if command := tool_lines.named_command(words):
+            return _OwnerReply(
+                _refusal(
+                    tool_lines.CALL_INVALID,
+                    detail=worded("local_client.call_form.detail"),
+                    command_form=tool_lines.command_form(command),
+                    **(
+                        {"fields": [field[:100] for field in unknown[:16]]}
+                        if known
+                        else {"command": command}
+                    ),
+                )
+            )
+        sentence = words[:SENTENCE_CHARACTERS]
+        look = {"name": "lookup", "arguments": {"sentence": sentence}}
         ways = {"lookup": {"mcp_tool": {"server": tool_lines.SERVER, **look}}}
-        facts = {"fields": unknown} if known else {"command": words}
-        return _OwnerReply(_refusal(tool_lines.CALL_INVALID, **facts, next_requests=ways))
+        return _OwnerReply(_refusal(tool_lines.CALL_INVALID, command=sentence, next_requests=ways))
     goal, kept = fields.get("goal"), b""
     if resources is not None and "saved_answer" in fields:
         try:
@@ -648,7 +666,7 @@ def _command_call(
             return _OwnerReply(_refusal(error.error.message))
         chosen, goal = chosen or issued.asked, goal or issued.goal
     try:
-        at = _read_workspace(chosen or named, served=served)
+        at = (None, False) if offline else _read_workspace(chosen or named, served=served)
         if isinstance(at, dict):
             return _OwnerReply(at)
         workspace: Path | None = at[0]
@@ -682,6 +700,10 @@ def _command_call(
                 key = None if workspace is None else workspace_connection_key(workspace)
         except WorkspaceDataRootRefusal as error:
             return _OwnerReply(workspace_data_root_refusal(error), door=door)
+    if offline and len(_text(answer)) > _SUMMARY_BYTES:
+        top = {key: value for key, value in answer.items() if key != "data"}
+        compact = compact_display(answer["data"], budget=_SUMMARY_BYTES - len(_text(top)) - 256)
+        answer = {**top, "representation": _SUMMARY, "data": compact["data"]}
     # Without the workspace's key no resource can be read back, so none is saved.
     return _OwnerReply(answer, b"" if key else None, key, whole if key else None, door, chosen)
 

@@ -235,6 +235,11 @@ The server offers every app the same fifteen tools:
 `{"command": "study show", "fields": {"task_id": "<id>"}}`. A call sends what its command's line
 sends, and is refused what the line is refused. The next steps of an answer are calls too, under
 `next_requests`; `to_give` names what is still to fill, and whether you or the person says it.
+A refusal for a named command can include `command_form`, with its fields, CLI options and one
+filled example. In an MCP call, give the text of a document field, such as `review_note`, as a
+string. In a terminal, save that text to a file and pass it with the listed option. When the call
+names no recognized command, follow its `lookup` request. For a command's schema, call `read` with
+`{"command":"schema show","fields":{"operation_name":"experience record"}}`.
 A call that names a `workspace` runs, waits and reads its answer back there. Each wait
 and request it makes ends within its `deadline_seconds`.
 What needs a terminal is refused with the line to type: setup, the Host's start outside Codex on

@@ -680,6 +680,13 @@ def agent_answer_result(
                 **left,
             },
             "next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD",
+            "detail": worded(
+                "evidence_review.receipt.follow_task"
+                if task
+                else "evidence_review.receipt.read_book"
+                if book
+                else "evidence_review.receipt.continue_review"
+            ),
             # For the lead: the Task the answer started and the book it answered for, so the
             # work goes on from this answer and no earlier one is looked for.
             **(

@@ -240,7 +240,10 @@ def agent_bundle_refusal(
     elif code == "agent_bundle.seal_bound_exceeded":
         way = {"bounds": [dict(value) for value in bounds], "next_action": "TELL_YOUR_LEAD"}
     elif code == "agent_bundle.answer_settled":
-        way = {"next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD"}
+        way = {
+            "next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD",
+            "detail": worded("evidence_review.receipt.continue_review"),
+        }
     elif code.partition(":")[0] in PACKET_SELECTOR_CODES:
         way = {"next_action": "GIVE_THE_PACKETS_TASK_AND_UNIT"}
     else:

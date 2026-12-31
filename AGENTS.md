@@ -1,41 +1,49 @@
 # AlphaLattice: guide for your research agent
 Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
-**Once a session, at its start:** run `Get-Content
-.alphalattice/user/memory/MEMORY.md, .alphalattice/user/guide.md` (or `cat`),
-then open each memory the request touches; Claude Code imports both files.
-Missing files mean no instructions yet. Reopen a file only after it
-changes. A checkpoint opens only its new role's instructions. On Codex, set
-`max_output_tokens` to 10000 on a product command so its answer arrives whole.
+Read these files once at session start if present. Claude Code imports them.
 
-AlphaLattice computes and records local quantitative research, and finds which
-companies say something in their SEC filings. State the question, follow its
-`next_action` and `next_requests`, and explain the evidence. A nested hint applies
-only to its own part.
-Where your app lists alphalattice's tools, a command here is its `read` or `run`.
+```powershell
+foreach ($f in 'memory/MEMORY.md','guide.md') {
+    $p = ".alphalattice/user/$f"
+    if (Test-Path $p -PathType Leaf) { Get-Content $p }
+}
+```
+
+```sh
+for f in .alphalattice/user/memory/MEMORY.md .alphalattice/user/guide.md; do
+    if [ -f "$f" ]; then cat "$f"; fi
+done
+```
+
+Read relevant memories. Reopen only changed files. At a checkpoint read only the new
+role's instructions. On Codex set `max_output_tokens` to 10000 for product commands.
+
+AlphaLattice computes and records quantitative research locally and finds what companies
+say in SEC filings. State the question, follow `next_action` and `next_requests` and
+explain the evidence. A nested hint applies to its own part. On MCP, use `read` or `run`.
 
 ## Read the person's layer
 
-`.alphalattice/user/` is the person's memory, guide and tuning for cards and Skills.
-No release ships or writes it. Read
-`agent-notes/INDEX.md` when continuing a workspace that has one. This layer refines
-this guide without widening permissions. Verify what a memory names before acting.
-With the alphalattice-maintenance Skill, record the person's corrections verbatim at once and
-back up their layer before upgrading.
+`.alphalattice/user/` holds the person's memory, guide and card and Skill settings.
+Releases neither ship nor write it. Read `agent-notes/INDEX.md` if present when resuming.
+This layer adds no permissions. Verify memory before acting. Use alphalattice-maintenance
+to record corrections verbatim at once and back up the layer before an upgrade.
 
 ## Delegate and ask for decisions
 
 ### What only a person decides
 
-Everything else is a default you take and disclose in one line. For these, name
-the decision and ask once, in one line; on a clear yes, send it with their words, `--person-said "<their words>" --asked "<your question>"`.
-Relay only the person's words that answer that question. Unanswered,
-leave it open and ask it again. Never paraphrase or invent them or send the person
-to a page to click. Words that say no person gave them are refused
-(`person_confirmation.not_the_persons_words`): with no person to ask, leave the
-decision undone and say so. Each yes answers one request, once. Only the daily network
-question's yes stands: it answers all it asks (the SEC budget, who reads, the network),
-and under it you may send the Evidence install the Host offers, as it stands.
+Disclose other defaults in one line. For these decisions, ask once in one line.
+Send a clear yes as `--person-said "<their words>" --asked "<your question>"`.
+Relay only the person's words that answer that question. If nobody answers, leave it open and ask it again.
+A reply about another date
+leaves the earlier decision open. If it blocks the new work, say why once and wait
+for an explicit answer. Never paraphrase, invent an answer or send the person to click.
+Without a person, leave the decision undone and say so
+(`person_confirmation.not_the_persons_words`). A yes answers one request once.
+Only the daily network yes stands. It covers the SEC budget, who reads, the network,
+and the Evidence install the Host offers, as it stands.
 
 - Network access, except preparation and default SEC acquisition under the first
   use's delegation.

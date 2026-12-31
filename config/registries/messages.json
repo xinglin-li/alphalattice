@@ -7772,6 +7772,51 @@
         "zh-CN": "没有命令接受这样的调用。`next_requests` 中的 `search_docs` 调用会给出该命令的字段和一个示例。"
       }
     },
+    "local_client.call_form.detail": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The command cannot use the request as written. Its fields and a filled example are in `command_form`.",
+        "zh-CN": "当前请求不符合命令的调用要求。`command_form` 列出了可用字段和已填写的示例。"
+      }
+    },
+    "evidence_review.receipt.continue_review": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "If you are the specialist, return the receipt to your lead. If you are leading the review, resume it with `review continue`, using its existing goal and bundle directory.",
+        "zh-CN": "专门审阅人员请将回执交给负责人。若由你负责本次审阅，请使用已记录的目标和材料包目录运行 `review continue`，从当前进度继续。"
+      }
+    },
+    "evidence_review.receipt.follow_task": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "If you are the specialist, return the receipt to your lead. If you are leading the review, use the `task show` request in `next_requests.task` and follow its answer.",
+        "zh-CN": "专门审阅人员请将回执交给负责人。若由你负责本次审阅，请执行 `next_requests.task` 中的 `task show` 请求，并按返回结果继续。"
+      }
+    },
+    "evidence_review.receipt.read_book": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "If you are the specialist, return the receipt to your lead. If you are leading the review, use the `review request` in `next_requests.book` to continue with this book.",
+        "zh-CN": "专门审阅人员请将回执交给负责人。若由你负责本次审阅，请执行 `next_requests.book` 中的 `review request`，继续审阅该投资组合。"
+      }
+    },
+    "evidence_review.receipt.road_received": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The review received the answer. If you are the specialist, return the receipt to your lead. If you are leading the review, use `road run` in `next_requests.run` to continue this review.",
+        "zh-CN": "审阅流程已收到答复。专门审阅人员请将回执交给负责人。若由你负责本次审阅，请执行 `next_requests.run` 中的 `road run`，继续当前流程。"
+      }
+    },
     "research_experiment.one_document_required.detail": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",

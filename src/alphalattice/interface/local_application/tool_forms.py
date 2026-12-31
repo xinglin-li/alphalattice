@@ -15,6 +15,7 @@ from alphalattice.interface.local_application import answer_heads, answers
 from alphalattice.interface.local_application.cli_contract import command_table, join, shell
 from alphalattice.interface.local_application.cli_invocation import command_prefix
 from alphalattice.interface.local_application.cli_profile import ROOT_COMMANDS
+from alphalattice.interface.local_application.command_forms import COMMON_FIELDS
 from alphalattice.interface.local_application.questions import question_codes_for
 from alphalattice.interface.local_application.tool_lines import (
     call_named,
@@ -59,10 +60,6 @@ _RELAYED: Final = frozenset(
     }
 )
 """The options by which a line relays the person's answer; a call gives them as one document."""
-_ANY: Final = frozenset(
-    {"workspace", "view", "request_timeout", "goal", "list_next", "next_from", "notify"}
-)
-"""What any command takes, for how its line prints or where it goes; a call needs none of them."""
 
 
 def output_schema(operation: str | None) -> dict[str, Any]:
@@ -177,7 +174,7 @@ def described(name: str) -> dict[str, Any] | None:
     row = local_row(name)
     takes: dict[str, Any] = {}
     for field, one in fields_of(name).items():
-        if field in _ANY:
+        if field in COMMON_FIELDS:
             continue
         kind = (
             "true"

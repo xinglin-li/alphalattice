@@ -6,14 +6,18 @@ integration: both are made of the declaration files the product installs.
 from __future__ import annotations
 
 import json
+import time
+from contextlib import AbstractContextManager
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from alphalattice.interface.local_application import answer_heads, mcp_stdio, tool_forms, tool_lines
 from alphalattice.interface.local_application.answers import ANSWERS
-from alphalattice.interface.local_application.cli import read_line
+from alphalattice.interface.local_application.cli import main, read_line
 from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.portfolio_research import validate_request_document
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/tool_forms.py"
 
@@ -98,7 +102,7 @@ def test_an_answer_that_breaks_its_schema_goes_out_small_and_is_logged(
 
 
 @pytest.mark.proves("local_application.an_app_is_given_a_few_tools_that_say_what_they_give")
-def test_a_commands_own_words_give_its_fields_and_one_call() -> None:
+def test_a_commands_own_words_give_its_fields_and_one_call(tmp_path: Path) -> None:
     """What it takes, what comes back, who decides it and the call that sends it."""
     told = tool_forms.described("network set")
     assert told is not None
@@ -120,6 +124,62 @@ def test_a_commands_own_words_give_its_fields_and_one_call() -> None:
     assert alone is not None and alone["only_in_a_terminal"] == tool_lines.TERMINAL["serve"]
     assert alone["next_command"].endswith(" serve")
     assert answer_heads.HEADS  # the facts a headed answer's schema names
+    for host in ("codex", "claude-code"):
+        _answers_before_a_workspace_opens(host, tmp_path)
+
+
+def _answers_before_a_workspace_opens(host: str, tmp_path: Path) -> None:
+    def no_workspace(_path: Path) -> AbstractContextManager[None]:
+        pytest.fail("A command form must read only the shipped catalogue")
+
+    resources = mcp_stdio._Resources(tmp_path)
+
+    def run(arguments: list[str]) -> int:
+        def no_serve(*args: Any, **kwargs: Any) -> int:
+            pytest.fail("A command form must leave the Host stopped")
+
+        return main(arguments, serve=no_serve)
+
+    def ask(kind: str, command: str, fields: dict[str, Any]) -> dict[str, Any]:
+        reply = mcp_stdio._command_call(
+            kind,
+            {"command": command, "fields": fields},
+            None,
+            no_workspace,
+            line=run,
+            thread=None,
+            served=None,
+            arrived=time.monotonic(),
+            host=host,
+        )
+        result = mcp_stdio._tool_result(reply, resources, name=kind)
+        assert len(result.content[0].text.encode()) <= mcp_stdio._SUMMARY_BYTES
+        assert result.structured_content is not None
+        return result.structured_content
+
+    for kind in ("read", "run"):
+        wrong = ask(kind, "experience record", {"notes": "a path is not a document"})
+        assert wrong["failure_code"] == tool_lines.CALL_INVALID
+        assert not (wrong.get("next_requests") or {}).get("lookup")
+        form = wrong["command_form"]
+        example = form["example"]["fields"]
+        assert form["takes"]["review_note"]["type"] == "document"
+        validate_request_document(
+            {
+                **example,
+                "operation": "EXPERIENCE_RECORD",
+                "review_note": json.loads(example["review_note"]),
+            }
+        )
+    assert ask("read", "find my imaginary command", {})["next_requests"]["lookup"]
+    for command, fields in (
+        ("schema show", {"command": "experience record"}),
+        ("schema show experience record", {}),
+        ("schema show", {"operation_name": "experience record"}),
+    ):
+        answer = ask("read", command, fields)
+        assert answer.get("operation") == "SCHEMA", (command, fields, answer)
+        assert answer["data"]["operation"] == "EXPERIENCE_RECORD"
 
 
 @pytest.mark.proves("local_application.an_app_is_given_a_few_tools_that_say_what_they_give")

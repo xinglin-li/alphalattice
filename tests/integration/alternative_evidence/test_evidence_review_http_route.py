@@ -2084,6 +2084,7 @@ def test_a_specialists_receipt_names_its_tasks_state_so_a_wait_follows_it() -> N
             words = ("accepted", "t-1", lifecycle, "(exit 0)")  # an accepted answer
             assert all(word in admitted["message"] for word in words)  # never reads as pending
             assert admitted["next_requests"]["task"] == {"operation": "STATUS", "task_id": "t-1"}
+            assert "next_requests.task" in admitted["detail"]  # the lead's available step
         reused = agent_answer_result(
             role,
             {
@@ -2094,6 +2095,10 @@ def test_a_specialists_receipt_names_its_tasks_state_so_a_wait_follows_it() -> N
             },
         )
         assert "task_lifecycle" not in reused and outcome_of(reused) == "OK"
+        assert reused["next_requests"]["task"] == {"operation": "STATUS", "task_id": "t-0"}
+        assert "next_requests.task" in reused["detail"]
+        without_task = agent_answer_result(role, {"disposition": "REUSED_EXACT", "answer": answer})
+        assert "review continue" in without_task["detail"]
 
 
 def test_review_continue_carries_a_real_book_from_its_analyst_to_its_published_review(

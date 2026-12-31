@@ -107,11 +107,12 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.cli_invocation import cli_print as print
 from alphalattice.interface.local_application.cli_profile import AGENT_COMMANDS
 from alphalattice.interface.local_application.failure_codes import (
-    LocalResearchClientError as LocalResearchClientError,
-)
-from alphalattice.interface.local_application.failure_codes import (
+    DOCUMENT_REFUSALS,
     client_recovery_fields,
     host_contact_error,
+)
+from alphalattice.interface.local_application.failure_codes import (
+    LocalResearchClientError as LocalResearchClientError,
 )
 from alphalattice.interface.local_application.host_lookup import failure_with_hosts
 from alphalattice.interface.local_application.message_catalog import language_of
@@ -6411,6 +6412,7 @@ def run(
     args: argparse.Namespace,
     *,
     document_override: dict[str, Any] | Callable[[], dict[str, Any]] | None = None,
+    document_form: Callable[[], dict[str, Any]] | None = None,
     before_send: Callable[[dict[str, Any]], None] | None = None,
     after_send: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any] | None] | None = None,
 ) -> int:
@@ -6935,6 +6937,10 @@ def run(
             refusal = refusal._replace(
                 detail=f"{refusal.detail} {worded('local_client.first_use_resume_safe')}"
             )
+        form = document_form() if document_form is not None and code in DOCUMENT_REFUSALS else {}
+        detail = refusal.detail
+        if form:
+            detail = f"{detail} {worded('local_client.call_form.detail')}"
         failed_answer = envelope(
             operation=document.get("operation") or args.command,
             request=document,
@@ -6943,7 +6949,7 @@ def run(
             elapsed_seconds=time.perf_counter() - started,
             status="REFUSED",
             failure_code=code,
-            detail=refusal.detail,
+            detail=detail,
             next_action=refusal.next_action,
             next_requests=transport.pop("next_requests", None),
             next_commands=transport.pop("next_commands", error.next_commands),
@@ -6954,6 +6960,7 @@ def run(
             ),
             **client_recovery_fields(error),
             **transport,
+            **form,
         )
         if command_head is not None and _size(failed_answer) >= answer_budget():
             short = partial(short_references, unique=_unique_prefixes(Path(args.workspace)))

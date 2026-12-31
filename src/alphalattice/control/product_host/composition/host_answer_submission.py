@@ -454,6 +454,8 @@ def _road_received(self: Any, request: Any, bundle: Any) -> dict[str, object] | 
         "answer_status": "ACCEPTED",
         "agent_role": bundle.role,
         "next_action": "RETURN_THE_RECEIPT_TO_YOUR_LEAD",
+        "detail": worded("evidence_review.receipt.road_received"),
+        "next_requests": {"run": {"operation": "ROAD_RUN", "road_id": road_id}},
         "message": (
             "The review road received this answer and files it itself; tell your lead it is "
             "sent. Nothing more to send."

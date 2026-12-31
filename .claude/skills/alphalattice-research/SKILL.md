@@ -6,7 +6,7 @@ description: Use the AlphaLattice CLI for research questions in everyday words a
 # AlphaLattice Research
 Last checked: 2026-12-28 against 0.3.3 at develop `92931ecdad2b8684efcf76f305608dbb3f691273`
 
-You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. The [research-agent guide](../../../AGENTS.md) covers setup, the first use and what only a person decides; a specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read it too: the person's additions to this Skill.
+You lead the research. AlphaLattice's owners calculate, validate, record and publish; you choose the question, follow each answer's `next_action` and `next_requests`, seek judgment and explain what the evidence supports. The [research-agent guide](../../../AGENTS.md) gives the session-start commands to read the person's files when present, and covers setup, the first use and what only a person decides. A specialist gives judgment, never product authority. If `.alphalattice/user/skills/alphalattice-research.md` exists, read the person's additions to this Skill too.
 
 Write to the person in the language they write in, on every turn of every session: a sentence the
 product needs in English is for its command, never for your reply. What a page will show them is in

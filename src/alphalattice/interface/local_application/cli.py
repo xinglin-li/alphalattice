@@ -39,7 +39,7 @@ import re
 import sys
 import textwrap
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -58,7 +58,12 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     absolute_data_root,
     bundle_workspace_location,
 )
-from alphalattice.interface.local_application import answer_heads, call_span, cli_invocation
+from alphalattice.interface.local_application import (
+    answer_heads,
+    call_span,
+    cli_invocation,
+    command_forms,
+)
 from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
     BOUND_WORKSPACE,
@@ -120,6 +125,7 @@ from alphalattice.interface.local_application.cli_profile import (
     selected_command,
 )
 from alphalattice.interface.local_application.failure_codes import (
+    DOCUMENT_REFUSALS,
     LocalResearchClientError,
     OccupiedHost,
     WorkspaceAbsence,
@@ -319,6 +325,8 @@ class _Parser(argparse.ArgumentParser):
             repair = _repair(self, message)
         finally:
             _PARSED_CALL.reset(observation)
+        name = self.prog.removeprefix("alphalattice ")
+        form = _call_form(observed.command if observed is not None else name)
         # What the parser found, its usage and the help that answers it, in the envelope where
         # an agent reads (the review's F5); stderr keeps argparse's own lines.
         print(
@@ -330,7 +338,7 @@ class _Parser(argparse.ArgumentParser):
                     elapsed_seconds=0.0,
                     status="REFUSED",
                     failure_code=code,
-                    detail=refusal.detail,
+                    detail=_form_detail(refusal.detail, form),
                     next_action=refusal.next_action,
                     next_requests=repair.pop("next_requests", None),
                     next_commands={
@@ -344,6 +352,7 @@ class _Parser(argparse.ArgumentParser):
                         "help": f"{self.prog} --help",
                         **repair,
                     },
+                    **form,
                 ),
             )
         )
@@ -2191,7 +2200,11 @@ def _command_line(
             else:
                 args, extra = parser.parse_args(floor_numbers(arguments)), []
         except SystemExit as stopped:
-            if stopped.code and observed.command.partition(" ")[0] not in _NO_CALL:
+            if (
+                stopped.code
+                and observed.command.partition(" ")[0] not in _NO_CALL
+                and observed.command != "schema show"
+            ):
                 _begin_call(observed.command, observed.fields)
             raise
         finally:
@@ -2217,11 +2230,12 @@ def _command_line(
         READ_VIEW.set((args.view or "compact", source, summary_display))
         tags = tuple(f"option:{form}/{a.split('=')[0]}" for a in arguments if a.startswith("-"))
         SURFACE_USE.set((f"command:{form}", *tags))
-        if args.noun not in _NO_CALL:
+        named = cli_invocation.workspace(getattr(args, "workspace", None))
+        catalogue_only = form == "schema show" and named is None
+        if args.noun not in _NO_CALL and not catalogue_only:
             _begin_call(form, observed.fields, args)
         selected = getattr(args, "client_command", None)
         recovering_backup = selected == ("backup", "restore")
-        named = cli_invocation.workspace(getattr(args, "workspace", None))
         if named is not None and (selected == ("answer", "show") or selected in WORKSPACE_FREE):
             try:
                 _workspace(named)
@@ -2245,6 +2259,8 @@ def _command_line(
                 )
             except LocalResearchClientError as error:
                 return _refused(error, started, line=arguments)
+        if catalogue_only:
+            return _offline(args, started)
         if selected in WORKSPACE_FREE:
             return _unbind(args, started)
         if args.noun == "demo":
@@ -2655,6 +2671,23 @@ def _same_line(line: Sequence[str], stdin: str | None) -> str:
     return join(argv, quoting, native=True)
 
 
+def _call_form(name: str | None) -> dict[str, Any]:
+    if not name or name == "alphalattice":
+        return {}
+    parser = command_parser(frozenset({name.partition(" ")[0]}))
+    for command in command_parsers(parser):
+        if command.prog == f"{parser.prog} {name}":
+            fields = command_forms.fields_of(name, command)
+            return {"command_form": command_forms.command_form(name, fields, schema)}
+    return {}
+
+
+def _form_detail(detail: str, form: Mapping[str, Any]) -> str:
+    if not form:
+        return detail
+    return f"{detail} {worded('local_client.call_form.detail')}"
+
+
 def _refused(
     error: str | LocalResearchClientError,
     started: float,
@@ -2698,6 +2731,12 @@ def _refused(
         detail = detail.replace("{subject}", context["selected_workspace"], 1).replace(
             "{subject}", context["requested_workspace"], 1
         )
+    observed = _PARSED_CALL.get()
+    form = (
+        _call_form(observed.command if observed is not None else None)
+        if code in DOCUMENT_REFUSALS
+        else {}
+    )
     print(
         answer_json(
             envelope(
@@ -2707,11 +2746,12 @@ def _refused(
                 elapsed_seconds=time.perf_counter() - started,
                 status="REFUSED",
                 failure_code=code,
-                detail=detail,
+                detail=_form_detail(detail, form),
                 next_action=refusal.next_action,
                 next_commands=recovery.pop("next_commands", commands),
                 **recovery,
                 **holder,
+                **form,
                 **(
                     {"binding_context": context}
                     if context and isinstance(error, LocalResearchClientError)
@@ -3387,6 +3427,7 @@ def _command(
     return client.run(
         request,
         document_override=routed or _line_document(parser, args),
+        document_form=partial(_call_form, f"{args.noun} {getattr(args, 'verb', '')}".strip()),
         before_send=before,
         after_send=after,
     )
