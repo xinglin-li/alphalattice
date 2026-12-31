@@ -432,8 +432,7 @@ class _Asked:
     def reads_only(self, caller: OperationCaller) -> bool:
         """Whether who asks may send for nothing: the service's own run, or a session that only
         reads."""
-        provenance = REQUEST_PROVENANCE.get()
-        return caller == "SERVICE_AUTOMATION" or (provenance is not None and provenance.reads_only)
+        return reads_only(caller)
 
     def admitted(self, caller: OperationCaller) -> HistoricalHydrationProvider | str:
         """The source that may be asked now, or why none may: the service's own run or a session
@@ -446,6 +445,12 @@ class _Asked:
         if not fetches_locally(source) and not network_access(self.workspace, now=self.now).allowed:
             return "asked_names.network_not_allowed"
         return source
+
+
+def reads_only(caller: OperationCaller) -> bool:
+    """Whether this caller may read already-held data alone."""
+    provenance = REQUEST_PROVENANCE.get()
+    return caller == "SERVICE_AUTOMATION" or (provenance is not None and provenance.reads_only)
 
 
 def fetch_prices(

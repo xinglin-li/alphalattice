@@ -4,7 +4,9 @@ what it stands on and what it lacks."""
 
 from __future__ import annotations
 
+import ast
 import json
+import sys
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -1146,3 +1148,51 @@ def test_bounded_answers_name_where_a_conclusion_can_go_wrong(
             any("一" <= char <= "鿿" for char in row.get("detail", row.get("reason", "")))
             for row in messages
         ), case.name
+
+
+@pytest.mark.proves("product_host.questions_sent_together_are_all_answered")
+def test_a_tool_that_needs_a_part_of_a_package_waits_while_another_imports_it_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One thread runs a package's first lines, which import a part of it; a second asks for that
+    part by its own name. Python refuses one of the two, as it did when three questions were sent
+    together to a Host that had just started."""
+    (tmp_path / "ring").mkdir()
+    lines = "import time, ring_began", "ring_began.set()", "time.sleep(0.5)", "import ring.part"
+    (tmp_path / "ring/__init__.py").write_text("\n".join(lines), encoding="utf-8")
+    (tmp_path / "ring/part.py").write_text("WHOLE = True\n", encoding="utf-8")
+    began = Event()
+    monkeypatch.setitem(sys.modules, "ring_began", SimpleNamespace(set=began.set))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    monkeypatch.setitem(tool_calls._LIBRARIES, "look", ("ring",))
+    monkeypatch.setitem(tool_calls._LIBRARIES, "relate", ("ring.part",))
+
+    def ask(tool: str) -> str:
+        assert tool == "look" or began.wait(30)
+        return tool_calls._work_of(tool).__name__
+
+    try:
+        with ThreadPoolExecutor(2) as askers:
+            found = list(askers.map(ask, ("look", "relate")))
+        assert found == [f"alphalattice.tools.{tool}.work" for tool in ("look", "relate")]
+        assert sys.modules["ring"].part.WHOLE
+    finally:
+        for name in ("ring", "ring.part"):
+            sys.modules.pop(name, None)
+
+
+@pytest.mark.proves("product_host.questions_sent_together_are_all_answered")
+def test_every_library_a_tool_imports_late_is_named_with_it() -> None:
+    packages = ("scipy", "statsmodels", "sklearn", "pandas")
+    for folder in Path(work.__file__).parents[1].iterdir():
+        late = {
+            node.module or "" if isinstance(node, ast.ImportFrom) else node.names[0].name
+            for path in folder.glob("*.py")
+            for inner in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if isinstance(inner, ast.FunctionDef)
+            for node in ast.walk(inner)
+            if isinstance(node, ast.Import | ast.ImportFrom)
+        }
+        wanted = {one for one in late if one.partition(".")[0] in packages}
+        lacked = wanted - set(tool_calls._LIBRARIES.get(folder.name, ()))
+        assert not lacked, f"{folder.name} imports {lacked} late: name it in _LIBRARIES"

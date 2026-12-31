@@ -1,0 +1,52 @@
+apiVersion: v3.2.0
+kind: DataContract
+id: listing_issuer
+version: "1"
+status: active
+schema:
+  - name: listing_issuer
+    physicalType: table
+    dataGranularityDescription: One admitted issuer link for a listing.
+    description: A published relationship between an issuer and one of its listings or receipts.
+    properties:
+      - name: listing_id
+        logicalType: string
+        physicalType: UUID
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The listing identified by the published relationship.
+        customProperties:
+          - {property: identity, value: link}
+      - name: issuer_id
+        logicalType: string
+        physicalType: UUID
+        required: true
+        description: A stable identifier assigned to the issuer across its listings.
+        customProperties:
+          - {property: identity, value: link}
+      - name: instrument_figi
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The OpenFIGI identifier for this listing's instrument.
+      - name: evidence
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The published record linking the instruments to the issuer.
+      - name: observed_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: When this catalog admitted the relationship.
+        customProperties:
+          - {property: compared, value: false}
+    customProperties:
+      - {property: knownFrom, value: observed_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: observed_at}
+      - {property: source, value: issuer-register}
+slaProperties:
+  - {property: retention, value: forever}

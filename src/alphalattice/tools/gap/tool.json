@@ -109,6 +109,7 @@
   },
   "readers": [
     "courses",
+    "market_comparison",
     "pair_look"
   ],
   "shelf": {

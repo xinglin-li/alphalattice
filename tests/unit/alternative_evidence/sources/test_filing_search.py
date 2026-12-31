@@ -107,6 +107,29 @@ def test_a_company_that_said_it_before_is_not_there_for_the_first_time() -> None
 
 
 @pytest.mark.proves("alternative_evidence.a_first_time_is_judged_by_every_earlier_filing")
+def test_a_company_is_asked_about_under_its_earlier_numbers_too() -> None:
+    """ExxonMobil under a new number since July 2026: what it said before under the old one is its
+    own, and each filing is opened where it was filed."""
+    now, old = 2115436, 34088
+    said = filed(1, now), filed(2, 5), filed(3, old, day=date(2010, 5, 5))
+    found, refusal = run(
+        SmallSec(*said, filed(4, old, day=date(2026, 10, 5))),
+        begun(question(first_since=date(2001, 1, 1)), (now, 5)),
+    )
+    assert refusal is None
+    assert found.said_before.keys() == {cik(now)} and found.filings.keys() == {said[1].accession}
+    both, _ = run(SmallSec(*said, filed(4, old, day=date(2026, 10, 5))), begun(question(), (now,)))
+    assert len(both.filings) == 2 and both.done
+    [old_one] = [
+        one
+        for held in both.documents.values()
+        for one, _ in held.values()
+        if cik(old) in one.filers
+    ]
+    assert (both.filer(old_one.filers), both.company(old_one.filers)) == (cik(old), cik(now))
+
+
+@pytest.mark.proves("alternative_evidence.a_first_time_is_judged_by_every_earlier_filing")
 def test_an_earlier_press_release_counts_only_where_the_question_wants_them() -> None:
     """One rule for both spans: a page of releases that do not count is turned, so the company
     behind them that did say it in a filing's own text is still found."""

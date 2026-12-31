@@ -860,11 +860,11 @@ WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
             "session_after",
         ),
     ),
-    "ANALYZE_COMPARE": ("compare", ("courses",)),
+    "ANALYZE_COMPARE": ("compare", ("courses", "market_comparison")),
     "ANALYZE_FORETELL": ("foretell", ("courses", "said_ranges", "session_after", "keep")),
-    "ANALYZE_GAP": ("gap", ("courses", "pair_look")),
+    "ANALYZE_GAP": ("gap", ("courses", "market_comparison", "pair_look")),
     "ANALYZE_LOOK": ("look", ("book_now", "courses", "last_filings", "market_quote")),
-    "ANALYZE_RELATE": ("relate", ("courses",)),
+    "ANALYZE_RELATE": ("relate", ("courses", "market_comparison")),
 }
 """Each operation's folder and the Host's readers it is handed."""
 KEPT: Final[dict[str, str]] = {"BOOK_RISK": "update"}

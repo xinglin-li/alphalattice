@@ -29,6 +29,7 @@ from zoneinfo import ZoneInfo
 from pydantic import Field
 
 from ..contracts import AlternativeEvidenceContract
+from .issuer_numbers import numbers, since
 from .sec_edgar import SecOfficialResponse
 
 SEARCH_ADDRESS: Final = "https://efts.sec.gov/LATEST/search-index"
@@ -159,7 +160,8 @@ class FilingSearch(AlternativeEvidenceContract):
     search_id: UUID
     question: FilingQuestion
     companies: dict[str, tuple[str, ...]]
-    """The list's companies by CIK, each with its tickers; share classes are one company."""
+    """The list's companies by the CIK each has now, with its tickers; share classes are one
+    company, and what it filed under an earlier number is its own."""
     unnamed: tuple[str, ...] = ()
     """The list's tickers the SEC's registry gives no CIK."""
     asked_at: datetime
@@ -188,9 +190,13 @@ class FilingSearch(AlternativeEvidenceContract):
                 held[document.name] = (document, (*phrases, phrase))
         return found
 
+    def filer(self, ciks: Iterable[str]) -> str:
+        """The one of a filing's filers that is on the list, by the number it filed under."""
+        return next(cik for cik in ciks if not self.companies.keys().isdisjoint(since(cik)))
+
     def company(self, ciks: Iterable[str]) -> str:
-        """The one of a filing's filers that is on the list."""
-        return next(cik for cik in ciks if cik in self.companies)
+        """The company on the list that filed a filing, by the number it has now."""
+        return next(cik for cik in since(self.filer(ciks)) if cik in self.companies)
 
     @property
     def said_before(self) -> dict[str, FiledDocument]:
@@ -379,11 +385,12 @@ def _turn(search: FilingSearch, phrase: str, read: Read) -> FilingSearch:
     question, pages = search.question, search.pages.get(phrase)
     start = 0 if pages is None else pages.read
     first, last = question.filed_from, question.filed_to
-    url = address(question, search.companies, phrase, first=first, last=last, start=start)
+    asked = _asked(search.companies)
+    url = address(question, asked, phrase, first=first, last=last, start=start)
     total, at_least, documents = read_page(
         read(url, SEARCH_PAGE_BYTES).content,
         forms=question.forms,
-        ciks=frozenset(search.companies),
+        ciks=frozenset(asked),
         first=first,
         last=last,
     )
@@ -397,21 +404,29 @@ def _turn(search: FilingSearch, phrase: str, read: Read) -> FilingSearch:
     return read_on
 
 
+def _asked(companies: Iterable[str]) -> list[str]:
+    """Every number the companies file or have filed under."""
+    return [cik for company in companies for cik in numbers(company)]
+
+
 def _ask(
     question: FilingQuestion, roll: _Roll, phrase: str | None, first: date, last: date, read: Read
 ) -> _Roll:
     """Ask a roll's next page. With no phrase any document shows that its company filed."""
-    url = address(question, roll.left, phrase, first=first, last=last, start=roll.start)
+    asked = _asked(roll.left)
+    url = address(question, asked, phrase, first=first, last=last, start=roll.start)
     left = frozenset(roll.left)
     total, _, documents = read_page(
         read(url, SEARCH_PAGE_BYTES).content,
         forms=question.forms,
-        ciks=left,
+        ciks=frozenset(asked),
         first=first,
         last=last,
     )
     counted = (one for one in documents if phrase is None or question.counts(one))
-    settled = {cik: one for one in counted for cik in one.filers if cik in left}
+    settled = {
+        cik: one for one in counted for filer in one.filers for cik in since(filer) if cik in left
+    }
     return _Roll(
         answered={**roll.answered, **settled},
         left=tuple(cik for cik in roll.left if cik not in settled),
@@ -423,7 +438,7 @@ def _ask(
 
 def _accept(search: FilingSearch, accession: str, held: Held, read: Read) -> FilingSearch:
     document = next(iter(held.values()))[0]
-    url = archive(search.company(document.filers), accession, f"{accession}-index-headers.html")
+    url = archive(search.filer(document.filers), accession, f"{accession}-index-headers.html")
     when = accepted_at(read(url, HEADER_BYTES).content, accession)
     dated = {**search.accepted, accession: when}
     accepted: FilingSearch = search.model_copy(update={"accepted": dated})

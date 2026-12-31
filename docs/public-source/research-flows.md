@@ -267,6 +267,12 @@ is here already is not asked for again, and a later fetch brings the days that a
 missing. No list, strategy or daily update reads these companies. When one of your
 index lists takes such a company in, the prices you fetched stay in their own store, apart from the list's prices.
 
+For two shares in different markets, compare uses the first share's close in UTC
+and pairs it with the latest close of the second share already available at that cutoff.
+The answer shows the number of pairs and each listing's return in its own currency and
+in USD. Missing rates leave the affected USD values unavailable. H.10 noon rates are
+shown separately when the Federal Reserve has published them.
+
 Share prices are in today's shares and stand under today's symbol. `total_return` holds
 dividends. The `close` excludes them. Each return counts from `since`'s day: from that day's close, or from the last close before it when the day has none; a basis that runs open to open counts from the first open after it.
 An index list is known from the day your copy first saw

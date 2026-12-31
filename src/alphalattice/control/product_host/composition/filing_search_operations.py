@@ -216,10 +216,10 @@ def _phrases(search: sec.FilingSearch) -> list[dict[str, Any]]:
 
 def _filing(search: sec.FilingSearch, accession: str, held: sec.Held) -> dict[str, Any]:
     document = _chosen(held)
-    cik = search.company(document.filers)
+    cik, filer = search.company(document.filers), search.filer(document.filers)
     return {
         "accession": accession,
-        "company": document.filers[cik],
+        "company": document.filers[filer],
         "tickers": list(search.companies[cik]),
         "cik": cik,
         "form": document.form,
@@ -228,7 +228,7 @@ def _filing(search: sec.FilingSearch, accession: str, held: sec.Held) -> dict[st
         "accepted_at": search.accepted[accession].isoformat(),
         "phrases": sorted({phrase for _, said in held.values() for phrase in said}),
         "document": document.kind,
-        "link": sec.archive(cik, accession, document.name),
+        "link": sec.archive(filer, accession, document.name),
     }
 
 
@@ -251,7 +251,7 @@ def _found(search: sec.FilingSearch) -> dict[str, Any]:
             {
                 "tickers": list(search.companies[cik]),
                 "filed_on": one.filed_on.isoformat(),
-                "link": sec.archive(cik, one.accession, one.name),
+                "link": sec.archive(search.filer(one.filers), one.accession, one.name),
             }
             for cik, one in sorted(search.said_before.items())
         ],
@@ -274,7 +274,7 @@ def _found(search: sec.FilingSearch) -> dict[str, Any]:
         "left_out": left_out,
         "claim_limit": "The SEC's search finds words, not meanings: a company is on the list only "
         "for a sentence its filing holds. A company is read under the SEC number its ticker has "
-        "now, so filings from before a reorganization that changed the number are not seen, and a "
+        "now and the earlier ones the product knows; one of a small company may be missing, so a "
         "first time says nothing of one in nothing_filed_before. A model that reads a past span "
         "may know what followed.",
         "next_action": "OPEN_THE_FILINGS_THEN_NAME_THE_SENTENCES"
@@ -428,7 +428,7 @@ def _fetched(
     search: sec.FilingSearch, accession: str, held: sec.Held, source: SecEdgarSource
 ) -> str:
     document = _chosen(held)
-    url = sec.archive(search.company(document.filers), accession, document.name)
+    url = sec.archive(search.filer(document.filers), accession, document.name)
     answer = source.read(url, DEFAULT_SOURCE_DOCUMENT_BYTES)
     if answer.content_type not in {"text/html", "text/plain"}:
         raise ValueError("alternative_evidence.sec_filing_media_type_invalid")

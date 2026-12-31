@@ -376,11 +376,89 @@ def test_asked_quotes_follow_their_day_and_keep_their_source_basis(workspace: Pa
     )
     assert price is not None and price["rows"] == [
         ["600519.SS", "2026-08-05", 3.5, "CNY", "split_adjusted", None],
-        ["600519.SS", "2026-08-07", 3.5, "CNY", "split_adjusted", None],
+        ["600519.SS", "2026-08-07", 3.5, "CNY", "split_adjusted", 0.0],
         ["HKD=X", "2026-08-05", 3.5, "HKD", "indicative", None],
         ["HKD=X", "2026-08-06", 3.5, "HKD", "indicative", None],
         ["HKD=X", "2026-08-07", 3.5, "HKD", "indicative", None],
     ]
+
+
+@pytest.mark.proves("product_host.comparison_pairs_shares_on_utc_closes")
+@pytest.mark.parametrize(
+    ("names", "cutoff", "linked"),
+    [
+        (("7203.T", "GOOGL"), "2026-08-07T06:30:00+00:00", False),
+        (("0700.HK", "TCEHY"), "2026-08-07T08:00:00+00:00", True),
+    ],
+    ids=["tokyo-and-new-york", "tencent-share-and-receipt"],
+)
+def test_compare_uses_the_other_markets_last_close_and_an_exact_rate_day(
+    workspace: Path, names: tuple[str, str], cutoff: str, linked: bool
+) -> None:
+    """The Friday Asian cutoff pairs with Wednesday's U.S. close after a missing Thursday."""
+
+    class OverseasSource(Source):
+        def fetch_hydration(
+            self, *, listing_id: str, provider_symbol: str, start: date, end: date
+        ) -> HydrationEvidence:
+            currency, instrument, zone, first, last = {
+                "7203.T": ("JPY", "EQUITY", "Asia/Tokyo", 5, 7),
+                "GOOGL": ("USD", "EQUITY", "America/New_York", 4, 5),
+                "JPY=X": ("JPY", "CURRENCY", "Europe/London", 4, 5),
+                "0700.HK": ("HKD", "EQUITY", "Asia/Hong_Kong", 5, 7),
+                "TCEHY": ("USD", "EQUITY", "America/New_York", 4, 5),
+                "HKD=X": ("HKD", "CURRENCY", "Europe/London", 4, 6),
+            }[provider_symbol]
+            days = tuple(date(2026, 8, day) for day in range(first, last + 1))
+            closes = [100.0 + index for index in range(len(days))]
+            return HydrationEvidence(
+                daily_rows=tuple(
+                    {
+                        "session_date": day.isoformat(),
+                        "open": close,
+                        "high": close,
+                        "low": close,
+                        "close": close,
+                        "volume": 100,
+                        "split_ratio": 0.0,
+                        "cash_dividend": 0.0,
+                        "capital_gain": 0.0,
+                    }
+                    for day, close in zip(days, closes, strict=True)
+                ),
+                actions=(),
+                adjusted_closes=tuple(
+                    ProviderAdjustedClosePoint(listing_id, self.name, day, close)
+                    for day, close in zip(days, closes, strict=True)
+                ),
+                quote_unit=currency,
+                instrument_type=instrument,
+                quote_zone=zone,
+            )
+
+    host = _host(workspace, OverseasSource())
+    host.goals.clock = lambda: datetime(2026, 8, 8, 18, tzinfo=UTC)
+    host.execute = lambda request, caller: data_question.route(
+        WorkspaceOperationCall(host, request, caller)
+    )
+    request = PortfolioResearchOperationRequest(operation="ANALYZE_COMPARE", names=names)
+    answer = tool_calls.route(WorkspaceOperationCall(host, request, "HUMAN"))
+    assert answer["status"] == "ANALYZE_COMPARE", answer
+    asian, new_york = answer["subjects"]
+    assert asian["pairs"] == new_york["pairs"] == 3
+    assert asian["cutoff"] == cutoff
+    assert new_york["closed_at"] == "2026-08-05T20:00:00+00:00"
+    assert asian["native_return"] == pytest.approx(0.02)
+    assert asian["rate_checks"][-1]["day"] == "2026-08-06"
+    if linked:
+        assert asian["issuer_id"] == new_york["issuer_id"]
+        assert asian["issuer_id"]
+        assert asian["usd_return"] == pytest.approx(0.0)
+    else:
+        assert asian["issuer_id"] is None and new_york["issuer_id"] is None
+        assert asian["usd_return"] is None
+        assert asian["rate_checks"][-1]["yahoo_usd_per_unit"] is None
+    assert new_york["usd_return"] == new_york["native_return"]
 
 
 @pytest.mark.proves("product_host.a_questions_companies_bring_their_prices")

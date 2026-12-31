@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 
 from alphalattice.evidence.alternative_evidence.runtime import company_figures
+from alphalattice.evidence.alternative_evidence.sources import issuer_numbers
 from alphalattice.evidence.alternative_evidence.sources.figure_points import Point, points
 from alphalattice.evidence.alternative_evidence.sources.reported_figures import RULE
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import (
@@ -94,13 +95,13 @@ def ask(port: StorePort, statement: str) -> Any:
 def test_a_second_read_of_a_company_adds_nothing(port: StorePort) -> None:
     """AppLovin, its older reports named on the list's second page alone."""
     sec = Served()
-    first = company_figures.bring(port, sec, said, SHARE, ["1751008"])
+    first = company_figures.bring(port, sec, said, SHARE, "1751008")
     assert sec.asked == ["facts", "CIK0001751008", "CIK0001751008-submissions-001"]
     assert (first.figures, first.without_an_hour) == (34, 0)
     assert ask(port, "SELECT count(*) FROM filing_notice_versions") == (first.reports,)
     assert first.reports > 2
     assert "inventory" in first.lacking and "revenue" not in first.lacking
-    again = company_figures.bring(port, sec, said, SHARE, ["1751008"])
+    again = company_figures.bring(port, sec, said, SHARE, "1751008")
     assert (again.issuer_id, again.reports, again.figures) == (first.issuer_id, 0, 0)
 
 
@@ -141,7 +142,7 @@ def test_a_share_that_joins_is_bound_from_what_is_held(port: StorePort) -> None:
     none where nothing is held."""
     joins = {str(uuid.UUID(int=2)): date(2021, 3, 4)}
     assert not company_figures.bind_shares(port, joins, "1751008", at=READ)
-    first = company_figures.bring(port, Served(), said, SHARE, ["1751008"])
+    first = company_figures.bring(port, Served(), said, SHARE, "1751008")
     assert company_figures.bind_shares(port, joins, "1751008", at=READ)
     held = "SELECT list(DISTINCT CAST(issuer_id AS VARCHAR)), count(*) FROM issuer_binding_latest"
     assert ask(port, held) == ([first.issuer_id], 3)
@@ -166,12 +167,30 @@ def test_a_company_whose_reports_give_no_notice_is_read_whole_once(
 
 
 @pytest.mark.proves("alternative_evidence.a_company_is_brought_whole")
-def test_a_company_that_moved_to_a_new_number_is_brought_as_one(port: StorePort) -> None:
-    """Exxon under its new number and its old one: one company, each report once."""
-    brought = company_figures.bring(port, Served(), said, SHARE, ["2115436", "34088"])
+@pytest.mark.parametrize(
+    ("taken_over", "reports"),
+    [(date(2026, 7, 1), 4), (date(2026, 5, 2), 3)],
+    ids=["after its last report", "before it"],
+)
+def test_a_company_that_moved_to_a_new_number_is_brought_as_one(
+    port: StorePort, monkeypatch: pytest.MonkeyPatch, taken_over: date, reports: int
+) -> None:
+    """Exxon under its new number and its old one, up to the day it was taken over: one company,
+    each report once, also where an earlier release read it under the new one alone."""
+    monkeypatch.setattr(company_figures, "taken_over", lambda _cik: taken_over)
+    with monkeypatch.context() as earlier:
+        earlier.setattr(company_figures, "numbers", lambda cik: [cik])
+        alone = company_figures.keep_up(port, Served(), said, SHARE, "2115436")
+    brought = company_figures.keep_up(port, Served(), said, SHARE, "2115436")
+    assert (brought.issuer_id, brought.reports) == (alone.issuer_id, reports)
+    assert brought.figures
+    assert issuer_numbers.numbers("1730168")[1:] == ["0001649338", "0001441634"]  # two steps back
+    kept = Served()
+    company_figures.keep_up(port, kept, said, SHARE, "2115436")
+    assert "CIK0000034088" not in kept.asked
     counted = "SELECT count(DISTINCT issuer_id), count(DISTINCT accession), count(*)"
     held = ask(port, counted + " FROM filing_notice_latest")
-    assert held == (1, brought.reports, brought.reports)
+    assert held == (1, *[alone.reports + brought.reports] * 2)
     numbers = "SELECT list(value ORDER BY value) FROM issuer_binding_latest WHERE scheme = 'cik'"
     assert ask(port, numbers) == (["2115436", "34088"],)
 
@@ -188,7 +207,7 @@ def test_a_company_left_halfway_is_finished_by_the_next_read(
     with monkeypatch.context() as first:
         first.setattr(company_figures, "admit_figures", stop)
         with pytest.raises(KeyboardInterrupt):
-            company_figures.bring(port, Served(), said, SHARE, ["1751008"])
+            company_figures.bring(port, Served(), said, SHARE, "1751008")
     (reports,) = ask(port, "SELECT count(*) FROM filing_notice_versions")
     brought = company_figures.keep_up(port, Served(), said, SHARE, "1751008")
     assert reports > 0 and (brought.reports, brought.figures) == (0, 34)

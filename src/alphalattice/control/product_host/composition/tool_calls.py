@@ -16,6 +16,7 @@ from datetime import date
 from functools import partial
 from importlib import import_module
 from pathlib import Path
+from threading import Lock
 from types import MappingProxyType
 from typing import Any, Final
 from uuid import UUID
@@ -69,6 +70,7 @@ from .experience_read import kept_directions
 from .kept_forecasts import keep, said_ranges, session_after
 from .named_courses import (
     book_now,
+    compare_markets,
     courses,
     is_sector,
     last_filings,
@@ -90,6 +92,7 @@ READERS: Final[Mapping[str, Callable[..., Any]]] = MappingProxyType(
         "keep": keep,
         "last_filings": last_filings,
         "market_quote": market_quote,
+        "market_comparison": compare_markets,
         "price_history": price_history,
         "said_ranges": said_ranges,
         "session_after": session_after,
@@ -167,9 +170,28 @@ def keep_day(operations: Any, task: UUID) -> None:
         route(WorkspaceOperationCall(operations, request, "SERVICE_AUTOMATION"))
 
 
+_FITTED: Final = ("statsmodels.regression.linear_model", "statsmodels.stats.sandwich_covariance")
+_LIBRARIES: Final[dict[str, tuple[str, ...]]] = {
+    "book_risk": ("sklearn.decomposition",),
+    "compare": ("scipy.special",),
+    "gap": (*_FITTED, "statsmodels.tools", "statsmodels.tsa.stattools"),
+    "look": ("scipy.stats",),
+    "relate": _FITTED,
+    "table": (*_FITTED, "pandas"),
+}
+"""The statistics each tool's work imports when it first answers, so none waits for them all."""
+_FIRST: Final = Lock()
+
+
 def _work_of(tool: str) -> Any:
-    """What a tool's requests are answered by."""
-    return import_module(f"alphalattice.tools.{tool}.work")
+    """What a tool's requests are answered by. Its statistics are imported here, one request at a
+    time: while one thread runs a package's first lines (`scipy.stats`), another that asks for a
+    part of it by name is refused by the interpreter (`_DeadlockError`), as one of three questions
+    sent together to a Host that had just started was."""
+    with _FIRST:
+        for library in _LIBRARIES.get(tool, ()):
+            import_module(library)
+        return import_module(f"alphalattice.tools.{tool}.work")
 
 
 def _worked_out(
@@ -211,6 +233,10 @@ def _worked_out(
             readers["table_bars"] = partial(_barred, readers["table_bars"], ask, operations)
         if operation in FIGURES:
             brought = dict[str, Brought]()
+            if "market_comparison" in readers:
+                readers["market_comparison"] = partial(
+                    readers["market_comparison"], ask, caller=caller
+                )
             if "market_quote" in readers:
                 readers["market_quote"] = partial(
                     readers["market_quote"],
@@ -316,7 +342,7 @@ def _taken(
         one = brought.get(name)
         if one is not None and one.first is not None and one.symbol is not None:
             of = asked_market(one.symbol)
-            if of is not None and of.reach == "asked about":
+            if of is not None:
                 raise NotHeld(
                     "analysis.market_comparison_unavailable",
                     asked=name,

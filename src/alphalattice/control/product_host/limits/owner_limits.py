@@ -9,6 +9,7 @@ nothing is written and the person is asked again.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict
 from datetime import UTC, date, datetime
@@ -32,6 +33,7 @@ from alphalattice.foundation.data_layer.owner_limits import (
 )
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.issuers import listing_issuers
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.questions import (
@@ -127,7 +129,16 @@ def day_rules(
     sectors: Mapping[str, str] = {}
     if limits.largest_sector is not None:
         sectors = _sectors(market, running.ordered_listing_ids, day)
-    return DayRules(limits, _fall(bound, history, line.events), sectors)
+    issuers = (
+        listing_issuers(running.ordered_listing_ids) if limits.largest_name is not None else {}
+    )
+    peers = Counter(issuers.values())
+    return DayRules(
+        limits,
+        _fall(bound, history, line.events),
+        sectors,
+        {listing: issuer for listing, issuer in issuers.items() if peers[issuer] > 1},
+    )
 
 
 def _sectors(

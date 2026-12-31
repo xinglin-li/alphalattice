@@ -66,6 +66,8 @@ AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留�
 - 公告检索（`evidence search`）读取 SEC 自己的全文检索 `https://efts.sec.gov/LATEST/search-index`。地址中含有你问题的短语、日期和公司编号，并读取每份找到的公告的标题部分。`evidence quote` 最多读取其中 25 份。
 - 明确的 XBRL 请求使用 `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`。
 
+公司改设新的母公司或迁册后，会以新编号申报，更早的年份仍留在旧编号下。安装包附有[这类变更的清单](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/evidence/alternative_evidence/sources/issuer-successions.json)，逐条列明日期和 SEC 公告。公司的财务数据、报告和公告检索都按清单衔接：埃克森美孚 2026 年 7 月以前的年份仍归它自己。清单取自 SEC 代码表中最大的 1,500 家公司，未收录的变更会使该公司缺少更早的年份。每日公告审阅只读取现用编号。
+
 请求使用[项目声明的 SEC 联系方式](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/evidence/alternative_evidence/sources/sec-contact.json)。需要不同联系方式的运维人员，可将 `SEC_USER_AGENT` 设为含 `@` 的联系方式。
 
 向 SEC 的请求每秒最多发起五次，两次发起之间至少间隔 0.2 秒；该限速按每个主机计算，同一进程中的所有客户端共用。另外适用响应与尝试次数的上限、对 429 及服务器错误的延迟重试，以及允许路径的检查。

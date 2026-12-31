@@ -339,6 +339,7 @@ def make_owner_exception(cls: type[Exception]) -> tuple[Exception, str]:
         "problems": (),
         "app": "a-fixture-app",
         "addition": "{}",
+        "answer": {},
         "path": "settings.json",
     }
     for parameter in signature.parameters.values():

@@ -16,6 +16,10 @@ from importlib import import_module
 from pathlib import Path
 from typing import Any, TypedDict
 
+from alphalattice.evidence.alternative_evidence.sources.issuer_numbers import (
+    SUCCESSIONS,
+    numbers,
+)
 from alphalattice.kernel.config import maintainer_entry
 
 QUERY = """PREFIX wd: <http://www.wikidata.org/entity/>
@@ -41,6 +45,7 @@ READ_BY_EYE: dict[str, str | None] = {
     "0001326801": None,  # Meta Platforms: the product Facebook
     "0000092230": None,  # Truist: BB&T
     "0001437107": None,  # Warner Bros. Discovery: Discovery
+    "0001652044": None,  # Alphabet: Google, the company it took over from
     "0001466258": "特灵科技",  # Trane Technologies: Ingersoll Rand is another company now
     "0000896159": "安达保险",  # Chubb: the older Chubb it bought
     # The label is a name the company no longer has.
@@ -53,6 +58,7 @@ READ_BY_EYE: dict[str, str | None] = {
     "0001730168": "博通",  # Broadcom: Broadcom Limited
     "0001478242": "艾昆纬",  # IQVIA: Quintiles
     "0000101829": None,  # RTX: Raytheon Technologies
+    "0002041610": None,  # Paramount Skydance: Paramount Global
     "0000100517": "联合航空控股",  # United Airlines: United Continental
     "0001050446": None,  # Strategy: MicroStrategy
     "0001390777": "纽约梅隆银行",  # BNY: the older Bank of New York
@@ -103,6 +109,17 @@ def _name(label: Label, simplified: Callable[[str], str]) -> str:
     return short if len(HAN.findall(short)) >= 2 else value
 
 
+def followed(names: dict[str, str]) -> dict[str, str]:
+    """The names, with that of each company that files under a new number since: Wikidata may still
+    know it by an earlier one. One read by eye is as the reader left it."""
+    found = dict(names)
+    for cik in (one["cik"] for one in SUCCESSIONS):
+        known = [names[one] for one in numbers(cik) if one in names]
+        if known and cik not in READ_BY_EYE:
+            found[cik] = known[0]
+    return dict(sorted(found.items()))
+
+
 def build_names(
     result: dict[str, Any], simplified: Callable[[str], str]
 ) -> tuple[dict[str, str], list[dict[str, str]]]:
@@ -148,8 +165,7 @@ def build_names(
             names[cik] = first[1]
             omitted.extend({**label, "reason": "duplicate_name"} for label, _ in duplicates)
     names |= {cik: name for cik, name in READ_BY_EYE.items() if name is not None}
-    names = dict(sorted(names.items()))
-    return names, sorted(
+    return followed(names), sorted(
         omitted, key=lambda row: (row["cik"], row["item"], row["language"], row["label"])
     )
 

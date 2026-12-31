@@ -77,6 +77,23 @@ def bell(of: Market, session: date, which: Literal["open", "close"]) -> datetime
     return rung
 
 
+def prior_session_days(of: Market, moments: NDArray[np.datetime64]) -> NDArray[np.datetime64]:
+    """The last scheduled day that ended at local midnight by each UTC moment."""
+    import pandas as pd  # lazy: the vector of clocks uses the calendar's own date type.
+
+    local = pd.DatetimeIndex(moments, tz=UTC).tz_convert(of.zone).date
+    days = np.asarray(local, dtype="datetime64[D]")
+    first = session_of(of, day_starts(of, local[0]) - timedelta(microseconds=1))
+    available = sessions(of, first, local[-1])
+    return available[np.searchsorted(available, days) - 1]
+
+
+def close_times(of: Market, days: NDArray[np.datetime64]) -> NDArray[np.datetime64]:
+    """The exchange's UTC close for each dated bar, including its early closes."""
+    closes = _calendar(of).schedule["close"].reindex(days.astype("datetime64[ns]"))
+    return np.asarray(closes.to_numpy(dtype="datetime64[us]"))
+
+
 def session_end(of: Market, session: date) -> datetime:
     """The exchange close or the next local midnight, as the market declares."""
     if of.day_ends == "midnight":
@@ -86,9 +103,11 @@ def session_end(of: Market, session: date) -> datetime:
 
 __all__ = [
     "bell",
+    "close_times",
     "day_starts",
     "first_session",
     "next_day_starts",
+    "prior_session_days",
     "session_after",
     "session_end",
     "session_of",

@@ -778,6 +778,8 @@ def exercise_matrix(
                     probe.seam == "load_authoring_document"
                     and case.name in RETURNED_TASK_AUTHORITY_ERRORS
                 )
+                # Home shows an unreadable day with its way back, so its refusal is its answer.
+                or (probe.seam == "today" and case.name.endswith(".TodayUnreadable"))
             )
             assert status == (200 if owner_returned else expected_status), (
                 label,

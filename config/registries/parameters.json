@@ -1,5 +1,15 @@
 {
 "entries": {
+"src/alphalattice/foundation/market_data_ops/sources/h10_rates.py::_MAX_BYTES::1000000": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Bound the Board currency CSV to twice the observed size of the published ten-year package."
+},
+"src/alphalattice/foundation/market_data_ops/sources/h10_rates.py::_SOURCE::6": {
+"class": "EXECUTION",
+"count": 2,
+"description": "Limit the optional Federal Reserve check to six seconds for each connection and read."
+},
 "src/alphalattice/capabilities/knowledge/library_guides.py::_COMPACT_EXCERPT_LENGTH::260": {
 "class": "LIMIT",
 "count": 1,

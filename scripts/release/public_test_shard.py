@@ -8,11 +8,14 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import traceback
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
+from typing import NamedTuple
 from xml.etree import ElementTree as ET
 
 import _pytest
@@ -22,6 +25,7 @@ import pytest
 import pytest_timeout
 from _pytest.junitxml import bin_xml_escape, mangle_test_address
 from _pytest.pathlib import bestrelpath
+from pytest_split.algorithms import DurationBasedChunksAlgorithm
 
 # The shard's own clock, bound at import: a test that fakes time.monotonic or time.time on
 # the shared time module never reaches the events and deadlines a worker writes from its
@@ -36,6 +40,9 @@ HANG_SECONDS = 900
 HANG_GRACE = 60
 # Each failure keeps the file and line of its first and last traceback entries, never their text.
 TRACEBACK_LOCATIONS = 8
+# The largest shard's recorded time over the mean's, at most: past it the split is guessing.
+LARGEST_SHARE = 1.3
+COLLECTED = "PUBLIC_SHARES_COLLECTED"
 _PYTEST_DIRS = (Path(_pytest.__file__).parent, Path(pluggy.__file__).parent)
 
 
@@ -55,6 +62,12 @@ def pytest_collection_modifyitems(items):
             if key != "speed_budget_seconds"
         ]
     return result
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_finish(session):
+    if path := os.environ.get(COLLECTED):  # the plan asks what the shards will share out
+        Path(path).write_text(json.dumps([item.nodeid for item in session.items]), "utf-8")
 
 
 def _event(kind, **fields):
@@ -430,6 +443,19 @@ def _process_alive(pid):
         return False
 
 
+PYTEST = (sys.executable, "-m", "pytest", "-p", "public_test_shard")
+
+
+def _plugin_environment(diagnostics):
+    """The environment of a pytest that loads this file as its plugin."""
+    path = filter(None, (str(Path(__file__).resolve().parent), os.environ.get("PYTHONPATH")))
+    return {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(path),
+        "PYTEST_WORKER_DIAGNOSTICS": str(diagnostics),
+    }
+
+
 def run_shard(args, junit, diagnostics, budget):
     """Run pytest in its own process tree and finish a stalled shard as a named red."""
     from alphalattice.capabilities.domain_contracts import spawn, waits
@@ -438,21 +464,8 @@ def run_shard(args, junit, diagnostics, budget):
     cutoff = began + (waits.bound(budget, ceiling=55 * 60) if budget > 0 else 0)
     watch = ShardWatch(began)
     diagnostics.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ)
-    env["PYTHONPATH"] = os.pathsep.join(
-        filter(None, (str(Path(__file__).resolve().parent), env.get("PYTHONPATH")))
-    )
-    env["PYTEST_WORKER_DIAGNOSTICS"] = str(diagnostics)
-    command = [
-        sys.executable,
-        "-m",
-        "pytest",
-        "-p",
-        "public_test_shard",
-        *args,
-        "--junitxml",
-        str(junit),
-    ]
+    env = _plugin_environment(diagnostics)
+    command = [*PYTEST, *args, "--junitxml", str(junit)]
     reason = "public shard deadline: pytest startup"
     code = 1
     if cutoff > began:
@@ -500,15 +513,85 @@ def run_shard(args, junit, diagnostics, budget):
     return code
 
 
+class Share(NamedTuple):
+    """What one shard is given: the seconds the split expects of it, those of them a run really
+    recorded, and its tests with no recorded time, each expected to take the average."""
+
+    expected: float
+    recorded: float
+    unknown: int
+
+
+def shares(nodes, durations, splits):
+    """The shares pytest-split cuts ``nodes`` into, in their collected order."""
+    items = [SimpleNamespace(nodeid=node) for node in nodes]
+    return [
+        Share(
+            group.duration,
+            sum(durations.get(item.nodeid, 0.0) for item in group.selected),
+            sum(item.nodeid not in durations for item in group.selected),
+        )
+        for group in DurationBasedChunksAlgorithm()(splits, items, durations)
+    ]
+
+
+def uneven(given):
+    """The largest share's recorded time over the mean's, when it passes ``LARGEST_SHARE``. The
+    split evens out its own expectation, whatever it knows: only recorded time can show that the
+    file no longer tells the tests apart."""
+    recorded = [share.recorded for share in given]
+    ratio = max(recorded) * len(recorded) / sum(recorded) if any(recorded) else math.inf
+    return ratio if ratio > LARGEST_SHARE else None
+
+
+def plan_shares(args, durations, splits, workers):
+    """Collect what the shards will run and print each one's minutes; 1 when they are uneven."""
+    from alphalattice.capabilities.domain_contracts import spawn
+
+    with tempfile.TemporaryDirectory() as scratch:
+        collected = Path(scratch) / "nodes.json"
+        env = _plugin_environment(Path(scratch)) | {COLLECTED: str(collected)}
+        command = [*PYTEST, *args, "--collect-only", "-qq"]
+        code = spawn.run(command, env=env, stdin=subprocess.DEVNULL, timeout=600).returncode
+        if code or not collected.is_file():
+            print(f"public_shares.uncollected: pytest exited {code}; its own words are above")
+            return 1
+        nodes = json.loads(collected.read_text(encoding="utf-8"))
+    given = shares(nodes, json.loads(durations.read_text(encoding="utf-8")), splits)
+    for number, share in enumerate(given, 1):
+        print(
+            f"shard {number}: {share.expected / 60 / workers:.1f} minutes expected on {workers} "
+            f"workers, {share.recorded / 60 / workers:.1f} of them recorded; "
+            f"{share.unknown} tests have no recorded time"
+        )
+    if (ratio := uneven(given)) is None:
+        return 0
+    print(
+        f"public_shares.uneven: the largest shard holds {ratio:.2f} times the mean of the recorded "
+        f"time, over {LARGEST_SHARE}. {durations.name} is out of date: make it again from the "
+        "last green run's Windows JUnit artifacts with scripts/release/test_durations.py"
+    )
+    return 1
+
+
 def main():
     """Read the job's absolute cutoff and forward the agreed pytest arguments."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--junit", required=True, type=Path)
-    parser.add_argument("--budget", required=True, type=float)
+    parser.add_argument("--junit", type=Path)
+    parser.add_argument("--budget", type=float)
+    parser.add_argument("--shares", type=int, help="run nothing: print this many shards' minutes")
+    parser.add_argument("--workers", type=int, default=4, help="with --shares: a shard's workers")
+    parser.add_argument("--durations", type=Path, default=Path(".test_durations"))
     parser.add_argument("pytest_args", nargs=argparse.REMAINDER)
     arguments = parser.parse_args()
+    args = arguments.pytest_args
+    args = args[1:] if args[:1] == ["--"] else args
+    if arguments.shares:
+        return plan_shares(args, arguments.durations, arguments.shares, arguments.workers)
+    if arguments.junit is None or arguments.budget is None:
+        parser.error("a shard's run needs --junit and --budget")
     return run_shard(
-        arguments.pytest_args[1:] if arguments.pytest_args[:1] == ["--"] else arguments.pytest_args,
+        args,
         arguments.junit.resolve(),
         Path(os.environ["PYTEST_WORKER_DIAGNOSTICS"]).resolve(),
         arguments.budget,

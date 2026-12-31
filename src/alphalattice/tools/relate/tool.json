@@ -90,7 +90,8 @@
     }
   },
   "readers": [
-    "courses"
+    "courses",
+    "market_comparison"
   ],
   "listed": "Use for the correlation and beta of a stock or fund with the market, an index or another, and whether it changed.",
   "shelf": {

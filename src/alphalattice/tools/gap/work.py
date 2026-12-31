@@ -4,14 +4,19 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from math import isfinite, log
 
 import numpy as np
 from numpy.typing import NDArray
 
-from alphalattice.protocols.plugin_contract.readers import Course, NotHeld
+from alphalattice.protocols.plugin_contract import tool as tool_contract
+from alphalattice.protocols.plugin_contract.readers import (
+    Course,
+    MatchedShare,
+    NotHeld,
+)
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subject, Told
 
 type FloatArray = NDArray[np.float64]
@@ -168,20 +173,62 @@ def answer(
     say: Say,
     courses: Callable[..., tuple[Course, ...]],
     pair_look: Callable[[tuple[str, str]], int],
+    market_comparison: tool_contract.MarketComparisonReader | None = None,
 ) -> Told:
     """Whether a gap closes and how the original ratio held in the later years."""
     asked = tuple(name.strip() for name in pair)
     _check_names(asked)
+    if (
+        market_comparison is not None
+        and (aligned := market_comparison(asked, whole_history=True)) is not None
+    ):
+        first, second = aligned.shares
+        looks = pair_look((first.name, second.name))
+        synopsis = tool_contract.market_comparison_answer(aligned, say, statistic="gap_usd")
+        try:
+            prices = _covered_prices(aligned.shares, aligned.sessions, aligned.usd_worth)
+            study = _gap_study(aligned.shares, prices, asked[1], looks, say)
+        except NotHeld as error:
+            return replace(
+                synopsis,
+                lacks=(
+                    Lack(
+                        first.name,
+                        "gap_now",
+                        say("cross_market_gap_needed"),
+                        int(error.said.get("has", 0)),
+                        why=str(error),
+                    ),
+                ),
+            )
+        return replace(
+            study,
+            sentence=f"{synopsis.sentence} {study.sentence}",
+            subjects=tuple(
+                replace(subject, facts=subject.facts | paired.facts)
+                for subject, paired in zip(study.subjects, synopsis.subjects, strict=True)
+            ),
+        )
     found = courses(asked, every=True)
     if len(found) != 2 or (found[0].listing and found[0].listing == found[1].listing):
         raise NotHeld("analysis.gap_same_name", asked=asked[1])
     looks = pair_look((found[0].name, found[1].name))
-    days, log_prices, places, omitted = _common_prices(found)
+    return _gap_study(found, _common_prices(found), asked[1], looks, say)
+
+
+def _gap_study(
+    found: Sequence[Course | MatchedShare],
+    prices: tuple[NDArray[np.datetime64], FloatArray, Places, int],
+    second_name: str,
+    looks: int,
+    say: Say,
+) -> Told:
+    days, log_prices, places, omitted = prices
     middle = len(days) // 2
     try:
         model = fit(log_prices[:middle], places[:middle])
     except _CoincidentPrices as error:
-        raise NotHeld("analysis.gap_coincident", asked=asked[1]) from error
+        raise NotHeld("analysis.gap_coincident", asked=second_name) from error
     later = replay(model, log_prices[middle:], places[middle:])
     return _told(found, days, middle, omitted, looks, model, later, say)
 
@@ -209,6 +256,13 @@ def _common_prices(
         first.sessions, second.sessions, assume_unique=True, return_indices=True
     )
     prices = np.column_stack((first.worth[one, 0], second.worth[two, 0]))
+    return _covered_prices(found, all_days, prices)
+
+
+def _covered_prices(
+    found: Sequence[Course | MatchedShare], all_days: NDArray[np.datetime64], prices: FloatArray
+) -> tuple[NDArray[np.datetime64], FloatArray, Places, int]:
+    """Keep the complete observations needed by the pair's fit."""
     priced = np.isfinite(prices) & (prices > 0.0)
     for column, course in enumerate(found):
         known = prices[:, column][priced[:, column]]
@@ -236,7 +290,7 @@ def _stale(prices: FloatArray) -> NDArray[np.bool_]:
 
 
 def _told(
-    found: tuple[Course, ...],
+    found: Sequence[Course | MatchedShare],
     days: NDArray[np.datetime64],
     middle: int,
     omitted: int,

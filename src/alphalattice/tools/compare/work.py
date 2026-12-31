@@ -19,6 +19,7 @@ from alphalattice.capabilities.portfolio_backtesting.metrics import (
 from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead
+from alphalattice.protocols.plugin_contract import tool as tool_contract
 from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, Together, together
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subject, Told
 
@@ -39,6 +40,7 @@ def answer(
     say: Say,
     courses: Callable[..., tuple[Course, ...]],
     since: str | None = None,
+    market_comparison: tool_contract.MarketComparisonReader | None = None,
 ) -> Told:
     """Each thing named beside the first: what each came to, over the days every other tool takes,
     and whether luck alone makes the difference, which takes all the days they share.
@@ -50,6 +52,11 @@ def answer(
         since: The day to count all of it from, at its close; where left out, the returns are of the
             last 252 sessions and the leads of every day all of them have.
     """
+    if (
+        market_comparison is not None
+        and (aligned := market_comparison(names, since=since)) is not None
+    ):
+        return tool_contract.market_comparison_answer(aligned, say)
     found = [*{one.name: one for one in courses(names, every=True)}.values()]
     if len(found) < 2:
         raise NotHeld("analysis.another_name_needed", asked=found[0].name)

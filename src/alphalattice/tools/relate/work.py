@@ -13,6 +13,7 @@ from numpy.typing import NDArray
 
 from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
 from alphalattice.capabilities.validation.slopes import slopes_over_time
+from alphalattice.protocols.plugin_contract import tool as tool_contract
 from alphalattice.protocols.plugin_contract.readers import Course, NotHeld, Together, together
 from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Say, Subject, Told
 
@@ -37,6 +38,7 @@ def answer(
     say: Say,
     courses: Callable[..., tuple[Course, ...]],
     since: str | None = None,
+    market_comparison: tool_contract.MarketComparisonReader | None = None,
 ) -> Told:
     """The first thing named on the market, on its Sector without itself and on the others named.
 
@@ -46,6 +48,11 @@ def answer(
         courses: What a dollar in each came to, and in SPY and its Sector beside them.
         since: The day to count from, at its close; the last 252 sessions where left out.
     """
+    if (
+        market_comparison is not None
+        and (aligned := market_comparison(names, since=since)) is not None
+    ):
+        return tool_contract.market_comparison_answer(aligned, say, statistic="correlation")
     asked, *found = {one.name: one for one in courses(names, every=True, beside=True)}.values()
     index = next((one.name for one in (asked, *found) if one.kind == "INDEX"), None)
     ours = {index: 0, f"sector:{asked.sector}": 1}

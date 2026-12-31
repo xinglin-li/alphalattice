@@ -44,6 +44,48 @@ class MarketQuote:
 
 
 @dataclass(frozen=True, slots=True)
+class CurrencyMark:
+    """One exact FX day in USD per native unit, checked independently against H.10."""
+
+    day: date
+    yahoo_usd_per_unit: float | None
+    h10_usd_per_unit: float | None
+    relative_difference: float | None
+    h10_source: str
+
+
+@dataclass(frozen=True, slots=True)
+class MatchedShare:
+    """One listing's returns over the same pair cutoffs, in local money and in USD."""
+
+    name: str
+    title: str
+    market: str
+    currency: str
+    closed_at: datetime
+    native_return: float
+    usd_return: float | None
+    usd_close: float | None
+    issuer_id: str | None
+    rate_checks: tuple[CurrencyMark, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class MarketComparison:
+    """The two listings' observation window, on the first listing's UTC close clock."""
+
+    first_cutoff: datetime
+    cutoff: datetime
+    pairs: int
+    shares: tuple[MatchedShare, MatchedShare]
+    correlation: float | None
+    gap_usd: float | None
+    sessions: NDArray[np.datetime64]
+    usd_worth: NDArray[np.float64]
+    """The paired return series, with both legs advanced and only dated USD marks."""
+
+
+@dataclass(frozen=True, slots=True)
 class KeptDirection:
     """One of `kept_directions()`, the newest first: what the person said of how research should
     go, those they took back included."""

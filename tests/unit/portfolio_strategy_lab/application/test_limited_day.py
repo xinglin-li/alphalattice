@@ -68,6 +68,26 @@ CASES: Final[dict[str, tuple[DayRules, dict[str, Any], tuple[float, ...], tuple[
         (0.4, 0.3, 0.3, 0.0),
         ("largest_name",),
     ),
+    "two-listings-use-one-issuer-limit": (
+        DayRules(
+            OwnerLimits(largest_name=0.4), issuers={"chip-a": "one-issuer", "chip-b": "one-issuer"}
+        ),
+        {"held": (0.0, 0.0, 0.0, 0.0), "asked": (0.35, 0.35, 0.3, 0.0)},
+        (0.2, 0.2, 0.3, 0.0),
+        ("largest_name",),
+    ),
+    "a-closed-listing-still-counts-against-its-receipt": (
+        DayRules(
+            OwnerLimits(largest_name=0.4), issuers={"chip-a": "one-issuer", "chip-b": "one-issuer"}
+        ),
+        {
+            "held": (0.3, 0.0, 0.0, 0.0),
+            "asked": (0.0, 0.3, 0.3, 0.0),
+            "available": (False, True, True, True),
+        },
+        (0.0, 0.1, 0.3, 0.0),
+        ("largest_name",),
+    ),
     "what-nobody-has-room-for-stays-cash": (
         _rules(largest_name=0.2),
         {"held": (0.0, 0.0, 0.0, 0.0), "asked": (0.5, 0.3, 0.2, 0.0)},
@@ -179,6 +199,7 @@ def test_a_day_that_meets_no_limit_is_the_strategys_own_to_the_bit() -> None:
     kept, sealed = _held(_rules(largest_name=0.9, traded_a_day=0.9), (0.1, 0.2, 0.3, 0.0), asked)
     assert kept.target.tobytes() == np.array(asked).tobytes()
     assert (kept.steps, sealed.changed, sealed.past) == ((), (), ())
+    assert "issuers" not in KEPT.dump_python(sealed, mode="json")
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_limited_day_says_what_changed")

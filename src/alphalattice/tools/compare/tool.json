@@ -78,7 +78,8 @@
     }
   },
   "readers": [
-    "courses"
+    "courses",
+    "market_comparison"
   ],
   "listed": "Use to compare stocks, funds or indexes: which had the better return, and whether the difference is real.",
   "shelf": {

@@ -8,6 +8,7 @@ from typing import NamedTuple, Protocol
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.web import LocalWebError
 
@@ -120,5 +121,5 @@ def read_workbench_today(operations: _Days, query: Mapping[str, list[str]]) -> d
     asked, language = dated(query), language_of(query)
     try:
         return operations.today(asked["day"], language, book=asked["book"], update=asked["update"])
-    except TodayUnreadable as error:
-        return error.answer
+    except TodayUnreadable as error:  # with what to do next, as any refusal says it
+        return {**refusal_words(str(error)), **error.answer}

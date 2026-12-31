@@ -3247,7 +3247,8 @@
     "data_layer.moved_documents_are_proved_against_their_folder": {
       "description": "A document that was left out or changed on its way to the log would be found out only once its file is gone.",
       "owner": "alphalattice.foundation.data_layer",
-      "layer": "unit",
+      "layer": "integration",
+      "lower_layer": "This proof compares Arrow tables through a real DuckDB connection, which the unit layer does not permit.",
       "seconds": 1
     },
     "data_layer.native_events_split_an_agents_gap": {
@@ -7446,6 +7447,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.cross_market_asof_uses_utc": {
+      "description": "The SQL ASOF join reads only the other market's last close at the anchor's UTC cutoff and currency conversion uses the exact eligible rate date.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "lower_layer": "The query must run against DuckDB to prove its timestamp inequality and row order.",
+      "seconds": 2
+    },
     "market_data_ops.daily_provider_conformance": {
       "description": "Every daily market-data provider, the yfinance adapter and each shared fake, answers bars, actions and adjusted closes in the port's shape: exactly the requested symbols, every field finite, inside the window, ascending and split-sound.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -7471,6 +7479,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.h10_rates_keep_their_date_and_currency": {
+      "description": "The independent H.10 check normalizes quote direction and leaves a missing reference day empty.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
+    },
     "market_data_ops.history_download_refills_under_the_provider_limit": {
       "description": "History downloads refill around slow calls, halve the next width on a provider limit, and leave other listings eligible when one listing fails.",
       "lower_layer": "The next attempt reads the width and failed listing states from the actual onboarding store.",
@@ -7483,6 +7497,12 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "contract",
       "seconds": 10
+    },
+    "market_data_ops.issuer_links_follow_published_instruments": {
+      "description": "Only the published cross-listing instruments share an issuer, with no alias reuse after the evidence date.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.maintenance_reuse_stops_at_a_writer_change": {
       "description": "Maintenance checks a committed revision again only when the writer advances it.",
@@ -7934,6 +7954,13 @@
       "layer": "integration",
       "seconds": 2,
       "lower_layer": "The check reads the shipped guide files for both agent hosts against the tracked project version."
+    },
+    "pipeline.an_uneven_public_split_is_refused": {
+      "description": "If the public tests' kept times fell behind the tests, one shard would take most of the run, and a slow runner would fail a release by the clock.",
+      "owner": "devtools.pipeline",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The shares are cut by pytest-split itself, on the release script as the public job loads it, which the unit tests cannot import."
     },
     "pipeline.code_health_reports_every_row": {
       "description": "The daily code-health report reads sizes, boundaries, growers, dead code, dependencies and complexity from the tree, reuses an unchanged tree's rows, and reads a failed row as unmeasured, never zero.",
@@ -10363,6 +10390,13 @@
       "seconds": 5,
       "lower_layer": "The owner's rebuild reads the copy's real descriptors and the Host's opener holds a real data root; the unit layer cannot hold them."
     },
+    "product_host.comparison_pairs_shares_on_utc_closes": {
+      "description": "A Host compares two markets by observable closes and leaves a missing currency rate empty.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "This proves the operation reader over persisted price and rate histories rather than isolated alignment.",
+      "seconds": 12
+    },
     "product_host.copies_read_back_every_carried_result": {
       "description": "A published Portfolio path's copy and restored backup read back every carried result and sealed Evidence snapshot ALL EQUAL on a new data root.",
       "owner": "alphalattice.control.product_host",
@@ -10656,6 +10690,13 @@
       "layer": "integration",
       "seconds": 18,
       "lower_layer": "The proof reads a real workspace's store, Feature rows and world; the unit layer's contract refuses its database."
+    },
+    "product_host.questions_sent_together_are_all_answered": {
+      "description": "If two questions sent together to a new Host met inside one circle of a statistics package's imports, one would be refused for a reason no person or agent can mend.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "The Host's composition finds a tool's work and imports its libraries; a unit test may import neither."
     },
     "product_host.removed_workspace_backups_go_after_their_grace": {
       "description": "A live workspace keeps its backups, a removed one through thirty days, and after them they go with a receipt.",

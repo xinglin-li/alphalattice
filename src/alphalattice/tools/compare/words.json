@@ -1,4 +1,17 @@
 {
+  "cross_market_span": {
+    "en": "{count} pairs through {cutoff} UTC. {one} {other} These closes follow different local clocks, so same-date moves are not simultaneous.",
+    "zh": "截至 UTC {cutoff}，共配对 {count} 组收盘价。{one} {other} 两地收盘时间不同，同一日期的涨跌不能视为同时发生。",
+    "never_one": "A paired comparison requires at least two close pairs."
+  },
+  "cross_market_return": {
+    "en": "{name} returned {local} in {currency} and {usd} in USD.",
+    "zh": "{name} 的{currency}收益为 {local}，美元收益为 {usd}。"
+  },
+  "cross_market_fx_missing": {
+    "en": "an unavailable return because a dated rate is missing",
+    "zh": "缺少当日汇率，无法计算"
+  },
   "over": {
     "en": "{first} to {last}, {days} sessions: {came}. {led}.",
     "zh": "{first} 至 {last}，共 {days} 个交易日：{came}。{led}。",

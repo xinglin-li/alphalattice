@@ -6,8 +6,8 @@ the owner an opened company's page reads them from."""
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import replace
-from datetime import date
+from dataclasses import dataclass, replace
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, cast
 from uuid import UUID
 
@@ -25,8 +25,12 @@ from alphalattice.control.product_host.composition.data_question import (
     INDEX,
     SECTOR,
     STRATEGY,
+    Brought,
+    _symbol,
     asked_names,
     is_company,
+    needed,
+    reads_only,
 )
 from alphalattice.control.product_host.composition.day_facts import (
     book_cost,
@@ -40,6 +44,7 @@ from alphalattice.control.product_host.composition.day_facts import (
     worth_at_opens,
 )
 from alphalattice.control.product_host.composition.record_operations import spoken
+from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.register_asked import (
     Company,
@@ -47,13 +52,21 @@ from alphalattice.foundation.data_layer.register_asked import (
     quoted,
     trading_as,
 )
+from alphalattice.foundation.market_data_ops.publication.cross_market import (
+    ClosePairs,
+    close_pairs,
+    rate_on,
+)
+from alphalattice.foundation.market_data_ops.sources.h10_rates import H10_PAGE, RateKey, h10_rates
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
 )
+from alphalattice.foundation.market_data_ops.storage.issuers import listing_issuers
 from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market
 from alphalattice.interface.local_application.company_page import sector_word
 from alphalattice.interface.local_application.person_report import Language
+from alphalattice.interface.local_application.portfolio_research import OperationCaller
 from alphalattice.interface.local_application.strategy_page import strategy_name
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
@@ -62,7 +75,16 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     PortfolioUpdatePublication,
     portfolio_update_positions,
 )
-from alphalattice.protocols.plugin_contract.readers import BookNow, Course, Filing, NotHeld
+from alphalattice.markets import Market, asked_market, market
+from alphalattice.protocols.plugin_contract.readers import (
+    BookNow,
+    Course,
+    CurrencyMark,
+    Filing,
+    MarketComparison,
+    MatchedShare,
+    NotHeld,
+)
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.portfolio_operations_core import (
@@ -76,6 +98,7 @@ _FILINGS: Final = 3
 _LANGUAGES: Final[tuple[Language, ...]] = ("en", "zh")
 
 type Floats = NDArray[np.float64]
+type Days = NDArray[np.datetime64]
 
 
 class _Clock(NamedTuple):
@@ -273,6 +296,219 @@ def courses(
         else _held(known, clock, name, held.get(name))
         for name in asked
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ListedCloseCourse:
+    """The existing share projection, with the listing's market for its own clock."""
+
+    symbol: str
+    title: str
+    market: Market
+    prices: ProjectedColumns
+
+
+def listed_closes(
+    operations: _PortfolioOperationsCore, names: Sequence[str], *, outside: Collection[str]
+) -> tuple[ListedCloseCourse, ...]:
+    """Read named shares on their own markets, with no index added to the request."""
+    known = _Names(operations)
+    selected = [(name, _members(known, name, outside)) for name in names]
+    listings = [ids[0] for _, (_, ids) in selected]
+    prices = listing_prices(
+        known.workspace,
+        listings,
+        date.min,
+        date.max,
+        asked_for={ids[0] for name, (_, ids) in selected if name in outside},
+    )
+    found = []
+    for name, (symbol, (listing,)) in selected:
+        if listing not in prices:
+            raise NotHeld("analysis.share_not_held", asked=name)
+        own_market = asked_market(symbol) or listing_market((listing,))
+        found.append(
+            ListedCloseCourse(
+                symbol, known.title(known.companies[symbol]), own_market, prices[listing]
+            )
+        )
+    return tuple(found)
+
+
+def compare_markets(
+    operations: _PortfolioOperationsCore,
+    ask: Callable[[Sequence[str]], Mapping[str, Brought]],
+    names: Sequence[str],
+    *,
+    since: str | None = None,
+    whole_history: bool = False,
+    caller: OperationCaller = "SERVICE_AUTOMATION",
+) -> MarketComparison | None:
+    """Use the paired reader only for two cash shares of different markets."""
+    if len(names) != 2 or not all(is_company(name) for name in names):
+        return None
+    of = tuple(asked_market(_symbol(name)) or market(None) for name in names)
+    if of[0].id == of[1].id or any(one.day_ends != "exchange_close" for one in of):
+        return None
+    held = ask(names)
+    for name, one in held.items():
+        if one.first is None and one.lack is not None:
+            raise needed(name, one.lack, [one.lack])
+    named = [str(held[name].symbol) for name in names]
+    outside = {str(one.symbol) for one in held.values() if one.apart}
+    first, second = listed_closes(operations, named, outside=outside)
+    first_close = market_days.close_times(first.market, first.prices.sessions)
+    second_close = market_days.close_times(second.market, second.prices.sessions)
+    paired = close_pairs(first_close, second_close)
+    try:
+        start = np.datetime64(date.fromisoformat(since), "D") if since is not None else None
+    except ValueError as error:
+        raise NotHeld("analysis.day_invalid", asked=since) from error
+    selection: slice | NDArray[np.bool_]
+    if start is not None:
+        selection = first.prices.sessions[paired.first] >= start
+    else:
+        selection = (
+            slice(None)
+            if whole_history
+            else slice(-first.market.session_count("year_sessions") - 1, None)
+        )
+    aligned = ClosePairs(
+        paired.first[selection], paired.second[selection], paired.cutoff[selection]
+    )
+    left, right = aligned.first, aligned.second
+    if len(left) < 2:
+        raise NotHeld("analysis.no_day_in_common")
+    cutoffs = first_close[left]
+    currencies = sorted({one.currency for one in of if one.currency and one.currency != "USD"})
+    fx = asked_market(f"{currencies[0]}=X") if currencies else None
+    rate_days = market_days.prior_session_days(fx, cutoffs) if fx else cutoffs[:0]
+    rates = _rates(operations, ask, currencies, rate_days) if fx else {}
+    rate_endpoints = (rate_days[0].item(), rate_days[-1].item()) if rates else ()
+    checks = h10_rates(
+        {(day, currency) for day in rate_endpoints for currency in rates},
+        lambda: (
+            not reads_only(caller)
+            and network_access(
+                operations.workspace_session.workspace, now=operations.goals.clock()
+            ).allowed
+        ),
+    )
+    issuers = listing_issuers([first.prices.listing_id, second.prices.listing_id])
+    told = (
+        _share(
+            first, left, first_close, rates, rate_days, checks, issuers.get(first.prices.listing_id)
+        ),
+        _share(
+            second,
+            right,
+            second_close,
+            rates,
+            rate_days,
+            checks,
+            issuers.get(second.prices.listing_id),
+        ),
+    )
+    new = aligned.new_observations()
+    native = (first.prices.total_return[left], second.prices.total_return[right])
+    correlation = _correlation(native[0][new], native[1][new])
+    usd = np.full((len(left), 2), np.nan)
+    for column, (share, worth) in enumerate(zip(told, native, strict=True)):
+        if share.currency == "USD":
+            usd[:, column] = worth
+        elif share.currency in rates:
+            usd[:, column] = worth * rates[share.currency]
+    one, other = (share.usd_close for share in told)
+    return MarketComparison(
+        _utc(cutoffs[0]),
+        _utc(cutoffs[-1]),
+        len(left),
+        told,
+        correlation,
+        one - other if one is not None and other is not None else None,
+        first.prices.sessions[left[new]],
+        usd[new],
+    )
+
+
+def _utc(at: np.datetime64) -> datetime:
+    return datetime.fromtimestamp(int(at.astype("datetime64[us]").astype("int64")) / 1_000_000, UTC)
+
+
+def _rates(
+    operations: _PortfolioOperationsCore,
+    ask: Callable[[Sequence[str]], Mapping[str, Brought]],
+    currencies: Sequence[str],
+    days: Days,
+) -> dict[str, Floats]:
+    """Yahoo's USD crosses, with a value only where the eligible FX day has a quote."""
+    if not currencies:
+        return {}
+    symbols = [f"{currency}=X" for currency in currencies]
+    held = ask(symbols)
+    own = asked_names(operations.workspace_session.workspace)
+    store = own.store()
+    result = {}
+    if store is None:
+        return result
+    for currency, symbol in zip(currencies, symbols, strict=True):
+        if held[symbol].currency != currency:
+            continue
+        bars = store.raw_close_volume_observations(
+            (own.listing_id(symbol),), start=days.min().item(), through=days.max().item()
+        )
+        raw = bars["close"].to_numpy()
+        with np.errstate(divide="ignore", invalid="ignore"):
+            result[currency] = rate_on(days, bars["session_date"].to_numpy(), 1.0 / raw)
+    return result
+
+
+def _share(
+    course: ListedCloseCourse,
+    positions: NDArray[np.int64],
+    closes: Days,
+    rates: Mapping[str, Floats],
+    days: Days,
+    checks: Mapping[RateKey, float],
+    issuer_id: str | None,
+) -> MatchedShare:
+    currency = course.market.currency
+    if currency is None:
+        raise NotHeld(
+            "analysis.market_comparison_unavailable", asked=course.symbol, market=course.market.id
+        )
+    worth = course.prices.total_return[positions]
+    usd = np.ones(len(positions)) if currency == "USD" else rates.get(currency)
+    rate = None if usd is None or not np.isfinite(usd[-1]) else float(usd[-1])
+    first = None if usd is None or not np.isfinite(usd[0]) else float(usd[0])
+    native = float(worth[-1] / worth[0])
+    close = float(course.prices.close_split_adjusted[positions[-1]]) * course.market.quote_scale
+    marks = []
+    if currency != "USD" and len(days):
+        for day, yahoo in zip((days[0].item(), days[-1].item()), (first, rate), strict=True):
+            reference = checks.get((day, currency))
+            difference = None if reference is None or yahoo is None else yahoo / reference - 1.0
+            marks.append(CurrencyMark(day, yahoo, reference, difference, H10_PAGE))
+    return MatchedShare(
+        course.symbol,
+        course.title,
+        course.market.id,
+        currency,
+        _utc(closes[positions[-1]]),
+        native - 1.0,
+        None if first is None or rate is None else native * (rate / first) - 1.0,
+        None if rate is None else close * rate,
+        issuer_id,
+        tuple(marks),
+    )
+
+
+def _correlation(first: Floats, second: Floats) -> float | None:
+    """Correlate only successive observations in which both listings acquired a new close."""
+    if len(first) < 3:
+        return None
+    left, right = (values[1:] / values[:-1] - 1.0 for values in (first, second))
+    return float(np.corrcoef(left, right)[0, 1]) if np.ptp(left) and np.ptp(right) else None
 
 
 def _exchange(prices: Mapping[str, ProjectedColumns]) -> NDArray[np.datetime64]:

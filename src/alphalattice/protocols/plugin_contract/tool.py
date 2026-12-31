@@ -9,7 +9,12 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from math import isfinite
-from typing import Any, Literal, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, TypedDict
+
+if TYPE_CHECKING:
+    from .readers import MarketComparison
+
+type MarketComparisonReader = Callable[..., MarketComparison | None]
 
 type Say = Callable[..., str]
 """A word of the tool's own `words.json` in the language asked, its places filled."""
@@ -106,6 +111,58 @@ class Told:
     checks: Sequence[Check] = ()
 
 
+def market_comparison_answer(
+    one: MarketComparison, say: Say, *, statistic: str | None = None
+) -> Told:
+    """State the paired window and both currency views, with their own source closes."""
+    cutoff = one.cutoff.isoformat()
+    summaries = []
+    subjects = []
+    value = one.correlation if statistic == "correlation" else one.gap_usd
+    for share in one.shares:
+        usd = (
+            say("cross_market_fx_missing")
+            if share.usd_return is None
+            else f"{share.usd_return:+.2%}"
+        )
+        summaries.append(
+            say(
+                "cross_market_return",
+                name=share.title,
+                currency=share.currency,
+                local=f"{share.native_return:+.2%}",
+                usd=usd,
+            )
+        )
+        subjects.append(
+            Subject(
+                share.name,
+                share.title,
+                {},
+                {
+                    "market": share.market,
+                    "currency": share.currency,
+                    "closed_at": share.closed_at.isoformat(),
+                    "native_return": share.native_return,
+                    "usd_return": share.usd_return,
+                    "usd_close": share.usd_close,
+                    "first_cutoff": one.first_cutoff.isoformat(),
+                    "cutoff": cutoff,
+                    "pairs": one.pairs,
+                    "issuer_id": share.issuer_id,
+                    "rate_checks": [
+                        asdict(mark) | {"day": mark.day.isoformat()} for mark in share.rate_checks
+                    ],
+                }
+                | ({statistic: value} if statistic and value is not None and not subjects else {}),
+            )
+        )
+    sentence = say(
+        "cross_market_span", count=one.pairs, cutoff=cutoff, one=summaries[0], other=summaries[1]
+    )
+    return Told(sentence, "CLOSE_TO_CLOSE", subjects)
+
+
 __all__ = [
     "AnswerWarning",
     "Check",
@@ -115,5 +172,6 @@ __all__ = [
     "Say",
     "Subject",
     "Told",
+    "market_comparison_answer",
     "told_lack",
 ]

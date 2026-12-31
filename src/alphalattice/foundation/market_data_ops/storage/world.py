@@ -83,9 +83,10 @@ from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
     membership_values,
 )
 from alphalattice.kernel import storage
+from alphalattice.kernel.clock import utc_now
 from alphalattice.markets import MARKETS
 
-from . import market_snapshots, own_record_rows, price_basis
+from . import issuers, market_snapshots, own_record_rows, price_basis
 from .listing_ids import ASKED, asked_listing, world_listing
 from .own_record_rows import JOURNAL
 
@@ -2161,8 +2162,21 @@ def _admit(
         for row in dated
     ).items():
         commit("listing", provider, _arrow(batch), MARKET_OBSERVED)
+    issuer_aliases = ASKED_ALIAS if display == ASKED_ALIAS else "yfinance"
     for provider, batch in _symbols(run, dated, ids, provider_ids, observed, display).items():
         commit("provider_symbol", provider, _arrow(batch), MARKET_OBSERVED)
+        if provider == issuer_aliases:
+            quote_markets = {
+                ids[row[0]]: (market_of(row[3]), row[2]) for row in dated if row[4] == "yfinance"
+            }
+            links = issuers.issuer_rows(batch, quote_markets, utc_now())
+            if links:
+                source = history.define(
+                    "provider", "issuer-register", "Published links of listings to issuers."
+                )
+                if source is not None:
+                    provider_ids["issuer-register"] = source
+                    commit("listing_issuer", "issuer-register", _arrow(links), None)
     for provider, batch in _bars(lake):
         commit("raw_bar", provider, batch, MARKET_CLOSE)
     for provider, batch in _grouped(_actions(run, dated)).items():

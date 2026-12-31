@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from contextlib import closing
 from datetime import datetime
 from typing import Any
@@ -31,6 +32,19 @@ def known_reports(port: Any, cik: str) -> dict[str, bool]:
         )
     figured: dict[str, bool] = json.loads(held or "{}")
     return figured
+
+
+def numbers_read(port: Any, ciks: Sequence[str]) -> bool:
+    """Whether a company was read under each of its numbers: they are all bound to one."""
+    with closing(storage.cursor(port.lake)) as cursor:
+        (bound,) = storage.first(
+            cursor.execute(
+                "SELECT count(DISTINCT value) FROM issuer_binding_latest"
+                " WHERE scheme = 'cik' AND value IN (SELECT unnest(?::VARCHAR[]))",
+                [[cik.lstrip("0") for cik in ciks]],
+            )
+        )
+    return int(bound) == len(ciks)
 
 
 def admit_figures(port: Any, issuer: str, read: Figures, *, fetched_at: datetime) -> Committed:

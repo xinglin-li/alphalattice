@@ -1329,6 +1329,8 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "A quote-only market cannot enter a comparison. Look at a single quote instead."
 },
+"market.close_order": {"owner": "alphalattice.foundation.market_data_ops", "category": "FAILED_PRECONDITION", "classification_note": "Refresh prices before comparing. Each listing needs finite, strictly increasing closing times."},
+"market.rate_order": {"owner": "alphalattice.foundation.market_data_ops", "category": "FAILED_PRECONDITION", "classification_note": "Refresh the currency history. Each rate needs one distinct, ordered session date."},
 "analysis.kind_not_taken": {
 "owner": "analysis",
 "category": "INVALID_ARGUMENT",
