@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:6304962e475ae3139ba08338eca7653f68df9ee380fa9bd48931dc02a5be610a",
+   "successor": "blake3:9b2b1df0fc972d29d9317587bcc661ac04b3bea18c68a047e5b4864b2c23461d",
+   "change": "A kept outcome is checked once and not read twice",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:9c9e1328fbc7f3ffa906e10f4050b6a0b191114ab70866522af9b0252f2abeae",
+   "successor": "blake3:f0a05f4be45efc6da4e69fa4108e54a62e196a166d8e7f50c5a7aaf4b6be7e4f",
+   "change": "A kept outcome is checked once and not read twice",
+   "reason": "Both replays read all equal"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:be41c22e34fbf5e0f7afb7c48634e8e15af2677dc13fad08b263884743dc55a9",
+   "successor": "blake3:9533939ea75539cefc514de6741fa7af4ba82a5a2bc3be8f10f2ae7890da6210",
+   "change": "A kept outcome is checked once and not read twice",
+   "reason": "Both replays read all equal"
+  }
+ ]
+}

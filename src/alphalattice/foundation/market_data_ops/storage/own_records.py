@@ -103,6 +103,7 @@ def of_old(
 
 def _of_lake(database: Path, table: str, where: str, params: Sequence[Any]) -> pa.Table:
     """What the lake holds of the workspace, of its lists or of the names it asked about."""
+    database = world_reads.placed(database)
     whose, until = world_reads.workspace(database), world_reads.moment(database)
     with world_reads.session() as cursor:
         if cursor is None or whose is None:

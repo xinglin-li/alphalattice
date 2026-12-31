@@ -14,12 +14,11 @@ from alphalattice.foundation.data_layer.log import envelope
 from alphalattice.foundation.feature_engine.storage import (
     carried_values,
     lake_values,
-    value_reads,
 )
 from alphalattice.foundation.feature_engine.storage.lake_values import BUILT
 from alphalattice.foundation.feature_engine.storage.value_store import EVER, FeatureValueStore
-from alphalattice.kernel.clock import wall_time_ns
 from tests._support.factor_writes import factor_write
+from tests._support.frozen_inputs import frozen_copy
 from tests._support.history_fixtures import workspace_recorded
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/storage/carried_values.py"
@@ -153,9 +152,7 @@ def test_a_build_of_more_rows_than_are_read_at_once_goes_by_month(machine, tmp_p
         assert [one[1] for one in carried(kept)] == [1, 1, 1, 1, 2]
         names = {one.name for one in (kept / carried_values.FOLDER).iterdir()}
         split = [row("A", day, value=2.0, source="split") for day in (january, march)]
-        monkeypatch.setattr(lake_values, "frozen", lambda *_: {"input": wall_time_ns() // 1000})
-        frozen = lake_values.frozen()
-        monkeypatch.setattr(lake_values, "frozen", lambda *_: frozen)
+        frozen_copy(tmp_path / "first" / "ws", "1", 2)
         values.persist(split, began_us=3)
         wanted, again = read(values), carried(kept, names.__contains__)
         assert sorted(one[1] for one in again if one[2]) == [1, 1, 2]
@@ -168,24 +165,20 @@ def test_a_build_of_more_rows_than_are_read_at_once_goes_by_month(machine, tmp_p
 
 
 @pytest.mark.proves("feature_engine.a_backup_carries_the_rows_a_workspace_reads")
-def test_a_restored_input_reads_the_rows_it_was_frozen_with(machine, tmp_path, monkeypatch):
+def test_a_restored_input_reads_the_rows_it_was_frozen_with(machine, tmp_path):
     """A row replaced since goes with those the workspace reads, and is not read as one of them; a
     day corrected and corrected back is one row that two builds chose."""
-    kept, moment = tmp_path / "second" / "kept", 0
+    kept = tmp_path / "second" / "kept"
 
-    def as_frozen(values):
-        with monkeypatch.context() as look:
-            look.setattr(value_reads, "seen_us", lambda *_: moment)
-            return read(values)
+    def as_frozen(folder):
+        return read(FeatureValueStore(frozen_copy(folder, "1", 1), layer()))
 
     opened, values = machine("first", "kept")
     with opened:
         values.persist([row("A", day) for day in DAYS], began_us=1)
-        moment = wall_time_ns() // 1000
         values.persist([row("A", day, value=2.0, source="split") for day in DAYS], began_us=2)
         values.persist([row("A", DAYS[0])], began_us=3)
-        monkeypatch.setattr(lake_values, "frozen", lambda *_: {"input": moment})
-        wanted = as_frozen(values), read(values)
+        wanted = as_frozen(tmp_path / "first" / "ws"), read(values)
         carried(kept)
         told = holding().read(
             "SELECT event_id, type, occurred_us, attrs FROM event WHERE type = ?", (BUILT,)
@@ -200,4 +193,4 @@ def test_a_restored_input_reads_the_rows_it_was_frozen_with(machine, tmp_path, m
             holding().append(one)
         mine = FeatureValueStore(kept / "market-data.duckdb", layer())
         assert carried_values.admit(kept, "kept") == 4
-        assert (as_frozen(mine), read(mine)) == wanted
+        assert (as_frozen(kept), read(mine)) == wanted

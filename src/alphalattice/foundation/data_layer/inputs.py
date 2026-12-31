@@ -28,12 +28,14 @@ import os
 import shutil
 from collections.abc import Callable, Collection, Iterable, Mapping
 from contextlib import closing
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.capabilities.domain_contracts.bounded_memo import stage_digest
+from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo, stage_digest
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.persistence import (
     DURABLE_REPLACE_DELAYS,
@@ -566,6 +568,212 @@ def members(
     return [(relative, body) for relative, _digest, body in listed]
 
 
+@dataclass(frozen=True, slots=True)
+class FrozenInput:
+    """A research input as its own kept documents say it is, resolved once as its view is made and
+    carried by the view's paths (`InputPath`)."""
+
+    binding_hash: str
+    known_us: int | None
+    """The last moment it knows of, in microseconds: the earlier of its Panel's hour and the
+    cutoff of its market selection; None where neither is said."""
+    held_us: int | None
+    """The cutoff of its market selection: what was in the workspace by then is in the input, also
+    what came after its Panel. None where it was given no selection: its copy says what it holds."""
+    copy_us: int | None
+    """That cutoff where the selection was made of its copy, whose market values world then holds
+    exactly; None where the input reads its own index or its own tables."""
+    panel: Mapping[str, Any]
+    """The document of the Panel it is sealed with; empty where that is gone."""
+    workspace: str | None
+    """The active workspace that holds it."""
+    home: Path | None
+    """That workspace's folder, as the log records it."""
+    asked: dict[str, bool] = field(default_factory=dict, compare=False, repr=False)
+    """What was asked of its own file already, so an answer asks it once."""
+
+    @property
+    def moment_us(self) -> int:
+        """When its dated reads, and the clean-up of what they read, are as of.
+
+        Raises:
+            DataError: `world_reads.input_moment_unknown` where none is known: a copy is never
+                read as of now.
+        """
+        if self.known_us is None:
+            raise DataError(
+                f"nothing here says when the research input {self.binding_hash} was frozen, so what"
+                " was known then cannot be told from what came later: bring the input up to date"
+                " and use its new version",
+                code=MOMENT_UNKNOWN,
+            )
+        return self.known_us
+
+
+class InputPath(Path):
+    """A place in a research input's view, and every path made from it, with the input it is of.
+    Sent to another process it is its name alone, and is resolved there."""
+
+    frozen: FrozenInput
+
+    @classmethod
+    def of(cls, path: Path, frozen: FrozenInput) -> InputPath:
+        """The path, carrying the input."""
+        made = cls(path)
+        made.frozen = frozen
+        return made
+
+    def with_segments(self, *segments: str | os.PathLike[str]) -> InputPath:
+        """Each path made from this one carries the same input."""
+        return InputPath.of(Path(*segments), self.frozen)
+
+    def __reduce__(self) -> tuple[type[Path], tuple[str]]:
+        """Its name."""
+        return Path, (str(self),)
+
+
+def frozen(
+    root: Path, read: Any, binding_hash: str, holder: str | None, *, door: Path | None = None
+) -> FrozenInput:
+    """The research input `holder` reads as a binding, from the documents kept of it.
+
+    Raises:
+        DataError: `data_layer.input_missing` for a binding that is not kept here.
+    """
+    place = _reading_place(read, binding_hash, holder, door)
+    manifest = _manifest_digest(read, binding_hash)
+    if manifest is None:
+        raise _not_kept(binding_hash)
+    key = (str(root), manifest)
+    if (sealed := _SEALED.get(key)) is None:
+        copied = door if place not in (None, holder) else None
+        sealed = _SEALED[key] = _sealed(root, read, binding_hash, manifest, place, copied)
+    chosen, panel = sealed
+    cutoffs = read(_CHOSEN, (chosen, holder, binding_hash))
+    held = min((int(at) for at, _ in cutoffs), default=None)
+    hours = [] if held is None else [held]
+    if (hour := panel.get("knowledge_cutoff_at")) is not None:
+        known = datetime.fromisoformat(hour)  # one without a zone is in UTC
+        known = known if known.tzinfo is not None else known.replace(tzinfo=UTC)
+        hours.append((known - _EPOCH) // timedelta(microseconds=1))
+    owner = read("SELECT folder, status FROM workspace WHERE workspace_id = ?", (holder,))
+    folder, status = owner[0] if owner else (None, None)
+    return FrozenInput(
+        binding_hash=binding_hash,
+        known_us=min(hours, default=None),
+        held_us=held,
+        copy_us=next((int(at) for at, of_copy in cutoffs if of_copy), None),
+        panel=panel,
+        workspace=holder if status == "active" else None,
+        home=Path(folder) if folder else None,
+    )
+
+
+def _not_kept(binding_hash: str) -> DataError:
+    return DataError(
+        f"the research input {binding_hash} is not kept", code="data_layer.input_missing"
+    )
+
+
+def _sealed(
+    root: Path, read: Any, binding_hash: str, manifest: str, place: str | None, door: Path | None
+) -> tuple[str | None, Mapping[str, Any]]:
+    """The market selection an input's own document names, and the document of its Panel. Each is
+    proved in the stage under the slot its other readers prove it by, so none is hashed twice."""
+    name = blake3_filename(binding_hash)
+
+    def document(digest: str | None, slot: str, of: str | None) -> Any:
+        body = _body(root, read, INPUT, digest, place, door=door) if digest else None
+        if body is None:
+            return None
+        payload = _use_body(binding_hash, body, Path.read_bytes)
+        if stage_digest((slot, of), payload, blake3_digest) != digest:
+            raise DataError(
+                f"a document of the research input {binding_hash} is not its kept bytes",
+                code="data_layer.input_invalid",
+            )
+        return json.loads(payload)
+
+    listed = document(manifest, "input-members", manifest)
+    if listed is None:
+        raise _not_kept(binding_hash)
+    members = dict(listed)
+    own = members.get(f"{name}/manifest.json")
+    bundle = document(own, "input-binding", binding_hash) or {}
+    panel: Any = None
+    if (snapshot := bundle.get("panel_snapshot_hash")) is not None:
+        relative = f"{_PANEL_MANIFESTS}/{blake3_filename(snapshot)}.json"
+        kept = members.get(f"{name}/{relative}")
+        panel = document(kept, "input-document", kept)
+        cited = dict(bundle.get("files", ())).get(relative.removeprefix("source/"))
+        if panel is None and cited is not None and _document(read, cited) is not None:
+            panel = json.loads(arrays.read_packed(root, read, cited, packed_only=True).tobytes())
+    return bundle.get("market_selection_id"), panel or {}
+
+
+_SEALED: BoundedMemo[tuple[str, str], tuple[str | None, Mapping[str, Any]]] = BoundedMemo(
+    capacity=8, cache_id="data_layer.input_documents"
+)
+"""What the documents of the inputs last read say, by the data root and the digest of the
+binding's member list, which names each document by its own digest: they never change."""
+
+
+def moments(
+    root: Path, read: Any, workspace: str | None = None
+) -> list[tuple[str, str, int | None]]:
+    """Each research input a workspace holds, or each of one workspace's: the workspace, the
+    binding and its moment (`FrozenInput.known_us`); None where nothing kept of it says one."""
+    found: list[tuple[str, str, int | None]] = []
+    for holder, binding in read(_HELD, (workspace,)):
+        try:
+            at = frozen(root, read, str(binding), str(holder)).known_us
+        except DataError:
+            at = None
+        found.append((str(holder), str(binding), at))
+    return found
+
+
+FACTORS_BUILT: Final = "feature.built"
+FACTOR_PARTS_ENDED: Final = "feature.parts_ended"
+
+
+def factors_unread(read: Any, moment_us: int, asked_us: int | None = None) -> tuple[str, ...]:
+    """The builds of factor rows a research input of this moment does not read, and the ends of
+    parts: those begun after it, or after an earlier one that is asked for. The builds of the run
+    that made its Panel began at the Panel's hour and were told of when they were done, so an input
+    takes a build by its beginning."""
+    rows = read(
+        "SELECT event_id FROM event WHERE type IN (?, ?)"
+        " AND coalesce(attrs ->> 'began_us', occurred_us) > ?",
+        (
+            FACTORS_BUILT,
+            FACTOR_PARTS_ENDED,
+            moment_us if asked_us is None else min(asked_us, moment_us),
+        ),
+    )
+    return tuple(str(event) for (event,) in rows)
+
+
+_HELD: Final = """
+SELECT DISTINCT r.root_id, a.content_digest FROM live_ref r JOIN artifact a USING (artifact_id)
+WHERE r.root_kind = 'workspace' AND (?1 IS NULL OR r.root_id = ?1) AND a.type_id =
+  (SELECT definition_id FROM definition_name
+   WHERE family = 'artifact_type' AND name = 'research_input_binding')
+ORDER BY 1, 2
+"""
+
+
+_CHOSEN: Final = (
+    "SELECT cutoff_us, json_extract(spec, '$.binding_hash') IS NOT NULL FROM selection"
+    " WHERE selection_id = ?1 OR workspace_id = ?2 AND json_extract(spec, '$.binding_hash') = ?3"
+    " ORDER BY made_seq"
+)
+"""The cutoffs of the market selections an input was given: the one its document names, and the one
+its workspace made of its copy."""
+_EPOCH: Final = datetime.fromtimestamp(0, UTC)
+MOMENT_UNKNOWN: Final = "world_reads.input_moment_unknown"
+
+
 def _binding_document_digest(path: Path, binding_hash: str) -> str:
     """The binding document's digest through the trust record, read off one open file: the
     bytes it names are held in the stage under the slot `manifest_held` proves them by, so the
@@ -657,20 +865,22 @@ def _listed(
 
 def view(
     root: Path, read: Any, binding_hash: str, holder: str, *, door: Path | None = None
-) -> Path:
+) -> InputPath:
     """The `research-inputs/` folder of the workspace `holder` names (its id on the log), where
     the binding reads as it was bound: each member linked at its relative path, its binding's
     folder made whole beside its place and renamed in, so a reader never sees a part of one. A
     copy's identities (its binding, its workspace) are read from this place, as from the old. A
     reader the log does not know reads a door's binding through the door its own folder carries
-    (`door`), and its view is made there, never in another workspace's folder."""
+    (`door`), and its view is made there, never in another workspace's folder. The folder carries
+    the input itself (`frozen`): its readers ask nothing of its documents again."""
+    of = partial(InputPath.of, frozen=frozen(root, read, binding_hash, holder, door=door))
     place = _reading_place(read, binding_hash, holder, door)
     copied = door if place not in (None, holder) else None  # a reader's folder's door, verified
     door = (copied or _door(read, place)) if place is not None else None
     folder = (door or root) / VIEWS.parent / holder / VIEWS.name  # a door mirrors the root
     binding_name = blake3_filename(binding_hash)
     if copied is None and (folder / binding_name).is_dir():
-        return folder
+        return of(folder)
     found = _listed(root, read, binding_hash, place, door=copied)
     if copied is not None:  # every path of the view inside the reader's folder, before any use
         for path in (folder / binding_name, *(folder / r for r, _d, _b in found)):
@@ -678,7 +888,7 @@ def view(
         # A copied view is the binding only once each verified member is held there.
         if (folder / binding_name).is_dir():
             if _established(folder, binding_hash, found):
-                return folder
+                return of(folder)
             shutil.rmtree(folder / binding_name)
     digests = {relative: digest for relative, digest, _held in found}
     folder.mkdir(parents=True, exist_ok=True)
@@ -720,7 +930,7 @@ def view(
         except OSError:
             if not (folder / binding_name).is_dir():
                 raise
-    return folder
+    return of(folder)
 
 
 def _established(folder: Path, binding_hash: str, found: list[tuple[str, str, Path]]) -> bool:

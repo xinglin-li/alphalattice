@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import pickle
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import inputs
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.kernel.identity import blake3_filename, blake3_hex
 from tests._support.identity_fixtures import fixture_digest
@@ -110,10 +112,20 @@ def test_only_a_database_in_a_research_input_source_is_a_binding_copy(tmp_path):
     assert world_reads.binding(short) is None
 
 
+@pytest.mark.proves("market_data_ops.binding_names_a_copy_by_its_research_input_place")
+def test_an_input_goes_with_every_path_of_its_view() -> None:
+    """Another process gets the name alone."""
+    dated = inputs.FrozenInput(BINDING, 4, 6, None, {}, None, None)
+    view = inputs.InputPath.of(Path("research-inputs"), dated)
+    database = (view / blake3_filename(BINDING) / "source" / "x").with_name("market-data.duckdb")
+    assert database.frozen is database.absolute().frozen is dated
+    assert type(pickle.loads(pickle.dumps(database))) is type(Path())
+
+
 @pytest.mark.proves("market_data_ops.an_inputs_moment_is_the_earlier_it_is_sealed_with")
-def test_a_frozen_inputs_moment_is_the_earlier_it_is_sealed_with() -> None:
-    """One that shows no hour is refused, never read as of now."""
-    assert [world_reads.earliest("input", it) for it in ((4, None), (8, 6), (None, 6))] == [4, 6, 6]
+def test_an_input_nothing_dates_is_refused() -> None:
+    """It is never read as of now."""
+    undated = inputs.FrozenInput(BINDING, None, None, None, {}, None, None)
     with pytest.raises(DataError) as unknown:
-        world_reads.earliest("input", (None, None))
+        _ = undated.moment_us
     assert unknown.value.failure.code == "world_reads.input_moment_unknown"

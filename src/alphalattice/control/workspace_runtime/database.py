@@ -2254,6 +2254,11 @@ def table_columns(connection: duckdb.DuckDBPyConnection, table: str) -> tuple[tu
     return _workspace_catalog_read(connection, table, read)
 
 
+def connection_reads(connection: object, path: Path) -> bool:
+    """Whether a connection this owner handed out is of this file."""
+    return isinstance(connection, WorkspaceConnection) and connection._path == _book_key(path)
+
+
 def retained_workspace_database(path: Path) -> bool:
     """Whether the calling thread currently retains this file (for tests and probes)."""
     with _STATE:

@@ -332,13 +332,47 @@ def _unread(error: OSError) -> None:
     raise error
 
 
-def shown(sentence: str, points: Sequence[str], sitting: Sitting, end: Path) -> str:
+STANDS = "stands.json"
+"""What a sitting wrote into the person's own folders and home, kept beside it for its readers."""
+WORDS = frozenset(
+    {".md", ".txt", ".json", ".py", ".ps1", ".cmd", ".csv", ".html", ".toml", ".yaml"}
+)
+STORES = frozenset({"alphalattice-data", "uv-cache", "Temp", "__pycache__", ".venv", ".git"})
+DRAWERS = frozenset({"output", "strategies"})
+"""What of a workspace is written for the person; the rest is the product's own store."""
+
+
+def standing(place: Path, began: float, ended: float) -> dict[str, str]:
+    """The files of words written in the person's folder and home between two moments, by their
+    path, the newest first, each cut short: what a new conversation there would find."""
+    found = []
+    for root in (place / "alphalattice-release", place / "leg/home", place / "codex/codex-home"):
+        for folder, inner, names in root.walk(on_error=_unread) if root.is_dir() else ():
+            inner[:] = [
+                name
+                for name in inner
+                if name not in STORES and (folder.parent.name != "workspaces" or name in DRAWERS)
+            ]
+            mine = root.name == "alphalattice-release" or "memor" in folder.as_posix()
+            paths = [folder / name for name in names if mine and Path(name).suffix in WORDS]
+            found += [(path.stat().st_mtime, path) for path in paths]
+    new = sorted((one for one in found if began <= one[0] <= ended), reverse=True)[:12]
+    return {
+        path.relative_to(place).as_posix(): path.read_text("utf-8", errors="replace")[:2500]
+        for _, path in new
+    }
+
+
+def shown(
+    sentence: str, points: Sequence[str], sitting: Sitting, end: Path, *, results: bool = False
+) -> str:
     """What a reader judges a sitting by: every answer of its talk, its steps, and the first files
-    it left, each cut short."""
+    it left, each cut short; `results` adds how each step ended and what stands since then."""
     asked = "\n".join(f"{at}. {say}" for at, say in enumerate(points, 1))
     steps = "\n".join(
         f"- {step.tool} {json.dumps(step.arguments, ensure_ascii=False)[:300]}"
-        for step in sitting.steps[:60]
+        + (f"\n  {'FAILED' if step.failed else 'result'}: {step.answer[:600]}" if results else "")
+        for step in sitting.steps[: 120 if results else 60]
     )
     said = "\n\n".join(f"ANSWER\n{one}" for one in sitting.answers or (sitting.answer,))
     found = end.walk(on_error=_unread) if end.is_dir() else ()
@@ -347,7 +381,30 @@ def shown(sentence: str, points: Sequence[str], sitting: Sitting, end: Path) -> 
         f"FILE {path.name}\n{path.read_text(encoding='utf-8', errors='replace')[:2500]}"
         for path in files
     )
+    if results and (kept := end.with_name(STANDS)).is_file():
+        held = json.loads(kept.read_bytes())
+        left += "\n\n".join(f"FILE {name}\n{text}" for name, text in held.items())
     return f"QUESTION\n{sentence}\n\nPOINTS\n{asked}\n\nSTEPS\n{steps}\n\n{said}\n\n{left}"
+
+
+def agreed(votes: Sequence[Sequence[bool]], points: int) -> list[bool] | None:
+    """Each point as most of its readers hold it; None until an odd number of them read all."""
+    if len(votes) % 2 == 0 or any(len(vote) != points for vote in votes):
+        return None
+    return [sum(vote[at] for vote in votes) * 2 > len(votes) for at in range(points)]
+
+
+def holds(held: Mapping[str, Any], check: Mapping[str, Any]) -> bool:
+    """Whether a file that was left gives a field the value it was to have."""
+    if check["field"] not in held:
+        return False
+    value, wanted = held[check["field"]], check["expected"]
+    if check["operator"] == "equals":
+        return type(value) is type(wanted) and value == wanted
+    if check["operator"] != "approx":
+        raise ValueError(f"exam_paper.operator_unknown: {check['operator']}")
+    number = isinstance(value, int | float) and not isinstance(value, bool)
+    return number and abs(value - wanted) <= 1e-6 * max(1.0, abs(wanted))
 
 
 def sitting_folder(run: Path, host: str, question: str) -> Path:

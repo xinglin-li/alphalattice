@@ -19,10 +19,15 @@ import pyarrow.compute as pc
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history_runtime as history
+from alphalattice.foundation.data_layer import inputs
 from alphalattice.foundation.data_layer.factor_view import Part
 from alphalattice.foundation.data_layer.store import CHOICES, feature_table
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
-from alphalattice.foundation.feature_engine.storage import lake_values, value_reads
+from alphalattice.foundation.feature_engine.storage import (
+    earlier_inputs,
+    lake_values,
+    value_reads,
+)
 from alphalattice.foundation.feature_engine.storage.contracts import FeatureMaterializationWrite
 from alphalattice.foundation.feature_engine.storage.lake_values import RECEIPTS, Build
 from alphalattice.foundation.feature_engine.storage.value_reads import ValueRows
@@ -93,15 +98,17 @@ def builds_of(
 ) -> list[Build]:
     """The builds of the workspace in `database` begun by a moment that wrote a session in a
     span, the newest first."""
+    database = world_reads.placed(database)
     workspace = world_reads.workspace(database)
     with history.log_reader() as (_, read):
         if workspace is None:
             return []
-        seen = value_reads.seen_us(database, read, workspace)
         first, last = within
-        return lake_values.builds(
-            read, workspace, first=first, last=last, by_us=by_us, done_us=seen
-        )
+        found = lake_values.builds(read, workspace, first=first, last=last, by_us=by_us)
+        if (of := world_reads.frozen(database)) is None:
+            return found
+        unread = set(inputs.factors_unread(read, of.moment_us, by_us))
+        return [one for one in found if one.event_id not in unread]
 
 
 def receipts_of(
@@ -114,9 +121,13 @@ def receipts_of(
 ) -> pa.Table:
     """What the builds of the workspace in `database` begun by a moment read for these listings'
     sessions in a span, the newest build first (`lake_values.receipts`)."""
-    made = builds_of(database, within, by_us=by_us)
-    with history.log_reader() as (root, read):
-        told = lake_values.receipts(root, read, made, columns=columns)
+    database = world_reads.placed(database)
+    if earlier_inputs.holds(database, world_reads.frozen(database)):
+        told = earlier_inputs.receipts(database).select(list(columns))
+    else:
+        made = builds_of(database, within, by_us=by_us)
+        with history.log_reader() as (root, read):
+            told = lake_values.receipts(root, read, made, columns=columns)
     return told.filter(
         (pc.field("first_session") <= within[1])
         & (pc.field("last_session") >= within[0])

@@ -263,6 +263,9 @@ def cut_in_turn(
         last.run()
     assert old_table(store) is None and moved(workspace_id) == WHOLE and start(store) is None
     assert listed(workspace_id) == TOLD and factor_days(workspace_id) == FACTOR_DAYS
+    taken = "SELECT attrs -> 'factor-rows' ->> 'rows_without_receipt' FROM event"
+    ((alone,),) = history.held().read(f"{taken} WHERE attrs ->> 'kind' = 'taken'", ())
+    assert alone == 0
     given, new = later_tables()
     assert given == new and len(new) > len(LATER_TABLES)
     assert not (store.path.parent / store_move.FOLDER).exists()

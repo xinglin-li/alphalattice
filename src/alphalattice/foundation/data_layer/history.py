@@ -69,13 +69,13 @@ from alphalattice.foundation.data_layer.history_portfolio_results import (
 )
 from alphalattice.foundation.data_layer.history_research_inputs import (
     carry_research_inputs,
+    frozen_input,
     hold_research_input,
     keep_research_input,
     research_input_kept,
     research_input_manifest_held,
     research_input_root,
     research_input_source,
-    research_input_workspace,
 )
 from alphalattice.foundation.data_layer.history_runtime import (
     CALLS_KEPT,
@@ -263,6 +263,7 @@ __all__ = [
     "finish",
     "flush",
     "forget_workspace_files",
+    "frozen_input",
     "goal_trace",
     "held",
     "held_catalog",
@@ -348,7 +349,6 @@ __all__ = [
     "research_input_manifest_held",
     "research_input_root",
     "research_input_source",
-    "research_input_workspace",
     "search_references",
     "selection",
     "set_lesson_about",

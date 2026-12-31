@@ -13,7 +13,6 @@
     "src/alphalattice/control/data_platform/readiness.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/control/product_host/composition/strategy_activation.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/control/product_host/composition/strategy_calibration.py::row-crossing[to_pylist]": 3,
-    "src/alphalattice/control/product_host/composition/strategy_score_inputs.py::row-crossing[fetchall]": 1,
     "src/alphalattice/control/product_host/composition/strategy_score_inputs.py::row-crossing[to_pylist]": 2,
     "src/alphalattice/control/product_host/research_authoring/frozen_portfolio.py::row-crossing[to_pylist]": 1,
     "src/alphalattice/control/product_host/research_authoring/portfolio_handoff.py::row-crossing[to_pylist]": 2,

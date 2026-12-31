@@ -10,7 +10,6 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history, store
-from alphalattice.foundation.data_layer.history_runtime import log_reader
 from alphalattice.foundation.feature_engine.storage import value_reads
 from alphalattice.foundation.feature_engine.storage.value_store import (
     EVER,
@@ -18,6 +17,7 @@ from alphalattice.foundation.feature_engine.storage.value_store import (
     builds_of,
 )
 from tests._support.factor_writes import factor_write
+from tests._support.frozen_inputs import frozen_copy
 from tests._support.history_fixtures import workspace_recorded
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/storage/value_store.py"
@@ -121,16 +121,18 @@ def test_a_workspace_no_host_holds_is_not_written(tmp_path):
 
 
 @pytest.mark.proves("feature_engine.a_frozen_input_reads_the_rows_it_was_frozen_with")
-def test_a_frozen_input_reads_and_names_the_builds_of_its_moment(folder, monkeypatch):
+def test_a_frozen_input_reads_and_names_the_builds_of_its_moment(folder):
     """A correction its workspace reads is not there, nor the build that made it."""
     values = FeatureValueStore(folder / "market-data.duckdb", layer())
     values.persist([write("US:A")], began_us=1)
-    with log_reader() as (_, read):
-        ((frozen,),) = read("SELECT max(recorded_us) FROM event", ())
-    values.persist([write("US:A", source="corrected")], began_us=frozen + 1)
+    values.persist([write("US:A", source="corrected")], began_us=3)
+    frozen = FeatureValueStore(frozen_copy(folder, "1", 2), layer())
     asked = (PART, ["US:A"], EVER)
     now = values.listing_rows(*asked).column("input_digest").to_pylist()
-    monkeypatch.setattr(value_reads, "seen_us", lambda *_: frozen)
-    then = values.listing_rows(*asked).column("input_digest").to_pylist()
+    then = frozen.listing_rows(*asked).column("input_digest").to_pylist()
     assert [name.endswith("corrected") for name in (*now, *then)] == [True, True, False, False]
-    assert [one.began_us for one in builds_of(values.database)] == [1]
+    for later in (3, 2**62):  # a moment that is asked for never reaches past the input's own
+        with value_reads.reading(frozen.database, layer(), by_us=later) as rows:
+            found = rows.cursor.sql(rows.relation(*asked)).to_arrow_table()
+        assert sorted(found.column("input_digest").to_pylist()) == sorted(then)
+        assert [one.began_us for one in builds_of(frozen.database, by_us=later)] == [1]

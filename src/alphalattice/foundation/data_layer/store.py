@@ -1528,10 +1528,13 @@ class StorePort:
 
     def let_go_replaced(self, now: datetime) -> int:
         """Remove the choices that ended more than KEEP_SNAPSHOTS ago and those of a deleted
-        workspace, then the values no choice names any more; the choices removed. One that ended
-        since a research input of its workspace was frozen stays while the workspace holds that
-        input, which reads it. It is asked and removed in one commit under the writer, with no
-        block open, so no build is choosing what goes."""
+        workspace, then the values no choice names any more; the choices removed. One ended only
+        by a build that a research input of its workspace does not read (`inputs.factors_unread`)
+        stays while the workspace holds that input. An input nothing dates any more keeps all its
+        workspace has. It is asked and removed in one commit under the writer, with no block open,
+        so no build is choosing what goes."""
+        import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
+
         choices, run = f"lake.derived.{CHOICES}", self.lake.execute
         with self._writer:
             made = run(
@@ -1549,25 +1552,38 @@ class StorePort:
                 " WHERE event_id IN (SELECT value FROM json_each(?))",
                 (json.dumps([str(one) for one in named]),),
             )
-            frozen = [(whose, at) for whose, _, at in self.log.read(FROZEN)]
             deleted = self.log.read("SELECT workspace_id FROM workspace WHERE status = 'deleted'")
             since = now - KEEP_SNAPSHOTS - datetime.fromtimestamp(0, now.tzinfo)
             before = since // timedelta(microseconds=1)
             if not deleted and all(at >= before for _, at in told):
                 return 0
-            self.lake.register("told_events", _moments(told))
-            self.lake.register("frozen_inputs", _moments(frozen))
+            held = inputs.moments(self.root, self.log.read)
+            self.lake.register("told_events", _numbered("at_us", told))
+            self.lake.register("frozen_inputs", _numbered("place", _placed(held)))
+            self.lake.register(
+                "unread_events",
+                _numbered(
+                    "place",
+                    [
+                        (event, place)
+                        for place, (_, _, at) in enumerate(held)
+                        if at is not None
+                        for event in inputs.factors_unread(self.log.read, at)
+                    ],
+                ),
+            )
             try:
                 with storage.transaction(self.lake, begin="BEGIN") as held:
                     run(
                         "CREATE OR REPLACE TEMP TABLE leaving AS SELECT c.workspace_id, c.build,"
                         " c.recipe_key, c.listing_id, c.session_date, c.input_digest"
-                        f" FROM {choices} c LEFT JOIN told_events b ON b.name = c.build"
-                        " LEFT JOIN told_events e ON e.name = c.replaced_by"
+                        f" FROM {choices} c LEFT JOIN told_events e ON e.name = c.replaced_by"
                         " WHERE c.workspace_id IN (SELECT unnest(?::VARCHAR[])) OR e.at_us < ?"
                         " AND NOT EXISTS (SELECT 1 FROM frozen_inputs i"
-                        " WHERE i.name = c.workspace_id"
-                        " AND i.at_us < e.at_us AND i.at_us >= coalesce(b.at_us, 0))",
+                        " WHERE i.name = c.workspace_id AND (i.place IS NULL"
+                        " OR (c.replaced_by, i.place) IN (SELECT (name, place) FROM unread_events)"
+                        " AND (c.build, i.place) NOT IN (SELECT (name, place) FROM unread_events)"
+                        "))",
                         ([str(one) for (one,) in deleted], before),
                     ).complete()
                     (count, parts) = storage.first(
@@ -1598,6 +1614,7 @@ class StorePort:
             finally:
                 self.lake.unregister("told_events")
                 self.lake.unregister("frozen_inputs")
+                self.lake.unregister("unread_events")
         return int(count)
 
     def collect(self, table: str | None = None) -> int:
@@ -2955,26 +2972,17 @@ def newest(table: str, table_id: str | None = None) -> str:
     )
 
 
-FROZEN: Final = """
-SELECT r.root_id, a.content_digest, coalesce(
-  (SELECT s.cutoff_us FROM selection s WHERE s.workspace_id = r.root_id
-    AND json_extract(s.spec, '$.binding_hash') = a.content_digest ORDER BY s.made_seq LIMIT 1),
-  (SELECT min(e.occurred_us) FROM event e WHERE e.type = 'artifact.produced'
-    AND e.subject_id = a.artifact_id))
-FROM live_ref r JOIN artifact a USING (artifact_id)
-WHERE r.root_kind = 'workspace' AND a.type_id = (SELECT definition_id FROM definition_name
-  WHERE family = 'artifact_type' AND name = 'research_input_binding')
-"""
-"""Each research input a workspace holds, by the workspace and the binding, and the moment it was
-frozen at: its selection's, or when it was kept where none was made."""
-
-
-def _moments(rows: Sequence[Sequence[Any]]) -> Any:
-    """A `name` and a moment, `at_us`, a row."""
+def _numbered(what: str, rows: Sequence[tuple[Any, int | None]]) -> Any:
+    """A `name` and a number a row."""
     import pyarrow as pa  # lazy: the optional data extra, as DuckDB
 
-    names, moments = ([row[at] for row in rows] for at in (0, 1))
-    return pa.table({"name": pa.array(names, pa.string()), "at_us": pa.array(moments, pa.int64())})
+    names, numbers = zip(*rows, strict=True) if rows else ((), ())
+    return pa.table({"name": pa.array(names, pa.string()), what: pa.array(numbers, pa.int64())})
+
+
+def _placed(held: Sequence[tuple[str, str, int | None]]) -> list[tuple[str, int | None]]:
+    """The workspace of each input with the input's place among them; none for one undated."""
+    return [(whose, None if at is None else n) for n, (whose, _, at) in enumerate(held)]
 
 
 _VALUES: Final = "EXCLUDE (build, replaced_by)"

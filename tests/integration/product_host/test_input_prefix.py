@@ -9,7 +9,7 @@ import textwrap
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
 from uuid import uuid4
@@ -32,6 +32,7 @@ from alphalattice.control.workspace_runtime.content_store import (
     full_content_proof,
     verified_array_read_scope,
 )
+from alphalattice.foundation.data_layer.inputs import FrozenInput
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBar
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
@@ -582,11 +583,14 @@ def test_a_carried_input_status_is_read_whole_once_until_a_writer_moves_it(
         monkeypatch.setattr(
             data_update.FactorResearchArtifactStore, "pre_research_desk_projection", unreadable
         )
-        panels = world_reads.panels(input_workspace / "market-data.duckdb")
+        store = input_workspace / "market-data.duckdb"
+        panels, whose = world_reads.panels(store), world_reads.workspace(store)
+        now = world_reads.cutoff(datetime.now(UTC))  # its rows as they stand
+        copy = FrozenInput("sealed", now, now, None, {}, whose, input_workspace)
         with pytest.MonkeyPatch.context() as sealed:  # a research input's copy never moves
             sealed.setattr(world_reads, "panels", lambda _path: panels)
             sealed.setattr(world_reads, "binding", lambda _path: "sealed")
-            sealed.setattr(world_reads, "moment", lambda _path: None)  # its rows as they stand
+            sealed.setattr(world_reads, "frozen", lambda _path: copy)
             assert workspace_input_status(input_workspace) is kept
             with full_content_proof():  # which still proves the copy
                 assert kept.recheck() is not kept

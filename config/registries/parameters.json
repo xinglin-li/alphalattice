@@ -14216,6 +14216,11 @@
 "count": 1,
 "description": "Limit each research-input seal mapping to 64 MiB, aligned to the operating system allocation granularity."
 },
+"src/alphalattice/foundation/data_layer/inputs.py::capacity::8": {
+"class": "LIMIT",
+"count": 1,
+"description": "Research inputs whose own documents a process keeps read, so an answer over a few of them opens each once."
+},
 "src/alphalattice/foundation/data_layer/inputs.py::import_carried::-5": {
 "class": "METHOD",
 "count": 4,

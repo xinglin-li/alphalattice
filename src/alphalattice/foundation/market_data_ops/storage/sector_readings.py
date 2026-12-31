@@ -188,11 +188,13 @@ def taken(database: Path, listings: Collection[str]) -> dict[str, Taken]:
     event that names the listing; one no list took is absent."""
     if not listings:
         return {}
+    database = world_reads.placed(database)
     if history.store() is None:
         return _taken(database, listings)
     told = "SELECT max(seq) FROM event WHERE type = ? AND workspace_id = ?"
     ((newest,),) = _log_rows(told, (TAKEN, world_reads.workspace(database)))
-    key = (*world_reads.written(database), newest, frozenset(listings))
+    until = world_reads.moment(database)  # two inputs may share one body and not one moment
+    key = (*world_reads.written(database), until, newest, frozenset(listings))
     if (kept := _IN_USE.get(key)) is None:
         kept = _IN_USE[key] = _taken(database, listings)
     return dict(kept)
@@ -242,6 +244,7 @@ def revisions(database: Path) -> list[str]:
 
 def take_of(database: Path, sector_revision: str) -> Take | None:
     """The newest time a list took one set of sectors; None where none did."""
+    database = world_reads.placed(database)
     with company_sectors.storage_of(database) as own:
         if own is not None and company_sectors.held_before(own) is not None:
             return _take_of_old(own, sector_revision)
@@ -264,8 +267,9 @@ def take_of(database: Path, sector_revision: str) -> Take | None:
 
 def _whose(database: Path) -> tuple[str, str | None, int]:
     """What an event of a take is found by: its type, its workspace, and by when it was told."""
-    until = world_reads.moment(database)
-    return TAKEN, world_reads.workspace(database), LATEST if until is None else until
+    if (of := world_reads.frozen(database)) is not None:
+        return TAKEN, of.workspace, of.moment_us
+    return TAKEN, world_reads.workspace(database), LATEST
 
 
 def _answers(database: Path, held: Mapping[str, tuple[Named, str, int]]) -> dict[str, Taken]:

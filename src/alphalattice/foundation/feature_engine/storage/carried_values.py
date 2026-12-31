@@ -25,7 +25,7 @@ from typing import Any, Final, NamedTuple, TypedDict
 import pyarrow as pa
 import pyarrow.compute as pc
 
-from alphalattice.foundation.data_layer import arrays, history
+from alphalattice.foundation.data_layer import arrays, history, inputs
 from alphalattice.foundation.data_layer.history_runtime import catalog_session, log_reader
 from alphalattice.foundation.data_layer.store import CHOICES, OWN_BITS, feature_table
 from alphalattice.foundation.feature_engine.storage import lake_values
@@ -90,14 +90,15 @@ def read(
     """The files of the factor rows a workspace reads, all of one moment: the name of each, how
     many rows it has, and the rows, or None where `stands` says the backup has that file. They
     are read on this process's data root, or on `root`, which no Host holds."""
-    with log_reader(root) as (_, log), catalog_session(root) as lake:
+    with log_reader(root) as (home, log), catalog_session(root) as lake:
         if lake is None or CHOICES not in (made := _columns(lake)):
             return
         with storage.transaction(lake) as snapshot:
             snapshot.discard()  # a read: it ends in ROLLBACK
             absent = lake_values.unrecorded(lake, log)
-            moments = sorted(set(lake_values.frozen(log, workspace_id).values()))
-            looks = [(*absent, *lake_values.told_after(log, moment)) for moment in moments]
+            held = inputs.moments(home, log, workspace_id)
+            unread = {inputs.factors_unread(log, at) for _, _, at in held if at is not None}
+            looks = [(*absent, *events) for events in sorted(unread)]
             parts = lake.execute(
                 f"SELECT DISTINCT recipe_key FROM lake.derived.{CHOICES}"
                 " WHERE workspace_id = ? ORDER BY 1",

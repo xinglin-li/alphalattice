@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Iterable, Mapping
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.foundation.data_layer.history_carried_results import carry_panel_parts
@@ -26,8 +27,11 @@ from alphalattice.foundation.data_layer.root import (
 )
 from alphalattice.kernel.identity import Sealed, blake3_filename
 
+if TYPE_CHECKING:
+    from alphalattice.foundation.data_layer.inputs import FrozenInput, InputPath
 
-def research_input_root(binding_hash: str, workspace: Path) -> Path:
+
+def research_input_root(binding_hash: str, workspace: Path) -> InputPath:
     """The `research-inputs/` folder the door reads a binding from for `workspace`: its kept view
     on this data root (data_layer.inputs). A binding this root does not keep is refused by name:
     no read falls back to another store. A workspace the log does not know shares the view `-`,
@@ -40,17 +44,29 @@ def research_input_root(binding_hash: str, workspace: Path) -> Path:
         return inputs.view(root, read, binding_hash, holder, door=workspace / inputs.DOOR)
 
 
-def research_input_source(binding_hash: str, workspace: Path) -> Path:
+def research_input_source(binding_hash: str, workspace: Path) -> InputPath:
     """Open the source workspace of the exact kept research input."""
+    from alphalattice.foundation.data_layer.inputs import InputPath  # lazy: BLAKE3
+
     root = research_input_root(binding_hash, workspace)
-    return resolve_confined(root, f"{blake3_filename(binding_hash)}/source")
+    place = resolve_confined(root, f"{blake3_filename(binding_hash)}/source")
+    return InputPath.of(place, root.frozen)
 
 
-def research_input_workspace(holder: Path) -> Path | None:
-    """The workspace folder a view's `views/<workspace_id>` stands for, as the log records it."""
-    with log_reader() as (_root, read):
-        rows = read("SELECT folder FROM workspace WHERE workspace_id = ?", (holder.name,))
-        return Path(rows[0][0]) if rows and rows[0][0] else None
+def frozen_input(binding_hash: str, holder: Path) -> FrozenInput:
+    """A research input as its kept documents say it is, for a reader who has only its place's
+    name: `holder` is the folder above its `research-inputs/`, a workspace's own or the one a view
+    of it stands in, on the data root or behind the door that view was made through."""
+    import alphalattice.foundation.data_layer.inputs as inputs  # lazy: BLAKE3
+
+    with log_reader() as (root, read):
+        if holder.parent.name == inputs.VIEWS.parts[0]:
+            store = holder.parent.parent
+            door = store if store.name == inputs.DOOR.name else None
+            return inputs.frozen(root, read, binding_hash, holder.name, door=door)
+        known = _workspace_id(read, holder)
+        found = inputs.frozen(root, read, binding_hash, known, door=holder / inputs.DOOR)
+        return found if found.home is not None else replace(found, home=holder)
 
 
 def research_input_kept(binding_hash: str, workspace: Path | None = None) -> bool:

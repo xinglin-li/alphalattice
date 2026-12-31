@@ -151,8 +151,7 @@ def _which(record: Path) -> tuple[int, int]:
 
 def _decisions(database: Path) -> InputDecisions:
     """`world_reads.decisions` of a kept workspace, which no Host may have opened on this log."""
-    copied = world_reads.binding(database) is not None
-    folder = world_reads._copy_workspace(database) if copied else database.resolve().parent
+    folder = world_reads.home(database)
     found = _DECISIONS(database)
     if folder is None or not (folder / carried_record.FOLDER / MARK).is_file():
         return found
@@ -161,8 +160,7 @@ def _decisions(database: Path) -> InputDecisions:
 
 def _panels(database: Path) -> Panels:
     """`world_reads.panels` of a kept workspace, which no Host may have opened on this log."""
-    copied = world_reads.binding(database) is not None
-    folder = world_reads._copy_workspace(database) if copied else database.resolve().parent
+    folder = world_reads.home(database)
     found = _PANELS(database)
     if folder is None or not (folder / kept_panels.FOLDER).is_dir():
         return found

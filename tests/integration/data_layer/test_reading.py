@@ -49,6 +49,7 @@ from alphalattice.foundation.feature_engine.storage.lake_values import (
     RECEIPTS,
     PartRows,
     publish,
+    told_after,
 )
 from alphalattice.foundation.feature_engine.storage.value_reads import ValueRows
 from alphalattice.interface.local_application.answers import ResearchHistoryAnswer
@@ -1537,7 +1538,8 @@ def factors_asked(tmp_path_factory):
         ours = layer((BASE, ("momentum",)), (OWN, ("my_rule",)))
 
         def asked(workspace, held, lines, own=(), seen_us=None):
-            rows = ValueRows(port.lake, workspace, held, root=root, read=log.read, seen_us=seen_us)
+            later = () if seen_us is None else told_after(log.read, seen_us)
+            rows = ValueRows(port.lake, workspace, held, root=root, read=log.read, later=later)
             return Factors(rows.asked(), {one: f"What {one} is." for one in lines}, frozenset(own))
 
         try:

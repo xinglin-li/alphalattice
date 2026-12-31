@@ -79,6 +79,7 @@ from alphalattice.kernel.resources import (
     task_resource_lifetime,
     use_resource_lease,
 )
+from tests._support.frozen_inputs import frozen_copy
 from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 from tests.workspace_maintenance.audit_workspace import audit_one
@@ -2359,6 +2360,8 @@ def test_a_research_copy_reads_world_as_of_its_selection_and_its_own_tables_with
         copy.parent.mkdir(parents=True)
         shutil.copy2(database, copy)
         copies.append(MarketDataRepository(copy.parent))
+        kept = f"{blake3_filename(bundle.binding_hash)}/source/market-data.duckdb"
+        history.keep_research_input(bundle.binding_hash, [(kept, copy)])
     select_research_inputs(copies[0].path.parents[1], root, bundles[0], "manifest")
     select_research_inputs(copies[0].path.parents[1], root, bundles[0], "manifest")  # once
     bars(store, manifest, (DAYS[-1], NEW), 103.0, 1)  # a correction its writer publishes
@@ -2393,6 +2396,94 @@ def test_a_research_copy_reads_world_as_of_its_selection_and_its_own_tables_with
     assert (made, selected[1], unselected[1]) == (1, 3, 0)
     assert selected[0] == unselected[0]
     assert selected[0][0]["listing-aapl"]["close"].to_pylist() == [101.0] * 4
+
+
+@pytest.mark.proves("market_data_ops.a_research_copy_reads_world_at_its_selection")
+def test_a_research_copy_knows_nothing_its_panel_did_not(
+    workspace: tuple[MarketDataRepository, UniverseManifest, Path], tmp_path: Path
+) -> None:
+    """It reads prices known by its Panel's hour and held at its selection, its own archive's or
+    the log's members decided by then, and no price through a caller's live connection."""
+    from alphalattice.foundation.market_data_ops.sources.membership import (
+        MembershipEvent,
+        UniverseBootstrapRecord,
+    )
+
+    store, manifest, database = workspace
+    profile, asked = manifest.profile.market_profile_id, {"listing-aapl": None}
+    world.publish_pending(store.path, "w1")
+    named = ("candidate_manifest_hash", "qualification_policy_hash", "feature_input_policy_hash")
+    bootstrap = UniverseBootstrapRecord(
+        market_profile_id=profile,
+        t0_session=DAYS[1],
+        history_start=DAYS[0],
+        cohort_listing_ids=("listing-aapl",),
+        cohort_hash="",
+        manifest_revision=manifest.revision_sha256,
+        source_observed_at=NOW - timedelta(days=1),
+        admitted_at=NOW,
+        panel_snapshot_hash=fixture_digest("4"),
+        derivation="FIRST_QUALIFIED_PUBLICATION",
+        **dict.fromkeys(named, fixture_digest("1")),
+    )
+    store.record_universe_bootstrap(bootstrap)
+    world.admit_universe_bootstrap(bootstrap, "fixture", "w1")
+    archived, bare = tmp_path / "archived.duckdb", tmp_path / "bare.duckdb"
+    late = tmp_path / "late.duckdb"
+    for body in (archived, bare):
+        shutil.copy2(database, body)
+    with closing(duckdb.connect(bare)) as connection:
+        connection.execute("DROP TABLE universe_bootstrap")
+    bars(store, manifest, (DAYS[-1],), 103.0, 1)
+    entry = MembershipEvent(
+        market_profile_id=profile,
+        sequence=1,
+        listing_id="listing-msft",
+        kind="ENTRY",
+        effective_session=date(2026, 8, 4),
+        observed_at=NOW + timedelta(minutes=30),
+        decided_at=NOW + timedelta(hours=1),
+        authority="fixture",
+        reference_hash=fixture_digest("5"),
+        manifest_revision=manifest.revision_sha256,
+    )
+    MarketDataRepository(store.workspace).append_membership_events((entry,))
+    shutil.copy2(archived, late)
+    with closing(duckdb.connect(late)) as connection:  # as a copy made after the entry holds it
+        row = connection.execute(
+            "INSERT INTO universe_membership_event BY NAME SELECT ? AS market_profile_id,"
+            " ? AS sequence, ? AS listing_id, ? AS event_kind, ? AS effective_session,"
+            " ? AS observed_at, ? AS decided_at, ? AS authority, ? AS reference_hash,"
+            " ? AS manifest_revision, ? AS event_hash RETURNING listing_id",
+            [
+                *(profile, 1, entry.listing_id, entry.kind, entry.effective_session),
+                *(hour.replace(tzinfo=None) for hour in (entry.observed_at, entry.decided_at)),
+                *(entry.authority, entry.reference_hash, entry.manifest_revision, entry.event_hash),
+            ],
+        )
+        assert row.fetchall() == [(entry.listing_id,)]
+    hour = world_reads.cutoff(NOW + timedelta(minutes=45))
+    window = {"cutoff_us": history.opened_log()[0].clock(), "universe": "manifest"}
+    window |= {"valid_from": str(DAYS[0]), "valid_to": str(DAYS[-1])}
+    for digit, body in (("1", archived), ("2", bare), ("3", late)):
+        spec = {"binding_hash": f"blake3:{digit * 64}", "recipes": {}}
+        history.selection(window | {"spec": spec}, actor=("host", "host"))
+        copy = MarketDataRepository(frozen_copy(store.workspace, digit, hour, store=body).parent)
+        assert world_reads.selected(copy.path) == window["cutoff_us"]
+        assert world_reads.stands(copy.path) == window["cutoff_us"]  # training asks an input this
+        closes = copy.raw_bar_tables(asked)["listing-aapl"]["close"].to_pylist()
+        assert closes == [101.0] * len(DAYS)
+        assert copy.universe_bootstrap(profile) == bootstrap
+        assert copy.membership_events(profile) == ()
+    assert store.raw_bar_tables(asked)["listing-aapl"]["close"].to_pylist()[-1] == 103.0
+    alone = MarketDataRepository(frozen_copy(store.workspace, "4", hour, store=archived).parent)
+    with (
+        closing(store.database.connect(read_only=True)) as live,
+        alone.market_reads(live) as (connection, tables),
+    ):
+        highest = f"SELECT max(close) FROM {tables['bars']} WHERE listing_id = 'listing-aapl'"
+        assert connection.execute(highest).fetchall() == [(101.0,)]
+    assert store.membership_events(profile) == (entry,)
 
 
 @pytest.mark.proves("market_data_ops.world_serves_the_workspace_market_reads")

@@ -19,8 +19,6 @@ and a provider by its lineage's name.
 
 from __future__ import annotations
 
-import json
-import os
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager
 from contextvars import ContextVar
@@ -28,7 +26,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 import numpy as np
 import pyarrow as pa
@@ -36,7 +34,6 @@ from numpy.typing import NDArray
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.spans import span
-from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
 from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
@@ -51,6 +48,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     workspace_folder_key,
 )
 from alphalattice.foundation.data_layer.input_decisions import InputDecisions
+from alphalattice.foundation.data_layer.list_updates import undated
 from alphalattice.foundation.data_layer.panels import Panels, SealedPanel
 from alphalattice.foundation.data_layer.root import WorldCatalog, data_root, world_table_ids
 from alphalattice.foundation.data_layer.store import newest
@@ -63,11 +61,12 @@ from . import corrections, market_snapshots, world
 from .listing_ids import world_listing
 from .world import ASKED_ALIAS, DATASET, DISPLAY_ALIAS, LATEST, LISTING_ALIAS, _log_rows
 
+if TYPE_CHECKING:
+    from alphalattice.foundation.data_layer.inputs import FrozenInput
+
 WORLD_CATALOG: Final = WorldCatalog()
 MOMENTS: Final = 32
 """The most moments one read sees at once (`at_moments`), each a bit of a row's mark."""
-
-MOMENT_UNKNOWN: Final = "world_reads.input_moment_unknown"
 
 WORKSPACE: Final = {
     "bars": "raw_daily_bar_current",
@@ -123,12 +122,21 @@ def cutoff(at: datetime) -> int:
 
 
 @contextmanager
-def reading(database: Path, *, with_market_tables: bool = True) -> Iterator[Any | None]:
+def reading(
+    database: Path, *, with_market_tables: bool = True, dated: bool = False
+) -> Iterator[Any | None]:
     """A cursor on world for the market and sector reads of the workspace in `database`; None,
     and the workspace's own tables answer, inside an update of it this context opened
     (`writing`), with no catalog to read, and while world holds no publish of it (`_serves`). The
     cursor's statements share one transaction, so they see one catalog snapshot.
-    Universe readers use their own log lookups and need none of the market relation tables."""
+    Universe readers use their own log lookups and need none of the market relation tables.
+
+    Raises:
+        DataError: `data_layer.frozen_input_read_undated` for a research input's copy whose reader
+            does not say it is `dated`: that it asks for nothing past the input's `moment`.
+    """
+    if not dated and binding(database) is not None:
+        raise undated()
     if str(database.resolve()) in _UPDATES.get():
         yield None
         return
@@ -154,6 +162,19 @@ def committed_market() -> Iterator[Any | None]:
         with storage.transaction(cursor) as snapshot:
             snapshot.discard()
             yield cursor
+
+
+def stands(database: Path) -> int | None:
+    """What moves once `database`'s world reads may answer otherwise: world's newest snapshot, or
+    of a research input's copy, which no later write reaches, its selection's cutoff. None while
+    the store's own tables serve it."""
+    if (of := frozen(database)) is not None:
+        return of.copy_us
+    with reading(database) as cursor:
+        if cursor is None:
+            return None
+        latest = storage.first(cursor.execute("SELECT max(snapshot_id) FROM lake.snapshots()"))
+        return int(latest[0])
 
 
 def _serves(cursor: Any, database: Path) -> bool:
@@ -276,77 +297,43 @@ def binding(database: Path) -> str | None:
     return blake3_from_filename(name)
 
 
-def _copy_workspace(database: Path) -> Path | None:
-    """The workspace a research-input copy belongs to: the folder holding its `research-inputs/`,
-    or, for a binding kept on the data root, the workspace its view `views/<workspace_id>`
-    stands for (kernel.data_layer.inputs); None for a view of a workspace the log does not know."""
-    holder = database.parents[3]
-    if holder.parent.name != "views":
-        return holder
-    return history.research_input_workspace(holder)
+def frozen(database: Path) -> FrozenInput | None:
+    """The research input whose copy `database` is: the one its path carries from the view it was
+    made in, else, of a path that came by name alone, as its own documents say it is. None for a
+    database that is no copy."""
+    found = binding(database)
+    if found is None:
+        return None
+    carried: FrozenInput | None = getattr(database, "frozen", None)
+    if carried is not None and carried.binding_hash == found:
+        return carried
+    return history.frozen_input(found, database.parents[3])
+
+
+def placed(database: Path) -> Path:
+    """The path as its input's view gives it, for an answer that asks of the input more than once:
+    one that came by name alone is resolved here and never again in that answer."""
+    if (found := frozen(database)) is None:
+        return database
+    from alphalattice.foundation.data_layer.inputs import InputPath  # lazy: BLAKE3
+
+    return InputPath.of(database, found)
 
 
 def selected(database: Path) -> int | None:
-    """The cutoff of the selection made for the research-input copy `database`, in the workspace
-    that holds it: what its research may see. None for a database that is no copy, and for a copy
-    bound with no selection (outside a Host, or while world did not serve its tables), which then
+    """The cutoff of the selection made of the research-input copy `database`, in the workspace
+    that holds it. None for a database that is no copy, and for a copy bound with no selection
+    (outside a Host, or while world did not serve its tables) or with its own index, which then
     reads its own tables."""
-    found = binding(database)
-    if found is None:
-        return None
-    sql = (
-        "SELECT s.cutoff_us, w.folder FROM selection s JOIN workspace w USING"
-        " (workspace_id) WHERE json_extract(s.spec, '$.binding_hash') = ? ORDER BY s.made_seq"
-    )
-    rows = _log_rows(sql, (found,))
-    workspace = _copy_workspace(database)
-    for cutoff, folder in rows:  # the folder as the log records it, the copy's in its own form
-        if workspace and folder and Path(folder).is_dir() and os.path.samefile(folder, workspace):
-            return int(cutoff)
-    return None
-
-
-def _sealed(source: Path) -> tuple[dict[str, Any], str | None]:
-    """What a research input's folder is sealed with: its Panel's document and the market selection
-    its own names; either may be gone."""
-    selection = None
-    try:
-        said = json.loads((source.parent / "manifest.json").read_bytes())
-        selection = said.get("market_selection_id")
-        documents = ArtifactResolver(source / "artifacts")
-        return json.loads(documents.panel_manifest_bytes(said["panel_snapshot_hash"])), selection
-    except FileNotFoundError:
-        return {}, selection
+    found = frozen(database)
+    return None if found is None else found.copy_us
 
 
 def moment(database: Path) -> int | None:
-    """The last moment the research input whose copy `database` is knows of: the earlier of its
-    Panel's hour and its market selection's cutoff. None for a database that is no copy."""
-    found = binding(database)
-    if found is None:
-        return None
-    panel, selection = _sealed(database.parent)
-    hour = cutoff(datetime.fromisoformat(panel["knowledge_cutoff_at"])) if panel else None
-    chosen = _log_rows("SELECT cutoff_us FROM selection WHERE selection_id = ?", (selection,))
-    return earliest(found, (hour, selected(database), *(int(at) for (at,) in chosen)))
-
-
-def earliest(found: str, sealed: Sequence[int | None]) -> int:
-    """The earlier of the hours the research input `found` is sealed with.
-
-    Raises:
-        DataError: `world_reads.input_moment_unknown` where none is known: a copy is never read as
-            of now.
-    """
-    known = [at for at in sealed if at is not None]
-    if not known:
-        raise DataError(
-            f"nothing here says when the research input {found} was frozen, so what was known then"
-            " cannot be told from what came later: bring the input up to date and use its new"
-            " version",
-            code=MOMENT_UNKNOWN,
-        )
-    return min(known)
+    """The last moment the research input whose copy `database` is knows of; None for a database
+    that is no copy."""
+    found = frozen(database)
+    return None if found is None else found.moment_us
 
 
 def market_selection_held(selection: str, catalog_snapshot: int) -> bool:
@@ -463,17 +450,17 @@ def written(database: Path) -> tuple[str, int | None]:
 def home(database: Path) -> Path | None:
     """The folder of the workspace owning this database: a research input's copy has the one it
     was taken from."""
-    return _copy_workspace(database) if binding(database) is not None else database.parent
+    found = frozen(database)
+    return database.parent if found is None else found.home
 
 
 def workspace(database: Path) -> str | None:
     """The registered workspace owning this database, if its folder is unambiguous."""
-    folder = home(database)
-    if folder is None:
-        return None
+    if (found := frozen(database)) is not None:
+        return found.workspace
     rows = _log_rows(
         "SELECT workspace_id FROM workspace WHERE folder = ? AND status = 'active'",
-        (workspace_folder_key(folder),),
+        (workspace_folder_key(database.parent),),
     )
     if len(rows) > 1:
         raise ValueError("market_data.workspace_identity_ambiguous: repair the workspace registry")
@@ -484,18 +471,20 @@ def decisions(database: Path) -> InputDecisions:
     """What was decided of the inputs of the workspace owning this database; for a research input's
     copy, as of its own `moment`. A log that cannot be read is said by name."""
     with read_by_name(data_root()):
-        whose, seen = workspace(database), moment(database)
-    return InputDecisions(whose) if seen is None else InputDecisions(whose, seen)
+        of = frozen(database)
+        if of is not None:
+            return InputDecisions(of.workspace, of.moment_us)
+        return InputDecisions(workspace(database))
 
 
 def panels(database: Path) -> Panels:
     """The Panels of the workspace owning this database; for a research input's copy, the one it
     is sealed with. A log that cannot be read is said by name."""
     with read_by_name(data_root()):
-        whose, seen = workspace(database), moment(database)
-    if seen is None:
-        return Panels(whose)
-    return SealedPanel(whose, seen, _sealed(database.parent)[0])
+        of = frozen(database)
+        if of is not None:
+            return SealedPanel(of.workspace, of.moment_us, of.panel)
+        return Panels(workspace(database))
 
 
 def list_work(database: Path) -> ListWork:

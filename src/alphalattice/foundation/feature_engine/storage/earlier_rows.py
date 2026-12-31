@@ -7,6 +7,7 @@ receipts alone: a table such a store lacks reads as an empty one."""
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
+from datetime import date
 from typing import Any, Final
 
 import pyarrow as pa
@@ -24,7 +25,15 @@ TABLES: Final = (
     "feature_materialization_receipt",
 )
 REASON: Final = "factor_id, reason, first_session, last_session"
-_ROWS: Final = "feature_daily_current"
+ROWS: Final = "feature_daily_current"
+_OWN: Final = (
+    "r.listing_id = d.listing_id AND r.catalog_hash = d.catalog_hash"
+    " AND d.session_date BETWEEN r.range_start AND r.range_end"
+    " AND r.raw_input_hash = d.raw_input_hash AND r.work_status = 'COMPLETED'"
+)
+"""The receipt `r` is one the row `d` was worked out under: of its listing, part and day, over the
+raw input the row names."""
+_DIGEST: Final = "coalesce(r.receipt_hash, d.row_hash)"
 _NONE: Final = {
     "feature_ineligibility_run": "(SELECT '' AS listing_id, '' AS catalog_hash, '' AS factor_id,"
     " '' AS reason, DATE '1970-01-01' AS first_session, DATE '1970-01-01' AS last_session"
@@ -38,10 +47,11 @@ _NONE: Final = {
 class EarlierRows:
     """What a store of an earlier release says of the installed catalog's parts."""
 
-    def __init__(self, store: Any, parts: Mapping[str, Sequence[str]]) -> None:
-        """`parts`: the factors of each part."""
-        self._store, self._parts = store, parts
-        self._named = ", ".join(f"'{part}'" for part in parts)
+    def __init__(self, store: Any, parts: Mapping[str, Sequence[str]] | None) -> None:
+        """`parts`: the factors of each part; None where the receipts of every part are asked."""
+        self._store, self._parts = store, parts or {}
+        named = ", ".join(f"'{part}'" for part in self._parts)
+        self._of_parts = "true" if parts is None else f"catalog_hash IN ({named})"
         (names,) = storage.first(
             store.execute(
                 "SELECT list(table_name) FROM duckdb_tables() WHERE schema_name = 'main'"
@@ -73,7 +83,7 @@ class EarlierRows:
             " AND i.first_session <= r.range_end AND i.last_session >= r.range_start), [])"
             " AS ineligible, epoch_us(r.observed_at) AS began"
             " FROM feature_materialization_receipt r"
-            f" WHERE r.work_status = 'COMPLETED' AND r.catalog_hash IN ({self._named})"
+            f" WHERE r.work_status = 'COMPLETED' AND {self._of_parts}"
         ).to_arrow_table()
 
     def cutoffs(self) -> pa.Table:
@@ -88,45 +98,60 @@ class EarlierRows:
         return self._store.sql(
             f"SELECT listing_id, catalog_hash AS part, {REASON}"
             f" FROM {self._table('feature_ineligibility_run')}"
-            f" WHERE catalog_hash IN ({self._named})"
+            f" WHERE {self._of_parts}"
         ).to_arrow_table()
 
-    def kept(self, *, values: bool = True) -> Iterator[tuple[str, int, pa.Table]]:
-        """Every row as it stands, or what names it alone."""
-        return self._by_year("d.row_hash, d.cutoff_set_hash", "", values=values)
+    def kept(self) -> Iterator[tuple[str, int, pa.Table]]:
+        """Every row as it stands."""
+        return self._by_year("d.row_hash, d.cutoff_set_hash", "")
 
     def built(self) -> Iterator[tuple[str, int, pa.Table]]:
-        """The rows, each with the receipt it was worked out under and the hour of it: the newest
-        that read what the row names, of those that wrote its day."""
+        """Every row with its digest and the hour of its build. The digest is the receipt it was
+        worked out under: of those that wrote its day and read what the row names the newest, since
+        a later build of the same day may have read the same. A row with no such receipt has the
+        hour it was written, and its own hash, which names none."""
         return self._by_year(
-            "r.receipt_hash AS input_digest, d.row_hash, d.cutoff_set_hash,"
-            " epoch_us(r.observed_at) AS began",
-            " JOIN feature_materialization_receipt r"
-            " ON r.listing_id = d.listing_id AND r.catalog_hash = d.catalog_hash"
-            " AND d.session_date BETWEEN r.range_start AND r.range_end"
-            " AND r.work_status = 'COMPLETED' WHERE true"
+            f"{_DIGEST} AS input_digest, d.row_hash, d.cutoff_set_hash,"
+            " epoch_us(coalesce(r.observed_at, d.updated_at)) AS began",
+            f" LEFT JOIN feature_materialization_receipt r ON {_OWN} WHERE true"
             " QUALIFY row_number() OVER (PARTITION BY d.catalog_hash, d.listing_id, d.session_date"
-            " ORDER BY r.raw_input_hash = d.raw_input_hash DESC, r.observed_at DESC,"
-            " r.receipt_hash) = 1",
+            " ORDER BY r.observed_at DESC NULLS LAST, r.receipt_hash) = 1",
         )
 
-    def _by_year(
-        self, told: str, chosen: str, *, values: bool = True
-    ) -> Iterator[tuple[str, int, pa.Table]]:
-        if _ROWS not in self._tables:
+    def asked(
+        self, part: str, columns: Sequence[str], within: tuple[date, date], *, names: str
+    ) -> str:
+        """The query of a part's rows of the listings in `names` in a span of sessions, both ends
+        in it: the listing's `world` id, the session, `input_digest` and these columns. A row's
+        digest is as `built` gives it: no row of the store is left out."""
+        said = "".join(
+            ", NULL::VARCHAR AS receipt" if name == "receipt" else f', d."{name}"'
+            for name in columns
+        )
+        first, last = within
+        return (
+            "SELECT n.world::UUID AS listing_id, d.session_date, coalesce((SELECT"
+            " first(r.receipt_hash ORDER BY r.observed_at DESC, r.receipt_hash)"
+            f" FROM feature_materialization_receipt r WHERE {_OWN}), d.row_hash)"
+            f" AS input_digest{said} FROM {ROWS} d JOIN {names} n ON n.named = d.listing_id"
+            f" WHERE d.catalog_hash = '{part}'"
+            f" AND d.session_date BETWEEN DATE '{first}' AND DATE '{last}'"
+        )
+
+    def _by_year(self, told: str, chosen: str) -> Iterator[tuple[str, int, pa.Table]]:
+        if ROWS not in self._tables:
             return
-        parts = self._parts if values else {}
-        factors = dict.fromkeys(name for names in parts.values() for name in names)
+        factors = dict.fromkeys(name for names in self._parts.values() for name in names)
         read = "".join(f', d."{name}"' for name in factors)
         rows = self._store.sql(
             f"SELECT d.catalog_hash || ' ' || year(d.session_date) AS place, d.listing_id,"
-            f" d.session_date, {told}{read} FROM (FROM {_ROWS} WHERE catalog_hash IN"
-            f" ({self._named})) d{chosen} ORDER BY place"
+            f" d.session_date, {told}{read} FROM (FROM {ROWS} WHERE"
+            f" {self._of_parts}) d{chosen} ORDER BY place"
         )
         with rows.to_arrow_reader(READ_ROWS) as reader:
             for place, found in in_runs(reader, "place"):
                 part, _, year = place.partition(" ")
-                others = factors.keys() - set(parts.get(part, ()))
+                others = factors.keys() - set(self._parts[part])
                 yield part, int(year), _named(found.drop_columns(["place", *others]))
 
 
@@ -138,4 +163,4 @@ def _named(rows: pa.Table) -> pa.Table:
     return rows.set_column(rows.column_names.index("listing_id"), "listing_id", ids)
 
 
-__all__ = ["REASON", "TABLES", "EarlierRows"]
+__all__ = ["REASON", "ROWS", "TABLES", "EarlierRows"]

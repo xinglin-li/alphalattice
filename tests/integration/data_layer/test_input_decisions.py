@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -9,10 +10,11 @@ from pathlib import Path
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.history_runtime import workspace_on_log
+from alphalattice.foundation.data_layer import history, inputs
+from alphalattice.foundation.data_layer.history_runtime import log_reader, workspace_on_log
 from alphalattice.foundation.data_layer.input_decisions import Grant, InputDecisions, SetAside
 from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.kernel.identity import blake3_filename
 from tests._support.frozen_inputs import frozen_copy
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/input_decisions.py"
@@ -108,9 +110,12 @@ def test_a_company_two_causes_set_aside_stays_aside_while_one_stands(
     assert [it.quarantine_hash for it in one.standing()] == ["move", "undated"]
 
 
-@pytest.mark.proves("data_layer.a_frozen_input_reads_as_of_its_own_moment")
+@pytest.mark.proves(
+    "data_layer.a_frozen_input_reads_as_of_its_own_moment",
+    "market_data_ops.a_research_copy_is_reached_only_by_a_dated_reader",
+)
 def test_a_frozen_input_is_told_of_no_decision_later_than_itself(
-    two: tuple[InputDecisions, InputDecisions], tmp_path: Path
+    two: tuple[InputDecisions, InputDecisions], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Its moment is the earlier of its Panel's hour and its market selection's cutoff, and an
     input that shows neither is refused by name, never read as of now."""
@@ -138,6 +143,12 @@ def test_a_frozen_input_is_told_of_no_decision_later_than_itself(
         world_reads.decisions(frozen_copy(home, "4", None))
     assert unknown.value.failure.code == "world_reads.input_moment_unknown"
 
+    paneless = frozen_copy(home, "5", None, chosen)  # its selection alone dates it
+    assert seen(paneless) == {"first", "between"}
+    with log_reader() as (root, read):
+        dated = {binding[-1]: at for _, binding, at in inputs.moments(root, read, "one")}
+    assert dated == {"1": 4, "2": 6, "3": 4, "4": None, "5": 6}
+
     question = {"manifest_revision": "list", "case_kind": "LISTING", "failure_code": "gap"}
     with one.deciding() as decided:
         decided.ask("then", question, 2, None)
@@ -154,6 +165,19 @@ def test_a_frozen_input_is_told_of_no_decision_later_than_itself(
     with pytest.raises(DataError) as undated:
         then.questions()
     assert undated.value.failure.code == "data_layer.frozen_input_read_undated"
+
+    # A folder the log does not know reads it through the door it carries, also by name alone.
+    monkeypatch.setattr(inputs, "on_another_volume", lambda folder, root: True)
+    frozen_copy(home, "6", 7)
+    opened = history.opened_log()
+    assert opened is not None
+    opened[0].flush()
+    copy, binding = tmp_path / "copy", f"blake3:{'6' * 64}"
+    shutil.copytree(home / inputs.DOOR, copy / inputs.DOOR)
+    shutil.rmtree(home)
+    view = history.research_input_root(binding, copy)
+    database = view / blake3_filename(binding) / "source" / "market-data.duckdb"
+    assert [world_reads.moment(one) for one in (database, Path(str(database)))] == [7, 7]
 
 
 @pytest.mark.proves("data_layer.a_log_that_cannot_be_read_is_never_none")

@@ -9,10 +9,11 @@ from datetime import UTC, date, datetime, timedelta
 import pyarrow as pa
 import pytest
 
-from alphalattice.foundation.data_layer import create_data_root
+from alphalattice.foundation.data_layer import create_data_root, inputs
 from alphalattice.foundation.data_layer import store as storeport
-from alphalattice.foundation.data_layer.log import HostLog
-from alphalattice.foundation.data_layer.store import CHOICES, FROZEN, Published, feature_table
+from alphalattice.foundation.data_layer.array_uses import RELEASED
+from alphalattice.foundation.data_layer.log import HostLog, define_in
+from alphalattice.foundation.data_layer.store import CHOICES, Published, feature_table
 from alphalattice.foundation.feature_engine.storage.lake_values import (
     BUILT,
     RECEIPTS,
@@ -26,6 +27,7 @@ from alphalattice.foundation.feature_engine.storage.lake_values import (
     told_after,
     unrecorded,
 )
+from tests._support.frozen_inputs import keep_frozen
 from tests._support.history_fixtures import open_store_fixture
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/storage/lake_values.py"
@@ -218,22 +220,36 @@ def test_a_part_a_catalog_holds_no_more_goes_as_a_replaced_row_does(port):
 
 
 @pytest.mark.proves("feature_engine.a_replaced_value_goes_once_nobody_names_it")
-def test_what_a_research_input_was_frozen_with_stays_while_it_is_held(port, monkeypatch):
-    """A row replaced after the input was frozen is what the input reads, and goes once the
-    workspace lets the input go; one replaced before it goes at once."""
+def test_what_a_research_input_was_frozen_with_stays_while_it_is_held(port, tmp_path):
+    """Its moment is its Panel's hour, when the build of its rows began and was not done: a row
+    replaced between it and when the input was kept is read, and goes once the input is let go. One
+    that nothing dates holds all its workspace has."""
     build(port, "w1")
     build(port, "w1", 2.0, moved="first", began_us=2)
-    frozen = port.log.read("SELECT max(recorded_us) FROM event")[0][0]
-    build(port, "w1", 3.0, moved="second", began_us=3)
-    later = told_after(port.log.read, frozen)
-    held = [("w1", "binding", frozen)]
-    real = port.log.read
-    monkeypatch.setattr(
-        port.log, "read", lambda sql, *given: held if sql == FROZEN else real(sql, *given)
-    )
+    build(port, "w1", 3.0, moved="second", began_us=4)
+    spec = {"work": False, "subject": "artifact", "required": [], "text": "none", "durable": False}
+    with port.log.unit() as con:
+        define_in(port.log, con, "event_type", RELEASED, "Let go.", spec, workspace=None)
+
+    def let_go(digit):
+        held = "SELECT artifact_id FROM artifact WHERE content_digest = ?"
+        ((artifact,),) = port.log.read(held, (f"blake3:{digit * 64}",))
+        port.log.record(RELEASED, ("artifact", artifact), workspace="w1")
+
+    keep_frozen(port.root, port.log, ("w1", tmp_path / "w1"), "2", None)
+    assert left(port, 8) == (0, 8, 8)
+    keep_frozen(port.root, port.log, ("w1", tmp_path / "w1"), "1", 2)
+    let_go("2")
+    ((whose, _, moment),) = inputs.moments(port.root, port.log.read)
+    assert (whose, moment) == ("w1", 2)
     assert left(port, 8) == (2, 6, 6)
-    assert read(port, "w1", absent=later) == [2.0, 2.0, 1.0, 1.0]
-    held.clear()
+    assert read(port, "w1", absent=inputs.factors_unread(port.log.read, moment)) == [
+        2.0,
+        2.0,
+        1.0,
+        1.0,
+    ]
+    let_go("1")
     assert left(port, 8) == (2, 4, 4)
     assert read(port, "w1") == [3.0, 3.0, 1.0, 1.0]
 

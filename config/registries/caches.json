@@ -78,6 +78,25 @@
       },
       "description": "Holds the installed entry points and each selected host's verified record."
     },
+    "src/alphalattice/foundation/data_layer/inputs.py::<module>._SEALED::input-documents": {
+      "owner": "alphalattice.foundation.data_layer",
+      "defined_by": [
+        "src/alphalattice/foundation/data_layer/inputs.py::_SEALED"
+      ],
+      "definition_line": 708,
+      "key": "The data root and the digest of a binding's member list",
+      "dependency_coverage": "Yes: the list names each document by its digest, so another document is another list",
+      "invalidation_rule": "none needed: a kept document never changes",
+      "size_bound": "8 entries, one an input",
+      "bound_scope": "process",
+      "eviction": "LRU at capacity",
+      "safe_to_drop": "Yes: the documents are read again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory _SEALED in its module"
+      },
+      "description": "Keeps the market selection and the Panel's document that a frozen input's own documents name, so its readers open them once."
+    },
     "src/alphalattice/foundation/data_layer/named_files.py::_named_by": {
       "owner": "alphalattice.foundation.data_layer",
       "defined_by": [

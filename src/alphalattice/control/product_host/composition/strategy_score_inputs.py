@@ -153,20 +153,11 @@ class _FormationWorld(NamedTuple):
     exclusions: tuple[PanelSourceExclusion, ...]
     sector_history: SectorHistory | None
     served: int | None
-    """`_world_snapshot` before the reads: any write to world after it moves it."""
+    """`world_reads.stands` before the reads: any write to world after it moves it."""
     manifest: UniverseManifest
     """The active manifest it was read under."""
     calendar: CalendarSchedule
     """The captured exchange clocks held for the formation and its proved prefixes."""
-
-
-def _world_snapshot(market: MarketDataRepository) -> int | None:
-    """World's latest catalog snapshot, or None while the workspace's own tables serve it."""
-    with world_reads.reading(market.path) as cursor:
-        if cursor is None:
-            return None
-        ((latest,),) = cursor.execute("SELECT max(snapshot_id) FROM lake.snapshots()").fetchall()
-        return int(latest)
 
 
 class _MarketSourceProof(NamedTuple):
@@ -1202,7 +1193,7 @@ def _formation_world(
     formation: date,
     observed_at: datetime,
 ) -> _FormationWorld:
-    served = _world_snapshot(market)
+    served = world_reads.stands(market.path)
     readiness = market.readiness.load("us-current-index-research")
     if readiness is None or readiness.active_manifest_id is None:
         raise ValueError("strategy_score.workspace_not_qualified")
@@ -1365,7 +1356,7 @@ def _read_workspace_component_inputs(
         _formation_world(market, feature, formation=formation, observed_at=observed_at)
         if prepared is None
         or formation not in prepared.world.sessions
-        or prepared.world.served != _world_snapshot(market)
+        or prepared.world.served != world_reads.stands(market.path)
         else prepared.world
         if formation == prepared.through
         else _projected_world(prepared.world, market, feature, formation=formation)

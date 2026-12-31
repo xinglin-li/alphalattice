@@ -29,7 +29,17 @@ from datetime import UTC, date, datetime, timedelta
 from itertools import chain, groupby, pairwise
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Final, Literal, NamedTuple, Protocol, TypeVar, cast, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Final,
+    Literal,
+    NamedTuple,
+    Protocol,
+    TypeVar,
+    cast,
+    overload,
+)
 from uuid import uuid4
 
 import duckdb
@@ -60,8 +70,10 @@ from alphalattice.control.workspace_runtime.database import (
     WorkspaceRepository,
     catalog_answer,
     checkpoint_workspace_database,
+    connection_reads,
     install_workspace_schema,
     open_workspace_database,
+    table_columns,
 )
 from alphalattice.control.workspace_runtime.reader_threads import sql_row_hashes
 from alphalattice.control.workspace_runtime.storage.readiness import (
@@ -178,6 +190,9 @@ from alphalattice.kernel.identity import (
     tagged_blake3,
 )
 from alphalattice.markets import holding_market, market, market_of_names
+
+if TYPE_CHECKING:
+    from alphalattice.foundation.data_layer.inputs import FrozenInput
 
 
 def _evidence_number(value: float | None) -> object:
@@ -1738,7 +1753,9 @@ class MarketDataRepository(WorkspaceRepository):
     ) -> UniverseBootstrapRecord | None:
         pending = self._workspace_universe._workspace_universe_bootstrap(market_profile_id)
         if pending is not None:
-            return pending
+            held = None if self._frozen is None else self._frozen.held_us
+            late = held is not None and world_reads.cutoff(pending.admitted_at) > held
+            return None if late else pending
         if (workspace_id := self._universe_writer_workspace()) is not None:
             return world_tables.universe_bootstrap(
                 market_profile_id, world_tables.LATEST, workspace_id=workspace_id
@@ -1749,7 +1766,7 @@ class MarketDataRepository(WorkspaceRepository):
             home, catalog, log = selected
             return world_tables.universe_bootstrap(
                 market_profile_id,
-                self._cutoff(),
+                self._cutoff(held=True),
                 workspace_id=home[0],
                 connection=catalog,
                 log=log,
@@ -1770,7 +1787,9 @@ class MarketDataRepository(WorkspaceRepository):
             yield selected
 
     def _workspace_membership_events(self, market_profile_id: str) -> tuple[MembershipEvent, ...]:
-        pending = self._workspace_universe._workspace_membership_events(market_profile_id)
+        pending = self._known(
+            self._workspace_universe._workspace_membership_events(market_profile_id)
+        )
         if (workspace_id := self._universe_writer_workspace()) is not None:
             settled = world_tables.membership_events(market_profile_id, workspace_id=workspace_id)
             return world_tables.merge_membership_events(settled, pending)
@@ -1788,18 +1807,52 @@ class MarketDataRepository(WorkspaceRepository):
             )
             return world_tables.merge_membership_events(settled, pending)
 
-    def _cutoff(self) -> int:
-        return (
-            self._universe_cutoff_us
-            if self._universe_cutoff_us is not None
-            else int(utc_now().timestamp() * 1_000_000)
-        )
+    def _cutoff(self, *, held: bool = False) -> int:
+        """When a universe read is as of: the moment asked for, or now; of a research input's copy
+        never later than its own, or for its bootstrap (`held`) than its selection's cutoff: a
+        first use records it after its Panel, before that selection."""
+        asked = self._universe_cutoff_us
+        until = world_reads.cutoff(utc_now()) if asked is None else asked
+        if (of := self._frozen) is None:
+            return until
+        ends = of.held_us if held and of.held_us is not None else of.moment_us
+        return min(until, ends)
+
+    @property
+    def _frozen(self) -> FrozenInput | None:
+        """The research input whose copy this reads; None for any other store."""
+        return world_reads.frozen(self.path)
+
+    def _known(self, events: Iterable[MembershipEvent]) -> tuple[MembershipEvent, ...]:
+        """The events a read here may see: a research input's archive was copied after its Panel,
+        and can hold what was decided later, which the shared log does not answer it with."""
+        if self._frozen is None:
+            return tuple(events)
+        until = self._cutoff()
+        return tuple(one for one in events if world_reads.cutoff(one.decided_at) <= until)
+
+    def _keeps_its_universe(self) -> bool:
+        """Whether this is a research input's copy that holds the universe it was frozen with."""
+        if world_reads.binding(self.path) is None:
+            return False
+        with self.database.read_transaction(bind_relations=False) as connection:
+            if not table_columns(connection, "universe_bootstrap"):
+                return False
+            kept = connection.execute("SELECT 1 FROM universe_bootstrap LIMIT 1")
+            if storage.first(kept) is not None:
+                return True
+            with world_tables.read_universe_selection(connection) as selected:
+                return selected is not None
 
     @contextmanager
     def _universe_reads(self) -> Iterator[tuple[Any, str] | None]:
         """World's universe reads while it serves the workspace (`world_reads.reading`); None,
-        and the workspace's own tables answer, while it does not."""
-        with world_reads.reading(self.path, with_market_tables=False) as connection:
+        and the workspace's own tables answer, while it does not, and for a research input's copy
+        that holds the universe it was frozen with."""
+        if self._keeps_its_universe():
+            yield None
+            return
+        with world_reads.reading(self.path, with_market_tables=False, dated=True) as connection:
             if connection is None:
                 yield None
                 return
@@ -1827,28 +1880,30 @@ class MarketDataRepository(WorkspaceRepository):
         (``world_reads.reading``), else the workspace's own tables. A read that names its
         `listings` gets world's relations of those listings alone, filtered where they are
         scanned. A caller's connection is its own transaction, so it reads the workspace's
-        tables. A research-input copy reads world only through its selection: what world held at
-        the selection's cutoff, as of no later than it, whatever connection its caller holds; and
-        its own tables without a selection."""
-        copy = world_reads.binding(self.path) is not None
-        if _connection is not None and not copy:
+        tables. A research-input copy reads world only through its selection, whatever connection
+        its caller holds, and its own tables without one, never those of a caller's connection to
+        another store: of what world held at the selection's cutoff, when it held the copy's values
+        and no other, what was known by the input's moment (`FrozenInput`)."""
+        copy = self._frozen
+        if _connection is not None and copy is None:
             yield _connection, world_reads.WORKSPACE
             return
-        with world_reads.reading(self.path) as world:
-            cutoff = world_reads.selected(self.path) if copy else cutoff_us
+        with world_reads.reading(self.path, dated=True) as world:
+            cutoff = cutoff_us if copy is None else copy.copy_us
             if world is not None and cutoff is not None:
-                held = cutoff if copy else None  # a copy sees what world held at its selection
                 yield (
                     world,
                     world_reads.relations(
-                        min(cutoff, cutoff_us),
-                        held,
+                        min(cutoff_us, cutoff if copy is None else copy.moment_us),
+                        # held later than known: a run puts its benchmark in after its Panel and
+                        # before the selection that seals it
+                        None if copy is None else cutoff,
                         listings,
                         workspace_id=world_reads.workspace_id(self.path),
                     ),
                 )
                 return
-        if _connection is not None:
+        if _connection is not None and connection_reads(_connection, self.path):
             yield _connection, world_reads.WORKSPACE
             return
         connection = self._connect(read_only=True)
@@ -2236,7 +2291,7 @@ class MarketDataRepository(WorkspaceRepository):
                 connection, workspace_id = source
                 return world_tables.universe_bootstrap(
                     market_profile_id,
-                    self._cutoff(),
+                    self._cutoff(held=True),
                     workspace_id=workspace_id,
                     connection=connection,
                 )

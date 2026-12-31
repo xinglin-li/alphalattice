@@ -7,6 +7,7 @@ Host opened, and an earlier release's tables come to it by the product's own mov
 from __future__ import annotations
 
 import json
+import shutil
 from collections.abc import Iterator
 from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
@@ -17,7 +18,7 @@ import duckdb
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import history, inputs
 from alphalattice.foundation.data_layer.store_move import Moving
 from alphalattice.foundation.market_data_ops.storage import (
     company_sectors,
@@ -28,6 +29,7 @@ from alphalattice.foundation.market_data_ops.storage import (
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from tests._support import sector_tables
+from tests._support.frozen_inputs import frozen_copy
 from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
 
@@ -189,20 +191,40 @@ def test_two_workspaces_of_earlier_releases_come_to_one_history(stores: dict[str
 
 
 @pytest.mark.proves("market_data_ops.each_answer_of_a_sector_is_kept")
-def test_a_frozen_input_reads_what_the_machine_held_then(stores: dict[str, Path]) -> None:
-    """A research input takes the answers up to its moment, whatever is said after it."""
+def test_a_frozen_input_reads_what_the_machine_held_then(
+    stores: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever is said after its moment; of two whose copies are one file each reads its own. Its
+    three documents are opened once, however many readers ask."""
     first, _ = stores.values()
-    company_sectors.tell(first, "fixture", [_answer("Technology")], said_at=NOW, from_session={})
-    until = world_reads.cutoff(NOW)
-    changed = {APPLE: FROM}
-    company_sectors.tell(
-        first, "fixture", [_answer("Energy")], said_at=NOW + timedelta(days=1), from_session=changed
-    )
-    with world_reads.session() as cursor:
-        assert cursor is not None
-        held, params = company_sectors.of_lake([APPLE], until)
-        read = company_sectors.read_at(cursor, held, params, [world_reads.LATEST])
-    assert read[world_reads.LATEST].current == {APPLE: "Technology"}
+    list_, days = fixture_digest("list"), (NOW, NOW + timedelta(days=1))
+    for sector, at in zip(("Technology", "Energy"), days, strict=True):
+        since = {APPLE: FROM} if at != NOW else {}
+        answer = [_answer(sector)]
+        told = company_sectors.tell(first, "fixture", answer, said_at=at, from_session=since)
+        named = sector_readings.Named(*told[APPLE], _us(at))
+        taken = {"sector_revision": sector, "read_us": _us(at)}
+        taken["receipt_hash"] = "receipt"
+        sector_readings.take(first, list_, taken, {APPLE: named}, _us(at))
+    store = tmp_path / "frozen.duckdb"
+    shutil.copy2(first, store)
+    copies = [
+        frozen_copy(first.parent, digit, _us(at), store=store)
+        for digit, at in zip("12", days, strict=True)
+    ]
+    opened, proved = [], inputs.stage_digest
+
+    def counted(slot: Any, *rest: Any, **named: Any) -> Any:
+        opened.extend([slot] if str(slot[0]).startswith("input-") else [])
+        return proved(slot, *rest, **named)
+
+    monkeypatch.setattr(inputs, "stage_digest", counted)
+    for _ in range(2):
+        for copy, sector in zip(copies, ("Technology", "Energy"), strict=True):
+            told = company_sectors.at(copy, [APPLE], [world_reads.LATEST])
+            assert told[world_reads.LATEST].current == {APPLE: sector}
+            assert sector_readings.taken(copy, [APPLE])[APPLE].sector_name == sector
+    assert len(opened) == 3 * len(copies)
 
 
 MAY, JULY = datetime(2026, 5, 1), datetime(2026, 7, 1)

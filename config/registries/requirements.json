@@ -7685,6 +7685,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_research_copy_is_reached_only_by_a_dated_reader": {
+      "description": "If a reader of the shared market reached a frozen input's copy without its moment, research would read prices nobody knew when the input was made, and nothing would say so.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The copy is a kept input of a real log, whose readers are the ones refused."
+    },
     "market_data_ops.a_research_copy_reads_world_at_its_selection": {
       "description": "A research-input copy bound in a Host reads world's market values as of its selection, equal to its own tables and unmoved by a later correction, and reads its own tables without one.",
       "lower_layer": "The selection is a log row, and world's as-of reads, the copy's marks and the Host's admission need a real catalog, log and workspace database.",

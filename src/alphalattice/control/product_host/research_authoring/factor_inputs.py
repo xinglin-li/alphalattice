@@ -720,9 +720,9 @@ def factor_input_paths(workspace: Path, binding_hash: str) -> tuple[Path, Path]:
     workspace = _windows_long_path(workspace)
     if not is_blake3(binding_hash):
         raise AuthoringError("research_experiment.input_hash_invalid")
-    source = confined(
-        _inputs_root(workspace, binding_hash), f"{blake3_filename(binding_hash)}/source"
-    )
+    root = _inputs_root(workspace, binding_hash)
+    place = confined(root, f"{blake3_filename(binding_hash)}/source")
+    source = inputs.InputPath.of(place, root.frozen)
     # Referenced bundles expose a local alias of a sealed DB object. No alias
     # ever points at the mutable market database or another workspace.
     return source, source / "artifacts"
@@ -739,11 +739,11 @@ def _released_name(inputs: Path, path: Path) -> str:
     return "research-inputs/" + path.relative_to(inputs.resolve()).as_posix()
 
 
-def _inputs_root(workspace: Path, binding_hash: str) -> Path:
+def _inputs_root(workspace: Path, binding_hash: str) -> inputs.InputPath:
     """The folder laid out as `research-inputs/` that a binding is read from: its kept view on the
     data root (kernel.data_layer.inputs)."""
     try:
-        root: Path = history.research_input_root(binding_hash, workspace)
+        root: inputs.InputPath = history.research_input_root(binding_hash, workspace)
     except DataError as error:
         if input_absent(error) and restored_from_backup(workspace):
             raise DataError(

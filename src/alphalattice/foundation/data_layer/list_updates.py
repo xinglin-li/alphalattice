@@ -61,11 +61,16 @@ def require_dated(cutoff_us: int, given: Sequence[object]) -> None:
         DataError: `data_layer.frozen_input_read_undated` for such a read.
     """
     if cutoff_us != LATEST and cutoff_us not in given:
-        raise DataError(
-            "a research input was asked what stands now, which it cannot know: ask its workspace,"
-            " or bring the input up to date",
-            code=UNDATED_READ,
-        )
+        raise undated()
+
+
+def undated() -> DataError:
+    """The refusal of a frozen copy's read that has no moment."""
+    return DataError(
+        "a research input was asked what stands now, which it cannot know: ask its workspace, or"
+        " bring the input up to date",
+        code=UNDATED_READ,
+    )
 
 
 @dataclass(frozen=True, slots=True)

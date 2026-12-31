@@ -30,6 +30,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 import alphalattice.foundation.data_layer.arrays as arrays
+from alphalattice.foundation.data_layer import inputs
 from alphalattice.foundation.data_layer.array_uses import BUILD_RECEIPTS
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog, define_in, envelope
@@ -37,7 +38,6 @@ from alphalattice.foundation.data_layer.root import owed_events
 from alphalattice.foundation.data_layer.store import (
     CHANGES,
     CHOICES,
-    FROZEN,
     Published,
     StorePort,
     feature_table,
@@ -102,14 +102,14 @@ coverage its receipt hash was made with (its source window included), the factor
 null for all of the part's, and the spans in which a factor had no value, with the reason. The
 text of a cutoff set stands once in a body, with the first receipt whose rows name it. A listing
 is named by the workspace's own id."""
-BUILT: Final = "feature.built"
+BUILT: Final = inputs.FACTORS_BUILT
 SAMPLED: Final = 50
 """The most rows of a sample: ones a build took as they stood, held to what it worked out. One
 whose hash is the same is the same to the last bit and needs no look."""
 WITHIN: Final = 1e-9
 """How far apart, of the larger, a stored value and one worked out again may lie: a price scaled
 from another first session moves a value by 2.5e-12 at most."""
-ENDED: Final = "feature.parts_ended"
+ENDED: Final = inputs.FACTOR_PARTS_ENDED
 _FORM: Final = {
     "work": False,
     "subject": "workspace",
@@ -270,18 +270,15 @@ def rows_apart(read: Any, workspace: str) -> list[dict[str, Any]]:
     return list(json.loads(told[0][0])) if told else []
 
 
-def builds(
-    read: Any, workspace: str, *, first: date, last: date, by_us: int, done_us: int | None = None
-) -> list[Build]:
+def builds(read: Any, workspace: str, *, first: date, last: date, by_us: int) -> list[Build]:
     """The builds begun by a moment that wrote any session between two, the newest first: one
-    look-up of the log, answered by `read` (`HostLog.read`). `done_us`: those alone that were also
-    done by it, whose rows a research input frozen then reads (`told_after`)."""
+    look-up of the log, answered by `read` (`HostLog.read`)."""
     rows = read(
         "SELECT event_id, attrs ->> 'began_us', attrs ->> 'receipts', attrs ->> 'spans' FROM event"
         " WHERE type = ? AND workspace_id = ? AND attrs ->> 'first' <= ? AND attrs ->> 'last' >= ?"
-        " AND attrs ->> 'began_us' <= ? AND (? IS NULL OR occurred_us <= ?)"
+        " AND attrs ->> 'began_us' <= ?"
         " ORDER BY 2 DESC, seq DESC",
-        (BUILT, workspace, last.isoformat(), first.isoformat(), by_us, done_us, done_us),
+        (BUILT, workspace, last.isoformat(), first.isoformat(), by_us),
     )
     return [
         Build(str(event), int(began), str(body), _spans(spans))
@@ -353,15 +350,6 @@ def told_after(read: Any, cutoff_us: int) -> tuple[str, ...]:
         (BUILT, ENDED, cutoff_us),
     )
     return tuple(str(event) for (event,) in rows)
-
-
-def frozen(read: Any, workspace: str) -> dict[str, int]:
-    """The moment of each research input a workspace holds, by its binding."""
-    return {
-        str(binding): int(at)
-        for whose, binding, at in read(FROZEN, ())
-        if whose == workspace and at is not None
-    }
 
 
 def end_parts(
@@ -483,7 +471,6 @@ __all__ = [
     "cutoff_texts",
     "define_built",
     "end_parts",
-    "frozen",
     "in_runs",
     "publish",
     "receipts",

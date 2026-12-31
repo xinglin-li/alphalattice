@@ -4,13 +4,13 @@
 process on the catalog attached read-only. `ValueRows.relation` is then one query of a catalog's
 rows for the listings asked, each under the workspace's own id: a catalog of one part reads that
 part's rows, and a layered one has a row where every part of it holds one. A research input reads
-what its workspace read when it was frozen. A part no build wrote
-yet, and rows of a catalog that is installed no more, answer nothing.
+what its workspace read when it was frozen; one an earlier release froze, from its own file. A part
+no build wrote yet, and rows of a catalog that is installed no more, answer nothing.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
@@ -18,17 +18,22 @@ from typing import Any, Final
 
 import pyarrow as pa
 
+from alphalattice.control.workspace_runtime.database import table_columns
+from alphalattice.foundation.data_layer import inputs
 from alphalattice.foundation.data_layer.factor_view import Part
 from alphalattice.foundation.data_layer.history_runtime import catalog_session, log_reader
 from alphalattice.foundation.data_layer.store import CHOICES, feature_table
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
-from alphalattice.foundation.feature_engine.storage import lake_values
+from alphalattice.foundation.feature_engine.storage import earlier_inputs, lake_values
+from alphalattice.foundation.feature_engine.storage.earlier_rows import ROWS, EarlierRows
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.world import world_listing
 from alphalattice.kernel import storage
 
 _NAMES: Final = "feature_listing_names"
+"""A question's listings: each `named` by the workspace, and its `world` id."""
 _CUTOFFS: Final = "feature_cutoff_texts"
+"""The text of each cutoff set a question's rows name."""
 _DERIVED: Final = "SELECT table_name FROM duckdb_tables() WHERE database_name = 'lake'"
 
 
@@ -43,15 +48,14 @@ class ValueRows:
         *,
         root: Path,
         read: Any,
-        seen_us: int | None = None,
+        later: Collection[str] = (),
     ) -> None:
         """Take a cursor on the lake inside a transaction, the installed catalog's layer, the
-        data root with its log's read (`HostLog.read`), and the moment to read the choices as of,
-        for a research input that was frozen then."""
+        data root with its log's read (`HostLog.read`), and the builds that came after the moment
+        the choices are read as of, where one is given."""
         self.cursor = cursor
         self.workspace = workspace
         self._layer, self._root, self._read = layer, root, read
-        later = () if seen_us is None else lake_values.told_after(read, seen_us)
         self._absent = (*lake_values.unrecorded(cursor, read), *later)
         self._made = frozenset(cursor.execute(_DERIVED).fetchnumpy()["table_name"].tolist())
 
@@ -215,12 +219,32 @@ class ValueRows:
         self.cursor.register(_CUTOFFS, texts)
 
 
-def seen_us(database: Path, read: Any, workspace: str) -> int | None:
-    """The moment the research input whose copy `database` is was frozen at; None for a
-    workspace's own database, and for a copy the workspace does not hold yet, which is still
-    being made of what it reads now."""
-    binding = world_reads.binding(database)
-    return None if binding is None else lake_values.frozen(read, workspace).get(binding)
+class InputRows(ValueRows):
+    """One look at the rows a research input an earlier release froze keeps in its own file
+    (`earlier_inputs`), by the questions a workspace's are asked."""
+
+    def __init__(self, store: Any, layer: FeatureCatalogLayer) -> None:
+        """Take a connection to the input's file inside a transaction, and the installed
+        catalog's layer: a part whose factors the file has no column of has no row in it."""
+        self.cursor, self._layer = store, layer
+        parts = {one.binding.catalog_hash: tuple(one.factor_ids) for one in layer.parts}
+        self._rows = EarlierRows(store, parts)
+        there = {name for name, _ in table_columns(store, ROWS)}
+        self._made = frozenset(feature_table(one) for one in parts if there.issuperset(parts[one]))
+
+    def _part(self, part: str, columns: Sequence[str], within: tuple[date, date]) -> str:
+        return self._rows.asked(part, columns, within, names=_NAMES)
+
+    def _register_cutoffs(self, rows: str) -> None:
+        self.cursor.register(_CUTOFFS, self._rows.cutoffs())
+
+
+def _later(database: Path, read: Any, by_us: int | None) -> tuple[str, ...]:
+    """The builds a read does not count: of a research input's copy those begun after its moment,
+    or after an earlier one that is asked for, else those told of after the moment asked for."""
+    if (of := world_reads.frozen(database)) is not None:
+        return inputs.factors_unread(read, of.moment_us, by_us)
+    return () if by_us is None else lake_values.told_after(read, by_us)
 
 
 @contextmanager
@@ -228,8 +252,14 @@ def reading(
     database: Path, layer: FeatureCatalogLayer, *, by_us: int | None = None
 ) -> Iterator[ValueRows | None]:
     """A look at the factor rows of the workspace in `database`, as it read them at a moment where
-    one is given; None while the machine keeps no catalog, no build of any workspace wrote one, or
-    the log does not know the workspace."""
+    one is given, and of a research input's copy never later than its own; None while the machine
+    keeps no catalog, no build of any workspace wrote one, or the log does not know the
+    workspace."""
+    database = world_reads.placed(database)
+    if earlier_inputs.holds(database, world_reads.frozen(database)):
+        with earlier_inputs.opened(database) as store:
+            yield InputRows(store, layer)
+        return
     workspace = world_reads.workspace(database)
     with log_reader() as (root, read), catalog_session() as cursor:
         if (
@@ -241,8 +271,8 @@ def reading(
             return
         with storage.transaction(cursor) as snapshot:
             snapshot.discard()  # a read: it ends in ROLLBACK
-            seen = seen_us(database, read, workspace) if by_us is None else by_us
-            yield ValueRows(cursor, workspace, layer, root=root, read=read, seen_us=seen)
+            later = _later(database, read, by_us)
+            yield ValueRows(cursor, workspace, layer, root=root, read=read, later=later)
 
 
-__all__ = ["ValueRows", "reading", "seen_us"]
+__all__ = ["InputRows", "ValueRows", "reading"]

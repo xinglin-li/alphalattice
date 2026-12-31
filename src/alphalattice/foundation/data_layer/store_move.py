@@ -81,6 +81,9 @@ class MovedFamily(NamedTuple):
     nothing. A ValueError says which it does not take."""
     on_log: bool = False
     """Whether they become events of the log, which are told once the lake has committed."""
+    told: Callable[[Moving], Mapping[str, object]] | None = None
+    """What the run's record says of them under the family's name, read from the folder: a start
+    after a stop takes nothing again, and says it still."""
 
 
 def documents(home: Path, folder: str) -> Iterator[tuple[Path, bytes]]:
@@ -193,7 +196,8 @@ def switch(
             for family in kept:
                 if family.on_log:
                     family.take(moving)
-        return {"snapshot": port.newest_snapshot()}
+        told = {one.name: one.told(moving) for one in kept if one.told is not None}
+        return {"snapshot": port.newest_snapshot()} | told
 
     return Switch(
         ready,

@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 
 import pytest
 
-from alphalattice.foundation.data_layer import history, inputs
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.store import CHOICES
-from alphalattice.foundation.feature_engine.storage import factor_rows_move, lake_values
+from alphalattice.foundation.feature_engine.storage import factor_rows_move
 from alphalattice.foundation.feature_engine.storage.value_store import (
     EVER,
     FeatureValueStore,
     builds_of,
+    receipts_of,
 )
-from alphalattice.kernel.identity import blake3_filename
+from alphalattice.foundation.market_data_ops.storage import world_reads
+from tests._support.frozen_inputs import frozen_copy
 from tests._support.old_stores import into, keep_factor_rows, old_store
 
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/storage/factor_rows_move.py"
@@ -23,7 +26,7 @@ PART = "blake3:" + "a" * 64
 FACTORS = ("beta", "momentum")
 BINDING = "blake3:" + "f" * 64
 DAYS = [date(2024, 12, 31), date(2025, 1, 2)]
-FIRST, LATE, FROZEN, SPLIT = 1_000, 1_400, 1_500, 2_000
+FIRST, FROZEN, LATE, SPLIT = 1_000, 1_500, 1_600, 2_000
 
 
 @pytest.fixture(autouse=True)
@@ -90,41 +93,78 @@ def test_every_row_receipt_and_reason_comes_over_once(tmp_path, installed):
 
 
 @pytest.mark.proves("feature_engine.an_old_workspaces_factor_rows_are_read_in_the_lake")
-def test_an_input_reads_the_rows_it_was_frozen_with(tmp_path, installed, monkeypatch):
-    """The row a split replaced since is its own alone, and so are the days of a build that had
-    begun by then and was not done: its copy has no receipt of it."""
-    copy = tmp_path / "w" / "research-inputs" / blake3_filename(BINDING) / "source"
-    copy.mkdir(parents=True)
-    with old_store(copy / "market-data.duckdb") as frozen:
-        built(frozen, FIRST, "A")
-    monkeypatch.setattr(lake_values, "frozen", lambda _read, _workspace: {BINDING: FROZEN})
-    monkeypatch.setattr(inputs, "kept", lambda *_, **__: True)
-    monkeypatch.setattr(inputs, "view", lambda *_, **__: copy.parents[1])
+def test_an_input_frozen_before_is_read_from_its_own_file(tmp_path, installed):
+    """Every row its copy holds with its hash and cutoffs, one no receipt tells of too, also once
+    the workspace has other rows and the replaced ones went; a later input reads the lake."""
+    body, bare = tmp_path / "body.duckdb", tmp_path / "bare.duckdb"
+    with old_store(body) as frozen:
+        built(frozen, FIRST, "A", reason=("momentum", "short", DAYS))
+        built(frozen, LATE, "A", DAYS[1:], 3.0)
+        built(frozen, FIRST, "B", value=4.0)
+        frozen.execute("DELETE FROM feature_materialization_receipt WHERE listing_id = 'B'")
+    with old_store(bare) as frozen:
+        frozen.execute("CREATE TABLE research_workspace (name VARCHAR)")
     with old_store() as store:
-        built(store, FIRST, "A")
-        built(store, LATE, "A", [date(2025, 1, 3)])
+        built(store, FIRST, "A", value=5.0)
         built(store, SPLIT, "A", value=2.0)
-        built(store, SPLIT, "B")
         with into(tmp_path, store) as moving:
-            assert brought(moving)
-            held = values_of(moving, installed, copy.relative_to(tmp_path))
-            assert read(held) == {("A", day): 1.0 for day in DAYS}
-            assert [one.began_us for one in builds_of(held.database)] == [FIRST]
-            now = {("A", day): 2.0 for day in DAYS} | {("B", day): 1.0 for day in DAYS}
-            now[("A", date(2025, 1, 3))] = 1.0
-            assert read(values_of(moving, installed)) == now
+            earlier = frozen_copy(tmp_path / "w", "1", FROZEN, store=body)
+            later = frozen_copy(tmp_path / "w", "2", SPLIT, store=bare)
+            wanted = {("A", DAYS[0]): 1.0, ("A", DAYS[1]): 3.0} | {("B", day): 4.0 for day in DAYS}
+            for _ in ("moved", "cleaned up"):
+                assert brought(moving)
+                own = FeatureValueStore(world_reads.placed(earlier), installed)
+                away = earlier.rename(earlier.with_name("away"))
+                with pytest.raises(DataError) as gone:
+                    read(own)
+                assert gone.value.failure.code == "research_experiment.input_file_unavailable"
+                away.rename(earlier)
+                assert read(own) == wanted
+                with own.reading() as rows:
+                    said = rows.relation(PART, ["A", "B"], EVER, row_hash=True, cutoffs=True)
+                    told = rows.cursor.sql(f"FROM ({said}) ORDER BY ALL").fetchall()
+                assert [(day, *names) for _, day, *names in told] == [
+                    (DAYS[0], "A1000", f"A{DAYS[0]}1.0", "{}"),
+                    (DAYS[1], "A1600", f"A{DAYS[1]}3.0", "{}"),
+                    *((day, *2 * [f"B{day}4.0"], "{}") for day in DAYS),
+                ]
+                (why,) = own.without_values(["A"], FACTORS, DAYS[0]).to_pylist()
+                assert (why["factor_id"], why["reason"]) == ("momentum", "short")
+                assert read(FeatureValueStore(later, installed)) == {("A", d): 2.0 for d in DAYS}
+                moving.port().let_go_replaced(datetime(2030, 1, 1, tzinfo=UTC))
 
 
 @pytest.mark.proves("feature_engine.an_old_workspaces_factor_rows_are_read_in_the_lake")
-def test_a_row_no_receipt_tells_of_is_not_brought_in_silence(tmp_path):
-    """The proof says the store holds more than was laid down, so the road refuses it."""
+def test_a_row_no_receipt_of_its_own_tells_of_comes_with_the_others(tmp_path, installed):
+    """One over another raw input spans its day and is not its receipt: the row is read with its
+    value and cutoffs, whoever asks for its receipt finds none, and the record counts it."""
     with old_store() as store:
         built(store, FIRST, "A")
-        store.execute("DELETE FROM feature_materialization_receipt")
+        built(store, FIRST, "B")
+        built(store, LATE, "B", DAYS[1:], 3.0)
+        store.execute("DELETE FROM feature_materialization_receipt WHERE receipt_hash = 'B1600'")
         with into(tmp_path, store) as moving:
-            moving.folder.mkdir()
-            factor_rows_move.carry(moving)
-            assert not all(old == new for old, new in factor_rows_move.proof(moving))
+            assert brought(moving)
+            values = values_of(moving, installed)
+            assert read(values) == {
+                **{("A", day): 1.0 for day in DAYS},
+                ("B", DAYS[0]): 1.0,
+                ("B", DAYS[1]): 3.0,
+            }
+            with values.reading() as rows:
+                said = rows.relation(PART, ["B"], EVER, row_hash=True, cutoffs=True)
+                told = rows.cursor.sql(f"FROM ({said}) ORDER BY session_date").fetchall()
+            assert [one[2:] for one in told] == [
+                ("B1000", f"B{DAYS[0]}1.0", "{}"),
+                (f"B{DAYS[1]}3.0", f"B{DAYS[1]}3.0", "{}"),
+            ]
+            found = receipts_of(values.database, ["A", "B"])
+            assert sorted(found["receipt_hash"].to_pylist()) == ["A1000", "B1000"]
+            assert [one.began_us for one in builds_of(values.database, (DAYS[1], DAYS[1]))] == [
+                LATE,
+                FIRST,
+            ]
+            assert factor_rows_move.told(moving) == {"rows_without_receipt": 1}
 
 
 @pytest.mark.proves("feature_engine.an_old_workspaces_factor_rows_are_read_in_the_lake")

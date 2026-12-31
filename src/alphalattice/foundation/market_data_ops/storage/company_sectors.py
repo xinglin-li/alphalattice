@@ -260,9 +260,10 @@ def at(database: Path, listings: Sequence[str], moments: Sequence[int]) -> dict[
     two sources classify."""
     if not listings or not moments:
         return {us: SectorsAt({}, [], frozenset()) for us in moments}
-    key = None
+    database, key = world_reads.placed(database), None
     if len(moments) == 1 and history.store() is not None:  # a page asks for one
-        key = (*world_reads.written(database), moments[0], frozenset(listings))
+        until = world_reads.moment(database)  # two inputs may share one body and not one moment
+        key = (*world_reads.written(database), until, moments[0], frozenset(listings))
     if key is not None and (kept := _AT_ONE.get(key)) is not None:
         return {moments[0]: kept}
     with _held(database, listings) as (session, held, params):
