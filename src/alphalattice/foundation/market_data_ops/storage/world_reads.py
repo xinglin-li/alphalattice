@@ -46,6 +46,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     workspace_folder_key,
 )
 from alphalattice.foundation.data_layer.input_decisions import InputDecisions
+from alphalattice.foundation.data_layer.panels import Panels
 from alphalattice.foundation.data_layer.root import WorldCatalog, data_root, world_table_ids
 from alphalattice.foundation.market_data_ops.storage.list_work import ListWork
 from alphalattice.kernel import storage
@@ -404,6 +405,14 @@ def decisions(database: Path) -> InputDecisions:
     with read_by_name(data_root()):
         whose, seen = workspace(database), selected(database)
     return InputDecisions(whose) if seen is None else InputDecisions(whose, seen)
+
+
+def panels(database: Path) -> Panels:
+    """The Panels of the workspace owning this database; for a research input's copy, as of the
+    moment its research may see. A log that cannot be read is said by name."""
+    with read_by_name(data_root()):
+        whose, seen = workspace(database), selected(database)
+    return Panels(whose) if seen is None else Panels(whose, seen)
 
 
 def list_work(database: Path) -> ListWork:

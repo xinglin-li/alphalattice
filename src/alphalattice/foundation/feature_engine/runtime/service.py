@@ -67,6 +67,7 @@ from alphalattice.foundation.feature_engine.inputs.contracts import Materialized
 from alphalattice.foundation.feature_engine.inputs.quality import (
     qualify_materialized_features,
 )
+from alphalattice.foundation.feature_engine.panels import availability as panel_availability
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelArtifactCompositionOwner,
     PanelColumnExtension,
@@ -74,7 +75,6 @@ from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelCompositionSession,
     manifest_partition_origins,
 )
-from alphalattice.foundation.feature_engine.panels.availability import PanelAvailabilityRepository
 from alphalattice.foundation.feature_engine.panels.feature_closure_coordinator import (
     feature_row_identities,
 )
@@ -136,9 +136,6 @@ from alphalattice.foundation.feature_engine.publication.persistence import (
 from alphalattice.foundation.feature_engine.publication.sector_map_activation import (
     SectorRevisionMapActivationCoordinator,
 )
-from alphalattice.foundation.feature_engine.publication.snapshots import (
-    reconcile_feature_panel_lifecycles,
-)
 from alphalattice.foundation.feature_engine.runtime.factor_invalidation import (
     compile_listing_plan,
     compile_panel_plan,
@@ -166,7 +163,6 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import Trad
 from alphalattice.foundation.market_data_ops.sources.providers import MarketDataProvider
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.world_reads import MarketSourceWritePoint
-from alphalattice.kernel import storage
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import ExecutionStopped, ThreadWork, execution_port
 from alphalattice.kernel.resources import (
@@ -568,11 +564,10 @@ class FeatureFoundationService:
         )
         self.market_data.bootstrap(self.manifest)
         self.feature_state.ensure_current_storage()
-        reconcile_feature_panel_lifecycles(
-            panel_state=self.panel_state,
-            resolver=self.panel_artifacts.resolver,
-            mutation_gate=self.mutation_gate,
-            observed_at=now,
+        # Feature's one rule of when a Panel is stale, so that a publication that failed leaves no
+        # snapshot to be read which no Panel in use names.
+        self.mutation_gate.run(
+            self.panel_state.supersede_unbound_feature_panel_snapshots, observed_at=now
         )
         reference = self.feature_state.market_reference("SPY")
         if reference is None or str(reference["revision_hash"]) != request.spy_revision:
@@ -1552,24 +1547,16 @@ class FeatureFoundationService:
                 else None
             ),
         )
-        if composition.base_extended:
-            assert held_columns is not None
-            # The base's cells, recorded under this catalog with the batches that
-            # computed them; the reuse below judges them as any held cell.
-            with (
-                self.panel_state.panel_write_connection() as carry_connection,
-                self.mutation_gate.hold(),
-                storage.transaction(carry_connection),
-            ):
-                PanelAvailabilityRepository().carry(
-                    carry_connection,
-                    cross_section_by_session=composition.cross_section_by_session(),
-                    from_catalog_hash=held_columns.binding.catalog_hash,
-                    to_catalog_hash=self.catalog.binding.catalog_hash,
-                    policy_hash=panel_binding.policy_hash,
-                    factor_ids=held_columns.factor_ids,
-                    observed_at=now,
-                )
+        # What stands of the Panel's sessions, read once: the base's cells, those a catalog this
+        # one only adds columns to measured among them.
+        catalogs = (self.catalog.binding.catalog_hash, *composition.lending_catalogs())
+        held_availability = self.panel_state.panel_availability_rows(
+            cross_sections=composition.all_cross_sections(),
+            catalogs=catalogs,
+            policy_hash=panel_binding.policy_hash,
+            start=request.history_start,
+            end=request.as_of_session,
+        )
         # A compatible base (same rule, catalog, policy and factor axis; the
         # manifest, sector map and SPY revision may differ) lets the plan
         # stay sparse: only cells a source delta reaches, or sessions whose
@@ -1586,6 +1573,7 @@ class FeatureFoundationService:
             base_manifest=base_manifest,
             calendar=panel_calendar,
             request=request,
+            availability=held_availability,
         )
         # A listing's base delta reaches the Panel on the sessions it is a
         # member of and no other: an entrant's whole-history Formula values
@@ -1613,9 +1601,8 @@ class FeatureFoundationService:
             row_identity_basis=composition.binding.row_identity_basis,
         )
         panel_targets = targets_by_session(panel_plan, panel_calendar)
-        availability_repository = PanelAvailabilityRepository()
+        measured_availability: list[pa.Table] = []
         cross_section_by_session = composition.cross_section_by_session()
-        cross_sections = composition.all_cross_sections()
         panel_started = time.perf_counter()
         panel_receipts: list[str] = []
         clip_records: dict[str, PanelClipObservationRecord] = {}
@@ -1729,20 +1716,15 @@ class FeatureFoundationService:
                                 payload=record.model_dump(mode="json"),
                                 receipt_hash=record.receipt_hash,
                             )
-                            with (
-                                self.mutation_gate.hold(),
-                                span("write", "panel_availability"),
-                                storage.transaction(panel_connection),
-                            ):
-                                availability_repository.upsert(
-                                    panel_connection,
+                            measured_availability.append(
+                                panel_availability.measured(
+                                    panel.availability,
                                     cross_section_by_session=cross_section_by_session,
                                     catalog_hash=self.catalog.binding.catalog_hash,
                                     policy_hash=panel.binding.policy_hash,
-                                    availability=panel.availability,
                                     materialization_receipt_hash=panel.receipt_hash,
-                                    observed_at=now,
                                 )
+                            )
                             panel_receipts.append(panel.receipt_hash)
                             # A chunk counts once, at its last run.
                             if run_sessions[-1] != chunk_sessions[-1]:
@@ -1769,14 +1751,18 @@ class FeatureFoundationService:
             counters={"panel_receipts": len(panel_receipts)},
             status="SUCCEEDED",
         )
-        as_of_availability = self.panel_state.panel_availability_rows(
-            cross_sections=cross_sections,
-            catalog_hash=self.catalog.binding.catalog_hash,
-            policy_hash=self.panel.policy_hash,
-            start=request.as_of_session,
-            end=request.as_of_session,
-        )
         import pyarrow.compute as pc  # lazy: build the as-of factor admission after materialization
+
+        with span("hash", "panel_availability"):
+            fresh_availability = panel_availability.bound(
+                panel_availability.together(measured_availability),
+                catalog_hash=self.catalog.binding.catalog_hash,
+                policy_hash=panel_binding.policy_hash,
+            )
+        all_availability = panel_availability.over(held_availability, fresh_availability)
+        as_of_availability = all_availability.filter(
+            pc.equal(all_availability["session_date"], request.as_of_session)
+        )
 
         # Admission consumes the single as-of record per factor.
         fields = ("session_date", "factor_id", "status", "reason", "small_sector_warning")
@@ -1882,13 +1868,6 @@ class FeatureFoundationService:
                 coverage,
                 failure_code="feature.panel_source_state_changed",
             )
-        all_availability = self.panel_state.panel_availability_rows(
-            cross_sections=cross_sections,
-            catalog_hash=self.catalog.binding.catalog_hash,
-            policy_hash=panel_binding.policy_hash,
-            start=request.history_start,
-            end=request.as_of_session,
-        )
         clipping_evidence = (
             self._clipping_evidence(
                 all_availability,
@@ -1971,6 +1950,7 @@ class FeatureFoundationService:
             policy_hash=panel_binding.policy_hash,
             panel_binding_hash=panel_binding.panel_binding_hash,
             content=content,
+            availability=fresh_availability,
             admission_summary=asdict(admission),
             temporal_risk=asdict(risk),
             source_state_hash=source_state_after,
@@ -2588,6 +2568,7 @@ class FeatureFoundationService:
         base_manifest: dict[str, object] | None,
         calendar: Sequence[date],
         request: FeatureBuildRequest,
+        availability: pa.Table,
     ) -> tuple[date, ...]:
         """Sessions whose Panel rows must be recomputed although no delta reaches them.
 
@@ -2618,16 +2599,9 @@ class FeatureFoundationService:
         known_bindings = {panel_binding.panel_binding_hash}
         if base_manifest is not None:
             known_bindings.update(manifest_partition_origins(base_manifest))
-        rows = self.panel_state.panel_availability_rows(
-            cross_sections=composition.all_cross_sections(),
-            catalog_hash=self.catalog.binding.catalog_hash,
-            policy_hash=panel_binding.policy_hash,
-            start=request.history_start,
-            end=request.as_of_session,
-        )
         cells_by_year: dict[int, int] = {}
         receipts_by_year: dict[int, set[str]] = {}
-        for batch in rows.to_batches():
+        for batch in availability.to_batches():
             for session, factor, binding_hash, receipt in zip(
                 batch.column("session_date").to_numpy(zero_copy_only=False).astype(object),
                 batch.column("factor_id").to_numpy(zero_copy_only=False),

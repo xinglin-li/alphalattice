@@ -27,13 +27,8 @@ from alphalattice.control.workspace_runtime.paths import (
     resolve_workspace_root,
 )
 from alphalattice.control.workspace_runtime.verified_facts import (
-    held_digest,
-    record_model_file_seal,
     record_sealed_file,
-    verified_bytes,
     verified_file_digest,
-    verified_model_file_seal,
-    write_sealed_file,
 )
 from alphalattice.kernel.identity import (
     blake3_digest,
@@ -74,6 +69,63 @@ def _panel_unmoved(workspace: Path) -> bool:
     """Whether the workspace's folder still holds a document the upgrade has not moved."""
     folders = (workspace / PANEL_PLACE / name for name in PANEL_ABOUT)
     return any(holds_documents(folder) for folder in folders)
+
+
+PANEL_LIFECYCLES: Final = "snapshot-lifecycle.json"
+"""The name, beside a Panel's documents, of how every published snapshot stands. No file of a
+workspace: it is worked out where it is read, and a research input keeps what it said then."""
+
+
+def feature_panel_lifecycles(snapshots: Sequence[Mapping[str, object]]) -> bytes:
+    """How the snapshots stand, sealed as a document of its own digest.
+
+    It holds no matrix data and no physical path. Factor Research consults it before it opens an
+    immutable snapshot.
+    """
+    normalized: list[dict[str, object]] = []
+    seen: set[str] = set()
+    for item in snapshots:
+        snapshot_hash = str(item.get("snapshot_hash", ""))
+        ArtifactResolver._require_hash(snapshot_hash)
+        if snapshot_hash in seen:
+            raise ValueError("feature panel lifecycle projection has duplicate snapshots")
+        seen.add(snapshot_hash)
+        lifecycle = str(item.get("lifecycle", ""))
+        if lifecycle not in {"ACTIVE", "SUPERSEDED", "QUARANTINED"}:
+            raise ValueError("feature panel snapshot lifecycle is invalid")
+        reason = item.get("reason")
+        if reason is not None and (not isinstance(reason, str) or not reason.strip()):
+            raise ValueError("feature panel snapshot lifecycle reason is invalid")
+        physical_availability = str(item.get("physical_availability", "AVAILABLE"))
+        if physical_availability not in {
+            "AVAILABLE",
+            "EVICTED_BY_RETENTION",
+            "MISSING_OR_TAMPERED",
+        }:
+            raise ValueError("feature panel snapshot physical availability is invalid")
+        eviction_plan_hash = item.get("eviction_plan_hash")
+        if (physical_availability == "EVICTED_BY_RETENTION") != (
+            isinstance(eviction_plan_hash, str) and is_blake3(eviction_plan_hash)
+        ):
+            raise ValueError("feature panel snapshot eviction evidence is incomplete")
+        if lifecycle == "ACTIVE" and physical_availability != "AVAILABLE":
+            raise ValueError("active feature panel snapshot must remain physically available")
+        normalized.append(
+            {
+                "snapshot_hash": snapshot_hash,
+                "lifecycle": lifecycle,
+                "reason": reason,
+                "physical_availability": physical_availability,
+                "eviction_plan_hash": eviction_plan_hash,
+            }
+        )
+    identity = {
+        "kind": "FeaturePanelSnapshotLifecycleProjection",
+        "snapshots": sorted(normalized, key=lambda item: str(item["snapshot_hash"])),
+    }
+    projection_hash = canonical_hash(identity, ensure_ascii=False)
+    payload = {**identity, "projection_hash": projection_hash}
+    return canonical_json(payload, ensure_ascii=False).encode("utf-8")
 
 
 def feature_panel_manifest_identity(
@@ -166,7 +218,6 @@ class ArtifactResolver:
 
     _FEATURE_INPUT_KIND = "feature-input"
     _FEATURE_PANEL_ROOT = "feature-panel"
-    _FEATURE_PANEL_LIFECYCLE = "snapshot-lifecycle.json"
     _DATA_OPERATIONS_ROOT = "data-operations"
     _PLUGIN_RESULT_KIND = "plugin-result"
 
@@ -277,9 +328,6 @@ class ArtifactResolver:
             artifact.
         """
         return f"playpen://feature-panel/semantic-index/{content_hash}"
-
-    def _feature_panel_lifecycle_path(self) -> Path:
-        return self._root / self._FEATURE_PANEL_ROOT / self._FEATURE_PANEL_LIFECYCLE
 
     def _plugin_result_path(self, idempotency_key: str) -> Path:
         return self._root / self._PLUGIN_RESULT_KIND / blake3_filename(idempotency_key)
@@ -763,79 +811,6 @@ class ArtifactResolver:
             raise ValueError("panel snapshot has multiple semantic indices")
         return matches[0] if matches else None
 
-    def publish_feature_panel_lifecycle_projection(
-        self, *, snapshots: Sequence[Mapping[str, object]]
-    ) -> str:
-        """Atomically publish the read-side lifecycle gate maintained by the host.
-
-        The projection contains no matrix data or physical paths.  Factor
-        Research may consult it before opening an immutable snapshot without
-        gaining access to mutable DuckDB authority.
-        """
-        normalized: list[dict[str, object]] = []
-        seen: set[str] = set()
-        for item in snapshots:
-            snapshot_hash = str(item.get("snapshot_hash", ""))
-            self._require_hash(snapshot_hash)
-            if snapshot_hash in seen:
-                raise ValueError("feature panel lifecycle projection has duplicate snapshots")
-            seen.add(snapshot_hash)
-            lifecycle = str(item.get("lifecycle", ""))
-            if lifecycle not in {"ACTIVE", "SUPERSEDED", "QUARANTINED"}:
-                raise ValueError("feature panel snapshot lifecycle is invalid")
-            reason = item.get("reason")
-            if reason is not None and (not isinstance(reason, str) or not reason.strip()):
-                raise ValueError("feature panel snapshot lifecycle reason is invalid")
-            physical_availability = str(item.get("physical_availability", "AVAILABLE"))
-            if physical_availability not in {
-                "AVAILABLE",
-                "EVICTED_BY_RETENTION",
-                "MISSING_OR_TAMPERED",
-            }:
-                raise ValueError("feature panel snapshot physical availability is invalid")
-            eviction_plan_hash = item.get("eviction_plan_hash")
-            if (physical_availability == "EVICTED_BY_RETENTION") != (
-                isinstance(eviction_plan_hash, str) and is_blake3(eviction_plan_hash)
-            ):
-                raise ValueError("feature panel snapshot eviction evidence is incomplete")
-            if lifecycle == "ACTIVE" and physical_availability != "AVAILABLE":
-                raise ValueError("active feature panel snapshot must remain physically available")
-            normalized.append(
-                {
-                    "snapshot_hash": snapshot_hash,
-                    "lifecycle": lifecycle,
-                    "reason": reason,
-                    "physical_availability": physical_availability,
-                    "eviction_plan_hash": eviction_plan_hash,
-                }
-            )
-        identity = {
-            "kind": "FeaturePanelSnapshotLifecycleProjection",
-            "snapshots": sorted(normalized, key=lambda item: str(item["snapshot_hash"])),
-        }
-        projection_hash = canonical_hash(identity, ensure_ascii=False)
-        payload = {**identity, "projection_hash": projection_hash}
-        serialized = canonical_json(payload, ensure_ascii=False).encode("utf-8")
-        target = self._feature_panel_lifecycle_path()
-        if target.is_file():
-            content = held_digest(target)
-            if content is not None:
-                with verified_model_file_seal(
-                    target, ArtifactResolver, "projection_hash", projection_hash, content
-                ) as unchanged:
-                    if unchanged and held_digest(target) == content:
-                        return projection_hash
-            try:
-                if target.read_bytes() == serialized:
-                    return projection_hash
-            except FileNotFoundError:
-                pass
-        target.parent.mkdir(parents=True, exist_ok=True)
-        write_sealed_file(
-            target, serialized, model_seal=(ArtifactResolver, "projection_hash", projection_hash)
-        )
-        return projection_hash
-
     def feature_panel_snapshot_lifecycle(self, manifest_uri: str) -> dict[str, object]:
         """Return the verified lifecycle entry for one snapshot URI."""
         snapshot_hash = self._hash_from_uri(manifest_uri, "manifests")
@@ -916,26 +891,15 @@ class ArtifactResolver:
         return payload
 
     def _load_feature_panel_lifecycle_projection(self) -> dict[str, object]:
-        path = self._feature_panel_lifecycle_path()
-        if not path.is_file():
+        body = self.panel_files.read(PANEL_LIFECYCLES)
+        if body is None:
             raise FileNotFoundError("feature panel lifecycle projection is missing")
-        body, content = verified_bytes(path)
         payload = json.loads(body)
         if not isinstance(payload, dict):
             raise ValueError("feature panel lifecycle projection is invalid")
-        claimed_hash = str(payload.get("projection_hash"))
-        # The writer's seal names these exact bytes; other bytes re-prove their identity once.
-        with verified_model_file_seal(
-            path, ArtifactResolver, "projection_hash", claimed_hash, content
-        ) as sealed:
-            if not sealed:
-                identity = dict(payload)
-                identity.pop("projection_hash", None)
-                if claimed_hash != canonical_hash(identity, ensure_ascii=False):
-                    raise ValueError("feature panel lifecycle projection hash is invalid")
-                record_model_file_seal(
-                    path, ArtifactResolver, "projection_hash", claimed_hash, content
-                )
+        identity = {name: value for name, value in payload.items() if name != "projection_hash"}
+        if payload.get("projection_hash") != canonical_hash(identity, ensure_ascii=False):
+            raise ValueError("feature panel lifecycle projection hash is invalid")
         return payload
 
     @staticmethod

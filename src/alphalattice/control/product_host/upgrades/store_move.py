@@ -105,6 +105,9 @@ class Road:
     known: frozenset[str]
     """Every table an earlier release made in a workspace's market store, and every folder of
     documents in the workspace."""
+    written_before: frozenset[str]
+    """The tables whose last row was written before the first release of `known`. Each stands empty
+    in a store this move reads."""
     backup_bytes_per_second: Mapping[str, int]
     """By whose backup it is: the data root's copies files, a workspace's writes most anew."""
     measured_on: str
@@ -119,6 +122,7 @@ def _declared() -> Road:
             Declared(**{**row, "tables": tuple(row["tables"])}) for _, row in sorted(rows.items())
         ),
         frozenset(name for names in (*road["tables"].values(), road["folders"]) for name in names),
+        frozenset(road["written_before"]),
         road["backup_bytes_per_second"],
         road["measured_on"],
     )
@@ -265,6 +269,13 @@ class StoreMove(OwedUpgrade):
             return _unreadable(damaged[0])
         assert isinstance(market, dict) and isinstance(asked, dict)
         self._rows.update({n: market.get(n, 0) + asked.get(n, 0) for n in standing})
+        if early := sorted(name for name in standing & ROAD.written_before if self._rows[name]):
+            return (
+                f"The store of the workspace {self.workspace} is older than this upgrade reads: it"
+                f" holds rows in {', '.join(early)}, which 0.2.13 and later never wrote. Nothing"
+                " was changed. Open the workspace with the release that wrote it, or start a new"
+                " folder with this one."
+            )
         if unknown := sorted(name for name in standing - ROAD.known if self._rows[name]):
             return (
                 f"This workspace's store holds rows in {', '.join(unknown)}, which no earlier"

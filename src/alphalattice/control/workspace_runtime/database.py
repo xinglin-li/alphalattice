@@ -2218,7 +2218,6 @@ def checkpoint_workspace_database(connection: duckdb.DuckDBPyConnection) -> bool
 _STORED_TIMES: Final = (
     ("data_remediation_failure_receipt", "observed_at"),
     ("workspace_maintenance_cycle", "updated_at"),
-    ("feature_panel_snapshot_manifest", "created_at"),
     ("feature_input_admission", "created_at"),
     ("feature_input_agent_case", "created_at"),
     ("bar_revision", "observed_at"),

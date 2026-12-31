@@ -1846,6 +1846,7 @@ def test_an_activation_computes_its_column_and_the_update_carries_every_other_va
         workspace_feature_catalog,
     )
     from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+    from alphalattice.foundation.data_layer import history
     from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
     from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
     from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
@@ -1862,13 +1863,11 @@ def test_an_activation_computes_its_column_and_the_update_carries_every_other_va
     before = _feature_rows(qualified, shipped)
     assert before
     spec = _formula("formula_reversal_5", "close / lag(close, 5) - 1")
-    _activate(whole, spec)
     extended = workspace_feature_catalog(layered)
     layer = FeatureCatalogLayer.over(extended)
     assert layer.layered and layer.base.binding.catalog_hash == shipped.binding.catalog_hash
     column = layer.columns[0].binding.catalog_hash
-    # The layered Panel binds the shipped head and its column's, read while `layered` is its
-    # workspace id's folder on this log (`whole`, a copy of the same workspace, takes it next).
+    # The layered Panel binds the shipped head and its column's.
     ledger = FeatureClosureLedger(
         PanelClosureArtifactStore(ArtifactResolver(layered / "artifacts"))
     )
@@ -1879,23 +1878,25 @@ def test_an_activation_computes_its_column_and_the_update_carries_every_other_va
     assert [(item.catalog_hash, item.closure_head_hash) for item in binding.column_closures] == [
         (column, ledger.require_head(column).head_hash)
     ]
-    with monkeypatch.context() as unlayered:
-        # The whole build an unlayered store makes, for the equivalence below.
+    with history.own_root(tmp_path / "whole-root"), monkeypatch.context() as unlayered:
+        # The whole build an unlayered store makes, for the equivalence below, on a log of its own:
+        # it is another copy of the same workspace.
         unlayered.setattr(
             FeatureCatalogLayer,
             "over",
             classmethod(lambda cls, catalog, base=None: cls(catalog=catalog, base=catalog)),
         )
+        _activate(whole, spec)
         _run_data_update(whole)
+        wholly, built = _stored_catalogs(whole), _feature_rows(whole, extended)
 
     held = _feature_rows(layered, shipped)
     assert all(held[key]["row_hash"] == row["row_hash"] for key, row in before.items())
     stored = _stored_catalogs(layered)
     assert stored == {shipped.binding.catalog_hash: len(held), column: len(held)}, stored
-    assert _stored_catalogs(whole) == {extended.binding.catalog_hash: len(held)}
+    assert wholly == {extended.binding.catalog_hash: len(held)}
 
     composed = _feature_rows(layered, extended)
-    built = _feature_rows(whole, extended)
     assert composed.keys() == built.keys() == held.keys()
     for key, row in built.items():
         assert json.loads(str(composed[key]["input_cutoffs_json"])) == json.loads(

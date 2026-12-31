@@ -904,7 +904,10 @@ def _source_tree_digest() -> str:
 def _workspace_files(workspace: Path) -> dict[str, str]:
     """Content verification of an immutable test seed, not a scientific identity. The folder a seed
     carries its log's arrays and kept files in (`arrays.CARRIED`) is not the golden's content: a
-    seed's builder writes it, and the Host that admits a copy proves each body by its digest."""
+    seed's builder writes it, and the Host that admits a copy proves each body by its digest. Nor is
+    what a copy says of its Panels, written again for each copy (`kept_panels.FOLDER`)."""
+    from tests.workspace_maintenance.kept_panels import FOLDER
+
     root_info = workspace.lstat()
     if (
         not stat.S_ISDIR(root_info.st_mode)
@@ -926,7 +929,7 @@ def _workspace_files(workspace: Path) -> dict[str, str]:
                 ):
                     raise GoldenWorkspaceError(f"golden workspace contains a link: {path}")
                 if stat.S_ISDIR(info.st_mode):
-                    if path.relative_to(workspace) != CARRIED:
+                    if path.relative_to(workspace) not in {CARRIED, FOLDER}:
                         pending.append(path)
                 elif stat.S_ISREG(info.st_mode):
                     with path.open("rb") as stream:
@@ -1455,8 +1458,9 @@ def _build_workspace(
         provider = SeededWalkProvider(symbols, sessions, sector_size=sector_size)
         load = _source_loader_for(symbols, standard)
 
-    from tests.workspace_maintenance.registries import market_on_log
+    from tests.workspace_maintenance.registries import market_on_log, read_kept_workspaces
 
+    read_kept_workspaces()  # built with no Host, it keeps what its Panel measured beside it
     store = market_on_log(workspace)
     # Onboarding installs the current-feature schema, so this repository has to
     # know the revision too -- otherwise the table is created on the shipped
@@ -1590,6 +1594,11 @@ def _build_workspace(
         runtime.close()
 
     resolver = ArtifactResolver(artifact_root)
+    from tests.workspace_maintenance.registries import carry_list_updates
+
+    # Its updates and Panels stand on the log of this process; the root its returns are kept on
+    # reads them too.
+    carry_list_updates(workspace, workspace)
     # Kept as a 0.2.10 workspace keeps its return chunks, so any test's data root reads them.
     with surface_history(workspace):
         surface, _descriptor = CausalRiskReturnSurfacePublisher(
@@ -1603,9 +1612,6 @@ def _build_workspace(
         )
         for chunk in surface.chunks:
             keep_risk_return(artifact_root, chunk)
-    from tests.workspace_maintenance.registries import carry_list_updates
-
-    carry_list_updates(workspace, workspace)  # its updates stand on the log of this process
     return RealRiskWorkspace(
         workspace=workspace,
         artifact_root=artifact_root,

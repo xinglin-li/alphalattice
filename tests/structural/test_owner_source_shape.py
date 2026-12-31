@@ -568,11 +568,9 @@ def test_publication_refuses_to_return_before_the_index_resolves() -> None:
     assert "self.semantic_index.obtain(" in body
     assert "find_feature_panel_semantic_index" in body
     assert "semantic_index_handoff_incomplete" in body
-    # It runs after the lifecycle projection because the reader it scans is
+    # It runs once the snapshot is registered because the reader it scans is
     # ACTIVE-gated; ordering the other way would refuse its own Panel.
-    assert body.index("publish_feature_panel_lifecycle_projection") < body.index(
-        "self.semantic_index.obtain("
-    )
+    assert body.index("register_feature_panel_snapshot") < body.index("self.semantic_index.obtain(")
     # And only for a gateway-qualified Panel. Without a Feature Input Gateway
     # admission the reader refuses by design; forcing an index there would
     # defeat that gate rather than finish a handoff, so such a Panel stays
@@ -1119,6 +1117,14 @@ def _execute_within_memory(self, request, caller):
 """,
     }
     assert relay_authority_problems(ROOT, sources=sources) == []
+    dispatch = sources["portfolio_research_operations.py"]
+    for operation, admitted in (("GOAL_NOTE", True), ("GOAL_CLOSE", False)):
+        excepted = f"(provenance.relayed and request.operation != '{operation}')"
+        sources["portfolio_research_operations.py"] = dispatch.replace(
+            "or provenance.relayed", f"or {excepted}"
+        )
+        assert (relay_authority_problems(ROOT, sources=sources) == []) is admitted
+    sources["portfolio_research_operations.py"] = dispatch
     if defect in {"caller", "browser", "boolean", "assertion"}:
         field, value = ("caller", "HUMAN") if defect == "caller" else ("ui_origin", "UI")
         condition = "not browser_session" if defect == "boolean" else f"{field} != '{value}'"

@@ -150,6 +150,10 @@ def later_tables() -> tuple[list[Any], list[Any]]:
         return [tuple(row) for row in history.held().read(named)], new.execute(named).fetchall()
 
 
+IN_NO_BACKUP = {
+    f"feature_panel.{one}" for one in ("activated", "files_checked", "moved", "published")
+}
+"""What no release's backup says of a Panel: which was in use, and how its snapshots stood."""
 WHOLE = {why: state for state, why, _ in QUALITY.values()} | {"asked": "READY"}
 """Every judgement of the lists, and the one of the company asked about."""
 
@@ -550,10 +554,9 @@ def test_a_data_root_a_workspace_has_moved_in_is_refused_by_the_releases_before_
     """The first of two workspaces to move marks the root for both, and both open here. The backup
     the move took is a root of before it; a later release's refusal names it and who moved it."""
     store, workspace_id = old
-    other, _ = old_workspace(tmp_path / "other")
-    history.close_history()
-    root = history.data_root()
     move = asked(store)
+    other, _ = old_workspace(tmp_path / "other")  # made beside a Host, which has the log's tables
+    root = history.data_root()
     assert move.plan is not None and number(root) == UNMOVED
     assert "earlier releases refuse it" in str(move.view()["first_start"])
     move.run()
@@ -656,6 +659,35 @@ def test_what_cannot_move_is_named_before_anything_is_written(
 
 
 @pytest.mark.usefixtures("backed_up")
+@pytest.mark.parametrize("rows", [0, 1], ids=["empty", "one row"])
+def test_a_store_with_a_row_older_than_the_upgrade_reads_stands_as_it_was(
+    old: tuple[MarketDataRepository, str], rows: int
+) -> None:
+    """Two tables whose last row was written before 0.2.13 go empty; with one row the workspace is
+    named, nothing is written and the store opens as before."""
+    store, _ = old
+    early = sorted(store_move.ROAD.written_before)
+    with store.database.transaction() as connection:
+        for table in early:
+            connection.execute(f"CREATE TABLE {table} AS SELECT 'a' AS binding LIMIT {rows}")
+    move = start(store)
+    assert move is not None and move.plan is not None
+    if not rows:
+        move.admit(move.plan.plan_hash)
+        move.run()
+        assert old_table(store) is None
+        return
+    refusal = str(move.plan.refusal)
+    assert str(store.path.parent) in refusal and "older than this upgrade reads" in refusal
+    assert all(table in refusal for table in early)
+    before = history.held().read("SELECT max(seq) FROM event")
+    with pytest.raises(DataError, match="older than this upgrade reads"):
+        move.admit(move.plan.plan_hash)
+    assert history.held().read("SELECT max(seq) FROM event") == before
+    assert old_table(store) == len(QUALITY)
+
+
+@pytest.mark.usefixtures("backed_up")
 @pytest.mark.parametrize("restored", ["the data root", "the workspace"])
 def test_a_run_recorded_before_either_side_was_restored_is_history(
     old: tuple[MarketDataRepository, str],
@@ -752,6 +784,8 @@ def test_an_upgrade_begun_by_the_earlier_list_ends_by_it_before_the_move_begins(
         "list-work",
         "list-changes",
         "company-audits",
+        "panel-availability",
+        "panel-names",
     )
     asked(store).run()
     assert moved(workspace_id) == WHOLE and start(store) is None
@@ -823,7 +857,7 @@ def test_a_backup_made_on_either_side_of_the_move_gives_every_judgement_back(
     assert moved(workspace_id) == WHOLE and old_table(back) is None and start(back) is None
     if made == "after it":  # the updates are in its record, which a first open takes in
         assert carried_record.admit(restored)
-    assert listed(workspace_id) == TOLD
+    assert listed(workspace_id) == {k: n for k, n in TOLD.items() if k not in IN_NO_BACKUP}
 
 
 def test_every_known_table_and_family_is_declared() -> None:

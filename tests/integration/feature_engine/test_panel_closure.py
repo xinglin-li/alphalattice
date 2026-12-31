@@ -20,6 +20,7 @@ from alphalattice.foundation.data_layer.panel_storage import (
     open_panel_manifest_part,
 )
 from alphalattice.foundation.feature_engine.contracts import FeaturePanelBinding, canonical_hash
+from alphalattice.foundation.feature_engine.panels import availability as panel_availability
 from alphalattice.foundation.feature_engine.panels.artifacts import (
     PanelCompositionBinding,
     PreparedPanelChunk,
@@ -40,6 +41,7 @@ from alphalattice.foundation.feature_engine.panels.closure_contracts import (
 )
 from alphalattice.foundation.feature_engine.panels.closure_source import (
     PanelClosureSourceRepository,
+    PanelSnapshotSource,
 )
 from alphalattice.foundation.feature_engine.panels.identity import (
     hash_panel_rows,
@@ -57,7 +59,34 @@ from alphalattice.foundation.market_data_ops.returns.sector_revision_identity im
 )
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.named_documents import lay_lifecycles
 from tests._support.surfaces_0210 import keep_legacy_panel_part
+
+MEASURED = "availability.parquet"
+
+
+class MeasuredBeside(PanelClosureSourceRepository):
+    """The source of a Panel whose rows a build's binding names, as those of before 0.2.13 are:
+    what was measured of its factors lies beside its database."""
+
+    def read_availability(self, *, snapshot: PanelSnapshotSource) -> pa.Table:
+        return pq.read_table(self._database_path.with_name(MEASURED))
+
+
+def _measured(database: Path, availability: list[dict[str, object]], receipt_hash: str) -> None:
+    rows = panel_availability.measured(
+        availability,
+        cross_section_by_session={str(item["session_date"]): "" for item in availability},
+        catalog_hash="",
+        policy_hash="",
+        materialization_receipt_hash=receipt_hash,
+    )
+    digests = pa.array([str(item["availability_hash"]) for item in availability])
+    at = rows.schema.get_field_index("availability_hash")
+    held = rows.set_column(at, "availability_hash", digests)
+    held = held.append_column("panel_hash", held["panel_binding_hash"])
+    unnamed = ["cross_section_identity", "catalog_hash", "policy_hash"]
+    pq.write_table(held.drop_columns(unnamed), database.with_name(MEASURED))
 
 
 def test_key_and_value_identity_preserve_order_bits_and_validity() -> None:
@@ -180,7 +209,7 @@ def test_base_manifest_preserves_nonlexical_factor_order() -> None:
 
 def test_artifact_only_rematerializer_reproduces_fixture_bytes(tmp_path: Path) -> None:
     resolver, database, snapshot_hash = _fixture_workspace(tmp_path)
-    source = PanelClosureSourceRepository(database_path=database, resolver=resolver)
+    source = MeasuredBeside(database_path=database, resolver=resolver)
     store = PanelClosureArtifactStore(resolver)
     publication = PanelClosurePublisher(resolver=resolver, source=source, store=store).publish()
 
@@ -246,22 +275,16 @@ def test_base_probe_judges_partial_groups_by_retained_cells_and_proven_scope(
     )
 
     resolver, database, snapshot_hash = _fixture_workspace(tmp_path)
-    source = PanelClosureSourceRepository(database_path=database, resolver=resolver)
+    source = MeasuredBeside(database_path=database, resolver=resolver)
     store = PanelClosureArtifactStore(resolver)
     rematerializer = ArtifactOnlyPanelRematerializer(resolver=resolver, store=store)
     right = PanelClosurePublisher(resolver=resolver, source=source, store=store).publish()
     recipe_right = right.recipes[snapshot_hash]
     assert rematerializer.base_closure_probe_matches(recipe_right) is True
 
-    connection = duckdb.connect(str(database), read_only=True)
-    try:
-        receipt = str(
-            connection.execute(
-                "SELECT DISTINCT materialization_receipt_hash FROM panel_factor_availability"
-            ).fetchone()[0]
-        )
-    finally:
-        connection.close()
+    (receipt,) = set(
+        pq.read_table(database.with_name(MEASURED))["materialization_receipt_hash"].to_pylist()
+    )
 
     def clip_record(sessions: tuple[str, ...]) -> PanelClipObservationRecord:
         return PanelClipObservationRecord.seal(
@@ -344,7 +367,7 @@ def test_legacy_partial_receipt_recovers_the_original_epoch_layout(tmp_path, mon
         tmp_path, listing_count=60, original_batch_sessions=2
     )
     store = PanelClosureArtifactStore(resolver)
-    source = PanelClosureSourceRepository(database_path=database, resolver=resolver)
+    source = MeasuredBeside(database_path=database, resolver=resolver)
     captured = PanelClosurePublisher(resolver=resolver, source=source, store=store).publish()
     assert snapshot in captured.recipes, captured.blocked_snapshots
     recipe = captured.recipes[snapshot]
@@ -382,7 +405,7 @@ def test_a_recipe_published_before_partition_reuse_republishes_its_exact_bytes(
     from alphalattice.foundation.feature_engine.panels import closure, closure_artifacts
 
     resolver, database, snapshot_hash = _fixture_workspace(tmp_path / "sealed")
-    source = PanelClosureSourceRepository(database_path=database, resolver=resolver)
+    source = MeasuredBeside(database_path=database, resolver=resolver)
     store = PanelClosureArtifactStore(resolver)
     with monkeypatch.context() as earlier:  # the publisher before the logical digest
         earlier.setattr(
@@ -397,7 +420,7 @@ def test_a_recipe_published_before_partition_reuse_republishes_its_exact_bytes(
     assert upgraded.content_reused_artifact_count > sealed.content_reused_artifact_count
 
     resolver, database, snapshot_hash = _fixture_workspace(tmp_path)
-    source = PanelClosureSourceRepository(database_path=database, resolver=resolver)
+    source = MeasuredBeside(database_path=database, resolver=resolver)
     store = PanelClosureArtifactStore(resolver)
     recipe = (
         PanelClosurePublisher(resolver=resolver, source=source, store=store)
@@ -443,7 +466,7 @@ def test_closure_source_scope_skips_unavailable_historical_manifests(
     unavailable = resolver.root / "feature-panel" / "manifests" / f"{unavailable_stem}.json"
     unavailable.write_text("not-readable-legacy-evidence", encoding="utf-8")
 
-    source = PanelClosureSourceRepository(
+    source = MeasuredBeside(
         database_path=database,
         resolver=resolver,
         snapshot_hashes=frozenset({snapshot_hash}),
@@ -466,25 +489,29 @@ def test_closure_source_scope_skips_unavailable_historical_manifests(
         (snapshot_hash, "ACTIVE"),
     )
 
+    # What was measured of a Panel its build's binding names was in a table that has ended.
+    today = PanelClosureSourceRepository(database_path=database, resolver=resolver)
+    with pytest.raises(ValueError, match=r"feature_panel\.binding_rule_ended"):
+        today.read_availability(snapshot=inventory[0])
+
     unavailable.unlink()
     chunk = inventory[0].manifest["chunks"][0]
     part = open_panel_manifest_part(resolver, chunk)
     assert isinstance(part, PanelChunkFile)
     part.path.unlink()
-    all_snapshots = PanelClosureSourceRepository(database_path=database, resolver=resolver)
+    all_snapshots = MeasuredBeside(database_path=database, resolver=resolver)
     with pytest.raises(FileNotFoundError, match="feature panel chunk is missing"):
         all_snapshots.inventory_snapshots()
 
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=(
-            {
-                "snapshot_hash": snapshot_hash,
-                "lifecycle": "SUPERSEDED",
-                "reason": "not_current_active_panel",
-                "physical_availability": "EVICTED_BY_RETENTION",
-                "eviction_plan_hash": fixture_digest("completed Panel retirement"),
-            },
-        )
+    lay_lifecycles(
+        resolver,
+        {
+            "snapshot_hash": snapshot_hash,
+            "lifecycle": "SUPERSEDED",
+            "reason": "not_current_active_panel",
+            "physical_availability": "EVICTED_BY_RETENTION",
+            "eviction_plan_hash": fixture_digest("completed Panel retirement"),
+        },
     )
     assert all_snapshots.inventory_snapshots() == ()
     with pytest.raises(FileNotFoundError, match="feature panel chunk is missing"):
@@ -679,13 +706,10 @@ def _fixture_workspace(
         payload={**manifest_identity, "snapshot_hash": snapshot_hash},
         snapshot_hash=snapshot_hash,
     )
-    lifecycle_identity = {
-        "kind": "FeaturePanelSnapshotLifecycleProjection",
-        "snapshots": [{"lifecycle": "ACTIVE", "reason": None, "snapshot_hash": snapshot_hash}],
-    }
-    lifecycle = {**lifecycle_identity, "projection_hash": canonical_hash(lifecycle_identity)}
-    lifecycle_path = artifact_root / "feature-panel" / "snapshot-lifecycle.json"
-    lifecycle_path.write_text(json.dumps(lifecycle), encoding="utf-8")
+    lay_lifecycles(
+        resolver, {"snapshot_hash": snapshot_hash, "lifecycle": "ACTIVE", "reason": None}
+    )
+    _measured(database, availability, materialization.receipt_hash)
     _populate_database(
         database=database,
         session=session,
@@ -694,11 +718,7 @@ def _fixture_workspace(
         sector_revision=sector_revision,
         manifest_revision=manifest_revision,
         catalog_hash=catalog_hash,
-        policy_hash=policy_hash,
-        panel_binding_hash=binding.panel_binding_hash,
-        receipt_hash=materialization.receipt_hash,
         base_rows=base_rows,
-        availability=availability,
     )
     return resolver, database, snapshot_hash
 
@@ -712,11 +732,7 @@ def _populate_database(
     sector_revision: str,
     manifest_revision: str,
     catalog_hash: str,
-    policy_hash: str,
-    panel_binding_hash: str,
-    receipt_hash: str,
     base_rows: list[dict[str, object]],
-    availability: list[dict[str, object]],
 ) -> None:
     connection = duckdb.connect(str(database))
     try:
@@ -736,16 +752,6 @@ def _populate_database(
                 revision_id VARCHAR, listing_id VARCHAR, provider VARCHAR,
                 prior_payload_hash VARCHAR, next_payload_hash VARCHAR,
                 sector_revision VARCHAR, revision_kind VARCHAR, retrieved_at TIMESTAMP
-            );
-            CREATE TABLE panel_factor_availability (
-                manifest_revision VARCHAR, sector_revision VARCHAR, catalog_hash VARCHAR,
-                policy_hash VARCHAR, session_date DATE, factor_id VARCHAR,
-                universe_size INTEGER, computed_count INTEGER, coverage DOUBLE,
-                sector_counts_json VARCHAR, winsor_lower DOUBLE, winsor_upper DOUBLE,
-                residual_median DOUBLE, residual_mad DOUBLE, status VARCHAR, reason VARCHAR,
-                panel_hash VARCHAR, panel_binding_hash VARCHAR, small_sector_warning BOOLEAN,
-                small_sector_names_json VARCHAR, availability_hash VARCHAR,
-                materialization_receipt_hash VARCHAR
             );
             CREATE TABLE universe_manifest (
                 manifest_id VARCHAR, revision_sha256 VARCHAR
@@ -804,38 +810,6 @@ def _populate_database(
                     "2026-01-03",
                 )
                 for item in entries
-            ],
-        )
-        item = availability[0]
-        connection.execute(
-            """
-            INSERT INTO panel_factor_availability VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-            )
-            """,
-            [
-                manifest_revision,
-                sector_revision,
-                catalog_hash,
-                policy_hash,
-                session,
-                "factor_a",
-                item["universe_size"],
-                item["computed_count"],
-                item["coverage"],
-                json.dumps(item["sector_counts"], sort_keys=True),
-                item["winsor_lower"],
-                item["winsor_upper"],
-                item["residual_median"],
-                item["residual_mad"],
-                item["status"],
-                item["reason"],
-                fixture_digest("availability-input"),
-                panel_binding_hash,
-                item["small_sector_warning"],
-                json.dumps(item["small_sector_names"]),
-                item["availability_hash"],
-                receipt_hash,
             ],
         )
     finally:

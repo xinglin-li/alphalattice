@@ -414,6 +414,92 @@
     "renderer_version": "own: the Host renderer release that wrote this body (experiences.RENDERER_VERSION)"
    }
   },
+  "log.feature_panel": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "panel_id"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "built_seq": "link",
+    "panel_id": "value: the digest of what the Panel was built from and came to"
+   },
+   "up": "workspace_id",
+   "links": [
+    "built_seq"
+   ],
+   "times": {
+    "built_seq": "log_seq",
+    "began_us": "utc_us"
+   }
+  },
+  "log.feature_panel_in_use": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "market_profile"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "activated_seq": "link",
+    "market_profile": "value: the market's own name, the Panel in use being one a market"
+   },
+   "up": "workspace_id",
+   "links": [
+    "activated_seq"
+   ],
+   "times": {
+    "activated_seq": "log_seq",
+    "activated_us": "utc_us"
+   }
+  },
+  "log.feature_panel_snapshot": {
+   "home": "projection",
+   "key": [
+    "workspace_id",
+    "snapshot_hash"
+   ],
+   "id": {
+    "workspace_id": "link",
+    "published_seq": "link",
+    "snapshot_hash": "link"
+   },
+   "up": "workspace_id",
+   "links": [
+    "published_seq"
+   ],
+   "times": {
+    "published_seq": "log_seq",
+    "published_us": "utc_us",
+    "as_of_session": "market_date",
+    "knowledge_cutoff_us": "utc_us",
+    "moved_us": "utc_us"
+   },
+   "status": {
+    "state": {
+     "states": [
+      "ACTIVE",
+      "SUPERSEDED",
+      "QUARANTINED"
+     ],
+     "terminal": [
+      "QUARANTINED"
+     ],
+     "moves": {
+      "ACTIVE": [
+       "SUPERSEDED",
+       "QUARANTINED"
+      ],
+      "SUPERSEDED": [
+       "ACTIVE",
+       "QUARANTINED"
+      ]
+     },
+     "enforced_by": "trigger feature_panel_snapshot_state_moves"
+    }
+   }
+  },
   "log.goal": {
    "home": "projection",
    "key": [

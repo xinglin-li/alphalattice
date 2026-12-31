@@ -99,11 +99,13 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
 from tests._support import development_universe, sufficient_universe
+from tests._support.history_fixtures import recording_history as recording_history
 from tests._support.identity_fixtures import fixture_digest
 from tests.feature_engine.panel_workspace import (
     NOW,
     SESSIONS,
     FixtureProvider,
+    availability_rows,
     build_and_publish,
     capture_panel_closure,
     clipping_evidence,
@@ -116,6 +118,7 @@ from tests.feature_engine.panel_workspace import (
     open_closure,
     panel_workspace,
     seed_feature_input_fixture,
+    written_by,
 )
 from tests.feature_engine.panel_workspace import (
     panel_machine as panel_machine,
@@ -313,25 +316,18 @@ def test_a_build_after_an_added_column_computes_it_and_carries_every_held_value(
         )
         np.testing.assert_allclose(stored, expected, rtol=0.0, atol=0.0)
 
-    # The Panel computed the added column alone: every held cell, recorded under the new
-    # catalog, keeps the binding of the build that measured it.
+    # The Panel computed the added column alone. Of every held cell nothing is written again: the
+    # new catalog reads it from the one it only adds to, with the binding that measured it.
     binding_one = str(manifest_one["panel_binding_hash"])
     binding_two = str(manifest_two["panel_binding_hash"])
-    with held.market_data.database.read_transaction() as connection:
-        stamped = {
-            (str(factor_id), str(binding)): int(count)
-            for factor_id, binding, count in connection.execute(
-                "SELECT factor_id, panel_binding_hash, count(*) "
-                "FROM panel_cross_section_availability WHERE catalog_hash = ? GROUP BY 1, 2",
-                [extended.binding.catalog_hash],
-            ).fetchall()
-        }
-    assert {binding for (factor_id, binding) in stamped if factor_id in shipped.factor_ids} == {
-        binding_one
+    assert written_by(held, extended.binding.catalog_hash) == {("formula_reversal_5", binding_two)}
+    read = availability_rows(held, manifest_two, shipped.binding.catalog_hash)
+    read_by = (read[name].to_pylist() for name in ("factor_id", "panel_binding_hash"))
+    assert set(zip(*read_by, strict=True)) == {
+        *((factor_id, binding_one) for factor_id in shipped.factor_ids),
+        ("formula_reversal_5", binding_two),
     }
-    assert {binding for (factor_id, binding) in stamped if factor_id == "formula_reversal_5"} == {
-        binding_two
-    }
+    assert set(read["catalog_hash"].to_pylist()) == {extended.binding.catalog_hash}
     origins = manifest_two["safe_summary"]["lineage"]["partition_origins"]
     assert origins[binding_one]["catalog_hash"] == shipped.binding.catalog_hash
     assert "catalog_hash" not in origins[binding_two]
@@ -513,101 +509,6 @@ def test_an_interrupted_first_load_is_discarded_and_its_column_built_again(
         persistence.closure_disposition(catalog_hash, expected_listing_ids=listings)
         == "MEMBERSHIP_COMPLETE"
     )
-
-
-def test_a_carried_availability_cell_is_recorded_as_an_upsert_records_it(tmp_path) -> None:
-    """requirement: a Panel cell carried to a catalog that only adds columns is recorded
-    under that catalog exactly as an upsert under it records the same cell, with its values,
-    binding, receipt and availability hash; a cell the catalog already holds is kept."""
-
-    from alphalattice.foundation.feature_engine.panels.availability import (
-        PanelAvailabilityRepository,
-    )
-
-    sessions = {"2024-01-02": "c" * 64, "2024-01-03": "d" * 64}
-    cells = [
-        {
-            "session_date": session,
-            "factor_id": factor_id,
-            "universe_size": 12,
-            "computed_count": 11 - index,
-            "coverage": (11 - index) / 12,
-            "sector_counts": {"Energy": 5, "Technology": 6 - index},
-            "winsor_lower": None if index else -2.5,
-            "winsor_upper": None if index else 2.5,
-            "residual_median": 0.125 * index,
-            "residual_mad": 1.0 / 3.0,
-            "status": "available",
-            "reason": None,
-            "panel_binding_hash": "e" * 64,
-            "small_sector_warning": bool(index),
-            "small_sector_names": ("Technology",) if index else (),
-        }
-        for session in sessions
-        for index, factor_id in enumerate(("mom_21", "rev_5"))
-    ]
-    held = {**cells[0], "coverage": 0.5, "panel_binding_hash": "f" * 64}
-
-    def database(name: str) -> duckdb.DuckDBPyConnection:
-        market = MarketDataRepository(tmp_path / name)
-        market.bootstrap(fixture_manifest())
-        return duckdb.connect(str(market.path))
-
-    repository = PanelAvailabilityRepository()
-    carried, direct = database("carried"), database("direct")
-    try:
-        common = {"cross_section_by_session": sessions, "policy_hash": "p" * 64, "observed_at": NOW}
-        repository.upsert(
-            carried,
-            catalog_hash="a" * 64,
-            availability=cells,
-            materialization_receipt_hash="r" * 64,
-            **common,
-        )
-        repository.upsert(
-            carried,
-            catalog_hash="b" * 64,
-            availability=[held],
-            materialization_receipt_hash="s" * 64,
-            **common,
-        )
-        assert (
-            repository.carry(
-                carried,
-                from_catalog_hash="a" * 64,
-                to_catalog_hash="b" * 64,
-                factor_ids=("mom_21", "rev_5"),
-                **common,
-            )
-            == len(cells) - 1
-        )
-        repository.upsert(
-            direct,
-            catalog_hash="b" * 64,
-            availability=cells[1:],
-            materialization_receipt_hash="r" * 64,
-            **common,
-        )
-        repository.upsert(
-            direct,
-            catalog_hash="b" * 64,
-            availability=[held],
-            materialization_receipt_hash="s" * 64,
-            **common,
-        )
-
-        def recorded(connection: duckdb.DuckDBPyConnection) -> list[tuple[object, ...]]:
-            return connection.execute(
-                "SELECT * FROM panel_cross_section_availability WHERE catalog_hash = ? "
-                "ORDER BY ALL",
-                ["b" * 64],
-            ).fetchall()
-
-        assert recorded(carried) == recorded(direct)
-        assert len(recorded(carried)) == len(cells)
-    finally:
-        carried.close()
-        direct.close()
 
 
 def test_a_catalog_that_gains_a_factor_gains_its_column_and_the_earlier_rows_stay_its_own() -> None:
@@ -1572,33 +1473,14 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
         chunk["chunk_hash"] for chunk in manifest_two["chunks"]
     ]
 
-    # Residue cleanup rooted at the day-two snapshot keeps the reused years'
-    # availability rows, which were stamped by day one's build.
-    def availability_bindings() -> dict[str, int]:
-        connection = duckdb.connect(str(workspace.market_data.path), read_only=True)
-        try:
-            return {
-                str(row[0]): int(row[1])
-                for row in connection.execute(
-                    "SELECT panel_binding_hash, count(*) "
-                    "FROM panel_cross_section_availability GROUP BY 1"
-                ).fetchall()
-            }
-        finally:
-            connection.close()
-
-    before = availability_bindings()
-    assert set(before) == {binding_one, binding_two}
-    receipt = PanelRetentionResidueOwner(
+    # What was measured stays, whichever build did, once a clean-up has looked at the files.
+    catalog = workspace.service.catalog.binding.catalog_hash
+    before = {binding for _factor, binding in written_by(workspace, catalog)}
+    assert before == {binding_one, binding_two}
+    PanelRetentionResidueOwner(
         workspace=workspace.market_data.workspace, resolver=workspace.resolver
-    ).close(
-        protected_panel_snapshot_hashes=(str(manifest_two["snapshot_hash"]),),
-        cutover_acceptance_marker_hash=fixture_digest("cutover acceptance"),
-        completed_at=NOW + timedelta(days=1, hours=1),
-    )
-    assert availability_bindings() == before
-    assert {item.panel_binding_hash for item in receipt.retained_generations} == set(before)
-    assert receipt.retired_generations == ()
+    ).reconcile_physical_availability()
+    assert {binding for _factor, binding in written_by(workspace, catalog)} == before
     # Reachability counts the shared partitions once; day one's own current-year
     # chunk is the only file the day-two root does not reach.
     reachability = panel_reachability(workspace.resolver, root_manifest_uris=[manifest_two_uri])
@@ -1686,7 +1568,7 @@ def test_daily_append_reuses_closed_years_and_keeps_provenance_recovery_and_rete
     [pytest.param(False, id="shipped"), pytest.param(True, id="injected")],
 )
 def test_feature_materialization_failure_keeps_bounded_diagnostics(
-    tmp_path, monkeypatch, injected_registry: bool
+    tmp_path, panel_machine, monkeypatch, injected_registry: bool
 ) -> None:
     """Keep listing-worker diagnostics and preload models for an injected registry."""
     manifest = fixture_manifest()
@@ -2133,13 +2015,7 @@ def test_a_panel_is_the_same_whatever_its_workers(tmp_path, panel_machine) -> No
         semantic_chunks = [
             {key: value for key, value in item.items() if key != "storage"} for item in chunks
         ]
-        connection = duckdb.connect(str(workspace.market_data.path), read_only=True)
-        try:
-            availability = connection.execute(
-                "SELECT * FROM panel_cross_section_availability ORDER BY ALL"
-            ).fetchall()
-        finally:
-            connection.close()
+        availability = availability_rows(workspace, published).to_pylist()
         written[workers] = (
             outcome.receipt_hash,
             published["panel_content_hash"],
@@ -2242,10 +2118,6 @@ def test_a_stale_panel_is_judged_by_feature_alone_and_its_projection_follows(
 ) -> None:
     """A stale panel is judged by feature alone and its projection follows."""
 
-    from alphalattice.foundation.feature_engine.publication.snapshots import (
-        reconcile_feature_panel_lifecycles,
-    )
-
     manifest = fixture_manifest()
     as_of = SESSIONS[-1]
     workspace = panel_workspace(tmp_path / "stale", manifest, end=as_of, spy=fixture_digest("a"))
@@ -2270,20 +2142,17 @@ def test_a_stale_panel_is_judged_by_feature_alone_and_its_projection_follows(
         return rows[snapshot], (projected["lifecycle"], projected["reason"])
 
     # The binding moved and no snapshot of the new one was published.
-    connection = workspace.market_data._connect()
-    try:
-        connection.execute("DELETE FROM active_feature_panel_binding")
-    finally:
-        connection.close()
+    panels = workspace.panel_state._panels
+    market = manifest.profile.market_profile_id
+    used = panels.in_use(market)
+    assert used is not None
+    moved = {k: v for k, v in used.items() if k not in {"market_profile", "activated_us"}}
+    with panels.telling() as telling:
+        telling.activate(market, moved | {"panel_binding_hash": fixture_digest("moved")}, NOW)
     workspace.market_data.bootstrap(manifest)
     assert lifecycle() == (("ACTIVE", None), ("ACTIVE", None))
 
-    reconcile_feature_panel_lifecycles(
-        panel_state=workspace.panel_state,
-        resolver=workspace.resolver,
-        mutation_gate=workspace.gate,
-        observed_at=NOW,
-    )
+    workspace.panel_state.supersede_unbound_feature_panel_snapshots(observed_at=NOW)
     assert lifecycle() == (("SUPERSEDED", "not_current_active_panel"),) * 2
 
 

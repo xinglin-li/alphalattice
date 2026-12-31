@@ -144,51 +144,6 @@
     },
     {
       "tables": [
-        "panel_factor_availability_revision"
-      ],
-      "database": "workspace",
-      "semantic_role": "append-only Panel availability evidence",
-      "generation_model": "BY_REVISION",
-      "authority_owner": "feature_engine.storage.PanelStateRepository",
-      "retention_owner": "active-panel binding",
-      "rebuildability": "AUDIT_LEDGER_REQUIRED",
-      "artifact_relationship": "PROVENANCE_ONLY",
-      "schema_writers": [
-        "market_data_ops"
-      ]
-    },
-    {
-      "tables": [
-        "panel_cross_section_availability"
-      ],
-      "database": "workspace",
-      "semantic_role": "current Panel availability by session cross-section",
-      "generation_model": "BY_REVISION",
-      "authority_owner": "feature_engine.storage.PanelStateRepository",
-      "retention_owner": "active-panel binding",
-      "rebuildability": "RECOMPUTABLE_FROM_BASE_AND_POLICY",
-      "artifact_relationship": "OPERATIONAL_PROJECTION",
-      "schema_writers": [
-        "market_data_ops"
-      ]
-    },
-    {
-      "tables": [
-        "panel_cross_section_availability_revision"
-      ],
-      "database": "workspace",
-      "semantic_role": "append-only Panel availability evidence by session cross-section",
-      "generation_model": "BY_REVISION",
-      "authority_owner": "feature_engine.storage.PanelStateRepository",
-      "retention_owner": "active-panel binding",
-      "rebuildability": "AUDIT_LEDGER_REQUIRED",
-      "artifact_relationship": "PROVENANCE_ONLY",
-      "schema_writers": [
-        "market_data_ops"
-      ]
-    },
-    {
-      "tables": [
         "feature_daily_current",
         "feature_catalog_current"
       ],
@@ -250,66 +205,6 @@
       "retention_owner": "artifact reachability",
       "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
       "artifact_relationship": "RECEIPT_EVIDENCE",
-      "schema_writers": [
-        "market_data_ops"
-      ]
-    },
-    {
-      "tables": [
-        "panel_materialization_receipt"
-      ],
-      "database": "workspace",
-      "semantic_role": "durable Panel materialization receipts",
-      "generation_model": "BY_REVISION",
-      "authority_owner": "feature_engine.storage.PanelStateRepository",
-      "retention_owner": "artifact reachability",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "RECEIPT_EVIDENCE",
-      "schema_writers": [
-        "market_data_ops"
-      ]
-    },
-    {
-      "tables": [
-        "panel_factor_availability"
-      ],
-      "database": "workspace",
-      "semantic_role": "current Panel availability by binding",
-      "generation_model": "BY_REVISION",
-      "authority_owner": "feature_engine.storage.PanelStateRepository",
-      "retention_owner": "active-panel binding",
-      "rebuildability": "RECOMPUTABLE_FROM_BASE_AND_POLICY",
-      "artifact_relationship": "OPERATIONAL_PROJECTION",
-      "schema_writers": [
-        "market_data_ops"
-      ]
-    },
-    {
-      "tables": [
-        "active_feature_panel_binding"
-      ],
-      "database": "workspace",
-      "semantic_role": "single active immutable Panel pointer",
-      "generation_model": "SINGLE_CURRENT",
-      "authority_owner": "feature_engine.storage.PanelStateRepository",
-      "retention_owner": "workspace_runtime",
-      "rebuildability": "AUTHORITATIVE_READBACK_REQUIRED",
-      "artifact_relationship": "ACTIVE_POINTER",
-      "schema_writers": [
-        "market_data_ops"
-      ]
-    },
-    {
-      "tables": [
-        "feature_panel_snapshot_manifest"
-      ],
-      "database": "workspace",
-      "semantic_role": "immutable Panel snapshot registry",
-      "generation_model": "BY_REVISION",
-      "authority_owner": "feature_engine.storage.PanelStateRepository",
-      "retention_owner": "foundation reachability",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "METADATA_INDEX_FOR_MACHINE_ARTIFACT",
       "schema_writers": [
         "market_data_ops"
       ]

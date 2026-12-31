@@ -46,6 +46,8 @@ from alphalattice.foundation.data_layer.input_decisions import (
     SetAside,
 )
 from alphalattice.foundation.data_layer.panel_storage import publish_feature_input_file
+from alphalattice.foundation.data_layer.panels import ACTIVE, Panels, lifecycles
+from alphalattice.foundation.data_layer.panels import moment as panel_moment
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.contracts import (
@@ -58,6 +60,7 @@ from alphalattice.foundation.feature_engine.inputs.contracts import (
     QualificationDomain,
     quarantine_qualification_domain,
 )
+from alphalattice.foundation.feature_engine.panels import availability as panel_availability
 from alphalattice.foundation.feature_engine.panels.materialization_identity import (
     feature_materialization_coverage,
     feature_materialization_receipt_hash,
@@ -3165,18 +3168,8 @@ class FeatureStateRepository(WorkspaceRepository):
 
     def _published_session(self, manifest: UniverseManifest) -> date | None:
         """The last session the active Panel published."""
-        connection = self._connect(read_only=True)
-        try:
-            published = storage.first(
-                connection.execute(
-                    "SELECT as_of_session FROM active_feature_panel_binding "
-                    "WHERE market_profile_id = ?",
-                    [manifest.profile.market_profile_id],
-                )
-            )
-        finally:
-            connection.close()
-        return None if published is None else published[0]
+        in_use = world_reads.panels(self.database.path).in_use(manifest.profile.market_profile_id)
+        return _as_day((in_use or {}).get("as_of_session"))
 
     def _require_sector_rebuild(
         self,
@@ -3351,6 +3344,10 @@ def _retrieved_at(observation: Mapping[str, object], observed_at: datetime) -> d
     return own if isinstance(own, datetime) else observed_at
 
 
+def _as_day(text: str | None) -> date | None:
+    return None if text is None else date.fromisoformat(text)
+
+
 def _sector_evidence(
     manifest: UniverseManifest,
     answers: Mapping[str, tuple[str, company_sectors.Answer]],
@@ -3382,33 +3379,13 @@ def _sector_evidence(
     )
 
 
-def _supersede_unbound_snapshots(
-    connection: duckdb.DuckDBPyConnection, *, observed_at: datetime, keeping: str | None = None
-) -> None:
-    """When a Panel is stale, the one rule: an ACTIVE snapshot no active binding names.
-
-    Registration runs it for the snapshots beside the one it registers (``keeping``), and a
-    Feature build after Market Data's bootstrap for all of them.
-    """
-    connection.execute(
-        """
-        UPDATE feature_panel_snapshot_manifest AS snapshot
-        SET lifecycle = 'SUPERSEDED',
-            lifecycle_reason = 'not_current_active_panel',
-            lifecycle_updated_at = ?
-        WHERE snapshot.snapshot_hash IS DISTINCT FROM ?
-          AND COALESCE(snapshot.lifecycle, 'ACTIVE') = 'ACTIVE'
-          AND NOT EXISTS (
-              SELECT 1 FROM active_feature_panel_binding AS panel
-              WHERE panel.panel_binding_hash = snapshot.panel_binding_hash
-                AND panel.panel_content_hash = snapshot.panel_content_hash
-                AND panel.as_of_session = snapshot.as_of_session
-                AND panel.knowledge_cutoff_at = snapshot.knowledge_cutoff_at
-                AND panel.temporal_identity_hash = snapshot.temporal_identity_hash
-          )
-        """,
-        [_utc_naive(observed_at), keeping],
-    )
+_PANEL_MADE_FROM: Final = (
+    *("manifest_revision", "sector_revision", "catalog_hash", "spy_revision", "policy_hash"),
+)
+_PANEL_PROVED_BY: Final = (
+    *("materialization_receipt_hash", "admission_summary_hash", "temporal_risk_hash"),
+    *("temporal_identity_hash", "source_state_hash"),
+)
 
 
 class PanelStateRepository(WorkspaceRepository):
@@ -3435,35 +3412,29 @@ class PanelStateRepository(WorkspaceRepository):
         finally:
             connection.close()
 
-    @contextmanager
-    def feature_panel_read_transaction(self):
-        """Hold one consistent DuckDB snapshot while immutable chunks are encoded."""
-        with self.database.read_transaction() as connection:
-            yield connection
+    @property
+    def _panels(self) -> Panels:
+        """The workspace's Panels on the log; for a research input's copy, as it knew them."""
+        return world_reads.panels(self._market_data.path)
 
-    def active_feature_panel(
-        self,
-        market_profile_id: str,
-        *,
-        _connection: duckdb.DuckDBPyConnection | None = None,
-    ) -> dict[str, object] | None:
+    def active_feature_panel(self, market_profile_id: str) -> dict[str, object] | None:
         """Return the active Feature Panel binding for a market profile."""
-        owns_connection = _connection is None
-        connection = _connection or self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                "SELECT * FROM active_feature_panel_binding WHERE market_profile_id = ?",
-                [market_profile_id],
-            )
-            row = storage.first(result)
-            return (
-                dict(zip((column[0] for column in result.description), row, strict=True))
-                if row is not None
-                else None
-            )
-        finally:
-            if owns_connection:
-                connection.close()
+        told = self._panels.in_use(market_profile_id)
+        if told is None:
+            return None
+        binding = told.get("panel_binding_hash")
+        return {
+            "market_profile_id": market_profile_id,
+            **{name: str(told[name]) for name in _PANEL_MADE_FROM},
+            "panel_hash": told.get("panel_hash", binding),
+            "panel_binding_hash": binding,
+            "panel_content_hash": told.get("panel_content_hash"),
+            "history_start": _as_day(told.get("history_start")),
+            "as_of_session": _as_day(told.get("as_of_session")),
+            **{name: told.get(name) for name in _PANEL_PROVED_BY},
+            "knowledge_cutoff_at": panel_moment(told.get("knowledge_cutoff_us")),
+            "activated_at": panel_moment(told["activated_us"]),
+        }
 
     def panel_source_state_hash(
         self,
@@ -3534,6 +3505,7 @@ class PanelStateRepository(WorkspaceRepository):
         policy_hash: str,
         panel_binding_hash: str,
         content: PanelContentIdentity,
+        availability: pa.Table,
         admission_summary: Mapping[str, object],
         temporal_risk: Mapping[str, object],
         source_state_hash: str,
@@ -3541,133 +3513,57 @@ class PanelStateRepository(WorkspaceRepository):
         knowledge_cutoff_at: datetime,
         observed_at: datetime,
     ) -> None:
-        """Persist a Panel materialization receipt and its content identity."""
-        connection = self._connect()
-        try:
-            connection.execute(
-                """
-                INSERT INTO panel_materialization_receipt (
-                    receipt_hash, market_profile_id, manifest_revision, sector_revision,
-                    catalog_hash, spy_revision, policy_hash, panel_binding_hash,
-                    panel_content_hash, history_start, as_of_session, row_count,
-                    availability_count, admission_summary_json, temporal_risk_json,
-                    source_state_hash, temporal_identity_hash, knowledge_cutoff_at, observed_at
-                ) VALUES (
-                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-                ) ON CONFLICT (receipt_hash) DO NOTHING
-                """,
-                [
-                    receipt_hash,
-                    market_profile_id,
-                    manifest_revision,
-                    sector_revision,
-                    catalog_hash,
-                    spy_revision,
-                    policy_hash,
-                    panel_binding_hash,
-                    content.panel_content_hash,
-                    content.history_start,
-                    content.as_of_session,
-                    content.row_count,
-                    content.availability_count,
-                    json.dumps(
-                        admission_summary,
-                        sort_keys=True,
-                        separators=(",", ":"),
-                        default=str,
-                    ),
-                    json.dumps(temporal_risk, sort_keys=True, separators=(",", ":"), default=str),
-                    source_state_hash,
-                    temporal_identity_hash,
-                    _utc_naive(knowledge_cutoff_at),
-                    _utc_naive(observed_at),
-                ],
-            )
-        finally:
-            connection.close()
+        """Admit what the build measured of the Panel's factors, `availability`, in the commit that
+        names the Panel: what it was made from and what proves it."""
+        panels = self._panels
+        named = panels.named(
+            receipt_hash,
+            {
+                "market_profile": market_profile_id,
+                "manifest_revision": manifest_revision,
+                "sector_revision": sector_revision,
+                "catalog_hash": catalog_hash,
+                "spy_revision": spy_revision,
+                "policy_hash": policy_hash,
+                "panel_binding_hash": panel_binding_hash,
+                "panel_content_hash": content.panel_content_hash,
+                "history_start": content.history_start,
+                "as_of_session": content.as_of_session,
+                "row_count": content.row_count,
+                "availability_count": content.availability_count,
+                "admission": json.loads(json.dumps(admission_summary, default=str)),
+                "temporal_risk": json.loads(json.dumps(temporal_risk, default=str)),
+                "source_state_hash": source_state_hash,
+                "temporal_identity_hash": temporal_identity_hash,
+                "knowledge_cutoff_at": knowledge_cutoff_at,
+            },
+            began=observed_at,
+        )
+        panel_availability.keep(str(panels.workspace_id), availability, observed_at, named=named)
 
     def panel_availability_rows(
         self,
         *,
-        catalog_hash: str,
+        catalogs: Sequence[str],
         policy_hash: str,
         start: date,
         end: date,
-        cross_sections: Sequence[PanelCrossSectionRange] | None = None,
-        manifest_revision: str | None = None,
-        sector_revision: str | None = None,
-        _connection: duckdb.DuckDBPyConnection | None = None,
+        cross_sections: Sequence[PanelCrossSectionRange],
     ) -> pa.Table:
-        """Availability rows of one Panel, under the key its rows were computed with.
+        """What was measured of a Panel's factors on its sessions.
 
-        ``cross_sections`` names, per range of sessions, the cross-section
-        identity a Panel under the session-cross-section rule holds there;
-        rows are read from the cross-section table. A binding-keyed Panel
-        passes its manifest and sector revisions instead and reads the table
-        it recorded into. Exactly one key is accepted.
+        ``cross_sections`` names, per range of sessions, the cross-section identity the Panel holds
+        there. The first of ``catalogs`` is the Panel's own; the others are those it only adds
+        columns to, whose rows it reads where it has none.
         """
-        import pyarrow as pa  # lazy: Panel availability leaves the connection as columns
-
-        by_cross_section = cross_sections is not None
-        by_binding = manifest_revision is not None or sector_revision is not None
-        if by_cross_section == by_binding:
-            raise ValueError("Panel availability needs exactly one key: cross-sections or binding")
-        owns_connection = _connection is None
-        connection = _connection or self._connect(read_only=True)
-        try:
-            if cross_sections is not None:
-                if not cross_sections:
-                    return pa.table({})
-                predicate = " OR ".join(
-                    "(cross_section_identity = ? AND session_date BETWEEN ? AND ?)"
-                    for _ in cross_sections
-                )
-                parameters: list[object] = [catalog_hash, policy_hash, start, end]
-                for item in cross_sections:
-                    parameters.extend(
-                        [item.cross_section_identity, item.first_session, item.last_session]
-                    )
-                result = connection.sql(
-                    f"""
-                    SELECT session_date, factor_id, universe_size, computed_count, coverage,
-                           sector_counts_json, status, reason, small_sector_warning,
-                           small_sector_names_json, availability_hash,
-                           panel_binding_hash, materialization_receipt_hash,
-                           cross_section_identity
-                    FROM panel_cross_section_availability
-                    WHERE catalog_hash = ? AND policy_hash = ?
-                      AND session_date BETWEEN ? AND ? AND ({predicate})
-                    ORDER BY session_date, factor_id
-                    """,
-                    params=parameters,
-                )
-            else:
-                if manifest_revision is None or sector_revision is None:
-                    raise ValueError("binding-keyed Panel availability needs both revisions")
-                result = connection.sql(
-                    """
-                    SELECT session_date, factor_id, universe_size, computed_count, coverage,
-                           sector_counts_json, status, reason, small_sector_warning,
-                           small_sector_names_json, availability_hash,
-                           panel_binding_hash, materialization_receipt_hash
-                    FROM panel_factor_availability
-                    WHERE manifest_revision = ? AND sector_revision = ? AND catalog_hash = ?
-                      AND policy_hash = ? AND session_date BETWEEN ? AND ?
-                    ORDER BY session_date, factor_id
-                    """,
-                    params=[
-                        manifest_revision,
-                        sector_revision,
-                        catalog_hash,
-                        policy_hash,
-                        start,
-                        end,
-                    ],
-                )
-            return result.to_arrow_table()
-        finally:
-            if owns_connection:
-                connection.close()
+        return panel_availability.standing(
+            self._panels.workspace_id,
+            catalogs=catalogs,
+            policy_hash=policy_hash,
+            cross_sections=cross_sections,
+            start=start,
+            end=end,
+        )
 
     def register_feature_panel_snapshot(
         self,
@@ -3685,172 +3581,88 @@ class PanelStateRepository(WorkspaceRepository):
         chunk_count: int,
         observed_at: datetime,
     ) -> None:
-        """Register an available Feature Panel snapshot by content hash."""
+        """Register an available Feature Panel snapshot by content hash.
 
+        Every other snapshot is judged against the Panels in use in the same unit, not at the next
+        workspace open: what the reader admits by says what stands. A snapshot under yesterday's
+        binding is no current one once today's is registered; its bytes and manifest stay readable
+        to closure, recovery and retention, which never consult lifecycle for that.
+        """
+        panels = self._panels
+        with panels.telling() as telling:
+            telling.publish(
+                snapshot_hash,
+                {
+                    "panel_binding_hash": panel_binding_hash,
+                    "panel_content_hash": panel_content_hash,
+                    "manifest_uri": manifest_uri,
+                    "metadata_hash": metadata_hash,
+                    "history_start": history_start,
+                    "as_of_session": as_of_session,
+                    "knowledge_cutoff_at": knowledge_cutoff_at,
+                    "temporal_identity_hash": temporal_identity_hash,
+                    "active_listing_count": active_listing_count,
+                    "chunk_count": chunk_count,
+                },
+                observed_at,
+            )
+        self._tell_readiness(
+            WorkspaceReadinessRepository.research_ready_for_snapshot,
+            panels,
+            snapshot_hash,
+            observed_at,
+        )
+
+    def _tell_readiness(
+        self,
+        moves: Callable[..., None],
+        panels: Panels,
+        snapshot_hash: str,
+        observed_at: datetime,
+    ) -> None:
+        """Move the readiness of the markets whose Panel in use this snapshot is of, where it
+        stands as `moves` says: to be read, or not any more."""
+        serves = moves is WorkspaceReadinessRepository.research_ready_for_snapshot
+        markets = panels.served_by(snapshot_hash, to_be_read=serves)
+        if not markets:
+            return
         connection = self._connect()
         try:
-            connection.execute(
-                """
-                INSERT INTO feature_panel_snapshot_manifest (
-                    snapshot_hash, panel_binding_hash, panel_content_hash,
-                    manifest_uri, metadata_hash,
-                    history_start, as_of_session, knowledge_cutoff_at, temporal_identity_hash,
-                    active_listing_count, chunk_count, lifecycle, lifecycle_reason,
-                    lifecycle_updated_at, physical_availability, eviction_plan_hash, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', NULL, ?, 'AVAILABLE', NULL, ?)
-                ON CONFLICT (snapshot_hash) DO UPDATE SET
-                    panel_binding_hash = COALESCE(
-                        feature_panel_snapshot_manifest.panel_binding_hash,
-                        excluded.panel_binding_hash
-                    ),
-                    physical_availability = 'AVAILABLE',
-                    eviction_plan_hash = NULL
-                """,
-                [
-                    snapshot_hash,
-                    panel_binding_hash,
-                    panel_content_hash,
-                    manifest_uri,
-                    metadata_hash,
-                    history_start,
-                    as_of_session,
-                    _utc_naive(knowledge_cutoff_at),
-                    temporal_identity_hash,
-                    active_listing_count,
-                    chunk_count,
-                    _utc_naive(observed_at),
-                    _utc_naive(observed_at),
-                ],
-            )
-            connection.execute(
-                """
-                UPDATE feature_panel_snapshot_manifest
-                SET lifecycle = 'SUPERSEDED',
-                    lifecycle_reason = 'replaced_by_newer_snapshot',
-                    lifecycle_updated_at = ?
-                WHERE snapshot_hash <> ? AND panel_binding_hash = ?
-                  AND lifecycle <> 'QUARANTINED'
-                """,
-                [_utc_naive(observed_at), snapshot_hash, panel_binding_hash],
-            )
-            # Every other snapshot still ACTIVE is judged against the active
-            # bindings now, not at the next workspace open: the projection
-            # published right after this registration is what the reader
-            # admits by, and it must say what the database says. A snapshot
-            # under yesterday's binding is not the current active Panel once
-            # today's is registered; its bytes and manifest stay readable to
-            # closure, recovery and retention, which never consult lifecycle
-            # for that.
-            _supersede_unbound_snapshots(connection, observed_at=observed_at, keeping=snapshot_hash)
-            connection.execute(
-                """
-                UPDATE feature_panel_snapshot_manifest AS snapshot
-                SET lifecycle = CASE
-                        WHEN EXISTS (
-                            SELECT 1 FROM active_feature_panel_binding AS panel
-                            WHERE panel.panel_binding_hash = snapshot.panel_binding_hash
-                              AND panel.panel_content_hash = snapshot.panel_content_hash
-                              AND panel.as_of_session = snapshot.as_of_session
-                              AND panel.knowledge_cutoff_at = snapshot.knowledge_cutoff_at
-                              AND panel.temporal_identity_hash = snapshot.temporal_identity_hash
-                        ) THEN 'ACTIVE'
-                        ELSE 'SUPERSEDED'
-                    END,
-                    lifecycle_reason = CASE
-                        WHEN EXISTS (
-                            SELECT 1 FROM active_feature_panel_binding AS panel
-                            WHERE panel.panel_binding_hash = snapshot.panel_binding_hash
-                              AND panel.panel_content_hash = snapshot.panel_content_hash
-                              AND panel.as_of_session = snapshot.as_of_session
-                              AND panel.knowledge_cutoff_at = snapshot.knowledge_cutoff_at
-                              AND panel.temporal_identity_hash = snapshot.temporal_identity_hash
-                        ) THEN NULL
-                        ELSE 'not_current_active_panel'
-                    END,
-                    lifecycle_updated_at = ?
-                WHERE snapshot.snapshot_hash = ? AND snapshot.lifecycle <> 'QUARANTINED'
-                """,
-                [_utc_naive(observed_at), snapshot_hash],
-            )
-            WorkspaceReadinessRepository.research_ready_for_snapshot(
-                connection, snapshot_hash=snapshot_hash, observed_at=observed_at
-            )
+            for market in markets:
+                moves(connection, market_profile_id=market, observed_at=observed_at)
         finally:
             connection.close()
 
     def feature_panel_snapshot_for_active(self, market_profile_id: str) -> dict[str, object] | None:
         """Resolve the immutable snapshot that exactly matches the active panel."""
-        connection = self._connect(read_only=True)
-        try:
-            result = connection.execute(
-                """
-                SELECT snapshot.snapshot_hash, snapshot.manifest_uri,
-                       snapshot.metadata_hash, snapshot.panel_content_hash,
-                       snapshot.as_of_session, snapshot.knowledge_cutoff_at,
-                       snapshot.temporal_identity_hash,
-                       panel.manifest_revision, panel.sector_revision,
-                       panel.catalog_hash, panel.spy_revision, panel.policy_hash,
-                       panel.panel_binding_hash, panel.temporal_risk_hash
-                FROM active_feature_panel_binding AS panel
-                JOIN feature_panel_snapshot_manifest AS snapshot
-                  ON snapshot.panel_binding_hash = panel.panel_binding_hash
-                 AND snapshot.panel_content_hash = panel.panel_content_hash
-                 AND snapshot.as_of_session = panel.as_of_session
-                 AND snapshot.knowledge_cutoff_at = panel.knowledge_cutoff_at
-                 AND snapshot.temporal_identity_hash = panel.temporal_identity_hash
-                WHERE panel.market_profile_id = ?
-                  AND snapshot.lifecycle = 'ACTIVE'
-                ORDER BY snapshot.created_at DESC, snapshot.snapshot_hash DESC
-                LIMIT 1
-                """,
-                [market_profile_id],
-            )
-            row = storage.first(result)
-            if row is None:
-                return None
-            names = [column[0] for column in result.description]
-            return dict(zip(names, row, strict=True))
-        finally:
-            connection.close()
+        panels = self._panels
+        told = panels.in_use(market_profile_id)
+        found = None if told is None else panels.of_the_one_in_use(told)
+        if told is None or found is None:
+            return None
+        return {
+            **{name: found[name] for name in ("snapshot_hash", "manifest_uri", "metadata_hash")},
+            "panel_content_hash": found["panel_content_hash"],
+            "as_of_session": _as_day(found["as_of_session"]),
+            "knowledge_cutoff_at": panel_moment(found["knowledge_cutoff_us"]),
+            "temporal_identity_hash": found["temporal_identity_hash"],
+            **{name: str(told[name]) for name in _PANEL_MADE_FROM},
+            "panel_binding_hash": told["panel_binding_hash"],
+            "temporal_risk_hash": told.get("temporal_risk_hash"),
+        }
 
     def supersede_unbound_feature_panel_snapshots(self, *, observed_at: datetime) -> None:
         """Supersede every ACTIVE snapshot no active binding names: Feature's one rule.
 
         Args:
-            observed_at: When the rule ran, recorded on each row it moves.
+            observed_at: When the rule ran, recorded with each snapshot it moves.
         """
-        connection = self._connect()
-        try:
-            _supersede_unbound_snapshots(connection, observed_at=observed_at)
-        finally:
-            connection.close()
+        with self._panels.telling() as telling:
+            telling.retire_unused(observed_at)
 
     def feature_panel_snapshot_lifecycles(self) -> tuple[dict[str, object], ...]:
-        """Return the bounded lifecycle projection maintained for read admission."""
-        connection = self._connect(read_only=True)
-        try:
-            rows = connection.execute(
-                """
-                SELECT snapshot_hash, lifecycle, lifecycle_reason,
-                       physical_availability, eviction_plan_hash
-                FROM feature_panel_snapshot_manifest
-                ORDER BY snapshot_hash
-                """
-            ).fetchall()
-        finally:
-            connection.close()
-        return tuple(
-            {
-                "snapshot_hash": str(snapshot_hash),
-                "lifecycle": str(lifecycle),
-                "reason": str(reason) if reason is not None else None,
-                "physical_availability": str(physical_availability),
-                "eviction_plan_hash": (
-                    str(eviction_plan_hash) if eviction_plan_hash is not None else None
-                ),
-            }
-            for snapshot_hash, lifecycle, reason, physical_availability, eviction_plan_hash in rows
-        )
+        """How every published snapshot stands, by its hash."""
+        return lifecycles(self._panels.snapshots())
 
     def set_feature_panel_snapshot_lifecycle(
         self,
@@ -3866,42 +3678,15 @@ class PanelStateRepository(WorkspaceRepository):
             raise ValueError("snapshot lifecycle maintenance cannot activate a snapshot")
         if not reason.strip():
             raise ValueError("snapshot lifecycle maintenance requires a reason")
-        connection = self._connect()
-        try:
-            result = storage.first(
-                connection.execute(
-                    """
-                UPDATE feature_panel_snapshot_manifest
-                SET lifecycle = ?, lifecycle_reason = ?, lifecycle_updated_at = ?
-                WHERE snapshot_hash = ?
-                  AND NOT (lifecycle = 'QUARANTINED' AND ? = 'SUPERSEDED')
-                RETURNING snapshot_hash
-                """,
-                    [
-                        lifecycle,
-                        reason,
-                        _utc_naive(observed_at),
-                        snapshot_hash,
-                        lifecycle,
-                    ],
-                )
-            )
-            if result is None:
-                exists = storage.first(
-                    connection.execute(
-                        "SELECT lifecycle FROM feature_panel_snapshot_manifest "
-                        "WHERE snapshot_hash = ?",
-                        [snapshot_hash],
-                    )
-                )
-                if exists is None:
-                    raise KeyError(f"unknown feature panel snapshot: {snapshot_hash}")
-                raise ValueError("a quarantined snapshot cannot be downgraded to superseded")
-            WorkspaceReadinessRepository.blocked_by_inactive_snapshot(
-                connection, snapshot_hash=snapshot_hash, observed_at=observed_at
-            )
-        finally:
-            connection.close()
+        panels = self._panels
+        with panels.telling() as telling:
+            telling.move(snapshot_hash, lifecycle, reason, observed_at)
+        self._tell_readiness(
+            WorkspaceReadinessRepository.blocked_by_inactive_snapshot,
+            panels,
+            snapshot_hash,
+            observed_at,
+        )
 
     def feature_input_quality_disclosure(
         self, *, result_manifest_revision: str
@@ -4044,17 +3829,11 @@ class PanelStateRepository(WorkspaceRepository):
                 for nested in value:
                     collect(nested)
 
+        roots.update(
+            str(one["manifest_uri"]) for one in self._panels.snapshots() if one["state"] == ACTIVE
+        )
         connection = self._connect(read_only=True)
         try:
-            roots.update(
-                str(row[0])
-                for row in connection.execute(
-                    """
-                    SELECT manifest_uri FROM feature_panel_snapshot_manifest
-                    WHERE lifecycle = 'ACTIVE'
-                    """
-                ).fetchall()
-            )
             table_names = {
                 str(row[0])
                 for row in connection.execute(
@@ -4109,67 +3888,37 @@ class PanelStateRepository(WorkspaceRepository):
         knowledge_cutoff_at: datetime,
         observed_at: datetime,
     ) -> None:
-        """Publish one complete panel binding, then and only then mark readiness."""
-
-        observed = _utc_naive(observed_at)
+        """Put one complete Panel in use. Readiness says its features are building before that, so
+        a stop between the two leaves nothing that says it is ready."""
         connection = self._connect()
         try:
-            with storage.transaction(connection):
-                connection.execute(
-                    """
-                INSERT INTO active_feature_panel_binding (
-                    market_profile_id, manifest_revision, sector_revision, catalog_hash,
-                    spy_revision, policy_hash, panel_hash, panel_binding_hash,
-                    panel_content_hash, history_start, as_of_session,
-                    materialization_receipt_hash, admission_summary_hash,
-                    temporal_risk_hash, temporal_identity_hash, source_state_hash,
-                    knowledge_cutoff_at, activated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (market_profile_id) DO UPDATE SET
-                    manifest_revision = excluded.manifest_revision,
-                    sector_revision = excluded.sector_revision,
-                    catalog_hash = excluded.catalog_hash,
-                    spy_revision = excluded.spy_revision,
-                    policy_hash = excluded.policy_hash,
-                    panel_hash = excluded.panel_hash,
-                    panel_binding_hash = excluded.panel_binding_hash,
-                    panel_content_hash = excluded.panel_content_hash,
-                    history_start = excluded.history_start,
-                    as_of_session = excluded.as_of_session,
-                    materialization_receipt_hash = excluded.materialization_receipt_hash,
-                    admission_summary_hash = excluded.admission_summary_hash,
-                    temporal_risk_hash = excluded.temporal_risk_hash,
-                    temporal_identity_hash = excluded.temporal_identity_hash,
-                    source_state_hash = excluded.source_state_hash,
-                    knowledge_cutoff_at = excluded.knowledge_cutoff_at,
-                    activated_at = excluded.activated_at
-                """,
-                    [
-                        market_profile_id,
-                        manifest_revision,
-                        sector_revision,
-                        catalog_hash,
-                        spy_revision,
-                        policy_hash,
-                        panel_binding_hash,
-                        panel_binding_hash,
-                        panel_content_hash,
-                        history_start,
-                        as_of_session,
-                        materialization_receipt_hash,
-                        admission_summary_hash,
-                        temporal_risk_hash,
-                        temporal_identity_hash,
-                        source_state_hash,
-                        _utc_naive(knowledge_cutoff_at),
-                        observed,
-                    ],
-                )
-                WorkspaceReadinessRepository.feature_building(
-                    connection, market_profile_id=market_profile_id, observed_at=observed
-                )
+            WorkspaceReadinessRepository.feature_building(
+                connection, market_profile_id=market_profile_id, observed_at=observed_at
+            )
         finally:
             connection.close()
+        with self._panels.telling() as telling:
+            telling.activate(
+                market_profile_id,
+                {
+                    "manifest_revision": manifest_revision,
+                    "sector_revision": sector_revision,
+                    "catalog_hash": catalog_hash,
+                    "spy_revision": spy_revision,
+                    "policy_hash": policy_hash,
+                    "panel_binding_hash": panel_binding_hash,
+                    "panel_content_hash": panel_content_hash,
+                    "history_start": history_start,
+                    "as_of_session": as_of_session,
+                    "materialization_receipt_hash": materialization_receipt_hash,
+                    "admission_summary_hash": admission_summary_hash,
+                    "temporal_risk_hash": temporal_risk_hash,
+                    "temporal_identity_hash": temporal_identity_hash,
+                    "source_state_hash": source_state_hash,
+                    "knowledge_cutoff_at": knowledge_cutoff_at,
+                },
+                observed_at,
+            )
 
     def freeze_snapshot(
         self,

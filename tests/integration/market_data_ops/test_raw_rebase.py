@@ -427,7 +427,11 @@ def test_a_kept_feature_gap_cannot_escape_through_a_low_dispersion_panel(
     )
     with stage_digests():
         _, repaired = fixture.build_and_publish(
-            space, manifest, **build | {"refresh_sector": False}, invalidations=effects
+            space,
+            manifest,
+            **build
+            | {"refresh_sector": False, "observed_at": build["observed_at"] + timedelta(hours=1)},
+            invalidations=effects,
         )
     assert value(space, repaired) == (expected, expected_feature)
 

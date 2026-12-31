@@ -482,58 +482,6 @@
         "product_host.storage.input_references"
       ]
     },
-    "panel-availability": {
-      "summary": "Panel availability by factor, binding and session cross-section, current and revised",
-      "class": "derived",
-      "tier": 3,
-      "home": "log measure",
-      "location": "workspace-database",
-      "bytes": 9961472,
-      "covers": [
-        "table:panel_factor_availability_revision",
-        "table:panel_cross_section_availability",
-        "table:panel_cross_section_availability_revision",
-        "table:panel_factor_availability"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.PanelStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references"
-      ]
-    },
     "feature-values-current": {
       "summary": "the single active listing-local base Feature values and their catalog binding",
       "class": "derived",
@@ -770,153 +718,6 @@
       ],
       "authority_owners": [
         "feature_engine.storage.FeatureStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references"
-      ]
-    },
-    "panel-receipts": {
-      "summary": "Panel materialization receipts",
-      "class": "event-log",
-      "tier": 3,
-      "home": "log event and event_artifact",
-      "location": "workspace-database",
-      "bytes": 262144,
-      "covers": [
-        "table:panel_materialization_receipt"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.PanelStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references"
-      ]
-    },
-    "panel-active-pointer": {
-      "summary": "the single active immutable Panel pointer",
-      "class": "event-log",
-      "tier": 1,
-      "home": "log live_ref",
-      "location": "workspace-database",
-      "bytes": 262144,
-      "covers": [
-        "table:active_feature_panel_binding"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.PanelStateRepository"
-      ],
-      "writers": [],
-      "readers": [
-        "causal_outcomes.execution.readers",
-        "data_platform.delegation",
-        "data_platform.maintenance.coordinator",
-        "data_platform.maintenance.orphaned_bind",
-        "data_platform.preflight",
-        "data_platform.readiness",
-        "data_platform.remediation_case",
-        "data_platform.runtime",
-        "feature_engine.inputs.gateway",
-        "feature_engine.panels.feature_closure_coordinator",
-        "feature_engine.producers.ineligibility",
-        "feature_engine.producers.reference_data",
-        "feature_engine.publication.sector_map_activation",
-        "feature_engine.publication.snapshots",
-        "feature_engine.runtime.closure_genesis",
-        "feature_engine.runtime.service",
-        "feature_engine.storage.listing_proofs",
-        "portfolio_inputs.benchmark",
-        "product_host.composition.goals",
-        "product_host.composition.research_authoring",
-        "product_host.composition.strategy_score_inputs",
-        "product_host.composition.workspace",
-        "product_host.data_preparation.application",
-        "product_host.data_preparation.host",
-        "product_host.data_preparation.remediation",
-        "product_host.maintenance.data_update",
-        "product_host.research_authoring.authority",
-        "product_host.research_authoring.execution",
-        "product_host.research_authoring.factor_inputs",
-        "product_host.research_authoring.feature_materialization",
-        "product_host.research_authoring.panel_methodology_sources",
-        "product_host.storage.input_references"
-      ]
-    },
-    "panel-snapshots": {
-      "summary": "the immutable Panel snapshot registry",
-      "class": "sealed-result",
-      "tier": 1,
-      "home": "log artifact",
-      "location": "workspace-database",
-      "bytes": 262144,
-      "covers": [
-        "table:feature_panel_snapshot_manifest"
-      ],
-      "authority_owners": [
-        "feature_engine.storage.PanelStateRepository"
       ],
       "writers": [],
       "readers": [
@@ -1692,26 +1493,6 @@
         "sector_research.inputs.membership"
       ]
     },
-    "panel-residue-receipts": {
-      "summary": "operational residue cleanup receipts after a logical cutover",
-      "class": "event-log",
-      "tier": 3,
-      "home": "log deletion_queue",
-      "location": "workspace-artifacts",
-      "bytes": null,
-      "covers": [
-        "artifacts:storage-governance/panel-residue-receipts"
-      ],
-      "authority_owners": [
-        "data_layer.panel_storage.publish_panel_retention_receipt"
-      ],
-      "writers": [
-        "data_layer.panel_storage:publish_panel_retention_receipt"
-      ],
-      "readers": [
-        "product_host.storage.input_references"
-      ]
-    },
     "guardian-views": {
       "summary": "Guanyin guardian, progress and safe projection views",
       "class": "cache-scratch",
@@ -1731,8 +1512,7 @@
         "artifacts:run-monitor/portfolio-development-guardian.json",
         "artifacts:run-monitor/portfolio-strategy-lab-guardian.json",
         "artifacts:run-monitor/work-progress.json",
-        "artifacts:portfolio-management/guardian-projection.json",
-        "artifacts:feature-panel/snapshot-lifecycle.json"
+        "artifacts:portfolio-management/guardian-projection.json"
       ],
       "authority_owners": [
         "guanyin.alpha.AlphaResearchGuardianPublisher",

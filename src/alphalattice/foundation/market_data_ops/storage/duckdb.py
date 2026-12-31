@@ -477,6 +477,8 @@ _SOURCE_WATERMARKS: BoundedMemo[tuple[object, ...], tuple[object, dict[str, obje
 _REFUSED_UNITS: Final = frozenset({"RAW_FAILED", "QUALITY_INELIGIBLE", "AUDIT_FAILED"})
 """The onboarding unit states that end a unit refused: its onboarding never publishes it."""
 
+_PANEL_READ_BY: Final = ("panel_binding_hash", "panel_content_hash", "materialization_receipt_hash")
+"""What a Panel in use must be known by for its workspace to be ready for research."""
 MARKET_TABLES: Final = (
     "market_profile",
     "universe_manifest",
@@ -497,13 +499,6 @@ MARKET_TABLES: Final = (
     "feature_materialization_receipt",
     "workspace_token_bucket",
     "sector_panel_rebuild_requirement",
-    "panel_factor_availability",
-    "panel_factor_availability_revision",
-    "panel_cross_section_availability",
-    "panel_cross_section_availability_revision",
-    "panel_materialization_receipt",
-    "active_feature_panel_binding",
-    "feature_panel_snapshot_manifest",
     "market_delta",
 )
 """The tables bootstrap declares itself or through its three schema installers."""
@@ -1629,228 +1624,6 @@ def ensure_market_schema(connection: duckdb.DuckDBPyConnection) -> None:
         )
         """
     )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS panel_factor_availability (
-            manifest_revision VARCHAR NOT NULL,
-            sector_revision VARCHAR NOT NULL,
-            catalog_hash VARCHAR NOT NULL,
-            policy_hash VARCHAR NOT NULL,
-            session_date DATE NOT NULL,
-            factor_id VARCHAR NOT NULL,
-            universe_size INTEGER NOT NULL,
-            computed_count INTEGER NOT NULL,
-            coverage DOUBLE NOT NULL,
-            sector_counts_json VARCHAR NOT NULL,
-            winsor_lower DOUBLE,
-            winsor_upper DOUBLE,
-            residual_median DOUBLE,
-            residual_mad DOUBLE,
-            status VARCHAR NOT NULL,
-            reason VARCHAR,
-            panel_hash VARCHAR NOT NULL,
-            panel_binding_hash VARCHAR NOT NULL,
-            small_sector_warning BOOLEAN NOT NULL,
-            small_sector_names_json VARCHAR NOT NULL,
-            availability_hash VARCHAR NOT NULL,
-            materialization_receipt_hash VARCHAR NOT NULL,
-            PRIMARY KEY (
-                manifest_revision, sector_revision, catalog_hash, policy_hash,
-                session_date, factor_id
-            )
-        )
-        """
-    )
-    connection.execute(
-        "ALTER TABLE panel_factor_availability ADD COLUMN IF NOT EXISTS panel_binding_hash VARCHAR"
-    )
-    connection.execute(
-        "ALTER TABLE panel_factor_availability "
-        "ADD COLUMN IF NOT EXISTS small_sector_warning BOOLEAN DEFAULT FALSE"
-    )
-    connection.execute(
-        "ALTER TABLE panel_factor_availability "
-        "ADD COLUMN IF NOT EXISTS small_sector_names_json VARCHAR DEFAULT '[]'"
-    )
-    connection.execute(
-        "ALTER TABLE panel_factor_availability ADD COLUMN IF NOT EXISTS availability_hash VARCHAR"
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS panel_factor_availability_revision (
-            revision_id VARCHAR PRIMARY KEY,
-            manifest_revision VARCHAR NOT NULL,
-            sector_revision VARCHAR NOT NULL,
-            catalog_hash VARCHAR NOT NULL,
-            policy_hash VARCHAR NOT NULL,
-            session_date DATE NOT NULL,
-            factor_id VARCHAR NOT NULL,
-            prior_availability_hash VARCHAR NOT NULL,
-            next_availability_hash VARCHAR NOT NULL,
-            materialization_receipt_hash VARCHAR NOT NULL,
-            observed_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    # Availability under the session cross-section identity rule: one
-    # row per (cross-section, catalog, policy, session, factor), so a
-    # membership change at one session leaves every earlier session's
-    # availability -- and the partition it describes -- untouched. The
-    # binding-keyed tables above stay as written for the snapshots
-    # that recorded them; nothing writes them any more.
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS panel_cross_section_availability (
-            cross_section_identity VARCHAR NOT NULL,
-            catalog_hash VARCHAR NOT NULL,
-            policy_hash VARCHAR NOT NULL,
-            session_date DATE NOT NULL,
-            factor_id VARCHAR NOT NULL,
-            universe_size INTEGER NOT NULL,
-            computed_count INTEGER NOT NULL,
-            coverage DOUBLE NOT NULL,
-            sector_counts_json VARCHAR NOT NULL,
-            winsor_lower DOUBLE,
-            winsor_upper DOUBLE,
-            residual_median DOUBLE,
-            residual_mad DOUBLE,
-            status VARCHAR NOT NULL,
-            reason VARCHAR,
-            panel_binding_hash VARCHAR NOT NULL,
-            small_sector_warning BOOLEAN NOT NULL,
-            small_sector_names_json VARCHAR NOT NULL,
-            availability_hash VARCHAR NOT NULL,
-            materialization_receipt_hash VARCHAR NOT NULL,
-            PRIMARY KEY (
-                cross_section_identity, catalog_hash, policy_hash, session_date, factor_id
-            )
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS panel_cross_section_availability_revision (
-            revision_id VARCHAR PRIMARY KEY,
-            cross_section_identity VARCHAR NOT NULL,
-            catalog_hash VARCHAR NOT NULL,
-            policy_hash VARCHAR NOT NULL,
-            session_date DATE NOT NULL,
-            factor_id VARCHAR NOT NULL,
-            prior_availability_hash VARCHAR NOT NULL,
-            next_availability_hash VARCHAR NOT NULL,
-            materialization_receipt_hash VARCHAR NOT NULL,
-            observed_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS panel_materialization_receipt (
-            receipt_hash VARCHAR PRIMARY KEY,
-            market_profile_id VARCHAR NOT NULL,
-            manifest_revision VARCHAR NOT NULL,
-            sector_revision VARCHAR NOT NULL,
-            catalog_hash VARCHAR NOT NULL,
-            spy_revision VARCHAR NOT NULL,
-            policy_hash VARCHAR NOT NULL,
-            panel_binding_hash VARCHAR NOT NULL,
-            panel_content_hash VARCHAR NOT NULL,
-            history_start DATE NOT NULL,
-            as_of_session DATE NOT NULL,
-            row_count BIGINT NOT NULL,
-            availability_count BIGINT NOT NULL,
-            admission_summary_json VARCHAR NOT NULL,
-            temporal_risk_json VARCHAR NOT NULL,
-            source_state_hash VARCHAR NOT NULL,
-            temporal_identity_hash VARCHAR,
-            knowledge_cutoff_at TIMESTAMP,
-            observed_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    connection.execute(
-        "ALTER TABLE panel_materialization_receipt "
-        "ADD COLUMN IF NOT EXISTS temporal_identity_hash VARCHAR"
-    )
-    connection.execute(
-        "ALTER TABLE panel_materialization_receipt "
-        "ADD COLUMN IF NOT EXISTS knowledge_cutoff_at TIMESTAMP"
-    )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS active_feature_panel_binding (
-            market_profile_id VARCHAR PRIMARY KEY,
-            manifest_revision VARCHAR NOT NULL,
-            sector_revision VARCHAR NOT NULL,
-            catalog_hash VARCHAR NOT NULL,
-            spy_revision VARCHAR NOT NULL,
-            policy_hash VARCHAR NOT NULL,
-            panel_hash VARCHAR NOT NULL,
-            panel_binding_hash VARCHAR,
-            panel_content_hash VARCHAR,
-            history_start DATE,
-            as_of_session DATE,
-            materialization_receipt_hash VARCHAR,
-            admission_summary_hash VARCHAR,
-            temporal_risk_hash VARCHAR,
-            temporal_identity_hash VARCHAR,
-            source_state_hash VARCHAR,
-            knowledge_cutoff_at TIMESTAMP,
-            activated_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    for definition in (
-        "panel_binding_hash VARCHAR",
-        "panel_content_hash VARCHAR",
-        "history_start DATE",
-        "as_of_session DATE",
-        "materialization_receipt_hash VARCHAR",
-        "admission_summary_hash VARCHAR",
-        "temporal_risk_hash VARCHAR",
-        "temporal_identity_hash VARCHAR",
-        "source_state_hash VARCHAR",
-        "knowledge_cutoff_at TIMESTAMP",
-    ):
-        connection.execute(
-            f"ALTER TABLE active_feature_panel_binding ADD COLUMN IF NOT EXISTS {definition}"
-        )
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS feature_panel_snapshot_manifest (
-            snapshot_hash VARCHAR PRIMARY KEY,
-            panel_binding_hash VARCHAR,
-            panel_content_hash VARCHAR NOT NULL,
-            manifest_uri VARCHAR NOT NULL,
-            metadata_hash VARCHAR NOT NULL,
-            history_start DATE NOT NULL,
-            as_of_session DATE NOT NULL,
-            knowledge_cutoff_at TIMESTAMP,
-            temporal_identity_hash VARCHAR,
-            active_listing_count INTEGER NOT NULL,
-            chunk_count INTEGER NOT NULL,
-            lifecycle VARCHAR NOT NULL DEFAULT 'ACTIVE',
-            lifecycle_reason VARCHAR,
-            lifecycle_updated_at TIMESTAMP,
-            physical_availability VARCHAR NOT NULL DEFAULT 'AVAILABLE',
-            eviction_plan_hash VARCHAR,
-            created_at TIMESTAMP NOT NULL
-        )
-        """
-    )
-    for definition in (
-        "panel_binding_hash VARCHAR",
-        "knowledge_cutoff_at TIMESTAMP",
-        "temporal_identity_hash VARCHAR",
-        "lifecycle VARCHAR DEFAULT 'ACTIVE'",
-        "lifecycle_reason VARCHAR",
-        "lifecycle_updated_at TIMESTAMP",
-        "physical_availability VARCHAR DEFAULT 'AVAILABLE'",
-        "eviction_plan_hash VARCHAR",
-    ):
-        connection.execute(
-            f"ALTER TABLE feature_panel_snapshot_manifest ADD COLUMN IF NOT EXISTS {definition}"
-        )
     _ensure_market_journal(connection)
 
 
@@ -2249,27 +2022,6 @@ class MarketDataRepository(WorkspaceRepository):
                 tables=MARKET_TABLES,
                 sequences=("market_delta_seq",),
             )
-            connection.execute(
-                """
-                UPDATE feature_panel_snapshot_manifest
-                SET physical_availability = 'AVAILABLE'
-                WHERE physical_availability IS NULL
-                """
-            )
-            connection.execute(
-                """
-                UPDATE feature_panel_snapshot_manifest AS snapshot
-                SET panel_binding_hash = panel.panel_binding_hash
-                FROM active_feature_panel_binding AS panel
-                WHERE snapshot.panel_binding_hash IS NULL
-                  AND snapshot.panel_content_hash = panel.panel_content_hash
-                  AND snapshot.as_of_session = panel.as_of_session
-                  AND snapshot.knowledge_cutoff_at = panel.knowledge_cutoff_at
-                  AND snapshot.temporal_identity_hash = panel.temporal_identity_hash
-                """
-            )
-            # When a Panel is stale is Feature's rule alone: a Feature build runs it after
-            # this bootstrap and republishes the projection with it.
             profile = manifest.profile
             with storage.transaction(connection):
                 touched: set[str] = set()
@@ -2497,11 +2249,13 @@ class MarketDataRepository(WorkspaceRepository):
                     )
                 if changed:
                     record_scope(connection, "reference", profile.market_profile_id, reference_at)
-            self.readiness.reconcile_incomplete_panel_identity(
-                connection,
-                market_profile_id=profile.market_profile_id,
-                observed_at=reference_at,
-            )
+            in_use = world_reads.panels(self.path).in_use(profile.market_profile_id)
+            if in_use is not None and any(in_use.get(name) is None for name in _PANEL_READ_BY):
+                self.readiness.reconcile_incomplete_panel_identity(
+                    connection,
+                    market_profile_id=profile.market_profile_id,
+                    observed_at=reference_at,
+                )
             checkpoint_workspace_database(connection)
         finally:
             connection.close()

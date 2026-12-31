@@ -2187,6 +2187,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "data_layer.a_panels_facts_are_told_in_one_form": {
+      "description": "If a Panel's hour or standing were told in two forms, one Panel would look like two, and a study's own copy of how it stood would have another digest than the workspace's.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.a_parquet_file_is_read_from_the_mapping_that_proves_its_seal": {
       "description": "A Parquet file Data writes keeps the bytes pandas wrote before, and reads back whole or projected from the open file that proves its seal; a changed byte is refused by name.",
       "owner": "alphalattice.foundation.data_layer",
@@ -2679,12 +2685,25 @@
       "layer": "integration",
       "seconds": 5
     },
+    "data_layer.an_older_panels_file_goes_and_nothing_else": {
+      "description": "If an upgrade dropped a file nothing had read, what a person kept beside a Panel would be gone without a word.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "unit",
+      "seconds": 1
+    },
     "data_layer.an_older_stores_decisions_stand_as_they_stood": {
       "description": "If an upgrade lost a company's market, its first day or an open question, a book would hold prices its checks refuse, or an update would go on unasked.",
       "lower_layer": "The old tables and the log's answers after them are compared on a real store and log.",
       "owner": "alphalattice.foundation.data_layer",
       "layer": "integration",
       "seconds": 3
+    },
+    "data_layer.an_older_stores_panels_stand_as_they_stood": {
+      "description": "If an upgrade lost which Panel a workspace uses, or how one it had stood, a study would read a refused Panel or none, and a past day would be built from factors not yet known then.",
+      "lower_layer": "The old tables, the log and the lake after them are compared on a real store and log.",
+      "owner": "alphalattice.foundation.data_layer",
+      "layer": "integration",
+      "seconds": 4
     },
     "data_layer.an_opening_relies_on_what_was_borne_out": {
       "description": "If an opening showed a broken lesson, or an untested one as if it were borne out, the next work would start from what nobody checked.",
@@ -5029,6 +5048,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "feature_engine.a_clean_up_says_which_panels_files_stand": {
+      "description": "If a clean-up let a Panel's files go and nothing said so, a study would be offered a Panel that cannot be read.",
+      "lower_layer": "The files of a workspace's folder are held against what its log says of them.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 3
+    },
     "feature_engine.a_composition_opens_each_part_once": {
       "description": "If a day's Panel composition admitted a part again for each read, a reused year would pay its catalog admission three or four times in every Daily; its axis, identity rows and schema share one open.",
       "owner": "alphalattice.foundation.feature_engine",
@@ -5111,6 +5137,13 @@
       "owner": "alphalattice.foundation.feature_engine",
       "layer": "unit",
       "seconds": 1
+    },
+    "feature_engine.a_panel_is_named_with_the_rows_it_was_measured_by": {
+      "description": "If a build that was cut left rows without the Panel that names them, or a name without its rows, the next build would measure a day twice or read one that nothing proves.",
+      "lower_layer": "The lake's commit and the log's event are two stores on disk, cut between them.",
+      "owner": "alphalattice.foundation.feature_engine",
+      "layer": "integration",
+      "seconds": 6
     },
     "feature_engine.a_part_of_a_dated_list_is_ranked_as_entered": {
       "description": "If the early days of a list a file names had no ranks while its scorecard says it was ranked by industry, the file would be judged on less than it was entered with.",
@@ -9275,6 +9308,21 @@
       "layer": "integration",
       "seconds": 1,
       "lower_layer": "It walks the road's own analyses step, a product-host composition module, which a unit test may not import."
+    },
+    "product_host.a_first_use_goes_on_after_a_stop_while_a_model_trains": {
+      "description": "If a Host that ends while a first use trains its models lost a fit it had written down, or could not go on from there, a person would begin the longest wait of all anew.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 1000,
+      "lower_layer": "Only a real first use trains the installed pair, on the 1,260 sessions its recipe asks for, and only a real Host's end leaves its fits half done.",
+      "exception": {
+        "kinds": [
+          "large",
+          "over_budget"
+        ],
+        "why": "The one walk that trains the installed pair: 969 s from an empty folder on Windows with its stop, where it took up to 999 s without one. Its Home reads and its date proof read the same walk.",
+        "decided": "2026-12-28: one stop of the Host while a model trains, inside the one trained walk that stays, and no walk of its own."
+      }
     },
     "product_host.a_first_use_keeps_the_list_it_started_on": {
       "description": "If a first use taken up again changed its list, or one begun before there were two moved to the small one, the person would be shown another strategy's positions under the sentence and date they had asked with.",

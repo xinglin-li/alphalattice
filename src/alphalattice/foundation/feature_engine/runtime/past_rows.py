@@ -82,17 +82,19 @@ def builds(
     now_us: int,
     *,
     published: Sequence[int],
+    panels: Sequence[int],
     of: tuple[str, Collection[str]] | None = None,
 ) -> Builds:
     """The workspace's completed factor builds; `of` a catalog, by its hash, and these listings
     alone where they are given. One was published by the first data update to complete, or the first
     panel to begin, after it began; one no record shows done counts as published now. `published`
-    holds the hours its updates completed (`list_updates.published_hours`)."""
+    holds the hours its updates completed (`list_updates.published_hours`), and `panels` those its
+    panels began (`Panels.begun_hours`)."""
     catalog, listings = of or (None, ())
     alone = " AND catalog_hash = ? AND listing_id IN (SELECT unnest(?::VARCHAR[]))" if of else ""
     rows = connection.execute(
         "WITH done(ended, itself) AS (SELECT make_timestamp(unnest(?::BIGINT[])), true UNION ALL"
-        " SELECT observed_at, false FROM panel_materialization_receipt),"
+        " SELECT make_timestamp(unnest(?::BIGINT[])), false),"
         " wrote AS (SELECT DISTINCT observed_at AS began, range_start, range_end"
         f" FROM feature_materialization_receipt WHERE work_status = 'COMPLETED'{alone}),"
         " shown AS (SELECT began, epoch_us(min(ended)) AS published"
@@ -101,7 +103,7 @@ def builds(
         " SELECT epoch_us(began) AS began, range_start, range_end,"
         " greatest(epoch_us(began), coalesce(published, ?)) AS published"
         " FROM wrote JOIN shown USING (began)",
-        [list(published), *((catalog, sorted(listings)) if of else ()), now_us],
+        [list(published), list(panels), *((catalog, sorted(listings)) if of else ()), now_us],
     ).fetchnumpy()
     first, last = (rows[name].astype("datetime64[D]") for name in ("range_start", "range_end"))
     return Builds(rows["began"], rows["published"], first, last)

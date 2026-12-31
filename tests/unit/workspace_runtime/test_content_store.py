@@ -310,14 +310,6 @@ def _panel_manifest(facts, target: Path) -> Path:
     return manifest
 
 
-def _lifecycle(facts, target: Path) -> Path:
-    from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
-
-    resolver = ArtifactResolver(target.parent)
-    resolver.publish_feature_panel_lifecycle_projection(snapshots=())
-    return resolver._feature_panel_lifecycle_path()
-
-
 def _named(body: bytes) -> str:
     return "blake3:" + blake3(body).hexdigest()
 
@@ -328,7 +320,6 @@ _SEALED_WRITERS = {
     "a Parquet writer given the sink": (_sealed_parquet, 1),
     "a durable body": (_published_body, 1),
     "a panel manifest": (_panel_manifest, 1),
-    "a lifecycle projection": (_lifecycle, 1),
 }
 
 

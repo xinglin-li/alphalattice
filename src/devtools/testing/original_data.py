@@ -406,7 +406,10 @@ _MANY, _HOME = "more than FEW names", "a home on more than FEW names"
 LARGER = frozenset({"sufficient_universe", "SUFFICIENT_SYMBOLS", "SUFFICIENT_SCALE", _MANY, _HOME})
 """The names of a test data set larger than the optimal development set (testing.md)."""
 LARGER_HOMES = frozenset(
-    {"strategy120", "strategy_sufficient", "first_use_book", "first_use_sealed"}
+    {
+        *("strategy120", "strategy_sufficient", "first_use_book", "first_use_sealed"),
+        *("first_use_book_resumed", "first_use_resumed"),
+    }
 )
 """The prepared homes (explorer_host.RECIPES) built on more than FEW names."""
 _ALONE = frozenset({"calendar_sessions", "ROW_CAP"})

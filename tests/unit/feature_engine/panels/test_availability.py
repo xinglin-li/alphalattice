@@ -1,6 +1,8 @@
 """The availability stage holds, column for column, what a row-by-row stage of its cells would."""
 
 import json
+from datetime import date
+from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -10,6 +12,12 @@ from alphalattice.foundation.feature_engine.panels import availability
 TEST_SOURCE = "src/alphalattice/foundation/feature_engine/panels/availability.py"
 
 CROSS = {"2026-07-27": "x1", "2026-07-28": "x2"}
+UNDER: Any = {
+    "cross_section_by_session": CROSS,
+    "catalog_hash": "c",
+    "policy_hash": "p",
+    "materialization_receipt_hash": "r",
+}
 
 
 def _cell(session: str, factor: str, **change: object) -> dict[str, object]:
@@ -39,7 +47,10 @@ def _row_by_row(cells: list[dict[str, object]]) -> pa.Table:
         [
             {
                 "cross_section_identity": CROSS[str(cell["session_date"])],
-                "session_date": str(cell["session_date"]),
+                "catalog_hash": "c",
+                "policy_hash": "p",
+                "availability_hash": None,
+                "session_date": date.fromisoformat(str(cell["session_date"])),
                 "factor_id": str(cell["factor_id"]),
                 "universe_size": int(str(cell["universe_size"])),
                 "computed_count": int(str(cell["computed_count"])),
@@ -76,12 +87,10 @@ def test_the_stage_equals_a_row_by_row_stage_with_each_shared_encoding_reused() 
         _cell("2026-07-28", "mom_21", status="unavailable", reason="coverage_below_98_percent"),
         _cell("2026-07-28", "rev_5", small_sector_names=(), winsor_upper=None),
     ]
-    staged = availability._availability_stage(
-        cells, cross_section_by_session=CROSS, materialization_receipt_hash="r"
-    )
+    staged = availability.measured(cells, **UNDER)
     expected = _row_by_row(cells)
-    assert staged.schema.equals(expected.schema)
-    assert staged.equals(expected)
+    assert set(staged.schema.names) == {*expected.schema.names}
+    assert staged.select(expected.schema.names).to_pylist() == expected.to_pylist()
 
 
 @pytest.mark.proves("feature_engine.the_availability_stage_holds_its_cells_column_for_column")
@@ -100,8 +109,21 @@ def test_a_cell_the_stage_cannot_normalize_is_refused_by_name(
     """A cell with no binding, names given as one string or a session with no cross-section is
     refused as before, naming what is wrong."""
     with pytest.raises(ValueError, match=refusal):
-        availability._availability_stage(
-            [_cell("2026-07-27", "mom_21"), _cell("2026-07-27", "rev_5", **change)],
-            cross_section_by_session=CROSS,
-            materialization_receipt_hash="r",
+        availability.measured(
+            [_cell("2026-07-27", "mom_21"), _cell("2026-07-27", "rev_5", **change)], **UNDER
         )
+
+
+@pytest.mark.proves("feature_engine.the_availability_stage_holds_its_cells_column_for_column")
+def test_a_builds_own_rows_stand_in_place_of_those_it_measured_again() -> None:
+    """Of what stood, only the cells it measured go, a reason alone apart; the rest keep theirs."""
+    cells = [_cell(day, name) for day in CROSS for name in ("mom_21", "rev_5")]
+    stood = availability.measured(cells, **UNDER)
+    again = [_cell("2026-07-28", "mom_21", reason="feature_mad_zero")]
+    fresh = availability.measured(again, **UNDER)
+    assert availability.over(stood, fresh.slice(0, 0)) is stood
+    assert availability.over(stood, fresh).to_pylist() == [
+        *stood.slice(0, 2).to_pylist(),
+        *fresh.to_pylist(),
+        *stood.slice(3).to_pylist(),
+    ]

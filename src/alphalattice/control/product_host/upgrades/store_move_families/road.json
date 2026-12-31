@@ -78,6 +78,7 @@
     "0.3.3": []
   },
   "folders": [
+    "artifacts/feature-panel",
     "artifacts/feature-panel/manifests",
     "artifacts/feature-panel/semantic-index",
     "artifacts/feature-panel/preprocessing-bindings",
@@ -94,6 +95,10 @@
     "artifacts/data-operations/execution-outcomes/policy-holdout-releases",
     "artifacts/data-operations/execution-outcomes/policy-holdout-releases/by-claim",
     "artifacts/product-host/goals/"
+  ],
+  "written_before": [
+    "panel_factor_availability",
+    "panel_factor_availability_revision"
   ],
   "backup_bytes_per_second": {
     "machine": 169000000,

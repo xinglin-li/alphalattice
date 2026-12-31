@@ -9,10 +9,11 @@ nothing here is product authority.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -31,6 +32,7 @@ from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildRequest,
     FeatureBuildStatus,
     FeatureInvalidation,
+    PanelCrossSectionRange,
 )
 from alphalattice.foundation.feature_engine.inputs.closure_source import (
     FeatureClosureSourceRepository,
@@ -99,6 +101,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
+from alphalattice.kernel import storage
 from tests._support import development_universe
 from tests._support.development_universe import DevelopmentProvider
 from tests._support.identity_fixtures import fixture_digest
@@ -550,3 +553,35 @@ def identity_panel_table(raw: pa.Table) -> pa.Table:
         policy_hash="blake3:" + "4" * 64,
         factor_ids=("factor_a", "factor_b"),
     )
+
+
+def availability_rows(
+    workspace: PanelWorkspace, manifest: Mapping[str, Any], *lending: str
+) -> pa.Table:
+    """What was measured of a published Panel's factors, as its own reader reads it."""
+    ranges = tuple(
+        PanelCrossSectionRange.from_payload(item)
+        for chunk in manifest["chunks"]
+        for item in chunk["cross_sections"]
+    )
+    lineage = manifest["safe_summary"]["lineage"]
+    return workspace.panel_state.panel_availability_rows(
+        cross_sections=ranges,
+        catalogs=(str(lineage["catalog_hash"]), *lending),
+        policy_hash=str(lineage["policy_hash"]),
+        start=min(one.first_session for one in ranges),
+        end=max(one.last_session for one in ranges),
+    )
+
+
+def written_by(workspace: PanelWorkspace, catalog_hash: str) -> set[tuple[str, str]]:
+    """Each factor the lake has rows of under a catalog, with the binding that measured them."""
+    port = history.store()
+    assert port is not None
+    with storage.cursor(port.lake) as cursor:
+        rows = cursor.execute(
+            "SELECT DISTINCT factor_id, panel_binding_hash FROM panel_availability_latest"
+            " WHERE workspace_id = ? AND catalog_hash = ?",
+            [workspace.panel_state._panels.workspace_id, catalog_hash],
+        ).fetchall()
+    return {(str(factor), str(binding)) for factor, binding in rows}

@@ -16,7 +16,6 @@ from alphalattice.capabilities.domain_contracts.spans import collect
 from alphalattice.control.data_platform.maintenance.contracts import (
     DataRemediationFailureReceipt,
 )
-from alphalattice.control.workspace_runtime import artifacts
 from alphalattice.control.workspace_runtime.artifacts import (
     ArtifactResolver,
     feature_panel_manifest_identity,
@@ -59,6 +58,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.named_documents import lay_lifecycles
 from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.feature_input_gateway.gateway_support import (
     AS_OF,
@@ -1682,14 +1682,8 @@ def _publish_reader_fixture(root: Path) -> tuple[ArtifactResolver, str]:
     artifact = resolver.publish_feature_panel_manifest(
         payload={**payload, "snapshot_hash": snapshot_hash}, snapshot_hash=snapshot_hash
     )
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=(
-            {
-                "snapshot_hash": snapshot_hash,
-                "lifecycle": "ACTIVE",
-                "reason": None,
-            },
-        )
+    lay_lifecycles(
+        resolver, {"snapshot_hash": snapshot_hash, "lifecycle": "ACTIVE", "reason": None}
     )
     return resolver, artifact.uri
 
@@ -1737,22 +1731,17 @@ def test_feature_panel_reader_streams_projected_batches_and_supports_concurrent_
     with pytest.raises(ValueError, match="outside the admitted catalog"):
         list(FeaturePanelReader(resolver).batches(retired))
     snapshot_hash = manifest_ref.rsplit("/", 1)[-1]
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=(
-            {
-                "snapshot_hash": snapshot_hash,
-                "lifecycle": "QUARANTINED",
-                "reason": "degenerate residual_mom_252_21 column",
-            },
-        )
+    lay_lifecycles(
+        resolver,
+        {
+            "snapshot_hash": snapshot_hash,
+            "lifecycle": "QUARANTINED",
+            "reason": "degenerate residual_mom_252_21 column",
+        },
     )
     with pytest.raises(ValueError, match="requires an ACTIVE Feature Panel snapshot"):
         list(FeaturePanelReader(resolver).batches(request))
-    # The lifecycle's writer sealed its bytes: a read takes the seal and re-proves no identity,
-    # and bytes changed after the seal re-prove theirs and are refused.
-    with monkeypatch.context() as patched:
-        patched.setattr(artifacts, "canonical_hash", None)
-        assert resolver.feature_panel_snapshot_lifecycle(manifest_ref)["lifecycle"] == "QUARANTINED"
+    assert resolver.feature_panel_snapshot_lifecycle(manifest_ref)["lifecycle"] == "QUARANTINED"
     lifecycle = tmp_path / "artifacts" / "feature-panel" / "snapshot-lifecycle.json"
     lifecycle.write_text(lifecycle.read_text("utf-8").replace("QUARANTINED", "ACTIVE"), "utf-8")
     with pytest.raises(ValueError, match="lifecycle projection hash is invalid"):

@@ -151,6 +151,7 @@ CARRIED: Final[Mapping[str, str]] = {
     "input_candidate.bound": _HERE,
     "input_grant.given": _HERE,
     "input_grant.taken_back": _HERE,
+    "feature_panel.built": _HERE,
     "list_work.begun": _HERE,
     "list_work.taken_over": _HERE,
     "list_work.tried": _HERE,
@@ -194,8 +195,18 @@ _DATA: Final = "the backup holds the data itself, with the day each of it became
 _BODIES: Final = "it says where a body lies on this computer; the backup holds its files by path"
 _ROADS: Final = "a run waits and goes on where its Host holds it; what it came to is in the record"
 _OWN: Final = "it is of this computer's store"
+_PANEL: Final = "no backup keeps a Panel: after a restore none is in use until one is built again"
 _UNWRITTEN: Final = "no release writes one"
 LEFT_OUT: Final[Mapping[str, str]] = {
+    **dict.fromkeys(
+        (
+            "feature_panel.activated",
+            "feature_panel.published",
+            "feature_panel.moved",
+            "feature_panel.files_checked",
+        ),
+        _PANEL,
+    ),
     **dict.fromkeys(
         (
             "task.requested",

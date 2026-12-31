@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -206,10 +206,13 @@ class BoundedStorageRetentionOwner:
         references_hash: str,
         eligible_targets: dict[str, str],
         reconcile_panels: Callable[[], None] | None = None,
+        still_eligible: Callable[[], Mapping[str, str]] | None = None,
     ) -> int:
         """Journal authorised intent before unlink; recovery repeats this exact plan.
 
-        Complete Panel cleanup after the caller's availability projection succeeds.
+        Complete Panel cleanup after the caller's availability projection succeeds. Once every
+        target is read, `still_eligible` is asked what may go now, and one that is named by then
+        ends the plan before a file is let go.
 
         A target the journalled plan already released is not asked to be
         eligible again: it is gone, and the resume releases only what remains.
@@ -289,6 +292,17 @@ class BoundedStorageRetentionOwner:
             if digest != expected:
                 raise StorageRetentionError("storage.cleanup_plan_stale", "Input bytes changed.")
             targets.append(target)
+        if still_eligible is not None and targets:
+            now = still_eligible()
+            if any(
+                now.get(relative) != digest
+                for relative, digest in payload["targets"].items()
+                if (panel_files.get(relative) or self.workspace / relative).exists()
+            ):
+                raise StorageRetentionError(
+                    "storage.cleanup_target_protected",
+                    "A target is not eligible under current roots.",
+                )
         self._publish("input-cleanup-started", plan_hash, payload)
         deleted = 0
         for target in targets:

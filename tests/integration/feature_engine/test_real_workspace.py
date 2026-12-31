@@ -27,6 +27,7 @@ from alphalattice.foundation.feature_engine.panels.feature_closure_ledger import
 )
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
+from tests._support.named_documents import lay_lifecycles
 from tests.feature_engine.panel_workspace import (
     NOW,
     SESSIONS,
@@ -245,6 +246,11 @@ def test_the_host_refuses_a_panel_without_feature_clock_authority(
     with pytest.raises(AuthoringError, match="panel_observation_clock_absent"):
         resolver.resolve(_envelope(real_risk_workspace, snapshot_handle=forged))
 
+    # How the workspace's own snapshots stand, as a folder no workspace has keeps it.
+    own = ArtifactResolver(real_risk_workspace.artifact_root)
+    lay_lifecycles(
+        ArtifactResolver(private / "artifacts"), *own.feature_panel_snapshot_lifecycles()
+    )
     # The same resolver admits the untouched Panel from the same private root,
     # so the refusal is about the missing clock authority and not about the copy.
     assert resolver.resolve(_envelope(real_risk_workspace)).panel_snapshot_hash == (

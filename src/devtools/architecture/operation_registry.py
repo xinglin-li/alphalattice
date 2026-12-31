@@ -681,6 +681,19 @@ def ui_agent_parity(
 
 
 def _relayed_authority(expression: ast.expr | None) -> bool:
+    """A delegation or a relay acts as the person, but for the one operation whose owner checks
+    the relayed words itself."""
+    if (
+        isinstance(expression, ast.IfExp)
+        and isinstance(expression.test, ast.BoolOp)
+        and isinstance(either := expression.test.values[-1], ast.BoolOp)
+    ):
+        for at, one in enumerate(either.values):
+            match one:
+                case ast.BoolOp(op=ast.And(), values=[relayed, exception]) if (
+                    ast.unparse(exception) == "request.operation != 'GOAL_NOTE'"
+                ):
+                    either.values[at] = relayed
     match expression:
         case ast.IfExp(
             body=ast.Constant(value="HUMAN"),

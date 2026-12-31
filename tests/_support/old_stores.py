@@ -1,8 +1,8 @@
 """A workspace's market store as the releases before 0.3.3 left it, for the road it comes by.
 
-`data_quality`, the five tables of a list's updates and the six of its inputs' decisions are
-written as those releases wrote them; every other table is one today's product still makes, so a
-store of theirs is one of ours with these beside them."""
+`data_quality`, the five tables of a list's updates, the six of its inputs' decisions and the five
+of its Panels are written as those releases wrote them; every other table is one today's product
+still makes, so a store of theirs is one of ours with these beside them."""
 
 from __future__ import annotations
 
@@ -114,6 +114,60 @@ LIST_DECISIONS = """
         document_hash VARCHAR NOT NULL, revoked_at TIMESTAMP
     )
 """
+LIST_PANELS = """
+    CREATE TABLE panel_materialization_receipt (
+        receipt_hash VARCHAR PRIMARY KEY, market_profile_id VARCHAR NOT NULL,
+        manifest_revision VARCHAR NOT NULL, sector_revision VARCHAR NOT NULL,
+        catalog_hash VARCHAR NOT NULL, spy_revision VARCHAR NOT NULL,
+        policy_hash VARCHAR NOT NULL, panel_binding_hash VARCHAR NOT NULL,
+        panel_content_hash VARCHAR NOT NULL, history_start DATE NOT NULL,
+        as_of_session DATE NOT NULL, row_count BIGINT NOT NULL,
+        availability_count BIGINT NOT NULL, admission_summary_json VARCHAR NOT NULL,
+        temporal_risk_json VARCHAR NOT NULL, source_state_hash VARCHAR NOT NULL,
+        temporal_identity_hash VARCHAR, knowledge_cutoff_at TIMESTAMP,
+        observed_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE active_feature_panel_binding (
+        market_profile_id VARCHAR PRIMARY KEY, manifest_revision VARCHAR NOT NULL,
+        sector_revision VARCHAR NOT NULL, catalog_hash VARCHAR NOT NULL,
+        spy_revision VARCHAR NOT NULL, policy_hash VARCHAR NOT NULL,
+        panel_hash VARCHAR NOT NULL, panel_binding_hash VARCHAR, panel_content_hash VARCHAR,
+        history_start DATE, as_of_session DATE, materialization_receipt_hash VARCHAR,
+        admission_summary_hash VARCHAR, temporal_risk_hash VARCHAR,
+        temporal_identity_hash VARCHAR, source_state_hash VARCHAR,
+        knowledge_cutoff_at TIMESTAMP, activated_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE feature_panel_snapshot_manifest (
+        snapshot_hash VARCHAR PRIMARY KEY, panel_binding_hash VARCHAR,
+        panel_content_hash VARCHAR NOT NULL, manifest_uri VARCHAR NOT NULL,
+        metadata_hash VARCHAR NOT NULL, history_start DATE NOT NULL,
+        as_of_session DATE NOT NULL, knowledge_cutoff_at TIMESTAMP,
+        temporal_identity_hash VARCHAR, active_listing_count INTEGER NOT NULL,
+        chunk_count INTEGER NOT NULL, lifecycle VARCHAR NOT NULL DEFAULT 'ACTIVE',
+        lifecycle_reason VARCHAR, lifecycle_updated_at TIMESTAMP,
+        physical_availability VARCHAR NOT NULL DEFAULT 'AVAILABLE', eviction_plan_hash VARCHAR,
+        created_at TIMESTAMP NOT NULL
+    );
+    CREATE TABLE panel_cross_section_availability (
+        cross_section_identity VARCHAR NOT NULL, catalog_hash VARCHAR NOT NULL,
+        policy_hash VARCHAR NOT NULL, session_date DATE NOT NULL, factor_id VARCHAR NOT NULL,
+        universe_size INTEGER NOT NULL, computed_count INTEGER NOT NULL,
+        coverage DOUBLE NOT NULL, sector_counts_json VARCHAR NOT NULL, winsor_lower DOUBLE,
+        winsor_upper DOUBLE, residual_median DOUBLE, residual_mad DOUBLE,
+        status VARCHAR NOT NULL, reason VARCHAR, panel_binding_hash VARCHAR NOT NULL,
+        small_sector_warning BOOLEAN NOT NULL, small_sector_names_json VARCHAR NOT NULL,
+        availability_hash VARCHAR NOT NULL, materialization_receipt_hash VARCHAR NOT NULL,
+        PRIMARY KEY ( cross_section_identity, catalog_hash, policy_hash, session_date,
+        factor_id )
+    );
+    CREATE TABLE panel_cross_section_availability_revision (
+        revision_id VARCHAR PRIMARY KEY, cross_section_identity VARCHAR NOT NULL,
+        catalog_hash VARCHAR NOT NULL, policy_hash VARCHAR NOT NULL, session_date DATE NOT NULL,
+        factor_id VARCHAR NOT NULL, prior_availability_hash VARCHAR NOT NULL,
+        next_availability_hash VARCHAR NOT NULL, materialization_receipt_hash VARCHAR NOT NULL,
+        observed_at TIMESTAMP NOT NULL
+    )
+"""
 _AT = round(NOW.timestamp() * 1_000_000)
 _ASKED = '{"market_profile_id":"us-current-index-research","target_market_session":"2026-07-31"}'
 UPDATES: dict[str, list[tuple[object, ...]]] = {
@@ -199,6 +253,54 @@ TOLD |= {
     "input_candidate.bound": 1,
     "input_grant.given": 2,
     "input_grant.taken_back": 1,
+}
+
+
+_MADE = ("list", "sectors", "catalog", "spy", "policy")
+_SPAN = ("2026-07-30", _DAY)
+_MEASURED = (10, 9, 0.9, '{"A":10}', -1.0, None, 0.5, 0.1, "available", None)
+_PLAN = "blake3:" + "9" * 64
+_OLD, _NEW, _REFUSED = (f"blake3:{digit * 64}" for digit in "123")
+PANELS: dict[str, list[tuple[object, ...]]] = {
+    "panel_materialization_receipt": [
+        *[("r1", "us", *_MADE, "b1", "c1", *_SPAN, 20, 2, '{"n": 1}', "{}", "s", "t1", _AT, _AT)],
+        *[("r2", "us", *_MADE, "b2", "c2", *_SPAN, 20, 2, "{}", "{}", "s", None, None, _AT + 5)],
+    ],
+    "active_feature_panel_binding": [
+        ("us", *_MADE, "b1", "b1", "c1", *_SPAN, "r1", "a", "k", "t1", "s", _AT, _AT + 1),
+    ],
+    "feature_panel_snapshot_manifest": [
+        (
+            *(_NEW, None, "c1", "uri", "m", *_SPAN, _AT, "t1", 10, 1, "ACTIVE", None, None),
+            *("AVAILABLE", None, _AT + 2),
+        ),
+        (
+            *(_OLD, "b0", "c0", "uri", "m", *_SPAN, None, None, 10, 1, "SUPERSEDED"),
+            *("replaced_by_newer_snapshot", _AT + 2, "EVICTED_BY_RETENTION", _PLAN, _AT),
+        ),
+        (
+            *(_REFUSED, "b2", "c2", "uri", "m", *_SPAN, None, None, 10, 1, "QUARANTINED"),
+            *("a column of one value", _AT + 9, "AVAILABLE", None, _AT + 6),
+        ),
+    ],
+    "panel_cross_section_availability": [
+        ("x", "catalog", "policy", _DAY, "mom", *_MEASURED, "b1", False, "[]", "h1", "r1"),
+        ("x", "catalog", "policy", _DAY, "rev", *_MEASURED, "b2", True, '["A"]', "h3", "r2"),
+        ("x", "catalog", "policy", "2026-07-30", "mom", *_MEASURED, "b9", False, "[]", "h4", "r9"),
+    ],
+    "panel_cross_section_availability_revision": [
+        ("v", "x", "catalog", "policy", _DAY, "rev", "h2", "h3", "r2", _AT + 5),
+    ],
+}
+"""A Panel in use, whose snapshot an older store kept no binding of; one replaced, its files let
+go; one refused. Of what was measured, one row by a build since, and one by a build that came to
+nothing."""
+TOLD |= {
+    "feature_panel.built": 2,
+    "feature_panel.activated": 1,
+    "feature_panel.published": 3,
+    "feature_panel.moved": 2,
+    "feature_panel.files_checked": 1,
 }
 
 
@@ -398,6 +500,7 @@ def old_workspace(folder: Path) -> tuple[MarketDataRepository, str]:
     with store.database.transaction() as connection:
         keep_rows(connection, LIST_UPDATES, UPDATES)
         keep_rows(connection, LIST_DECISIONS, DECISIONS)
+        keep_rows(connection, LIST_PANELS, PANELS)
         keep_rows(connection, LIST_WORK, WORK)
         keep_rows(connection, LIST_CHANGES, CHANGES)
         keep_rows(connection, COMPANY_AUDITS, AUDITS)
@@ -418,8 +521,10 @@ __all__ = [
     "DECISIONS",
     "LIST_CHANGES",
     "LIST_DECISIONS",
+    "LIST_PANELS",
     "LIST_UPDATES",
     "LIST_WORK",
+    "PANELS",
     "QUALITY",
     "TOLD",
     "UPDATES",

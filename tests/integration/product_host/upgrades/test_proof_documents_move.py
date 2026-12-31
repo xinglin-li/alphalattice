@@ -22,6 +22,7 @@ from alphalattice.foundation.data_layer.named_files import FolderFiles, KeptFile
 from alphalattice.foundation.data_layer.store_move import Moving
 from alphalattice.foundation.market_data_ops.storage import world_backup
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 from tests.integration.product_host.upgrades.test_store_move import (
@@ -59,12 +60,11 @@ DOCUMENTS = dict(
 )
 """Some of each store: looked for by its own name, by what it is about, or by the Panel it is of."""
 STAYS = {
-    f"{PANEL_PLACE.as_posix()}/snapshot-lifecycle.json": b"{}",
     f"{PANEL_PLACE.as_posix()}/chunks/rows.parquet": b"rows",
     f"{PLACE.as_posix()}/local-qa-preparation/markers/current.json": b"{}",
     "research-inputs/one/source/artifacts/feature-panel/manifests/one.json": b"{}",
 }
-"""What is no document of these stores: the active Panel's state, its rows, and an input's file."""
+"""What is no document of these stores: a Panel's rows, and an input's file."""
 
 
 def _laid(workspace: Path, files: dict[str, bytes]) -> None:
@@ -100,8 +100,8 @@ def _read(workspace: Path) -> dict[str, bytes | None]:
 def test_the_documents_move_whole_and_the_rest_stays(
     old: tuple[MarketDataRepository, str],
 ) -> None:
-    """Each is read by its name and by what it is about, and its file is gone; the folder's rows,
-    its state and a frozen input's own files are not touched."""
+    """Each is read by its name and by what it is about, and its file is gone; the folder's rows
+    and a frozen input's own files are not touched."""
     workspace = old[0].path.parent
     _laid(workspace, DOCUMENTS | STAYS)
     assert all(isinstance(one, FolderFiles) for one in _stores(workspace))
@@ -253,6 +253,21 @@ def test_a_stop_past_the_lakes_commit_goes_on_whole(
     assert _read(workspace) == DOCUMENTS and _there(workspace) == {} and start(old[0]) is None
 
 
+def _measured() -> list[tuple[Any, ...]]:
+    """What was measured of the Panels' factors, and when each was known; [] in a
+    store not yet moved, which has no table of it."""
+    port = history.store()
+    assert port is not None
+    with storage.cursor(port.lake) as cursor:
+        named = "SELECT 1 FROM duckdb_tables() WHERE table_name = 'panel_availability'"
+        if cursor.execute(named).fetchone() is None:
+            return []
+        return cursor.execute(
+            "SELECT version_id, availability_hash, epoch_us(known_asof)"
+            " FROM lake.world.panel_availability ORDER BY ALL"
+        ).fetchall()
+
+
 @pytest.mark.parametrize("made", ["before the move", "after it"])
 def test_a_backup_holds_the_documents_once_they_have_moved(
     old: tuple[MarketDataRepository, str],
@@ -271,6 +286,7 @@ def test_a_backup_holds_the_documents_once_they_have_moved(
         asked(store).run()
     else:
         start(store)
+    measured = _measured()
     backed_up.undo()
     kept = backups.create(reason="REQUEST")
     assert not DOCUMENTS.keys() & {entry.path for entry in kept.entries}
@@ -283,6 +299,7 @@ def test_a_backup_holds_the_documents_once_they_have_moved(
     assert all(isinstance(one, KeptFiles) for one in _stores(restored))
     if made == "after it":
         assert _read(restored) == DOCUMENTS
+        assert measured == _measured() != []  # and what was measured of a Panel, as it was known
         assert _stores(restored)[0].about("semantic-index", PANEL) != []
     else:
         assert set(_read(restored).values()) == {None}

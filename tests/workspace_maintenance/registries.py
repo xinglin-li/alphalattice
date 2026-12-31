@@ -22,11 +22,12 @@ from alphalattice.control.data_platform.maintenance.registry import (
     DuckDbWorkspaceMaintenanceRegistry,
 )
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
-from alphalattice.foundation.data_layer import carried_record
+from alphalattice.foundation.data_layer import carried_record, history_runtime
 from alphalattice.foundation.data_layer.goal_record import EVENTS as GOAL_EVENTS
 from alphalattice.foundation.data_layer.history_runtime import (
     held,
     holding,
+    release_history,
     workspace_folder_key,
     workspace_on_log,
 )
@@ -34,6 +35,7 @@ from alphalattice.foundation.data_layer.input_decisions import EVENTS as INPUT_E
 from alphalattice.foundation.data_layer.input_decisions import InputDecisions
 from alphalattice.foundation.data_layer.list_updates import workspace_of
 from alphalattice.foundation.data_layer.log import HostLog, read_committed_log
+from alphalattice.foundation.data_layer.panels import Panels
 from alphalattice.foundation.data_layer.root import data_root
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.company_audits import EVENTS as AUDIT_EVENTS
@@ -42,6 +44,7 @@ from alphalattice.foundation.market_data_ops.storage.list_changes import EVENTS 
 from alphalattice.foundation.market_data_ops.storage.list_work import EVENTS as WORK_EVENTS
 from alphalattice.foundation.research_foundation.storage.repository import EVENTS as REBUILD_EVENTS
 from tests.pytest_environment import replace_for_good
+from tests.workspace_maintenance import kept_panels
 
 KINDS = frozenset().union(
     LIST_EVENTS, INPUT_EVENTS, WORK_EVENTS, CHANGE_EVENTS, REBUILD_EVENTS, AUDIT_EVENTS, GOAL_EVENTS
@@ -50,6 +53,7 @@ KINDS = frozenset().union(
 MARK = "kept-by-the-tests"
 """Beside a record these tests laid, never beside one a restore left."""
 _DECISIONS, _LEFT = world_reads.decisions, carried_record._left
+_PANELS, _KEPT_FILES = world_reads.panels, history_runtime.kept_file_workspace
 _TAKEN: weakref.WeakKeyDictionary[HostLog, dict[Path, tuple[object, ...]]] = (
     weakref.WeakKeyDictionary()
 )
@@ -105,6 +109,7 @@ def _known_here(folder: Path, *, opened: bool = True) -> str:
             taken[folder] = (named, *_which(record))
     else:
         carried_record.admit(folder)  # what a restore left, as a first open takes it in
+    kept_panels.take_in(folder, named, log)
     return named
 
 
@@ -131,6 +136,31 @@ def _decisions(database: Path) -> InputDecisions:
     return replace(found, workspace_id=_known_here(folder.resolve(), opened=False))
 
 
+def _panels(database: Path) -> Panels:
+    """`world_reads.panels` of a kept workspace, which no Host may have opened on this log."""
+    copied = world_reads.binding(database) is not None
+    folder = world_reads._copy_workspace(database) if copied else database.resolve().parent
+    found = _PANELS(database)
+    if folder is None or not (folder / kept_panels.FOLDER).is_dir():
+        return found
+    return replace(found, workspace_id=_known_here(folder.resolve(), opened=False))
+
+
+def _kept_files(folder: Path) -> str | None:
+    """`kept_file_workspace` of a kept workspace, which no Host may have opened on this log. A
+    process that held no log holds none after: whoever serves the copy next takes it."""
+    if not (folder / kept_panels.FOLDER).is_dir():
+        return _KEPT_FILES(folder)
+    if holding() is not None:
+        return _known_here(folder.resolve(), opened=False)
+    if (named := _KEPT_FILES(folder)) is not None:
+        return named
+    try:
+        return _known_here(folder.resolve(), opened=False)
+    finally:
+        release_history()
+
+
 def _left(record: Path) -> list[dict[str, Any]]:
     """`carried_record._left` of a kept workspace: told as the workspace its folder is now, which
     may have been named only after it was copied, and which no Host may have opened on this log."""
@@ -149,6 +179,9 @@ def read_kept_workspaces() -> None:
     whatever hands one out in this process says so."""
     replace_for_good(world_reads, "decisions", _decisions)
     replace_for_good(carried_record, "_left", _left)
+    replace_for_good(world_reads, "panels", _panels)
+    replace_for_good(history_runtime, "kept_file_workspace", _kept_files)
+    kept_panels.read_kept_panels()
 
 
 def carry_list_updates(source: Path, copy: Path, *, root: Path | None = None) -> None:
@@ -156,8 +189,9 @@ def carry_list_updates(source: Path, copy: Path, *, root: Path | None = None) ->
     of what was decided of its inputs beside its copy `copy`, as a backup does, so whoever first
     reads or opens the copy has it on their own log. A copy that already has such a record, its
     source not read or opened yet, keeps it. Either comes under the id the copy's manifest names it
-    by."""
+    by. Its Panels go with it (`kept_panels`)."""
     record, machine = copy / carried_record.FOLDER, root or data_root()
+    kept_panels.carry_panels(source, copy, machine)
     lists, own = record / carried_record.TABLE, None
     here = holding() if root is None or root == data_root() else None
     taken = here is not None and source.resolve() in _TAKEN.get(here, {})

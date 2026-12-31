@@ -75,6 +75,7 @@ OWN: Final = (
     "series_revision",
     "price_rebase",
     "reference_reading",
+    "panel_availability",
 )
 """The tables whose rows are each one workspace's own and name it. One of them stands in a backup
 where the workspace has a row of it; an earlier backup has none."""
@@ -89,6 +90,7 @@ CARRIED: Final = (
     "company_sector",
     "universe_member",
     "listing_quality",
+    "panel_availability",
     "quality_measure",
     "series_revision",
     "price_rebase",
@@ -105,6 +107,7 @@ DATED: Final = (
     "company_sector",
     "universe_member",
     "listing_quality",
+    "panel_availability",
     "quality_measure",
     "series_revision",
     "price_rebase",
@@ -130,6 +133,7 @@ _NAMES: Final = {**LINEAGES, "market_id": "market"}
 _UUIDS: Final = {
     "definition": (),
     "session": ("version_id",),
+    "panel_availability": ("version_id",),
     "superseded": ("version_id",),
     "rewritten": ("version_id",),
     "admission": (),

@@ -30,13 +30,18 @@ from alphalattice.foundation.feature_engine.contracts import (
     PanelCrossSectionRange,
     canonical_hash,
 )
-from alphalattice.foundation.feature_engine.panels.artifacts import manifest_row_identity_basis
+from alphalattice.foundation.feature_engine.panels import availability as panel_availability
+from alphalattice.foundation.feature_engine.panels.artifacts import (
+    manifest_partition_origins,
+    manifest_row_identity_basis,
+    origin_catalogs,
+)
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import panel_session_blocks
 from alphalattice.foundation.feature_engine.panels.identity import (
     PANEL_IDENTITY_COLUMNS,
     panel_chunk_order,
 )
-from alphalattice.foundation.market_data_ops.storage import sector_readings
+from alphalattice.foundation.market_data_ops.storage import sector_readings, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel import storage
 
@@ -348,63 +353,29 @@ class PanelClosureSourceRepository:
     def read_availability(self, *, snapshot: PanelSnapshotSource) -> pa.Table:
         """The snapshot's availability rows, under the key its rows were computed with."""
         lineage = snapshot.lineage
-        connection = open_workspace_database(self._database_path, read_only=True)
-        try:
-            if snapshot.row_identity_basis == PANEL_ROW_IDENTITY_BY_CROSS_SECTION:
-                ranges = snapshot.cross_sections
-                if not ranges:
-                    raise ValueError("availability closure source has no cross-section ranges")
-                predicate = " OR ".join(
-                    "(cross_section_identity = ? AND session_date BETWEEN ? AND ?)" for _ in ranges
-                )
-                parameters: list[object] = [lineage["catalog_hash"], lineage["policy_hash"]]
-                for item in ranges:
-                    parameters.extend(
-                        [item.cross_section_identity, item.first_session, item.last_session]
-                    )
-                table = connection.sql(
-                    f"""
-                    SELECT CAST(session_date AS DATE) AS session_date,
-                           CAST(factor_id AS VARCHAR) AS factor_id,
-                           universe_size, computed_count, coverage, sector_counts_json,
-                           winsor_lower, winsor_upper, residual_median, residual_mad,
-                           status, reason, panel_binding_hash AS panel_hash,
-                           panel_binding_hash, small_sector_warning, small_sector_names_json,
-                           availability_hash, materialization_receipt_hash,
-                           cross_section_identity
-                    FROM panel_cross_section_availability
-                    WHERE catalog_hash = ? AND policy_hash = ? AND ({predicate})
-                    ORDER BY session_date, factor_id
-                    """,
-                    params=parameters,
-                ).to_arrow_table()
-            else:
-                table = connection.sql(
-                    """
-                    SELECT CAST(session_date AS DATE) AS session_date,
-                           CAST(factor_id AS VARCHAR) AS factor_id,
-                           universe_size, computed_count, coverage, sector_counts_json,
-                           winsor_lower, winsor_upper, residual_median, residual_mad,
-                           status, reason, panel_hash, panel_binding_hash,
-                           small_sector_warning, small_sector_names_json,
-                           availability_hash, materialization_receipt_hash
-                    FROM panel_factor_availability
-                    WHERE manifest_revision = ? AND sector_revision = ?
-                      AND catalog_hash = ? AND policy_hash = ?
-                      AND session_date BETWEEN ? AND ?
-                    ORDER BY session_date, factor_id
-                    """,
-                    params=[
-                        lineage["manifest_revision"],
-                        lineage["sector_revision"],
-                        lineage["catalog_hash"],
-                        lineage["policy_hash"],
-                        snapshot.sessions[0],
-                        snapshot.sessions[-1],
-                    ],
-                ).to_arrow_table()
-        finally:
-            connection.close()
+        ranges = snapshot.cross_sections
+        if snapshot.row_identity_basis != PANEL_ROW_IDENTITY_BY_CROSS_SECTION:
+            raise ValueError("feature_panel.binding_rule_ended")
+        if not ranges:
+            raise ValueError("availability closure source has no cross-section ranges")
+        origins = manifest_partition_origins(snapshot.manifest)
+        held = panel_availability.standing(
+            world_reads.workspace(self._database_path),
+            catalogs=(str(lineage["catalog_hash"]), *origin_catalogs(origins)),
+            policy_hash=str(lineage["policy_hash"]),
+            cross_sections=ranges,
+            start=snapshot.sessions[0],
+            end=snapshot.sessions[-1],
+        )
+        table = held.append_column("panel_hash", held["panel_binding_hash"]).select(
+            [
+                *("session_date", "factor_id", "universe_size", "computed_count", "coverage"),
+                *("sector_counts_json", "winsor_lower", "winsor_upper", "residual_median"),
+                *("residual_mad", "status", "reason", "panel_hash", "panel_binding_hash"),
+                *("small_sector_warning", "small_sector_names_json", "availability_hash"),
+                *("materialization_receipt_hash", "cross_section_identity"),
+            ]
+        )
         safe_summary = snapshot.manifest.get("safe_summary")
         if not isinstance(safe_summary, dict):
             raise ValueError("availability closure source has no safe summary")

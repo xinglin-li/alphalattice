@@ -1115,6 +1115,45 @@ CREATE TABLE input_grant (
   revoked_us INTEGER,
   PRIMARY KEY (workspace_id, grant_id)
 ) STRICT, WITHOUT ROWID;
+-- A Panel whose rows stand in the lake: what it was made from and what proves it are its event's.
+CREATE TABLE feature_panel (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  panel_id TEXT NOT NULL,
+  built_seq INTEGER NOT NULL REFERENCES event(seq),
+  began_us INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, panel_id)
+) STRICT, WITHOUT ROWID;
+-- The Panel in use for a market; what it is, its event says.
+CREATE TABLE feature_panel_in_use (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  market_profile TEXT NOT NULL,
+  activated_seq INTEGER NOT NULL REFERENCES event(seq),
+  activated_us INTEGER NOT NULL,
+  PRIMARY KEY (workspace_id, market_profile)
+) STRICT, WITHOUT ROWID;
+-- A published Panel, by the document that lists its parts: whether it is to be read, and whether its files stand.
+CREATE TABLE feature_panel_snapshot (
+  workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
+  snapshot_hash TEXT NOT NULL,
+  published_seq INTEGER NOT NULL REFERENCES event(seq),
+  published_us INTEGER NOT NULL,
+  panel_binding_hash TEXT,
+  panel_content_hash TEXT NOT NULL,
+  manifest_uri TEXT NOT NULL,
+  metadata_hash TEXT NOT NULL,
+  as_of_session TEXT,
+  knowledge_cutoff_us INTEGER,
+  temporal_identity_hash TEXT,
+  state TEXT NOT NULL CHECK (state IN ('ACTIVE', 'SUPERSEDED', 'QUARANTINED')),
+  reason TEXT,
+  moved_us INTEGER NOT NULL,
+  files TEXT NOT NULL CHECK (files IN ('AVAILABLE', 'EVICTED_BY_RETENTION', 'MISSING_OR_TAMPERED')),
+  eviction_plan_hash TEXT,
+  PRIMARY KEY (workspace_id, snapshot_hash)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER feature_panel_snapshot_state_moves BEFORE UPDATE OF state ON feature_panel_snapshot
+  WHEN OLD.state = 'QUARANTINED' AND NEW.state <> 'QUARANTINED'
+  BEGIN SELECT RAISE(ABORT, 'a refused Panel is never used again'); END;
 -- ===== What an operation on a list has fetched =====
 -- One file of an operation's folder, named by its content, in its place among the operation's files. It stands until
 -- ended_us: the lake has its rows, or nobody needs them. The companies it is of are its event's text.

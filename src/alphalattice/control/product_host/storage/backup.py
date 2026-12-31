@@ -196,7 +196,6 @@ MARKET_TABLES: Final[tuple[str, ...]] = (
     "workspace_readiness",
     # What each factor build read, which proves a past day's factors once they are built again.
     "feature_materialization_receipt",
-    "panel_materialization_receipt",
 )
 """The market store's held tables, as the storage registry names them. Its prices stand in the
 machine's catalog, and a generation holds them beside these (`world_backup`)."""
@@ -220,6 +219,7 @@ MOVED_TABLES: Final = (
     "feature_input_delegation",
     "feature_input_provider_deferred",
     "feature_input_candidate_binding",
+    "panel_materialization_receipt",
     "current_universe_onboarding",
     "current_universe_onboarding_listing",
     "current_universe_maintenance",

@@ -18,6 +18,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     named_list,
     workspace_manifest,
 )
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 
 if TYPE_CHECKING:
@@ -72,7 +73,13 @@ def moved_since(
         )
     of = catalog.binding.catalog_hash, listings
     with market.database.read_transaction(bind_relations=False) as read:
-        made = builds(read, at_us, published=published_hours(workspace), of=of)
+        made = builds(
+            read,
+            at_us,
+            published=published_hours(workspace),
+            panels=world_reads.panels(market.path).begun_hours(),
+            of=of,
+        )
         return moved(made, at_us, first, last)
 
 

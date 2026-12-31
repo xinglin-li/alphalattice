@@ -591,7 +591,7 @@ def test_who_had_factors_on_a_day_is_told_as_the_day_is_read(updated: Lived) -> 
             parts=("blake3:" + "0" * 64,),
             known=dict.fromkeys(then, updated.after),
             now_us=updated.after,
-            made=builds(connection, updated.after, published=()),
+            made=builds(connection, updated.after, published=(), panels=()),
         )
     assert not another.any()
 
@@ -671,13 +671,10 @@ def test_a_build_is_published_by_the_first_record_that_shows_it_done() -> None:
             " 'read'), (10, 'its own', 'read'), (30, 'another', 'read'), (50, 'its own', 'other'))"
             " t(us, listing_id, catalog_hash)"
         )
-        store.execute(
-            "CREATE TABLE panel_materialization_receipt AS"
-            " SELECT make_timestamp(us) AS observed_at FROM (VALUES (10), (20), (30)) t(us)"
-        )
-        alone = builds(store, 99, published=())
-        both = builds(store, 99, published=(30, 40))
-        own = builds(store, 99, published=(30, 40), of=("read", {"its own"}))
+        begun = (10, 20, 30)
+        alone = builds(store, 99, published=(), panels=begun)
+        both = builds(store, 99, published=(30, 40), panels=begun)
+        own = builds(store, 99, published=(30, 40), panels=begun, of=("read", {"its own"}))
 
     assert dict(zip(*alone[:2], strict=True)) == {10: 20, 30: 99, 50: 99}
     assert dict(zip(*both[:2], strict=True)) == {10: 20, 30: 30, 50: 99}

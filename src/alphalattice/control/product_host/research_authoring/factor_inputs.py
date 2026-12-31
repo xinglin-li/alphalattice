@@ -26,7 +26,10 @@ from alphalattice.capabilities.domain_contracts.bounded_memo import (
     stage_digest,
 )
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
-from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
+from alphalattice.capabilities.domain_contracts.persistence import (
+    replace_durably,
+    replace_with_retry,
+)
 from alphalattice.capabilities.domain_contracts.spans import spanned
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
@@ -44,7 +47,11 @@ from alphalattice.control.product_host.storage.retention import (
 )
 from alphalattice.control.task_control.scratch import own_task_scratch, task_scratch_directory
 from alphalattice.control.task_control.upgrade import RETIRED_DIRECTORY, set_aside
-from alphalattice.control.workspace_runtime.artifacts import PANEL_PLACE, ArtifactResolver
+from alphalattice.control.workspace_runtime.artifacts import (
+    PANEL_LIFECYCLES,
+    PANEL_PLACE,
+    ArtifactResolver,
+)
 from alphalattice.control.workspace_runtime.content_store import (
     staging_directory,
     verified_source_value,
@@ -57,7 +64,7 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     full_proof,
     published_body,
     record_file_fact,
-    verified_bytes,
+    record_sealed_file,
     verified_file_digest,
 )
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
@@ -149,8 +156,6 @@ if TYPE_CHECKING:
     )
 
 PROFILE = "us-current-index-research"
-_PANEL_INPUT_LIFECYCLE = "artifacts/feature-panel/snapshot-lifecycle.json"
-"""The active Panel's state, no document: an input keeps the file it was bound with."""
 
 
 def _windows_long_path(path: Path) -> Path:
@@ -697,9 +702,7 @@ def carried_binding_checker(workspace: Path) -> Callable[[str, Mapping[str, Path
 
 def is_input_document(name: str) -> bool:
     """Whether a file an input names is a document: a new input names it by its digest alone."""
-    return (
-        name.startswith("artifacts/") and name.endswith(".json") and name != _PANEL_INPUT_LIFECYCLE
-    )
+    return name.startswith("artifacts/") and name.endswith(".json")
 
 
 def input_files_absent(source: Path, bundle: FactorInputBundle) -> list[str]:
@@ -790,6 +793,19 @@ def _copy_input(workspace: Path, source: Path, target: Path) -> Sealed | None:
     require_storage_capacity(workspace, additional_bytes=source.stat().st_size)
     with storage.outside(source):
         sealed: Sealed = stage_sealed_copy(source, target, preserve_metadata=True)
+    return sealed
+
+
+def _move_own(source: Path, target: Path, proof: _FileProof) -> Sealed:
+    """Stage a file this binding wrote for itself and proved, which nothing else names: the file
+    itself moves, so its bytes are neither copied nor read again."""
+    with storage.outside(source, replacing=True):
+        replace_durably(source, target)
+    digest, stamp = proof[0], FileDigestTrust.stamp(target)
+    if stamp[:4] != proof[1][:4]:
+        raise AuthoringError("research_experiment.source_changed_during_binding")
+    sealed = Sealed(digest, stamp)
+    record_sealed_file(target, sealed, durable=False, observed_stamp=stamp)
     return sealed
 
 
@@ -1105,14 +1121,13 @@ def _bind_factor_inputs(
     names = [
         resolver.panel_document("manifests", panel_snapshot_hash),
         resolver.panel_document("semantic-index", index_uri.rsplit("/", 1)[-1]),
+        PANEL_LIFECYCLES,
     ]
     documents = _documents(source, resolver.panel_files, PANEL_PLACE, names)
     paths = [source / "market-data.duckdb"]
-    confined(source, str(resolver._feature_panel_lifecycle_path().relative_to(source)))
     resolver.feature_panel_snapshot_lifecycle(
         resolver.feature_panel_manifest_uri(panel_snapshot_hash)
     )
-    paths.append(resolver._feature_panel_lifecycle_path())
     outcome_refs = tuple(
         (store.verify_chunk_extent(chunk), chunk.content_hash)
         for chunk in outcome.development_chunks
@@ -1341,11 +1356,9 @@ def _seal_factor_inputs(
                     sealed_files[target] = seal_bytes(target, documents[name], expected)
                     continue
                 src = sources[name]
-                if name == _PANEL_INPUT_LIFECYCLE:
-                    payload, digest = verified_bytes(src)
-                    if digest != expected:
-                        raise AuthoringError("research_experiment.source_changed_during_binding")
-                    sealed_files[target] = seal_bytes(target, payload, digest)
+                proof = source_proofs[src]
+                if src == index and index_hash and not index_seal and proof is not None:
+                    sealed_files[target] = _move_own(src, target, proof)
                     continue
                 copied = _copy_input(workspace, src, target)
                 actual = file_digests((target,))[target] if copied is None else copied.digest

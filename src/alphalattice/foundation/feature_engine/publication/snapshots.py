@@ -37,6 +37,7 @@ from alphalattice.foundation.feature_engine.panels.artifacts import (
     PreparedPanelComposition,
     manifest_partition_origins,
     manifest_row_identity_basis,
+    origin_catalogs,
 )
 from alphalattice.foundation.feature_engine.panels.history import (
     derive_feature_panel_history_eligibility,
@@ -276,32 +277,6 @@ def resolve_panel_preprocessing_lineage(
         "clipping_evidence_hash": marker.clipping_evidence_hash,
         "preprocessing_identity": marker.preprocessing_identity,
     }
-
-
-def reconcile_feature_panel_lifecycles(
-    *,
-    panel_state: PanelStateRepository,
-    resolver: ArtifactResolver,
-    mutation_gate: WorkspaceMutationGate,
-    observed_at: datetime,
-) -> None:
-    """Feature's one Panel lifecycle function: the rows, then the projection research reads.
-
-    Market Data's bootstrap no longer supersedes Panels by its own SQL; a Feature build runs this
-    after it, so a publication that failed leaves no row its projection contradicts.
-
-    Args:
-        panel_state: The Panel's lifecycle rows.
-        resolver: Where the read-side projection is published.
-        mutation_gate: The workspace's one writer.
-        observed_at: When the rule ran.
-    """
-    mutation_gate.run(
-        panel_state.supersede_unbound_feature_panel_snapshots, observed_at=observed_at
-    )
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=panel_state.feature_panel_snapshot_lifecycles()
-    )
 
 
 class FeaturePanelSnapshotPublisher:
@@ -611,9 +586,6 @@ class FeaturePanelSnapshotPublisher:
             chunk_count=len(chunks),
             observed_at=now,
         )
-        self.resolver.publish_feature_panel_lifecycle_projection(
-            snapshots=self.panel_state.feature_panel_snapshot_lifecycles()
-        )
         self.panel_artifacts.retire(
             panel_binding_hash=snapshot_manifest.panel_binding_hash,
             panel_content_hash=snapshot_manifest.panel_content_hash,
@@ -695,31 +667,16 @@ class FeaturePanelSnapshotPublisher:
         reason: str,
         observed_at: datetime | None = None,
     ) -> None:
-        """Fail closed on one unsafe snapshot before changing mutable authority."""
+        """Refuse one unsafe snapshot for every use, from the event that says so on."""
         now = observed_at or observation_time()
         if now.tzinfo is None:
             raise ValueError("snapshot lifecycle time must be timezone-aware")
-        projected = []
-        found = False
-        for item in self.panel_state.feature_panel_snapshot_lifecycles():
-            entry = dict(item)
-            if entry["snapshot_hash"] == snapshot_hash:
-                entry["lifecycle"] = "QUARANTINED"
-                entry["reason"] = reason
-                found = True
-            projected.append(entry)
-        if not found:
-            raise KeyError(f"unknown feature panel snapshot: {snapshot_hash}")
-        self.resolver.publish_feature_panel_lifecycle_projection(snapshots=projected)
         self.mutation_gate.run(
             self.panel_state.set_feature_panel_snapshot_lifecycle,
             snapshot_hash=snapshot_hash,
             lifecycle="QUARANTINED",
             reason=reason,
             observed_at=now,
-        )
-        self.resolver.publish_feature_panel_lifecycle_projection(
-            snapshots=self.panel_state.feature_panel_snapshot_lifecycles()
         )
 
     def _read_consistent_source(
@@ -731,10 +688,8 @@ class FeaturePanelSnapshotPublisher:
         knowledge_cutoff_at: datetime | None,
         materialized_at: datetime,
     ) -> _FeaturePanelSnapshotSource:
-        with self.panel_state.feature_panel_read_transaction() as connection:
-            active = self.panel_state.active_feature_panel(
-                manifest.profile.market_profile_id, _connection=connection
-            )
+        with self.panel_state.database.read_transaction():
+            active = self.panel_state.active_feature_panel(manifest.profile.market_profile_id)
             if active is None:
                 raise ValueError("feature panel snapshot requires an active panel")
             required = (
@@ -803,22 +758,13 @@ class FeaturePanelSnapshotPublisher:
                     raise ValueError("feature panel under the cross-section rule has no ranges")
                 availability = self.panel_state.panel_availability_rows(
                     cross_sections=cross_sections,
-                    catalog_hash=str(active["catalog_hash"]),
+                    catalogs=(str(active["catalog_hash"]), *origin_catalogs(partition_origins)),
                     policy_hash=str(active["policy_hash"]),
                     start=history_start,
                     end=as_of_session,
-                    _connection=connection,
                 )
             else:
-                availability = self.panel_state.panel_availability_rows(
-                    manifest_revision=str(active["manifest_revision"]),
-                    sector_revision=str(active["sector_revision"]),
-                    catalog_hash=str(active["catalog_hash"]),
-                    policy_hash=str(active["policy_hash"]),
-                    start=history_start,
-                    end=as_of_session,
-                    _connection=connection,
-                )
+                raise ValueError("feature_panel.binding_rule_ended")
         active_after = self.panel_state.active_feature_panel(manifest.profile.market_profile_id)
         if active_after is None or _active_source_identity(active_after) != _active_source_identity(
             active

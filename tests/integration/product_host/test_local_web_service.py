@@ -100,6 +100,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
     format_book_change,
     format_book_weight,
 )
+from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_filename
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from tests._support.identity_fixtures import fixture_digest
@@ -3190,27 +3191,6 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         bind_factor_inputs(**bind)
     monkeypatch.setattr(owner.shutil, "copy2", copy2)
     assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
-    # The source moves after the copies were taken: the final pass refuses.
-    lifecycle = next(p for p in source.rglob("*.json") if p.parent.name == "feature-panel")
-    seal_bytes = owner.seal_bytes
-    original_bytes = lifecycle.read_bytes()
-    original_stat = lifecycle.stat()
-
-    def move_source_after_copy(target, payload, digest):
-        seal = seal_bytes(target, payload, digest)
-        if target.name == lifecycle.name and target.parent.name == lifecycle.parent.name:
-            lifecycle.write_bytes(bytes([original_bytes[0] ^ 1]) + original_bytes[1:])
-            os.utime(lifecycle, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
-        return seal
-
-    try:
-        with monkeypatch.context() as during_copy:
-            during_copy.setattr(owner, "seal_bytes", move_source_after_copy)
-            with pytest.raises(AuthoringError, match="source_changed_during_binding"):
-                bind_factor_inputs(**bind)
-    finally:
-        lifecycle.write_bytes(original_bytes)
-    assert not any((workspace / "research-inputs").iterdir())  # nothing staged is left
     # A clean binding publishes; a kept body whose bytes no longer match its
     # digest is refused by a read, and by a later binding that would reuse it.
     # Each source is confirmed by its path once per binding, staged or kept: on Windows that
@@ -3245,8 +3225,8 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         counting.setattr(owner.FileDigestTrust, "stamp", staticmethod(counted))
         binding = bind_factor_inputs(**bind)
         assert bundle.market_selection is not None
-        assert stamped.pop("market-data.duckdb", 0) == len(once), stamped
-        assert set(stamped.values()) == once, stamped
+        # Its database is its one file: its documents are bodies on the log.
+        assert stamped == dict.fromkeys(["market-data.duckdb"] * len(once), 1)
         stamped.clear()
         assert bind_factor_inputs(**bind) == binding  # kept: its first proof, confirmed once
         assert set(stamped.values()) == once, stamped
@@ -3255,14 +3235,10 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     assert enhanced.panel_parts == bundle.panel_parts
     assert not any("feature-panel/chunks" in path.as_posix() for path in staged_names)
     view = factor_input_paths(workspace, binding.binding_hash)[0]
-    kept = view / "artifacts/feature-panel/snapshot-lifecycle.json"
-    twin = source / kept.relative_to(view)
-    shared = twin.is_file() and twin.samefile(kept)
-    refusal = "lifecycle projection hash is invalid" if shared else "input_file_tampered"
+    kept = view / "market-data.duckdb"  # its documents are bodies on the log
     poisoned = kept.read_bytes()
-    changed = json.loads(poisoned)
-    changed["snapshots"] = []
-    kept.write_text(json.dumps(changed), encoding="utf-8")
+    changed = poisoned[:-1] + bytes([poisoned[-1] ^ 1])
+    kept.write_bytes(changed)
     try:
         # A body rewritten in place keeps its file's identity: the verification center's full
         # proof reads its current bytes and refuses them (FileDigestTrust.identity, EV2).
@@ -3271,7 +3247,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
         other = tmp_path / "other"
         other.mkdir()
         publish_research_workspace_manifest(other, _manifest("binding-boundaries-other"))
-        with pytest.raises(ValueError, match=refusal):
+        with pytest.raises(ValueError, match="input_file_tampered"):
             bind_factor_inputs(**{**bind, "workspace": other})
     finally:
         kept.write_bytes(poisoned)
@@ -3279,7 +3255,7 @@ def test_binding_refuses_a_corrupt_copy_a_changed_source_and_a_tampered_kept_bod
     # A body replaced by another file is a new identity: the next ordinary read proves it again
     # and refuses it.
     replacement = kept.with_name(kept.name + ".replacement")
-    replacement.write_text(json.dumps(changed), encoding="utf-8")
+    replacement.write_bytes(changed)
     os.replace(replacement, kept)
     try:
         with pytest.raises(AuthoringError, match="input_file_tampered"):
@@ -3587,25 +3563,28 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
         # Restored capacity cannot authorize a changed input. The same confirmed
         # Task remains blocked until the exact input bytes are restored too.
         source = factor_input_paths(inputs, controls["input_binding_hash"])[0]
-        held = source / "artifacts/feature-panel/snapshot-lifecycle.json"
+        held = source / "market-data.duckdb"
         saved = held.read_bytes()
         try:
             # Rewritten in place, the input keeps its file's identity: the verification center's
             # full proof reads its current bytes and refuses them (FileDigestTrust.identity, EV2).
-            held.write_bytes(b"{}")
+            with storage.outside(held):  # the Host has it open
+                held.write_bytes(b"{}")
             with (
                 full_content_proof(),
                 pytest.raises(AuthoringError, match="input_file_tampered"),
             ):
                 read_factor_bundle(inputs, controls["input_binding_hash"])
         finally:
-            held.write_bytes(saved)
+            with storage.outside(held):
+                held.write_bytes(saved)
         # Replaced by another file, the input is a new identity: the recovery's ordinary read
         # proves it again and refuses it.
         replacement = held.with_name(held.name + ".replacement")
         try:
             replacement.write_bytes(b"{}")
-            os.replace(replacement, held)
+            with storage.outside(held, replacing=True):
+                os.replace(replacement, held)
             changed = _json(live, "/api/recover", method="POST", payload=recover)
             assert changed["disposition"] == "REFUSED", changed
             assert "input_file_tampered" in changed["failure_code"], changed
@@ -3614,7 +3593,8 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
             assert still["stages"] == view["stages"]
         finally:
             replacement.write_bytes(saved)
-            os.replace(replacement, held)
+            with storage.outside(held, replacing=True):
+                os.replace(replacement, held)
         resumed = _json(live, "/api/recover", method="POST", payload=recover)
         assert resumed["resumed_task_ids"] == [task], resumed
         live.dispatcher.drain_for_tests()

@@ -703,8 +703,8 @@ _OF_A_KIND = {"VARCHAR": "'read'", "DATE": "DATE '2026-08-05'", "BIGINT": "3"} |
 
 
 def _built(connection: Any) -> dict[str, list[tuple[Any, ...]]]:
-    """What the factor builds of a store say they read, by their two receipts."""
-    names = ("feature_materialization_receipt", "panel_materialization_receipt")
+    """What the factor builds of a store say they read, by their receipt."""
+    names = ("feature_materialization_receipt",)
     return {name: connection.execute(f"SELECT * FROM {name}").fetchall() for name in names}
 
 

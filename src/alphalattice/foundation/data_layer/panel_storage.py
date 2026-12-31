@@ -29,6 +29,7 @@ from alphalattice.capabilities.domain_contracts.persistence import (
 )
 from alphalattice.capabilities.domain_contracts.spans import span
 from alphalattice.control.workspace_runtime.artifacts import (
+    PANEL_LIFECYCLES,
     ArtifactDescriptor,
     ArtifactReachabilityReport,
     ArtifactResolver,
@@ -44,7 +45,6 @@ from alphalattice.control.workspace_runtime.verified_facts import (
     file_read_stamp,
     file_value_reuse_stamp,
     verified_file_digest,
-    write_sealed_file,
 )
 from alphalattice.foundation.data_layer.arrays import write_parquet_file
 from alphalattice.foundation.data_layer.inputs import (
@@ -52,14 +52,12 @@ from alphalattice.foundation.data_layer.inputs import (
     manifest_held,
     use_kept_body,
 )
-from alphalattice.foundation.data_layer.named_files import named_files, place_file
 from alphalattice.foundation.data_layer.panel_catalog import (
     BODY_ROWS,
     CLOSURE_KIND,
     FEATURE_INPUT_KIND,
     PART_KIND,
     PART_ROWS,
-    RETENTION_KIND,
     PanelFileSeal,
     PanelStorageBinding,
     _array_seal_as,
@@ -72,6 +70,7 @@ from alphalattice.foundation.data_layer.panel_catalog import (
     require_panel_files,
     verify_panel_body,
 )
+from alphalattice.foundation.data_layer.panels import panel_files
 from alphalattice.foundation.data_layer.root import MappedBody, mapped_body
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import (
@@ -410,32 +409,6 @@ def read_panel_closure(
     if result.num_rows != row_count:
         raise ValueError("closure Parquet row count does not match its reference")
     return result
-
-
-def publish_panel_retention_receipt(
-    target: Path, serialized: bytes, *, workspace: Path, content_hash: str
-) -> None:
-    """Place the immutable retirement receipt under its existing name."""
-
-    exists = target.exists()
-    if exists and target.read_bytes() != serialized:
-        raise ValueError("storage.eviction_readback_failed")
-    digest: str | None = None
-
-    def seals() -> list[PanelFileSeal]:
-        nonlocal digest
-        proof = _panel_document_proof(RETENTION_KIND, content_hash, serialized)
-        digest = proof.body_digest
-        return [proof]
-
-    admit_workspace_panel_files(workspace, seals)
-    if exists:
-        return
-    if digest is None:
-        place_file(target, serialized)
-    else:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        write_sealed_file(target, serialized, digest=digest, published=True, durable=False)
 
 
 def admit_workspace_panel_files(
@@ -1432,9 +1405,7 @@ def panel_reachability(
                 continue
             reachable_chunks.add(str(item["chunk_hash"]))
     all_known_paths = set(manifests.values()) | set(chunks.values())
-    lifecycle_path = resolver._feature_panel_lifecycle_path()
-    if lifecycle_path.is_file():
-        all_known_paths.add(lifecycle_path)
+    all_known_paths.add(panel_root / PANEL_LIFECYCLES)
 
     def unreadable(error: OSError) -> None:
         if not isinstance(error, FileNotFoundError):
@@ -1574,7 +1545,7 @@ class PublishedPanelChunk(ArtifactDescriptor):
     writer_body_proof: tuple[str, str, str] | None = field(default=None, repr=False, compare=False)
 
 
-bind_panel_files(named_files)
+bind_panel_files(panel_files)
 
 
 class PanelArtifactResolver(ArtifactResolver):

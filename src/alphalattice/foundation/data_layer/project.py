@@ -105,6 +105,9 @@ PROJECTED: Final = (
     "input_admission",
     "input_candidate",
     "input_grant",
+    "feature_panel",
+    "feature_panel_in_use",
+    "feature_panel_snapshot",
     "operation_file",
     "list_work",
     "list_work_company",
@@ -1988,6 +1991,62 @@ def _input_grant_revoked(con: Con, e: Row, a: Attrs, text: str | None) -> None:
         ),
         "input_grant_unknown",
         "a grant was taken back that this workspace never gave",
+    )
+
+
+@on("feature_panel.built")
+def _feature_panel(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(  # one built again from the same is the same Panel, and keeps its first hour
+        "INSERT OR IGNORE INTO feature_panel VALUES (?, ?, ?, ?)",
+        (e["workspace_id"], e["subject_id"], e["seq"], e["occurred_us"]),
+    )
+
+
+@on("feature_panel.activated")
+def _feature_panel_in_use(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    con.execute(
+        "INSERT OR REPLACE INTO feature_panel_in_use VALUES (?, ?, ?, ?)",
+        (e["workspace_id"], e["subject_id"], e["seq"], e["occurred_us"]),
+    )
+
+
+@on("feature_panel.published")
+def _feature_panel_snapshot(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """One published again stands again with its files, by the hour and the binding it had."""
+    con.execute(
+        "INSERT INTO feature_panel_snapshot VALUES"
+        " (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'AVAILABLE', NULL)"
+        " ON CONFLICT (workspace_id, snapshot_hash) DO UPDATE SET"
+        " panel_binding_hash = coalesce(panel_binding_hash, excluded.panel_binding_hash),"
+        " state = excluded.state, reason = excluded.reason, moved_us = excluded.moved_us,"
+        " files = 'AVAILABLE', eviction_plan_hash = NULL",
+        (
+            *(e["workspace_id"], e["subject_id"], e["seq"], e["occurred_us"]),
+            *(a.get("panel_binding_hash"), a["panel_content_hash"], a["manifest_uri"]),
+            *(a["metadata_hash"], a.get("as_of_session"), a.get("knowledge_cutoff_us")),
+            *(a.get("temporal_identity_hash"), a["state"], a.get("reason"), e["occurred_us"]),
+        ),
+    )
+
+
+@on("feature_panel.moved", "feature_panel.files_checked")
+def _feature_panel_moved(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    if e["type"] == "feature_panel.moved":
+        sets = "state = ?, reason = ?, moved_us = ?"
+        values = (a["state"], a.get("reason"), e["occurred_us"])
+    else:
+        sets, values = (
+            "files = ?, eviction_plan_hash = ?",
+            (a["files"], a.get("eviction_plan_hash")),
+        )
+    _one(
+        con.execute(
+            f"UPDATE feature_panel_snapshot SET {sets}"
+            " WHERE workspace_id = ? AND snapshot_hash = ?",
+            (*values, e["workspace_id"], e["subject_id"]),
+        ),
+        "feature_panel_unknown",
+        "an event names a Panel this workspace never published",
     )
 
 

@@ -309,9 +309,11 @@ def test_a_working_membership_names_the_task_whose_cycle_bound_it(stopped_change
     """A cycle's working membership names the Task whose stage bound it; another writer's bind of
     the same membership on that cycle is recorded after it, never folded into the first."""
     workspace = copy_workspace(stopped_change.workspace, tmp_path / "workspace", link_parquet=True)
-    # Its record is the one thing a copy is given anew.
+    # Its record and its Panels are what a copy is given anew.
     found = stopped_change.workspace.rglob("*.parquet")
-    sample = next(one for one in found if "record" not in one.parts)
+    sample = next(
+        one for one in found if "held-state" not in one.parts and "record" not in one.parts
+    )
     assert os.path.samefile(sample, workspace / sample.relative_to(stopped_change.workspace))
     assert not os.path.samefile(
         stopped_change.workspace / "market-data.duckdb", workspace / "market-data.duckdb"

@@ -317,20 +317,6 @@
     },
     {
       "path_prefixes": [
-        "storage-governance/panel-residue-receipts"
-      ],
-      "roots": [
-        "artifacts"
-      ],
-      "semantic_role": "Publish the Data-owned receipt for operational residue after an accepted logical cutover",
-      "authority_owner": "data_layer.panel_storage.publish_panel_retention_receipt",
-      "retention_owner": "data_layer",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "WRITTEN_BY_ITS_OWNER",
-      "eviction_authority": "SEPARATE_USER_GOVERNED_PLAN_REQUIRED"
-    },
-    {
-      "path_prefixes": [
         "alpha-research/current-guardian.json"
       ],
       "roots": [
@@ -906,20 +892,6 @@
       "semantic_role": "Metadata only until the Data Task executes a Human-confirmed request",
       "authority_owner": "product_host.maintenance.WorkspaceDataChanges",
       "retention_owner": "product_host",
-      "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
-      "artifact_relationship": "WRITTEN_BY_ITS_OWNER",
-      "eviction_authority": "SEPARATE_USER_GOVERNED_PLAN_REQUIRED"
-    },
-    {
-      "path_prefixes": [
-        "feature-panel/snapshot-lifecycle.json"
-      ],
-      "roots": [
-        "artifacts"
-      ],
-      "semantic_role": "the read-side Panel snapshot lifecycle projection ArtifactResolver.publish_feature_panel_lifecycle_projection publishes",
-      "authority_owner": "workspace_runtime.ArtifactResolver",
-      "retention_owner": "workspace_runtime",
       "rebuildability": "PHYSICAL_RETENTION_REQUIRED",
       "artifact_relationship": "WRITTEN_BY_ITS_OWNER",
       "eviction_authority": "SEPARATE_USER_GOVERNED_PLAN_REQUIRED"

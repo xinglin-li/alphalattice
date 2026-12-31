@@ -483,7 +483,12 @@ def _moments_read(
     market: MarketDataRepository, days: Sequence[date], *, now_us: int, lived: Mapping[date, int]
 ) -> tuple[Builds, dict[date, tuple[int, bool]]]:
     with market.database.read_transaction(bind_relations=False) as connection:
-        made = builds(connection, now_us, published=published_hours(market.database.workspace))
+        made = builds(
+            connection,
+            now_us,
+            published=published_hours(market.database.workspace),
+            panels=world_reads.panels(market.path).begun_hours(),
+        )
     return made, moments(made, days, now_us=now_us, lived=lived)
 
 
@@ -755,7 +760,12 @@ def _factor_values(
     factor_ids = tuple(catalog.factor_ids)
     values = np.full((len(stretch), len(listings), len(factor_ids)), np.nan)
     axis = np.asarray([day for day, _ in stretch], dtype="datetime64[D]")
-    made = builds(connection, now_us, published=published_hours(feature.database.workspace))
+    made = builds(
+        connection,
+        now_us,
+        published=published_hours(feature.database.workspace),
+        panels=world_reads.panels(feature.database.path).begun_hours(),
+    )
     if not held and not made.began.size:
         return values[:0], _not_prepared()
     if held:

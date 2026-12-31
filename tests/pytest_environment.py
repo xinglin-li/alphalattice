@@ -450,6 +450,7 @@ def serve_apart(workspace: Path) -> Path:
     from tests._support import require_isolated_roots
 
     require_isolated_roots()
+    from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
     from alphalattice.control.task_control.upgrade import carry_tasks  # lazy: a served Host's only
     from alphalattice.foundation.data_layer.history import (
         carry_arrays,
@@ -457,6 +458,7 @@ def serve_apart(workspace: Path) -> Path:
         carry_research_inputs,
     )
     from tests._support.sector_tables import bring_apart
+    from tests.workspace_maintenance import kept_panels
     from tests.workspace_maintenance.registries import carry_list_updates
 
     workspace.mkdir(parents=True, exist_ok=True)
@@ -465,6 +467,8 @@ def serve_apart(workspace: Path) -> Path:
     carry_arrays(workspace, workspace)
     carry_research_inputs(workspace, workspace)
     carry_knowledge_snapshots(workspace, workspace)
+    if (named := named_workspace_id(workspace)) is not None:
+        kept_panels.lay_on(served_root(workspace), workspace, named)
     bring_apart(workspace, served_root(workspace))
     return served_root(workspace)
 

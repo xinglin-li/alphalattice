@@ -257,7 +257,8 @@ class _TakenBack(Exception):
 class _Block:
     """The admissions one `StorePort.admitting` block has made: the events its snapshot owes, the
     staging folders its commit settles, the records naming its rows that its commit publishes
-    (`StorePort.after_commit`), whether an admission's writes are under way, which a failure
+    (`StorePort.after_commit`), what its producer has the commit carry besides
+    (`StorePort.telling`), whether an admission's writes are under way, which a failure
     then rolls back with the whole block, the world lookups it holds read (`LOOKUPS`), and the
     temp tables it made for them, read again or not, which its commit drops. `keep` says whether
     it has a commit at all."""
@@ -265,6 +266,7 @@ class _Block:
     def __init__(self, *, keep: bool) -> None:
         self.keep = keep
         self.owed: list[dict[str, Any]] = []
+        self.told: dict[str, Any] | None = None
         self.result_tables: dict[str, Any] = {}
         self.result_files: dict[str, Any] = {}
         self.staging: list[str] = []
@@ -551,7 +553,11 @@ class StorePort:
             for name in sorted(block.made):
                 run(LOOKUPS[name][3]).complete()
             if block.owed:
-                info = _commit_info(block.owed, block.result_tables, block.result_files)
+                info = _commit_info(
+                    [*block.owed, *([block.told] if block.told else ())],
+                    block.result_tables,
+                    block.result_files,
+                )
                 if self._run is not None:
                     info["run"] = self._run
                 run(
@@ -571,6 +577,8 @@ class StorePort:
                 (block.owed[-1]["subject_id"],),
             )
             self._repaired = int(found[0][0])  # the repair closed every gap up to this commit
+        elif block.told:  # it admitted nothing new, so no commit carries it
+            self.log.append(block.told)
         for publish in block.published:
             publish()
 
@@ -619,6 +627,16 @@ class StorePort:
                 publish()
             else:
                 self._block.published.append(publish)
+
+    def telling(self, event: Mapping[str, Any]) -> None:
+        """Have the commit of the block that is open carry this event, which names what its rows
+        are of. It is told after the block's admissions; a start that finds the commit without it
+        tells it (`repair`)."""
+        with self._writer:
+            if self._block is None:
+                raise RuntimeError("an event is carried by the commit of a block")
+            assert self._block.told is None, "a block's commit names one thing"
+            self._block.told = dict(event)
 
     def result_receipts(
         self, requested: Mapping[str, Sequence[str]]

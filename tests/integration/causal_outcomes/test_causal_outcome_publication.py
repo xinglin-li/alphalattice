@@ -55,9 +55,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
-from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from tests._support import sector_tables
 from tests._support.identity_fixtures import fixture_digest
 from tests.researcher_methodology_surface.real_workspace import (
     HISTORY_START,
@@ -413,9 +411,6 @@ def test_a_superseded_panel_with_an_index_on_disk_is_refused_before_any_read(
         reason="not_current_active_panel",
         observed_at=OBSERVED_AT + timedelta(hours=1),
     )
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=panel_state.feature_panel_snapshot_lifecycles()
-    )
     files = sorted(path for path in Path(workspace.artifact_root).rglob("*") if path.is_file())
     with (
         patch.object(
@@ -437,9 +432,6 @@ def test_a_superseded_panel_with_an_index_on_disk_is_refused_before_any_read(
         lifecycle="QUARANTINED",
         reason="fixture",
         observed_at=OBSERVED_AT + timedelta(hours=3),
-    )
-    resolver.publish_feature_panel_lifecycle_projection(
-        snapshots=panel_state.feature_panel_snapshot_lifecycles()
     )
     with pytest.raises(ValueError, match="requires an ACTIVE Feature Panel snapshot"):
         FeaturePanelReader(resolver).listing_axis(workspace.panel_manifest_ref)
@@ -847,11 +839,13 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
     from alphalattice.foundation.market_data_ops.sources.manifest import (
         build_quality_filtered_research_manifest,
     )
+    from alphalattice.foundation.market_data_ops.storage import world_reads
     from alphalattice.investment.risk_research.surfaces.returns import (
         CausalRiskReturnReader,
         CausalRiskReturnSurfacePublisher,
     )
     from alphalattice.protocols.research_authoring.contracts import ResearchExperimentEnvelope
+    from tests._support import sector_tables
     from tests.researcher_methodology_surface.real_workspace import (
         MARKET_PROFILE_ID,
         PROFILE_PATH,
@@ -861,6 +855,9 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
 
     source = build_real_risk_workspace(tmp_path / "workspace")
     outcome_host()
+    # Built with no Host, it keeps its sectors as an earlier release did; a Host brings them over.
+    built = source.workspace / "market-data.duckdb"
+    sector_tables.bring(built, str(world_reads.workspace(built)))
     exit_day = date(2026, 8, 3)
     day = date(2026, 8, 11)
     now = datetime(2026, 8, 11, 22, tzinfo=UTC)
@@ -875,7 +872,6 @@ def test_outcomes_and_risk_keep_the_historical_members_of_a_ragged_panel(
     )
     provider = SeededWalkProvider(SYMBOLS, sessions)
     market = market_on_log(source.workspace)
-    sector_tables.bring(market.path, str(world_reads.workspace(market.path)))
     updated = CurrentUniverseMaintenance(
         store=market,
         manifest=source.manifest,

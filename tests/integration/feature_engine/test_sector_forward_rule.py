@@ -24,6 +24,7 @@ from alphalattice.capabilities.quant.sector_history import (
     sector_treatment_of,
 )
 from alphalattice.control.workspace_runtime.artifacts import ArtifactResolver
+from alphalattice.foundation.data_layer.history import workspace_on_log
 from alphalattice.foundation.feature_engine.panels.closure_artifacts import (
     PanelClosureArtifactStore,
 )
@@ -50,6 +51,7 @@ from alphalattice.foundation.market_data_ops.storage import company_sectors
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.world_reads import LATEST
 from tests._support import sector_tables
+from tests._support.history_fixtures import recording_history as recording_history
 from tests._support.identity_fixtures import fixture_digest
 from tests.feature_engine.panel_workspace import panel_machine as panel_machine
 from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
@@ -161,35 +163,23 @@ def _observations(manifest, sectors: dict[str, str]) -> tuple[dict[str, object],
     )
 
 
-def _publish_through(feature_state: FeatureStateRepository, manifest, session: date) -> None:  # type: ignore[no-untyped-def]
-    connection = feature_state._connect()
-    try:
-        connection.execute(
-            """
-            INSERT INTO active_feature_panel_binding (
-                market_profile_id, manifest_revision, sector_revision, catalog_hash,
-                spy_revision, policy_hash, panel_hash, as_of_session, activated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            [
-                manifest.profile.market_profile_id,
-                manifest.revision_sha256,
-                "s" * 64,
-                "c" * 64,
-                "y" * 64,
-                "p" * 64,
-                "h" * 64,
-                session,
-                datetime(2026, 8, 3, tzinfo=UTC),
-            ],
+def _publish_through(panel_state: PanelStateRepository, manifest, session: date) -> None:  # type: ignore[no-untyped-def]
+    made = ("sector_revision", "catalog_hash", "spy_revision", "policy_hash", "panel_hash")
+    with panel_state._panels.telling() as telling:
+        telling.activate(
+            manifest.profile.market_profile_id,
+            {
+                **dict.fromkeys(made, "made"),
+                "manifest_revision": manifest.revision_sha256,
+                "as_of_session": session,
+            },
+            datetime(2026, 8, 3, tzinfo=UTC),
         )
-    finally:
-        connection.close()
 
 
 @pytest.mark.usefixtures("panel_machine")
 def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_session(
-    tmp_path: Path,
+    tmp_path: Path, recording_history: str
 ) -> None:
     """Requirement: a refresh that reclassifies a listing after a Panel published through
     Wednesday records it from Thursday on; every session through Wednesday reads what it read."""
@@ -197,7 +187,8 @@ def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_
     manifest = acquisition_manifest()
     market = MarketDataRepository(tmp_path / "workspace")
     feature_state = FeatureStateRepository(market.database, market_data=market)
-    PanelStateRepository(market.database, market_data=market)
+    panel_state = PanelStateRepository(market.database, market_data=market)
+    workspace_on_log(market.workspace, "sectors")
     market.bootstrap(manifest)
     first = {"listing-aapl": "Technology", "listing-msft": "Technology"}
     revision, changed, _receipt, effective = feature_state.activate_sector_revision(
@@ -210,7 +201,7 @@ def test_a_planted_reclassification_is_read_forward_and_never_moves_a_published_
     assert before is not None and before.reclassifications == ()
     assert before.identity == revision
 
-    _publish_through(feature_state, manifest, WEDNESDAY)
+    _publish_through(panel_state, manifest, WEDNESDAY)
     moved = {"listing-aapl": "Technology", "listing-msft": "Communication Services"}
     later, changed, _receipt, effective = feature_state.activate_sector_revision(
         manifest=manifest,

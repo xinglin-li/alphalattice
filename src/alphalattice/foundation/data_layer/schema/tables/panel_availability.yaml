@@ -1,0 +1,177 @@
+# How much of a Panel's factor was there on a day. An Open Data Contract Standard file; `customProperties` holds
+# what the standard has no word for (world_tables.py).
+apiVersion: v3.2.0
+kind: DataContract
+id: panel_availability
+version: "1"
+status: active
+schema:
+  - name: panel_availability
+    physicalType: table
+    dataGranularityDescription: One factor on one session of a Panel, as one build measured it.
+    description: >-
+      A Panel is the table of factors a model or a strategy reads. For each factor and session it says how many of the
+      session's companies had a value, how it was trimmed and scaled, and why a factor was left out. What was measured
+      over the same companies, sectors, factors and policy is one row, whichever list or Panel it was measured for; a
+      later build that measured it otherwise adds a version. Every row is kept, by choice: ten years of a list of 500
+      companies are 133,189 rows, about 10 MB, and a trading day adds one a factor, 53 today.
+    properties:
+      - name: workspace_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 1
+        required: true
+        description: The workspace whose factor values were measured.
+        customProperties:
+          - {property: identity, value: link}
+      - name: cross_section_identity
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 2
+        required: true
+        description: The digest of the session's companies and the sector each was in.
+        customProperties:
+          - {property: identity, value: "value: the digest of the companies and the sector each was in"}
+      - name: catalog_hash
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 3
+        required: true
+        description: The digest of the factor catalog the factor was worked out under.
+        customProperties:
+          - {property: identity, value: link}
+      - name: policy_hash
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 4
+        required: true
+        description: The digest of the rules that trim and scale a factor.
+        customProperties:
+          - {property: identity, value: link}
+      - name: session_date
+        logicalType: date
+        physicalType: DATE
+        primaryKey: true
+        primaryKeyPosition: 5
+        required: true
+        description: The session it was measured on.
+        customProperties:
+          - {property: identity, value: "value: the market session it was measured on"}
+      - name: factor_id
+        logicalType: string
+        physicalType: VARCHAR
+        primaryKey: true
+        primaryKeyPosition: 6
+        required: true
+        description: The factor's name in its catalog.
+        customProperties:
+          - {property: identity, value: "value: the factor's name in its catalog"}
+      - name: universe_size
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: The companies of the session.
+        customProperties:
+          - {property: unit, value: companies}
+      - name: computed_count
+        logicalType: integer
+        physicalType: INTEGER
+        required: true
+        description: Those of them with a value.
+        customProperties:
+          - {property: unit, value: companies}
+      - name: coverage
+        logicalType: number
+        physicalType: DOUBLE
+        required: true
+        description: The share of them with a value.
+        customProperties:
+          - {property: unit, value: ratio}
+      - name: sector_counts_json
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: How many companies with a value each sector has.
+      - name: winsor_lower
+        logicalType: number
+        physicalType: DOUBLE
+        description: The value below which one was trimmed.
+        customProperties:
+          - {property: unit, value: the factor's own unit}
+      - name: winsor_upper
+        logicalType: number
+        physicalType: DOUBLE
+        description: The value above which one was trimmed.
+        customProperties:
+          - {property: unit, value: the factor's own unit}
+      - name: residual_median
+        logicalType: number
+        physicalType: DOUBLE
+        description: The median that was taken off.
+        customProperties:
+          - {property: unit, value: the factor's own unit}
+      - name: residual_mad
+        logicalType: number
+        physicalType: DOUBLE
+        description: The median absolute deviation it was divided by.
+        customProperties:
+          - {property: unit, value: the factor's own unit}
+      - name: judgement
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: "`available`, or that the factor was left out."
+      - name: reason
+        logicalType: string
+        physicalType: VARCHAR
+        description: Why it was left out.
+      - name: small_sector_warning
+        logicalType: boolean
+        physicalType: BOOLEAN
+        required: true
+        description: Whether a sector had too few companies to stand for itself.
+      - name: small_sector_names_json
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: Those sectors.
+      - name: panel_binding_hash
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The digest of what the Panel that measured it was made from.
+        customProperties:
+          - {property: identity, value: content}
+      - name: availability_hash
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The digest of the row, which the Panel's own digest is made of.
+        customProperties:
+          - {property: identity, value: content}
+      - name: materialization_receipt_hash
+        logicalType: string
+        physicalType: VARCHAR
+        required: true
+        description: The digest of the batch that measured it.
+        customProperties:
+          - {property: identity, value: content}
+      - name: measured_at
+        logicalType: timestamp
+        physicalType: TIMESTAMPTZ
+        required: true
+        description: When the build that measured it began; of two versions the later stands.
+        customProperties:
+          - {property: compared, value: false}
+    customProperties:
+      - {property: knownFrom, value: measured_at}
+      - {property: knownLagSeconds, value: 0}
+      - {property: marketClose, value: false}
+      - {property: judgedBy, value: measured_at}
+      - {property: source, value: workspace-panels}
+slaProperties:
+  - {property: retention, value: forever}
