@@ -45,7 +45,6 @@ from alphalattice.control.product_host.composition.research_experiments import (
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceModelTrainingInput,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
@@ -85,6 +84,7 @@ from alphalattice.protocols.actor_execution.bundles import (
     bundle_directory_key,
     bundle_slot,
 )
+from tests._support.goal_stores import goal_store
 
 
 @pytest.mark.parametrize("wait", [0, -1, 20.5, True, "5"])
@@ -2451,7 +2451,7 @@ class _FirstUseHost:
         self.forward: dict[str, Any] = {"status": "NO_RESEARCH_STRATEGY_INSTALLED"}
         self.forwards: list[dict[str, Any]] = []  # one per installed package, when set
         self.goals = GoalApplication(
-            GoalStore(workspace / "artifacts", "client-goal"),
+            goal_store(workspace / "artifacts", f"client-goal-{workspace.name}"),
             lambda: datetime(2026, 10, 10, tzinfo=UTC),
             lambda *_: {},
             lambda _: datetime(2026, 10, 10, tzinfo=UTC),

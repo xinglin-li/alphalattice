@@ -23,6 +23,9 @@ src/alphalattice/control/product_host/composition/research_read_scopes.py
 src/alphalattice/control/product_host/composition/review_operations.py
 src/alphalattice/control/product_host/composition/task_kinds.py
 src/alphalattice/control/product_host/composition/task_operations.py
+src/alphalattice/control/product_host/upgrades/goals_move.py
+src/alphalattice/foundation/data_layer/goal_record.py
+src/alphalattice/foundation/data_layer/private_store.py
 src/alphalattice/investment/alpha_research/scores/model_renewal.py
 src/alphalattice/investment/alpha_research/experiments/lifecycle_authoring.py
 src/alphalattice/investment/alpha_research/experiments/family_qualification.py
@@ -320,3 +323,4 @@ src/alphalattice/investment/alpha_research/experiments/development_chunk_identit
 src/alphalattice/kernel/storage/__init__.py
 src/alphalattice/kernel/storage/port.py
 src/alphalattice/kernel/egress/pace.py
+src/alphalattice/foundation/data_layer/goal_files.py

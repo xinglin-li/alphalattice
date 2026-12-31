@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import shlex
 from collections.abc import Callable, Mapping
-from contextlib import nullcontext, suppress
+from contextlib import AbstractContextManager, nullcontext, suppress
 from dataclasses import fields, replace
 from datetime import datetime
 from functools import partial
@@ -57,7 +57,6 @@ from alphalattice.control.product_host.composition.research_review_outcome impor
     _review_outcome_body as _review_outcome_body,
 )
 from alphalattice.control.product_host.composition.resource_estimates import (
-    RunMemoryRefusal,
     gate_for,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
@@ -70,6 +69,7 @@ from alphalattice.control.product_host.storage.retention import (
 )
 from alphalattice.control.task_control.registry import (
     LEDGER_REBUILT_NEXT,
+    AdmissionRefused,
     TaskNotFoundError,
     TaskQueueHeadAuthorityError,
     TaskRecordAuthorityError,
@@ -119,6 +119,7 @@ from alphalattice.interface.local_application.failure_codes import (
     typed_failures,
 )
 from alphalattice.interface.local_application.goals import (
+    Goal,
     daily_reading_limit,
     goal_delegation,
     is_first_use,
@@ -284,7 +285,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             }:
                 # A new offer can replace the pending question only after its answer settles, and
                 # a waiting agent reads the answer only once its owner has written it.
-                with self.goals.store.lock:
+                with self.goals.store.decisions.answering:
                     return self._deliver_questions(request, run(), caller)
             if request.operation == "AGENT_ANSWER_SUBMIT" and request.committee_key is not None:
                 from .host_answer_submission import answer_deadline  # lazy: a keyed agent answer
@@ -723,7 +724,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             else nullcontext()
         )
         try:
-            with held_question as current:
+            with held_question as current, self._while_open(goal, request):
                 if road_id and question_id and current is None:
                     body = refused("person_confirmation.analyst_offer_changed")
                 else:
@@ -799,6 +800,28 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 answer, goal=goal or completed, task_id=request.task_id
             )
         return answer
+
+    def _while_open(
+        self, goal: Goal | None, request: PortfolioResearchOperationRequest
+    ) -> AbstractContextManager[None]:
+        """Let this request admit a new Task only while the goal it counts toward is open, as the
+        unit that admits it finds it: a goal closed since the request came takes no work. A Task
+        admitted before goes on."""
+        if goal is None or goal.state != "OPEN":
+            return nullcontext()
+
+        def check() -> None:
+            head = self.goals.store.head(goal.goal_id)
+            if head is None or head.state != "OPEN":
+                error = ValueError("goal.closed_open_a_follow_up")
+                raise AdmissionRefused(
+                    str(error),
+                    answer=goal_refusal(error, request, attributed_goal_id=str(goal.goal_id)),
+                )
+
+        tasks = self.workspace_session.task_control_registry
+        guarded: AbstractContextManager[None] = tasks.check_new_admission(check)
+        return guarded
 
     def _execute_observed(
         self,
@@ -980,10 +1003,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 body = (
                     self.dispatcher._admit(action) if request.operation == "RECOVER" else action()
                 )
-        except RunMemoryRefusal as error:
-            if error.answer is None:
+        except AdmissionRefused as error:
+            answer: dict[str, object] | None = error.answer
+            if answer is None:
                 raise
-            return error.answer
+            return answer
         gate.plan_answered(request.operation, body)
         task_id = body.get("task_id")
         if isinstance(task_id, str):

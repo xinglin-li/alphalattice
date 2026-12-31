@@ -275,7 +275,7 @@ def question_read(
     decisions, reader = host.goals.store.decisions, REQUEST_PROVENANCE.get()
 
     def read() -> AskedQuestion | None:
-        with host.goals.store.lock:  # an answer being written is read once its owner wrote it
+        with decisions.answering:  # an answer being written is read once its owner wrote it
             found = next(iter(decisions.asked(asked_id)), None)
         return found if found is not None and host.goals.asked(found, reader) else None
 

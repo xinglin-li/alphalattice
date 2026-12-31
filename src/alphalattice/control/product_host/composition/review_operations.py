@@ -545,24 +545,19 @@ def _prepare_tryout(
     if goal is None or goal.declaration.kind != "TRYOUT" or goal.state != "OPEN":
         return refused("tryout.ranking_unreadable")
     try:
-        # HTTP requests share the Goal owner and the Host's workspace writer lease.
-        with operations.goals.store.lock:
-            current = operations.goals.store.head(goal.goal_id)
-            if current is None or current.state != "OPEN":
-                return refused("tryout.ranking_unreadable")
-            outcome = app.prepare_tryout(
-                selector,
-                dispatcher=operations.dispatcher,
-                read_ranking=lambda artifact_hash: read_tryout_ranking(
-                    operations.workspace_session.workspace,
-                    operations.workspace_manifest,
-                    goal_id=goal.goal_id,
-                    artifact_hash=artifact_hash,
-                ),
+        outcome = app.prepare_tryout(
+            selector,
+            dispatcher=operations.dispatcher,
+            read_ranking=lambda artifact_hash: read_tryout_ranking(
+                operations.workspace_session.workspace,
+                operations.workspace_manifest,
                 goal_id=goal.goal_id,
-                workspace_id=operations.workspace_manifest.workspace_id,
-                caller=caller,
-            )
+                artifact_hash=artifact_hash,
+            ),
+            goal_id=goal.goal_id,
+            workspace_id=operations.workspace_manifest.workspace_id,
+            caller=caller,
+        )
     except ValueError as error:
         code = public_failure(error, "product_host.evidence_review_failed")
         if code not in {

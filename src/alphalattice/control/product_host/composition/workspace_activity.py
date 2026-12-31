@@ -259,8 +259,6 @@ class WorkspaceActivity:
     store_failure: str | None = field(default=None, init=False)
     """The typed code of the storage failure that left this observer UNAVAILABLE."""
 
-    _keeping: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
-    """Held while an agent's event is checked against its replays and written, once."""
     _sequences: dict[tuple[str, str], int] = field(default_factory=dict, init=False, repr=False)
     _operation_spans: dict[str, Any] = field(default_factory=dict, init=False, repr=False)
     """Each entered operation's span in the history, by operation_ref, until it returns."""
@@ -1946,8 +1944,8 @@ class WorkspaceActivity:
             ValueError: The draft is refused, it is of a kind the history keeps no event for, or
                 a replayed sequence changed its content.
         """
-        reads = self._reads
-        if reads is None:
+        opened = history.opened_log()
+        if opened is None:
             raise ObservationStorageError("activity.storage_unavailable", "history not recording")
         if draft.schema_kind not in (PRODUCT_OPERATION_SCHEMA, EXTERNAL_ACTIVITY_SCHEMA, *_FACTS):
             raise ValueError("observation.payload_not_admitted")
@@ -1955,9 +1953,12 @@ class WorkspaceActivity:
         if observed_at.tzinfo is None or observed_at.utcoffset() is None:
             raise ValueError("observation clock must be timezone-aware")
         observed_at = observed_at.astimezone(UTC)
-        with self._keeping:
+        # One unit of the log: an event is checked against its replays and written once.
+        with opened[0].unit():
             if kept.schema_kind == EXTERNAL_ACTIVITY_SCHEMA:
-                existing = reads.replayed(kept.source_id, kept.source_sequence)
+                existing = LogObservations(opened[0], self.workspace_id).replayed(
+                    kept.source_id, kept.source_sequence
+                )
                 if existing is not None:
                     if _own(existing) != _own(kept):
                         raise ValueError("observation.source_sequence_collision")

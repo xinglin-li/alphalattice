@@ -192,10 +192,10 @@ def asked_at_once(
 
 
 def sentences(goal: str) -> list[str | None]:
-    """The person's sentence in each `goal.set` of a goal, in the log's order."""
+    """The person's sentence in each revision of a goal, and one given later, in the log's order."""
     held = ledger()[0].read(
         "SELECT json_extract(attrs, '$.sentence') FROM event"
-        " WHERE type = 'goal.set' AND subject_id = ? ORDER BY seq",
+        " WHERE type IN ('goal.revised', 'goal.sentence_given') AND subject_id = ? ORDER BY seq",
         (goal,),
     )
     return [said for (said,) in held]

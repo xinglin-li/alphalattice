@@ -166,6 +166,9 @@ MACHINE_TEXT: Final = frozenset(
         "company_audit.sealed",
         "company_audit.bound",
         "company_fetch.answered",
+        "goal.revised",
+        "goal.entry_recorded",
+        "update.entry_recorded",
     }
 )
 """The types whose text is never forgotten: a definition's, which replay rebuilds the registry
@@ -651,12 +654,43 @@ def _setting(con: Con, e: Row, a: Attrs, text: str | None) -> None:
 @on("goal.set")
 def _goal(con: Con, e: Row, a: Attrs, text: str | None) -> None:
     """A goal as it is opened; set again, it is the same goal. Its words of any moment are read
-    from the `goal.set` event that stood then, never from this row."""
+    from its event that stood then, a `goal.revised` or an earlier release's `goal.set`, never
+    from this row."""
     con.execute(
         "INSERT INTO goal VALUES (?, ?, ?, 'open', ?, ?, NULL, NULL)"
         " ON CONFLICT (goal_id) DO NOTHING",
         (e["subject_id"], e["workspace_id"], a["title"], a.get("deadline_us"), e["seq"]),
     )
+
+
+GOAL_WORDS: Final = "('goal.set', 'goal.revised')"
+"""The events that say a goal's title and question: `goal.set` is an earlier release's."""
+QUESTION: Final = (
+    "CASE {event}.type WHEN 'goal.revised'"
+    " THEN json_extract({text}.text, '$.declaration.objective') ELSE {text}.text END"
+)
+"""The question such an event holds in its text, by their names in a statement; NULL for none."""
+_REVISED_BEFORE: Final = (
+    "SELECT json_extract(attrs, '$.revision'), json_extract(attrs, '$.goal_hash') FROM event"
+    " WHERE type = 'goal.revised' AND workspace_id = ? AND subject_id = ? AND seq < ?"
+    " ORDER BY seq DESC LIMIT 1"
+)
+
+
+@on("goal.revised")
+def _goal_revised(con: Con, e: Row, a: Attrs, text: str | None) -> None:
+    """A goal's first revision opens it. Each names the one before it, so two that follow the same
+    one never both stand, whoever writes them."""
+    before = con.execute(_REVISED_BEFORE, (e["workspace_id"], e["subject_id"], e["seq"])).fetchone()
+    revision, parent = (0, None) if before is None else before
+    if (a["revision"], a.get("parent_hash")) != (revision + 1, parent):
+        raise _refuse(
+            "goal_revision_apart",
+            f"revision {a['revision']} of goal {e['subject_id']} does not follow the one that"
+            " stands",
+        )
+    if before is None:
+        _goal(con, e, a, text)
 
 
 @on("goal.closed")

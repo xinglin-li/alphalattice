@@ -153,7 +153,7 @@ def open_trial_ranking(workspace: Path) -> TryoutRankingRef | None:
     """The sealed ranking the workspace's trial keeps, which its review and the review's
     sources read; None in a workspace that is no trial, or before the trial has ranked."""
     manifest = read_research_workspace_manifest(workspace)
-    goals = GoalStore(workspace / "artifacts", manifest.workspace_id)
+    goals = GoalStore(workspace / "artifacts", manifest.workspace_id, manifest.data_root)
     goal = goals.tryout() if manifest.purpose == "TRYOUT" else None
     kept = None if goal is None else _kept_ranking(goals, goal.goal_id)
     if goal is None or kept is None:

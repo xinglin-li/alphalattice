@@ -29,7 +29,7 @@ STRICT_READERS = {
         "EvidenceReviewApplication",
         # Trial preparation must establish whether the exact ranking already owns a Task.
         "_run_tasks _active_refresh_task offered_installs _completed_task "
-        "_accepted_answer_delivery recovery_commands risk_lines prepare_tryout",
+        "_accepted_answer_delivery recovery_commands risk_lines _prepare_tryout",
     ),
     # Continuation chooses a retained preparation only from complete canonical authority.
     COMPOSITION + "evidence_review_resume.py": ("", "resumable_preparation"),

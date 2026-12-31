@@ -9,20 +9,29 @@ from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from threading import Event
+from types import SimpleNamespace
 from typing import Any, ClassVar
+from unittest.mock import Mock
 from uuid import UUID, uuid4
 
 import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition.goal_ends import GoalEnds
 from alphalattice.control.product_host.composition.goals import USAGE_EVENT, GoalApplication
+from alphalattice.control.product_host.composition.portfolio_operations_dispatch import (
+    PortfolioOperationsDispatch,
+)
 from alphalattice.control.product_host.publication.goals import (
-    GoalStore,
     opened_by_host,
     session_work_declaration,
 )
+from alphalattice.control.task_control.registry import (
+    AdmissionRefused,
+    DuckDbTaskControlRegistry,
+    resolve_task_control_database,
+)
+from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import (
     directions,
     earlier_works,
@@ -44,11 +53,13 @@ from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from tests._support.goal_stores import goal_store
 from tests._support.history_fixtures import FILE_ENTRY, instructed
 from tests._support.history_fixtures import recording_history as recording_history
 from tests._support.workspace_reporting import report_workspace
 from tests.alternative_evidence_desk.planted_corpus import review_store
 from tests.portfolio_strategy_lab.goal_support import DECLARATION, NOW, _submission
+from tests.workspace_task_runner.task_control_support import task_contract
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/goals.py"
 
@@ -184,7 +195,7 @@ def goals(recording_history: str, tmp_path: Path) -> GoalApplication:
     """The goals of an empty workspace whose history records."""
     workspace = report_workspace(tmp_path, workspace_id=recording_history)
     return GoalApplication(
-        GoalStore(tmp_path / "artifacts", recording_history),
+        goal_store(tmp_path / "artifacts", recording_history),
         lambda: NOW,
         lambda _request, _caller: {},
         lambda _task: NOW + timedelta(seconds=10),
@@ -201,6 +212,18 @@ def _opened(
     answer: dict[str, Any] = goals.operate(request, "EXTERNAL_AUTOMATION", who)
     assert answer["status"] == "GOAL_SAVED"
     return answer
+
+
+def _opening(goal: str) -> tuple[dict[str, Any], str]:
+    """What the goal's first revision says beside its own bytes, and the question it asks."""
+    opened = history.opened_log()
+    assert opened is not None
+    [(attrs, text)] = opened[0].read(
+        "SELECT e.attrs, x.text FROM event e JOIN event_text x USING (seq) WHERE"
+        " e.type = 'goal.revised' AND e.subject_id = ? AND json_extract(e.attrs, '$.revision') = 1",
+        (goal,),
+    )
+    return json.loads(attrs), json.loads(text)["declaration"]["objective"]
 
 
 def _event(goal: str, kind: str) -> tuple[dict[str, Any], str]:
@@ -238,7 +261,7 @@ def test_an_opening_keeps_the_persons_sentence_and_who_opened_it(
             _opened(goals, who, from_step=unknown)
     opened = _opened(goals, who, person_sentence=SENTENCE, from_step=step)
 
-    said, objective = _event(opened["goal_id"], "goal.set")
+    said, objective = _opening(opened["goal_id"])
     assert (said["sentence"], objective) == (SENTENCE, DECLARATION["objective"])
     assert (said["host"], said["step"]) == (who.vendor, step)
     assert said["asks"] == ["considered", "taught"] == list(opened["end_asks"])
@@ -322,7 +345,7 @@ def test_a_goal_the_host_opened_owes_nothing_more(goals: GoalApplication) -> Non
     """A Session's first request opened it, and no person asked for it in words."""
     opened = _opened(goals, declared=session_work_declaration("EXPERIMENT_RUN", "claude-code"))
 
-    said, _objective = _event(opened["goal_id"], "goal.set")
+    said, _objective = _opening(opened["goal_id"])
     assert "asks" not in said and "sentence" not in said and "end_asks" not in opened
 
 
@@ -382,8 +405,8 @@ def test_a_dropped_goal_keeps_why(goals: GoalApplication, reviewed: bool) -> Non
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
-@pytest.mark.parametrize("road", ["ordinary", "observer-first", "observer-first-abandon"])
-def test_an_end_names_the_model_the_session_itself_reported(goals, monkeypatch, road):
+@pytest.mark.parametrize("road", ["submitted", "abandoned"])
+def test_an_end_names_the_model_the_session_itself_reported(goals, road):
     """Both closing roads take the latest reading of the session that submitted the end."""
     opened = _opened(goals, declared=PLAIN)
     goal = UUID(opened["goal_id"])
@@ -393,17 +416,7 @@ def test_an_end_names_the_model_the_session_itself_reported(goals, monkeypatch, 
         goals.store.attribute(goal, lead | reading)
     assert (goals.session_model(CLAUDE), goals.session_model(CODEX)) == ("newer", None)
 
-    if road != "ordinary":
-        saved = goal_history.saved
-
-        def read_before_submitter(prior, ended, caller, beside=None):
-            if ended.goal_id == goal and ended.state != "OPEN":
-                GoalEnds(goals.store).read()
-            return saved(prior, ended, caller, beside)
-
-        monkeypatch.setattr(goal_history, "saved", read_before_submitter)
-
-    if road == "observer-first":
+    if road == "submitted":
         assert _submitted(goals, opened)["status"] == "COMPLETE"
     else:
         request = Request(operation="GOAL_ABANDON", goal_id=goal, change_reason="Asked twice.")
@@ -492,7 +505,7 @@ def test_a_research_opens_on_the_earlier_works_near_it(goals: GoalApplication) -
         {"lesson": "Calm names lag in a rally.", "state": "unverified"}
     ]
     assert earlier["detail"].startswith(worded("goal.earlier.said")), "that they are no evidence"
-    kept = _event(opened["goal_id"], "goal.set")[0]["handed"]
+    kept = _opening(opened["goal_id"])[0]["handed"]
     assert [one[-8:] for one in kept] == list(works), "by their whole ids"
     assert repeated["status"] == "REUSED_EXACT"
     assert [one["id"] for one in repeated["earlier"]["works"]] == list(works)
@@ -756,7 +769,7 @@ def test_an_opening_names_on_its_event_the_works_its_answer_shows(
 
     opened = _opened(goals, declared=PLAIN | {"title": "Do calm names lead now?"})
 
-    earlier, event = opened["earlier"], _event(opened["goal_id"], "goal.set")[0]
+    earlier, event = opened["earlier"], _opening(opened["goal_id"])[0]
     if failing == "search":
         assert (earlier["works"], event.get("handed")) == ([], None)
         assert earlier["detail"] == worded("goal.earlier.search_failed")
@@ -793,114 +806,74 @@ def _submitted(goals: GoalApplication, opened: dict[str, Any], **more: Any) -> d
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
-@pytest.mark.parametrize(
-    ("road", "with_direction"),
-    [("abandon", False), ("submit", False), ("submit", True), ("restart", True)],
-    ids=["abandon", "submit", "answer", "restart"],
-)
-def test_a_goal_can_end_before_the_log_has_seen_it(
-    goals: GoalApplication, monkeypatch: pytest.MonkeyPatch, road: str, with_direction: bool
+@pytest.mark.parametrize("road", ["submitted", "abandoned"])
+@pytest.mark.parametrize("stop", ["_teach", "_close"])
+def test_a_host_that_stops_in_a_goals_end_leaves_it_open_and_nothing_said(
+    goals: GoalApplication, monkeypatch: pytest.MonkeyPatch, road: str, stop: str
 ) -> None:
-    from sqlite3 import IntegrityError
-
-    def end(command):
-        try:
-            return command()
-        except IntegrityError as error:
-            pytest.fail(f"Goal end failed the log's integrity check: {error}")
-
-    with monkeypatch.context() as unlogged:
-        unlogged.setattr(goal_history, "opened", lambda *_: None)
-        named = _keep("Prefer simple rules.") if with_direction else []
-        opened = _opened(goals, declared=PLAIN)
-    goal = opened["goal_id"]
+    """The last revision, what it taught, the answers to the person's directions and the end stand
+    together or not at all, and the same request sent again ends it."""
+    (direction,) = _keep("Prefer simple rules.")
+    opened = _opened(goals, declared=PLAIN)
+    goal = UUID(opened["goal_id"])
     held = history.opened_log()
     assert held is not None
     log, workspace = held
-    assert log.read("SELECT 1 FROM goal WHERE goal_id = ?", (goal,)) == []
 
-    if road == "abandon":
-        request = Request(
-            operation="GOAL_ABANDON", goal_id=UUID(goal), change_reason="The list is wrong."
-        )
-        end(lambda: goals.operate(request, "EXTERNAL_AUTOMATION", CLAUDE))
-        assert goals.store.head(UUID(goal)).state == "ABANDONED"
-        assert _event(goal, "goal.closed")[0]["state"] == "dropped"
-        return
+    def end() -> dict[str, Any]:
+        if road == "submitted":
+            followed = [{"direction": direction.id, "followed": True}]
+            return _submitted(goals, opened, directions=followed)
+        gone = Request(operation="GOAL_ABANDON", goal_id=goal, change_reason="Asked twice.")
+        return dict(goals.operate(gone, "EXTERNAL_AUTOMATION", CLAUDE))
 
-    wanted = [{"direction": one.id, "followed": True} for one in named]
-    if road == "restart":
-        atomic_write = goals.store.content.atomic_write
+    def said() -> list[Any]:
+        return log.read("SELECT type FROM event WHERE subject_id = ? ORDER BY seq", (str(goal),))
 
-        def stop_at_head(path, *args, **kwargs):
-            if path.parent.name == "heads":
-                raise RuntimeError("Stopped before publishing the head")
-            atomic_write(path, *args, **kwargs)
+    before = said()
+    with monkeypatch.context() as stopped:
+        stopped.setattr(goal_history, stop, Mock(side_effect=RuntimeError("the Host stopped")))
+        with pytest.raises(RuntimeError, match="the Host stopped"):
+            end()
+    assert goals.store.head(goal).goal_hash == opened["goal_hash"]
+    assert said() == before and directions.answers(log, str(goal)) == ()
+    history.release_history()
+    history.open_history(workspace, "test", goals.workspace)
+    held = history.opened_log()
+    assert held is not None
+    log = held[0]
 
-        with monkeypatch.context() as stopped:
-            stopped.setattr(goals.store.content, "atomic_write", stop_at_head)
-            draft = dict(wanted[0], followed=False, why="The first attempt went another way.")
-            with pytest.raises(RuntimeError, match="Stopped before publishing the head"):
-                end(lambda: _submitted(goals, opened, directions=[draft]))
-        history.release_history()
-        history.open_history(workspace, "test", goals.workspace)
-        held = history.opened_log()
-        assert held is not None
-        log = held[0]
-        assert goals.store.head(UUID(goal)).state == "OPEN"
-        assert directions.answers(log, goal) == ()
+    end()
 
-    assert end(lambda: _submitted(goals, opened, directions=wanted))["status"] == "COMPLETE"
-    assert _event(goal, "goal.closed")[0]["state"] == "done"
-    assert [row[0] for row in log.read("SELECT state FROM goal WHERE goal_id = ?", (goal,))] == [
-        "done"
-    ]
-    assert [(one.id, one.followed) for one in directions.answers(log, goal)] == [
-        (one.id, True) for one in named
-    ]
+    assert goals.store.head(goal).state == ("COMPLETE" if road == "submitted" else "ABANDONED")
+    closed = "done" if road == "submitted" else "dropped"
+    assert _event(str(goal), "goal.closed")[0]["state"] == closed
+    answered = [(one.id, one.followed) for one in directions.answers(log, str(goal))]
+    assert answered == ([(direction.id, True)] if road == "submitted" else [])
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
-@pytest.mark.parametrize("private_field", ["title", "objective"])
-def test_an_unlogged_private_goal_records_its_end_after_host_restart(
-    goals: GoalApplication, monkeypatch: pytest.MonkeyPatch, private_field: str
+@pytest.mark.parametrize("field", ["title", "objective"])
+def test_a_goal_that_holds_a_key_is_refused_by_the_name_of_its_field(
+    goals: GoalApplication, field: str
 ) -> None:
+    """Before anything is written, and the refusal never says the key; naming where it is kept
+    opens the goal."""
     secret = "Use sk-" + "a" * 24
-    with monkeypatch.context() as unlogged:
-        unlogged.setattr(goal_history, "opened", lambda *_: None)
-        (direction,) = _keep("Prefer simple rules.")
-        opened = _opened(goals, declared=PLAIN | {private_field: secret})
-    goal = opened["goal_id"]
     held = history.opened_log()
     assert held is not None
-    log, workspace = held
-    assert log.read("SELECT 1 FROM goal WHERE goal_id = ?", (goal,)) == []
 
-    def stop_after_publication(*_args, **_kwargs):
-        raise RuntimeError("Host stopped after publishing the head")
+    with pytest.raises(ValueError, match=rf"^goal\.credential_refused:declaration\.{field}$") as no:
+        _opened(goals, declared=PLAIN | {field: secret})
 
-    with monkeypatch.context() as interrupted:
-        interrupted.setattr(goal_history, "saved", stop_after_publication)
-        with pytest.raises(RuntimeError, match="Host stopped after publishing the head"):
-            _submitted(goals, opened, directions=[{"direction": direction.id, "followed": True}])
-    assert goals.store.head(UUID(goal)).state == "COMPLETE"
-    assert directions.answers(log, goal) == ()
-    history.release_history()
-    history.open_history(workspace, "test", goals.workspace)
-    GoalEnds(goals.store).read()
-
-    held = history.opened_log()
-    assert held is not None
-    assert [
-        row[0] for row in held[0].read("SELECT state FROM goal WHERE goal_id = ?", (goal,))
-    ] == ["done"]
-    words, objective = _event(goal, "goal.set")
-    assert words["title"] == "Goal details withheld"
-    assert objective is None
-    assert _event(goal, "goal.closed")[0]["state"] == "done"
-    assert [(one.id, one.followed) for one in directions.answers(held[0], goal)] == [
-        (direction.id, True)
-    ]
+    assert secret not in str(no.value)
+    assert goals.store.goal_ids() == ()
+    said = (
+        "SELECT 1 FROM event LEFT JOIN event_text USING (seq)"
+        " WHERE instr(attrs || ifnull(text, ''), ?)"
+    )
+    assert held[0].read(said, (secret,)) == []
+    assert _opened(goals, declared=PLAIN | {field: "Use the key kept in ORDERS_KEY."})["goal_id"]
 
 
 @pytest.mark.proves("composition.a_research_opens_on_the_persons_directions")
@@ -972,7 +945,7 @@ def test_an_end_names_a_direction_by_its_whole_id_where_the_short_one_names_two(
 
 
 @pytest.mark.proves("composition.a_research_opens_on_the_persons_directions")
-@pytest.mark.parametrize("road", ["ordinary", "restart", "competing"])
+@pytest.mark.parametrize("road", ["ordinary", "competing"])
 def test_an_end_answers_for_each_direction_it_was_handed(
     goals: GoalApplication, monkeypatch: pytest.MonkeyPatch, road: str
 ) -> None:
@@ -1007,62 +980,20 @@ def test_an_end_answers_for_each_direction_it_was_handed(
         )
     why = "The list holds no small company."
     against = {"direction": small.id, "followed": False, "why": why}
-    if road == "restart":
+    if road == "competing":  # the other review ends it after this one read it and before it writes
+        deciding, won = goals.store.deciding, []
 
-        def stopped(*_args, **_kwargs):
-            raise RuntimeError("Host stopped before recording the end")
+        def later_than_the_other() -> Any:
+            if not won:
+                won.append(None)
+                won[0] = _submitted(goals, opened, directions=[followed, against])
+            return deciding()
 
-        with monkeypatch.context() as unpublished:
-            atomic_write = goals.store.content.atomic_write
-
-            def stop_at_head(path, *args, **kwargs):
-                if path.parent.name == "heads":
-                    stopped()
-                atomic_write(path, *args, **kwargs)
-
-            unpublished.setattr(goals.store.content, "atomic_write", stop_at_head)
-            with pytest.raises(RuntimeError, match="Host stopped before recording the end"):
-                _submitted(
-                    goals, opened, directions=[followed, against | {"why": "An earlier try."}]
-                )
-        assert goals.store.head(UUID(opened["goal_id"])).state == "OPEN"
-        GoalEnds(goals.store).read()
-        assert directions.answers(held[0], opened["goal_id"]) == ()
-        with monkeypatch.context() as interrupted:
-            interrupted.setattr(goal_history, "saved", stopped)
-            with pytest.raises(RuntimeError, match="Host stopped before recording the end"):
-                _submitted(goals, opened, directions=[followed, against])
-        head = goals.store.head(UUID(opened["goal_id"]))
-        assert head.state == "COMPLETE"
-        assert directions.answers(held[0], opened["goal_id"]) == ()
-        history.release_history()
-        history.open_history(held[1], "test", goals.workspace)
-        held = history.opened_log()
-        assert held is not None
-        GoalEnds(goals.store).read()
-        sealed = {"status": head.state, "goal_hash": head.goal_hash, "report": {}}
-    elif road == "competing":
-        publish = goals.store.publish
-        winning: Any = None
-
-        def interleave(value, expected, **kwargs):
-            nonlocal winning
-            if winning is None:
-                winning = (value, expected, kwargs)
-                with pytest.raises(ValueError, match=r"goal\.revision_conflict_read_latest"):
-                    _submitted(
-                        goals,
-                        opened,
-                        summary="The other review.",
-                        directions=[followed, against | {"why": "The other review's answer."}],
-                    )
-                return goals.store.head(value.goal_id)
-            winner, base, admission = winning
-            publish(winner, base, **admission)
-            return publish(value, expected, **kwargs)
-
-        monkeypatch.setattr(goals.store, "publish", interleave)
-        sealed = _submitted(goals, opened, directions=[followed, against])
+        monkeypatch.setattr(goals.store, "deciding", later_than_the_other)
+        late = [followed, against | {"why": "The other review's answer."}]
+        with pytest.raises(ValueError, match=r"goal\.revision_conflict_read_latest"):
+            _submitted(goals, opened, summary="The other review.", directions=late)
+        (sealed,) = won
     else:
         sealed = _submitted(goals, opened, directions=[followed, against])
 
@@ -1091,3 +1022,46 @@ def test_an_end_answers_for_each_direction_it_was_handed(
     shared = json.dumps(sealed["report"], ensure_ascii=False)
     for private in (*WISHES, why, small.id[-8:], calm.id[-8:]):
         assert private not in goal and private not in shared
+
+
+@pytest.mark.proves("composition.a_closed_goal_takes_no_task")
+def test_a_goal_closed_before_its_task_is_admitted_takes_none_and_one_admitted_goes_on(tmp_path):
+    """The request found the goal open; the unit that admits its Task finds it closed. The Task
+    admitted before is answered again, still in its queue."""
+    store = goal_store(tmp_path / "artifacts")
+    goals = GoalApplication(
+        store,
+        lambda: NOW,
+        lambda *_: {},
+        lambda _: NOW,
+        lambda _: None,
+        workspace=report_workspace(tmp_path),
+    )
+    opened = goals.operate(Request(operation="GOAL_OPEN", goal_declaration=DECLARATION), "HUMAN")
+    goal = store.head(UUID(str(opened["goal_id"])))
+    assert goal is not None
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(tmp_path), gate=WorkspaceMutationGate()
+    )
+    host = SimpleNamespace(
+        goals=goals, workspace_session=SimpleNamespace(task_control_registry=registry)
+    )
+    request = Request(operation="CRO_REVIEW")
+
+    def admitted(salt: str) -> Any:
+        envelope, task_goal, plan = task_contract(salt=salt)
+        with PortfolioOperationsDispatch._while_open(host, goal, request):
+            return registry.admit(
+                input_envelope=envelope, goal=task_goal, plan=plan, observed_at=NOW
+            ).record
+
+    before = admitted("before")
+    abandon = Request(operation="GOAL_ABANDON", goal_id=goal.goal_id, change_reason="Enough.")
+    goals.operate(abandon, "HUMAN")
+
+    with pytest.raises(AdmissionRefused) as refused:
+        admitted("after")
+
+    assert refused.value.answer["failure_code"] == "goal.closed_open_a_follow_up"
+    assert admitted("before") == before == registry.task(before.task_id)
+    assert [one.task_id for one in registry.tasks()] == [before.task_id]

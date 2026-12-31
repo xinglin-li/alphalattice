@@ -114,7 +114,7 @@ def _ended(app: GoalApplication, goal: str, *steps: str) -> None:
     held |= {"state": "COMPLETE", "submission": came, "completion": checked}
     held |= {"revision": head.revision + 1, "parent_hash": head.goal_hash}
     closed = app.store.publish(Goal.seal(**held), head.goal_hash)
-    goal_history.closed(closed)
+    goal_history.saved(head, closed, "agent")
 
 
 def test_two_open_works_are_named_the_last_worked_first_and_none_is_bound(

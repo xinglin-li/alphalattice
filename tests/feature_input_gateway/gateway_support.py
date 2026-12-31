@@ -122,10 +122,10 @@ RULE_WORKSPACE = "retention"
 def rule_goals(workspace):
     """The goals of a workspace `rule_retention_confirmations` delegated to its rule."""
     from alphalattice.control.product_host.composition.goals import GoalApplication
-    from alphalattice.control.product_host.publication.goals import GoalStore
+    from tests._support.goal_stores import goal_store
 
     return GoalApplication(
-        GoalStore(workspace / "artifacts", RULE_WORKSPACE),
+        goal_store(workspace / "artifacts", RULE_WORKSPACE),
         lambda: NOW,
         lambda *_: {},
         lambda _: NOW,

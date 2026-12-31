@@ -207,7 +207,8 @@ class Floor:
     """One update's floor as its goal's ledger holds it."""
 
     goal_id: UUID
-    seed: str = field(repr=False)
+    seed: str | None = field(repr=False)
+    """None in a workspace restored from a backup, which carries no member's key."""
     opened: dict[str, Any]
     messages: list[dict[str, Any]]
     filed: frozenset[str]
@@ -305,8 +306,14 @@ def settled(floor: Floor, now: datetime) -> bool:
     return floor.stage(now) == "DEBATE" and (done or floor.discussion_over(now))
 
 
-def member_key(seed: str, thread: str, role: str) -> str:
-    """A member's key on one thread: it admits that member's messages there and nowhere else."""
+def member_key(seed: str | None, thread: str, role: str) -> str:
+    """A member's key on one thread: it admits that member's messages there and nowhere else.
+
+    Raises:
+        ValueError: The thread was restored without its seed, so nobody can speak on it again.
+    """
+    if seed is None:
+        raise ValueError("committee.restored_without_keys")
     return integrity_hmac_sha256(bytes.fromhex(seed), f"{thread}:{role}".encode())[:32]
 
 
@@ -774,7 +781,8 @@ def member_goal(
         floor = floor_of(store, thread) if held is None else None
         opened = floor is not None and floor.stage(now) != "CLOSED"
         return opened, goal if opened else held
-    keys = [member_key(kept["seed"], thread, role).encode() for role in roles]
+    seed = kept.get("seed")  # none on a restored thread, whose own answer says so
+    keys = [member_key(seed, thread, role).encode() for role in roles if seed is not None]
     key = request.committee_key
     admitted = key is not None and any(hmac.compare_digest(key.encode(), k) for k in keys)
     return True, goal if admitted else held
@@ -802,7 +810,7 @@ def thread_of(store: GoalStore, thread: str) -> Floor | None:
     }
     return Floor(
         UUID(held["goal_id"]),
-        held["seed"],
+        held.get("seed"),
         found[0],
         found[1:],
         frozenset(rows),
@@ -912,22 +920,29 @@ def open_floor(
         opened.update(shown)
         if below := (shown.get("agenda") or {}).get("below"):
             opened["below_findings"] = below_findings(points, below, evidence, held)
-    with store.lock:
-        if one_pass:
-            for told in store.attributed(goal_id):
-                existing = told.get("committee_open")
-                if isinstance(existing, Mapping) and existing.get("one_pass") is True:
-                    floor = floor_of(store, str(existing["update_task_id"]))
-                    if floor is None:
-                        raise ValueError("committee.not_open")
-                    return floor
-        kept = store.committee(task, goal_id)
-        assert kept is not None
+    if one_pass and (floor := _trial_floor(store, goal_id)) is not None:
+        return floor
+    kept = store.place_committee(task, goal_id)
+    with store.deciding():
+        if one_pass and (floor := _trial_floor(store, goal_id)) is not None:
+            return floor
         if floor_of(store, task) is None:
             store.attribute(UUID(kept["goal_id"]), {"committee_open": opened})
         floor = floor_of(store, task)
     assert floor is not None
     return floor
+
+
+def _trial_floor(store: GoalStore, goal_id: UUID) -> Floor | None:
+    """The one floor a five-minute trial has, once it is open."""
+    for kept in store.attributed(goal_id):
+        existing = kept.get("committee_open")
+        if isinstance(existing, Mapping) and existing.get("one_pass") is True:
+            floor = floor_of(store, str(existing["update_task_id"]))
+            if floor is None:
+                raise ValueError("committee.not_open")
+            return floor
+    return None
 
 
 def operate(
@@ -1284,7 +1299,7 @@ def submit(
     provenance: RequestProvenance | None = None,
 ) -> str:
     """Take a keyed message by the round rules; an identical keyed replay keeps its author."""
-    with store.lock:
+    with store.deciding():
         floor = floor_of(store, task)
         if floor is None:
             raise ValueError("committee.not_open")
@@ -1667,7 +1682,7 @@ def _elsewhere(
     """Where a request naming no open committee goes: the one open floor its member's key
     admits, the same request filled with that update; else each open floor's read."""
     floors = [floor_of(store, task) for task in store.committee_tasks()]
-    open_ = [f for f in floors if f is not None and f.stage(now) != "CLOSED"]
+    open_ = [f for f in floors if f is not None and f.seed and f.stage(now) != "CLOSED"]
     role, key, message = request.committee_role, request.committee_key, request.committee_message
     admitting = [f for f in open_ if role is not None and f.admits(role, key)]
     tasks = [str(f.opened["update_task_id"]) for f in open_]
@@ -2025,7 +2040,7 @@ def member_of(store: GoalStore, claims: Sequence[Mapping[str, Any]]) -> dict[str
         and its messages (``reference``); None for no proof, or for keys of more than one card.
     """
     seen = [[c.get(k) for k in ("key", "thread", "reference", "role", "spoke")] for c in claims]
-    digest = canonical_hash([str(store.content.root), seen])
+    digest = canonical_hash([str(store.workspace), seen])
     if digest not in _PROOFS:
         if len(_PROOFS) > 1024:
             _PROOFS.clear()
@@ -2043,7 +2058,7 @@ def _proof(store: GoalStore, claims: Sequence[Mapping[str, Any]]) -> dict[str, s
             floors[thread] = thread_of(store, thread)
         floor = floors[thread]
         role = claim.get("role") or (floor.opened.get("role") if floor is not None else None)
-        if floor is None or role not in {*ROLES[1:], *REVIEWERS}:
+        if floor is None or floor.seed is None or role not in {*ROLES[1:], *REVIEWERS}:
             continue
         own = blake3_digest(floor.key(str(role)).encode())
         if hmac.compare_digest(own, str(claim.get("key"))):
@@ -3057,9 +3072,8 @@ def review_route(
         # A reader whose session may only read can write no answer file. A bundle already routed
         # keeps the way it gives.
         reads_only = getattr(REQUEST_PROVENANCE.get(), "reads_only", False)
-        with store.lock:
-            held = store.committee(thread, UUID(goal), route=BY_TOOL if reads_only else None) or {}
-        key = member_key(held["seed"], thread, role)
+        held = store.place_committee(thread, UUID(goal), route=BY_TOOL if reads_only else None)
+        key = member_key(held.get("seed"), thread, role)
         if held.get("route") == BY_TOOL:
             return _tool_route(role, folder, key, said)
         submit += ["--key", key]
@@ -3102,7 +3116,7 @@ def issued(store: GoalStore, body: dict[str, Any], now: datetime, file: Any) -> 
     if role not in REVIEWERS or not isinstance(reference, str) or provenance is None:
         return body
     thread = thread_id(reference)
-    with store.lock:
+    with store.deciding():
         held = store.committee(thread)
         if held is None or thread_of(store, thread) is not None:
             return body
@@ -3115,7 +3129,7 @@ def issued(store: GoalStore, body: dict[str, Any], now: datetime, file: Any) -> 
         }
         opened |= {"role": role, "session": [provenance.vendor, provenance.session]}
         store.attribute(UUID(held["goal_id"]), {"committee_open": opened})
-        floor = Floor(UUID(held["goal_id"]), held["seed"], opened, [], frozenset())
+        floor = Floor(UUID(held["goal_id"]), held.get("seed"), opened, [], frozenset())
         text = f"{'Analyst' if role == 'ANALYST' else role} bundle issued."  # its Task: the thread
         _append(store, floor, now, role="PM", kind="ISSUE", text=text, references=[reference])
     with suppress(ValueError, OSError):

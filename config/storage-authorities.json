@@ -336,14 +336,13 @@
     },
     {
       "tables": [
-        "goal_direction_pending",
-        "goal_end_pending"
+        "private"
       ],
-      "database": "log",
-      "semantic_role": "private direction answers and closing session facts for one candidate Goal revision before publication",
+      "database": "the data root's private.sqlite",
+      "semantic_role": "what the Host keeps and never shows: the seeds that committee members' keys come from, and the texts of an earlier release that hold a key",
       "generation_model": "SINGLE_CURRENT",
-      "authority_owner": "data_layer.directions",
-      "retention_owner": "data_layer.directions; replaced by the next attempt and removed when the published Goal end is recorded",
+      "authority_owner": "data_layer.private_store",
+      "retention_owner": "data_layer.private_store; removed with the workspace it is of",
       "rebuildability": "SOURCE_OR_DURABLE_EVIDENCE_REQUIRED",
       "artifact_relationship": "NONE"
     },

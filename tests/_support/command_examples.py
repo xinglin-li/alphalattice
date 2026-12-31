@@ -227,8 +227,8 @@ def _seed_record(live: LocalPortfolioWebSession) -> None:
         submitted_by="HUMAN",
         change_reason="Opened.",
     )
-    record = live.operations.goals.store.publish(record, None)
-    goal_history.opened(record, "HUMAN")
+    by = goal_history.actor_of("HUMAN")
+    live.operations.goals.store.publish(record, None, actor=by)
 
 
 @contextmanager

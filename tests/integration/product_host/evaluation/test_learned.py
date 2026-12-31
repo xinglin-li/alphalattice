@@ -79,7 +79,7 @@ def test_what_is_asked_beside_a_list_is_read_at_the_lists_place(
     _reviewed(worked, "Later", "Costs decide it.")
     listed = _read(worked)
     lesson, place = listed["rows"][1]["id"], str(listed["at"])
-    later = ("goal", worked.goal("Last", **ENDED))
+    later = ("goal", worked.goal("Last"))
     history.record_finding(lesson, "fails", later, "Not after costs.", "claude")
     before = str(_read(worked)["at"])
     history.record("goal.closed", later, {"state": "done", "outcome": "ACHIEVED"})

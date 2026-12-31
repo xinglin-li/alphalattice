@@ -1606,7 +1606,7 @@ Lists everything done in the workspace, the last moved first and a page at a tim
   - `--cursor` — Where a list reads on: the `next_cursor` its previous page answered.
   - `--limit` — How many entries one page reads, 1 to 50. from 1 to 50
   - `--kind` — Only the entries of this kind. one of research, backtest, factor, day
-  - `--state` — Only the entries that stand so; `open` is a goal nobody closed and nothing works on, and `reading` one of an earlier release whose end the Host has not read yet. one of running, open, reading, finished, stopped, dropped, unreadable
+  - `--state` — Only the entries that stand so; `open` is a goal nobody closed and nothing works on. one of running, open, finished, stopped, dropped
   - `--words` — Only the entries whose id, title, question, conclusion or lesson holds each of these words.
 
 - Use it — Find saved research entries before opening a specific record.

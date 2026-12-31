@@ -14,9 +14,11 @@ SOURCE = Path(__file__).resolve().parents[2] / "src/alphalattice"
 # share DuckDB's one unfinished execute result on a connection.
 SQLITE_MODULE_READERS = {
     "control/data_platform/maintenance/registry.py": {"connection"},
+    "control/product_host/upgrades/goals_move.py": {"writing.connection"},
     "control/task_control/runner.py": {"conn"},
     "foundation/data_layer/carried_record.py": {"con", "self.con"},
     "foundation/data_layer/experiences.py": {"con"},
+    "foundation/data_layer/goal_record.py": {"self.connection"},
     "foundation/data_layer/history_entries.py": {"con"},
     "foundation/data_layer/history_file_research.py": {"con"},
     "foundation/data_layer/history_file_results.py": {"con"},
@@ -30,7 +32,9 @@ SQLITE_MODULE_READERS = {
     "foundation/data_layer/knowledge.py": {"con"},
     "foundation/data_layer/list_updates.py": {"connection", "log"},
     "foundation/data_layer/log.py": {"con", "found", "last", "self._con", "source", "writer"},
+    "foundation/data_layer/private_store.py": {"connection"},
     "foundation/data_layer/project.py": {"con", "home"},
+    "interface/local_application/goal_history.py": {"con"},
     "interface/local_application/project_instructions.py": {"con"},
     "kernel/door/decisions.py": {"connection"},
 }

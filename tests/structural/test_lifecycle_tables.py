@@ -159,7 +159,7 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "an evidence refresh still owed; evidence Tasks never defer, and a cancelling one is not",
     (
         "control/product_host/composition/evidence_review_application.py",
-        "EvidenceReviewApplication.prepare_tryout",
+        "EvidenceReviewApplication._prepare_tryout",
         "QUEUED,RUNNING",
     ): "the Goal's retained preparation is in flight only while queued or running; in every "
     "other state its recorded Task still owns the trial's review",

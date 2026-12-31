@@ -3,6 +3,8 @@ store.
 
 machine/log.sqlite      the event log and every table projected from it (schema/log.sql), with
                         the seed registry and the knowledge store's sources, chunks and embeddings
+machine/private.sqlite  what no read shows and no backup carries (`private_store`), made at its
+                        first use
 machine/catalog.sqlite  the DuckLake catalog (schema/catalog.sql), made at its first use by the
                         store (`catalog`), using the installed extension wheels when the data
                         extra is present; nothing is ever fetched

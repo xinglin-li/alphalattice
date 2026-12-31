@@ -651,7 +651,7 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
         if document.subject.get("input_channel") in committee.CHANNELS:
             # Only the committee's own floor files on its channel (`_file_floor`).
             return refused("activity.event_channel_reserved")
-        with self.workspace_session.mutation_gate.hold(), self.goals.store.lock:
+        with self.workspace_session.mutation_gate.hold(), self.goals.store.deciding():
             return self._file_declared_event(observer, document, accepted_receipt=accepted_receipt)
 
     def file_usage(
@@ -667,8 +667,8 @@ class PortfolioOperationsSettings(_PortfolioOperationsCore):
         observer = self.observer
         if observer is None:
             return [refused("activity.storage_unavailable")] * len(documents)
-        # The same-store RLock keeps a goal taken meanwhile from changing what an event falls to.
-        with self.workspace_session.mutation_gate.hold(), self.goals.store.lock:
+        # In one unit, no goal taken meanwhile changes what an event falls to.
+        with self.workspace_session.mutation_gate.hold(), self.goals.store.deciding():
             if not stands():
                 return [refused("native_bridge.event_scope_invalid")] * len(documents)
             token = REQUEST_PROVENANCE.set(provenance)

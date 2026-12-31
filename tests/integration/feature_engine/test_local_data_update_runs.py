@@ -59,6 +59,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.kernel import storage
 from alphalattice.kernel.identity import blake3_filename
 from tests._support import development_universe, sufficient_universe
+from tests._support.goal_stores import damaged
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import BOOK
 from tests._support.storage_place_checks import assert_storage_places_known
@@ -1110,18 +1111,17 @@ def test_a_sessions_data_update_has_its_isolated_move_decided_by_the_rule_once(
         if kind == "daily" and symbol == paying[0]
     ]
     assert any((b - a).days > 400 for a, b in payer_calls[1:]), payer_calls
-    # A damaged Goal record is named beside the rule's decisions, never a crash of the read.
-    for ledger in decided_in:
-        folder = workspace / "artifacts" / "product-host" / "goals" / "attribution" / str(ledger)
-        (folder / "99999999.json").write_text("{", encoding="utf-8")
+    # A damaged record is named beside the rule's decisions, never a crash of the read.
     with boot(at) as live:
-        damaged = _json(live, "/api/workspace/data-issues")["decided_by_rule"]
-    assert {row["failure_code"] for row in damaged["unreadable_goals"]} == {
+        for ledger in decided_in:
+            damaged(ledger, "{", entry=0)
+        read = _json(live, "/api/workspace/data-issues")["decided_by_rule"]
+    assert {row["failure_code"] for row in read["unreadable_goals"]} == {
         "goal.attribution_invalid"
-    }, damaged
-    assert [row["option_id"] for row in damaged["decided"]] == [
+    }, read
+    assert [row["option_id"] for row in read["decided"]] == [
         "retain_isolated_raw_move_with_caveat"
-    ], damaged
+    ], read
 
 
 @pytest.mark.private_data  # it updates its copy's market data

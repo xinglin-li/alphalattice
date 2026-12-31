@@ -1125,7 +1125,6 @@ class LocalPortfolioWebSession:
         self.operations.go_on_behind()
         self.operations.supervisor.start()
         self.forward_prewarm.start()
-        self.operations.goal_ends.start()
         self.operations.work_notes.start()
         # Older renderer versions are refreshed after the full Host starts serving.
         render_in_background()
@@ -1448,7 +1447,6 @@ class LocalPortfolioWebSession:
             self.operations.supervisor.stop()
             quiet = self.operations.stop_file_scrub(remaining()) and quiet
             quiet = self.operations.stop_first_use_packs(remaining()) and quiet
-            quiet = self.operations.goal_ends.close(remaining()) and quiet
             quiet = self.operations.work_notes.close(remaining()) and quiet
             for behind in (self.operations._years_behind, self.operations._reported_figures):
                 quiet = (behind is None or behind.close(remaining())) and quiet

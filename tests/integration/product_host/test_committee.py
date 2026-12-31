@@ -86,6 +86,7 @@ from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
 from alphalattice.foundation.data_layer import history as data_history
+from alphalattice.foundation.data_layer import private_store
 from alphalattice.foundation.feature_engine.runtime import strategy_days
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.storage.market_moments import MarketAt
@@ -149,8 +150,10 @@ from alphalattice.protocols.actor_execution.bundles import (
 from alphalattice.protocols.research_authoring.contracts import AuthoringError
 from devtools.evaluation.committee import _expected_suggestions, fact_findings, thread_findings
 from tests._support.committee_fixtures import committee_readback
+from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.listed_company import BY_LISTING, CHINESE, ENGLISH, ROWS, reviewer
+from tests._support.old_goal_folder import OldGoals, on_the_log
 from tests._support.person_report import disputes_shown, label
 from tests._support.workspace_reporting import assert_tryout_page, report_workspace
 from tests.portfolio_strategy_lab.local_web_support import _manifest, _resolved, _Resolver
@@ -708,12 +711,17 @@ def _trial_floor_inputs() -> tuple[dict[str, Any], dict[str, Any]]:
 
 
 def _floor(
-    tmp_path: Path, readback: dict[str, Any], *, host: str = "claude-code", one_pass: bool = False
+    tmp_path: Path,
+    readback: dict[str, Any],
+    *,
+    host: str = "claude-code",
+    one_pass: bool = False,
+    workspace: str = "workspace",
 ) -> tuple[GoalStore, list[datetime]]:
     """A floor opened in a research goal's ledger, the clock the test moves."""
     now = [NOW]
     app = GoalApplication(
-        GoalStore(tmp_path, "workspace"),
+        goal_store(tmp_path, workspace),
         lambda: now[0],
         lambda *_: {},
         lambda _: now[0],
@@ -772,6 +780,64 @@ def _say(
         now[0],
         provenance=RequestProvenance(session="s-1" if role == "PM" else f"child-{role.lower()}"),
     )
+
+
+@pytest.mark.proves("product_host.a_committee_open_at_the_upgrade_goes_on")
+def test_a_floor_open_at_the_upgrade_goes_on_with_its_members_keys(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """An earlier release opened the floor and briefed its members. After the move each speaks with
+    the key it has, on the same update, after what was said before."""
+    with data_history.own_root(tmp_path / "the data of before"):
+        store, now = _floor(tmp_path / "before", readback)
+        _say(store, now, "ALPHA", "STANCE")
+        floor, head = committee.floor_of(store, TASK), store.head(UUID(int=7))
+        assert floor is not None and head is not None
+        keys = {role: floor.key(role) for role in ("RISK", "PM")}
+        entries, placed = store.attributed(UUID(int=7)), store.committee(TASK)
+        assert placed is not None
+    workspace = tmp_path / "after"
+    goal_store(workspace / "artifacts", "workspace")
+    old = OldGoals(workspace / "artifacts")
+    old.revise(head)
+    old.enter(UUID(int=7), *entries)
+    old.place(TASK, placed)
+
+    after = on_the_log(workspace, "workspace")
+    for role, key in keys.items():
+        _say(after, now, role, "STANCE", key)
+
+    went_on = committee.floor_of(after, TASK)
+    assert went_on is not None and went_on.opened == floor.opened
+    assert [m["role"] for m in went_on.messages] == ["ALPHA", "RISK", "PM"]
+
+
+@pytest.mark.proves("product_host.a_committee_restored_without_its_keys_ends_by_name")
+def test_a_floor_restored_without_its_keys_is_read_and_takes_no_message(
+    tmp_path: Path, readback: dict[str, Any]
+) -> None:
+    """No backup has the seed. What was said is still read, a member with its old key is refused by
+    name, opening the floor again makes no other seed, and it closes at its own time."""
+    store, now = _floor(tmp_path, readback)
+    floor = committee.floor_of(store, TASK)
+    assert floor is not None
+    key = floor.key("RISK")
+    _say(store, now, "ALPHA", "STANCE")
+    root = data_history.data_root()
+    private_store.forget(root, "workspace")
+    restored = goal_store(tmp_path, "workspace")
+
+    with pytest.raises(ValueError, match=r"^committee\.restored_without_keys$"):
+        _say(restored, now, "RISK", "STANCE", key)
+    committee.open_floor(
+        restored, UUID(int=7), readback, EVIDENCE, session=("claude-code", "s-1"), now=now[0]
+    )
+
+    assert private_store.kept(root, "workspace", private_store.SEED, TASK) is None
+    kept = committee.floor_of(restored, TASK)
+    assert kept is not None and [m["role"] for m in kept.messages] == ["ALPHA"]
+    now[0] = datetime.fromisoformat(kept.opened["closes_at"])
+    assert _read(restored, now, None, 0)["stage"] == "CLOSED"
 
 
 def _operate_as(
@@ -1699,7 +1765,9 @@ def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
     from alphalattice.interface.local_application import client, native_setup, request_offers
     from alphalattice.interface.local_application.cli_contract import entry
 
-    store, clock = _floor(tmp_path, readback)
+    data_root, workspace = tmp_path / "machine data", tmp_path / "O\u2019Brien Research"
+    with data_history.own_root(data_root):  # the log its Host serves the workspace from
+        store, clock = _floor(tmp_path, readback)
     now = clock[0]
     quoting = "powershell" if os.name == "nt" else "posix"
     monkeypatch.setattr(request_offers, "environment", lambda: {"ALPHALATTICE_SHELL": quoting})
@@ -1742,7 +1810,6 @@ def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
         assert Path(bash).is_file()
     project = Path(__file__).resolve().parents[3]
     role_cards = project / ".claude" / "agents"
-    data_root, workspace = tmp_path / "machine data", tmp_path / "O\u2019Brien Research"
     elsewhere = tmp_path / "fresh shell"
     workspace.mkdir()
     elsewhere.mkdir()
@@ -3579,7 +3646,7 @@ def test_only_the_leads_superseded_refusal_is_offered_its_published_committee(
             produced=lambda task, name: (task, name) == (UUID(TASK), "p" * 64)
         ),
         goals=SimpleNamespace(
-            store=GoalStore(tmp_path, "workspace"),
+            store=goal_store(tmp_path, "workspace"),
             clock=lambda: NOW,
             first_use=lambda: None,
             attributed_goal=lambda _: open_goal[0],
@@ -4352,7 +4419,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     # A floor opened on a published review offers the report that carries it.
     reviewed = {**readback, "review_standing": {"status": "REVIEWED"}}
     reviewed["review_standing"]["review_publication_hash"] = "c" * 64
-    store, now = _floor(tmp_path / "reviewed", reviewed)
+    store, now = _floor(tmp_path / "reviewed", reviewed, workspace="reviewed")
     assert _read(store, now, None, 0)["delivery"]["review_publication_hash"] == "c" * 64
     assert delivered["commentary"] == said
     assert delivered["sections"]["positions"]["value"] == {

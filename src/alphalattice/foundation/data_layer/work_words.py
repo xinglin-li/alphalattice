@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Final, Literal, NamedTuple, cast, get_args
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.log import HostLog, define_in
+from alphalattice.foundation.data_layer.project import GOAL_WORDS
 
 if TYPE_CHECKING:
     import sqlite3
@@ -47,7 +48,7 @@ _STANDING: Final = (
     " json_extract(j.attrs, '$.word'), x.text, j.occurred_us,"
     f" (SELECT min(t.occurred_us) FROM event t WHERE t.type = '{TOLD}'"
     " AND t.subject_id = j.subject_id AND json_extract(t.attrs, '$.word') = j.event_id),"
-    " (SELECT g.subject_id FROM event g WHERE g.type = 'goal.set' AND g.seq > j.seq"
+    f" (SELECT g.subject_id FROM event g WHERE g.type IN {GOAL_WORDS} AND g.seq > j.seq"
     " AND +g.workspace_id = j.workspace_id"
     " AND json_extract(g.attrs, '$.parent') = j.subject_id ORDER BY g.seq LIMIT 1)"
     " FROM event j LEFT JOIN event_text x ON x.seq = j.seq"

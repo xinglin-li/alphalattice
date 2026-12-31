@@ -100,6 +100,7 @@ def _without_last(manifest, dropped: int):
 @contextmanager
 def _opened(root: Path, actor: str) -> Iterator[SimpleNamespace]:
     """A workspace's session and its data-issue owners, with the rule's authority for the rule."""
+    rule_goals(root)  # one id for the folder, before anything is recorded under it
     with WorkspaceApplicationSession.acquire(root) as session:
         market = MarketDataRepository(session.workspace)
         panel = PanelStateRepository(market.database, market_data=market)

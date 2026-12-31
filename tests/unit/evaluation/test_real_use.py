@@ -402,30 +402,32 @@ def test_a_days_report_inputs_hold_its_tasks_and_words(tmp_path):
         pytest.param(None, "17:20", "review", False, id="floor-open"),
     ],
 )
+@pytest.mark.parametrize("home", ["the-log", "an-earlier-releases-folder"])
 def test_delivery_proof_reads_a_closed_floor_and_text_backed_operations(
-    tmp_path, verdict_seq, deadline, floor_review, closed
+    tmp_path, home, verdict_seq, deadline, floor_review, closed
 ):
     workspace = tmp_path / "workspace"
+    workspace.mkdir()
     goal = str(UUID(int=1))
-    floor = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
-    floor.mkdir(parents=True)
     (workspace / "research-workspace.json").write_text(
         json.dumps({"workspace_id": "research", "data_root": str(tmp_path / "data")})
     )
     selector = dict(
         update_task_id="dated", update_publication_hash="positions", position_basis="held"
     )
-    (floor / "00000000.json").write_text(
-        json.dumps(
-            {
-                "committee_open": {
-                    "selector": selector,
-                    "review": {"review_publication_hash": floor_review},
-                    "closes_at": f"2026-12-08T{deadline}:00Z",
-                }
+    opened = json.dumps(
+        {
+            "committee_open": {
+                "selector": selector,
+                "review": {"review_publication_hash": floor_review},
+                "closes_at": f"2026-12-08T{deadline}:00Z",
             }
-        )
+        }
     )
+    if home != "the-log":
+        floor = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
+        floor.mkdir(parents=True)
+        (floor / "00000000.json").write_text(opened)
     log = tmp_path / "data" / "machine" / "log.sqlite"
     log.parent.mkdir(parents=True)
     requested = datetime(2026, 12, 8, 17, 1, tzinfo=UTC)
@@ -461,6 +463,9 @@ def test_delivery_proof_reads_a_closed_floor_and_text_backed_operations(
     )
 
     def execute(sql, _params):
+        if "goal.entry_recorded" in sql:
+            assert home == "the-log"
+            return [(opened,)]
         rows = [
             (stamp + 4, "research", None, "product.operation", *delivery, 4, 2, *request),
             (stamp + 5, "research", None, "product.operation", *daily, 5, None, None, None),

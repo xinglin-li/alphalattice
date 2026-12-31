@@ -256,7 +256,7 @@ def read_work_counts(
         return refused("experience.history_unavailable")
     log, workspace = opened
     page = works_held(log, workspace, told=False)
-    stood = {one.subject: stands(one, host.goal_ends) for one in page.entries}
+    stood = {one.subject: stands(one) for one in page.entries}
     ended = sorted(
         (
             (one.ended_us or one.moved_us, one)  # nobody closes the work of a session's own

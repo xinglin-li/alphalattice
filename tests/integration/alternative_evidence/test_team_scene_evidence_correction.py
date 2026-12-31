@@ -1180,7 +1180,7 @@ def _a_correction_cut_short_is_completed_once(host, monkeypatch, *, filed: bool)
     assert said[1]["reply_to"] == said[0]["id"]
     assert said[0]["intended_reference"] == said[1]["correction_reference"]
     if not filed:  # an unfiled correction intent cannot become an acceptance of another record
-        from threading import RLock
+        from contextlib import nullcontext
         from types import SimpleNamespace
 
         from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -1205,7 +1205,7 @@ def _a_correction_cut_short_is_completed_once(host, monkeypatch, *, filed: bool)
             return "new-answer"
 
         committee_answer.file_answer(
-            SimpleNamespace(lock=RLock()),
+            SimpleNamespace(deciding=nullcontext),
             mock_floor,
             ("ANALYST", "bundle", invalid),
             {"status": "ACCEPTED", "answer_reference": "other"},

@@ -3,7 +3,7 @@ it: what every page that names a work or counts them asks first."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Final
 
 from alphalattice.control.product_host.composition.task_kinds import PORTFOLIO_UPDATE_TASK_KIND
 from alphalattice.control.product_host.publication.goals import opened_by_host
@@ -38,18 +38,6 @@ _TASK_ENDS: Final = frozenset({"SUCCEEDED", "CANCELLED"})
 _QUIET_US: Final = DEFAULT_IDLE_TIMEOUT_SECONDS * 1_000_000
 """How long after its last move a goal with no Task running is still worked on: as long as this
 Host waits for more work before it stops."""
-
-
-class Ends(Protocol):
-    """What a Host knows of the goals' own records it has read."""
-
-    def waits(self, goal_id: str) -> bool:
-        """Whether this goal's own record is still to be read."""
-        ...
-
-    def refused(self, goal_id: str) -> str | None:
-        """Why this goal's own record cannot be read, by its code; None where it can."""
-        ...
 
 
 def is_listed(title: str | None, did: bool) -> bool:
@@ -89,15 +77,8 @@ def delivered(day: EntryTask | None) -> bool:
     return day.kind != PORTFOLIO_UPDATE_TASK_KIND
 
 
-def stands(entry: Entry, ends: Ends | None) -> tuple[str, str | None, str | None]:
-    """How an entry stands, and, where it stopped, was dropped or cannot be read, the code and the
-    words of why. A goal whose own record this Host has not read yet is never said to have
-    ended or to go on."""
-    if entry.source == "goal" and entry.state is None and ends is not None:
-        if (lost := ends.refused(entry.subject)) is not None:
-            return "unreadable", *why_of(lost)
-        if ends.waits(entry.subject):
-            return "reading", None, None
+def stands(entry: Entry) -> tuple[str, str | None, str | None]:
+    """How an entry stands, and, where it stopped or was dropped, the code and the words of why."""
     standing = _STANDING[entry.state or "running"]
     if standing == "running" and entry.task and entry.task.lifecycle in _HELD_UP:
         standing = "stopped"
@@ -130,7 +111,6 @@ def why_of(code: str | None) -> tuple[str | None, str | None]:
 
 
 __all__ = [
-    "Ends",
     "delivered",
     "goals_listed",
     "is_listed",

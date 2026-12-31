@@ -13,7 +13,6 @@ import pytest
 
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.workspace_activity import WorkspaceActivity
-from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
 from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application import cli, client
@@ -33,6 +32,7 @@ from alphalattice.interface.local_application.native_setup import declare_projec
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
 )
+from tests._support.goal_stores import goal_store
 
 pytestmark = pytest.mark.usefixtures("native_host_services")
 
@@ -79,7 +79,7 @@ def lead_scene(request, tmp_path, monkeypatch, recording_history):
         clock=lambda: AT,
     )
     goals = GoalApplication(
-        GoalStore(workspace / "artifacts", "synthetic-lead-usage"),
+        goal_store(workspace / "artifacts", "synthetic-lead-usage"),
         lambda: AT,
         lambda request, _: (  # taking a goal reads its tries; it has none
             {}

@@ -102,7 +102,7 @@ def file_intent(
     """The member's answer on its thread before its correction's record is filed, naming it."""
     role, _reference, answer = member
     own = {"author_session": floor.author_session} if floor.author_session else {}
-    with store.lock:
+    with store.deciding():
         pending = unfinished_answer(floor, member)
         if pending is not None and pending[1] == reference:
             return  # the same filing, tried again
@@ -147,7 +147,7 @@ def file_answer(
         "session_id": session[1],
         "author": speaker(floor, own | {"role": role}),
     }
-    with store.lock:
+    with store.deciding():
         if accepted(floor) is not None:
             return  # the accepted answer read again: its receipt, said once
         pending = unfinished_answer(floor, member)

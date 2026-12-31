@@ -92,7 +92,8 @@
     "artifacts/data-operations/execution-outcomes/receipts",
     "artifacts/data-operations/execution-outcomes/method-bindings",
     "artifacts/data-operations/execution-outcomes/policy-holdout-releases",
-    "artifacts/data-operations/execution-outcomes/policy-holdout-releases/by-claim"
+    "artifacts/data-operations/execution-outcomes/policy-holdout-releases/by-claim",
+    "artifacts/product-host/goals/"
   ],
   "backup_bytes_per_second": {
     "machine": 169000000,

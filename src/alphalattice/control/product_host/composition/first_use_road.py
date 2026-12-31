@@ -20,6 +20,7 @@ from uuid import UUID
 from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     record_research_workspace,
+    recorded_data_root,
     recorded_research_workspace,
     workspace_in_project,
 )
@@ -196,7 +197,9 @@ def _first_use(workspace: Path) -> ProjectFirstUse | None:
         manifest = read_research_workspace_manifest(workspace)
         if manifest.purpose == "TRYOUT":
             return None
-        goal = GoalStore(workspace / "artifacts", manifest.workspace_id).first_use()
+        goal = GoalStore(
+            workspace / "artifacts", manifest.workspace_id, manifest.data_root
+        ).first_use()
     except (ResearchWorkspaceError, ValueError, OSError):
         return None  # not a workspace, or one this read cannot open: never this road's
     if goal is None or goal.state == "ABANDONED":
@@ -207,6 +210,16 @@ def _first_use(workspace: Path) -> ProjectFirstUse | None:
     if goal.state == "COMPLETE":
         return ProjectFirstUse(workspace, goal, active[0]) if active else None
     return ProjectFirstUse(workspace, goal, None)
+
+
+def _out_of_reach(project: Path | None) -> Path | None:
+    """The workspace the project's record names, where the data root its goals are on is gone."""
+    try:
+        recorded = None if project is None else recorded_research_workspace(project)
+        root = None if recorded is None else recorded_data_root(recorded)
+    except ValueError:
+        return None
+    return recorded if root is not None and not Path(root).is_dir() else None
 
 
 def project_first_use(selected: Path, opened: Path | None = None) -> ProjectFirstUse | None:
@@ -283,12 +296,16 @@ def serve_road(selected: Path, *, opened: Path | None = None) -> dict[str, Any] 
 
     A first use still open answers `status` UNFINISHED with its `workspace` and next commands:
     the serve goes on there when `selected` is new, and a held start of that workspace itself
-    reads the same answer. None otherwise.
+    reads the same answer. So does the workspace the project's record names where its data root,
+    which holds its goals, is gone: going on there refuses that root by name. None otherwise.
     """
     found = project_first_use(selected, opened)
+    new = not (selected.resolve() / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file()
+    if found is None and new and (kept := _out_of_reach(_project(selected, opened))) is not None:
+        return {"status": "UNFINISHED", "workspace": str(kept)}
     selected = selected.resolve()
     if found is not None and found.package is None:
-        if (selected / RESEARCH_WORKSPACE_MANIFEST_NAME).is_file():
+        if not new:
             # An existing workspace is served as named; only its own first use is told of.
             found = _first_use(selected) if opened is not None else None
         if found is None:

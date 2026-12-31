@@ -37,6 +37,7 @@ from alphalattice.kernel.identity import blake3_filename
 from alphalattice.oversight.chief_risk_officer.decision import book_evidence
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
 from tests._support.altered_files import altered
+from tests._support.goal_stores import damaged
 from tests._support.identity_fixtures import fixture_digest
 from tests.alternative_evidence_desk.planted_corpus import _NOW, review_store
 from tests.integration.portfolio_strategy_lab.test_updated_recommendation_review import (
@@ -431,15 +432,14 @@ def test_a_days_damaged_committee_record_refuses_on_the_page(own_day):
     assert (
         _home(own_day)["review"] == "COMMITTEE_OPEN" and _review_pages(own_day)["committee"]["open"]
     )
-    records = (store.content.root / "attribution" / str(goal)).glob("*.json")
-    [record] = [path for path in records if b"committee_open" in path.read_bytes()]
-    record.write_bytes(record.read_bytes()[: record.stat().st_size // 2])
+    [place] = [n for n, one in enumerate(store.attributed(goal)) if "committee_open" in one]
+    damaged(goal, '{"committee_open": {', entry=place)
     try:
         for page in (_home, _review_pages):
             with pytest.raises(ValueError, match=r"goal\.attribution_invalid"):
                 page(own_day)
     finally:
-        record.unlink()  # the day the other cases share is again one no committee saw
+        damaged(goal, "{}", entry=place)  # the shared day is again one no committee saw
 
 
 @pytest.mark.proves("product_host.a_page_opens_a_day_from_its_published_files")

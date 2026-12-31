@@ -1573,7 +1573,21 @@ class EvidenceReviewApplication:
         workspace_id: str,
         caller: str,
     ) -> ReviewOutcome:
-        """Admit a trial's one unit from its exact retained ranking."""
+        """Admit a trial's one unit from its exact retained ranking, one request at a time."""
+        with self._answer_turn({"tryout_goal_id": str(goal_id)}):
+            return self._prepare_tryout(
+                selector, dispatcher, read_ranking, goal_id, workspace_id, caller
+            )
+
+    def _prepare_tryout(
+        self,
+        selector: TryoutSelector,
+        dispatcher: LocalBackgroundDispatcher,
+        read_ranking: Callable[[str], Any],
+        goal_id: UUID,
+        workspace_id: str,
+        caller: str,
+    ) -> ReviewOutcome:
         ranking = read_ranking(selector.tryout_ranking_hash)
         if (
             ranking.artifact_hash != selector.tryout_ranking_hash

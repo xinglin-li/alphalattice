@@ -550,15 +550,15 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         """File the floor's revealed messages, not yet filed, as rows of its goal's conversation
         on the Host's own channel (`committee.CHANNEL`), which a client's event never takes.
 
-        A wait's read takes the gate only when a row is due; the floor is read again under the
-        lock, so two filings never file one message twice.
+        A wait's read takes the gate only when a row is due; the floor is read again in the
+        unit that files it, so two filings never file one message twice.
         """
         from . import committee  # lazy: this operation reads the committee
 
         floor, observer = committee.thread_of(self.goals.store, task), self.observer
         if observer is None or floor is None or not committee.unfiled(floor, now):
             return
-        with self.workspace_session.mutation_gate.hold(), self.goals.store.lock:
+        with self.workspace_session.mutation_gate.hold(), self.goals.store.deciding():
             floor = committee.thread_of(self.goals.store, task)
             rows = [] if floor is None else committee.unfiled(floor, now)
             if floor is None or not rows:

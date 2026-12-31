@@ -24,7 +24,7 @@ const LiveRecord = (() => {
   }
   /* What was asked, in the asker's words, or in the Host's where a session asked it by itself; a day says what it is for. */
   const askedOf = (x) => x.asked ? x.asked : x.kind === 'day' ? say('day_asked', {name: titleOf(x)}) : '';
-  const OUTCOMES = {ACHIEVED: 'seen', PARTLY_ACHIEVED: 'short', NOT_ACHIEVED: 'none'}, HALTED = {running: 'running', open: 'waiting', reading: 'waiting', dropped: 'none'}, UNENDED = new Set(['running', 'open']);
+  const OUTCOMES = {ACHIEVED: 'seen', PARTLY_ACHIEVED: 'short', NOT_ACHIEVED: 'none'}, HALTED = {running: 'running', open: 'waiting', dropped: 'none'}, UNENDED = new Set(['running', 'open']);
   const reviewed = (day) => day.unreadable ? Board.state('stopped', word('state.unreadable')) : day.waits ? Board.state('waiting', t('workbench.page.today_review_unfinished')) : day.watched ? Board.state('watch', t('workbench.page.overview_risks', {n: count(day.watched)})) : day.verdict ? Board.state('seen', say('day_clear')) : Board.state('none', t('workbench.page.review_none'));
   /* How it ended: tests by their verdict, a day by what its review found, any other as its report answered. */
   const judged = (kind) => Board.state(kind, t('workbench.page.judged_' + kind)), REVIEW_PASSED = /^(review_)?passed/;
@@ -117,7 +117,7 @@ const LiveRecord = (() => {
       {key: 'work', word: say('work'), say: nameOf},
       {key: 'came', word: word('conclusion'), width: 'said', say: (x) => came(x, told[x.update])},
       {key: 'steps', word: steps('label'), width: 'date', least: 2, say: (x) => ofGoal(x, walked, (one) => under(html`<span class="num">${count(one.steps)}</span>`, one.lost ? `${steps('lost')} ${count(one.lost)}` : ''))},
-      {key: 'when', word: say('when'), width: 'date', say: (x) => under(UNENDED.has(x.state) || x.state === 'reading' ? '' : aged(x.finished_at || x.moved_at), x.source === 'goal' && !(x.id in walked) ? '' : tookOf(x, walked[x.id]?.paused_seconds))},
+      {key: 'when', word: say('when'), width: 'date', say: (x) => under(UNENDED.has(x.state) ? '' : aged(x.finished_at || x.moved_at), x.source === 'goal' && !(x.id in walked) ? '' : tookOf(x, walked[x.id]?.paused_seconds))},
     ].filter(({key}) => key !== 'steps' || !rows || seen.some((x) => x.source === 'goal'));
     const all = counts && Object.values(counts).reduce((n, held) => n + held, 0), kinds = Board.choose(say('kind'), 'record-kind', S.kind, [['', Researches.say('all'), all], ...KINDS.map((kind) => [kind, word('kind.' + kind), counts?.[kind]])]);
     const state = picker('recordState', [['', say('any_state')], ...STATES.map((x) => [x, word('state.' + x)])].map(([value, title]) => ({value, title})), {action: 'record-state', selected: S.state, label: Researches.say('ended')});
@@ -131,7 +131,7 @@ const LiveRecord = (() => {
     if (S.under !== question) { S.under = question; DataTable.restart(list); }
     const {first: {value, error}, rows} = turned(asked, list), at = DataTable.at(list), told = Researches.told(rows.slice(at * PAGE, (at + 1) * PAGE)).days;
     if (error && !value) return unread(error);
-    return DataTable.render(list, {label: say('work'), rows: value ? rows : null, total: value?.total, unit: say('unit'), plain: true, key: keyOf, open, before: (x) => Board.tile('work', x.kind), under: beneath(rows.slice(at * PAGE, (at + 1) * PAGE)), empty: html`<p class="page-none">${t('workbench.page.team_no_works')}</p>`, columns: [{key: 'work', word: say('work'), say: nameOf}, {key: 'came', word: word('conclusion'), width: 'said', say: (x) => came(x, told[x.update])}, ...(asked.version ? [] : [{key: 'version', word: t('workbench.page.team_version'), width: 'date', least: 1, say: (x) => x.versions.length ? x.versions.map(numbered).join(I18N.zh ? '\u3001' : ', ') : html`<span class="hint" data-tip="${t('workbench.page.team_unsure')}" tabindex="0">\u2013</span>`}]), {key: 'when', word: say('when'), width: 'date', say: (x) => UNENDED.has(x.state) || x.state === 'reading' ? '' : aged(x.finished_at || x.moved_at)}]});
+    return DataTable.render(list, {label: say('work'), rows: value ? rows : null, total: value?.total, unit: say('unit'), plain: true, key: keyOf, open, before: (x) => Board.tile('work', x.kind), under: beneath(rows.slice(at * PAGE, (at + 1) * PAGE)), empty: html`<p class="page-none">${t('workbench.page.team_no_works')}</p>`, columns: [{key: 'work', word: say('work'), say: nameOf}, {key: 'came', word: word('conclusion'), width: 'said', say: (x) => came(x, told[x.update])}, ...(asked.version ? [] : [{key: 'version', word: t('workbench.page.team_version'), width: 'date', least: 1, say: (x) => x.versions.length ? x.versions.map(numbered).join(I18N.zh ? '\u3001' : ', ') : html`<span class="hint" data-tip="${t('workbench.page.team_unsure')}" tabindex="0">\u2013</span>`}]), {key: 'when', word: say('when'), width: 'date', say: (x) => UNENDED.has(x.state) ? '' : aged(x.finished_at || x.moved_at)}]});
   }
   /* One quiet line beside the filters: how the works stand, how many tests they made, and what was lost on the way where every goal
    * of the workspace is on screen. */
@@ -141,7 +141,7 @@ const LiveRecord = (() => {
     const stood = value?.states, tests = tried && sum(tried, (x) => x.strategy_tests);
     if (error || !stood) return '';
     return [
-      ...['finished', 'running', ...STATES.slice(1, -1), 'reading', 'unreadable'].filter((state) => stood[state]).map((state) => `${word('state.' + state)} ${count(stood[state])}`),
+      ...['finished', 'running', ...STATES.slice(1, -1)].filter((state) => stood[state]).map((state) => `${word('state.' + state)} ${count(stood[state])}`),
       tests ? Researches.tally(tests, sum(tried, (x) => x.strategy_tests_passed_today)) : '',
       lost.length ? `${steps('lost')} ${count(sum(lost, (x) => x.lost))} (${durationText(1000 * sum(lost, (x) => x.lost_seconds))})` : '',
     ].filter(Boolean).join(' \u00b7 ');

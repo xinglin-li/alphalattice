@@ -790,8 +790,8 @@ class RecordRow(_Answer):
     """The first lesson of its current review; null where none was written."""
     state: str
     """`running` (a Task of it runs, or it moved in the last 15 minutes), `open` (nobody closed it
-    and nothing works on it), `reading` (its own record is still to be read after an upgrade),
-    `finished`, `stopped`, `dropped` or `unreadable`."""
+    and nothing works on it), `finished`, `stopped` or `dropped`; and `unreadable` for one opened by
+    its id whose own record is damaged or missing."""
     reason: str | None
     """Why it stopped, was dropped or cannot be read, in words."""
     reason_code: str | None

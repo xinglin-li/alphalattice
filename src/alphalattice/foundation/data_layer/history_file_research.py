@@ -32,10 +32,11 @@ from alphalattice.foundation.data_layer.log import HostLog
 
 _OPEN: Final = frozenset({"registered", "running"})
 _QUESTION: Final = (
-    "SELECT json_extract(e.attrs, '$.title'), x.text, o.recorded_us"
+    "SELECT json_extract(e.attrs, '$.title'),"
+    f" {project.QUESTION.format(event='e', text='x')}, o.recorded_us"
     " FROM goal g JOIN event o ON o.seq = g.set_seq JOIN event e ON e.seq = (SELECT max(s.seq)"
-    " FROM event s WHERE s.type = 'goal.set' AND s.subject_id = g.goal_id AND s.seq <= ?)"
-    " LEFT JOIN event_text x ON x.seq = e.seq WHERE g.goal_id = ?"
+    f" FROM event s WHERE s.type IN {project.GOAL_WORDS} AND s.subject_id = g.goal_id"
+    " AND s.seq <= ?) LEFT JOIN event_text x ON x.seq = e.seq WHERE g.goal_id = ?"
 )
 """A goal's title and question as they stood at an event, and when it was opened."""
 BEGUN: Final = f"SELECT json_group_array(json_array(seq, files)) FROM ({STARTS})"

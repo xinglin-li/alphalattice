@@ -20,7 +20,6 @@ from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.research_workspace import (
     ResearchWorkspaceManifest,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.queue import write_queue_setting
 from alphalattice.control.workspace_runtime.content_store import (
     ContentAddressedStoreError,
@@ -33,6 +32,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.contracts import
     PortfolioResearchSpec,
 )
 from alphalattice.kernel.identity import blake3_filename, file_stamp
+from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import BOTH, ONE, data, workspace
 from tests.portfolio_strategy_lab.host_requests import _json, _request
@@ -889,7 +889,7 @@ def test_automation_uses_durable_settings_and_sequential_wakes(tmp_path):
         return ResearchUpdateAutomation(
             index=index,
             manifest=manifest,
-            ledger=GoalStore(tmp_path / "goals", "automation"),
+            ledger=goal_store(tmp_path / "goals", "automation"),
             installed_package_ids=("one", "two"),
             clock=lambda: datetime.now(UTC),
             execute=execute,
@@ -1124,7 +1124,7 @@ def test_a_held_dated_update_runs_once_at_its_time_without_the_daily_setting(tmp
     automation = ResearchUpdateAutomation(
         index=CommittedIndex(tmp_path, ContentAddressedStore(tmp_path, uri_prefix="test://held")),
         manifest=ResearchWorkspaceManifest.research_only("automation"),
-        ledger=GoalStore(tmp_path / "goals", "automation"),
+        ledger=goal_store(tmp_path / "goals", "automation"),
         installed_package_ids=("one",),
         clock=lambda: now[0],
         execute=lambda request: daily.append(request.operation) or {},
@@ -1223,7 +1223,7 @@ def test_automation_attends_what_it_admitted_and_never_replans_a_stopped_update(
     automation = ResearchUpdateAutomation(
         index=CommittedIndex(tmp_path, ContentAddressedStore(tmp_path, uri_prefix="test://a")),
         manifest=ResearchWorkspaceManifest.research_only("automation"),
-        ledger=GoalStore(tmp_path / "goals", "automation"),
+        ledger=goal_store(tmp_path / "goals", "automation"),
         installed_package_ids=("one",),
         clock=lambda: clock[0],
         execute=execute,

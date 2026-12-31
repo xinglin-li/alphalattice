@@ -927,7 +927,7 @@
   "record_kind": "Only the entries of this kind.",
   "record_replaces": "The word this one replaces, by its id, as `record show` gives it; none where none stands.",
   "record_said": "What the person added to their word, as they typed it, never your wording.",
-  "record_state": "Only the entries that stand so; `open` is a goal nobody closed and nothing works on, and `reading` one of an earlier release whose end the Host has not read yet.",
+  "record_state": "Only the entries that stand so; `open` is a goal nobody closed and nothing works on.",
   "record_word": "The person's word on a finished work: `adopted`, to `redo` it, or `dropped`.",
   "record_words": "Only the entries whose id, title, question, conclusion or lesson holds each of these words.",
   "recovery_task_hash": "The exact stopped Task version named by `recovery_task_id`.",
@@ -3758,7 +3758,7 @@
   "performance": "one of latest",
   "portfolio_scope": "one of holdings",
   "record_kind": "one of research, backtest, factor, day",
-  "record_state": "one of running, open, reading, finished, stopped, dropped, unreadable",
+  "record_state": "one of running, open, finished, stopped, dropped",
   "record_word": "one of adopted, redo, dropped",
   "remedy": "one of CANCEL, RECOVER, REPLAN",
   "review_verdict": "one of success, failure, inconclusive",
@@ -4962,11 +4962,9 @@
     "values": [
      "running",
      "open",
-     "reading",
      "finished",
      "stopped",
-     "dropped",
-     "unreadable"
+     "dropped"
     ]
    }
   ],

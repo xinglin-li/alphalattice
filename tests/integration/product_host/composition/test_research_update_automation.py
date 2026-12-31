@@ -53,7 +53,6 @@ from alphalattice.control.product_host.data_preparation.remediation import (
     WorkspaceDataIssueApplication,
     stopped_days,
 )
-from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.workspace_runtime.content_store import (
     CommittedIndex,
@@ -77,6 +76,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 from alphalattice.interface.local_application.portfolio_research import decision_hash
 from alphalattice.kernel.identity import canonical_hash
 from alphalattice.protocols.actor_execution import ActorKind
+from tests._support.goal_stores import goal_store
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.scheduled_workspaces import (
     BOOK,
@@ -245,7 +245,7 @@ class _Hosts:
 
     def __init__(self, root: Path) -> None:
         self.index = CommittedIndex(root, ContentAddressedStore(root, uri_prefix="test://daily"))
-        self.ledger = GoalStore(root / "goals", "scheduled")
+        self.ledger = goal_store(root / "goals", "scheduled")
         self.now = datetime(2026, 9, 9, 22, 30, tzinfo=UTC)
         self.asked: list[tuple[str, str | None]] = []
         self.answer: Callable[[str], dict[str, object]] = lambda _: {"status": "NOTHING_DUE"}
@@ -1264,7 +1264,7 @@ def test_a_stopped_day_past_the_rules_bound_names_what_it_passed(
     if lifecycles:
         research = ResearchWorkspaceManifest.research_only("day")
         publish_research_workspace_manifest(tmp_path, research)
-    store = GoalStore(tmp_path / "artifacts", "day")
+    store = goal_store(tmp_path / "artifacts", "day")
     passed = {"case_count": 12, "affected_listing_count": 14, "population_count": 470}
     rule = {"rule_hash": DataDecisionRule().rule_hash, "operation": "DATA_ISSUE_CONFIRM"}
     store.attribute(DAY, {**rule, **passed, "escalation_reason": "RULE_BOUND_EXCEEDED"})

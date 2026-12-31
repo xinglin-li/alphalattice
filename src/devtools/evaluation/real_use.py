@@ -19,6 +19,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -702,8 +703,24 @@ def _observation_attributes(attrs: str, text: str | None) -> dict[str, Any]:
     return record
 
 
+def _entries(db: Any, workspace_id: str, workspace: Path, goal: str) -> list[dict[str, Any]]:
+    """What was recorded under a goal: on the log, or in the folder of a use an earlier release
+    ended."""
+    ledger = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
+    if ledger.is_dir() and (own := ledger.resolve()).is_relative_to(workspace):
+        files = (path for path in sorted(ledger.iterdir()) if path.suffix == ".json")
+        return [json.loads(p.read_bytes()) for p in files if p.resolve().is_relative_to(own)]
+    rows = db.execute(
+        "SELECT t.text FROM event e JOIN event_text t USING (seq)"
+        " WHERE e.type = 'goal.entry_recorded' AND e.subject_id = ? AND e.workspace_id = ?"
+        " AND json_extract(e.attrs, '$.thread') IS NOT NULL ORDER BY e.seq",
+        (goal, workspace_id),
+    )
+    return [json.loads(text) for (text,) in rows]
+
+
 def _closed_export_floor(
-    workspace: Path,
+    entries: Callable[[str], Iterable[dict[str, Any]]],
     subject: dict[str, Any],
     requested_at: str,
     verdict_before_request: bool,
@@ -711,19 +728,14 @@ def _closed_export_floor(
     """Prove that this export selected its own floor and that it was already closed at entry."""
     if not (goal := subject.get("goal_id")) or str(UUID(goal)) != goal:
         return False
-    ledger = workspace / "artifacts" / "product-host" / "goals" / "attribution" / goal
-    if not ledger.resolve().is_relative_to(workspace) or not ledger.is_dir():
-        return False
     keys = (
         "update_task_id",
         "update_publication_hash",
         "position_basis",
         "review_publication_hash",
     )
-    for path in ledger.iterdir():
-        if path.suffix != ".json" or not path.resolve().is_relative_to(ledger.resolve()):
-            continue
-        opened = json.loads(path.read_bytes()).get("committee_open") or {}
+    for entry in entries(goal):
+        opened = entry.get("committee_open") or {}
         selection = (opened.get("selector") or {}) | (opened.get("review") or {})
         if all(subject.get(key) and subject[key] == selection.get(key) for key in keys):
             break
@@ -893,7 +905,7 @@ def journey_records(
                         (workspace, subject.get("goal_id"), subject.get("update_task_id"))
                     )
                     proof["closed_committee"] = _closed_export_floor(
-                        owners[0],
+                        partial(_entries, db, workspace, owners[0]),
                         subject,
                         requested_at,
                         verdict_before_request=verdict is not None and verdict < req_seq,

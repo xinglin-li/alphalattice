@@ -2523,6 +2523,7 @@ _BYPASS_OWNERS: Final[Mapping[str, frozenset[str]]] = {
             "alphalattice.foundation.data_layer.root",  # the data root's catalog
             "alphalattice.foundation.data_layer.backup",  # the data root's copies
             "alphalattice.foundation.data_layer.passages",  # a search in memory, kept nowhere
+            "alphalattice.foundation.data_layer.private_store",  # what no read shows or backs up
             "alphalattice.kernel.door.decisions",  # the decisions door
         }
     ),

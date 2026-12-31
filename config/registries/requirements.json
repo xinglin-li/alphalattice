@@ -1045,6 +1045,13 @@
         "decided": "2026-11-19: admitted nightly-only as the floors' single holder."
       }
     },
+    "composition.a_closed_goal_takes_no_task": {
+      "description": "If a goal closed while a request was under way still took its Task, work would run under a goal a person had ended.",
+      "lower_layer": "The goal stands on a real log and the Task in a real queue; the race is between the two.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 5
+    },
     "composition.a_day_is_found_again_by_its_id": {
       "description": "If a day could not be opened from the list, or the record said another thing of it than Home, a person could not ask about it later.",
       "lower_layer": "The day's words rest on its published update and review, which only a running Host holds.",
@@ -1372,7 +1379,8 @@
       "lower_layer": "What a goal ended as is in its sealed record; only a real goal store and a real log show the one brought to the other.",
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
-      "seconds": 5
+      "seconds": 5,
+      "retired": "2026-12-28: a goal's end is told with the revision that ends it, and the upgrade tells an earlier release's."
     },
     "composition.an_opening_keeps_every_work_within_its_room": {
       "description": "If a long lesson could push a work out of an opening's answer, the goal's record would name a work its agent never read.",
@@ -8963,6 +8971,20 @@
       "seconds": 10,
       "lower_layer": "It needs the real CLI, the Host's wake thread and a fake Codex on PATH around the road's walk and its Tasks, which no unit holds."
     },
+    "product_host.a_committee_open_at_the_upgrade_goes_on": {
+      "description": "If a committee open at the upgrade lost its members' keys, a date's review would end in the middle, with nobody able to speak.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The floor's files, the log they go to and the private store are real, which no unit test may open."
+    },
+    "product_host.a_committee_restored_without_its_keys_ends_by_name": {
+      "description": "If a restored committee made new keys, a member no lead briefed could speak in it; if it failed unnamed, an agent would wait on it for ever.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The seed stands in the real private store and the floor on a real log, which no unit test may open."
+    },
     "product_host.a_committee_ruling_reaches_the_objection_it_answers": {
       "description": "A dated report shows a committee ruling only on the challenge it answers, and a stance on the same holding stays open or says what became of its point.",
       "owner": "alphalattice.control.product_host",
@@ -9334,7 +9356,15 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 1,
-      "lower_layer": "The store's module brings the workspace's databases with it, which the unit layer refuses."
+      "lower_layer": "The store's module brings the workspace's databases with it, which the unit layer refuses.",
+      "retired": "2026-12-28: an entry is an event of the log, and a goal's hundred are read in one question."
+    },
+    "product_host.a_goals_record_is_written_once_and_whole": {
+      "description": "If two sessions could both revise a goal, or a key were kept in its record, a person could not trust what the goal says or whom it is shown to.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The store writes the Host's log and the private store, which no unit test may open."
     },
     "product_host.a_held_file_leaves_an_activation_its_first_use": {
       "description": "If an activation another program's open file stopped offered only its cancel, a first use would end one step before positions.",
@@ -9609,7 +9639,7 @@
       "lower_layer": "It needs the real Host's dispatcher, its Task joins, the owners' reuse answers and the log's road events together, which no unit holds."
     },
     "product_host.a_reopened_goal_is_found_by_its_declaration": {
-      "description": "Reopening a goal answers it, a new one under a UUIDv7 and one opened under its old uuid5 once the upgrade step indexes it.",
+      "description": "Reopening a goal answers it by its declaration, a new one under a UUIDv7 and one an earlier release opened under its uuid5.",
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 2,
@@ -10146,6 +10176,13 @@
       "owner": "alphalattice.control.product_host",
       "layer": "integration",
       "seconds": 5
+    },
+    "product_host.an_earlier_releases_goals_are_read_as_before": {
+      "description": "If a goal, what was said under it or a committee's floor read otherwise once moved to the log, a person's record would have changed by an upgrade.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "Its files, the log they go to and the private store are real, which no unit test may open."
     },
     "product_host.an_idle_release_waits_for_a_source_outside_every_lock": {
       "description": "If letting an idle review go held the Host's owner lock while a call had the SEC source, the call asking for the review and the release would wait for each other for good.",

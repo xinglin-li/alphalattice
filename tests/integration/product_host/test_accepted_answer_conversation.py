@@ -55,6 +55,7 @@ from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
 from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
     SubmittedEvidenceAnalysis,
 )
+from alphalattice.foundation.data_layer.history_runtime import held
 from alphalattice.interface.local_application.activity import ExternalActivityReadQuery
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -1486,7 +1487,7 @@ def test_a_review_answer_after_its_threads_goal_closed_binds_the_sessions_own_go
     live, bundle, _accepted, record, _events, _publish, submit, _answers = answer_scene
     store, thread = live.operations.goals.store, committee.thread_id(bundle.record_hash)
     closed = open_goal(live, "Review thread")
-    seed = store.committee(thread, UUID(closed))["seed"]
+    seed = store.place_committee(thread, UUID(closed))["seed"]
     token = REQUEST_PROVENANCE.set(RequestProvenance(vendor="codex", session="fixture-parent"))
     try:
         opened = {"agent_role": "ANALYST", "bundle_reference": bundle.record_hash}
@@ -1500,8 +1501,9 @@ def test_a_review_answer_after_its_threads_goal_closed_binds_the_sessions_own_go
     child = record.agent_run.model_copy(update={"session_id": "fixture-child"})
     filed = record.model_copy(update={"agent_run": child})
     assert submit(filed=filed, session="fixture-child", key=key)["status"] == "ACCEPTED"
-    receipts = [json.loads(p.read_bytes()) for p in (store.content.root / "events").glob("*")]
-    (original,) = [r["goal_id"] for r in receipts]  # the write-once receipt's Goal
+    filed = "SELECT json_extract(attrs, '$.goal_id') FROM event WHERE type = 'goal.receipt_filed'"
+    receipts = held().read(filed)
+    ((original,),) = receipts  # the write-once receipt's Goal
     assert original not in {None, closed}, receipts  # the Session's own, never null
     assert store.head(UUID(original)).declaration.title.startswith("Session work"), original
 

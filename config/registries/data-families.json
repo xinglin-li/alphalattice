@@ -2434,21 +2434,20 @@
       "summary": "the Host's Goals",
       "class": "event-log",
       "tier": 3,
-      "home": "log goal and private, revision-bound direction answers and closing session facts held until its end is recorded",
-      "location": "workspace-artifacts",
+      "home": "log goal and its goal.* events (data_layer.goal_record); the seeds of members' keys and the texts that hold a key in the data root's private.sqlite, which no backup carries",
+      "location": "data-root",
       "bytes": null,
       "covers": [
-        "artifacts:product-host/goals",
-        "table:goal_direction_pending"
+        "table:private"
       ],
       "authority_owners": [
-        "product_host.publication.GoalStore"
+        "data_layer.goal_record.GoalRecord"
       ],
       "writers": [
-        "product_host.publication.goals:GoalStore"
+        "data_layer.private_store:_writing",
+        "data_layer.private_store:kept"
       ],
       "readers": [
-        "data_layer.directions",
         "product_host.composition.committee",
         "product_host.composition.first_use_road",
         "product_host.composition.goal_case_routes",

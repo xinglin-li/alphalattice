@@ -56,9 +56,11 @@ _LATEST: Final = (
 )
 _IS_OPENED: Final = f"SELECT 1 FROM event WHERE type = '{OPENED}' AND subject_id = ?"
 _ENTRY_OF: Final = "SELECT coalesce(goal_id, task_id) FROM task WHERE task_id = ?"
+SENTENCE_GIVEN: Final = "goal.sentence_given"
 SENTENCE: Final = (
     "SELECT json_extract(e.attrs, '$.sentence') AS said FROM event e"
-    " WHERE e.type = 'goal.set' AND e.subject_id = ?1 AND said IS NOT NULL ORDER BY e.seq LIMIT 1"
+    f" WHERE e.type IN ('goal.set', 'goal.revised', '{SENTENCE_GIVEN}') AND e.subject_id = ?1"
+    " AND said IS NOT NULL ORDER BY e.seq LIMIT 1"
 )
 """The person's sentence a goal was first given, at its opening or by a later request."""
 _FACTS: Final = (

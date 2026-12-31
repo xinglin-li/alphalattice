@@ -225,6 +225,15 @@ class TaskTransitionRejected(RuntimeError):
     pass
 
 
+class AdmissionRefused(Exception):
+    """A check of this request let no new Task in (`check_new_admission`)."""
+
+    def __init__(self, code: str, *, answer: dict[str, Any] | None = None) -> None:
+        """Carry the code and, where the check worded it, the complete refusal answer."""
+        super().__init__(code)
+        self.answer = answer
+
+
 class TaskVersionStale(TaskTransitionRejected):
     """A transition confirmed against one Task version found another.
 
@@ -422,8 +431,8 @@ class DuckDbTaskControlRegistry:
         # Asked as a Task that continues stopped ones succeeds: which of them its owner finds done.
         self.works_done: Callable[[UUID, Collection[UUID]], Collection[UUID]] = lambda *_: ()
         self._answers: dict[object, tuple[tuple[object, ...], object]] = {}
-        self._new_admission_check: ContextVar[Callable[[], None]] = ContextVar(
-            "new_task_admission_check"
+        self._new_admission_checks: ContextVar[tuple[Callable[[], None], ...]] = ContextVar(
+            "new_task_admission_checks"
         )
         root = self.database_path.parent.parent
         self.workspace_id = workspace_on_log(root, root.name, workspace_id)
@@ -839,12 +848,13 @@ class DuckDbTaskControlRegistry:
 
     @contextmanager
     def check_new_admission(self, check: Callable[[], None]) -> Iterator[None]:
-        """Check new Tasks in this request inside the unit that decides reuse."""
-        token = self._new_admission_check.set(check)
+        """Check new Tasks in this request inside the unit that decides reuse, after the checks
+        this request already has."""
+        token = self._new_admission_checks.set((*self._new_admission_checks.get(()), check))
         try:
             yield
         finally:
-            self._new_admission_check.reset(token)
+            self._new_admission_checks.reset(token)
 
     def duplicate_admission(
         self, *, input_envelope: TaskInputEnvelope, plan: ResearchPlan
@@ -930,7 +940,7 @@ class DuckDbTaskControlRegistry:
             )
             if duplicate is not None and owed is None:
                 return duplicate
-            if (check := self._new_admission_check.get(None)) is not None:
+            for check in self._new_admission_checks.get(()):
                 check()
             if any(
                 record.lifecycle is not TaskLifecycle.BLOCKED

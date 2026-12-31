@@ -479,6 +479,7 @@ def test_a_trial_goes_from_an_empty_folder_to_its_report(
     assert (size["plan_units"], size["size_basis"]) == (len(trial.names), "PLAN_SIZE")
     assert network_access(workspace, now=_NOW).set_by["delegation"] == delegation
     assert evidence_source_consent(workspace).actor == delegation
+    assert not (workspace / "artifacts/product-host/goals").exists(), "a goal stands in the log"
     # The official client itself: a source admitted inside the trial's hours sends nothing after.
     sent: list[str] = []
     clock = [_NOW]
@@ -5408,11 +5409,11 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
         PortfolioResearchOperations,
     )
     from alphalattice.control.product_host.composition.roads import RoadLedger
-    from alphalattice.control.product_host.publication.goals import GoalStore
     from alphalattice.foundation.data_layer import create_data_root
     from alphalattice.foundation.data_layer.log import HostLog
     from alphalattice.oversight.chief_risk_officer.runtime import portfolio_review_task
     from tests._support.committee_fixtures import committee_readback
+    from tests._support.goal_stores import goal_store
 
     readback = committee_readback(_UPDATE, _NOW)
     package = str(readback["strategy_package_id"])
@@ -5462,7 +5463,7 @@ def test_an_updates_review_is_offered_and_published_only_through_its_road(
                 roads=SimpleNamespace(ledger=ledger),
                 review=None,
                 dispatcher=SimpleNamespace(clock=lambda: _NOW),
-                goals=SimpleNamespace(store=GoalStore(tmp_path, "workspace")),
+                goals=SimpleNamespace(store=goal_store(tmp_path, "workspace")),
                 _date_risk=lambda *_: {},
             )
             offered = PortfolioResearchOperations._positions(host, dict(readback), "HUMAN")

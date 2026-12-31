@@ -27,7 +27,7 @@ import pyarrow.compute as pc
 from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer import project, scripts
+from alphalattice.foundation.data_layer import goal_record, project, scripts
 from alphalattice.foundation.data_layer.chain import ENVELOPE, canonical, told_of_a_row
 from alphalattice.foundation.data_layer.history_file_results import YEAR_OPENED, YEAR_SHOWN
 from alphalattice.foundation.data_layer.history_file_tries import (
@@ -39,6 +39,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
 )
 from alphalattice.foundation.data_layer.history_forward_record import BOOK
 from alphalattice.foundation.data_layer.history_runtime import held, holding
+from alphalattice.foundation.data_layer.history_work_facts import SENTENCE_GIVEN
 from alphalattice.foundation.data_layer.list_updates import AUDIT, audit_says
 from alphalattice.foundation.data_layer.log import (
     HostLog,
@@ -73,6 +74,8 @@ _ARTIFACTS: Final = "(SELECT artifact_id FROM kept_artifact)"
 CARRIED: Final[Mapping[str, str]] = {
     "definition.registered": "e.seq IN (SELECT seq FROM defined)",
     "goal.set": _HERE,
+    **dict.fromkeys(goal_record.EVENTS, _HERE),
+    SENTENCE_GIVEN: _HERE,
     "goal.closed": _HERE,
     "selection.made": "e.subject_id IN (SELECT selection_id FROM used)",
     "recipe.defined": (
@@ -387,6 +390,7 @@ _CONTENT: Final = tuple(one for one in ENVELOPE if one not in {"seq", "cause_seq
 
 COUNTED: Final[Mapping[str, str]] = {
     "goal.set": "questions",
+    goal_record.REVISED: "questions",
     "hypothesis.stated": "ideas",
     "trial.registered": "tries",
     "conclusion.drawn": "conclusions",
@@ -718,7 +722,7 @@ class Merged:
         self.set: dict[str, int] = {}
         """Where each goal is first set: a revision sets it again."""
         for k, row in enumerate(rows):
-            if row["type"] == "goal.set":
+            if row["type"] in {"goal.set", goal_record.REVISED}:
                 self.set.setdefault(row["subject_id"], k)
 
     def __iter__(self) -> Iterator[dict[str, Any]]:

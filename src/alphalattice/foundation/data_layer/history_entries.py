@@ -32,6 +32,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
 )
 from alphalattice.foundation.data_layer.history_work_facts import CONCLUDED
 from alphalattice.foundation.data_layer.log import HostLog
+from alphalattice.foundation.data_layer.project import GOAL_WORDS, QUESTION
 
 type EntrySource = Literal["goal", "day", "file", "set"]
 type EntryKind = Literal["research", "backtest", "factor", "day"]
@@ -95,7 +96,7 @@ _ENTRIES: Final = (
     " AND json_extract(e.attrs, '$.subject.goal_id') = +g.goal_id), 0))"
     " AS moved_seq"
     " FROM goal g JOIN event s ON s.seq = (SELECT max(e.seq) FROM event e"
-    " WHERE e.type = 'goal.set' AND e.subject_id = g.goal_id)"
+    f" WHERE e.type IN {GOAL_WORDS} AND e.subject_id = g.goal_id)"
     " LEFT JOIN event c ON c.seq = (SELECT max(e.seq) FROM event e"
     " WHERE e.type = 'goal.closed' AND e.subject_id = g.goal_id)"
     " LEFT JOIN work w ON w.goal_id = g.goal_id"
@@ -228,7 +229,8 @@ _PAGE: Final = (
     " 'workspace', p.workspace_id, 'title',"
     " CASE WHEN ?8 OR p.source = 'goal' AND NOT entry_held(p.title, 0) THEN p.title END,"
     " 'asked', CASE WHEN ?8 THEN"
-    " CASE p.source WHEN 'set' THEN json_extract(asks.text, '$.idea') ELSE asks.text END END,"
+    " CASE p.source WHEN 'set' THEN json_extract(asks.text, '$.idea')"
+    f" ELSE {QUESTION.format(event='said', text='asks')} END END,"
     " 'state', p.state,"
     " 'opened_us', opened.occurred_us, 'ended_us', ended.occurred_us,"
     " 'outcome', CASE p.source WHEN 'goal' THEN json_extract(ended.attrs, '$.outcome') END,"
@@ -241,6 +243,7 @@ _PAGE: Final = (
     f" 'day', json({_DAY}), 'tries', json(tried.tries)))"
     " FROM page p JOIN event opened ON opened.seq = p.opened_seq"
     " JOIN event moved ON moved.seq = p.last_seq LEFT JOIN event ended ON ended.seq = p.ended_seq"
+    " LEFT JOIN event said ON said.seq = p.asked_seq"
     " LEFT JOIN event_text asks ON asks.seq = p.asked_seq"
     " LEFT JOIN event_text came ON came.seq = p.ended_seq"
     " LEFT JOIN event noted ON noted.seq = p.note_seq"
@@ -307,7 +310,7 @@ _TRIED_FOR: Final = (
     " WHERE t.trial_id = ?2 AND w.workspace_id = ?3"
 )
 _TITLE: Final[Mapping[str, str]] = {
-    "goal": "SELECT json_extract(attrs, '$.title') FROM event WHERE type = 'goal.set'"
+    "goal": f"SELECT json_extract(attrs, '$.title') FROM event WHERE type IN {GOAL_WORDS}"
     " AND subject_id = ?1 ORDER BY seq DESC LIMIT 1",
     "file": "SELECT json_extract(context, '$.label') FROM trial WHERE trial_id = ?1",
     "set": f"SELECT json_extract(attrs, '$.label') FROM event WHERE type = '{SET_ENTERED}'"

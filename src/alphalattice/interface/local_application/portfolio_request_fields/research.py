@@ -60,11 +60,8 @@ class RequestFields(RequestFieldModel):
     folder."""
     record_kind: Literal["research", "backtest", "factor", "day"] | None = None
     """Only the entries of this kind."""
-    record_state: (
-        Literal["running", "open", "reading", "finished", "stopped", "dropped", "unreadable"] | None
-    ) = None
-    """Only the entries that stand so; `open` is a goal nobody closed and nothing works on, and
-    `reading` one of an earlier release whose end the Host has not read yet."""
+    record_state: Literal["running", "open", "finished", "stopped", "dropped"] | None = None
+    """Only the entries that stand so; `open` is a goal nobody closed and nothing works on."""
     record_words: str | None = Field(default=None, min_length=1, max_length=256)
     """Only the entries whose id, title, question, conclusion or lesson holds each of these
     words."""

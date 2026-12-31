@@ -1035,8 +1035,8 @@ def test_only_a_person_turns_usage_reading_off_and_then_nothing_is_read(
 
     def read_larger_offer():
         assert reserving.wait(15), "the fitting relay did not reach reservation"
-        if store.lock.acquire(blocking=False):
-            store.lock.release()
+        if store.decisions.answering.acquire(blocking=False):
+            store.decisions.answering.release()
             # On the old path the second offer can be queued before the reservation.
         else:
             # The answer holds the lock. Let it settle before the new request can replace it.

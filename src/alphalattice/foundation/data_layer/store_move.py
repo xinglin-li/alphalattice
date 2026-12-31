@@ -70,7 +70,8 @@ class MovedFamily(NamedTuple):
     name: str
     tables: tuple[str, ...]
     """The workspace's tables it carries over, which are dropped once the new home is in use. One
-    with a slash is a folder of the workspace, by its path there, and its rows are `documents`."""
+    with a slash is a folder of the workspace, by its path there, and its rows are `documents`; one
+    that ends in a slash goes whole, with every folder in it."""
     carry: Callable[[Moving], None]
     """Write their rows into the folder. Made again from the start after a stop."""
     proof: Callable[[Moving], Iterable[tuple[Digest, Digest]]]
@@ -83,15 +84,19 @@ class MovedFamily(NamedTuple):
 
 
 def documents(home: Path, folder: str) -> Iterator[tuple[Path, bytes]]:
-    """The JSON documents that lie directly in a folder of a workspace, by name, with their bytes.
-    One that is a link is refused by name, since its bytes are not the workspace's, and so is one
-    that does not read."""
+    """The JSON documents that lie directly in a folder of a workspace, by name, with their bytes;
+    where its name ends in a slash, those of every folder in it too. One that is a link is refused
+    by name, since its bytes are not the workspace's, and so is one that does not read."""
     where = home / folder
-    inside = sorted(p for p in where.iterdir() if p.suffix == ".json") if where.is_dir() else []
-    for path in (where, *inside) if inside else ():
+    within = sorted(where.iterdir()) if where.is_dir() else []
+    inside = [p for p in within if p.suffix == ".json"]
+    deeper = [p for p in within if p.is_dir()] if folder.endswith("/") else []
+    for path in (where, *inside, *deeper) if inside or deeper else ():
         if is_link_like(path):
             raise ValueError(f"{path.relative_to(home).as_posix()} is a link")
-        if path != where:
+        if path in deeper:
+            yield from documents(home, f"{path.relative_to(home).as_posix()}/")
+        elif path != where:
             body = path.read_bytes()
             try:
                 json.loads(body)

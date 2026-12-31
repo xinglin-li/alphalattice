@@ -7,6 +7,7 @@ from collections.abc import Callable, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from threading import RLock
 from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import UUID
 
@@ -72,6 +73,9 @@ class Decisions:
         """Bind the workspace decision file and the Host allocator for decision IDs."""
         self.path = path
         self._mint = mint
+        self.answering = RLock()
+        """Held while a person's answer is written by the owner it settles, and while a question
+        is read again, so a reader finds the answer with all it did."""
 
     @contextmanager
     def _writing(self, operation: str) -> Iterator[Connection]:

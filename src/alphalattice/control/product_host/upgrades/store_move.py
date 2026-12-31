@@ -155,7 +155,7 @@ class StoreMove(OwedUpgrade):
         self._rows: dict[str, int] = {}
         self._landed: int | None = None
         """The lake's commit of this run, though the run was cut before it said so."""
-        if self._id is None or not self._market.path.is_file():
+        if self._id is None or not (self._market.path.is_file() or self._folders()):
             return
         whose = self._whose()
         self._subjects = f"{whose}{_folder_of(self.root)}/"
@@ -238,9 +238,17 @@ class StoreMove(OwedUpgrade):
 
     def _tables(self) -> frozenset[str]:
         """The tables of either store, and the folders of documents still to be moved."""
-        folders = (name for one in ROAD.families for name in one.tables if "/" in name)
-        held = (name for name in folders if holds_documents(self.workspace / name))
-        return _tables_of(self._market) | _tables_of(self._asked) | frozenset(held)
+        return _tables_of(self._market) | _tables_of(self._asked) | self._folders()
+
+    def _folders(self) -> frozenset[str]:
+        """The folders of documents still to be moved; one that goes whole, while it stands."""
+        names = (name for one in ROAD.families for name in one.tables if "/" in name)
+        return frozenset(
+            name
+            for name in names
+            if holds_documents(folder := self.workspace / name)
+            or (name.endswith("/") and folder.is_dir())
+        )
 
     def _read(self, standing: frozenset[str]) -> str | None:
         """Count every table and read each once; why the store cannot move, if it cannot."""
@@ -477,11 +485,13 @@ class StoreMove(OwedUpgrade):
         named = tuple(name for name in tables if "/" not in name)
         _drop(self._market, named)
         _drop(self._asked, named)
-        for name in set(tables) - set(named):
+        whole = {name for name in tables if name.endswith("/")}
+        for name in set(tables) - set(named) - whole:
             for path, _body in documents(self.workspace, name):
                 path.unlink()
-        if (folder := self.workspace / FOLDER).is_dir():
-            shutil.rmtree(folder)
+        for name in (*whole, FOLDER):
+            if (folder := self.workspace / name).is_dir():
+                shutil.rmtree(folder)
 
 
 def _stand(recorded: Mapping[str, Any]) -> bool:

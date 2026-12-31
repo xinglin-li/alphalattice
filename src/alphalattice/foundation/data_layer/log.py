@@ -239,26 +239,15 @@ class HostLog:
                 ON event(workspace_id, json_extract(attrs, '$.subject.goal_id'))
                 WHERE type = 'agent.activity'
                 AND json_extract(attrs, '$.event_kind') = 'NATIVE_AGENT_USAGE';
-
-                -- Private working state, like the deletion queue. It is not replayed.
-                CREATE TABLE IF NOT EXISTS goal_end_pending (
-                    workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
-                    goal_id TEXT NOT NULL REFERENCES goal(goal_id),
-                    revision TEXT NOT NULL,
-                    host TEXT,
-                    model TEXT,
-                    PRIMARY KEY (workspace_id, goal_id)
-                ) WITHOUT ROWID;
-                CREATE TABLE IF NOT EXISTS goal_direction_pending (
-                    workspace_id TEXT NOT NULL REFERENCES workspace(workspace_id),
-                    goal_id TEXT NOT NULL REFERENCES goal(goal_id),
-                    revision TEXT NOT NULL,
-                    position INTEGER NOT NULL,
-                    direction_id TEXT NOT NULL,
-                    followed INTEGER NOT NULL CHECK (followed IN (0, 1)),
-                    why TEXT,
-                    PRIMARY KEY (workspace_id, goal_id, position)
-                ) WITHOUT ROWID;
+                -- A goal by its workspace, its revision by its hash, and one opened again by the
+                -- declaration and opener of its first.
+                CREATE INDEX IF NOT EXISTS event_goal ON event(workspace_id, subject_id)
+                WHERE type = 'goal.revised';
+                CREATE UNIQUE INDEX IF NOT EXISTS event_goal_hash
+                ON event(json_extract(attrs, '$.goal_hash')) WHERE type = 'goal.revised';
+                CREATE UNIQUE INDEX IF NOT EXISTS event_goal_declared
+                ON event(workspace_id, json_extract(attrs, '$.declared'))
+                WHERE type = 'goal.revised' AND json_extract(attrs, '$.declared') IS NOT NULL;
                 """)
         except BaseException:
             try:
@@ -458,15 +447,17 @@ class HostLog:
         text: str | None = None,
         body: bytes | None = None,
         committed: Callable[[bool], None] | None = None,
+        durable: bool = False,
         **more: Any,
     ) -> int:
-        """Append a new event of `type_`, its envelope made by `envelope`."""
+        """Append a new event of `type_`, its envelope made by `envelope`; `durable` as `append`
+        has it."""
         row = envelope(type_, subject, attrs, text=text, **more)
         if (type_, row["type_version"]) in COMPATIBLE_VERSIONS:
             with self.unit() as con:
                 self._register_compatible(con, type_, row["type_version"])
-                return self.append(row, text, body, committed=committed)
-        return self.append(row, text, body, committed=committed)
+                return self.append(row, text, body, committed=committed, durable=durable)
+        return self.append(row, text, body, committed=committed, durable=durable)
 
     def carry(self, row: Mapping[str, Any], text: str | None, body: bytes | None) -> int:
         """Append an event another log holds, with the id and the times it has there."""

@@ -17,7 +17,7 @@ from pathlib import Path
 from secrets import token_hex
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Protocol, Self
-from uuid import UUID, uuid5
+from uuid import UUID
 
 import yaml  # type: ignore[import-untyped]
 from pydantic import ValidationError
@@ -151,17 +151,6 @@ from alphalattice.protocols.actor_execution.bundles import (
     bundle_directory_key,
     bundle_slot,
 )
-
-GOAL_NAMESPACE = UUID("8f1d6c63-3c3e-4f5f-9f0e-5c4b2a7e8d10")
-"""The namespace of a goal id opened before the declaration index: uuid5 over the declaration
-and its opener. Only the index's upgrade step (`_opened_id`) makes one now."""
-
-
-def _opened_id(declaration: GoalDeclaration, opener: object) -> UUID:
-    """The id a goal opened before the declaration index took: its declaration's and opener's."""
-    opened = {"declaration": declaration.model_dump(mode="json"), "opened_by": opener}
-    return uuid5(GOAL_NAMESPACE, canonical_hash(opened))
-
 
 _SOURCE_DATE_REFUSALS = (
     "workspace_preparation.local_inputs_after_requested_date",
@@ -1057,7 +1046,7 @@ class GoalApplication:
 
             @contextmanager
             def deciding() -> Iterator[dict[str, str] | None]:
-                with self.store.lock:  # a Goal is closed under it too
+                with self.store.deciding():  # a Goal is closed in such a unit too
                     head = self.store.head(goal.goal_id)
                     stands = head is not None and (
                         self.first_use_open(head)
@@ -2496,64 +2485,73 @@ class GoalApplication:
         if request.goal_id is not None and self.store.head(request.goal_id) is None:
             raise ValueError("goal.id_is_the_hosts")  # a new goal's id is the Host's to mint
         prefix = command_prefix()
-        # One open at a time per store, from its id through its first revision: two threads
-        # opening one declaration both find no index otherwise, and publish two goals.
-        with self.store.lock:
-            self.store.declare_opened(_opened_id)
-            named = request.goal_id is not None  # an existing goal's id is that goal, not another
-            first = None if named else journey.existing()
-            ended = None
-            if first is not None:
-                reason = journey.resume_reason(first, declaration, session)
-                if reason is not None:
-                    # Indexed by the goal it resumes, so every retry finds the same successor.
-                    ended, opener = (first, reason), f"resumes:{first.goal_id}"
-            key = declaration_hash(declaration, opener)
-            goal_id = request.goal_id or self.store.declared(key) or UUID(uuid7())
-            prior = self.store.head(goal_id)
-            again = prior if named else first
-            if again is not None and ended is None and journey.reopens(again):
-                return {
-                    "status": "REUSED_EXACT",
-                    **self._identity_of(again),
-                    **self._bind(again, session),
-                    **journey.opened(again, caller),
-                }
-            if first is not None and ended is None:
-                prior = first
-                if prior.declaration != declaration:
-                    return journey.conflict(prior, declaration)
-            if prior is not None:
-                if prior.revision == 1 and prior.declaration == declaration:
-                    self._opened(request, caller, prior.goal_id, ended, journey)
-                    answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
-                    bound = {**answer, **self._bind(prior, session), **end_asks(prior)}
-                    if asks:
-                        before = goal_opening.again(goal_history.handed(prior))
-                        held, before = goal_opening.directed_again(prior, caller, before)
-                        bound |= goal_opening.handed(self.store, before, prior.goal_id, held)
-                    return journey.questions(bound, request.goal_declaration)
-                raise ValueError("goal.already_open_revise_it")
-            if (refused := journey.admit(declaration, first)) is not None:
-                return refused
-            if (
-                declaration.parent_goal_id is not None
-                and self.store.head(declaration.parent_goal_id) is None
-            ):
-                raise ValueError("goal.parent_absent")
-            self._require_step(request.from_step)
-            goal_id = self.store.declare(key, opener, goal_id)  # first: a crash's retry opens it
-            opening = goal_history.Opening(
-                sentence=request.person_sentence,
-                host=None if session is None else session.vendor,
-                step=request.from_step,
-                asks=asks,
-                handed=None if near is None else tuple(one.work for one in near.works),
-            )
-            answer = self._save(
-                request, caller, None, declaration=declaration, goal_id=goal_id, beside=opening
-            )
-            self._opened(request, caller, goal_id, ended, journey)
+        named = request.goal_id is not None  # an existing goal's id is that goal, not another
+        first = None if named else journey.existing()
+        ended = None
+        if first is not None:
+            reason = journey.resume_reason(first, declaration, session)
+            if reason is not None:
+                # Found by the goal it resumes, so every retry finds the same successor.
+                ended, opener = (first, reason), f"resumes:{first.goal_id}"
+        key = declaration_hash(declaration, opener)
+        held_id = request.goal_id or self.store.declared(key)
+        prior = None if held_id is None else self.store.head(held_id)
+        again = prior if named else first
+        if again is not None and ended is None and journey.reopens(again):
+            return {
+                "status": "REUSED_EXACT",
+                **self._identity_of(again),
+                **self._bind(again, session),
+                **journey.opened(again, caller),
+            }
+        if first is not None and ended is None:
+            prior = first
+            if prior.declaration != declaration:
+                return journey.conflict(prior, declaration)
+        if prior is not None:
+            if prior.revision == 1 and prior.declaration == declaration:
+                self._resumes(request, caller, prior.goal_id, ended)
+                if journey.names_project_workspace:
+                    record_open_first_use(self.workspace)
+                answer = {"status": "REUSED_EXACT", **self._identity_of(prior)}
+                bound = {**answer, **self._bind(prior, session), **end_asks(prior)}
+                if asks:
+                    before = goal_opening.again(goal_history.handed(prior))
+                    held, before = goal_opening.directed_again(prior, caller, before)
+                    bound |= goal_opening.handed(self.store, before, prior.goal_id, held)
+                return journey.questions(bound, request.goal_declaration)
+            raise ValueError("goal.already_open_revise_it")
+        if (refused := journey.admit(declaration, first)) is not None:
+            return refused
+        parent = declaration.parent_goal_id
+        if parent is not None and self.store.head(parent) is None:
+            raise ValueError("goal.parent_absent")
+        self._require_step(request.from_step)
+        opening = goal_history.Opening(
+            sentence=request.person_sentence,
+            host=None if session is None else session.vendor,
+            step=request.from_step,
+            asks=asks,
+            handed=None if near is None else tuple(one.work for one in near.works),
+        )
+        with self.store.deciding():
+            stands = None if named else journey.existing()
+            if self.store.declared(key) is None and stands == first:
+                goal_id = UUID(uuid7())
+                answer = self._save(
+                    *(request, caller, None),
+                    declaration=declaration,
+                    goal_id=goal_id,
+                    beside=opening,
+                    declared=key,
+                )
+                self._resumes(request, caller, goal_id, ended)
+            else:
+                goal_id = None
+        if goal_id is None:  # another request opened it meanwhile: this one is answered by it
+            return self._open(request, caller, provenance)
+        if journey.names_project_workspace:
+            record_open_first_use(self.workspace)
         look_behind(self.workspace, Work("goal", str(goal_id)))
         saved = self.store.load(str(answer["goal_hash"]))
         goal_history.direct(saved, found.handed, caller)
@@ -2584,22 +2582,20 @@ class GoalApplication:
         held = request.goal_id or self.store.declared(key)
         return held is not None and self.store.head(held) is not None
 
-    def _opened(
+    def _resumes(
         self,
         request: PortfolioResearchOperationRequest,
         caller: str,
         goal_id: UUID,
         ended: tuple[Goal, str] | None,
-        journey: GoalJourney,
     ) -> None:
-        """Close the goal this one resumes, once it is saved and its record names that goal, and
-        record the project's workspace."""
-        if ended is not None:
-            prior, reason = ended
+        """Close the goal this one resumes, in the unit its record names that goal in."""
+        if ended is None:
+            return
+        prior, reason = ended
+        with self.store.deciding():
             self.store.resume(goal_id, prior.goal_id)
             self._save(request, caller, prior, state="ABANDONED", reason=reason)
-        if journey.names_project_workspace:
-            record_open_first_use(self.workspace)
 
     def first_use_analyst_reading(
         self, goal_id: UUID, road_id: str, question: dict[str, Any]
@@ -2984,6 +2980,7 @@ class GoalApplication:
         goal_id: UUID | None = None,
         reason: str | None = None,
         beside: goal_history.Opening | goal_history.Ending | None = None,
+        declared: str | None = None,
         **changes: Any,
     ) -> dict[str, Any]:
         now = self.clock()
@@ -3018,20 +3015,23 @@ class GoalApplication:
             declaration=declaration,
         )
         value = Goal.seal(**fields)
-        before_head = (
-            partial(
-                goal_history.prepare_end,
-                value,
-                beside if isinstance(beside, goal_history.Ending) else goal_history.Ending(),
-                prior=prior,
-            )
-            if prior is not None and prior.state == "OPEN" and value.state != "OPEN"
-            else None
-        )
-        saved = self.store.publish(
-            value, prior.goal_hash if prior else None, before_head=before_head
-        )
-        hypothesis_id = goal_history.saved(prior, saved, caller, beside)
+        with self.store.deciding():  # a revision and all it says beside itself, whole or not at all
+            if prior is None:
+                known = beside if isinstance(beside, goal_history.Opening) else None
+                saved = self.store.publish(
+                    value,
+                    None,
+                    opening=goal_history.opening(value, known),
+                    declared=declared,
+                    actor=goal_history.actor_of(caller),
+                )
+                hypothesis_id = None
+            else:
+                saved = self.store.publish(
+                    value, prior.goal_hash, actor=goal_history.actor_of(caller)
+                )
+                ending = beside if isinstance(beside, goal_history.Ending) else None
+                hypothesis_id = goal_history.saved(prior, saved, caller, ending)
         answer: dict[str, Any] = {
             "status": "GOAL_SAVED",
             **self._identity_of(saved),

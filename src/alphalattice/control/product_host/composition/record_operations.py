@@ -22,7 +22,6 @@ from uuid import UUID
 from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.validation.chance import TOGETHER, bar
-from alphalattice.control.product_host.composition.goal_ends import UNREADABLE
 from alphalattice.control.product_host.composition.local_web_query import (
     OwnDays,
     _optional,
@@ -40,7 +39,6 @@ from alphalattice.control.product_host.composition.strategy_scorecards import (
 from alphalattice.control.product_host.composition.task_kinds import PORTFOLIO_UPDATE_TASK_KIND
 from alphalattice.control.product_host.composition.work_process import process_of, scripts_of
 from alphalattice.control.product_host.goals.standing import (
-    Ends,
     delivered,
     is_listed,
     of_the_host,
@@ -133,7 +131,10 @@ if TYPE_CHECKING:
 
 PAGE: Final = 50
 """How many entries a page holds unless fewer are asked for, and at most."""
-STATES: Final = ("running", "open", "reading", "finished", "stopped", "dropped", "unreadable")
+UNREADABLE: Final = "research_history.entry_unreadable"
+STATES: Final = ("running", "open", "finished", "stopped", "dropped")
+"""How an entry of the list can stand, as the log tells it. One opened by its id can be `unreadable`
+too: its own record is read only then."""
 _GOAL_ENDS: Final = {"OPEN": None, "COMPLETE": "done", "ABANDONED": "dropped"}
 WORDS: Final = {
     Word.BETTER: "passed",
@@ -199,8 +200,6 @@ class _Experiments(Protocol):
 class _Host(Protocol):
     @property
     def goals(self) -> _Goals: ...
-    @property
-    def goal_ends(self) -> Ends: ...
     @property
     def experiments(self) -> _Experiments: ...
     @property
@@ -362,7 +361,7 @@ def _states(host: _Host) -> dict[str, object]:
         return refused("experience.history_unavailable")
     log, workspace = opened
     held = works_held(log, workspace, told=False).entries
-    stood = Counter(stands(one, host.goal_ends)[0] for one in held)
+    stood = Counter(stands(one)[0] for one in held)
     return {"status": "STATES", "states": {state: stood[state] for state in STATES}}
 
 
@@ -405,7 +404,7 @@ def listing(
     """A page of this workspace's entries, the last moved first.
 
     Args:
-        host: The Host's operations: which goals' ends it is still reading.
+        host: The Host's operations, for the session and the workspace asked of.
         kind: Only this kind.
         state: Only those that stand so.
         words: Only those whose id, title, question, conclusion or lesson holds every word.
@@ -442,7 +441,7 @@ def listing(
     rows = [
         (
             one,
-            _row(one, page, language, host.goal_ends) | _by_itself(host, log, one, page, language),
+            _row(one, page, language) | _by_itself(host, log, one, page, language),
         )
         for one in page.entries
     ]
@@ -495,7 +494,7 @@ def works_of(host: _Host, log: HostLog, workspace: str) -> EntryPage:
 
 
 def every_work(host: _Host, log: HostLog, workspace: str) -> EntryPage:
-    """Every work of a workspace, those included that the list leaves out (`_listed`)."""
+    """Every work of a workspace, those included that the list leaves out (`is_listed`)."""
     return _measured(entries(log, workspace=workspace), host.workspace_session.workspace)
 
 
@@ -512,7 +511,7 @@ def faced_rows(
     rows = [
         (
             one,
-            _row(one, page, language, host.goal_ends) | _by_itself(host, log, one, page, language),
+            _row(one, page, language) | _by_itself(host, log, one, page, language),
         )
         for one in chosen
     ]
@@ -815,11 +814,9 @@ def _as_recorded(entry: Entry, goal: Goal) -> Entry:
     )
 
 
-def _row(
-    entry: Entry, page: EntryPage, language: Language, ends: Ends | None = None
-) -> dict[str, Any]:
+def _row(entry: Entry, page: EntryPage, language: Language) -> dict[str, Any]:
     """One entry as the list says it."""
-    standing, code, reason = stands(entry, ends)
+    standing, code, reason = stands(entry)
     judged = [_try_word(one, page.files_now) for one in entry.tries]
     came = [WORDS[one] for one in judged]
     ended = None if entry.ended_us is None else moment(entry.ended_us)

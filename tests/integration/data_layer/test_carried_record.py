@@ -25,6 +25,7 @@ from alphalattice.foundation.data_layer import (
     carried_record,
     directions,
     experiences,
+    goal_record,
     history,
     history_entries,
     history_forward_record,
@@ -36,6 +37,7 @@ from alphalattice.foundation.data_layer import (
 from alphalattice.foundation.data_layer import history_file_sets as sets
 from alphalattice.foundation.data_layer import history_file_tries as tries
 from alphalattice.foundation.data_layer import log as host_log
+from alphalattice.foundation.data_layer.goal_record import Entry, GoalRecord, session_key
 from alphalattice.foundation.data_layer.history_file_results import file_result, record_result
 from alphalattice.foundation.data_layer.log import HostLog, read_committed_log, uuid7, verify_whole
 from alphalattice.foundation.data_layer.reading import condition_events
@@ -273,6 +275,7 @@ def researched(log: HostLog) -> dict[str, str]:
         named=experiences.about([note]),
     )
     say("goal.set", ("goal", later), {"title": "And small ones?"})
+    revised(later)
     ended = {"state": "done", "outcome": "NOT_ACHIEVED", "tell": "en"}
     say("goal.closed", ("goal", later), ended)
     history_work_facts.sent_on(log, "w1", later, "ARRIVED")
@@ -315,13 +318,33 @@ def researched(log: HostLog) -> dict[str, str]:
     return {"goal": goal, "trial": trial, "lesson": taught, "running": under_way}
 
 
+def revised(goal: str) -> None:
+    """The goal's own record: two revisions, the session that took it, what was filed and done under
+    it, its committee, and an update no goal owns."""
+    revision = {"state": "OPEN", "kind": "RESEARCH", "title": "And small ones?"}
+    asked = json.dumps({"declaration": {"objective": "Do small ones go on?"}})
+    with GoalRecord("w1").writing() as kept:
+        for number, parent in ((1, {}), (2, {"parent_hash": "hash 1"})):
+            said = {"goal_hash": f"hash {number}", "revision": number, **revision, **parent}
+            kept.revise(goal, asked, said, ("agent", "codex"))
+        kept.tell(goal_record.BOUND, session_key("codex", "s-1"), {"goal": goal})
+        kept.tell(goal_record.FILED, "a receipt", {"goal_id": goal})
+        kept.tell(goal_record.PLACED, "an update", {"goal_id": goal})
+        for ledger in (goal, "another update"):
+            kept.enter(ledger, Entry('{"operation": "RUN"}'), durable=False)
+
+
 def read_again(log: HostLog, ids: dict[str, str]) -> list[Any]:
     """What the owners answer of it: the experience, the lesson as it stands, the direction, the
     owner's limits, the person's word that stands, what the goal was told and its tries; and the
     finished works still to be sent on, which are none."""
     verdict = file_result(log, ids["trial"])
     assert verdict is not None
+    goals = GoalRecord("w1")
     return [
+        [goals.head(goal) for goal in goals.goals()],
+        [goals.entries(ledger) for ledger in (*goals.goals(), *goals.updates())],
+        (goals.bound("codex", "s-1"), goals.receipt("a receipt"), goals.committee("an update")),
         experiences.recorded(log, workspace="w1"),
         lessons.earlier(log, [ids["lesson"]]),
         directions.standing(log, "w1"),

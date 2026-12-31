@@ -33,6 +33,7 @@ from pathlib import Path
 from stat import S_ISDIR
 from typing import TYPE_CHECKING, Any, Final
 
+from alphalattice.foundation.data_layer import private_store
 from alphalattice.foundation.data_layer.project import UNCONFIRMED_DELETION
 
 if TYPE_CHECKING:
@@ -180,18 +181,18 @@ def delete_missing(log: HostLog, offered: dict[str, Any], plan_hash: str) -> boo
     A deletion this plan already recorded stands."""
     workspace_id = offered["workspace_id"]
     with log.unit():
-        if log.read(
+        if not log.read(
             "SELECT 1 FROM workspace w JOIN event e ON e.seq = w.status_seq"
             " WHERE w.workspace_id = ? AND w.status = 'deleted'"
             " AND json_extract(e.attrs, '$.plan_hash') = ?",
             (workspace_id, plan_hash),
         ):
-            return True
-        stands = any(offered.items() >= row.items() for row in missing_workspaces(log))
-        if not stands or folder_present(offered["last_folder"]) is not False:
-            return False
-        record_workspace_status(log, workspace_id, "deleted", plan_hash=plan_hash)
+            stands = any(offered.items() >= row.items() for row in missing_workspaces(log))
+            if not stands or folder_present(offered["last_folder"]) is not False:
+                return False
+            record_workspace_status(log, workspace_id, "deleted", plan_hash=plan_hash)
     log.flush()
+    private_store.forget(log._root, workspace_id)
     return True
 
 

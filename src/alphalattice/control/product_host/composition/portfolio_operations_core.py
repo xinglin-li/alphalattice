@@ -27,7 +27,6 @@ from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
 from alphalattice.control.product_host.composition.data_question import names_told
-from alphalattice.control.product_host.composition.goal_ends import GoalEnds
 from alphalattice.control.product_host.composition.goals import GoalApplication
 from alphalattice.control.product_host.composition.research_review_outcome import (
     _review_outcome_body as _review_outcome_body,
@@ -528,7 +527,6 @@ class _PortfolioOperationsCore:
     )
     _file_scrub: IdleFileTrustScrub | None = field(init=False, default=None, repr=False)
     _first_use_packs: FirstUsePacks | None = field(init=False, default=None, repr=False)
-    goal_ends: GoalEnds = field(init=False, repr=False)
     work_notes: WorkNotes = field(init=False, repr=False)
     _activation_task: StrategyActivationCommand | None = field(
         init=False, default=None, repr=False, metadata={"owner": "activation_task"}
@@ -599,7 +597,6 @@ class _PortfolioOperationsCore:
             schedule=lambda: self.automation,
             questions=self._goal_questions,
         )
-        self.goal_ends = GoalEnds(self.goals.store)
         self.work_notes = WorkNotes(self, self.timers)
         self.bound_statements()
         self.dispatcher.on_idle, self.dispatcher.timers = self._worker_idle, self.timers

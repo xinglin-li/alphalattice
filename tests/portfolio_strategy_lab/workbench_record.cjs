@@ -5,7 +5,7 @@ const {run,assert,vm,makeContext,check,q,settle,markupNodes,hasClass} = require(
 const {words,rowsOf,figuresOf} = require('./workbench_day.cjs');
 const {missing,countIn} = require('./page_lists.cjs');
 
-const NOW=new Date().toISOString(),OLD='2026-12-01T15:00:00+00:00';
+const NOW=new Date(1000*Math.floor(Date.now()/1000)).toISOString(),OLD='2026-12-01T15:00:00+00:00';
 const DAY={day:'2026-12-23',book:'book',counts:{held:5,before:4,net:1,opened:2,increased:1,reduced:1,exited:1},net:null,verdict:{word:'review_passed',slots:{},tone:'good'},watched:0,waits:null,unreadable:null};
 const idOf=n=>'01a2a9e2-6d83-7e72-8295-'+String(n).padStart(12,'0');
 const work=(n,kind,title,more)=>({id:idOf(n),source:'goal',kind,title,asked:`What of ${title}?`,conclusion:`${title} came to something.`,conclusion_in_report:false,outcome:'ACHIEVED',lesson:null,state:'finished',reason:null,reason_code:null,why:null,word:'none',tries:0,passed:0,
@@ -223,10 +223,6 @@ run('workbench_record',async()=>{
       const markup=await opened(6,whole({...MANY,tries,passed,word})).open();assert.ok(titled(markup).startsWith('Momentum '+said+' '),titled(markup));
       assert.ok(markupNodes(markup).some(n=>hasClass(n,'state-mark')&&hasClass(n,mark)),said);
     }
-  });
-  await check('a work whose own record the Host has not read yet says so, and claims no end',async()=>{
-    const r=reader({'/api/workbench/record':listing([work(12,'research','Older',{state:'reading',conclusion:null,outcome:null,finished_at:null})])});
-    assert.deepEqual(rows(await r.open())[0].slice(1),['Still being read','4','\u2013']);
   });
   await check('the list is read once, in the reader\u2019s language, and again when a Task or a goal moves',async()=>{
     const r=reader(),lists=()=>r.reads.filter(url=>url==='/api/workbench/record').length;await r.open();await r.open();assert.equal(lists(),1);

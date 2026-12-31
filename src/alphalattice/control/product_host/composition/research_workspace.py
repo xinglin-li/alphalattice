@@ -821,7 +821,9 @@ def select_tryout_workspace(project: Path, requested: Path | None) -> Path:
         manifest = read_research_workspace_manifest(workspace)
         if manifest.purpose != "TRYOUT":
             continue
-        goal = GoalStore(workspace / "artifacts", manifest.workspace_id).tryout()
+        goal = GoalStore(
+            workspace / "artifacts", manifest.workspace_id, manifest.data_root
+        ).tryout()
         if goal is None:
             pending = pending or workspace
         elif goal.state == "OPEN":

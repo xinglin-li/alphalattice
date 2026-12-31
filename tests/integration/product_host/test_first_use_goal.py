@@ -67,7 +67,6 @@ from alphalattice.control.product_host.data_preparation.application import (
 from alphalattice.control.product_host.publication.goals import (
     ASKED,
     RESUMES,
-    GoalStore,
     first_use_review_road,
 )
 from alphalattice.control.workspace_runtime.network_access import NetworkAccess, network_access
@@ -111,6 +110,7 @@ from tests._support.earlier_opening import (
     EARLIER_READING,
     asked_by_an_earlier_release,
 )
+from tests._support.goal_stores import goal_store
 from tests._support.history_fixtures import native_first_use
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.storage_place_checks import assert_storage_places_known
@@ -210,7 +210,7 @@ def test_a_reopened_first_use_only_asks_while_the_daily_answer_is_missing(
 
     now = datetime(2026, 11, 6, tzinfo=UTC)
     app = GoalApplication(
-        GoalStore(tmp_path, "workspace"),
+        goal_store(tmp_path, "workspace"),
         lambda: now,
         lambda *_: {},
         lambda _: now,
@@ -1416,7 +1416,7 @@ def test_a_coded_answer_is_admitted_only_against_the_hosts_open_question(
             question_override = _named(asked["network.daily_updates"])
         if case == "another_workspace":  # issued there under this session and first use's key:
             # only the workspace fence refuses it, and it stays open there
-            other = GoalStore(tmp_path / "elsewhere" / "artifacts", "elsewhere").decisions
+            other = goal_store(tmp_path / "elsewhere" / "artifacts", "elsewhere").decisions
             key = question_key("committee.daily", str(first.goal_id), SESSION)
             issued = other.ask(
                 "question", "GOAL_OPEN", asked["committee.daily"], attended=True, key=key
@@ -2657,7 +2657,7 @@ def _tryout_and_first_use(
 
     now = datetime(2026, 11, 6, tzinfo=UTC)
     app = GoalApplication(
-        GoalStore(research / "artifacts", manifest.workspace_id),
+        goal_store(research / "artifacts", manifest.workspace_id),
         lambda: now,
         lambda *_: {},
         lambda _: now,
@@ -3261,7 +3261,7 @@ def test_a_workspace_rule_decides_every_update_and_keeps_its_choices_with_the_ow
     now, task = datetime(2026, 10, 2, tzinfo=UTC), UUID(int=8)
     update = UUID(int=10)
     app = GoalApplication(
-        GoalStore(tmp_path, "workspace"),
+        goal_store(tmp_path, "workspace"),
         lambda: now,
         lambda *_: {},
         lambda _: now,
@@ -3355,7 +3355,7 @@ def _project_goals(release: Path, name: str, now: list[datetime], prepared: bool
     workspace = release / "workspaces" / name
     initialize_research_workspace(workspace)
     manifest = read_research_workspace_manifest(workspace)
-    store = GoalStore(workspace / "artifacts", manifest.workspace_id)
+    store = goal_store(workspace / "artifacts", manifest.workspace_id)
     return GoalApplication(
         store,
         lambda: now[0],
@@ -3754,15 +3754,17 @@ def _completed_outside(
         bind_session(release, host="codex", session_id="bound", workspace=outside, roles=roles)
     read: list[Path] = []
     runs = Mock(strategy_package_id="run", closes_after=None)
-    done = SimpleNamespace(workspace_id=None, purpose="RESEARCH", decision_updates=[runs])
+    done = SimpleNamespace(
+        workspace_id=None, data_root=None, purpose="RESEARCH", decision_updates=[runs]
+    )
 
     def manifest(workspace: Path) -> Any:
         read.append(workspace)
         return done if workspace == outside else read_research_workspace_manifest(workspace)
 
-    def store(artifacts: Path, workspace_id: Any) -> Any:
+    def store(artifacts: Path, workspace_id: Any, root: str | None = None) -> Any:
         complete = SimpleNamespace(first_use=lambda: SimpleNamespace(state="COMPLETE"))
-        return complete if workspace_id is None else GoalStore(artifacts, workspace_id)
+        return complete if workspace_id is None else goal_store(artifacts, workspace_id)
 
     monkeypatch.setattr(first_use_road, "read_research_workspace_manifest", manifest)
     monkeypatch.setattr(first_use_road, "GoalStore", store)
@@ -3853,7 +3855,8 @@ def test_a_new_workspaces_serve_goes_on_in_the_unfinished_first_use(
     monkeypatch.setattr(retrieval_environment, "load", lambda: True)
     options = ["--new-research"] if case == "new-research" else []
     if case == "root-missing":  # refused by name, its binding never moved
-        root.rmdir()
+        history.close_history()
+        shutil.rmtree(root)
         binding = first.workspace / "research-workspace.json"
         before = binding.read_bytes()
         assert serve(["--workspace", str(named), "--detach"]) == 2 and launched == []
@@ -4030,7 +4033,8 @@ def test_an_ended_first_use_has_one_successor_and_every_history_opens(tmp_path, 
     now[0] += timedelta(hours=FIRST_USE_HOURS)
     session = "one" if by == "its-opener" else "two"
     if by == "its-opener":  # its session is bound to no goal now
-        shutil.rmtree(goals.store.content.root / "sessions")
+        taken_since = GoalSession(vendor="codex", session_id="one")
+        goals.store.bind(taken_since, uuid4())
     if by == "a-crash-then-another":
         with monkeypatch.context() as crash:
             crash.setattr(goals.store, "attribute", Mock(side_effect=KeyboardInterrupt))

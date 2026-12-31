@@ -272,6 +272,7 @@ _REFUSED: Final = {
 }
 """What a refusal of each registered category is to a person; any other is the program's fault."""
 _STOPS: Final = {
+    "goal.text_damaged": "lost",
     "data.truth_review_required": "doubt",
     "data.listing_updates_incomplete": "unfetched",
     "research_update.session_observations_missing": "unfetched",
@@ -309,10 +310,10 @@ def why_said(row: Mapping[str, Any], source: str, language: Language) -> str | N
         language: The reader's.
 
     Returns:
-        One sentence; None for a work under way, left open, still being read or finished.
+        One sentence; None for a work under way, left open or finished.
     """
     state, code = row["state"], (row["reason_code"] or "").partition(":")[0]
-    if state in {"running", "open", "reading", "finished"}:
+    if state in {"running", "open", "finished"}:
         return None
     if state == "dropped":
         return cast("str | None", row["reason"])

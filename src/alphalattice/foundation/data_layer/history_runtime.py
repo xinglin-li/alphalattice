@@ -1274,14 +1274,14 @@ def read_by_name(where: Path) -> Iterator[None]:
 
 
 @contextmanager
-def _array_reader() -> Iterator[tuple[Path, Callable[..., Any]]]:
+def _array_reader(of: Path | None = None) -> Iterator[tuple[Path, Callable[..., Any]]]:
     """The data root and a query on its log: the log this process holds, else a read-only
-    attachment for this read."""
+    attachment for this read. `of` names the root of a workspace that another Host may serve."""
     log: HostLog | None = _open.get("log")
-    if log is not None:
+    if log is not None and (of is None or of.resolve() == Path(_open["root"]).resolve()):
         yield Path(_open["root"]), log.read
         return
-    where = data_root()
+    where = of or data_root()
     if not (where / "machine" / "log.sqlite").is_file():
         yield where, lambda _sql, _args: []  # a root with no log yet holds no array
         return
@@ -1623,11 +1623,12 @@ def hypothesis_goal(hypothesis: str, *, expected_goal: str | None = None) -> str
 
 
 def record_hypothesis(goal_id: str, name: str, text: str, actor: tuple[str, str]) -> str:
-    """Return the one recorded Host-issued id for a goal statement, including on retry."""
-    with _once:
-        log = _open.get("log")
-        if log is None:
-            raise ValueError("experience.history_unavailable")
+    """Return the one recorded Host-issued id for a goal statement, including on retry; the check
+    and the append are one unit of the log, which may stand in a goal's own."""
+    log = _open.get("log")
+    if log is None:
+        raise ValueError("experience.history_unavailable")
+    with log.unit():
         rows = log.read(
             "SELECT e.subject_id, x.text, e.actor_id FROM event e "
             "LEFT JOIN event_text x ON x.seq=e.seq "
@@ -1648,8 +1649,8 @@ def record_hypothesis(goal_id: str, name: str, text: str, actor: tuple[str, str]
             text=text,
             actor=actor,
         )
-        log.flush()
-        return hypothesis_id
+    log.flush()
+    return hypothesis_id
 
 
 def record_new(

@@ -1,5 +1,5 @@
 """A workspace's maintenance registry for a test that has its folder and no Host, and what its
-list updates left on a log, for a copy another data root opens."""
+list updates and its goals left on a log, for a copy another data root opens."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from alphalattice.control.data_platform.maintenance.registry import (
 )
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.foundation.data_layer import carried_record
+from alphalattice.foundation.data_layer.goal_record import EVENTS as GOAL_EVENTS
 from alphalattice.foundation.data_layer.history_runtime import (
     held,
     holding,
@@ -43,7 +44,7 @@ from alphalattice.foundation.research_foundation.storage.repository import EVENT
 from tests.pytest_environment import replace_for_good
 
 KINDS = frozenset().union(
-    LIST_EVENTS, INPUT_EVENTS, WORK_EVENTS, CHANGE_EVENTS, REBUILD_EVENTS, AUDIT_EVENTS
+    LIST_EVENTS, INPUT_EVENTS, WORK_EVENTS, CHANGE_EVENTS, REBUILD_EVENTS, AUDIT_EVENTS, GOAL_EVENTS
 )
 """The kinds of event a kept workspace brings with it: what its own tables held once."""
 MARK = "kept-by-the-tests"
@@ -151,10 +152,11 @@ def read_kept_workspaces() -> None:
 
 
 def carry_list_updates(source: Path, copy: Path, *, root: Path | None = None) -> None:
-    """Leave what the log (`root`'s when named) says of `source`'s list updates and of what was
-    decided of its inputs beside its copy `copy`, as a backup does, so whoever first reads or opens
-    the copy has it on their own log. A copy that already has such a record, its source not read
-    or opened yet, keeps it. Either comes under the id the copy's manifest names it by."""
+    """Leave what the log (`root`'s when named) says of `source`'s list updates, of its goals and
+    of what was decided of its inputs beside its copy `copy`, as a backup does, so whoever first
+    reads or opens the copy has it on their own log. A copy that already has such a record, its
+    source not read or opened yet, keeps it. Either comes under the id the copy's manifest names it
+    by."""
     record, machine = copy / carried_record.FOLDER, root or data_root()
     lists, own = record / carried_record.TABLE, None
     here = holding() if root is None or root == data_root() else None
