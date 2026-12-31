@@ -468,7 +468,8 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
         )
 
         manifest = cast(ResearchWorkspaceManifestHolder, self.manifests).current
-        return date_risk(self.workspace_session.workspace, manifest, body, positions)
+        workspace, updates = self.workspace_session.workspace, self.research_updates
+        return date_risk(workspace, manifest, updates, body, positions)
 
     def _dated(
         self, task: str, *, night: bool = False, task_required: bool = False

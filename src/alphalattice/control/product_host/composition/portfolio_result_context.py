@@ -1038,6 +1038,7 @@ and positions and to the market data its later returns follow from, as that was 
 def date_risk(
     workspace: Path,
     manifest: ResearchWorkspaceManifest,
+    updates: Any,
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
 ) -> dict[str, Any]:
@@ -1048,13 +1049,12 @@ def date_risk(
     without them is uncovered. Where none derive, the Risk stands at the first session that
     surface serves, dated, with the sessions before the positions. A strategy file's book, where
     no strategy is installed, reads the workspace's own list. Where nothing fits, NOT_EVALUATED
-    names why. A file on a list of its own is measured on the workspace's list all the same, since
-    a list of its own may be too short for the model: `measured_on` names it. Nothing is written.
+    names why. A file on a list of its own is measured on that list, and on the workspace's beside
+    it where both are of one market, since a list of its own may be too short for the model:
+    `measured_on` names those it was. Nothing is written.
     """
-    asked = _file_asked(readback) or {}
-    on = {} if asked.get("judged_on") is None else {"measured_on": LIST}
     try:
-        return _evaluated(workspace, manifest, readback, positions) | on
+        return _evaluated(workspace, manifest, updates, readback, positions)
     except (ValueError, OSError, KeyError, IndexError, RuntimeError) as error:
         return _unevaluated(safe_failure_code(str(error)) or "risk_research.date_risk_unavailable")
 
@@ -1080,7 +1080,7 @@ def book_day(operations: Any, task: UUID, publication_hash: str | None = None) -
     publication = PortfolioUpdatePublication.model_validate(raw)
     positions = portfolio_update_positions(publication, earlier)
     workspace, manifest = operations.workspace_session.workspace, operations.manifests.current
-    book = _dated_book(workspace, manifest, body, positions).book()
+    book = _dated_book(workspace, manifest, operations.research_updates, body, positions).book()
     if isinstance(book, dict):
         raise ValueError(str(book["reason"]))
     model, sectors = book.model(), book.sectors.at(book.formation)
@@ -1217,6 +1217,7 @@ class _DatedSources:
 def _dated_book(
     workspace: Path,
     manifest: ResearchWorkspaceManifest,
+    updates: Any,
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
 ) -> _DatedSources:
@@ -1251,10 +1252,14 @@ def _dated_book(
         else [session]
     )
     gap = tuple(v for v in calendar if sessions[-1] < v < session)
-    chosen = _last_decided(readback) or readback["publication"]
-    known_us = world_reads.cutoff(_moment(chosen["published_at"]))
-    axis = (sessions[-1], *gap)
-    later = _later_market(workspace, surface, listings, axis, known_us) if gap else None
+    known_at = _inputs_known_at(updates, readback) if gap else None
+    later = (
+        None
+        if known_at is None
+        else _later_market(
+            workspace, surface, listings, (sessions[-1], *gap), world_reads.cutoff(known_at)
+        )
+    )
     held = dict(zip(readback["listing_labels"], positions.weights, strict=True))
     recipe_hash, required = risk_desk.day_model()
     bound = (authority.authority_hash, recipe_hash)
@@ -1303,8 +1308,16 @@ def _dated_book(
     return _DatedSources((*follows, session, sessions[-1], gap, read), book)
 
 
-def _moment(told: str | datetime) -> datetime:
-    return told if isinstance(told, datetime) else datetime.fromisoformat(told)
+def _inputs_known_at(updates: Any, readback: Mapping[str, Any]) -> datetime | None:
+    """The moment by which all was known that a book's last day was decided from; None where no
+    update kept here says it."""
+    if updates is None or (chosen := _last_decided(readback)) is None:
+        return None
+    decided = chosen["pending_proposal"]["schedule"]["formation_session"]
+    known_at: datetime | None = updates.inputs_known_at(
+        chosen["content_hash"], date.fromisoformat(str(decided))
+    )
+    return known_at
 
 
 def _file_asked(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -1461,14 +1474,16 @@ def _worked_out(book: _DatedBook) -> _WorkedOut:
 def _evaluated(
     workspace: Path,
     manifest: ResearchWorkspaceManifest,
+    updates: Any,
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
 ) -> dict[str, Any]:
-    risk = _date_risk(_dated_book(workspace, manifest, readback, positions))
+    risk = _date_risk(_dated_book(workspace, manifest, updates, readback, positions))
     if isinstance(risk, dict):
         return dict(risk)
     names, told = {row["listing_id"]: row for row in holdings(readback)}, risk.told
-    of = list_asked(_file_asked(readback) or {})
+    of = list_asked(asked := _file_asked(readback) or {})
+    on = [] if of is None else [asked["judged_on"]["line"], *([] if of.venue else [LIST])]
     return {
         "risk_status": "EVALUATED",
         "risk_as_of": told.as_of.isoformat(),
@@ -1496,6 +1511,7 @@ def _evaluated(
             else {}
         ),
         "source_hash": risk.source,
+        **({"measured_on": on} if on else {}),
         "claim": "REPORT_ONLY_NEVER_USED_FOR_WEIGHTS",
     }
 
@@ -1503,13 +1519,14 @@ def _evaluated(
 def dated_risk(
     workspace: Path,
     manifest: ResearchWorkspaceManifest,
+    updates: Any,
     readback: Mapping[str, Any],
     positions: PortfolioUpdatePositions,
 ) -> DatedRisk | str:
     """What `date_risk` answers, with every holding's part where that names the largest five; the
     reason it gives where the positions are not evaluated."""
     try:
-        risk = _date_risk(_dated_book(workspace, manifest, readback, positions))
+        risk = _date_risk(_dated_book(workspace, manifest, updates, readback, positions))
         return str(risk["reason"]) if isinstance(risk, dict) else risk.told
     except (ValueError, OSError, KeyError, IndexError, RuntimeError) as error:
         return safe_failure_code(str(error)) or "risk_research.date_risk_unavailable"

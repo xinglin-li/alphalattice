@@ -389,9 +389,10 @@ class StorePort:
             port = cls(root, log, lake)
             port.bound = bound
             ids = {name: at.identity for name, at in port.known.items()}
-            for sql in chain(view_statements(ids), views(port.known, held)):
-                if "log." not in sql:
-                    lake.execute(sql).complete()
+            with storage.transaction(lake):  # one snapshot, as in `reading`
+                for sql in chain(view_statements(ids), views(port.known, held)):
+                    if "log." not in sql:
+                        lake.execute(sql).complete()
             port.started = start(root, log, lake)
             for table in WORLD.values():
                 if table.declared is not None and table.name in port.known:

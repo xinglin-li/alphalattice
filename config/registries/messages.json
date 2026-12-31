@@ -5753,6 +5753,7 @@
     "upgrade.first_start.families": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "What is upgraded", "zh-CN": "升级内容"}},
     "upgrade.first_start.machine_backup": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Data on this computer", "zh-CN": "本机数据"}},
     "upgrade.first_start.backup_kept": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "An existing verified backup is kept", "zh-CN": "保留一份已核对过的备份"}},
+    "upgrade.first_start.backups_stay": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The backup from before the upgrade stays on this computer.", "zh-CN": "升级前的备份会保留在本机。"}},
     "upgrade.first_start.backup_written": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["size", "free"], "words": {"en": "About {size}, leaving {free} free", "zh-CN": "约 {size}，写入后剩余 {free}"}},
     "upgrade.first_start.family.execution_outcomes": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Execution outcomes", "zh-CN": "执行结果"}},
     "upgrade.first_start.family.market_data": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Market data", "zh-CN": "市场数据"}},

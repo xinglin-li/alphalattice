@@ -771,6 +771,7 @@ def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_i
     portfolio_result_context.date_risk(
         tmp_path,
         read_research_workspace_manifest(tmp_path),
+        None,
         {"strategy_package_id": second, "source_authority_hash": two.authority_hash},
         cast(Any, SimpleNamespace(schedule=SimpleNamespace(formation_session=date(2026, 1, 5)))),
     )

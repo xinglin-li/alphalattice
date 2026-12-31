@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:aed9000837c03f7a3be68e532d5a1c0b560b98e020e8ec78fe4284444c738c5f",
+   "successor": "blake3:3e3b206c9aecc43e76f949cdd29f86850172ad872489ef0cd553bb9f675b7305",
+   "change": "An earlier day's Risk uses the inputs known when the holdings were chosen and shows each market over its own trading days.",
+   "reason": "An earlier day's Risk uses the inputs known when the holdings were chosen and shows each market over its own trading days."
+  }
+ ]
+}

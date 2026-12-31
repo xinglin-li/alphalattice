@@ -48,7 +48,6 @@ from alphalattice.kernel.config import DATA_ROOT_ENV as DATA_ROOT_ENV
 from alphalattice.kernel.config import data_root as data_root
 from alphalattice.kernel.identity import FileDigestTrust, Sealed, SealingOutput, seal_file
 from alphalattice.kernel.resources import cpu_width
-from alphalattice.markets import MARKETS, market
 
 SCHEMA_VERSION: Final = 18
 """`PRAGMA user_version` of the databases this code creates. A change to any schema file, or to how
@@ -209,6 +208,8 @@ def view_statements(table_ids: Mapping[str, str]) -> Iterator[str]:
 def market_statements() -> Iterator[str]:
     """The market's views in a person's words, for a session that holds the log and the catalog,
     over what the files of `alphalattice.markets` say of each exchange."""
+    from alphalattice.markets import MARKETS, market  # lazy: a command only names the root
+
     rows = []
     for mic, one in MARKETS.items():
         source = one.sources.get("yfinance")

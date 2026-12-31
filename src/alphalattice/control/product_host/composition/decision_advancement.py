@@ -3480,6 +3480,40 @@ class DecisionAdvancementApplication:
             raise ValueError("research_update.publication_task_ambiguous")
         return matches[0] if matches else None
 
+    def inputs_known_at(self, publication_hash: str, decided: date) -> datetime | None:
+        """The moment the update that made a publication had its inputs, by its Task's own receipt.
+        The update reads the market after it, and only while the workspace's inputs are the same
+        ones, so what was known by then is what the day was decided from. None where no update kept
+        here made the publication.
+
+        Args:
+            publication_hash: The publication that chose a day's positions.
+            decided: The session they were chosen on.
+        """
+        registry, day = self.session.task_control_registry, decided.isoformat()
+        plans = {
+            task.task_id: self._plan_of(task, current=False)
+            for task in registry.tasks()
+            if task.input.input_schema_id == SCHEMA
+            and day in task.input.payload["plan"]["decision_sessions"]
+        }
+        made = {
+            plan.content_hash
+            for plan in plans.values()
+            if (step := self._step(plan, STAGES[5])) and publication_hash in step.products
+        }
+        # An update taken up again by another Task sealed its inputs in the first.
+        return min(
+            (
+                receipt.observed_at
+                for task, plan in plans.items()
+                if plan.content_hash in made
+                for receipt in registry.stage_receipts(task)
+                if receipt.stage_id == STAGES[1] and receipt.status == "VERIFIED"
+            ),
+            default=None,
+        )
+
     def final_names(self, task_id: UUID) -> tuple[str, ...]:
         """The names of the publication a succeeded advancement task's readback reads as its
         final, from its record (its final stage's last product): its content hash and its

@@ -410,7 +410,7 @@ def _risk(daily: Daily, read: dict[str, Any]) -> dict[str, Any]:
     earlier = tuple(map(PortfolioUpdatePublication.model_validate, read["history"]))
     positions = portfolio_update_positions(publication, earlier)
     manifest = read_research_workspace_manifest(daily.workspace)
-    return dated_risk(daily.workspace, manifest, read, positions)
+    return dated_risk(daily.workspace, manifest, None, read, positions)
 
 
 def _fitted_over(monkeypatch: pytest.MonkeyPatch, sessions: int) -> None:
@@ -805,6 +805,7 @@ def test_a_stopped_day_goes_on_with_one_answer(
         return answers[-1]
 
     def killed(*args: Any, **more: Any) -> Any:
+        here.now += timedelta(minutes=5)
         if step == "advance_decision_state" or str(args[2]).startswith("asked_"):
             raise Killed
         return goes_on(*args, **more)
@@ -830,6 +831,12 @@ def test_a_stopped_day_goes_on_with_one_answer(
         app = here.open(session)
         app.execute(task)
         published = app.readback(task)["publication"]
+        receipts = session.task_control_registry.stage_receipts(task)
+        [had] = [one.observed_at for one in receipts if one.stage_id == "update_inputs"]
+        assert app.inputs_known_at(published["content_hash"], THURSDAY) == had
+        assert had < datetime.fromisoformat(published["published_at"]), "before it was decided"
+        assert app.inputs_known_at(fixture_digest("no update's"), THURSDAY) is None
+        assert app.inputs_known_at(published["content_hash"], FRIDAY) is None
 
     assert [answer.formation_session for answer in answers] == asked
     assert published["pending_proposal"]["input"]["content_hash"] == answers[-1].content_hash
@@ -1415,14 +1422,26 @@ def test_a_books_risk_keeps_the_sectors_it_was_chosen_by(
 
 
 @pytest.mark.proves("product_host.a_file_runs_in_the_daily_with_no_model_behind_it")
-def test_a_hong_kong_books_risk_is_read_on_its_own_list_and_days(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("line", "venue", "beside", "open_day", "closed_day"),
+    (
+        ("names: 0005.HK, 0700.HK", "XHKG", (), date(2026, 7, 3), date(2026, 7, 1)),
+        ("names: AAPL, MSFT", None, ("workspace",), date(2026, 7, 1), date(2026, 7, 3)),
+    ),
+    ids=("hong-kong", "united-states"),
+)
+def test_a_file_books_risk_is_read_on_its_own_list_and_days(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    line: str,
+    venue: str | None,
+    beside: tuple[str, ...],
+    open_day: date,
+    closed_day: date,
 ) -> None:
-    """The model of a book of Hong Kong names is fitted on those names, over the sessions Hong
-    Kong was open, and never on the list of another exchange."""
+    """A named book uses its exchange's sessions and includes the workspace list on that market."""
     needed = risk_desk.day_model()[1]
     names, day, asked_us = ("one", "two"), date(2026, 7, 31), 1_785_600_000_000_000
-    line = "names: 0005.HK, 0700.HK"
     asked = {"kind": "FileDayAnswer", "known_us": asked_us, "judged_on": {"line": line}}
     readback = {
         "publication": {"pending_proposal": {"input": asked | {"content_hash": "the answer"}}},
@@ -1431,36 +1450,49 @@ def test_a_hong_kong_books_risk_is_read_on_its_own_list_and_days(
     met: dict[str, Any] = {}
 
     def returns(_: object, listings: Any, sessions: Any, *, known_us: int, of: Any) -> Any:
-        met.update(listings=tuple(listings), sessions=sessions, known_us=known_us, of=of.id)
+        met.update(
+            listings=tuple(listings), sessions=sessions, known_us=known_us, of=of.id if of else None
+        )
         return np.full((len(sessions), len(listings)), 0.001)
 
     here = portfolio_result_context
     monkeypatch.setattr(here, "sessions_held", lambda _, *, of: (date(2023, 1, 3), day))
     monkeypatch.setattr(here, "list_then", lambda *_, **__: SimpleNamespace(names=names))
-    monkeypatch.setattr(here, "listed", Mock(side_effect=AssertionError("another list")))
+    workspace_list = (
+        Mock(return_value={day: beside})
+        if beside
+        else Mock(side_effect=AssertionError("another list"))
+    )
+    monkeypatch.setattr(here, "listed", workspace_list)
     manifest = SimpleNamespace(revision_sha256=fixture_digest("the names"))
     monkeypatch.setattr(here, "workspace_manifest", lambda *_, of: manifest)
     monkeypatch.setattr(here, "open_returns", returns)
 
     def sectors(_: object, listings: Any, *, known_us: int, **__: object) -> Any:
         met["sectors_known_us"] = known_us
-        return SimpleNamespace(sector_revision="then"), SectorHistory(
-            "then", dict.fromkeys(listings, "Banks")
-        )
+        history = SectorHistory("then", dict.fromkeys(listings, "Banks"))
+        return SimpleNamespace(sector_revision="then"), history
 
     monkeypatch.setattr(here, "sectors_of", sectors)
-    book = here._listed_book(
-        tmp_path,
-        readback,
-        SimpleNamespace(schedule=SimpleNamespace(formation_session=day), weights=(0.5, 0.4)),
+    monkeypatch.setattr(here, "dated_source", lambda *_: SimpleNamespace(authority=None))
+    rows = [{"listing_id": name, "alias": name, "name": name} for name in names]
+    monkeypatch.setattr(here, "holdings", lambda _: rows)
+    schedule = SimpleNamespace(formation_session=day, entry_session=date(2026, 8, 3))
+    held = SimpleNamespace(schedule=schedule, weights=(0.5, 0.4), position_hash="of that day")
+    came = SimpleNamespace(
+        variance=1e-4, systematic=5e-5, specific=5e-5, shares=np.full(len(names) + len(beside), 0.5)
     )
+    monkeypatch.setattr(here.risk_desk, "day_risks", lambda days, *_: {days[0]: Mock()})
+    monkeypatch.setattr(here.risk_desk, "book_risk", lambda _model, _weights: came)
+    risk = here.date_risk(tmp_path, SimpleNamespace(), None, readback, held)
 
-    assert not isinstance(book, dict), book
-    assert (met["listings"], met["known_us"], met["of"]) == (names, asked_us, "XHKG")
+    assert risk["risk_status"] == "EVALUATED", risk
+    assert risk["measured_on"] == [line, *([here.LIST] if beside else [])]
+    assert (met["listings"], met["known_us"], met["of"]) == ((*names, *beside), asked_us, venue)
     assert met["sectors_known_us"] == asked_us
     assert len(met["sessions"]) == needed + 1 and met["sessions"][-1] == date(2026, 7, 30)
-    assert date(2026, 7, 1) not in met["sessions"], "Hong Kong was closed"
-    assert date(2026, 7, 3) in met["sessions"], "New York was closed"
+    assert closed_day not in met["sessions"]
+    assert open_day in met["sessions"]
 
 
 @pytest.mark.proves("product_host.a_file_runs_in_the_daily_with_no_model_behind_it")

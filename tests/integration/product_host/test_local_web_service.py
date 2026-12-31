@@ -3097,6 +3097,27 @@ def test_the_kept_backups_are_read_without_making_one(
         assert "being_written" not in after
         assert len(after["generations"]) == len(first["generations"]) + 1
 
+        kept = backup.default_backup_root("machine") / "generations"
+        for name in ("standing", "pruned"):
+            (kept / name).mkdir(parents=True)
+        is_folder = Path.is_dir
+
+        def pruned_once_seen(path: Path) -> bool:
+            """Whether it is a folder; a prune takes one right after it was seen."""
+            found = is_folder(path)
+            if path == kept / "pruned" and found:
+                path.rmdir()
+            return found
+
+        monkeypatch.setattr(Path, "is_dir", pruned_once_seen)
+        listed = _json(live, "/api/workspace/backup")
+        assert [one["generation"] for one in listed["machine_backups"]["generations"]] == [
+            "standing"
+        ]
+        assert not (kept / "pruned").exists()
+        assert listed["generations"] == after["generations"]
+        assert listed["restore_command"] == after["restore_command"]
+
 
 @pytest.mark.proves("product_host.cpu_budget_answers_without_opening_the_review")
 def test_the_cpu_budget_answers_without_opening_the_review(

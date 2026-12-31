@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:d3fb2bfe174aa0b3f1177f95ea7e7009aaa4a21560837c2c11bd29f2d79126fc",
+   "successor": "blake3:5985044b43398aae88b5e36813a3a32101fcd639cb65c31da039658a9ab78f80",
+   "change": "A workspace opens even when it contains a link whose target is gone.",
+   "reason": "The Risk workspace walk no longer enters directory links. The fresh development replay matched the release base across all 11 listings, first use, the next day and the kept records."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:bccd62f786b1a8d4ec96807538e1254463c902406f424eb9daf8d233e2f91e40",
+   "successor": "blake3:eb0bd8c180fb2ef5a4eac5f203cf037fa0b94de2c826ce7af5d920aef9747176",
+   "change": "A workspace opens even when it contains a link whose target is gone.",
+   "reason": "The Risk workspace walk no longer enters directory links. The fresh development replay matched the release base across all 11 listings, first use, the next day and the kept records."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:0611e80081aff42e963df5b3ee81dd6420a093a74ddc3fa7fbfe36a330efbe3b",
+   "successor": "blake3:9d3667bb2448c94e784f78b91527a4d8d7b2250dc1645861acb8da2d7bcbab72",
+   "change": "A workspace opens even when it contains a link whose target is gone.",
+   "reason": "The Risk workspace walk no longer enters directory links. The fresh development replay matched the release base across all 11 listings, first use, the next day and the kept records."
+  }
+ ]
+}

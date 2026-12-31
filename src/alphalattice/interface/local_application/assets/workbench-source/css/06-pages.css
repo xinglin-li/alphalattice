@@ -2531,6 +2531,9 @@ body[data-page] .data-ask .button[data-control] { min-height: var(--plain-press)
 .card-list.lines.settings-moved > .list-row { margin-inline: 0; padding-inline: var(--space-4); }
 .card-list.lines.settings-moved .list-row-main { display: grid; gap: var(--space-1); max-height: none; white-space: normal; }
 .card-list.lines.settings-moved .list-row-main > :is(strong, .list-row-why) { overflow: visible; margin: 0; white-space: normal; text-overflow: clip; }
+.settings-moved .run-ref { align-items: flex-start; }
+.settings-moved .run-ref > .locator { white-space: normal; overflow-wrap: anywhere; }
+.settings-moved .run-ref > .icon-btn { flex: none; opacity: 1; }
 .risk-facts { display: grid; grid-template-columns: repeat(2, minmax(0, var(--risk-fact-col))) minmax(0, 1fr); align-items: end; }
 .risk-facts > div { display: grid; gap: var(--risk-fact-gap); min-width: 0; }
 #main .risk-facts small { color: var(--muted); font-size: var(--style-aside-size); line-height: var(--style-aside-leading); font-weight: var(--weight-body); }

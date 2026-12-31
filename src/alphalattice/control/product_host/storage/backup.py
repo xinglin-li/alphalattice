@@ -119,12 +119,13 @@ from alphalattice.foundation.data_layer import (
 )
 from alphalattice.foundation.data_layer.array_uses import LetGo
 from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
-from alphalattice.foundation.data_layer.backup import keep_generations, machine_generations
+from alphalattice.foundation.data_layer.backup import generations_made, keep_generations
 from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOVED_GRACE
 from alphalattice.foundation.data_layer.governance import kept_bytes
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import link_body, sql_path, sync_body
 from alphalattice.foundation.data_layer.store_move import left
+from alphalattice.foundation.data_layer.upgrade import workspace_files
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
 from alphalattice.foundation.feature_engine.storage import carried_values
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_backup
@@ -665,30 +666,33 @@ def _digest_file(
     return tagged_blake3(digest)
 
 
-def _refuse(error: OSError) -> None:
-    raise error  # an unreadable directory refuses by name; it never reads as empty
-
-
 def folder_bytes(folder: Path) -> int:
-    """What every file under a folder takes."""
-    return sum(
-        os.stat(os.path.join(top, name)).st_size
-        for top, _folders, files in os.walk(folder, onerror=_refuse)
-        for name in files
-    )
+    """What every file under a folder takes; a link is measured itself."""
+    return sum(path.lstat().st_size for path in workspace_files(folder))
 
 
 def _files(root: Path, *, links: bool = False) -> Iterator[Path]:
-    """The files under a folder in one order; with `links`, also each link that is no file."""
+    """The files under a folder in one order; with `links`, also each link that is no file. No
+    link to a folder is entered."""
     if root.is_file():
         if root.suffix != LOCK_SUFFIX:
             yield root
         return
-    for path in sorted(root.rglob("*")):
+    candidates: list[Path] = []
+    for folder, directories, names in root.walk():
+        candidates.extend(folder / name for name in names)
+        for name in tuple(directories):
+            path = folder / name
+            with suppress(FileNotFoundError):
+                if is_link_like(path):
+                    directories.remove(name)
+                    if links:
+                        candidates.append(path)
+    for path in sorted(candidates):
         passing = not _PASSING.isdisjoint(path.relative_to(root).parts)
         if path.suffix == LOCK_SUFFIX or passing:
             continue
-        if path.is_file() or (links and is_link_like(path)):
+        if (links and is_link_like(path)) or path.is_file():
             yield path
 
 
@@ -1400,7 +1404,11 @@ class WorkspaceBackups:
             if (outward := way_out(path)) is not None:
                 absent.append(outward.relative_to(self.workspace).as_posix())
                 return
-            if relative in held or relative.startswith(whole) or not path.is_file():
+            if relative in held or relative.startswith(whole):
+                return
+            if not path.is_file():  # a link to a folder, or one whose target is gone
+                if is_link_like(path):
+                    absent.append(relative)
                 return
             named = named or named_as.get(relative)
             if named is not None and place_of(self.workspace, relative) is None:
@@ -1457,7 +1465,7 @@ class WorkspaceBackups:
             if not source.exists():
                 absent.append(relative)
                 continue
-            entries.extend(self._listed(source, between, held))
+            entries.extend(self._listed(source, between, held, absent))
         absent = list(dict.fromkeys(absent))  # both passes may meet a file neither takes
         return _Captured(
             *(entries, absent, monthly_tables, market_store_format, prices, record),
@@ -1573,17 +1581,31 @@ class WorkspaceBackups:
         source: Path,
         between: Callable[[Iterable[Path]], Iterator[Path]],
         held: set[str],
+        absent: list[str],
     ) -> Iterator[BackupEntry]:
         """A listed directory's entries by digest: a content-addressed child by its name. Its
         files are taken through `between`, which asks for a stop before each. One all of whose
-        files the backup has `held` is not listed."""
+        files the backup has `held` is not listed. Links are named among the `absent`."""
+        if is_link_like(source):
+            absent.append(source.relative_to(self.workspace).as_posix())
+            return
         for child in sorted(source.iterdir()):
-            names = [path.relative_to(self.workspace).as_posix() for path in _files(child)]
-            if names and held.issuperset(names):
+            if not child.exists() or is_link_like(child):
+                absent.append(child.relative_to(self.workspace).as_posix())
+                continue
+            paths: list[Path] = []
+            for path in between(_files(child, links=True)):
+                if is_link_like(path):
+                    absent.append(path.relative_to(self.workspace).as_posix())
+                else:
+                    paths.append(path)
+            if paths and held.issuperset(
+                path.relative_to(self.workspace).as_posix() for path in paths
+            ):
                 continue
             named = blake3_from_filename(child.name) if child.is_dir() else None
             size, digest = 0, integrity_blake3()
-            for path in between(_files(child)):
+            for path in between(paths):
                 size += path.stat().st_size
                 if named is None:
                     digest.update(path.relative_to(child).as_posix().encode("utf-8") + b"\0")
@@ -2323,9 +2345,9 @@ def machine_backups() -> dict[str, Any]:
         "generations": [
             {
                 "generation": path.name,
-                "created_at": datetime.fromtimestamp(path.stat().st_mtime, UTC).isoformat(),
+                "created_at": datetime.fromtimestamp(made, UTC).isoformat(),
             }
-            for path in machine_generations(root)
+            for path, made in generations_made(root)
         ],
     }
 
@@ -2357,9 +2379,6 @@ def _backup_bytes(workspace_id: str) -> int | None:
     """The bytes a workspace's backups hold, 0 without any. None when they cannot be read now: the
     backup root is on a drive that is away, or it or a folder in it refuses the read."""
 
-    def refused(error: OSError) -> None:
-        raise error
-
     try:
         base = backup_root()
         if workspace_id not in os.listdir(base):
@@ -2370,12 +2389,12 @@ def _backup_bytes(workspace_id: str) -> int | None:
             return 0  # a link at its place, which a removal never follows
         if not S_ISDIR(root.stat().st_mode):
             return 0
-        return sum(
-            (Path(folder) / name).stat().st_size
-            for folder, _, names in os.walk(root, onerror=refused)
-            for name in names
-            if not name.endswith(LOCK_SUFFIX)
+        held: int = sum(
+            path.lstat().st_size
+            for path in workspace_files(root)
+            if not path.name.endswith(LOCK_SUFFIX)
         )
+        return held
     except OSError:
         return None
 

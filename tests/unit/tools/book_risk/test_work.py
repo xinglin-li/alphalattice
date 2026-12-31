@@ -344,15 +344,16 @@ def test_a_past_fall_is_told_with_todays_holdings_bought_at_its_high() -> None:
 
     # a session the index's own exchange was closed on is no fall of it, nor the end of one
     apart = PriceHistory(
-        (*days[:4], date(2026, 3, 20), *days[4:]),
+        tuple(date(2026, 3, day) for day in range(1, 13)),
         np.insert(prices.worth, 4, prices.worth[3], axis=0),
         np.insert(index, 4, np.nan),
     )
     again = work.past_falls(apart, np.array([0.6, 0.2]), ["Old", "Young"])
     assert [(one["from"], one["to"], one["index"]) for one in again] == [
-        (one["from"], one["to"], one["index"]) for one in told
+        ("2026-03-04", "2026-03-06", first["index"]),
+        ("2026-03-10", "2026-03-11", second["index"]),
     ]
-    assert again[0]["path"]["index"] == [0.0, 0.0, -0.2]
+    assert again[0]["path"]["index"] == [0.0, None, -0.2]
 
 
 @pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")
@@ -386,6 +387,21 @@ def test_a_fall_of_the_index_is_its_own_beside_a_list_of_another_exchange() -> N
         "index": [None, 0.0, -0.25],
     }, "each line on the days of its own exchange"
 
+    # both were open at the high and the low, and one of the two on each day between them
+    longer = (*days[:5], date(2026, 3, 7), *days[5:])  # a day only the second list had
+    fell = FundDays(days, np.array([1.0, 1.1, 1.2, 1.15, 1.05, 0.9, 1.1]))
+    rows = [0, 1, 2, 4, 5, 6, 7]  # and not the third one's next
+    came = np.array([1.0, 1.1, 1.2, np.nan, 1.05, np.nan, 0.9, 1.1])
+    between = PriceHistory(tuple(longer[at] for at in rows), np.ones((7, 1)), came[rows], fund=fell)
+    (told,) = work.past_falls(between, np.ones(1), ["Away"])
+    assert (told["from"], told["to"]) == ("2026-03-04", "2026-03-09")
+    assert told["index"] == pytest.approx(0.9 / 1.2 - 1.0) and "index_fall" not in told
+    assert told["path"] == {
+        "sessions": ["2026-03-04", "2026-03-05", "2026-03-06", "2026-03-07", "2026-03-09"],
+        "book": [0.0, None, 0.0, 0.0, 0.0],
+        "index": [0.0, round(1.15 / 1.2 - 1, 5), round(1.05 / 1.2 - 1, 5), None, -0.25],
+    }
+
     # its exchange has not opened since the high: the fall is told all the same, beside no book
     shut = PriceHistory(days[:3], np.ones((3, 1)), index[:3], fund=fund)
     (alone,) = work.past_falls(shut, np.ones(1), ["Away"])
@@ -414,6 +430,22 @@ def test_the_years_worst_month_stands_for_a_fall_it_shares_days_with() -> None:
 
     assert [row["kind"] for row in told] == ["INDEX_FALL", "WORST_MONTH_OF_THE_YEAR"]
     assert (told[0]["to"], told[1]["to"]) == ("2026-01-09", "2026-02-11")
+
+    # in that month too the index has the days of its own exchange, and no other
+    shut = 30
+    fund = FundDays(
+        tuple(day for at, day in enumerate(prices.sessions) if at != shut), np.delete(index, shut)
+    )
+    index[shut] = np.nan
+    away = [at for at, day in enumerate(prices.sessions) if day != prices.sessions[29]]
+    apart = PriceHistory(
+        tuple(prices.sessions[at] for at in away), ours[away, None], index[away], fund=fund
+    )
+    month = work.past_falls(apart, np.array([1.0]), ["Ours"])[-1]["path"]
+    told_of = zip(month["sessions"], month["book"], month["index"], strict=True)
+    line = {day: came for day, *came in told_of}
+    assert line[prices.sessions[29].isoformat()] == [None, 0.0]
+    assert line[prices.sessions[shut].isoformat()] == [0.0, None]
 
 
 @pytest.mark.proves("tools.a_tilt_is_the_books_mean_rank_beside_the_lists")

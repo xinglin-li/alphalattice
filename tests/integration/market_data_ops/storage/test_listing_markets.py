@@ -13,7 +13,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice import markets
-from alphalattice.foundation.data_layer import history, root
+from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.store import as_columns, stage
 from alphalattice.foundation.market_data_ops.storage import listing_markets
 from alphalattice.foundation.market_data_ops.storage.world import world_listing
@@ -86,7 +86,6 @@ def test_a_listing_brings_its_own_market_and_that_markets_closes(
                 ours(["riyadh"])
             declared = {**MARKETS, "XSAU": RIYADH}
             monkeypatch.setattr(markets, "MARKETS", declared)
-            monkeypatch.setattr(root, "MARKETS", declared)
             assert ours(["riyadh"]) is RIYADH
             with pytest.raises(ValueError, match=r"market\.several: XNYS, XSAU"):
                 ours(["riyadh", "nasdaq"])

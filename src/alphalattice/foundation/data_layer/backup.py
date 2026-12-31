@@ -521,13 +521,19 @@ def backup_data_root(
 
 def machine_generations(repository: Path) -> list[Path]:
     """The repository's published generations, newest first (a partial is `.<name>`)."""
+    return [path for path, _made in generations_made(repository)]
+
+
+def generations_made(repository: Path) -> list[tuple[Path, float]]:
+    """Each published generation with when it was made, newest first. One pruned while this reads,
+    which takes no lock, is gone and is not among them."""
     generations = repository / "generations"
-    named = (
-        [p for p in generations.iterdir() if p.is_dir() and not p.name.startswith(".")]
-        if generations.is_dir()
-        else []
-    )
-    return sorted(named, key=lambda path: path.stat().st_mtime, reverse=True)
+    made = []
+    for path in generations.iterdir() if generations.is_dir() else ():
+        with suppress(FileNotFoundError):
+            if path.is_dir() and not path.name.startswith("."):
+                made.append((path, path.stat().st_mtime))
+    return sorted(made, key=lambda one: one[1], reverse=True)
 
 
 def _kept_of(named: list[Path], kept: int) -> list[Path]:

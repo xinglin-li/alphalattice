@@ -141,12 +141,13 @@ def _configure_reading(
     declared = views(known, held)
     market = itertools.chain(_market(connection, cutoff_us), market_views())
     table_ids = {name: at.identity for name, at in known.items()}
-    for statement in itertools.chain(
-        view_statements(table_ids), declared, market if lake and log else ()
-    ):
-        if (lake or "lake." not in statement) and (log or "log." not in statement):
-            bound = statement.replace("lake.world.", world).replace("lake.", f"{alias}.")
-            connection.execute(bound).complete()
+    with storage.transaction(connection):  # one snapshot: alone, each statement loads the catalog
+        for statement in itertools.chain(
+            view_statements(table_ids), declared, market if lake and log else ()
+        ):
+            if (lake or "lake." not in statement) and (log or "log." not in statement):
+                bound = statement.replace("lake.world.", world).replace("lake.", f"{alias}.")
+                connection.execute(bound).complete()
 
 
 def _market(connection: Any, cutoff_us: int | None) -> Iterator[str]:
@@ -233,7 +234,8 @@ class CatalogReader:
             with read_committed_log(root) as log:
                 known = registered(log)
             ids = next(iter(view_statements({name: at.identity for name, at in known.items()})))
-            run(";\n".join((ids, *views(known, held)))).complete()
+            with storage.transaction(self._connection):
+                run(";\n".join((ids, *views(known, held)))).complete()
 
     def cursor(self) -> Any:
         """Give a caller a separate short-lived cursor for an unprepared read."""

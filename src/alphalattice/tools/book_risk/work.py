@@ -495,7 +495,8 @@ def past_falls(
     each fall of the index from a high by a tenth or more, and the holdings' own worst month of
     the last year, which stands for a fall it shares days with. A fall is the index's own, by its
     own exchange's sessions; it is told beside the holdings from the last session both had by its
-    high to the last by its low, and by its own days (`index_fall`) where those are others.
+    high to the last by its low, and by its own days (`index_fall`) where those are others. The
+    path of each stands on the days of its own exchange.
 
     Args:
         prices: What a dollar in each listing, and in the index, came to.
@@ -518,8 +519,7 @@ def past_falls(
             alone.append(_alone(fund, int(had[high]), int(had[low])))
             continue
         spans.append((int(shared[start]), int(shared[end]), "INDEX_FALL"))
-        if (began, ended) != (both[start], both[end]):
-            own[spans[-1]] = _alone(fund, int(had[high]), int(had[low]))
+        own[spans[-1]] = _alone(fund, int(had[high]), int(had[low]))
     first = max(0, len(prices.sessions) - YEAR)
     month = [
         _held_through(prices.worth, weights, at, at + MONTH)[0]
@@ -530,26 +530,29 @@ def past_falls(
         spans = [each for each in spans if each[1] < start or each[0] > start + MONTH]
         spans.append((start, start + MONTH, "WORST_MONTH_OF_THE_YEAR"))
     told = []
-    known = _last_known(prices.index[:, None])[:, 0]
     for start, end, kind in sorted(spans):
         ours, priced = _held_through(prices.worth, weights, start, end)
         over = _shared_ends(prices, fund, start, end)
-        index = None if over is None else known / known[over[0]]
         if np.isfinite(ours):
-            path = _path(prices, index, weights, start, end)
-            if (fell := own.get((start, end, kind))) is not None:
+            days, fell = (prices.sessions[start], prices.sessions[end]), own.get((start, end, kind))
+            index = None if over is None else prices.index[over[1]] / prices.index[over[0]] - 1.0
+            path = _path(prices, weights, start, end)
+            if fell is not None:
                 path = _each_on_its_days(path, fell["path"])
+            elif over is not None:
+                path = _each_on_its_days(path, _index_path(fund, prices.sessions[over[0]], days[1]))
             told.append(
                 {
                     "kind": kind,
-                    "from": prices.sessions[start].isoformat(),
-                    "to": prices.sessions[end].isoformat(),
+                    "from": days[0].isoformat(),
+                    "to": days[1].isoformat(),
                     "book": ours,
-                    "index": None if index is None else float(index[end] - 1.0),
+                    "index": None if index is None else float(index),
                     **_over(prices, over, (start, end)),
                     **(
                         {}
                         if fell is None
+                        or (fell["from"], fell["to"]) == (*map(date.isoformat, days),)
                         else {
                             "index_fall": {
                                 "from": fell["from"],
@@ -570,8 +573,7 @@ def past_falls(
 
 
 def _each_on_its_days(ours: Mapping[str, Any], index: Mapping[str, Any]) -> dict[str, object]:
-    """The holdings from the first session of theirs and the index from its high, each on the
-    days of its own exchange."""
+    """The holdings and the index, each on the days of its own exchange, from its first."""
     lines = {
         "book": dict(zip(ours["sessions"], ours["book"], strict=True)),
         "index": dict(zip(index["sessions"], index["index"], strict=True)),
@@ -582,20 +584,30 @@ def _each_on_its_days(ours: Mapping[str, Any], index: Mapping[str, Any]) -> dict
 
 def _alone(fund: FundDays, high: int, low: int) -> dict[str, Any]:
     """A fall of the index on the days of its own exchange, beside no book."""
-    known = _last_known(fund.worth[:, None])[:, 0]
-    span = slice(high, low + 1)
+    began, ended = fund.sessions[high], fund.sessions[low]
     return {
         "kind": "INDEX_FALL",
-        "from": fund.sessions[high].isoformat(),
-        "to": fund.sessions[low].isoformat(),
+        "from": began.isoformat(),
+        "to": ended.isoformat(),
         "book": None,
-        "index": float(known[low] / known[high] - 1.0),
-        "path": {
-            "sessions": [day.isoformat() for day in fund.sessions[span]],
-            "book": None,
-            "index": (known[span] / known[high] - 1.0).round(5).tolist(),
-        },
+        "index": float(fund.worth[low] / fund.worth[high] - 1.0),
+        "path": _index_path(fund, began, ended),
         "without_a_price": [],
+    }
+
+
+def _index_path(fund: FundDays, began: date, ended: date) -> dict[str, list[Any] | None]:
+    """What the index had come to by each session of a stretch that it has a price on, from the
+    first; it says nothing of a day its own exchange was closed."""
+    at = [
+        row
+        for row in np.flatnonzero(np.isfinite(fund.worth))
+        if began <= fund.sessions[row] <= ended
+    ]
+    return {
+        "sessions": [fund.sessions[row].isoformat() for row in at],
+        "book": None,
+        "index": (fund.worth[at] / fund.worth[at[0]] - 1.0).round(5).tolist(),
     }
 
 
@@ -646,11 +658,9 @@ def _last_known(worth: Array) -> Array:
     return np.take_along_axis(worth, np.maximum.accumulate(rows, axis=0), axis=0)
 
 
-def _path(
-    prices: PriceHistory, index: Array | None, weights: Array, start: int, end: int
-) -> dict[str, list[Any] | None]:
-    """What the same names, and the index, had come to by each session of a stretch. A session a
-    name has no price on keeps its last one, as `index` does already; None for no index."""
+def _path(prices: PriceHistory, weights: Array, start: int, end: int) -> dict[str, Any]:
+    """What the same names had come to by each session of a stretch. A session a name has no price
+    on keeps its last one; None for the index, whose days are its own (`_index_path`)."""
     span = slice(start, end + 1)
     known = np.isfinite(prices.worth[start]) & np.isfinite(prices.worth[end])
     worth, held = prices.worth[span][:, known], weights[known]
@@ -659,7 +669,7 @@ def _path(
     return {
         "sessions": [day.isoformat() for day in prices.sessions[span]],
         "book": ours.round(5).tolist(),
-        "index": None if index is None else (index[span] - 1.0).round(5).tolist(),
+        "index": None,
     }
 
 

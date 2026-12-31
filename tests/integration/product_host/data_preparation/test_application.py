@@ -561,6 +561,7 @@ def test_the_risk_seat_reads_the_lists_own_prices(journey: SimpleNamespace) -> N
     younger than its window are held and stand outside what is covered."""
     risk, rows = journey.first["date_risk"], journey.first["position_rows"]
     assert risk["risk_status"] == "EVALUATED" and risk["volatility_annualized"] > 0
+    assert "measured_on" not in risk, "the first-use example uses the workspace list"
     assert {row["weight"] for row in rows} == {"5.00%"}
     young = {nasdaq_100.YOUNG, nasdaq_100.GROWING}
     assert young <= {row["name"] for row in rows}

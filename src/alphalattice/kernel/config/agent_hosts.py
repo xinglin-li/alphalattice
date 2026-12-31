@@ -143,8 +143,12 @@ def _catalog_folder() -> Path | None:
     return None
 
 
-def _app_catalogs(folder: Path) -> tuple[dict[str, tuple[str, ...]], frozenset[str]]:
-    """The bilingual messages with their declared arguments, and the refusal codes."""
+def _app_catalogs() -> tuple[dict[str, tuple[str, ...]], frozenset[str]] | None:
+    """The bilingual messages with their declared arguments, and the refusal codes; None where
+    there is no catalog. Whoever checks a declaration reads them, never a command's start."""
+    folder = _catalog_folder()
+    if folder is None:
+        return None
     messages = json.loads((folder / "messages.json").read_bytes())["entries"]
     refusals = json.loads((folder / "refusals.json").read_bytes())["entries"]
     bilingual = {
@@ -154,10 +158,6 @@ def _app_catalogs(folder: Path) -> tuple[dict[str, tuple[str, ...]], frozenset[s
         and all(isinstance(row.get("words", {}).get(locale), str) for locale in ("en", "zh-CN"))
     }
     return bilingual, frozenset(refusals)
-
-
-_CATALOG_FOLDER = _catalog_folder()
-_APP_CATALOGS = _app_catalogs(_CATALOG_FOLDER) if _CATALOG_FOLDER is not None else None
 
 
 def app_declaration_problems(
@@ -188,9 +188,10 @@ def app_declaration_problems(
             )
     if _bootstrap:
         return problems
-    if _APP_CATALOGS is None:
+    catalogs = _app_catalogs()
+    if catalogs is None:
         raise ValueError("The app declarations need the release's message and refusal catalogs")
-    messages, refusals = _APP_CATALOGS
+    messages, refusals = catalogs
     references = {
         "behavior.windows_server_start": app.behavior.windows_server_start or None,
         "behavior.first_use_message": app.behavior.first_use_message,
@@ -249,10 +250,9 @@ def declared_agent_hosts(
     return MappingProxyType(found)
 
 
-AGENT_HOSTS: Final[Mapping[str, AgentHost]] = declared_agent_hosts(_bootstrap=_APP_CATALOGS is None)
-# Standalone tools can name the app environment from a source-only mirror.
-# Actual releases have catalogs, and check-app always requires them.
-"""The apps of this release."""
+AGENT_HOSTS: Final[Mapping[str, AgentHost]] = declared_agent_hosts(_bootstrap=True)
+"""The apps of this release. The messages and refusals their files name are held against the
+catalogs by check-app and by the release's own tests: every command loads this module."""
 PROJECT_BINDING_FOLDER: Final = ".codex"
 """The shared binding folder of existing projects, regardless of the bound app."""
 PROJECT_DECLARATION_NAME: Final = "alphalattice-project.local.json"

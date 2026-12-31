@@ -70,6 +70,32 @@ def test_the_upgrade_moves_a_workspaces_lane_files_into_the_door_all_equal(tmp_p
     assert store.load_packed_bytes(category="any", content_hash=files["bin"]) == PACKED
 
 
+@pytest.mark.proves("portfolio_strategy_lab.lane_files_move_into_the_door_all_equal")
+def test_the_upgrade_leaves_linked_lanes_outside_the_workspace(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    outside = tmp_path / "outside"
+    lane_name = f"{blake3_filename(blake3_digest(PACKED))}.bin"
+    outside_lane = outside / "calibration-arrays" / lane_name
+    outside_lane.parent.mkdir(parents=True)
+    outside_lane.write_bytes(PACKED)
+    studies = workspace / "research-experiments"
+    linked_study = studies / "linked"
+    linked_study.mkdir(parents=True)
+    owned_lanes = studies / "owned" / "portfolio-strategy-lab" / "calibration-arrays"
+    owned_lanes.mkdir(parents=True)
+    try:
+        (linked_study / "portfolio-strategy-lab").symlink_to(outside, target_is_directory=True)
+        (owned_lanes / lane_name).symlink_to(outside / "missing.bin")
+    except OSError as error:
+        pytest.skip(f"this account may make no symbolic link: {error}")
+    family = lane_upgrade_family(lambda _workspace: "w1")
+    log = history.held()
+    runner = SimpleNamespace(root=history.data_root(), log=log, workspaces=(workspace,))
+    assert not family.holds(workspace)
+    family.step(runner)
+    assert family.verify(runner)
+
+
 @pytest.mark.proves("portfolio_strategy_lab.unmoved_workspace_reads_its_own_lane_files")
 def test_a_workspace_whose_lanes_the_door_lacks_reads_its_own_files(tmp_path: Path) -> None:
     """With the switch unset, a workspace holding lane files the door lacks reads them, a lane it

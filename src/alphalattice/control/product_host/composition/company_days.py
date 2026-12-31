@@ -664,7 +664,9 @@ def _updated(operations: _PortfolioOperationsCore, selector: Mapping[str, Any]) 
     def told() -> dict[str, Any]:
         row = lived[positions.schedule.entry_session]
         return {
-            "risk": dated_risk(workspace, manifest, readback, positions),
+            "risk": dated_risk(
+                workspace, manifest, operations.research_updates, readback, positions
+            ),
             "left_out": _kept_out(operations, row, tickers),
         }
 

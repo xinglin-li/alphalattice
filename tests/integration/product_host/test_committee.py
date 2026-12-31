@@ -243,7 +243,7 @@ def risk_source(
     )
     state.epoch = surface.epoch
     published = datetime.fromisoformat(readback["publication"]["published_at"])
-    chosen_us = context.world_reads.cutoff(published)
+    state.inputs_at = published - timedelta(minutes=9)
 
     def carried(_universe: Any, listing: Any, sessions: Any, _sources: Any) -> Any:
         state.derived += 1
@@ -259,7 +259,7 @@ def risk_source(
         )
 
     def bars(starts: Any, *, through: Any, cutoff_us: int) -> Any:
-        assert cutoff_us == chosen_us, "as known when the book was chosen"
+        assert cutoff_us == context.world_reads.cutoff(state.inputs_at), "not as it was published"
         state.reads += 1
         kept = {v: [d for d in days if since <= d <= through] for v, since in starts.items()}
         return {
@@ -312,20 +312,25 @@ def risk_source(
         research_strategies=None,
         decision_updates=None,
     )
-    state.risk = lambda body=readback, held=positions: date_risk(tmp_path, manifest, body, held)
+    updates = SimpleNamespace(
+        final_names=lambda _task: (),
+        publication_task=lambda _of: None,
+        inputs_known_at=lambda _publication, _decided: state.inputs_at,
+    )
+    state.risk = lambda body=readback, held=positions: date_risk(
+        tmp_path, manifest, updates, body, held
+    )
     host = SimpleNamespace(
         workspace_session=SimpleNamespace(workspace=tmp_path),
         manifests=SimpleNamespace(current=manifest),
-        research_updates=SimpleNamespace(
-            final_names=lambda _task: (), publication_task=lambda _of: None
-        ),
+        research_updates=updates,
         _advancement_readback=lambda task, **_: state.update[str(task)],
         application=None,
     )
     state.host, state.update = host, {TASK: readback}
     asked = Request(operation="BOOK_RISK", task_id=UUID(TASK))
     state.ask = lambda: tool_calls.route(WorkspaceOperationCall(host, asked, "HUMAN"))
-    state.parts = lambda: context.dated_risk(tmp_path, manifest, readback, positions)
+    state.parts = lambda: context.dated_risk(tmp_path, manifest, updates, readback, positions)
     data_history.open_history("committee", "committee", tmp_path)
     try:
         _registered(listings)
@@ -523,7 +528,11 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     revised = s.risk()
     assert revised["source_hash"] == corrected["source_hash"]
     assert revised["volatility_per_session"] != corrected["volatility_per_session"]
-    s.bars = set()
+    # an update whose own moment nothing here tells is weighed at the surface's last day
+    told, s.inputs_at = s.inputs_at, None
+    unknown = s.risk()
+    assert unknown["risk_as_of"] == s.days[s.k - 2].isoformat()
+    s.inputs_at, s.bars = told, set()
     stale = s.risk()
     assert stale["risk_as_of"] == s.days[s.k - 2].isoformat()
     assert stale["sessions_before_the_positions"] == 3
@@ -643,7 +652,7 @@ def test_a_files_day_is_weighed_again_once_its_returns_are_read_on_another_basis
 
     def press() -> tuple[Any, int]:
         before = len(made)
-        told = context.dated_risk(tmp_path, manifest, body, s.positions)
+        told = context.dated_risk(tmp_path, manifest, s.host.research_updates, body, s.positions)
         return told, len(made) - before
 
     raw, models = press()
@@ -4212,7 +4221,7 @@ def test_the_risk_member_reads_the_dates_predicted_risk(tmp_path: Path, readback
     positions = portfolio_update_positions(
         PortfolioUpdatePublication.model_validate(readback["publication"])
     )
-    absent = date_risk(tmp_path, manifest, readback, positions)
+    absent = date_risk(tmp_path, manifest, None, readback, positions)
     assert absent["reason"] == "risk_research.installed_risk_surface_absent"
     gap = committee.tension_points(held, EVIDENCE, absent)
     assert any(p["kind"] == "RISK_GAP" and absent["reason"] in p["text"] for p in gap)

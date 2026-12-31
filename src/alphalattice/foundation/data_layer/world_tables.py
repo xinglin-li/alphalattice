@@ -24,7 +24,7 @@ from alphalattice.foundation.data_layer.root import schema_text
 from alphalattice.kernel import storage
 from alphalattice.protocols.research_authoring.selection import (
     DOCUMENT_ERROR,
-    load_safe_yaml_document,
+    load_shipped_document,
 )
 
 _KNOWN_LINE: Final = (
@@ -230,7 +230,7 @@ def read(name: str, text: str) -> WorldTable:
     and what is wrong in it: a word nothing here reads, a key, a day or an order that is no
     required column, and a promise the store does not keep (`forever` is the one it does)."""
     try:
-        document = load_safe_yaml_document(text)
+        document = load_shipped_document(text)
         _only(name, document, "apiVersion kind id name version status schema slaProperties")
         table, *others = document["schema"]
         _only(name, table, "name physicalType description dataGranularityDescription properties"
@@ -249,7 +249,7 @@ def read(name: str, text: str) -> WorldTable:
                 raise _invalid(
                     name, "must be a proposed observation with no source, retention or view"
                 )
-            shared = load_safe_yaml_document(schema_text("observation-row.yaml"))
+            shared = load_shipped_document(schema_text("observation-row.yaml"))
             own |= _own(name, shared, _OWN - {"source"})
             properties = [*shared["properties"], *properties]
             quality = [*shared["quality"], *quality]

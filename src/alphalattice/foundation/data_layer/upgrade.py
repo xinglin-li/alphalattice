@@ -45,7 +45,8 @@ _FACT_PART_CHARACTERS: Final = 1800
 
 
 def workspace_files(workspace: Path) -> Iterator[Path]:
-    """Enumerate a workspace without suppressing unreadable directories or following aliases."""
+    """Every file of a workspace, and each link as itself: what it leads to, be it lost, outside
+    or a circle, is never entered. An unreadable directory is raised, never read as empty."""
 
     def unreadable(error: OSError) -> None:
         raise error

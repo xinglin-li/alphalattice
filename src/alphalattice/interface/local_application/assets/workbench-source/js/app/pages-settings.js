@@ -174,7 +174,7 @@ const Settings = (() => {
   // a schedule stops when what it was set for changed: the strategies by name, or the workspace itself
   const changedWords = (v) => v.changed.some((c) => c.rows.includes('manifest')) ? t('workbench.settings.daily_update_unproved') : t('workbench.settings.daily_update_changed', {what: v.changed.map((c) => c.strategy_package_id ? codeWords(c.strategy_package_id) : t('Workspace')).join(' · ')});
   /* When it runs next, by the reader's own clock. */
-  function nextRun(at) { const x = instantParts(at); return t('workbench.page.overview_daily_next', {when: `${pad2(x.month)}-${pad2(x.day)} ${x.hh}:${x.mm}`}); }
+  function nextRun(at) { const x = instantParts(at); return t('workbench.page.overview_daily_next', {when: html`<time class="words-together" datetime="${at}">${pad2(x.month)}-${pad2(x.day)} ${x.hh}:${x.mm}</time>`}); }
   const updateState = (v) => v.changed ? changedWords(v) : v.status === 'ENABLED_SERVICE_LIFETIME' && v.next_due_at ? nextRun(v.next_due_at) : v.status in UPDATE_STATES ? t(UPDATE_STATES[v.status]) : codeWords(v.status);
   function updateRow() {
     dailyUpdate();
@@ -188,7 +188,7 @@ const Settings = (() => {
     const way = on ? v.next_requests?.disable : forward.length ? v.next_requests?.enable : null;
     const nameOf = (f) => f.name || codeWords(f.strategy_package_id); // a strategy file says its own name; an installed one has its label
     const names = forward.map(nameOf).join(I18N.zh ? '、' : ', '), stands = updateState(v) || (on ? '' : say('daily_does'));
-    const words = forward.length ? [names, stands].filter(Boolean).join(' · ') : say('daily_held');
+    const words = forward.length ? html`${names}${names && stands ? ' · ' : ''}${stands}` : say('daily_held');
     // on, while a strategy it does not cover runs forward too: the Host offers `enable` for them all
     const covered = new Set(v.settings?.package_ids || []), added = on && v.next_requests?.enable ? forward.filter((f) => !covered.has(f.strategy_package_id)) : [];
     return html`${switchRow('researchUpdate', on, title, words, {disabled: !way})}${refused}${added.length ? formRow({title: t('Also running forward'), line: added.map(nameOf).join(' · '), control: btn(t('Include them'), 'research-update-enable', '', 'button compact')}) : ''}`;
@@ -257,7 +257,7 @@ const Settings = (() => {
   const upgradeMark = (state) => UPGRADE_MARKS[state] ? badge(UPGRADE_MARKS[state][0], t(UPGRADE_MARKS[state][1])) : badge('metadata', codeWords(state));
   const studyWhy = (x) => html`${t('Its sealed evidence did not verify when the studies were last checked; it refuses when read.')} · ${coded(x.failure_code)}`;
   const REVIEW_WHY = {UNREADABLE: 'Its analyses do not verify under any Evidence binding this build reads, so it does not read back here.'};
-  const upgradeGroup = (title, rows, slotted = true) => rows.length ? plainRows(title, html`<div class="card-list lines settings-moved${slotted ? ' slotted' : ''}">${rows}</div>`, {n: rows.length}) : '';
+  const upgradeGroup = (title, rows, slotted = true, foot = '') => rows.length ? plainRows(title, html`<div class="card-list lines settings-moved${slotted ? ' slotted' : ''}">${rows}</div>`, {n: rows.length, foot}) : '';
   /* The first 0.2.8 start's plan, read before it is acknowledged: each old workspace, each declared family
    * with its progress, and each backup the Host keeps (an existing verified generation) or writes (its
    * repository, about how much, and the space left after). Its refusal says why nothing moves. */
@@ -293,11 +293,11 @@ const Settings = (() => {
       const name = b.workspace || 'machine';
       const why = b.writing && b.written_bytes != null ? t('upgrade.first_start.backup_progress', {written: size(b.written_bytes), total: size(b.bytes)}) : b.generation ? t('upgrade.first_start.backup_kept') : b.written || b.writing ? '' : t('upgrade.first_start.backup_written', {size: size(b.bytes), free: size(b.free_after)});
       const mark = b.writing ? badge('running', t('upgrade.first_start.writing_backup')) : b.written ? badge('verified', t('Done')) : '';
-      return objectRow({lead: tile('file', 'neutral'), name: backupName(name), why}, {key: 'backup:' + name, props: [mark]});
+      return objectRow({lead: tile('file', 'neutral'), name: backupName(name), why: html`${why}${locatorCell(b.repository)}`}, {key: 'backup:' + name, props: [mark]});
     };
     const workspaces = (f.workspaces || []).map((w) => objectRow({lead: tile('file', 'neutral'), name: folder(w), why: ''}, {key: 'workspace:' + w}));
     const stopped = f.refusal ? noteLine(t('upgrade.first_start.not_moving'), f.refusal, 'warning') : '';
-    return html`${stopped}${upgradeGroup(t('Backups'), (f.backups || []).map(backup), false)}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces, false)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family), false)}`;
+    return html`${stopped}${upgradeGroup(t('Backups'), (f.backups || []).map(backup), false, t('upgrade.first_start.backups_stay'))}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces, false)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family), false)}`;
   }
   /* What it takes, said before it begins: time and space on each drive. */
   function firstStartTakes(f) {

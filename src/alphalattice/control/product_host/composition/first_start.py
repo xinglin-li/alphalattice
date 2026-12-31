@@ -213,11 +213,16 @@ def _input_stamps(
             ]
             if not matching:
                 continue
-            stamp, linked = FileDigestTrust.stamp(path), path.is_symlink()
-            metadata = list(stamp)
+            linked = path.is_symlink()
+            # A link whose target is gone, or a folder, has its own marks and no bytes.
+            alone = not path.is_file() and (linked or path.is_junction())
+            stamp = None if alone else FileDigestTrust.stamp(path)
+            metadata = [path.lstat().st_mtime_ns] if stamp is None else list(stamp)
             for name in matching:
                 content = None
-                if any(fnmatchcase(key, pattern) for pattern in owners[name].shared_inputs):
+                if stamp is not None and any(
+                    fnmatchcase(key, pattern) for pattern in owners[name].shared_inputs
+                ):
                     entry = previous.get(name)
                     prior = entry["files"].get(key) if entry is not None else None
                     if (
