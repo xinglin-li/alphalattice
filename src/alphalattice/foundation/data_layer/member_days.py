@@ -73,8 +73,10 @@ def member_asked(
             raise _without_names()
         return None
     asked = {_asked(one) for one in reads}
-    if views != {"member"} or not all(dated) or None in asked:
-        raise _refused(reads, beside=views != {"member"})
+    beside = views != {"member"} or any(one["from_table"]["type"] != "BASE_TABLE" for one in reads)
+    outside = _of_basis(nodes) != sum(_of_basis(_own([*one.values()])) for one in reads)
+    if beside or outside or not all(dated) or None in asked:
+        raise _refused([] if outside else reads, beside=beside)
     first, *others = [one for one in asked if one is not None]
     if any((one.index, one.basis) != (first.index, first.basis) for one in others) or (
         others and any(one.span for one in (first, *others))
@@ -267,6 +269,7 @@ def _pinned(select: Mapping[str, Any]) -> dict[str, Any]:
     """The list, the days or the span and the basis that every row of a SELECT must have."""
     found: dict[str, Any] = {"basis": _OBSERVED}
     lowest = highest = None
+    plain = 0
     for one in _conjuncts(select["where_clause"]):
         kind, sides = one["type"], _sides(one)
         column = _column(sides[0]) if sides else None
@@ -278,6 +281,7 @@ def _pinned(select: Mapping[str, Any]) -> dict[str, Any]:
         elif column == "basis":
             said = _text(sides[1]) if kind == "COMPARE_EQUAL" else None
             found["basis"] = said if said in {_OBSERVED, _KNOWN} else None
+            plain = 1
         elif column == "since" and kind == "COMPARE_LESSTHANOREQUALTO":
             if (day := _literal_day(sides[1])) is not None:
                 found["since"] = (day,)
@@ -293,9 +297,15 @@ def _pinned(select: Mapping[str, Any]) -> dict[str, Any]:
                 (lowest,) = days
             elif kind == "COMPARE_LESSTHANOREQUALTO":
                 (highest,) = days
+    if _of_basis(_own([select[one] for one in ("where_clause", "having", "qualify")])) != plain:
+        found["basis"] = None  # said by anything but that it equals one of them, once
     if lowest is not None and highest is not None and lowest <= highest:
         found["span"] = (lowest, highest)
     return found
+
+
+def _of_basis(nodes: Iterable[Mapping[str, Any]]) -> int:
+    return sum(_column(one) == "basis" for one in nodes)
 
 
 def _conjuncts(condition: Mapping[str, Any] | None) -> Iterator[Mapping[str, Any]]:

@@ -411,8 +411,30 @@ class TestTheListOfPastDays:
             " AND basis <> 'known'",
             "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND day = '2021-03-31' EXCEPT"
             " SELECT symbol FROM member WHERE list = 'NASDAQ100' AND until IS NULL",
+            "SELECT m.symbol FROM member m JOIN member n USING (symbol) WHERE n.basis = 'known'"
+            " AND m.list = 'NASDAQ100' AND m.day = DATE '2021-03-31'",
+            "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND day BETWEEN '2021-03-01'"
+            " AND '2021-12-31' AND (basis = 'known' OR basis = 'observed')",
+            "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND day = '2021-03-31'"
+            " AND basis = 'known' AND basis = 'observed'",
+            "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND day = '2021-03-31'"
+            " AND NOT basis = 'observed'",
+            "SELECT symbol FROM (SELECT * FROM member WHERE list = 'NASDAQ100'"
+            " AND day = '2021-03-31') WHERE basis = 'known'",
         ],
-        ids=["prices", "bare", "known-in-the-join", "ends-the-line", "not-known", "then-and-now"],
+        ids=[
+            "prices",
+            "bare",
+            "known-in-the-join",
+            "ends-the-line",
+            "not-known",
+            "then-and-now",
+            "beside-itself",
+            "one-or-the-other",
+            "both",
+            "denied",
+            "from-outside",
+        ],
     )
     @pytest.mark.parametrize("door", ["ask", "take"])
     def test_of_any_other_form_nothing_is_guessed_and_both_lines_are_there(
