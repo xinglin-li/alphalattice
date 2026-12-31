@@ -2,21 +2,22 @@
  * the model that says so has been right; and a saved study of a risk model, by its address. Every figure is the tool's own; a part it does
  * not hold is not drawn. */
 const BookRisk = (() => {
-  const S = {task: '', day: null, value: null, refused: null};
+  const S = {key: '', day: null, value: null, refused: null};
   const say = (key, slots) => t('workbench.tools.book_risk_' + key, slots);
   const shows = () => app.page === 'risk-analysis';
   const share = (part, places = 1) => fmt(100 * part, places) + '%', loss = (part) => signed(100 * part, 'ratio', 1).replace(/%?$/, '%');
 
   /* ---- the read: one a book's day, and one more when a day whose risk was refused is read again ---- */
   function read(day) {
-    const task = day.selector.update_task_id;
-    if (S.task === task && (!S.refused || S.day === day)) return;
+    const {update_task_id: task_id, update_publication_hash} = day.selector;
+    const query = new URLSearchParams({task_id, update_publication_hash}), key = query.toString();
+    if (S.key === key && (!S.refused || S.day === day)) return;
     const reading = S.reading = {};
-    Object.assign(S, {task, day, value: null, refused: null});
+    Object.assign(S, {key, day, value: null, refused: null});
     const {route} = TOOL_PAGES.find((x) => x.id === 'risk-analysis');
-    void Data.read(route + '?' + new URLSearchParams({task_id: task}))
-      .then((value) => { if (S.reading !== reading) return; if (value.status === 'REFUSED') S.refused = {message: value.detail, code: value.failure_code}; else S.value = value; })
-      .catch((error) => { if (S.reading !== reading) return; if (error.name === 'AbortError') S.task = ''; else S.refused = error; })
+    void Data.read(route + '?' + key)
+      .then((value) => { if (S.reading !== reading) return; if (value.status === 'REFUSED') S.refused = {body: value}; else S.value = value; })
+      .catch((error) => { if (S.reading !== reading) return; if (error.name === 'AbortError') S.key = ''; else S.refused = error; })
       .finally(() => { if (S.reading === reading && shows()) patchMain(); });
   }
 
@@ -140,9 +141,11 @@ const BookRisk = (() => {
     const worst = all.reduce((one, other) => other.book < one.book ? other : one), span = (one) => say('falls_span', {from: one.from, to: one.to});
     const known = (one) => one.kind === 'WORST_MONTH_OF_THE_YEAR' ? 'worst' : Object.keys(KNOWN).find((year) => one.from <= KNOWN[year] && KNOWN[year] <= one.to), nameOf = (one) => known(one) ? say('falls_' + known(one)) : span(one);
     const priced = (one) => { const all = one.without_a_price, told = (some) => some.map((row) => `${row.name} ${share(row.weight)}`).join(within()), rest = all.slice(3); return !all.length ? '' : html`<span class="hint" data-tip="${told(all)}" tabindex="0">${say('falls_priced', {names: rest.length ? say('falls_more', {names: told(all.slice(0, 3)), n: count(rest.length), weight: share(sum(rest, 'weight'))}) : told(all)})}</span>`; };
-    const under = (one) => { const at = known(one) ? span(one) : '', gone = priced(one); return html`${at}${at && gone ? ' \u00b7 ' : ''}${gone}`; };
+    /* The index's own fall and days, where its exchange was closed on others than the holdings' own. */
+    const its = (one) => one.index_fall || (one.index_over && {...one.index_over, came: one.index}), own = (one) => its(one) ? say('falls_own', {came: loss(its(one).came), from: its(one).from, to: its(one).to}) : '';
+    const under = (one) => [known(one) ? span(one) : '', own(one), priced(one)].filter(Boolean).map((part, i) => html`${i ? ' \u00b7 ' : ''}${part}`);
     const small = (one) => ({key: one.from, name: nameOf(one), note: under(one), on: one === worst, days: one.path.sessions,
-      lines: [{kind: 'index', name: say('falls_index'), values: one.path.index}, {kind: 'ours', name: say('falls_book'), values: one.path.book}]});
+      lines: [one.path.index && {kind: 'index', name: say('falls_index'), values: one.path.index}, {kind: 'ours', name: say('falls_book'), values: one.path.book}].filter(Boolean)});
     return Board.card('falls', {name: say('falls'), ic: 'history', value: loss(worst.book), note: say('falls_note', {span: nameOf(worst)})},
       Chart.several('book-risk-falls', {label: say('falls'), all: all.map(small), tell: loss, monthly: x.grain === 'month', beside: html`<p>${say('falls_said')}</p>`}));
   }
@@ -164,8 +167,12 @@ const BookRisk = (() => {
     if (error) return html`${head}${LiveToday.refused(error)}`;
     if (!v || loading) return html`${head}${skeleton('rows')}`;
     if (v.status !== 'TODAY') return html`${head}${v.date ? LiveToday.missed(v) : emptyState(say('none'), '', 'page-empty', '', {ask: say('none_ask')})}`;
+    if (!v.selector?.update_task_id || !v.selector.update_publication_hash) return html`${head}${notRead(say('not_read'), 'risk_research.installed_risk_surface_absent')}`;
     read(v);
     const {value: x, refused} = S;
+    if (refused && refusalParts(refused).code === 'risk_research.positions_outside_the_risk_axis') {
+      return html`${head}${emptyState(say('not_calculated'), '', 'page-empty', '', {ask: say('outside_model')})}`;
+    }
     if (refused) return html`${head}${notRead(say('not_read'), refused, '', btn(t('Try again'), 'today-again'))}`;
     if (!x) return html`${head}${skeleton('rows')}`;
     const open = Board.opened() === BASIS, way = btnAttrs(html`${say('basis')}${icon('chevron')}`, 'card', BASIS, 'button basis-way', html`aria-expanded="${open}"${open ? html` aria-controls="risk-basis"` : ''}`);

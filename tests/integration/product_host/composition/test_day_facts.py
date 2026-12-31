@@ -8,6 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import UUID, uuid4
 
+import numpy as np
 import pytest
 
 from alphalattice.capabilities.domain_contracts import spawn
@@ -27,6 +28,7 @@ from alphalattice.control.product_host.verdicts.index_days import (
     index_sessions,
     replayed_days,
 )
+from alphalattice.foundation.feature_engine.runtime.strategy_days import ListThen
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
 from alphalattice.foundation.market_data_ops.storage import duckdb as market_store
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -283,9 +285,14 @@ def test_a_stopping_files_day_keeps_its_result_and_the_industries_it_was_told(
     monkeypatch.setattr(day_facts, "index_returns", lambda *_: "the index")
     monkeypatch.setattr(day_facts, "result_beside_index", lambda days, _index: days)
     monkeypatch.setattr(
-        day_facts,
-        "industries",
-        lambda _workspace, day, *, known_us: {"a": f"{day} at {known_us}", "b": None},
+        *(day_facts, "list_then"),
+        lambda _workspace, day, *, now_us, of: ListThen(("b", "c"), now_us * 10),
+    )
+    monkeypatch.setattr(
+        *(day_facts, "industries"),
+        lambda _workspace, day, names, *, known_us: (
+            dict.fromkeys(names) | {"a": f"{day} at {known_us}", "b": "Energy"}
+        ),
     )
 
     def asked(day, known_us):
@@ -308,8 +315,8 @@ def test_a_stopping_files_day_keeps_its_result_and_the_industries_it_was_told(
     said = day_facts.day_facts(_operations("5", tmp_path), readback, [], running)
     assert day_facts.settled_days(_operations("5", tmp_path), readback, running) == ["settled"]
     assert said["result"] == ["settled"] and said["chosen"] == {}
-    assert said["sectors"] == {"AAA": "2026-12-22 at 2"}
-    assert said["listed"] == {"2026-12-22 at 2": 50.0, "": 50.0}
+    assert said["sectors"] == {"AAA": "2026-12-22 at 20"}, "held, and on the list no more"
+    assert said["listed"] == {"Energy": 50.0, "": 50.0}, "the list alone"
 
 
 @pytest.mark.proves("product_host.a_day_says_its_result_against_the_index")
@@ -562,3 +569,110 @@ def test_a_study_read_over_a_part_of_its_days_pairs_each_with_its_own_return():
         shown[:] = facts[:few]
         with pytest.raises(NotHeld, match=r"book_risk\.study_too_short"):
             day_facts.study_record(host, str(uuid4()))
+
+
+@pytest.mark.proves("product_host.a_days_holdings_stand_beside_the_whole_list")
+def test_a_trained_book_was_chosen_from_those_its_own_models_scored(monkeypatch, tmp_path):
+    """Whatever list the workspace has now: each part's scored companies that could be chosen, at
+    the moment the record gives the book's day, and no other strategy's of that day."""
+    asked = {
+        "components": [
+            {
+                "ordered_listing_ids": ["d", "a", "b"],
+                "scores": [0.1, None, 0.3],
+                "decision_eligible": [True, True, False],
+            },
+            {"ordered_listing_ids": ["c"], "scores": [0.2], "decision_eligible": [True]},
+        ]
+    }
+
+    def day(publication, moment):
+        return {"publication": publication, "day": "2026-12-22", "at": moment}
+
+    chains = [{"days": [day("mine", 5)]}, {"days": [day("another", 9)]}]
+    owner = portfolio_result_context
+    monkeypatch.setattr(owner, "read_forward_record", lambda: {"records": chains})
+    monkeypatch.setattr(
+        *(owner, "lived_days"),
+        lambda record: {
+            date.fromisoformat(one["day"]): one["at"]
+            for chain in record["records"]
+            for one in chain["days"]
+        },
+    )
+    body = {"publication": {"pending_proposal": {"input": asked}}, "history": []}
+    formed, of = date(2026, 12, 22), owner.list_of_book
+    names = ("c", "d")
+    assert of(tmp_path, body, SimpleNamespace(content_hash="mine"), formed) == (names, 5)
+    assert of(tmp_path, body, SimpleNamespace(content_hash="unknown"), formed) == (names, None)
+    none = {"publication": {"pending_proposal": None}, "history": []}
+    assert of(tmp_path, none, SimpleNamespace(content_hash="mine"), formed) == ((), None)
+    with pytest.raises(NotHeld, match=r"book_risk\.list_not_known"):
+        day_facts.day_ranks(_operations("5", tmp_path), formed, (), None, "made with")
+    # neither today's clock nor today's factors answer for a day whose own are in no record
+    for known_us, factors in ((None, "made with"), (5, None), (5, "e" * 64)):
+        with pytest.raises(NotHeld, match=r"book_risk\.ranks_not_known"):
+            day_facts.day_ranks(_operations("5", tmp_path), formed, names, known_us, factors)
+
+
+@pytest.mark.proves("product_host.a_days_holdings_stand_beside_the_whole_list")
+def test_a_books_prices_stand_on_its_own_sessions_without_the_index(told, monkeypatch):
+    """The index is one more column, empty where the workspace holds none: neither the days nor a
+    company's own worth hang on it."""
+    market = MarketDataRepository(told)
+    listing = (
+        market.current_quality_filtered_research_manifest(
+            market_profile_id="us-current-index-research"
+        )
+        .listings[0]
+        .listing_id
+    )
+    operations = _operations("5", told)
+    through = index_sessions(told)[-1]
+    beside = day_facts.price_history(operations, (listing,), through)
+    monkeypatch.setattr(day_facts, "index_prices", lambda _workspace: None)
+    alone = day_facts.price_history(operations, (listing, "nobody"), through)
+    assert np.isfinite(beside.index).any() and np.isnan(alone.index).all()
+    assert alone.sessions[-1] == beside.sessions[-1] == through
+    since = -len(alone.sessions)
+    np.testing.assert_array_equal(alone.worth[:, 0], beside.worth[since:, 0])
+    assert np.isnan(alone.worth[:, 1]).all()
+    assert alone.sessions == tuple(alone.calendar.tolist())
+    with pytest.raises(NotHeld, match=r"book_risk\.prices_too_few"):
+        day_facts.price_history(operations, ("nobody",), through)
+
+
+@pytest.mark.proves("product_host.a_days_holdings_stand_beside_the_whole_list")
+def test_two_lists_of_two_exchanges_keep_their_days_beside_one_index(monkeypatch, tmp_path):
+    """Hong Kong was closed on 1 October 2025 and New York was not: the index keeps that day of its
+    own beside both lists, and each list has the sessions of its own exchange."""
+    first, last = date(2025, 9, 22), date(2025, 10, 10)
+    home, away = "a New York name", "a Hong Kong name"
+    of = {home: market("XNYS"), away: market("XHKG")}
+    exchanges = {one: day_facts.market_days.sessions(of[one], first, last) for one in of}
+    monkeypatch.setattr(day_facts, "listing_market", lambda listings: of[listings[0]])
+
+    def priced(listing):
+        days = exchanges[listing]
+        level = 100.0 + np.arange(len(days), dtype=np.float64)
+        return SimpleNamespace(
+            sessions=days,
+            total_return=level,
+            open_split_adjusted=level,
+            close_split_adjusted=level,
+            dividends=np.zeros(len(days)),
+        )
+
+    monkeypatch.setattr(day_facts, "index_prices", lambda _workspace: (None, home))
+    monkeypatch.setattr(day_facts, "raw_prices", lambda *_asked: {home: priced(home)})
+    monkeypatch.setattr(
+        *(day_facts, "listing_prices"),
+        lambda _workspace, listings, *_span, **_more: {one: priced(one) for one in listings},
+    )
+    closed = date(2025, 10, 1)
+    for listing in (home, away):
+        held = day_facts.price_history(_operations("5", tmp_path), (listing,), last)
+        assert held.sessions == tuple(exchanges[listing].tolist())
+        assert held.fund.sessions == tuple(exchanges[home].tolist())
+        assert np.isfinite(held.fund.worth).all() and np.isfinite(held.worth).all()
+        assert (closed in held.sessions, closed in held.fund.sessions) == (listing == home, True)

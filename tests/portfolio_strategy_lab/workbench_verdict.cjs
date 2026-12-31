@@ -169,7 +169,7 @@ run('workbench_verdict',async()=>{
   const swap=(r,nodes)=>{const known=r.c.document.querySelector;r.c.document.querySelector=s=>nodes[s]||known(s);return r;};
   /* Every page by every entry: an entry carries what the address on the screen names of a day, and leaves the rest to the
    * Host's own default. What Today read before never changes one. */
-  const LATE='review-first',NAMED={date:'2026-12-14',forward_update:'book-early',performance:'forward'},OWN={performance:'forward',book:'strategy',date:'2026-12-14',forward_update:'book-early'};
+  const LATE='review-first',NAMED={date:'2026-12-14',forward_update:'book-early',update_publication_hash:EARLY.update_publication_hash,performance:'forward'},OWN={performance:'forward',book:'strategy',date:'2026-12-14',forward_update:'book-early'};
   const entries=(address,kept)=>{const r=reader({hash:'#'+new URLSearchParams(address),answer:()=>SEATED}),side={innerHTML:'',querySelector:()=>null};
     swap(r,{'#side':side});r.p.Data.today=()=>({value:kept});r.p.Window.renderSide();
     return Object.fromEntries(markupNodes(side.innerHTML).filter(n=>n.attrs['data-entry']).map(n=>[n.attrs['data-entry'],Object.fromEntries(new URLSearchParams(n.attrs.href.split('#')[1]))]));};
@@ -177,7 +177,7 @@ run('workbench_verdict',async()=>{
   const waits=day=>({page:'overview',...day,open:'review'});
   const TABLE=[
     ...['report','evidence','evidence-reading','handoff'].map(page=>[page+' of a day',{page,...review(EARLY,'review-early')},NAMED,{page:'evidence',...review(EARLY,'review-early')}]),
-    ['an earlier review of the newest day',{page:'report',...review(BOOK,LATE)},{date:'2026-12-21',forward_update:'book-late',performance:'forward'},{page:'evidence',...review(BOOK,LATE)}],
+    ['an earlier review of the newest day',{page:'report',...review(BOOK,LATE)},{date:'2026-12-21',forward_update:'book-late',update_publication_hash:BOOK.update_publication_hash,performance:'forward'},{page:'evidence',...review(BOOK,LATE)}],
     ['the review of an experiment, which has no day',{page:'evidence-reading',...review(TRIAL,'review-trial')},{},{page:'evidence',...review(TRIAL,'review-trial')}],
     ['a committee\'s talk',{page:'team-committee',team:'session',committee:'book-early'},{forward_update:'book-early',performance:'forward'}],
     ['Current',{page:'overview'},{}],

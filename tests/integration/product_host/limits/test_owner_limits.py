@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
+from alphalattice.control.product_host.limits import owner_limits
 from alphalattice.control.product_host.limits.owner_limits import bound_now, day_rules
+from alphalattice.foundation.data_layer.owner_limits import OwnerLimits
 from alphalattice.interface.local_application import web
 from tests._support.asked_persons import Agent, click
 from tests._support.portfolio_book_fixtures import entry_book_without_paper
@@ -182,3 +184,24 @@ def test_a_strategy_that_fell_buys_again_on_a_yes_that_names_its_fall(
     _fallen(monkeypatch, live, 0.1, -0.3, 0.05, -0.25)
     [again] = _json(live, "/api/strategy/limits")["stopped"]
     assert (again["since"], round(again["fall"], 9)) == ("2026-09-04", 0.25)
+
+
+@pytest.mark.proves("product_host.a_limit_is_set_by_its_owners_yes")
+def test_a_sector_limit_counts_a_book_by_its_own_strategys_sectors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The strategy was trained with two of its names in one sector, which the workspace says of
+    others now. They are counted as the strategy has them, a name it does not hold as last said."""
+    now = {"a": "Energy", "b": "Utilities", "new": "Energy"}
+    known = SimpleNamespace(at=lambda _day: now)
+    monkeypatch.setattr(owner_limits, "sectors_over", lambda *_, **__: known)
+    trained = {"a": "Technology", "b": "Technology", "left": "Energy"}
+    monkeypatch.setattr(owner_limits, "trained_sectors", lambda *_: trained)
+    market: Any = SimpleNamespace(database=SimpleNamespace(workspace=None))
+    running: Any = SimpleNamespace(ordered_listing_ids=("a", "b", "new", "nobody-knows"))
+    bound = owner_limits.Bound(OwnerLimits(largest_sector=0.3))
+
+    rules = day_rules(market, bound, running, (), cast(Any, SimpleNamespace(events=())), date.max)
+
+    assert rules is not None
+    assert rules.sectors == {"a": "Technology", "b": "Technology", "new": "Energy"}

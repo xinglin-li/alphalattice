@@ -6,6 +6,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Any
 
+from alphalattice.control.product_host.strategies.strategy_sources import made_from
 from alphalattice.interface.local_application.labels import Label
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     advance_decision_state,
@@ -33,6 +34,7 @@ def committee_readback(task: str, published_at: datetime) -> dict[str, Any]:
     return {
         "task_id": task,
         "strategy_package_id": n.checkpoint.package.strategy_id,
+        "source_authority_hash": made_from(n.checkpoint),
         "labels": asdict(
             Label(
                 kind="strategy",

@@ -236,7 +236,7 @@ class StrategySetCommand(StrategyJudgeCommand):
                 *(log, held, set_id, named),
                 **words,
                 valid_to=max(spans, default=self._last_judged()),
-                scripts=None if asked["scripts"] is None else scripts.Said(*asked["scripts"]),
+                scripts=_said_with(asked),
                 actor=(asked["by"][0], asked["by"][1]),
             )
         shutil.rmtree(folder)
@@ -554,7 +554,7 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
         with _ASKING:
             stands = newest_set(log, held, key)
             works = runs.work_of(operations)
-            said = runs.said(operations, request.tried_in_scripts, key)
+            said = runs.said(operations, request, key)
             actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
             tries = {} if stands is None else ran(log, [stands])[stands.set_id]
             files = {file: _strategy_in(named[file].source) for file in order}
@@ -564,17 +564,18 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
                 of_each = {trial: file for trial, file in judged if trial and file is not None}
                 moved = moved_since(workspace, of_each, world_reads.cutoff(utc_now()))
             if stands is not None and moved is None and _answers_for(command, stands, tries):
-                _record(stands, said, goal_id, actor)
-                return _went_on(operations, stands, tries, goal)
+                again = _record(stands, said, goal_id, actor)
+                return runs.warned(_went_on(operations, stands, tries, goal), again)
             sent = command.last(key)
             stopped = sent is not None and sent.lifecycle is TaskLifecycle.BLOCKED
             left = stopped and stands is not None and sent.input.payload["set"] == stands.set_id
             if sent is not None and not left:
                 asked = sent.input.payload
                 if stands is not None and asked["set"] == stands.set_id:  # it goes on
-                    _record(stands, said, goal_id, actor)
-                    return command.send(asked)
-                return command.send(asked) | _not_recorded(said, asked["scripts"])
+                    again = _record(stands, said, goal_id, actor)
+                else:
+                    again = _not_entered(said, _said_with(asked))
+                return runs.warned(command.send(asked), again)
             entered = (request.strategy_idea, request.strategy_label, request.strategy_chance)
             if None in entered:
                 return missing_judgment_entry(entered) | (moved or {})
@@ -613,7 +614,8 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
             if stands is not None:  # one that stopped on a list that has other names by now
                 end_set(log, held, stands.set_id, actor=actor)
             weighed = request.strategy_considered
-            return command.send(
+            again = runs.taken_again(log, held, said)
+            sent_now = command.send(
                 {
                     "set": set_id,
                     "key": key,
@@ -640,6 +642,7 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
                     ],
                 }
             )
+            return runs.warned(sent_now, again)
     except StrategyRefused as error:
         return file_refused(error, shown)
     except DataError as error:
@@ -649,20 +652,32 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
 
 def _record(
     stands: StandingSet, said: scripts.Said | None, goal: str | None, actor: tuple[str, str]
-) -> None:
-    """Count the number said with a set that is entered, beside the try of its first version."""
-    if said is not None and stands.tries:
-        join(*ledger(), stands.tries[0], goal, compared=said, actor=actor)
+) -> list[dict[str, str]]:
+    """Count the number said with a set that is entered, beside the try of its first version; the
+    warning where it is taken for one said before."""
+    if said is None or not stands.tries:
+        return []
+    again = runs.taken_again(*ledger(), said)
+    join(*ledger(), stands.tries[0], goal, compared=said, actor=actor)
+    return again
 
 
-def _not_recorded(said: scripts.Said | None, sent: Sequence[Any] | None) -> dict[str, Any]:
-    """The warning that the number said with a set counts nowhere yet: its Task was `sent` with
-    another, or with none, and enters the set with that one."""
-    if said is None or (sent is not None and scripts.Said(*sent) == said):
-        return {}
+def _said_with(asked: Mapping[str, Any]) -> scripts.Said | None:
+    """What was said of scripts with the set a Task was sent, whichever version sent it."""
+    kept = asked["scripts"]
+    return None if kept is None else scripts.Said.stored(kept, asked["key"])
+
+
+def _not_entered(said: scripts.Said | None, sent: scripts.Said | None) -> list[dict[str, str]]:
+    """The warning beside a number said with a set whose Task has not entered it: that it is taken
+    for the one it was `sent` with, or else that it counts nowhere yet, as the Task enters the set
+    with that one or with none."""
+    if said is None:
+        return []
+    if sent is not None and said == sent._replace(another=False):
+        return [runs.taken(said)]
     code = "strategy_set.count_not_recorded"
-    detail = str(worded(code, slots={"tried": f"{said.tried:,}"}))
-    return {"warnings": [{"code": code, "detail": detail}]}
+    return [{"code": code, "detail": str(worded(code, slots={"tried": f"{said.tried:,}"}))}]
 
 
 def _label(one: versions.Written, vary: Sequence[str] | None) -> str:

@@ -579,6 +579,7 @@ requirements = {
                 "strategy_considered",
                 "strategy_claim",
                 "tried_in_scripts",
+                "another_comparison",
                 "search_overrun_reason",
                 "person_sentence",
             }

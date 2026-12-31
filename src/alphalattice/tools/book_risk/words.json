@@ -68,8 +68,8 @@
     "zh": "价格不全：{names}。缺失收益按有价格持仓的加权平均收益计算。"
   },
   "alike": {
-    "en": "Effective holdings",
-    "zh": "有效持仓数"
+    "en": "Equivalent independent holdings",
+    "zh": "等效独立持仓数"
   },
   "alike_tip": {
     "en": "The square of the diversification ratio: how many uncorrelated holdings would diversify as far.",
@@ -163,6 +163,10 @@
     "en": "{from} to {to}",
     "zh": "{from} 至 {to}"
   },
+  "falls_own": {
+    "en": "S&P 500 {came}, {from} to {to}",
+    "zh": "标普 500 {came}，{from} 至 {to}"
+  },
   "falls_book": {
     "en": "Latest holdings",
     "zh": "当前持仓"
@@ -186,6 +190,14 @@
   "none_ask": {
     "en": "Prepare a strategy and start it.",
     "zh": "准备一个策略并启动运行。"
+  },
+  "not_calculated": {
+    "en": "Risk cannot be calculated",
+    "zh": "无法计算风险"
+  },
+  "outside_model": {
+    "en": "The strategy’s risk model covers none of the companies held.",
+    "zh": "持仓公司均不在该策略的风险模型覆盖范围内。"
   },
   "not_read": {
     "en": "Risk unavailable",

@@ -44,7 +44,7 @@ from tests.structural.source_shape_samples import _OPTION_CASES
 
 @pytest.fixture
 def installer_universe(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
-    """The installer's workspace universe, ticker to listing id, as each test sets it.
+    """The installer's workspace universe, listing id to ticker, as each test sets it.
 
     This module's one patch of the installer's universe: its real sources, a workspace's
     risk surface or a selected research input, are not built here (TE5).
@@ -52,7 +52,7 @@ def installer_universe(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
     from alphalattice.control.product_host.composition import portfolio_result_context
 
     chosen: dict[str, str] = {}
-    monkeypatch.setattr(portfolio_result_context, "universe_listing_ids", lambda _workspace: chosen)
+    monkeypatch.setattr(portfolio_result_context, "listing_symbols", lambda _workspace: chosen)
     return chosen
 
 
@@ -127,7 +127,7 @@ def acquisition(monkeypatch: pytest.MonkeyPatch, installer_universe: dict[str, s
     from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
     from tests.alternative_evidence_desk.sec_fixture_transport import SecFixtureTransport
 
-    installer_universe.update({"AAPL": "US-AAPL"})
+    installer_universe.update({"US-AAPL": "AAPL"})
     transport = SecFixtureTransport()
     transport.probes = []
     monkeypatch.setattr(
@@ -416,6 +416,7 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
         ResearchWorkspaceArtifact,
         publish_research_workspace_manifest,
     )
+    from alphalattice.control.product_host.strategies import strategy_sources
     from alphalattice.evidence.alternative_evidence.sources.admission import admit_official_source
     from tests.alternative_evidence_desk.sec_fixture_transport import SecFixtureTransport
 
@@ -440,9 +441,9 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
     def load_authority(store, **options):
         assert store.root == root / "portfolio-strategy-lab"
         assert options == dict(
-            category=portfolio_result_context.CATEGORY,
+            category=strategy_sources.CATEGORY,
             content_hash=authority_hash,
-            model=portfolio_result_context.LifecyclePortfolioAuthority,
+            model=strategy_sources.LifecyclePortfolioAuthority,
             identity_field="authority_hash",
         )
         return SimpleNamespace(risk_return_surface_hash=risk_hash, sector_map_hash=sector_hash)
@@ -455,9 +456,7 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
         assert (workspace, map_hash, options) == (tmp_path, sector_hash, {"root": root})
         return classification
 
-    monkeypatch.setattr(
-        portfolio_result_context.PortfolioResearchArtifactStore, "load", load_authority
-    )
+    monkeypatch.setattr(strategy_sources.PortfolioResearchArtifactStore, "load", load_authority)
     monkeypatch.setattr(
         portfolio_result_context.RiskReturnArtifactStore, "load_manifest", load_risk
     )
@@ -469,8 +468,8 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
         default_score_source_mode="HISTORICAL_ARRAY_REPLAY",
         strategy_artifacts=(
             ResearchWorkspaceArtifact(
-                artifact_key=portfolio_result_context.ARTIFACT_KEY,
-                relative_path=f"installed-input/portfolio-strategy-lab/{portfolio_result_context.CATEGORY}/{blake3_filename(authority_hash)}.json",
+                artifact_key=strategy_sources.ARTIFACT_KEY,
+                relative_path=f"installed-input/portfolio-strategy-lab/{strategy_sources.CATEGORY}/{blake3_filename(authority_hash)}.json",
             ),
         ),
     ).with_bindings(evidence_review=old_binding)
@@ -505,7 +504,7 @@ def test_source_setup_preflights_acquires_and_preserves_prior_authority(
     redirected = original.strategy_artifacts[0].model_copy(
         update={
             "relative_path": original.strategy_artifacts[0].relative_path.replace(
-                portfolio_result_context.CATEGORY, "wrong-category"
+                strategy_sources.CATEGORY, "wrong-category"
             )
         }
     )
@@ -744,7 +743,7 @@ def test_recorded_source_conversion_does_not_claim_a_new_sec_capture(
             strategy_artifacts=(),
         ),
     )
-    installer_universe.update({"AAPL": "US-AAPL"})
+    installer_universe.update({"US-AAPL": "AAPL"})
     monkeypatch.setattr(
         setup,
         "store_capability",
@@ -859,7 +858,7 @@ def _rr5f_book(
         ),
     )
     universe.clear()
-    universe.update({ticker: f"US-{ticker}" for ticker in tickers})
+    universe.update({f"US-{ticker}": ticker for ticker in tickers})
     monkeypatch.setattr(
         setup,
         "store_capability",
@@ -1145,7 +1144,7 @@ def test_every_option_the_setup_refuses_on_names_what_it_must_hold_from_the_offe
             strategy_artifacts=(),
         ),
     )
-    installer_universe.update({"AAPL": "US-AAPL"})
+    installer_universe.update({"US-AAPL": "AAPL"})
     monkeypatch.setattr(
         setup,
         "store_capability",
@@ -1213,7 +1212,7 @@ def test_listing_authority_admits_the_universe_and_rebinds_offline(
         (tmp_path / binding.relative_path).read_bytes()
     )
     before = {p: p.read_bytes() for p in (tmp_path / "authority").iterdir() if p.is_file()}
-    installer_universe.update({"AAPL": "US-AAPL", "ZZZZ": "US-ZZZZ", "brk.b": "US-BRKB"})
+    installer_universe.update({"US-AAPL": "AAPL", "US-ZZZZ": "ZZZZ", "US-BRKB": "brk.b"})
     monkeypatch.setattr(
         setup,
         "store_capability",
@@ -1288,7 +1287,7 @@ def test_listing_authority_admits_the_universe_and_rebinds_offline(
     assert kept["package_id"] == rebound["package_id"]
     # A universe that no longer names an acquired issuer's symbol is refused.
     installer_universe.clear()
-    installer_universe.update({"ZZZZ": "US-ZZZZ"})
+    installer_universe.update({"US-ZZZZ": "ZZZZ"})
     with pytest.raises(RuntimeError, match="universe_missing_admitted_ticker:AAPL"):
         setup.materialize(args)
 
@@ -1579,7 +1578,7 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
     )
 
     held = [SimpleNamespace(listing_id=f"L{n:02}", ending_weight=1 - n / 50) for n in range(20)]
-    installer_universe.update({f"T{n:02}": f"L{n:02}" for n in range(20)})
+    installer_universe.update({f"L{n:02}": f"T{n:02}" for n in range(20)})
     book = SimpleNamespace(experiment_positions=held)
     first = install_offer(tmp_path, book, authored=False)["install"]
     issuers = first["evidence_setup"].split(" --")[1].split()[1:]
@@ -1610,68 +1609,81 @@ def test_a_quiet_install_offers_the_next_eight_holdings_by_weight(tmp_path, inst
 
 
 @pytest.mark.proves("product_host.each_strategy_is_reviewed_from_its_own_inputs")
-def test_a_file_beside_an_installed_strategy_has_its_own_companies_named(
+def test_a_review_names_the_companies_of_every_strategy_by_their_listings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A review may be of either strategy: the map names the companies of both, each listing by
-    the workspace's own symbol for it, and with no file at work the installed one's alone."""
+    """A review may be of any strategy at work. Two trained on other universes mean two listings by
+    one ticker, and each keeps its own; a file's come from the workspace's list, by its symbols. A
+    strategy whose record cannot be read leaves its own companies out and no other's."""
     from alphalattice.control.product_host.composition import portfolio_result_context as context
 
-    installed, runs = {"OLD": "one", "TWO": "two", "GONE": "left-the-list"}, ["STRATEGY_FILE"]
-    listed = [SimpleNamespace(provider_symbol=name, listing_id=name.lower()) for name in ("ONE",)]
+    trained = {"a": {"one": "ONE", "old": "TWO"}, "b": {"two": "TWO", "gone": "GONE"}, "lost": {}}
+    runs = ["STRATEGY_FILE"]
+    listed = [SimpleNamespace(provider_symbol="ONE.NEW", listing_id="one")]
     mine = SimpleNamespace(listings=listed, profile=None)
-    market = SimpleNamespace(current_quality_filtered_research_manifest=lambda **_: mine)
+
+    def read(path: Path) -> tuple[Path, Any]:
+        if path.name == "lost":
+            raise ValueError("content_store.artifact_missing")
+        binding = SimpleNamespace(risk_return_surface_hash="s", sector_map_hash=path.name)
+        return path, binding
+
+    def classified(_workspace: Path, name: str, **_: Any) -> Any:
+        entries = [
+            SimpleNamespace(listing_id=listing, provider_symbol=symbol)
+            for listing, symbol in trained[name].items()
+        ]
+        return SimpleNamespace(entries=entries, manifest_revision="r")
+
+    surface = SimpleNamespace(
+        surface_hash="s", epoch=SimpleNamespace(universe_manifest_revision="r")
+    )
     for name, stands in {
         "read_research_workspace_manifest": lambda _: SimpleNamespace(
             decision_updates=[SimpleNamespace(runs=one) for one in (None, *runs)],
             runs_files_alone=False,
         ),
-        "_installed_listing_ids": lambda *_: installed,
-        "MarketDataRepository": lambda _: market,
+        "bound_authorities": lambda *_: [Path(one) for one in trained],
+        "read_authority": read,
+        "RiskReturnArtifactStore": lambda _: SimpleNamespace(load_manifest=lambda _: surface),
+        "named_map": classified,
+        "MarketDataRepository": lambda _: SimpleNamespace(
+            current_quality_filtered_research_manifest=lambda **_: mine
+        ),
     }.items():
         monkeypatch.setattr(context, name, stands)
     monkeypatch.setattr(context.coverage, "every_listing", lambda *_: {"FILE": "the-files-own"})
 
-    assert context.universe_listing_ids(Path()) == {
-        "ONE": "one",
-        "TWO": "two",
-        "GONE": "left-the-list",
-        "FILE": "the-files-own",
-    }
+    both = trained["a"] | trained["b"]
+    beside = both | {"one": "ONE.NEW", "the-files-own": "FILE"}
+    assert context.listing_symbols(Path()) == beside
     runs.clear()
-    assert context.universe_listing_ids(Path()) == installed
+    assert context.listing_symbols(Path()) == both
 
 
 @pytest.mark.proves("product_host.each_strategy_is_reviewed_from_its_own_inputs")
 def test_a_strategys_statements_of_time_are_read_from_its_own_input(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Two strategies are installed: a dated book is stated from the input of the one it is of, by
-    its name, and a saved book from the one its program names."""
+    """A book is stated from the input it names; where that is no longer kept it says so, and no
+    other strategy's stands in for it."""
     from alphalattice.control.product_host.composition import portfolio_result_context as context
 
-    trained = fixture_digest("trained")
-    path = f"{blake3_filename(trained)}.json"
-    manifest: Any = SimpleNamespace(
-        research_strategies=[
-            SimpleNamespace(strategy_id="trained", artifact=SimpleNamespace(relative_path=path))
-        ]
-    )
-    monkeypatch.setattr(
-        context,
-        "installed_source",
-        lambda _workspace, _manifest, expected: SimpleNamespace(input_binding_hash=expected),
-    )
+    kept = {"its-own": SimpleNamespace(input_binding_hash="its-own")}
+    monkeypatch.setattr(context, "installed_source", lambda _w, _m, name: kept.get(name))
     monkeypatch.setattr(
         context,
         "binding_temporal_scope",
         lambda _workspace, binding, **_: {"status": "RECORDED", "statements": [binding]},
     )
     day = datetime(2026, 8, 3, tzinfo=UTC).date()
+    manifest: Any = None
 
-    def stated(**of: str) -> tuple[str, ...]:
-        return context.installed_temporal_statements(Path(), manifest, day, day, **of)
+    def stated(name: str) -> tuple[str, ...]:
+        return context.installed_temporal_statements(
+            Path(), manifest, day, day, authority_hash=name
+        )
 
-    assert stated(package_id="trained") == (trained,)
-    assert stated(package_id="installed-whole") == ("None",)
-    assert stated(authority_hash="the-saved-one") == ("the-saved-one",)
+    assert stated("its-own") == ("its-own",)
+    gone = context.message_entries()["portfolio_results.saved_source_not_kept"]["words"]["en"]
+    assert stated("replaced-since") == (gone,)

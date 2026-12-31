@@ -829,6 +829,13 @@ def test_a_data_root_goes_back_whole_to_before_the_first_of_its_workspaces_moved
         history.close_history()
     asked(store).run()
     assert moved(workspace_id) == WHOLE and start(store) is None
+    history.close_history()
+    assert back()["status"] == "DATA_ROOT_RETURN_PLANNED"
+    with closing(HostLog.open(root)) as log:  # the later release's first write
+        log.record("workspace.created", ("workspace", "n"), {"folder": "n", "name": "n"})
+    refused = back()
+    assert refused["failure_code"] == "data_root_return.written_since"
+    assert Path(refused["written"]["backup"]).is_dir() and number(root) == SCHEMA_VERSION
 
 
 @pytest.mark.parametrize(

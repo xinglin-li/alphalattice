@@ -1249,17 +1249,19 @@ class Roads:
                 )
                 fresh = road_id is None
                 late = {k: v for k, v in inputs.items() if k in spec.late}  # a join's late ones
-            if unasked and not self.operations.goals.own_review(
-                None if road_id is None else self.ledger.read(road_id)
-            ):
+            state = None if road_id is None else self.ledger.read(road_id)
+            if unasked and not self.operations.goals.own_review(state):
                 return refused("goal.lead_step_not_covered")
             if road_id is None:
                 road_id = self.ledger.approve(
                     spec, inputs, caller=caller, wake=wake, requester=requester, advancing=True
                 )
+            elif state is not None and self._retired(state):
+                return refused(f"road.version_retired:{state.road}")  # nothing is written on it
             if not fresh and late and (stopped := self._amend(road_id, late)) is not None:
                 return stopped
-            state = self.ledger.read(road_id)
+            if fresh or late:  # written on since
+                state = self.ledger.read(road_id)
             if state is None:
                 return refused("road.unknown")
             if next_mover(self.specs.get(state.road), state) == "NOBODY":
@@ -1745,7 +1747,7 @@ class Roads:
         if stopped_at is not None and self._running(stopped_at):
             return None
         spec = self.specs.get(state.road)
-        if spec is None or spec.version != state.version:
+        if spec is None or self._retired(state):
             return refused(f"road.version_retired:{state.road}")
         inputs = self._walk_inputs(spec, state.inputs)
         if (elsewhere := self._held_elsewhere(state)) is not None:
@@ -2077,6 +2079,11 @@ class Roads:
                 state, state.checkpoint, self.specs.get(state.road)
             )  # still there: its briefs and what came in
         return self._still_running(road_id, past=past)
+
+    def _retired(self, state: RoadState) -> bool:
+        """Whether an unended road is of a version this release has not: nobody moves it on."""
+        spec = self.specs.get(state.road)
+        return state.ended is None and (spec is None or spec.version != state.version)
 
     def _all_in(self, state: RoadState) -> bool:
         """Whether every answer the checkpoint names is in, so that the work it offers is done

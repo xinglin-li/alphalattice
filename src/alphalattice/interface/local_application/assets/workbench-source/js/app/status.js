@@ -4,6 +4,7 @@
  * not complete, a check whose object did not hold. A stop by decision (blocked, refused) is attention. */
 const TONE = {failure: PARAMETER_VALUES['meaning-failure'], attention: PARAMETER_VALUES['meaning-attention'], decision: PARAMETER_VALUES['meaning-decision'], done: PARAMETER_VALUES['meaning-done'], active: PARAMETER_VALUES['meaning-active'], stopped: PARAMETER_VALUES['meaning-stopped'], rest: PARAMETER_VALUES['meaning-rest']};
 const STATES = {
+  agent_bundle_ready: {word: 'workbench.task.agent_bundle_ready', tone: TONE.rest},
   // the owner is working
   queued: {word: 'Queued', tone: TONE.rest, line: 'Accepted for execution; not started.', moving: true},
   running: {word: 'Running', tone: TONE.active, line: 'Executing; submission is not completion.', moving: true},
@@ -137,6 +138,9 @@ function durationOf(x) {
   return Number.isFinite(end) && end >= start ? durationText(end - start) : '';
 }
 const STAGES = {
+  judge: {word: 'strategy_judge.label.judge'},
+  activate: {word: 'report.entry.step.strategy_activation'},
+  first_update: {word: 'workbench.task.strategy_first_update'},
   environment: {word: 'Prepare retrieval environment'},
   model: {word: 'Prepare retrieval models'},
   acquisition: {word: 'Prepare source evidence'},

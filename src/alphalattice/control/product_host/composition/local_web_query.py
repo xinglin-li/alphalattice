@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.web import LocalWebError
+from alphalattice.kernel.identity import is_blake3
 
 
 class TodayUnreadable(ValueError):
@@ -26,7 +27,13 @@ class _Days(Protocol):
     """The Host's operations, by the one read of theirs that Home asks."""
 
     def today(
-        self, day: str | None, language: Language, *, book: str | None, update: str | None
+        self,
+        day: str | None,
+        language: Language,
+        *,
+        book: str | None,
+        update: str | None,
+        update_publication_hash: str | None = None,
     ) -> dict[str, object]: ...
 
 
@@ -70,6 +77,17 @@ def dated(query: Mapping[str, list[str]], *own: str) -> dict[str, str | None]:
 def dated_field(query: Mapping[str, list[str]], name: str) -> str | None:
     """One more day a read names, None for one it leaves out."""
     return _read(query, name, _day)
+
+
+PUBLICATION_FIELD = "update_publication_hash"
+
+
+def publication_of(query: Mapping[str, list[str]], update: str | None) -> str | None:
+    """Read a publication by both of its address fields."""
+    publication = _optional(query, PUBLICATION_FIELD)
+    if publication is not None and (update is None or not is_blake3(publication)):
+        raise LocalWebError(f"local_web.query_parameter_invalid:{PUBLICATION_FIELD}")
+    return publication
 
 
 class OwnDays(NamedTuple):
@@ -118,8 +136,15 @@ def _id(value: str) -> str:
 def read_workbench_today(operations: _Days, query: Mapping[str, list[str]]) -> dict[str, object]:
     """Home's one read: the latest delivered date's first screen, or a named day's; of one update,
     or of one saved book's own updates, when the query names it."""
-    asked, language = dated(query), language_of(query)
+    asked, language = dated(query, PUBLICATION_FIELD), language_of(query)
+    publication = publication_of(query, asked["update"])
     try:
-        return operations.today(asked["day"], language, book=asked["book"], update=asked["update"])
+        return operations.today(
+            asked["day"],
+            language,
+            book=asked["book"],
+            update=asked["update"],
+            update_publication_hash=publication,
+        )
     except TodayUnreadable as error:  # with what to do next, as any refusal says it
         return {**refusal_words(str(error)), **error.answer}

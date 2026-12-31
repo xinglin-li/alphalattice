@@ -152,8 +152,8 @@ const LiveVerdict = (() => {
     }
     function draw({from, to, own}) {
       let here = from;
-      const parts = own.map(([a, b]) => { const start = Math.max(a, here), end = Math.min(b, to), part = html`${cut(here, start)}<mark>${cut(start, end)}</mark>`; here = end; return part; });
-      return html`${parts}${cut(here, to)}`;
+      const parts = own.map(([a, b]) => { const start = Math.max(a, here), end = Math.min(b, to), part = html`${togetherWords(cut(here, start))}<mark>${togetherWords(cut(start, end))}</mark>`; here = end; return part; });
+      return html`${parts}${togetherWords(cut(here, to))}`;
     }
     const some = paragraphs.some((x) => x.own.length);
     return html`${paragraphs.map((x) => html`<p${some && !x.own.length ? html` class="is-apart"` : ''}>${draw(x)}</p>`)}`;
@@ -182,7 +182,7 @@ const LiveVerdict = (() => {
    * when it was said is under the pointer. */
   function turn(x) {
     const own = x.words && x.whole.length > 1.3 * x.words.length, whole = marked(x.whole);
-    return html`<li style="--deep:${x.deep}"><p class="risk-by${doubts(x) ? ' is-watch' : ''}" data-tip="${x.under ? later(x.seconds) : clock(x.at)}">${Board.kind('seat', x.member.toLowerCase())}<span>${icon(STEPS[didOf(x)] || 'review')}${say('did_' + didOf(x))}</span></p>${Board.fold(own ? html`<p>${x.words}</p><div class="is-apart">${whole}</div>` : whole, say('whole'))}</li>`;
+    return html`<li style="--deep:${x.deep}"><p class="risk-by${doubts(x) ? ' is-watch' : ''}" data-tip="${x.under ? later(x.seconds) : clock(x.at)}">${Board.kind('seat', x.member.toLowerCase())}<span>${icon(STEPS[didOf(x)] || 'review')}${say('did_' + didOf(x))}</span></p>${Board.fold(own ? html`<p>${togetherWords(x.words)}</p><div class="is-apart">${whole}</div>` : whole, say('whole'))}</li>`;
   }
   /* A part of what stands of it, under its name and with how many it holds where that is more than one; nothing of one that is empty. */
   const part = (title, body, n = 0) => isBlank(body) ? '' : html`<section class="risk-part" aria-label="${title}"><h3>${title}${n > 1 ? html` <span class="page-count num">${count(n)}</span>` : ''}</h3>${body}</section>`;
@@ -196,7 +196,7 @@ const LiveVerdict = (() => {
     if (!filing?.filed || error || x && !told) return '';
     if (!x) return part(say('price'), Board.held(true));
     const on = x.days.findIndex((one) => one >= filing.filed), from = Math.max(0, Math.min(on - BEFORE, x.days.length - AROUND));
-    return part(say('price'), html`${Board.led(html`<span class="${told.tone}">${told.value}</span>`, told.note)}${Chart.lines('risk:' + h.ticker, {label: say('price'), draws: 'level', scaled: Chart.near, monthly: x.grain === 'month', tell: (value) => fmt(value, x.grain ? 0 : 2), days: x.days.slice(from), lines: [{name: t('workbench.page.company_' + (x.grain ? 'grown' : 'price')), kind: 'ours', values: x.close.slice(from)}], since: {at: on - from, name: filing.form}})}`);
+    return part(say('price'), html`${Board.led(html`<span class="${told.tone}">${told.value}</span>`, told.note)}${Chart.lines('risk:' + h.ticker, {label: say('price'), draws: 'level', scaled: Chart.near, monthly: x.grain === 'month', ended: x.grain ? 'value' : true, beside: x.grain ? t('workbench.page.company_grown_basis') : '', tell: (value) => fmt(value, x.grain ? 0 : 2), days: x.days.slice(from), lines: [{name: t('workbench.page.company_' + (x.grain ? 'grown' : 'price')), kind: 'ours', values: x.close.slice(from)}], since: {at: on - from, name: filing.form}})}`);
   }
   /* The other companies whose risk is about the same, a bar each, pressed to be read. */
   function alike(v, h) {

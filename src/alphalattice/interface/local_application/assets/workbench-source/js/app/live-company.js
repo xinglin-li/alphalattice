@@ -6,11 +6,12 @@ const LiveCompany = (() => {
   const S = {span: 'year', every: false};
   const say = (key, slots) => t('workbench.page.company_' + key, slots), ofDay = (key) => LiveToday.say(key), review = (key, slots) => t('workbench.page.review_' + key, slots);
   const asked = (path, fields) => Researches.held(path + '?' + new URLSearchParams(Object.entries({...fields, language: I18N.zh ? 'zh' : 'en'}).filter(([, value]) => value)));
+  const dayOf = (v) => ({book: v.book_task_id, date: v.date, update: v.selector?.update_task_id || v.earlier_update, update_publication_hash: v.selector?.update_publication_hash});
   /* A day that knows when a filing of it came in (`filed`) is told what it came to since. */
-  const read = (v, id) => asked('/api/workbench/company', {company: id, date: v.date, book: v.book_task_id, update: v.earlier_update, filed: v.filed});
+  const read = (v, id) => asked('/api/workbench/company', {...dayOf(v), company: id, filed: v.filed});
   /* Every company a book holds or let go on a day, and the last days it changed, at once: without a day, on the last of its backtest. */
-  const every = (book, date = '', update = '') => asked('/api/workbench/companies', {book, date, update});
-  const cards = (v) => every(v.book_task_id, v.date, v.earlier_update);
+  const every = (book) => asked('/api/workbench/companies', {book});
+  const cards = (v) => asked('/api/workbench/companies', dayOf(v));
   /* The review the day itself names; a day that has none is not asked for one. */
   const reviewOf = (v) => v.reviewed ? asked('/api/workbench/review', {...v.selector, review_publication_hash: v.reviewed.publication}) : null;
   const dash = '\u2013', toned = (words, tone = Board.toneOf(words)) => words ? html`<span class="${tone}">${words}</span>` : '';
@@ -18,12 +19,14 @@ const LiveCompany = (() => {
   /* ---- how its price went beside the index, over three months, a year or all that is read ---- */
   const SPANS = {quarter: 63, year: 252, years: 755};
   const spans = (x) => { const all = Object.keys(SPANS).filter((key, i, keys) => !i || x.days.length > SPANS[keys[i - 1]] + 1); return all.length > 1 ? Board.choose(say('span'), 'company-span', all.includes(S.span) ? S.span : all.at(-1), all.map((key) => [key, say('span_' + key)])) : ''; };
-  /* Both from the same close to the last that both have, on the days that have both, so that each ends on what the strip says of it;
-   * over them how far it is ahead of the index in all, or what it came to where there is none. */
+  /* Both from one close that both have, the company on every day it has a price, to its own last, and the index on those of its own
+   * exchange; over them how far it is ahead of the index to the last day both have, which is said where it is not the company's own
+   * last, or what it came to where there is no index. */
   function price(x) {
-    const index = x.index?.close, priced = x.days.map((_, i) => Number.isFinite(x.close[i]) && (!index || Number.isFinite(index[i]))), end = priced.lastIndexOf(true), from = Math.max(priced.indexOf(true), end - SPANS[S.span]);
-    const shown = x.days.map((_, i) => i).filter((i) => i >= from && priced[i]), days = shown.map((i) => x.days[i]), rose = (values) => shown.map((i) => values[i] / values[shown[0]] - 1), ours = rose(x.close), other = index && rose(index), line = days.map((date, i) => ({date, ours: ours[i], index: other ? other[i] : 0}));
-    return html`${Board.led(toned(Chart.led(line)), index ? say('ahead', {index: x.index.name}) : say('came'))}${Chart.lines(`company:${x.id}:${S.span}`, {label: say('price'), monthly: x.grain === 'month', ...(index ? {line, names: [x.ticker, x.index.name]} : {days, lines: [{name: x.ticker, kind: 'ours', values: ours}]})})}`;
+    const own = x.days.map((_, i) => i).filter((i) => Number.isFinite(x.close[i])), shared = x.index ? own.filter((i) => Number.isFinite(x.index.close[i])) : own, index = shared.length > 1 ? x.index?.close : null, both = index ? shared : own;
+    const early = own.at(-1) - SPANS[S.span], from = both.findLast((i) => i <= early) ?? both[0], shown = own.filter((i) => i >= from), days = shown.map((i) => x.days[i]), rose = (values) => shown.map((i) => Number.isFinite(values[i]) ? values[i] / values[from] - 1 : null), ours = rose(x.close), other = index && rose(index), line = days.map((date, i) => ({date, ours: ours[i], index: other ? other[i] : 0}));
+    const end = both.at(-1), ahead = index ? say(end === own.at(-1) ? 'ahead' : 'ahead_over', {index: x.index.name, first: x.days[from], last: x.days[end]}) : say('came');
+    return html`${Board.led(toned(Chart.led(line.slice(0, shown.indexOf(end) + 1))), ahead)}${Chart.lines(`company:${x.id}:${S.span}`, {label: say('price'), monthly: x.grain === 'month', ...(index ? {line, names: [x.ticker, x.index.name]} : {days, lines: [{name: x.ticker, kind: 'ours', values: ours}]})})}`;
   }
 
   /* ---- each time the book held it: a bar each by what it came to, and the same as rows, the newest first ---- */
@@ -47,7 +50,7 @@ const LiveCompany = (() => {
   const why = (x) => x.said || x.places ? html`${x.said ? html`<p class="company-said">${x.said}</p>` : ''}${x.places ? places(x.places, x.id) : ''}` : '';
 
   const beside = (x) => x.peers.names.map((name, i) => [name, i]).filter(([, i]) => x.peers.rows.some((one) => one.values[i]));
-  const peers = (x) => x.peers?.rows.length ? DataTable.render('company-peers', {label: say('peers'), rows: x.peers.rows, key: (one) => one.name, plain: true, columns: [{key: 'name', word: say('over'), say: (one) => one.name}, ...beside(x).map(([name, i]) => ({key: 'c' + i, word: name, say: (one) => toned(one.values[i]), width: 'figures'}))]}) : '';
+  const peers = (x) => x.peers?.rows.length ? html`${DataTable.render('company-peers', {label: say('peers'), rows: x.peers.rows, key: (one) => one.name, plain: true, columns: [{key: 'name', word: say('over'), say: (one) => one.name}, ...beside(x).map(([name, i]) => ({key: 'c' + i, word: name, say: (one) => toned(one.values[i]), width: 'figures'}))]})}${x.peers.said ? html`<p class="page-note">${x.peers.said}</p>` : ''}` : '';
 
   /* ---- what the review found of it ---- */
   /* What is to be watched: the risk in a sentence, why it matters, the filing's own words and what to look at next. Who objects to it,

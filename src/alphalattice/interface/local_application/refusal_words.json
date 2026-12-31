@@ -2205,6 +2205,10 @@
   "detail": "That backup is of another data root: this one's record does not go on from it. Nothing was changed. Leave the folder out to take this data root's own backup.",
   "next_action": "NAME_THIS_DATA_ROOTS_BACKUP"
  },
+ "data_root_return.written_since": {
+  "detail": "This release has written to a workspace since the upgrade, so there is no way back to the earlier release: it could not go on from what the workspace holds now. Nothing was changed. Go on with this release. The backup from before the upgrade stays where it is.",
+  "next_action": "GO_ON_WITH_THIS_RELEASE"
+ },
  "data_root_return.person_required": {
   "detail": "Putting a data root back needs the person's own yes. Nothing was changed. Ask them the question the plan gives, then pass their words with --person-said and the question with --asked.",
   "next_action": "ASK_THE_PERSON"

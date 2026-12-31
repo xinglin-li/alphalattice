@@ -295,6 +295,46 @@ def table_road(tmp_path: Path) -> Iterator[tuple[Roads, list[bool]]]:
 
 
 @pytest.mark.proves("product_host.a_road_never_waits_on_its_own_caller")
+def test_a_road_an_earlier_version_left_is_refused_by_name_and_left_as_it_is(
+    table_road: tuple[Roads, list[bool]], tmp_path: Path
+) -> None:
+    """Nobody moves it on, so no call waits for its walk, though its briefs' every answer is in,
+    and no wake or late input writes this version onto it. An ended one still tells its end."""
+    roads, walking = table_road
+    walking[0] = True
+    folder = tmp_path / "analyst-u01"
+    folder.mkdir()
+    (folder / "answer.json").write_text(json.dumps({"findings": []}), encoding="utf-8")
+    left = {"caller": "EXTERNAL_AUTOMATION", "wake": None, "requester": {}}
+    road_id = roads.ledger.approve(_TABLE, bound_inputs(_TABLE, {"x": "1"}), **left)
+    seq = roads.ledger.checkpoint(road_id, "JUDGEMENT", "briefs", {"answer_folders": [str(folder)]})
+    held = folder_answer(str(folder))
+    assert held is not None
+    roads.ledger.answered(road_id, os.path.normcase(os.path.abspath(folder)), held[1], {})
+    kept = roads.ledger.read(road_id)
+    roads.specs["table"] = replace(_TABLE, version=2)
+
+    def run(checkpoint: int | None, wake: dict[str, str] | None = None) -> dict[str, Any]:
+        return roads.run(
+            road=None,
+            given=None,
+            road_id=road_id,
+            decision=None,
+            checkpoint=checkpoint,
+            wake=wake,
+            wait_seconds=1,
+            caller="EXTERNAL_AUTOMATION",
+        )
+
+    calls = [(None, None), (seq, None), (seq - 1, None), (None, {"thread": "t-1"})]
+    told = [run(*call).get("failure_code") for call in calls]
+    assert told == ["road.version_retired:table"] * len(calls)
+    assert roads.ledger.read(road_id) == kept
+    roads.ledger.ended(road_id, "CANCELLED", {})
+    assert run(None)["status"] == "ENDED"
+
+
+@pytest.mark.proves("product_host.a_road_never_waits_on_its_own_caller")
 @pytest.mark.parametrize(
     ("row", "mover"),
     [

@@ -26,6 +26,7 @@ from alphalattice.investment.alpha_research.experiments.contracts import (
     AlphaExperimentCandidateResult,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.model_trial import DayRead, facts
+from alphalattice.kernel.identity import blake3_filename
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/workbench_models.py"
@@ -117,7 +118,7 @@ def _report(task, candidate, program):
 def _operations(running=()):
     rows = [_study(TREND, "G2_R0_TREND"), _study(REBOUND, "G6_R0_FAST_REBOUND")]
     rows += [_study(FAILED, "G2_R0_TREND", state="FAILED"), _study(FAILED, "x", kind="other")]
-    artifact = SimpleNamespace(relative_path=Path(f"{fixture_digest('own').split(':')[1]}.json"))
+    artifact = SimpleNamespace(relative_path=Path(f"{blake3_filename(fixture_digest('own'))}.json"))
     manifest = SimpleNamespace(
         research_strategies=[SimpleNamespace(strategy_id="OWN", artifact=artifact)],
         decision_updates=[

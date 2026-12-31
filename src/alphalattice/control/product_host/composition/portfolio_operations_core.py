@@ -719,18 +719,19 @@ class _PortfolioOperationsCore:
             review.read_update = self._read_review_update
             review.installed_packages = self.application.resolver.installed_packages
             workspace = self.workspace_session.workspace
-            manifest = self.workspace_manifest
 
             def review_temporal_statements(
-                start: date, end: date, **of: str | None
+                start: date, end: date, *, authority_hash: str
             ) -> tuple[str, ...]:
 
-                # A review of the installed book reads its temporal statements.
+                # A review of a trained strategy's book reads its own temporal statements.
                 from .portfolio_result_context import (  # lazy: on use
                     installed_temporal_statements,
                 )
 
-                return installed_temporal_statements(workspace, manifest, start, end, **of)
+                return installed_temporal_statements(
+                    *(workspace, self.current_manifest, start, end), authority_hash=authority_hash
+                )
 
             review.installed_temporal_statements = review_temporal_statements
 

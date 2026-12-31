@@ -1826,7 +1826,8 @@ def _restore(
             code = public_failure(error, "data_root_return.failed")
         if answer is not None and answer.get("status") == "REFUSED":
             code, original_path = answer["failure_code"], answer.get("original_path")
-            beside = {key: answer[key] for key in ("in_use_by", "host_recovery") if key in answer}
+            told = ("in_use_by", "host_recovery", "written")
+            beside = {key: answer[key] for key in told if key in answer}
             answer = None
     elif restore is not None and args.restore_directory is not None:
         try:
@@ -1859,6 +1860,8 @@ def _restore(
         if original_path is not None
         else refusal.detail
     )
+    if beside is not None and "written" in beside:
+        detail = worded("data_root_return.written_since_at", slots=beside["written"])
     if beside is not None and "in_use_by" in beside:
         programs = "; ".join(beside["in_use_by"])
         detail = f"{detail} {worded('data_root_return.in_use_by', slots={'programs': programs})}"

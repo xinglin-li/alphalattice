@@ -75,7 +75,7 @@
   },
   "then": {
    "en": "Check the historical coverage of forecast ranges.",
-   "zh": "查看预测区间的历史命中率。"
+   "zh": "查看预测区间的历史覆盖率。"
   }
  },
  "needs": {

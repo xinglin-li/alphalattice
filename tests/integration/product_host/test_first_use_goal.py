@@ -2694,7 +2694,7 @@ def test_the_evidence_install_fetches_its_packs_only_under_its_own_network_autho
                 strategy_installation="INSTALLED", evidence_review=None, purpose="RESEARCH"
             )
             monkeypatch.setattr(setup, "read_research_workspace_manifest", lambda _: manifest)
-            monkeypatch.setattr(portfolio_result_context, "universe_listing_ids", lambda _: {})
+            monkeypatch.setattr(portfolio_result_context, "listing_symbols", lambda _: {})
             monkeypatch.setattr(setup, "load", lambda: False)  # the model is not ready
             arguments = Namespace(
                 workspace=tmp_path,

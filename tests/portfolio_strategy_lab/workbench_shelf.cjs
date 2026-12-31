@@ -23,7 +23,7 @@ const CAPABILITY={capability:'fixture.window',effect_mode:'READ_ONLY',state:'VER
 /* The Host over this answer, and what the page posted to it. */
 function reader({hash='#page=plugins',lang='en',answer=ANSWER,fail=false,refuses=null,checked=[]}={}) {
   const reads=[],posts=[],c=makeContext({hash,lang,body:async url=>{reads.push(url);if(url.startsWith('/api/plugins'))return {status:'AVAILABLE',capabilities:[CAPABILITY]};if(url==='/api/models'){if(!checked)throw Error('fixture.unreadable: Not read.');return {models:checked};}
-    if(!url.startsWith('/api/workbench/plugins'))return {};if(fail)throw Error('fixture.unreadable: Not read.');return answer;}}),p=c.probe,dialogs=[],copied=[];
+    if(!url.startsWith('/api/workbench/plugins'))return {};if(fail)throw Error(typeof fail==='string'?fail:'fixture.unreadable: Not read.');return answer;}}),p=c.probe,dialogs=[],copied=[];
   p.Data.offers=()=>true;p.Data.post=async(path,request)=>{posts.push([path,request]);if(refuses)throw refuses;return {};};
   p.readRoute();vm.runInContext(`I18N.set('${lang==='zh'?'zh-CN':'en'}')`,c);Object.assign(c,{dialogs,copied});
   vm.runInContext('alertDialog=(title,said,foot)=>{dialogs.push([title,String(said),String(foot)]);};copyText=(text)=>{copied.push(text);};LiveActivation.turn=(pkg)=>{dialogs.push(["strategy",pkg]);};',c);
@@ -116,7 +116,10 @@ run('workbench_shelf',async()=>{
     assert.deepEqual(facts((await open('failed'))[1]).at(-1),['Trial run','Dec 1 \u00b7 Failed']);assert.match((await open('fails',{checked:null}))[2],/Try again/);
   });
   await check('a part that is gone says so with the way back, a read that failed says why, and what cannot be read is named',async()=>{
-    assert.match(words(await reader({hash:'#page=plugins&card=tool:lost'}).open()),/no longer here All plugins/);assert.match(words(await reader({fail:true}).open()),/Plugins could not be read.*Try again/);
+    assert.match(words(await reader({hash:'#page=plugins&card=tool:lost'}).open()),/no longer here All plugins/);assert.match(words(await reader({fail:true}).open()),/The plugin list could not be read.*Try again/);
+    const incomplete=words(await reader({lang:'zh',fail:'fixture.unreadable: Cannot read {subject}.'}).open());
+    assert.match(incomplete,/无法读取插件列表/);
+    assert.doesNotMatch(incomplete,/\{subject\}/);
     const lost=words(await reader({answer:{...ANSWER,lost:[{status:'REFUSED',feature_plan_hash:'blake3:'+'b'.repeat(64),detail:'It is damaged.'}]}}).open());assert.match(lost,/Records unavailable \(1\): bbbbbbbb/);
     assert.match(words(await reader({answer:{...ANSWER,lost:[{status:'REFUSED',capability:'factor.mine',failure_code:'plugin_registry.manifest_invalid'}]}}).open()),/Records unavailable \(1\): factor\.mine/,'a plugin by its whole name');
   });

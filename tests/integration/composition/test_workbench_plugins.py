@@ -86,7 +86,15 @@ def host(bench: Bench, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Simpl
         "strategy_page",
         lambda some, _language: {
             "strategies": [
-                {"name": one.key, "said": "It.", "judged": {"kind": "none", "to": None}}
+                {
+                    "name": one.key,
+                    "said": "It.",
+                    "judged": (
+                        {"word": "failed", "to": "2026-08-18"}
+                        if one.state == "saved"
+                        else {"kind": "none", "to": None}
+                    ),
+                }
                 for one in some
             ]
         },
@@ -216,6 +224,7 @@ def test_a_saved_strategy_has_a_switch_only_where_the_host_offers_its_start(
     host.activations.starts = lambda package: starts and package == HALTED
     saved = _read(host)["strategy"]["book-9"]
     assert (saved["on"], "package" in saved) == (False, starts)
+    assert (saved["judged"], saved["at"]) == ("failed", "2026-08-18")
 
 
 @pytest.mark.proves("composition.a_part_that_cannot_be_read_is_named")

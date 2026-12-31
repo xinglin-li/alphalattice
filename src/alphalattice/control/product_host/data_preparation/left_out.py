@@ -12,6 +12,7 @@ from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import date
 from itertools import product
+from pathlib import Path
 from typing import Any, Final
 
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
@@ -19,11 +20,16 @@ from alphalattice.foundation.feature_engine.contracts import PanelSourceExclusio
 from alphalattice.foundation.feature_engine.inputs.contracts import (
     quarantine_qualification_domain,
 )
+from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage import coverage
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
+)
+from alphalattice.foundation.market_data_ops.storage.listing_markets import (
+    listing_market,
+    own_market,
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
 
@@ -57,6 +63,17 @@ def listed(market: MarketDataRepository) -> dict[str, str]:
     """The ticker of every company of the workspace's list, by its listing; none before there is
     a list."""
     return {} if market_store(market) is None else dict(_rosters(market).get("list", {}))
+
+
+def listed_elsewhere(workspace: Path, names: Collection[str]) -> dict[str, str]:
+    """The ticker of each of a file's list that the workspace's own list does not name, by its
+    listing: a name a hand wrote, or a company of another market."""
+    market = MarketDataRepository(workspace)
+    if not (names := {*names} - listed(market).keys()):
+        return {}
+    of = listing_market(names)
+    profile = workspace_manifest(market, of=None if of == own_market(_PROFILE) else of).profile
+    return coverage.symbols_of(names, market, profile)
 
 
 def _rosters(market: MarketDataRepository) -> dict[str, dict[str, str]]:

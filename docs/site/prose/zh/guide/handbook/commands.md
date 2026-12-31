@@ -1484,7 +1484,7 @@ alphalattice book export --update=01a2bfb2-020 --update-publication=blake3:4109b
 显示一个带日期的持仓可能亏损多少：承担其风险的是什么，过去的下跌会造成多少损失，以及模型当时是否判断正确。
 
 - 必填：`<task>`。
-- 可选：`--beside`。
+- 可选：`--beside`、`--update-publication`。
 
 - 适用情形 — 使用组合更新的任务 ID 查看对应日期的组合风险。
 - 其他情形 — 只看持仓时，用 `portfolio show`。
@@ -1698,7 +1698,7 @@ alphalattice strategy deploy quarterly-rising-days
 对已检查的策略或模型文件做检验，或把某策略的至多 30 个版本作为一组检验。不带参数地重复执行时，读取最新的检验结果；中断后会接着继续；有一个月的新数据时也会继续。
 
 - 必填：`<strategy-file>`。
-- 可选：`--changed-from`、`--sentence`、`--search-overrun-reason`、`--change`、`--claim`、`--considered`、`--vary`、`--tried-in-scripts`。
+- 可选：`--another-comparison`、`--changed-from`、`--sentence`、`--search-overrun-reason`、`--change`、`--claim`、`--considered`、`--vary`、`--tried-in-scripts`。
 - `--idea`, `--label`, `--chance`. 新评估须提供全部三项。三项均省略时可读取或继续同一文件内容的最近一次评估。
 
 - 适用情形 — 提交已检查的策略进行评估，或读取现有评估。首次返回策略评估时，tried_before 的名单范围、排序和省略数量与 strategy check 相同。若无法找到改动来源，返回结果可列出最多三个相近的试验，并给出已填好第一个试验编号的重试命令。请用早先的试验编号，或者用策略文件名指向该文件当前的内容。

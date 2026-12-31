@@ -6564,6 +6564,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.a_refused_form_is_told_in_the_answer": {
+      "description": "If a known tool's call that breaks its form raised a protocol error, or was told in the schema's own words, an agent would not learn which field is wrong, what it takes and a call that passes.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "integration",
+      "lower_layer": "The card and its example are read from the registries beside the package, which a unit test may not open.",
+      "seconds": 2
+    },
     "local_application.a_refused_line_is_told_by_our_names_alone": {
       "description": "If a line the parser refuses told its log what was typed, a private word would be kept.",
       "owner": "alphalattice.interface.local_application",
@@ -10868,6 +10875,13 @@
       "layer": "integration",
       "lower_layer": "The fit's process, the workspace's past days, the day's Task and its sealed answer must agree over two days; no smaller part runs a day.",
       "seconds": 30
+    },
+    "product_host.a_saved_day_is_told_by_what_its_own_strategy_was_made_from": {
+      "description": "If a saved day were told by whichever strategy is installed now, its risk and its statements of time would be another book's as soon as its own strategy was replaced or removed.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "The unit layer may not import product_host.composition (testing.layer_contract)."
     },
     "product_host.a_schedule_stops_only_for_its_own_strategies_change": {
       "description": "A person's automatic Daily goes on through another strategy's installation, activation or retirement, and stops, naming what changed, only when its own strategy or the data it reads changes.",

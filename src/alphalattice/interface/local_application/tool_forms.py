@@ -8,8 +8,8 @@ goes out bounded, with its parts by name. A field with nothing in it is left out
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
-from typing import Any, Final
+from collections.abc import Iterable, Mapping, Sequence
+from typing import Any, Final, Protocol
 
 from alphalattice.interface.local_application import answer_heads, answers
 from alphalattice.interface.local_application.cli_contract import command_table
@@ -141,3 +141,130 @@ def input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
     if not listed.get("required"):
         listed.pop("required", None)
     return listed
+
+
+class FormRefused(ValueError):
+    """A known tool's call that its declaration does not take."""
+
+    def __init__(self, code: str, detail: str | None = None, fields: Sequence[str] = ()) -> None:
+        """The refusal's code, what is wrong in plain words (None where the code has its own) and
+        the fields at fault."""
+        super().__init__(code if detail is None else f"{code}: {detail}")
+        self.code, self.detail, self.fields = code, detail, list(dict.fromkeys(fields))
+
+
+class Broken(Protocol):
+    """What the validator says of one rule that a call breaks."""
+
+    absolute_path: Iterable[str | int]
+    validator: str
+    validator_value: Any
+    instance: Any
+    schema: Mapping[str, Any]
+    context: Sequence[Any]
+    schema_path: Sequence[str | int]
+
+
+_KINDS: Final = {
+    "string": "text",
+    "array": "a list",
+    "object": "a group of named fields",
+    "integer": "a whole number",
+    "number": "a number",
+    "boolean": "true or false",
+}
+_WRITTEN: Final = (
+    (re.compile(r"\\d\{4\}-\\d\{2\}-\\d\{2\}"), "a day, written YYYY-MM-DD"),
+    (re.compile(r"blake3|\{32\}"), "a key, whole, as an answer gives it"),
+    (re.compile(r"\{8\}.*\{(3|12)\}|\{8,36\}"), "an id, as an answer gives it"),
+)
+"""What a value of each pattern is, in words."""
+_CHOICES_SHOWN: Final = 12
+
+
+def broken_rules(errors: Iterable[Broken]) -> list[tuple[str, str]]:
+    """Each field of a refused call that is wrong with what is wrong in it, in plain words. Neither
+    the declaration's own text nor the value is repeated."""
+    told: dict[str, str] = {}
+    for error in errors:
+        for field, words in _broken(error):
+            told.setdefault(field, words)
+    return [*told.items()]
+
+
+def _broken(error: Broken) -> list[tuple[str, str]]:
+    path = ".".join(str(part) for part in error.absolute_path)
+    rule, value, given = error.validator, error.validator_value, error.instance
+    if rule == "required":
+        lost = [f"{path}.{name}".lstrip(".") for name in value if name not in given]
+        return [(name, f"`{name}` is missing.") for name in lost]
+    if rule == "additionalProperties" and value is False:
+        known = error.schema.get("properties", {})
+        extra = [f"{path}.{name}".lstrip(".")[:100] for name in given if name not in known]
+        return [(name, f"There is no field `{name}` here.") for name in extra]
+    if rule in ("oneOf", "anyOf") and not path:
+        return _one_way(value, given)
+    if rule in ("oneOf", "anyOf"):
+        return _nearest(error)
+    return [(path, f"`{path}` {_rule(rule, value, given)}.")]
+
+
+def _one_way(ways: Sequence[Mapping[str, Any]], given: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """A call whose tool takes one of several sets of fields and that gives none whole, or two."""
+    sets = [way["required"] for way in ways]
+    named = "; ".join(" with ".join(f"`{name}`" for name in one) for one in sets)
+    fields = [name for one in sets for name in one]
+    if any(all(name in given for name in one) for one in sets):
+        return [(name, f"Only one of these can be given: {named}.") for name in fields][:1]
+    return [(name, f"One of these is missing: {named}.") for name in fields][:1]
+
+
+def _nearest(error: Broken) -> list[tuple[str, str]]:
+    """What is wrong by the one of several forms that the value is nearest to: the first that takes
+    its kind, else the kinds they all take."""
+    forms: dict[str | int, list[Any]] = {}
+    for one in error.context:
+        forms.setdefault(one.schema_path[0], []).append(one)
+    depth = len([*error.absolute_path])
+    kinds = []
+    for found in forms.values():
+        wrong = [
+            one.validator_value
+            for one in found
+            if one.validator == "type" and len([*one.absolute_path]) == depth
+        ]
+        if not wrong:
+            return [said for one in found for said in _broken(one)]
+        kinds += [_KINDS[one] for one in wrong if one in _KINDS]
+    path = ".".join(str(part) for part in error.absolute_path)
+    return [(path, f"`{path}` has to be {' or '.join(dict.fromkeys(kinds))}.")]
+
+
+def _rule(rule: str, value: Any, given: Any) -> str:
+    """The rest of a sentence that begins with the field: the bound it breaks."""
+    if rule == "type":
+        return f"has to be {_KINDS.get(value, value)}"
+    if rule in ("enum", "const"):
+        choices = value if rule == "enum" else [value]
+        if len(choices) > _CHOICES_SHOWN:
+            return f"is none of the {len(choices)} names it can be"
+        return f"has to be {' or '.join(map(str, choices))}"
+    if rule == "format":
+        return "has to be an id, as an answer gives it"
+    if rule == "pattern":
+        if listed := re.fullmatch(r"\^\(([\w|]+)\)\$", value):
+            return f"has to be {listed[1].replace('|', ' or ')}"
+        meant = next((words for form, words in _WRITTEN if form.search(value)), None)
+        return f"has to be {meant}" if meant else f"has to match {value}"
+    if rule in ("maxItems", "minItems", "maxProperties"):
+        bound = "at least" if rule == "minItems" else "at most"
+        return f"holds {bound} {value}, and {len(given)} were given"
+    if rule == "minLength" and value == 1:
+        return "is empty"
+    return {
+        "maxLength": f"is longer than {value} characters",
+        "minLength": f"is shorter than {value} characters",
+        "maximum": f"has to be at most {value}",
+        "minimum": f"has to be at least {value}",
+        "exclusiveMinimum": f"has to be above {value}",
+    }[rule]

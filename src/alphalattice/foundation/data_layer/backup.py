@@ -16,7 +16,7 @@ import sqlite3
 import subprocess
 import sys
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, closing, contextmanager, suppress
 from functools import partial
 from pathlib import Path
@@ -91,6 +91,33 @@ each new one removes the oldest past it, then every pooled body no kept generati
 REPOSITORY_LOCK: Final = "repository.lock"
 """The repository's one writer across processes: every data root's Host may share the machine's
 default repository, so a generation's pool writes and publication, and each prune, hold it."""
+
+READS: Final = frozenset(
+    {
+        "agent.activity",
+        "agent.turn",
+        "artifact.verified",
+        "backup.made",
+        "chain.checkpointed",
+        "cli.call",
+        "clock.correlated",
+        "data_root.restored",
+        "definition.registered",
+        "gen_ai.retrieval",
+        "goal.session_bound",
+        "host.request",
+        "registry.seeded",
+        "request.refused",
+        "search_memory",
+        "tool.call",
+        "upgrade.input_facts",
+        "workspace.opened",
+    }
+)
+"""The events of a release that was started, asked and read, and wrote nothing a workspace rests
+on. Any other event after an upgrade is a write, one that a later release adds included."""
+SWEEP: Final = "study_verification_sweep"
+"""The one Task a Host begins by itself: it reads the kept studies again and says if one moved."""
 
 
 def _valid_digest(value: Any) -> bool:
@@ -543,6 +570,39 @@ def before_the_move(repository: Path, root: Path) -> Path | None:
     for one in named:
         if one in held and _unmoved(held[one], required=True):
             return held[one]
+    return None
+
+
+def written_since(log: Path, tail: int) -> int | None:
+    """When the release that upgraded this data root first wrote (`first_write`), by the events of
+    its log past `tail`."""
+    asked = (
+        "SELECT type, subject_id, attrs ->> '$.kind', attrs ->> '$.type', occurred_us FROM event"
+        " WHERE seq > ? OR (type = 'task.requested' AND attrs ->> '$.type' = ?) ORDER BY seq"
+    )
+    with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as reader:
+        return first_write(reader.execute(asked, (tail, SWEEP)))
+
+
+def first_write(
+    events: Iterable[tuple[str, str | None, str | None, str | None, int]],
+) -> int | None:
+    """The time of the first write after an upgrade was begun; None while the release has only
+    been started, asked and read, or where none was begun. What an upgrade itself writes, from
+    its start to its end, is the move of what was there.
+
+    Args:
+        events: Each event's type, subject, `kind` and `type`, and its time, in order.
+    """
+    begun, running, sweeps = False, set[str | None](), set[str | None]()
+    for name, subject, kind, task, at in events:
+        if name == PROGRESS:
+            begun |= kind == "started"
+            (running.discard if kind in {"completed", "ended"} else running.add)(subject)
+        elif name == "task.requested" and task == SWEEP:
+            sweeps.add(subject)
+        elif begun and not running and name not in READS and subject not in sweeps:
+            return int(at)
     return None
 
 

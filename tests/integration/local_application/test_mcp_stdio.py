@@ -27,7 +27,7 @@ from uuid import UUID, uuid4
 
 import psutil
 import pytest
-from mcp import Client, types
+from mcp import Client
 from mcp.types import CONNECTION_CLOSED
 from scripts.release import install_smoke, release_boot
 
@@ -110,6 +110,7 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.interface.local_application.questions import person_question
 from alphalattice.interface.local_application.search_docs import NAMED_BYTES
+from alphalattice.interface.local_application.tool_forms import FormRefused
 from alphalattice.interface.local_application.web import LocalWebResponse
 from alphalattice.kernel.config import DATA_ROOT_ENV, data_root
 from alphalattice.kernel.execution import EVENTS, execution_port
@@ -297,10 +298,12 @@ async def _read_workspace(wire, live):
     longest = {"sentence": "first-use prepare"}  # the card with the most to say, by its bare name
     named = (await wire.call("tools/call", name="search_docs", arguments=longest))["result"]
     assert len(named["content"][0]["text"].encode()) <= NAMED_BYTES
-    malformed = await wire.call("tools/call", name="task_show", arguments={})
-    assert malformed["error"]["code"] == -32602
+    malformed = (await wire.call("tools/call", name="task_show", arguments={}))["result"]
+    assert malformed["isError"] and malformed["structuredContent"]["fields"] == ["task_id"]
     cursor = await wire.call("tools/call", name="activity_list", arguments={"after": "a" * 257})
-    assert cursor["error"]["code"] == -32602
+    assert "256 characters" in cursor["result"]["structuredContent"]["detail"]
+    unknown = await wire.call("tools/call", name="no_tool", arguments={})
+    assert unknown["error"]["code"] == -32602
     assert (await wire.call("resources/list"))["result"]["resources"] == []
 
     overview = (await wire.call("tools/call", name="workspace_show"))["result"]
@@ -628,7 +631,9 @@ async def _person_grant_roundtrip(wire, live):
     competing = await wire.call(
         "tools/call", name="resolve_data_issue", arguments={**args, "task_id": str(uuid4())}
     )
-    assert competing["error"]["code"] == -32602, competing
+    assert competing["result"]["isError"], competing
+    refused = competing["result"]["structuredContent"]
+    assert refused["failure_code"] == "local_client.call_invalid", refused
     assert panel.feature_input_resolution(case.case_token) is None
 
     other = live.workspace.parent / "other-grant-owner"
@@ -1014,7 +1019,8 @@ async def _history_of_wait_arguments(wire) -> None:
             "caller_only_word": "free wording",
         },
     )
-    assert rejected["error"]["code"] == types.INVALID_PARAMS
+    told = rejected["result"]
+    assert told["isError"] and "`caller_only_word`" in told["content"][0]["text"]
     history.flush()
     opened = history.opened_log()
     assert opened is not None
@@ -1912,7 +1918,8 @@ def test_a_first_uses_lead_sends_its_steps_through_the_server_under_the_open_goa
                 {**controls, "package": "-h"},  # never an option of the command it runs
                 {"command": "review continue", "dir": "--help"},
             ):
-                assert "error" in await step("lead-thread", **wrong)
+                refused = await step("lead-thread", **wrong)
+                assert refused["failure_code"] == "local_client.call_invalid", refused
             unread = await step("lead-thread", command="strategy-book review")  # no package named
             assert unread["failure_code"] == "local_client.usage_invalid", unread
             folder = str(live.workspace / "output/review")
@@ -2612,3 +2619,17 @@ def test_a_full_connection_grant_still_runs_a_cancel_and_frees_a_waiting_exchang
     assert refused["failure_code"] == "local_client.research_workspace_record_unreadable"
     assert str(tmp_path) in refused["detail"]
     assert reached == [served, named, named, named, served, named, named]
+
+
+@pytest.mark.proves("local_application.a_refused_form_is_told_in_the_answer")
+def test_a_refused_form_is_answered_with_a_call_that_its_tool_takes() -> None:
+    """The answer is a result, as any refusal is, and its card's example can be sent as it is."""
+    resources, refused = mcp_stdio._Resources(Path()), FormRefused("local_client.call_invalid", "-")
+    for name in mcp_stdio.TOOLS:
+        reply = mcp_stdio._OwnerReply(mcp_stdio._form_answer(name, refused))
+        result = mcp_stdio._tool_result(reply, resources, name=name)
+        answer = result.structured_content
+        assert result.is_error and answer["detail"] == "-", name
+        assert len(result.content[0].text) < mcp_stdio._SUMMARY_BYTES, name
+        ((tool, call),) = ((t, c) for t, c in answer["card"]["example"].items() if t != "line")
+        mcp_stdio.tool_request(tool, call)

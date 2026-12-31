@@ -939,7 +939,8 @@
         "request": {
           "allowed": [
             "beside",
-            "task_id"
+            "task_id",
+            "update_publication_hash"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [
@@ -5844,6 +5845,7 @@
         "answer": "alphalattice.interface.local_application.answers.StrategyJudgeForms",
         "request": {
           "allowed": [
+            "another_comparison",
             "changed_from",
             "file_kind",
             "person_sentence",

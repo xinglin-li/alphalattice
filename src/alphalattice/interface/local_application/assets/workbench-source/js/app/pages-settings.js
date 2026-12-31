@@ -261,7 +261,7 @@ const Settings = (() => {
   /* The first 0.2.8 start's plan, read before it is acknowledged: each old workspace, each declared family
    * with its progress, and each backup the Host keeps (an existing verified generation) or writes (its
    * repository, about how much, and the space left after). Its refusal says why nothing moves. */
-  const FAMILY_MARKS = {done: ['verified', 'Done'], failed: ['failed', 'Stopped'], running: ['running', 'Running'], waiting: ['metadata', 'Waiting']};
+  const FAMILY_MARKS = {done: ['verified', 'Done'], failed: ['failed', 'Stopped'], running: ['running', 'Running'], waiting: ['metadata', 'Not started']};
   const FAMILY_WORDS = {'market-data': 'upgrade.first_start.family.market_data', 'execution-outcomes': 'upgrade.first_start.family.execution_outcomes', 'strategy-lab-lanes': 'upgrade.first_start.family.strategy_lab_lanes', 'alpha-arrays': 'upgrade.first_start.family.alpha_arrays', 'protected-validation': 'upgrade.first_start.family.protected_validation', 'risk-covariance': 'upgrade.first_start.family.risk_covariance', 'sector-results': 'upgrade.first_start.family.sector_results', 'portfolio-benchmark': 'upgrade.first_start.family.portfolio_benchmark', 'portfolio-results': 'upgrade.first_start.family.portfolio_results', 'panel-closure': 'upgrade.first_start.family.panel_closure', 'panel-availability': 'upgrade.first_start.family.panel_availability', 'panel-names': 'upgrade.first_start.family.panel_names', 'factor-rows': 'upgrade.first_start.family.factor_rows', 'research-inputs': 'upgrade.first_start.family.research_inputs', 'research-input-copies': 'upgrade.first_start.family.research_input_copies', 'listing-quality': 'upgrade.first_start.family.listing_quality', 'list-updates': 'upgrade.first_start.family.list_updates', 'list-decisions': 'upgrade.first_start.family.list_decisions', 'list-work': 'upgrade.first_start.family.list_work', 'list-changes': 'upgrade.first_start.family.list_changes', 'company-audits': 'upgrade.first_start.family.company_audits', 'company-sectors': 'upgrade.first_start.family.company_sectors', 'list-sectors': 'upgrade.first_start.family.list_sectors', 'own-records': 'upgrade.first_start.family.own_records', 'proof-documents': 'upgrade.first_start.family.proof_documents', goals: 'upgrade.first_start.family.goals'}; // every family first_start_families and store_move_families declare; an undeclared one says its name
   const folder = (path) => String(path || '').split(/[/\\]/).filter(Boolean).pop() || String(path || '');
   const familyName = (name) => FAMILY_WORDS[name] ? t(FAMILY_WORDS[name]) : name;
@@ -299,12 +299,17 @@ const Settings = (() => {
     const stopped = f.refusal ? noteLine(t('upgrade.first_start.not_moving'), f.refusal, 'warning') : '';
     return html`${stopped}${upgradeGroup(t('Backups'), (f.backups || []).map(backup), false)}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces, false)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family), false)}`;
   }
-  /* What it takes, said before it begins: its time in whole minutes, rounded up, the space on each drive, and what
-   * going back to an earlier release would be. */
+  /* What it takes, said before it begins: time, space on each drive and when the earlier version can be used again. */
   function firstStartTakes(f) {
     if (!['PENDING', 'ENDED'].includes(f.state) || !f.room) return '';
     const time = durationText(Math.max(1, Math.ceil(f.seconds / 60)) * 60000);
-    return html`${plainRow({name: t('upgrade.first_start.time'), line: t('upgrade.first_start.time_about', {time})})}${f.room.map((d) => plainRow({name: t('upgrade.first_start.room', {drive: d.drive}), line: t('upgrade.first_start.room_needed', {size: size(d.needed), free: size(d.free)})}))}${f.afterwards ? plainRow({name: t('upgrade.first_start.afterwards'), line: f.afterwards[I18N.locale]}) : ''}`;
+    const room = f.room.map((d) => {
+      const letter = /^([A-Z]):$/i.exec(d.drive)?.[1];
+      const name = letter ? t('upgrade.first_start.room_drive', {drive: letter}) : t('upgrade.first_start.room', {drive: d.drive});
+      return plainRow({name, line: t('upgrade.first_start.room_needed', {size: size(d.needed), free: size(d.free)})});
+    });
+    const back = f.state === 'PENDING' && f.afterwards ? plainRow({name: t('upgrade.first_start.afterwards'), line: t('upgrade.first_start.return_window')}) : '';
+    return html`${plainRow({name: t('upgrade.first_start.time'), line: t('upgrade.first_start.time_about', {time})})}${room}${back}`;
   }
   const FIRST_START_STATES = {RUNNING: ['running', 'upgrade.first_start.running'], ENDED: ['failed', 'Stopped'], FAILED: ['failed', 'Stopped'], COMPLETED: ['verified', 'upgrade.first_start.completed']};
   function upgradePage() {
@@ -317,8 +322,8 @@ const Settings = (() => {
     const ack = v.acknowledged, current = ack && ack.set_hash === v.installed?.set_hash;
     const moving = first && FIRST_START_STATES[first.state];
     const again = (v.studies || []).filter((x) => x.state === 'CHANGED').length + (v.reviews || []).filter((x) => x.state === 'CHANGED').length;
-    const unconfirmed = first ? 'upgrade.first_start.awaiting_confirmation' : again ? 'upgrade.results_review_pending' : 'Not acknowledged';
-    const state = moving ? stateLine(moving[0], {word: t(moving[1])}) : current ? stateLine('verified', {word: html`${t('Acknowledged')} ${when(ack.acknowledged_at)}`}) : v.show ? stateLine('review_pending', {word: t(unconfirmed), next: ''}) : '';
+    const unconfirmed = first ? 'upgrade.first_start.awaiting_confirmation' : again ? '' : 'Not acknowledged';
+    const state = moving ? stateLine(moving[0], {word: t(moving[1])}) : current ? stateLine('verified', {word: html`${t('Acknowledged')} ${when(ack.acknowledged_at)}`}) : v.show && unconfirmed ? stateLine('review_pending', {word: t(unconfirmed), next: ''}) : '';
     const action = first ? 'upgrade.first_start.begin' : again ? 'upgrade.acknowledge_older_results' : 'Acknowledge';
     const primary = v.show && v.next_requests?.acknowledge ? btn(t(upgrade.sending ? 'Acknowledging' : action), 'upgrade-acknowledge', '', 'button primary') : '';
     // what only has to run again is the sentence above, never a list
@@ -334,7 +339,7 @@ const Settings = (() => {
     // what the new version asks of the person, before the records: what runs again, what only reads back
     const broken = [...(v.studies || []), ...(v.reviews || [])].filter((x) => ['INTEGRITY_FAILED', 'UNREADABLE'].includes(x.state)).length, held = (v.tasks || []).filter((x) => x.state !== 'RESUMABLE').length;
     const impact = broken ? t('workbench.page.settings_impact_broken', {n: count(broken)}) : held ? t('workbench.page.settings_impact_held', {n: count(held)}) : again ? t('workbench.page.settings_impact_again', {n: count(again)}) : say('impact_none');
-    return drawn(html`${refused}${unread}${taskRefusals}${stands(plainRow({name: impact, line: primary && again ? t('upgrade.older_results_confirmation') : say(primary ? 'version_confirm' : 'version_kept')}), state, html`${notes}${primary}`)}${body}`);
+    return drawn(html`${refused}${unread}${taskRefusals}${stands(plainRow({name: impact, line: again ? t('upgrade.older_results_confirmation') : say(primary ? 'version_confirm' : 'version_kept')}), state, html`${notes}${primary}`)}${body}`);
   }
   function page() {
     const row = hashParams().get('row'), asked = ASKED[row];

@@ -173,6 +173,27 @@ def test_a_company_opens_on_the_shares_its_book_sealed(tmp_path, monkeypatch):
             page = _json(live, path + (f"&performance={performance}" if performance else ""))
             page.pop("presentation", None)
             assert page == json.loads(json.dumps(last.execute(request)))
+        # A saved book opened under an earlier publication lends none of its final-day rows.
+        old_day = min(sealed)
+        old = _json(live, f"/api/workbench/today?date={old_day}&book={saved}")
+        selector = old["selector"]
+        update, publication = selector["update_task_id"], selector["update_publication_hash"]
+        exact = f"book={saved}&update={update}&update_publication_hash={publication}"
+        exact_cards = _json(live, COMPANIES + exact)
+        assert exact_cards["date"] == old["date"] != today["date"]
+        assert {row["ticker"]: row["now"] for row in exact_cards["rows"]} == {
+            ticker: float(row["now"].removesuffix("%") or 0)
+            for ticker, row in _by_ticker(old).items()
+        }
+        ticker = next(iter(_by_ticker(old)))
+        assert _json(live, f"{COMPANY}{ticker}&{exact}")["date"] == old["date"]
+        forward = _json(
+            live,
+            f"/api/workbench/portfolio?task_id={saved}&performance=latest"
+            f"&update_task_id={update}&update_publication_hash={publication}",
+        )["forward_holdings"]
+        assert forward["reading_publication_hash"] == publication
+        assert forward["entry_session"] == old["date"]
         # a reviewed day's company has what its review found, by the review's own read
         ticker, asked = next(iter(rows)), []
         found = {"accession": "0001-26-1", "form": "10-K", "said": "A tax dispute."}
@@ -303,36 +324,46 @@ def prices(monkeypatch):
 
 @pytest.mark.proves("product_host.a_company_opens_on_its_own_days_in_a_book")
 def test_what_a_company_came_to_ends_at_its_last_price(prices):
-    """It, its industry and the index are measured over the same sessions, to the last all have."""
+    """It and its industry over its own last sessions; the index to the last day both have by its
+    ends, which are told where they are others."""
     close = prices.close
     assert np.isnan(close[-1]).all() and np.isnan(close[:, 4]).all()
-    company, alike, index = prices.came(0, [0, 1, 2, 4], 63)
+    company, alike, index, over = prices.came(0, [0, 1, 2, 4], 63)
     assert company == pytest.approx(close[298, 0] / close[235, 0] - 1)
     each = [close[298, at] / close[235, at] - 1 for at in (0, 1, 2)]
     assert alike == pytest.approx(np.mean(each))  # one without prices is not counted
-    assert index == pytest.approx(prices.index[298] / prices.index[235] - 1)
+    assert index == pytest.approx(prices.index[298] / prices.index[235] - 1) and over is None
     assert prices.came(0, [], 21)[1] is None
     index_late = replace(prices, index=np.r_[prices.index[:298], np.nan, np.nan])
-    assert index_late.came(0, [0], 21) == pytest.approx(  # all three over the days both have
-        (*[close[297, 0] / close[276, 0] - 1] * 2, prices.index[297] / prices.index[276] - 1)
+    *late, over = index_late.came(0, [0], 21)  # its exchange was closed on the company's last day
+    assert late == pytest.approx(
+        [*[close[298, 0] / close[277, 0] - 1] * 2, prices.index[297] / prices.index[277] - 1]
     )
+    assert over == (277, 297)
+    closed = prices.index.copy()
+    closed[290] = np.nan  # the index's exchange was closed on a day the company's own was open
+    assert replace(prices, index=closed).came(0, [0], 21) == prices.came(0, [0], 21)
     alone = replace(prices, index=np.full(300, np.nan)).came(0, [0], 21)
     assert alone[0] == pytest.approx(close[298, 0] / close[277, 0] - 1) and alone[2] is None
-    assert prices.came(4, [0], 21) == (None, None, None)
+    assert prices.came(4, [0], 21) == (None, None, None, None)
     assert prices.came(3, [3], 252)[0] is None  # it is not that old
 
 
 @pytest.mark.proves("product_host.a_company_opens_on_its_own_days_in_a_book")
 def test_what_a_company_came_to_since_a_filing_counts_from_the_close_before_it(prices):
-    """Over the days the company and the index both have; nothing before a close has followed."""
+    """Over the company's own days, and the index's to the last both have; nothing before a close
+    has followed."""
     close, index = prices.close, prices.index
-    own, beside, sessions = prices.came_after(0, 290)
+    own, beside, sessions, over = prices.came_after(0, 290)
     assert own == pytest.approx(close[298, 0] / close[289, 0] - 1)
-    assert (beside, sessions) == (pytest.approx(index[298] / index[289] - 1), 9)
-    assert prices.came_after(0, 299) == (None, None, 0)  # its day's close is not in
-    assert prices.came_after(0, 0) == prices.came_after(4, 290) == (None, None, 0)
+    assert (beside, sessions, over) == (pytest.approx(index[298] / index[289] - 1), 9, None)
+    late = replace(prices, index=np.r_[index[:298], np.nan, np.nan]).came_after(0, 290)
+    assert late == (own, pytest.approx(index[297] / index[289] - 1), 9, (289, 297))
+    nothing = (None, None, 0, None)
+    assert prices.came_after(0, 299) == nothing  # its day's close is not in
+    assert prices.came_after(0, 0) == prices.came_after(4, 290) == nothing
     late = prices.came_after(3, 100)  # a young company has no close before that day
-    assert late == (None, None, 0)
+    assert late == nothing
 
 
 @pytest.mark.proves("product_host.a_company_opens_on_its_own_days_in_a_book")

@@ -2105,9 +2105,10 @@ Says how much a date's positions could lose, what that risk comes from, and what
 Shows how a dated book could lose, and how much: what carries its risk, what past falls would have cost, and whether the model was right.
 
 - Required `<id>`.
-- Optional `--beside`.
+- Optional `--beside`, `--update-publication`.
   - `--beside` — The Task of another dated update, whose own whole answer stands under `beside`.
   - `<id>` — The Task, by its id.
+  - `--update-publication` — The Portfolio update's publication a book comes from.
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -2433,8 +2434,9 @@ Judges a checked strategy or model file over the past and reads its scorecard.
 Judges a checked file, or up to thirty versions as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.
 
 - Required `<name>`.
-- Optional `--changed-from`, `--sentence`, `--search-overrun-reason`, `--change`, `--claim`, `--considered`, `--vary`, `--tried-in-scripts`.
+- Optional `--another-comparison`, `--changed-from`, `--sentence`, `--search-overrun-reason`, `--change`, `--claim`, `--considered`, `--vary`, `--tried-in-scripts`.
 - `--idea`, `--label`, `--chance`. Supply all three to enter a new judgement. Omit all three to read or resume the latest judgement of the same file contents.
+  - `--another-comparison` — true: the number of versions your scripts compared is of another comparison than the same number said before with this file or set.
   - `--changed-from` — The earlier try's id, or a strategy file's name for what it holds now.
   - `--sentence` — The person's own sentence that asked for it, as they typed it; never your wording.
   - `--search-overrun-reason` — Why this search goes beyond the number of versions it declared.

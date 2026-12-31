@@ -31,6 +31,7 @@ from alphalattice.control.task_control.strategy_day import DayTable, FloatArray,
 from alphalattice.foundation.data_layer.list_updates import published_hours
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.feature_engine.runtime.file_lists import (
+    NOT_HELD,
     NamedList,
     market_then,
     members_of,
@@ -186,15 +187,20 @@ def read_day(
     now_us: int,
     besides: Collection[str] = (),
     of: Market | None = None,
+    later: bool = False,
 ) -> DayRead:
     """One closed session as known at the moment `strategy_days` reads it at, read once for every
     list: the names of the workspace's own on that day, and those `besides`, by their listings.
+    `later` reads it as known now, for a list the store learned a name of since that moment
+    (`NamedList.came_later`).
 
     Raises:
         DataError: As `strategy_days`.
     """
     market = MarketDataRepository(workspace)
-    known = read_at(workspace, (day,), now_us=now_us, lived={}, of=of).known
+    known = (
+        {day: now_us} if later else read_at(workspace, (day,), now_us=now_us, lived={}, of=of).known
+    )
     manifest = workspace_manifest(market, of=of)
     own = (
         _members(market, manifest, (day,), known[day])
@@ -203,7 +209,8 @@ def read_day(
     )
     members = own.members[day] if isinstance(own, NamedList) else own.members(day)
     everyone = tuple(sorted({*members, *besides}))
-    on = NamedList({day: everyone}, {}, venue=of)
+    since = frozenset((day,)) if later else frozenset[date]()
+    on = NamedList({day: everyone}, {}, venue=of, came_later=since)
     (read,) = _days_read(workspace, catalog, (day,), now_us=now_us, lived={}, on=on)
     return replace(read, own=own)
 
@@ -707,14 +714,45 @@ def factors_held(
     return held
 
 
-def industries(workspace: Path, session: date, *, known_us: int) -> dict[str, str | None]:
-    """The sector of each name on the workspace's list on `session`, by its listing and as known at
-    the moment: what `strategy_days` tells a file that day. None for a name of none."""
-    market = MarketDataRepository(workspace)
-    members = _members(market, workspace_manifest(market), (session,), known_us)
-    names = members.members_by_session((session,))[session]
-    ((_, named),) = sectors_over(workspace, names, known_us=known_us).slices((session,))
-    return {listing: named.get(listing) or None for listing in names}
+class ListThen(NamedTuple):
+    """A list on one session, as a file was asked over it."""
+
+    names: tuple[str, ...]
+    """Who was on it, by listing."""
+    known_us: int
+    """The moment the session was read at."""
+
+
+def list_then(
+    workspace: Path, session: date, *, now_us: int, of: FileList | None = None
+) -> ListThen:
+    """Who was on a list on `session` for a file that was asked at `now_us`, and the moment that
+    day was read at for it: the workspace's own list, or the one the file names. Nobody is on an
+    index or an industry the store then held nobody of."""
+    if of is None:
+        at = read_at(workspace, (session,), now_us=now_us, lived={})
+        return ListThen(
+            listed(workspace, (session,), now_us=now_us, lived={}, at=at)[session],
+            at.known[session],
+        )
+    try:
+        named = named_list(workspace, of, (session,), now_us=now_us, lived={})
+    except DataError as error:
+        if error.failure.code != NOT_HELD:
+            raise
+        return ListThen((), now_us)
+    assert named.at is not None  # `named_list` gives the moments it read
+    return ListThen(tuple(named.members[session]), named.at.known[session])
+
+
+def industries(
+    workspace: Path, session: date, names: Collection[str], *, known_us: int
+) -> dict[str, str | None]:
+    """The sector of each of `names` on `session`, by its listing and as known at the moment: what
+    `strategy_days` tells a file that day. None for a name of none."""
+    own = tuple(sorted(names))
+    ((_, named),) = sectors_over(workspace, own, known_us=known_us).slices((session,))
+    return {listing: named.get(listing) or None for listing in own}
 
 
 def sectors_over(workspace: Path, listings: Sequence[str], *, known_us: int) -> SectorHistory:

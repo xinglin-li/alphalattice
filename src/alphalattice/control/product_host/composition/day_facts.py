@@ -28,14 +28,15 @@ from alphalattice.control.product_host.verdicts.index_days import (
     raw_prices,
     whole_prices,
 )
-from alphalattice.control.task_control.file_list import FileList, read_list
+from alphalattice.control.task_control.file_list import OWN_LIST, FileList, list_asked, read_list
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.history_file_research import goals_of
 from alphalattice.foundation.data_layer.history_runtime import opened_log
+from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     industries,
+    list_then,
     lived_days,
-    named_list,
     strategy_days,
 )
 from alphalattice.foundation.market_data_ops.publication.projection import (
@@ -45,7 +46,10 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
 )
-from alphalattice.foundation.market_data_ops.storage.listing_markets import listing_market
+from alphalattice.foundation.market_data_ops.storage.listing_markets import (
+    listing_market,
+    own_market,
+)
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.interface.local_application.limit_words import entered_under
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
@@ -59,6 +63,7 @@ from alphalattice.kernel.clock import utc_now
 from alphalattice.markets import Market
 from alphalattice.protocols.plugin_contract.readers import (
     DayRanks,
+    FundDays,
     NotHeld,
     PriceHistory,
     StudyRecord,
@@ -344,7 +349,7 @@ def day_sectors(
     none on record; empty where the workspace keeps no such record."""
     from .company_name_display import position_names  # lazy: as on every read of a day
 
-    known = _industries(operations, readback, running)
+    known, names = _industries(operations, readback, running)
     if not known:
         return {}, {}
     held = {
@@ -352,18 +357,8 @@ def day_sectors(
         for row in (*position_names(readback), *put_off)
         if known.get(row["listing_id"])
     }
-    if (of := _own_list(running)) is not None:
-        formed = date.fromisoformat(str(readback["schedule"]["formation_session"]))
-        workspace, known_us = operations.workspace_session.workspace, _known_us(readback)
-        named = named_list(workspace, of, (formed,), now_us=known_us, lived={})
-        known = {one: known.get(one) for one in named.members[formed]}
-    companies = Counter(sector or "" for sector in known.values())
-    return held, {sector: 100 * n / len(known) for sector, n in companies.items()}
-
-
-def _known_us(readback: Mapping[str, Any]) -> int:
-    """The moment a file's day was read at, as its answer holds it."""
-    return int(readback["publication"]["pending_proposal"]["input"]["known_us"])
+    companies = Counter(known.get(one) or "" for one in names)
+    return held, {sector: 100 * n / len(names) for sector, n in companies.items()}
 
 
 def first_result(readback: Mapping[str, Any]) -> tuple[str, datetime]:
@@ -494,24 +489,30 @@ def _cost_of(economics: Any) -> str:
     return f"{Decimal(economics.cost_bps_per_side).normalize():f}"
 
 
-def told_industries(
-    workspace: Path, readback: Mapping[str, Any], formed: str
-) -> dict[str, str | None]:
-    """The industry of each name on a strategy file's list, as the file was told it on the session
-    its day's weights were formed: by the answer sealed for that session, which for one that is
-    stopping an earlier update holds. Empty for the book its judged run ended with."""
+type Industries = tuple[Mapping[str, str | None], Collection[str]]
+"""Each listing's industry on a day, None for one of none, and which of them were on the list the
+day was decided over: a book can hold one that has left it."""
+
+
+def told_industries(workspace: Path, readback: Mapping[str, Any], formed: str) -> Industries:
+    """The industry of each name on a strategy file's own list and of each its book holds or was to
+    buy, as they were known when the file was asked on the session its day's weights were formed:
+    by the answer sealed for that session, which for one that is stopping an earlier update holds.
+    Empty for the book its judged run ended with."""
     for one in reversed(readback["history"]):
         decided = one["pending_proposal"]
         if decided is not None and str(decided["schedule"]["formation_session"]) == formed:
-            known_us = decided["input"]["known_us"]
-            return industries(workspace, date.fromisoformat(formed), known_us=known_us)
-    return {}
+            asked, day = decided["input"], date.fromisoformat(formed)
+            then = list_then(workspace, day, now_us=int(asked["known_us"]), of=list_asked(asked))
+            whole = {*then.names, *readback["listing_labels"]}
+            return industries(workspace, day, whole, known_us=then.known_us), then.names
+    return {}, ()
 
 
 def _industries(
     operations: _PortfolioOperationsCore, readback: Mapping[str, Any], running: RunningBook
-) -> Mapping[str, str | None]:
-    """The industry of each name on the list a day was decided over, by its listing."""
+) -> Industries:
+    """What `told_industries` says, of the book of either kind."""
     formed = str(readback["schedule"]["formation_session"])
     if isinstance(running, PortfolioFileCheckpoint):
         return told_industries(operations.workspace_session.workspace, readback, formed)
@@ -522,14 +523,14 @@ def _industries(
         operations.application,
     )
     if book is None or application is None or operations.workspace_manifest is None:
-        return {}
+        return {}, ()
     known: Mapping[str, str | None] = saved_portfolio_sectors(
         workspace=operations.workspace_session.workspace,
         manifest=operations.workspace_manifest,
         program=application.ledger.load_program(book.program_hash),
         session=date.fromisoformat(formed),
     )["by_listing"]
-    return known
+    return known, known.keys()
 
 
 def _book_of(
@@ -557,54 +558,91 @@ def price_history(
     Args:
         operations: The Host's operations: its workspace.
         listings: The listings of the columns, in order.
-        through: The last session read; the first is the first the index holds.
+        through: The last session read; the first is the first any of them, or the index, has a
+            price on. The sessions between are those of the listings' own exchange, and the index
+            has its own beside them (`fund`).
 
     Raises:
-        NotHeld: The workspace holds no price of the index.
+        NotHeld: The workspace holds no price of any of them.
     """
-    index = index_prices(operations.workspace_session.workspace)
-    if index is None:
-        raise NotHeld("book_risk.index_prices_not_held")
-    market, fund = index
-    names = tuple(dict.fromkeys((*listings, fund)))
-    ranges = market.listing_raw_ranges(names, through=through)
-    found = raw_prices(market, tuple(ranges), date.min, through)
-    if fund not in found:
-        raise NotHeld("book_risk.index_prices_not_held")
-    sessions = found[fund].sessions
-    worth = np.full((len(sessions), len(listings) + 1), np.nan)
-    for column, listing in enumerate((*listings, fund)):
-        if (prices := found.get(listing)) is None:
-            continue
-        came = worth_at_opens(prices)
-        _, rows, own = np.intersect1d(sessions, prices.sessions, return_indices=True)
-        worth[rows, column] = came[own]
-    calendar = market_days.sessions(listing_market(names), sessions[0].item(), through)
+    workspace = operations.workspace_session.workspace
+    found = listing_prices(workspace, listings, date.min, through, asked_for=())
+    if not found:
+        raise NotHeld("book_risk.prices_too_few")
+    columns, own_days = [found.get(listing) for listing in listings], None
+    if (index := index_prices(workspace)) is None:
+        columns.append(None)
+    else:
+        market, fund = index
+        columns.append(held := raw_prices(market, (fund,), date.min, through).get(fund))
+        own_days = None if held is None else _fund_days(fund, held, through)
+    of = listing_market(listings)
+    began = min(one.sessions[0].item() for one in columns if one is not None)
+    sessions = market_days.sessions(of, max(began, market_days.first_known(of)), through)
+    worth = np.full((len(sessions), len(columns)), np.nan)
+    for column, prices in enumerate(columns):
+        if prices is not None:
+            _, rows, own = np.intersect1d(sessions, prices.sessions, return_indices=True)
+            worth[rows, column] = worth_at_opens(prices)[own]
+    index_worth = worth[:, -1]
     return PriceHistory(
-        tuple(sessions.tolist()),
-        worth[:, :-1],
-        worth[:, -1],
-        calendar,
+        tuple(sessions.tolist()), worth[:, :-1], index_worth, sessions, fund=own_days
     )
 
 
-def day_ranks(operations: _PortfolioOperationsCore, day: date) -> DayRanks:
-    """Where each name of the workspace's list stood on each factor at a day's close.
+def _fund_days(fund: str, prices: ProjectedColumns, through: date) -> FundDays:
+    """A fund's worth on each session of its own exchange since its first price."""
+    days = market_days.sessions(listing_market((fund,)), prices.sessions[0].item(), through)
+    worth = np.full(len(days), np.nan)
+    _, rows, own = np.intersect1d(days, prices.sessions, return_indices=True)
+    worth[rows] = worth_at_opens(prices)[own]
+    return FundDays(tuple(days.tolist()), worth)
+
+
+def day_ranks(
+    operations: _PortfolioOperationsCore,
+    day: date,
+    listings: Collection[str],
+    known_us: int | None,
+    factors: str | None,
+) -> DayRanks:
+    """Where each name of a book's own list stood on each factor at a day's close.
+
+    Args:
+        operations: The Host's operations: its workspace.
+        day: A closed session.
+        listings: Who was on the list that day (`BookDay.listed`).
+        known_us: The moment the book was made at (`BookDay.known_us`).
+        factors: The catalog the book was made with (`BookDay.factors`). A factor turned on or off
+            since is no part of that day.
 
     Raises:
+        NotHeld: Nobody is known to have been on it, or the book's own record holds no moment or
+            no catalog that is kept here: what holds today is no answer of that day.
         DataError: The day has no factor values, or can no longer be read as it was known.
     """
     from alphalattice.control.product_host.research_authoring import (  # lazy: for this alone
         feature_activations,
     )
 
-    workspace = operations.workspace_session.workspace
+    if not listings:
+        raise NotHeld("book_risk.list_not_known")
+    workspace, of = operations.workspace_session.workspace, listing_market(listings)
+    catalog = (
+        None
+        if known_us is None or factors is None
+        else feature_activations.feature_catalog_for(workspace, factors)
+    )
+    if known_us is None or catalog is None:
+        raise NotHeld("book_risk.ranks_not_known")
+    venue = None if of == own_market(OWN_LIST) else of
     (found,) = strategy_days(
         workspace,
-        feature_activations.workspace_feature_catalog(workspace),
+        catalog,
         (day,),
         now_us=cutoff(utc_now()),
-        lived=lived_days(history.read_forward_record()),
+        lived={day: known_us},
+        on=NamedList({day: tuple(sorted(listings))}, {}, venue=venue),
     )
     return DayRanks(found.listings, found.table.factor_ids, found.table.ranks)
 

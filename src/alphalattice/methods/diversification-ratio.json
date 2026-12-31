@@ -17,7 +17,7 @@
   ],
   "zh": [
    "分散程度",
-   "有效持仓数",
+   "等效独立持仓数",
    "分散化比率"
   ]
  },
@@ -32,7 +32,7 @@
  "formulas": [
   {
    "gives": {
-    "en": "Effective number of holdings",
+    "en": "Equivalent independent holdings",
     "zh": "等效持仓数"
    },
    "tex": "\\sigma_p^2 = w^{\\top} \\Sigma\\, w, \\qquad N_{\\mathrm{eff}} = \\left( \\frac{\\sum_i |w_i|\\, \\sigma_i}{\\sigma_p} \\right)^2",

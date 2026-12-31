@@ -186,6 +186,17 @@ async function portfolioOpen() {
   portfolio.release({value: book()}); await Promise.all([connecting, routeOpen, peer]);
   assert.equal(f.D.status, 'ready'); assert.equal(f.c.app.page, 'portfolio');
   await f.D.openPortfolio(task, day); assert.equal(prefixCount(f, '/api/workbench/portfolio?'), 2, 'a later open revalidates the owner');
+  const priorPublication = 'blake3:' + 'a'.repeat(64), newerPublication = 'blake3:' + 'b'.repeat(64);
+  const older = f.hold(url => new URLSearchParams(url.split('?')[1]).get('update_publication_hash') === priorPublication);
+  const newer = f.hold(url => new URLSearchParams(url.split('?')[1]).get('update_publication_hash') === newerPublication);
+  const first = f.D.openPortfolio(task, day, 'portfolio', null, null, 'forward', null, task, priorPublication);
+  await entered(older);
+  const second = f.D.openPortfolio(task, day, 'portfolio', null, null, 'forward', null, task, newerPublication);
+  await entered(newer);
+  newer.release({value: book()}); await second;
+  older.release({value: book()}); await first;
+  assert.equal(f.D.portfolioPublication(), newerPublication);
+  assert.equal(new URLSearchParams(f.c.location.hash.slice(1)).get('update_publication_hash'), newerPublication);
 
   const launch = fixture({}, '', '?history=result%3Acold');
   const discovery = launch.hold(url => url.includes('history_entry_id=result%3Acold'));
@@ -245,6 +256,12 @@ async function homeToday() {
   assert.equal(f.D.today().value.date, day, 'the day on screen stays while it is read again');
   again.release({value: {...said, date: '2024-01-04'}}); await tick();
   assert.equal(f.D.today().value.date, '2024-01-04');
+  const pages = f.c.TOOL_PAGES; f.c.TOOL_PAGES = [{id: 'risk-analysis'}]; // the day of the strategy its address names, on Today and on each tool's page
+  for (const page of ['overview', 'risk-analysis', 'history']) {
+    f.requests.length = 0; f.c.location.hash = `#page=${page}&strategy=second`; f.c.app.page = page; f.D.today(); await tick();
+    assert.equal(paths(f).some(url => url.startsWith(today) && url.includes('book=second')), page !== 'history', page);
+  }
+  f.c.TOOL_PAGES = pages;
 }
 
 (async () => {

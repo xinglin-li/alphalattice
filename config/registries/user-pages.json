@@ -179,7 +179,7 @@
   "model new": "model_id! start=tuned-ranker",
   "plugin new": "kind=factor|data plugin_name!",
   "plugin verify": "plugin_name!",
-  "portfolio risk": "beside task_id!",
+  "portfolio risk": "beside task_id! update_publication_hash",
   "record judge": "person_asked person_confirmation person_question_code person_repeat question_id record_id! record_replaces record_said record_word!",
   "record list": "history_cursor history_limit record_kind record_state record_words",
   "record show": "record_export record_id!",
@@ -190,7 +190,7 @@
   "strategy check": "beside kept plugin_name tries",
   "strategy days": "first_day! last_day!",
   "strategy deploy": "bundle_directory person_asked person_confirmation person_question_code person_repeat question_id strategy_beside strategy_name! strategy_off_schedule strategy_replaced",
-  "strategy judge": "changed_from person_sentence search_overrun_reason strategy_chance strategy_change strategy_claim strategy_considered strategy_file! strategy_idea strategy_label strategy_vary tried_in_scripts",
+  "strategy judge": "another_comparison changed_from person_sentence search_overrun_reason strategy_chance strategy_change strategy_claim strategy_considered strategy_file! strategy_idea strategy_label strategy_vary tried_in_scripts",
   "strategy limits": "",
   "strategy new": "cash days=daily|weekly|monthly from_table keep largest names plugin_name! score start weight",
   "strategy set-limit": "deepest_fall largest_name largest_sector limit_opens limit_removed person_asked person_confirmation person_question_code person_repeat question_id traded_a_day",
@@ -200,6 +200,7 @@
  },
  "why": {
   "data ask": "The pages show questions in words and the SELECT itself, never the field a call gives it by, which is now named sql.",
-  "data take": "The pages show questions in words and the SELECT itself, never the field a call gives it by, which is now named sql."
+  "data take": "The pages show questions in words and the SELECT itself, never the field a call gives it by, which is now named sql.",
+  "strategy judge": "An agent says it of a number its own scripts compared; the pages tell a person what a verdict counts, which is as it was."
  }
 }

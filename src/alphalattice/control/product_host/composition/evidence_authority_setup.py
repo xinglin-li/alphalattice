@@ -649,9 +649,10 @@ class EvidenceInstallCommand:
 
 
 def _listing_authority(
-    universe: dict[str, str], registry: SecIssuerRegistrySnapshot, entities: tuple[str, ...]
+    universe: Mapping[str, str], registry: SecIssuerRegistrySnapshot, entities: tuple[str, ...]
 ) -> AdmittedListingTickerAuthority:
-    """Every universe listing's own symbol, admitted; identity stays the registry's.
+    """The symbol of every listing in `universe`, by listing id, admitted; identity stays the
+    registry's.
 
     A holding's SEC identity comes from the captured official registry, never
     from a symbol alone. Admitting the universe's symbols for every listing
@@ -664,11 +665,12 @@ def _listing_authority(
     registry_by_entity = {value.entity_id: value for value in registry.entries}
     if set(entities) - set(registry_by_entity):
         raise RuntimeError("evidence_review.registry_missing_materialized_entity")
+    symbols = {*universe.values()}
     missing = tuple(
         sorted(
             registry_by_entity[entity].ticker
             for entity in entities
-            if registry_by_entity[entity].ticker not in universe
+            if registry_by_entity[entity].ticker not in symbols
         )
     )
     if missing:
@@ -682,7 +684,7 @@ def _listing_authority(
             sorted(
                 (
                     AdmittedListingTicker(listing_id=listing_id, ticker=symbol.strip().upper())
-                    for symbol, listing_id in universe.items()
+                    for listing_id, symbol in universe.items()
                 ),
                 key=lambda value: value.listing_id,
             )
@@ -721,14 +723,14 @@ class _Setup:
             )
 
             selected = ResearchInputRevisions(session).select(input_id, input_hash)
-            universe = _research_universe_listing_ids(workspace, selected.binding_hash)
+            universe = _research_universe_symbols(workspace, selected.binding_hash)
         elif (manifest := read_research_workspace_manifest(workspace)).purpose == "TRYOUT":
             from .tryout_ranking import open_trial_ranking  # lazy: a trial's own listings
 
             if (ranking := open_trial_ranking(workspace)) is None:
                 raise ValueError("tryout.ranking_not_ready")
             # Every ranked stock keeps its name; filings are fetched only for those reviewed.
-            universe = {row.symbol: row.listing_id for row in ranking.holdings}
+            universe = {row.listing_id: row.symbol for row in ranking.holdings}
             acquirable = {row.symbol for row in ranking.reviewed}
         else:
             if manifest.strategy_installation == "NOT_INSTALLED" and not manifest.runs_files_alone:
@@ -736,12 +738,10 @@ class _Setup:
                     "evidence_review.research_input_selection_required", "research_input_id"
                 )
 
-            # A running strategy's setup reads the universe of its book.
-            from .portfolio_result_context import (  # lazy: on use
-                universe_listing_ids,
-            )
+            # A setup reads the universe of every book that may be reviewed.
+            from .portfolio_result_context import listing_symbols  # lazy: on use
 
-            universe = universe_listing_ids(workspace)
+            universe = listing_symbols(workspace)
         recipe = setup_recipe(
             arguments.recipe,
             installed=_installed_recipe(workspace),
@@ -754,7 +754,7 @@ class _Setup:
         self.official_source = official_source
         self.clock = clock
         self.universe, self.recipe, self.research_input = universe, recipe, (input_id, input_hash)
-        self.acquirable: Collection[str] = universe if acquirable is None else acquirable
+        self.acquirable = {*universe.values()} if acquirable is None else acquirable
         self.profile = (
             None
             if not arguments.model_name
@@ -1355,7 +1355,7 @@ def _rebind_installed(
     recipe: str,
     workspace: Path,
     gate: WorkspaceMutationGate,
-    universe: dict[str, str],
+    universe: Mapping[str, str],
     semantic_relative: str,
     capability_hash: str,
     profile: EvidenceReviewModelProfile | None,
@@ -1709,7 +1709,7 @@ def _acquire_sec_sources(
             source.close()
 
 
-def _research_universe_listing_ids(workspace: Path, binding_hash: str) -> dict[str, str]:
+def _research_universe_symbols(workspace: Path, binding_hash: str) -> dict[str, str]:
 
     # A setup using a research input reads its Factor publication.
     from ..research_authoring.factor_inputs import (  # lazy: on use
@@ -1726,7 +1726,7 @@ def _research_universe_listing_ids(workspace: Path, binding_hash: str) -> dict[s
     )
     revision = str(panel["safe_summary"]["lineage"]["manifest_revision"])
     universe = MarketDataRepository(source).load_universe_manifest_revision(revision)
-    return {entry.symbol: entry.listing_id for entry in universe.listings}
+    return {entry.listing_id: entry.symbol for entry in universe.listings}
 
 
 DEFAULT_AUTHORITY_ID = "local-web-evidence-authority"

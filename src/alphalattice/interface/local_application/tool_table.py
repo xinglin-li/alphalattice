@@ -173,7 +173,7 @@ COMMANDS: Final[dict[str, tuple[str, str, str, str | None]]] = {
 }
 """Each operation's noun, verb, purpose and positional field."""
 REQUIREMENTS: Final[dict[str, tuple[tuple[str, ...], tuple[str, ...]]]] = {
-    "BOOK_RISK": (("task_id",), ("beside", "task_id")),
+    "BOOK_RISK": (("task_id",), ("beside", "task_id", "update_publication_hash")),
     "DIRECTION_LIST": ((), ()),
     "ANALYZE_TABLE": (("rows_from",), ("keep_always", "rows_from", "save_as", "steps")),
     "ANALYZE_COMPARE": (("names",), ("names", "since", "until")),
@@ -409,8 +409,10 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "required": False,
             "meaning": (
                 "The whole book beside the S&P 500 over the last 252 sessions: "
-                "`beta`, how far the book moves when the index moves by one, and the "
-                "index's own yearly volatility. It needs more than 21 sessions of "
+                "`beta`, how far the book moves when the index moves by one, from "
+                "each session both have a price on to the next, `since` the first and "
+                "`through` the last of them, and the index's own yearly volatility "
+                "over its own exchange's sessions. It needs more than 21 sessions of "
                 "prices."
             ),
         },
@@ -444,8 +446,13 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "The whole book, its cash too, bought at the start of each bad "
                 "stretch and held to its end: every fall of the index by a tenth or "
                 "more since the prices begin, and the book's own worst month of the "
-                "last year, each beside the index. `path` holds what both had come to "
-                "by each session. `without_a_price` names what was not listed yet, "
+                "last year, each beside the index, whose own figures are null where "
+                "it has no price for the stretch. A fall is told between the last "
+                "sessions both the index and the book have by its high and by its "
+                "low; `index_fall` gives the index's own days and fall where those "
+                "are others, and `index_over` the days the index is told between "
+                "where they are not `from` and `to`. `path` holds what both had come "
+                "to by each session. `without_a_price` names what was not listed yet, "
                 "with its weight; it is given what the others came to on average."
             ),
         },
@@ -455,9 +462,18 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "required": False,
             "meaning": (
                 "What the book leans on: its mean rank in momentum, reversal, "
-                "volatility and liquidity beside the list's plain mean. A rank is a "
-                "name's place from 0 to 1 inside its own Sector. It is no share of "
-                "risk."
+                "volatility and liquidity beside the plain mean of the list the book "
+                "was chosen from. A rank is a name's place from 0 to 1 inside its own "
+                "Sector. It is no share of risk."
+            ),
+        },
+        {
+            "name": "tilts_as_of",
+            "kind": "string",
+            "required": False,
+            "meaning": (
+                "The day the ranks in `tilts` are of, where that is not `risk_as_of`: "
+                "the day the book was chosen, with the factors it was chosen by."
             ),
         },
         {
@@ -498,7 +514,8 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "required": False,
             "meaning": (
                 "Each part left out because the workspace does not hold what it is "
-                "worked out from, or too little of it, with the reason's code."
+                "worked out from, or too little of it, with the reason's code and, of "
+                "the ranks, why in words (`in_words`)."
             ),
         },
         {

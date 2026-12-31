@@ -3,8 +3,10 @@
 import json
 import os
 import re
+from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -22,6 +24,7 @@ from alphalattice.interface.local_application.host_lookup import (
     standing_workspaces,
 )
 from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
+from alphalattice.interface.local_application.tool_forms import FormRefused
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
@@ -56,9 +59,8 @@ def test_the_reflection_tool_takes_one_read_selector() -> None:
             field: key,
         }
     for invalid in ({}, {"goal_id": key, "road_id": key}, {"task_id": key, "subscribe": True}):
-        with pytest.raises(MCPError) as refused:
+        with pytest.raises(FormRefused):
             tool_request("reflection_read", invalid)
-        assert refused.value.error.code == -32602
 
 
 @pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
@@ -193,11 +195,118 @@ def test_mcp_tool_arguments_bind_to_one_declared_read(name, arguments, expected)
             assert all(read.args[0]["task_id"] == expected["task_id"] for read in reads)
         return
 
-    with pytest.raises(MCPError) as refused:
+    with pytest.raises(FormRefused if name in TOOLS else MCPError) as refused:
         tool_request(name, arguments)
-    assert refused.value.error.code == -32602
     if name == "data_ask":
-        assert "field_given_twice:sql,sentence" in refused.value.error.message
+        assert refused.value.code == "local_client.field_given_twice:sql,sentence"
+
+
+def _wrong(schema: dict[str, Any]) -> Iterator[tuple[str, dict[str, Any]]]:
+    """A call for each rule of form a tool's declaration has: with one it needs left out, with one
+    it has not, with a value of another kind in each, and past each bound a field states."""
+    yield "no_field", {"no_field": 1}
+    for name in schema.get("required", ()):
+        yield name, {}
+    check = type(mcp_stdio._VALIDATORS["look"])
+    for name, own in schema["properties"].items():
+        tried: list[Any] = [[[None]], {}]
+        for form in (own, *own.get("anyOf", ())):
+            tried += ["\n" * (form.get("maxLength", 0) + 1), []]
+            tried += [["A"] * (form.get("maxItems", 0) + 1)]
+            bounds = (("maximum", 1), ("minimum", -1), ("exclusiveMinimum", 0))
+            tried += [form[bound] + step for bound, step in bounds if bound in form]
+        rule = check({"properties": {name: own}, "$defs": schema.get("$defs", {})})
+        yield from ((name, {name: one}) for one in tried if not rule.is_valid({name: one}))
+
+
+@pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
+@pytest.mark.parametrize("name", TOOLS, ids=str)
+def test_a_call_refused_for_its_form_is_told_each_field_that_is_wrong(name: str) -> None:
+    """In words, and none of the declaration's own."""
+    said = []
+    for field, arguments in _wrong(TOOLS[name][2]):
+        with pytest.raises(FormRefused) as refused:
+            tool_request(name, arguments)
+        assert refused.value.code == "local_client.call_invalid"
+        assert field in {one.partition(".")[0] for one in refused.value.fields}, refused.value
+        said.append(refused.value.detail)
+        assert not re.search("oneOf|anyOf|required|additionalP|pattern|property", said[-1])
+    assert said
+
+
+@pytest.mark.proves("local_application.mcp_tools_bind_only_declared_read_fields")
+@pytest.mark.parametrize(
+    ("name", "arguments", "words"),
+    [
+        ("look", {}, "`names` is missing."),
+        ("look", {"names": [*"ABCDEF"]}, "`names` holds at most 5, and 6 were given."),
+        (
+            "look",
+            {"names": ["KO"], "since": "last year"},
+            "`since` has to be a day, written YYYY-MM-DD.",
+        ),
+        ("look", {"name": "KO"}, "`names` is missing. There is no field `name` here."),
+        ("look", {"names": "KO"}, "`names` has to be a list."),
+        ("foretell", {"names": ["KO"], "ahead": "year"}, "`ahead` has to be day or week or month."),
+        ("task_show", {"task_id": "the last"}, "`task_id` has to be an id, as an answer gives it."),
+        ("activity_list", {"limit": 10.0}, "`limit` has to be a whole number."),
+        ("run", {}, "`command` is missing."),
+        ("run", {"names": []}, "`command` is missing. There is no field `names` here."),
+        (
+            "run",
+            {"command": "goal list", "document": {}},
+            "`command` cannot be given beside `document`. `document.operation` is missing.",
+        ),
+        (
+            "reflection_read",
+            {},
+            "One of these is missing: `goal_id`; `road_id`; `task_id`.",
+        ),
+        (
+            "book_export",
+            {},
+            "One of these is missing: `task_id` with `experiment_receipt_hash` with"
+            " `portfolio_session`; `update_task_id` with `update_publication_hash` with"
+            " `position_basis`.",
+        ),
+        (
+            "wait_task",
+            {"deadline_seconds": 60},
+            "`task_id` or `step` is needed, one of them alone.",
+        ),
+        (
+            "wait_task",
+            {},
+            "`task_id` or `step` is needed, one of them alone. `deadline_seconds` is missing.",
+        ),
+        (
+            "serve_workspace",
+            {"resident": True, "no_resident": True},
+            "`resident` and `no_resident` cannot both be given.",
+        ),
+        (
+            "serve_workspace",
+            {"resident": True, "no_resident": True, "workspace": ""},
+            "`resident` and `no_resident` cannot both be given. `workspace` is empty.",
+        ),
+    ],
+    ids=(
+        *("nothing-named", "one-too-many", "a-date-in-words", "a-name-misspelt", "text-for-a-list"),
+        *(
+            "no-such-choice",
+            "words-for-an-id",
+            "a-broken-number",
+            "no-command",
+            "a-field-of-another-tool",
+        ),
+        *("a-command-beside-a-document", "none-of-three", "neither-group", "neither-of-two"),
+        *("nothing-to-wait-for", "both-of-two", "both-of-two-and-an-empty-folder"),
+    ),
+)
+def test_a_refused_form_names_the_field_and_its_bound(name, arguments, words) -> None:
+    with pytest.raises(FormRefused) as refused:
+        tool_request(name, arguments)
+    assert refused.value.detail == words
 
 
 _FIRST_USE = frozenset(
@@ -236,7 +345,7 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     road = tool_request("road_run", {"road_id": str(UUID(int=9)), "wait_seconds": 20})
     assert road == {"operation": "ROAD_RUN", "road_id": str(UUID(int=9)), "wait_seconds": 20}
     for refused in ({"wait_seconds": 21}, {"road": "x", "workspace": "other"}):
-        with pytest.raises(MCPError):
+        with pytest.raises(FormRefused):
             tool_request("road_run", refused)
     assert "AGENT_BUNDLE_PREPARE" not in table["journey"]
     # A tool keeps its operation's selector groups: the export takes exactly one, whole.
@@ -246,7 +355,7 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
     assert "operation" not in export["properties"]
     study = {"task_id": str(UUID(int=1)), "experiment_receipt_hash": "a" * 64}
     for arguments in ({}, study, {**study, "update_task_id": str(UUID(int=2))}):
-        with pytest.raises(MCPError):
+        with pytest.raises(FormRefused):
             tool_request("book_export", arguments)
     whole = {**study, "portfolio_session": "2026-12-04"}
     assert tool_request("book_export", whole)["operation"] == "EXPERIMENT_DELIVERY_EXPORT"

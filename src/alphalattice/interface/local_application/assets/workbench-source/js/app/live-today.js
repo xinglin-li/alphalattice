@@ -31,16 +31,16 @@ const LiveToday = (() => {
   /* A review's pages the update reviewed and that review, a committee's the update it met on, the portfolio's group what
    * their address says. Every other page names none. */
   function dayNamed() {
-    const q = hashParams(), said = (key) => q.get(key) || '', none = {date: '', book: '', strategy: '', forward_update: ''};
+    const q = hashParams(), said = (key) => q.get(key) || '', none = {date: '', book: '', strategy: '', forward_update: '', update_publication_hash: ''};
     if (app.page === 'team-committee') return {...none, forward_update: said('committee')};
-    if (['overview', 'strategies', ...TOOL_PAGES.map((x) => x.id)].includes(app.page) || DATA_PAGES.has(app.page)) return {date: said('date'), book: said('performance') === 'forward' ? said('book') : '', strategy: app.page === 'strategies' ? '' : said('strategy'), forward_update: said('forward_update')};
+    if (['overview', 'strategies', ...TOOL_PAGES.map((x) => x.id)].includes(app.page) || DATA_PAGES.has(app.page)) return {date: said('date'), book: said('performance') === 'forward' ? said('book') : '', strategy: app.page === 'strategies' ? '' : said('strategy'), forward_update: said('forward_update'), update_publication_hash: said('update_publication_hash')};
     if (!LiveReview.pages.has(app.page)) return none;
     const report = DayReport.subject();
     let selector = null;
     try { selector = JSON.parse(q.get('review_selector') || 'null') || (LiveVerdict.shows() ? LiveVerdict.shown() : null); } catch { return none; }
     if (!selector) return none;
     const hash = selector.update_publication_hash;
-    return {...none, date: hash && Data.history().find((x) => x.raw?.book?.update_publication_hash === hash && x.raw.positions_session)?.raw.positions_session || '', forward_update: selector.update_task_id || '', selector, publication: report?.publication || said('review_publication')};
+    return {...none, date: hash && Data.history().find((x) => x.raw?.book?.update_publication_hash === hash && x.raw.positions_session)?.raw.positions_session || '', forward_update: selector.update_task_id || '', update_publication_hash: hash || '', selector, publication: report?.publication || said('review_publication')};
   }
   /* Where a day's verdict is read: its review, whoever met on it. */
   const reviewAt = (v) => ({page: 'evidence', extra: {review_selector: JSON.stringify(v.selector), review_publication: v.reviewed?.publication || ''}});
@@ -65,10 +65,16 @@ const LiveToday = (() => {
     if (!shown && reading().loading) return Board.days('todayDate', 'today-day', [], '', Board.bar(), true);
     return shown ? Board.days('todayDate', 'today-day', (all.includes(shown) ? all : [shown, ...all].sort().reverse()).map((d) => ({value: d, title: dayWords(d).join(''), meta: damaged.get(d) || noted.get(d) || ''})), shown, shown, reading().loading, Data.todayAsked() || shown) : '';
   }
+  function dayOwner(value) {
+    const {book, strategy} = dayNamed(), named = strategy || book;
+    if (named) return whose({book: named, file: Boolean(strategy)});
+    return value?.book_task_id ? whose({book: value.book_task_id, file: value.file}) : {};
+  }
   function go(date) {
-    if (!date || date === (Data.todayAsked() || reading().value?.date)) return;
+    const value = reading().value;
+    if (!date || date === (Data.todayAsked() || value?.date)) return;
     Data.beginNavigation();
-    replaceHash({date, card: '', forward_update: '', performance: '', book: ''}); // a day chosen is the page's own choice, never a place to go back to
+    replaceHash({...dayOwner(value), date, card: '', forward_update: '', update_publication_hash: ''}); // a day chosen is the page's own choice
     patchMain();
   }
 
@@ -180,7 +186,7 @@ const LiveToday = (() => {
   /* ---- the states a page of the day may be in ---- */
   /* A day with no positions says why, as the Host tells it: of an update that stopped, the reason and the work that holds it; of
    * a day that only waits for one, what to say to the agent. The latest day is a press away. */
-  const ways = (v, first, then) => html`${v.work ? link(say('work'), 'requests', first, {card: v.work}) : ''}${link(say('latest'), app.page, v.work ? then : first, {date: '', forward_update: ''})}`;
+  const ways = (v, first, then) => html`${v.work ? link(say('work'), 'requests', first, {card: v.work}) : ''}${link(say('latest'), app.page, v.work ? then : first, {date: '', forward_update: '', update_publication_hash: ''})}`;
   const reason = (v) => v.why ? html`<p class="day-why">${Board.state('stopped', v.why.replace(/[.\u3002]\s*$/, ''))}</p>` : '';
   const missed = (v) => emptyState(v.said, ways(v, 'button primary', 'button'), 'page-empty', '', {why: reason(v), ask: v.ask});
   const refused = () => Board.unread(say('not_read'), 'today-again');
@@ -194,7 +200,7 @@ const LiveToday = (() => {
   function near(v) {
     const last = v.running && !v.earlier_update && v.days?.[0] === v.date;
     const other = (words, date) => btn(words, 'today-day', date, 'text-btn');
-    const words = v.newer ? other(say((v.newer.review_begun === false ? 'newer_pending' : 'newer') + (v.newer.strategy ? '_of' : ''), {date: dayOnly(v.newer.date), strategy: v.newer.strategy}), v.newer.date) : v.latest === false && !last ? link(say('older'), 'overview', 'text-btn', {date: '', forward_update: '', performance: '', book: ''}) : '';
+    const words = v.newer ? other(say((v.newer.review_begun === false ? 'newer_pending' : 'newer') + (v.newer.strategy ? '_of' : ''), {date: dayOnly(v.newer.date), strategy: v.newer.strategy}), v.newer.date) : v.latest === false && !last ? link(say('older'), 'overview', 'text-btn', {...dayOwner(v), date: '', forward_update: '', update_publication_hash: ''}) : '';
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };

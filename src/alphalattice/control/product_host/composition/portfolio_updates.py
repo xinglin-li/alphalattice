@@ -42,6 +42,7 @@ from alphalattice.control.product_host.composition.strategy_score_inputs import 
 from alphalattice.control.product_host.composition.task_kinds import (
     PORTFOLIO_UPDATE_TASK_KIND,
 )
+from alphalattice.control.product_host.strategies.strategy_sources import made_from
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
@@ -1321,6 +1322,7 @@ class PortfolioUpdateApplication:
             "task_id": str(task_id),
             "publication_is_previous": lifecycle is not None,
             "strategy_package_id": checkpoint.strategy,
+            "source_authority_hash": made_from(checkpoint),
             "publication": body,
             "listing_labels": dict(
                 zip(checkpoint.ordered_listing_ids, checkpoint.listing_labels, strict=True)

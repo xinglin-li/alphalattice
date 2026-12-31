@@ -143,15 +143,31 @@ async function evidenceBookChoices() {
       assert.ok(option, 'actual Compare picker retains the exact Task id');
       const label = option.title, expected = words(f.c.V.nameOf(f.c.D.history().find(row => row.task_id === entry.task_id)).name);
       assert.ok(label.startsWith(expected), label);
+      const anotherWithTheSameName = expected === f.c.locale.t('Installed strategy result');
+      assert.equal(label.includes(entry.task_id.slice(-8)), anotherWithTheSameName, 'a shared label gets a reference');
       assert.equal(label.split(f.c.locale.t('Installed strategy result')).length - 1, 1,
         'Compare names the installed kind once, including absent package names');
     }
   }
+  const withSameTail = {...entries[1], entry_id: 'result:' + 'e'.repeat(64), task_id: '1' + entries[1].task_id.slice(1)};
+  const tied = fixture(undefined, [...entries, withSameTail]);
+  await tied.c.D.connect();
+  await tied.c.D.openPortfolio(entries[0].task_id, '', 'compare');
+  const choiceList = String(tied.c.V.comparePage());
+  for (const entry of [entries[1], withSameTail]) {
+    assert.ok(words(choiceList).includes(entry.task_id), 'the open list says the exact reference if tails collide');
+  }
+  await tied.c.D.openPortfolio(entries[0].task_id, '', 'compare', withSameTail.task_id);
+  const tiedOptions = pickerChoices(tied.c.V.comparePage());
+  for (const entry of [entries[1], withSameTail]) {
+    const label = tiedOptions.find(option => option.value === entry.task_id)?.title;
+    assert.ok(label?.endsWith(entry.task_id), 'the same reference distinguishes the selected option');
+  }
   const old = fixture(priorViews(), updated); await old.c.D.connect(); old.c.app.page = 'evidence-stream'; old.c.F.page();
   assert.ok(pickerChoices(old.heads.at(-1).days).at(-1).text.includes('Word not declared'), 'the actual day picker reproduces the retired fallback');
   const current = read('live-views'), former = current.replace(
-    'return `${nameOf(row).name} · ${row.reference}${row.holdingsSession',
-    "return `${t(row.name)}${row.words || row.summary ? ' · ' + (row.words || row.summary) : ''} · ${row.reference}${row.holdingsSession");
+    'return `${nameOf(row).name}${row.holdingsSession',
+    "return `${t(row.name)}${row.words || row.summary ? ' · ' + (row.words || row.summary) : ''}${row.holdingsSession");
   assert.notEqual(former, current, 'the negative control restores the independent retired Compare label');
   const duplicate = fixture(former); await duplicate.c.D.connect(); await duplicate.c.D.openPortfolio(entries[0].task_id, '', 'compare');
   assert.ok(words(duplicate.c.V.comparePage()).includes('Installed strategy result · Installed strategy result'),

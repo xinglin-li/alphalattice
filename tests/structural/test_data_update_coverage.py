@@ -4,55 +4,133 @@ from __future__ import annotations
 
 import ast
 import inspect
+from functools import cache
+from importlib import import_module
 from pathlib import Path
 from textwrap import dedent
 
 import pytest
 
 from alphalattice.control.product_host.composition.day_facts import raw_prices, strategy_days
+from alphalattice.control.product_host.composition.operation_route_families import host_door
 from alphalattice.control.product_host.composition.tool_calls import READERS
 from alphalattice.foundation.data_layer.calls import PRICE_READ_OPERATIONS, record_price_read
+from alphalattice.foundation.feature_engine.runtime.strategy_day_export import export_days
 from alphalattice.interface.local_application.tool_table import WORK
+from alphalattice.kernel.door import CLI_OPERATION
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _operation_branch(test: ast.expr, operation: str) -> bool | None:
+    """Recognize a route's branches on the operation it was registered to serve."""
+    if not isinstance(test, ast.Compare) or len(test.ops) != 1:
+        return None
+    subject = ast.unparse(test.left)
+    if subject not in {"call.request.operation", "request.operation", "operation"}:
+        return None
+    comparison, expected = test.ops[0], test.comparators[0]
+    if isinstance(comparison, ast.Eq) and isinstance(expected, ast.Constant):
+        return operation == expected.value
+    if (
+        isinstance(comparison, ast.In)
+        and isinstance(expected, (ast.Tuple, ast.Set))
+        and all(isinstance(value, ast.Constant) for value in expected.elts)
+    ):
+        return operation in {value.value for value in expected.elts}
+    return None
+
+
+def _route_calls(body, operation):
+    for statement in body:
+        chosen = (
+            _operation_branch(statement.test, operation) if isinstance(statement, ast.If) else None
+        )
+        if chosen is None:
+            yield from (node for node in ast.walk(statement) if isinstance(node, ast.Call))
+            branch = (statement,)
+        else:
+            branch = statement.body if chosen else statement.orelse
+            yield from _route_calls(branch, operation)
+        if any(isinstance(node, (ast.Return, ast.Raise)) for node in branch):
+            return
+
+
 @pytest.mark.proves("product_host.a_tool_that_reads_prices_is_registered")
 def test_a_tool_that_adds_a_price_reader_must_register_its_operation() -> None:
-    """Reader names follow their implementation to the price owners or to an explicit read mark."""
+    """The tool table and public door name operations that reach a held-price owner."""
 
-    def reads_held_days(reader, seen):
-        if reader in (record_price_read, raw_prices, strategy_days):
+    @cache
+    def source(reader):
+        variables = inspect.getclosurevars(reader)
+        parsed = ast.parse(dedent(inspect.getsource(reader)))
+        return parsed.body[0].body, variables.globals | variables.nonlocals
+
+    def reads_held_days(reader, operation, seen):
+        reader = inspect.unwrap(reader)
+        if reader in (record_price_read, raw_prices, strategy_days, export_days):
             return True
         if not inspect.isfunction(reader) or reader in seen:
             return False
         if reader.__module__ != __name__ and not reader.__module__.startswith(
-            "alphalattice.control.product_host.composition."
+            "alphalattice.control.product_host."
         ):
             return False
         seen.add(reader)
-        variables = inspect.getclosurevars(reader)
-        names = variables.globals | variables.nonlocals
-        return any(
-            reads_held_days(names.get(node.func.id), seen)
-            for node in ast.walk(ast.parse(dedent(inspect.getsource(reader))))
-            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
-        )
+        body, names = source(reader)
+        for node in _route_calls(body, operation):
+            called = node.func
+            if isinstance(called, ast.Name):
+                owner = names.get(called.id)
+            elif isinstance(called, ast.Attribute) and isinstance(called.value, ast.Name):
+                module = names.get(called.value.id)
+                owner = getattr(module, called.attr, None) if inspect.ismodule(module) else None
+            else:
+                owner = None
+            if owner is not None and reads_held_days(owner, operation, seen):
+                return True
+        return False
 
-    def missing(tools, registered):
+    def missing(readers):
+        registered = set(PRICE_READ_OPERATIONS)
         return {
             operation
-            for operation, (_, readers) in tools.items()
-            if any(reads_held_days(registered[name], set()) for name in readers)
-        } - set(PRICE_READ_OPERATIONS)
+            for operation, owners in readers.items()
+            if operation not in registered
+            and any(reads_held_days(owner, operation, set()) for owner in owners)
+        }
+
+    door = host_door()
+    routes = {
+        operation: family.route
+        for operation, family in door._routes.items()
+        if operation != CLI_OPERATION and operation not in WORK
+    }
+    public = {
+        operation: (getattr(import_module(route.module), route.handler),)
+        for operation, route in routes.items()
+    }
+    tools = {
+        operation: tuple(READERS[name] for name in names) for operation, (_, names) in WORK.items()
+    }
 
     def future_prices(days):
         record_price_read(days)
 
-    assert missing(WORK, READERS) == set()
-    sample = WORK | {"FUTURE_PRICES": ("future", ("future_prices",))}
-    assert missing(sample, READERS | {"future_prices": future_prices}) == {"FUTURE_PRICES"}
-    assert missing(sample, READERS | {"future_prices": lambda: ()}) == set()
+    def future_route(call):
+        if call.request.operation == "FUTURE_CSV":
+            return Path(call.request.path).read_text()
+        return future_prices(call.request.days)
+
+    assert all(
+        reads_held_days(public[operation][0], operation, set())
+        for operation in ("DATA_ASK", "DATA_TAKE", "EXPERIENCE_SQL", "STRATEGY_DAYS")
+    )
+    assert missing(tools | public) == set()
+    assert missing(tools | {"FUTURE_TOOL": (future_prices,)}) == {"FUTURE_TOOL"}
+    assert missing(public | {"FUTURE_PUBLIC": (future_route,), "FUTURE_CSV": (future_route,)}) == {
+        "FUTURE_PUBLIC"
+    }
 
 
 def test_every_research_snapshot_reuse_reader_calls_the_cover_owner():

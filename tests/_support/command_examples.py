@@ -6,7 +6,7 @@ import argparse
 import json
 import os
 import shlex
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import replace
 from datetime import UTC, date, datetime
@@ -196,6 +196,8 @@ def _sample_book(manifest: UniverseManifest) -> BookDay:
         formation=LAST,
         entry=date(2026, 8, 3),
         listings=listings,
+        listed=listings,
+        known_us=None,
         weights=np.array([0.6, 0.4]),
         names=dict(zip(listings, SYMBOLS[:2], strict=True)),
         sectors=dict.fromkeys(listings, "Technology"),
@@ -204,6 +206,7 @@ def _sample_book(manifest: UniverseManifest) -> BookDay:
         model=model,
         variances=model.per_name_variance(),
         study_task=None,
+        decided=LAST,
     )
 
 
@@ -251,12 +254,18 @@ def example_workspace(scratch: Path) -> Iterator[Path]:
             book = _sample_book(manifest)
             ReferenceLedger(workspace).record({"task_id": str(BOOK)})
 
-            def book_day(_operations: object, task: UUID) -> BookDay:
+            def book_day(_operations: object, task: UUID, _publication: str | None) -> BookDay:
                 assert task == BOOK
                 return book
 
-            def day_ranks(_operations: object, day: date) -> DayRanks:
-                assert day == book.formation
+            def day_ranks(
+                _operations: object,
+                day: date,
+                listed: Sequence[str],
+                known_us: int | None,
+                made_with: str | None,
+            ) -> DayRanks:
+                assert (day, listed, known_us, made_with) == (LAST, book.listed, None, None)
                 factors = ("mom_252_21", "rev_21", "vol_252", "dollar_volume_252")
                 return DayRanks(book.listings, factors, np.array([[0.25] * 4, [0.75] * 4]))
 

@@ -26,6 +26,8 @@ _CLOSEST: Final = 3
 """How many of the holdings a company moves closest with are named."""
 
 type Floats = npt.NDArray[np.floating]
+type Span = tuple[int, int]
+"""The first and the last row of a stretch."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,40 +54,46 @@ class ListPrices:
         priced = np.flatnonzero(np.isfinite(self.close[:, at]))
         return int(priced[-1]) if len(priced) else None
 
-    def came(self, at: int, alike: Sequence[int], back: int) -> tuple[float | None, ...]:
-        """What a company, the ones alike and the index came to over the same sessions: the last
-        ones to the last day of `_measured`. The ones alike each count the same, and None is one
+    def came(
+        self, at: int, alike: Sequence[int], back: int
+    ) -> tuple[float | None, float | None, float | None, Span | None]:
+        """What a company and the ones alike came to over its own last sessions, to its last price,
+        and the index beside them (`_beside`). The ones alike each count the same, and None is one
         without a price at either end."""
-        measured = self._measured(at)
-        if not len(measured) or (last := int(measured[-1])) < back:
-            return None, None, None
-        came = self._between(last - back, last)
+        priced = np.flatnonzero(np.isfinite(self.close[:, at]))
+        if not len(priced) or (last := int(priced[-1])) < back:
+            return None, None, None, None
+        came = self.close[last] / self.close[last - back] - 1.0
         among = came[list(alike)]
         among = among[np.isfinite(among)]
-        return known(came[at]), known(among.mean()) if len(among) else None, known(came[-1])
+        alone = known(among.mean()) if len(among) else None
+        return known(came[at]), alone, *self._beside(at, last - back, last)
 
-    def came_after(self, at: int, row: int) -> tuple[float | None, float | None, int]:
-        """What a company and the index came to since the close before a row, and over how many
-        sessions; None and none where no such close is in, or no day has followed it."""
-        measured = self._measured(at)
-        before = measured[measured < row]
-        if not len(before) or (last := int(measured[-1])) < row:
-            return None, None, 0
-        came = self._between(first := int(before[-1]), last)
-        return known(came[at]), known(came[-1]), last - first
+    def came_after(self, at: int, row: int) -> tuple[float | None, float | None, int, Span | None]:
+        """What a company came to since its close before a row, the index beside it (`_beside`),
+        and over how many of the company's sessions; None and none where no such close is in, or no
+        day has followed it."""
+        priced = np.flatnonzero(np.isfinite(self.close[:, at]))
+        before = priced[priced < row]
+        if not len(before) or (last := int(priced[-1])) < row:
+            return None, None, 0, None
+        first = int(before[-1])
+        index, over = self._beside(at, first, last)
+        own = known(self.close[last, at] / self.close[first, at] - 1.0)
+        return own, index, last - first, over
 
-    def _measured(self, at: int) -> npt.NDArray[np.intp]:
-        """The rows a company and the index both have a price on, or the company alone in prices
-        without an index."""
-        priced = np.isfinite(self.close[:, at])
-        both = priced & np.isfinite(self.index)
-        return np.flatnonzero(both if both.any() else priced)
-
-    def _between(self, first: int, last: int) -> Floats:
-        """What each company came to from one row to another, and last the index."""
-        ends = np.column_stack([self.close[[first, last]], self.index[[first, last]]])
-        came: Floats = ends[1] / ends[0] - 1.0
-        return came
+    def _beside(self, at: int, first: int, last: int) -> tuple[float | None, Span | None]:
+        """What the index came to beside a company's stretch, between the last rows by each of its
+        ends that both have a price on, and those rows where they are others than the ends. The
+        company's own figure keeps its exchange's days: another exchange that was closed on the
+        last of them does not end it."""
+        both = np.flatnonzero(np.isfinite(self.close[:, at]) & np.isfinite(self.index))
+        ends = np.searchsorted(both, (first, last), side="right") - 1
+        if ends[0] < 0 or ends[0] == ends[1]:
+            return None, None
+        began, ended = (int(both[end]) for end in ends)
+        came = known(self.index[ended] / self.index[began] - 1.0)
+        return came, None if (began, ended) == (first, last) else (began, ended)
 
     def swings(self, at: int) -> tuple[float | None, float | None]:
         """How far its daily returns spread a year, and its deepest fall over the year to its last

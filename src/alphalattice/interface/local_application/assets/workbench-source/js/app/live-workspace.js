@@ -948,8 +948,8 @@ const LiveWorkspace = (() => {
   }
   /* What the page's figures say beside the data: the issues that wait and those settled. */
   function dataAround(b) {
-    const known=states.get('issues')?.body;
-    return {waits:known ? (known.issues || []).length : null,settled:(known?.recorded_decisions || []).length,backfilled:b.membership?.bootstrap?.initialization_assumption==='INITIAL_COHORT_BACKFILL_NOT_POINT_IN_TIME'};
+    const known=states.get('issues')?.body, asked=askingYou();
+    return {waits:known ? asked.length + (askedOnly(known).issues || []).filter(x=>!asked.includes(x)).length : null,settled:settled(known?.recorded_decisions || []).length,backfilled:b.membership?.bootstrap?.initialization_assumption==='INITIAL_COHORT_BACKFILL_NOT_POINT_IN_TIME'};
   }
   function askBox(issue) {
     const c=issue.case, m=firstMove(c), e=(c.evidence || [])[0] || {}, name=subjectsOf(issue).join(', '), change=m ? Number(m.close)/Number(m.previous_close)-1 : NaN;
@@ -1059,7 +1059,7 @@ const LiveWorkspace = (() => {
     const recorded=decided ? html`<p class="issue-decision">${icon('checkcircle')}<span>${t('Decision')}: <strong>${optionText((c.options || []).find(o=>o.option_id===receipt?.policy_decision?.option_id) || {option_id:receipt?.policy_decision?.option_id})}</strong>${effect?.retry_after_at ? html` · ${t('retry after {t}',{t:when(effect.retry_after_at)})}` : ''} · ${t(issue.status==='WAITING_FOR_RETRY' ? 'the owner retries then' : 'applied when the update continues')}</span></p>` : '';
     const expired=!decided && !issue.options_current ? noteLine(t('These options expired'),t('The owner must assess the case again (run the update again) before a decision can be confirmed.'),'warning') : '';
     const theirs=owners.length && asking ? html`<div class="issue-owner-actions"><p class="issue-owner-label">${t('workbench.page.price_by_itself')}${infoMark(t('workbench.page.price_by_itself_about'))}</p><ul>${owners.map(o=>html`<li>${optionText(o)}${optionNote(o) ? html` <span class="muted">· ${optionNote(o)}</span>` : ''}</li>`)}</ul></div>` : '';
-    return html`<section class="panel issue-card" data-box="decision" data-issue-status="${issue.status}"><div class="panel-body">${evidenceMarkup}${earlierDecisions(issue,history)}${why}${recorded}${expired}${form}${theirs}<p class="card-foot">${sayIssue('id')} ${copyId(c.case_token)}</p></div></section>${delegationRows((get('issues')?.delegations || []).filter(g=>g.case_token===c.case_token))}`;
+    return html`<section class="panel issue-card" data-box="decision" data-issue-status="${issue.status}"><div class="panel-body">${evidenceMarkup}${earlierDecisions(issue,history)}${why}${recorded}${expired}${form}${theirs}<p class="card-foot">${hashCell(c.case_token)}</p></div></section>${delegationRows((get('issues')?.delegations || []).filter(g=>g.case_token===c.case_token))}`;
   }
   /* An issue is named by its listing and its kind in the owner's words (`QD000 · Unexplained move`). */
   /* Every listing the Data issues answer names, by its symbol: an open case's subjects, a rule's decided row, a
@@ -1100,7 +1100,7 @@ const LiveWorkspace = (() => {
   }
 
   /* A record that was refused, with the end of its id and the way to copy the whole; a file reads as a place, never by its path. */
-  const refusedAt=(r,id,file='')=>refusal(r,'warning',{catalog:true,more:html`<p>${file ? copyId(file,t('workbench.page.storage_place')) : html`${t('workbench.page.issue_id')} ${copyId(id || '')}`}</p>`,next:prerequisiteWays(r.next_requests)});
+  const refusedAt=(r,id,file='')=>refusal(r,'warning',{catalog:true,more:html`<p>${file ? copyId(file,t('workbench.page.storage_place')) : hashCell(id)}</p>`,next:prerequisiteWays(r.next_requests)});
 
   /* ---- the prices in doubt: what waits for the person, what was settled and how, and what is not used for now ---- */
   const sayIssue=(key,slots)=>t('workbench.page.issue_'+key,slots), MANY=10;
@@ -1120,7 +1120,7 @@ const LiveWorkspace = (() => {
     const state=(x)=>t(issueReading(x) ? 'decisions.decider_reading' : issueAgent(x) ? 'Agent is deciding data issues' : (ISSUE_STATUS[x.status] || ['',x.status])[1]);
     const open=waiting.map(x=>plainRow({name:stocks(subjectsOf(x)),line:wrongWith(subjectsOf(x),x.case.failure_code,daysOf(x)),end:state(x),to:'issues',extra:{issue:x.case.case_token}}));
     const done=history.map(h=>{const {facts}=dataDecisionWords(h.resolution?.receipt), symbols=(h.listing_ids || []).map(id=>listingName(names,id)), option=h.resolution?.receipt?.policy_decision?.option_id;
-      return plainRow({name:stocks(symbols),line:wrongWith(symbols,h.failure_code,h.sessions),end:option ? optionText({option_id:option}) : '',open:moveOf(h)===sought,body:kv([...facts.map(([k,v])=>[k || sayIssue('by'),v]),...(h.resolution?.effect?.quarantines || []).slice(0,1).filter(q=>q.recheck_after_at).map(q=>[sayIssue('recheck'),when(q.recheck_after_at)]),[sayIssue('id'),copyId(h.case_token)]])});});
+      return plainRow({name:stocks(symbols),line:wrongWith(symbols,h.failure_code,h.sessions),end:option ? optionText({option_id:option}) : '',open:moveOf(h)===sought,body:kv([...facts.map(([k,v])=>[k || sayIssue('by'),v]),...(h.resolution?.effect?.quarantines || []).slice(0,1).filter(q=>q.recheck_after_at).map(q=>[sayIssue('recheck'),when(q.recheck_after_at)]),[sayIssue('id'),hashCell(h.case_token)]])});});
     const left=[...(b.left_out || []).map(x=>{
       const symbols=x.symbols || [];
       const controls=symbols.filter(symbol=>x.next_requests?.['reopen:'+symbol]).map(symbol=>
@@ -1161,7 +1161,7 @@ const LiveWorkspace = (() => {
       const years=v.start && v.end ? Math.round((new Date(v.end)-new Date(v.start))/YEAR) : 0, used=runs ? runs.filter(x=>x.input_binding_hash===v.binding_hash).length : null, bad=v.unreadable || !v.available;
       return plainRow({id:'version-'+v.binding_hash.slice(-8),name:v.end ? sayInputs('to',{day:v.end}) : sayInputs('unread'),line:v.start ? sayInputs('from',{day:v.start,years:count(years)}) : '',open:v.binding_hash===shown,
         end:bad ? Board.state('watch',sayInputs('unread')) : v.configured_default ? Board.state('passed',sayInputs('in_use')) : v.end===cutoff ? sayInputs('newest') : '',
-        body:kv([groups.length>1 ? [sayInputs('kind'),familyName(v.group.input_id)] : null,[sayInputs('came'),inputLifecycle(v.lifecycle)],bad ? [sayInputs('files'),html`${sayInputs('files_missing')}${v.unreadable ? html` ${explain(v.unreadable) || codeWords(v.unreadable)}` : ''}`] : null,used===null ? null : [sayInputs('used'),t('workbench.page.inputs_used_n', {n: count(used)})],[sayIssue('id'),copyId(v.binding_hash)]].filter(Boolean))});
+        body:kv([groups.length>1 ? [sayInputs('kind'),familyName(v.group.input_id)] : null,[sayInputs('came'),inputLifecycle(v.lifecycle)],bad ? [sayInputs('files'),html`${sayInputs('files_missing')}${v.unreadable ? html` ${explain(v.unreadable) || codeWords(v.unreadable)}` : ''}`] : null,used===null ? null : [sayInputs('used'),t('workbench.page.inputs_used_n', {n: count(used)})],[sayIssue('id'),hashCell(v.binding_hash)]].filter(Boolean))});
     };
     return html`${refused}${plainRows(sayData('research'),all.length ? html`${save}${under}${rowsOf(all.map(row))}` : plainRow({name:t('No input family published')}),{key:'inputs',ic:'cube',n:all.length>1 ? all.length : null,foot:sayInputs('kept')})}`;
   }

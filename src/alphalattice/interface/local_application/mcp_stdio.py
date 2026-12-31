@@ -326,13 +326,19 @@ _SMALLEST: Final = ("status", "failure_code", "next_requests", "representation",
 """What the smallest form of any answer keeps."""
 _STEP_BYTES: Final = 1024
 """What the next steps of a bounded answer take."""
-_RULE_CHARACTERS: Final = 200
-"""What a refused call is told of the rule its field breaks."""
-_TOGETHER: Final = {
-    "wait_task": "Invalid arguments: give `task_id` or `step`, one of them",
-    "serve_workspace": "Invalid arguments: give `resident` or `no_resident`, not both",
+_NO_SENDER: Final = "A `step` goes from the session it was offered to, and this call names none."
+_FAULTS_SHOWN: Final = 6
+"""How many of a refused call's faults are told in words; its `fields` name each."""
+_CALLS: Final[dict[str, str | dict[str, Any]]] = {
+    "search_docs": {"sentence": "How much could I lose with these positions?"},
+    "read": "analyze look",
+    "run": "analyze foretell",
+    "workbench_show": {},
+    "wait_task": {"task_id": "01a2bfb2-020", "deadline_seconds": 60},
+    "serve_workspace": {},
 }
-"""What a tool's fields must be together, where its schema does not say it."""
+"""A call that passes, of each tool that is no command's own: its arguments, or the command whose
+example it is."""
 _LOGGER: Final = logging.getLogger(__name__)
 _RESOURCE_SLOTS = 8
 _RESOURCE_NOT_FOUND = -32002
@@ -461,17 +467,10 @@ type Line = Callable[[list[str]], int]
 """Runs one command line in this process, as the installed entry composes it."""
 
 
-class _SchemaError(Protocol):
-    absolute_path: Iterable[str | int]
-    validator: str
-    validator_value: object
-    message: str
-
-
 class _ArgumentsValidator(Protocol):
     def is_valid(self, instance: object, /) -> bool: ...
 
-    def iter_errors(self, instance: object, /) -> Iterable[_SchemaError]: ...
+    def iter_errors(self, instance: object, /) -> Iterable[tool_forms.Broken]: ...
 
 
 class _ValidatorFactory(Protocol):
@@ -1878,18 +1877,63 @@ def _record_tool_refusal(
                 call_span.CALL.reset(token)
 
 
-def _not_taken(name: str, arguments: dict[str, Any]) -> str:
-    """Which field of a refused call is wrong and the rule it breaks, since the list a client reads
-    says no field's limits. The value is not repeated."""
-    if name not in _VALIDATORS:
-        return "No such tool. `search_docs` finds the call for what you want."
-    for error in _VALIDATORS[name].iter_errors(arguments):
-        if error.validator in ("required", "additionalProperties"):
-            return f"Invalid arguments: {error.message}"
-        field = ".".join(str(part) for part in error.absolute_path) or "the call"
-        rule = json.dumps(error.validator_value)[:_RULE_CHARACTERS]
-        return f"Invalid arguments: {field} breaks {error.validator} {rule}"
-    return _TOGETHER.get(name, "Invalid arguments")
+def _across_fields(name: str, arguments: Mapping[str, Any]) -> list[tuple[str, str]]:
+    """What is wrong in a call that its tool's schema does not say, or says in no words of a
+    person's: fields that go together or never do, and a number JSON writes in two ways."""
+    told: list[tuple[str, str]] = []
+    if name == "run" and "document" in arguments:
+        beside = sorted({"command", "fields", "deadline_seconds"} & {*arguments})
+        told = [(one, f"`{one}` cannot be given beside `document`.") for one in beside]
+    elif name == "run" and "command" not in arguments:
+        told = [("command", "`command` is missing.")]
+    elif name == "wait_task" and ("task_id" in arguments) == ("step" in arguments):
+        told = [("task_id", "`task_id` or `step` is needed, one of them alone.")]
+    elif name == "serve_workspace" and arguments.get("resident") and arguments.get("no_resident"):
+        told = [("resident", "`resident` and `no_resident` cannot both be given.")]
+    if type(arguments.get("limit")) is float:
+        told.append(("limit", "`limit` has to be a whole number."))
+    deadline = arguments.get("deadline_seconds")
+    if type(deadline) is float and not isfinite(deadline):
+        told.append(("deadline_seconds", "`deadline_seconds` has to be a number of seconds."))
+    return told
+
+
+def _form_refused(name: str, arguments: dict[str, Any]) -> tool_forms.FormRefused | None:
+    """What is wrong in a known tool's call, every field of it at once: the list a client reads
+    says no field's limits. None where the call is one the tool takes."""
+    errors = _VALIDATORS[name].iter_errors(arguments)
+    if name == "run":  # its two ways are said by `_across_fields`
+        errors = (one for one in errors if one.validator != "oneOf")
+    told = dict(_across_fields(name, arguments))
+    for field, words in tool_forms.broken_rules(errors):
+        told.setdefault(field, words)
+    if not told:
+        return None
+    words = " ".join([*told.values()][:_FAULTS_SHOWN])
+    return tool_forms.FormRefused(tool_lines.CALL_INVALID, words, [*told])
+
+
+def _form_answer(name: str, refused: tool_forms.FormRefused) -> dict[str, Any]:
+    """The refusal of a known tool's call, with the short card of its command and a call that
+    passes: the tool's own, or its command's where the example's places are none of the tool's."""
+    command = next(
+        (line for line, sent in command_table()["commands"].items() if TOOLS[name][0] in sent), None
+    )
+    if name in _CALLS:
+        words = _CALLS[name]
+        call = words if isinstance(words, dict) else refused_form(words)["card"]["example"][name]
+        card: dict[str, Any] = {"example": {name: call}}
+    else:
+        card = refused_form(str(command))["card"]
+        ((through, call),) = (
+            (key, card["example"][key]) for key in ("read", "run") if key in card["example"]
+        )
+        own = call.get("fields", {})
+        taken = _VALIDATORS[name].is_valid(own)
+        card["example"] = {name: own} if taken else {through: call}
+    told = {} if refused.detail is None else {"detail": refused.detail}
+    named = {"fields": refused.fields} if refused.fields else {}
+    return _refusal(refused.code, **told, **named, card=card)
 
 
 def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
@@ -1903,19 +1947,13 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
                 "document": reconcile_sql(document.get("operation"), document),
             }
     except LocalResearchClientError as error:
-        raise MCPError(types.INVALID_PARAMS, str(error)) from error
-    validator = _VALIDATORS.get(name)
-    if (
-        validator is None
-        or not validator.is_valid(arguments)
-        or type(arguments.get("limit", 1)) is not int
-        or not isfinite(arguments.get("deadline_seconds", 1))
-        or (name == "wait_task" and ("task_id" in arguments) == ("step" in arguments))
-        or (
-            name == "serve_workspace" and arguments.get("resident") and arguments.get("no_resident")
+        raise tool_forms.FormRefused(str(error)) from error
+    if name not in TOOLS:
+        raise MCPError(
+            types.INVALID_PARAMS, "No such tool. `search_docs` finds the call for what you want."
         )
-    ):
-        raise MCPError(types.INVALID_PARAMS, _not_taken(name, arguments))
+    if (wrong := _form_refused(name, arguments)) is not None:
+        raise wrong
     operation = TOOLS[name][0]
     if name == "run" and "document" in arguments:
         return dict(arguments["document"])
@@ -2190,7 +2228,7 @@ def _server(
             thread = sender[1] if sender else None
             if "step" in document:
                 if thread is None and app.behavior.mcp_session_tools:
-                    raise MCPError(types.INVALID_PARAMS, "Unknown tool or invalid arguments")
+                    raise tool_forms.FormRefused(tool_lines.CALL_INVALID, _NO_SENDER, ["step"])
                 call = partial(_lead_step, named, bind, arguments)
             else:
                 call = partial(_command_answer, name, arguments, named, bind, resources=resources)
@@ -2275,6 +2313,10 @@ def _server(
                     _record_tool_refusal, name, named, bind, served=served, control=True
                 )
             raise
+        except tool_forms.FormRefused as error:
+            await grant.run(_record_tool_refusal, name, named, bind, served=served, control=True)
+            # A client need not give its model a protocol's error: what mends the call is a result.
+            return _tool_result(_OwnerReply(_form_answer(name, error)), resources, name=name)
         finally:
             HOST_STARTER.reset(starter)
             MCP_TOOL.reset(observed)

@@ -277,6 +277,19 @@ def test_a_filings_day_says_what_the_company_came_to_since():
 
 
 @pytest.mark.proves("local_application.an_opened_company_says_why_the_book_changed_it")
+def test_an_index_whose_exchange_was_closed_on_the_last_day_says_from_when_to_when():
+    """Of a company in Hong Kong, whose own figures run to its own last day."""
+    over = {"month": ("2026-11-20", "2026-12-18"), "filed": ("2026-12-09", "2026-12-18")}
+    away = replace(MARKET, after=(-0.041, -0.023, 8), index_over=over)
+    en, zh = _told("en", away), _told("zh", away)
+    assert en["peers"]["rows"] == _told("en")["peers"]["rows"]
+    assert en["peers"]["said"].endswith("The S&P 500 is over: 1 month (2026-11-20 to 2026-12-18).")
+    assert "2026-11-20 \u81f3 2026-12-18" in zh["peers"]["said"]
+    assert en["filed"]["note"] == "8 sessions, S&P 500 \u22122.3% (2026-12-09 to 2026-12-18)"
+    assert "said" not in _told("en")["peers"]
+
+
+@pytest.mark.proves("local_application.an_opened_company_says_why_the_book_changed_it")
 def test_what_the_records_do_not_hold_is_left_out():
     """A company no book holds keeps its prices; one of an unknown industry has no column of it."""
     nothing = dict(weight=[None] * 5, before=[None] * 5, entered="", picked="", since=None)

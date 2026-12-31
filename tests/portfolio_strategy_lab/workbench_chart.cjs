@@ -26,6 +26,11 @@ function beside({attrs}){
 const level=(n,more={})=>Chart.lines('line-'+n,{label:'IC',draws:'level',days:days(n),lines:[{name:'IC',values:days(n).map((_,i)=>[0.1,0.4,0.2,0.2][i%4])}],tell:value=>value.toFixed(1),...more});
 
 run('workbench_chart',async()=>{
+  await check('a rebased line gives its last value at the end and explains the base below', async () => {
+    const picture = level(3, {ended: 'value', beside: 'First close set to 100.'});
+    assert.deepEqual(ended(picture).map(([name]) => name), ['0.2']);
+    assert.match(String(picture), /<figcaption>[^]*First close set to 100/);
+  });
   await check('a line joins its days straight, for nothing was measured between two of them; up to twenty have a dot each; the picture a page is of stands higher',async()=>{
     const road=markup=>/class="plot-line is-line[^"]*" d="([^"]*)"/.exec(String(markup))[1],dots=markup=>/class="plot-ends[^"]*" d="([^"]*)"/.exec(String(markup))?.[1].match(/M/g).length;
     assert.equal(road(level(3)),'M0.0 225.0L500.0 0.0L1000.0 150.0');assert.deepEqual([dots(level(20)),dots(level(21))],[20,undefined]);
@@ -35,6 +40,13 @@ run('workbench_chart',async()=>{
     const all=['A','B','C'].map((name,i)=>({name,values:[0,0.1+i/1000]})),drawn=n=>Chart.lines('few-'+n,{label:'Few',days:days(2),lines:all.slice(0,n)});
     const names=ended(drawn(2));assert.deepEqual(names.map(([name])=>name),['B +10.1%','A +10.0%']);assert.ok(names[1][1]-names[0][1]>=10-1e-9,'they never cover one another');
     const ends=(name)=>Number(/--plot-ends:(\d+)px/.exec(String(Chart.lines('end',{label:'End',days:days(2),lines:[{name,values:[0,0.095]}]})))[1]);assert.deepEqual([ends('AB'),ends('\u8d85\u989d')],[80,89],'the room beside them is as wide as they are reckoned, with 4 px to spare');
+    assert.ok(ends('Top 10, 10% cap per stock') > 172, 'the desktop rail grows with a moderately long label');
+    const longName = '\u7b56'.repeat(80);
+    const overflow = Chart.lines('authored-name', {label: 'Return', days: days(2), lines: [{name: longName, values: [0, 0.095]}]});
+    assert.ok(ends(longName) < 100 && hasClass(marked(overflow, 'page-picture')[0], 'is-legend'));
+    assert.deepEqual(ended(overflow), []);
+    const caption = /<figcaption>([^]*?)<\/figcaption>/.exec(String(overflow))?.[1];
+    assert.equal(words(caption), longName + ' +9.5%');
     const long=String(Chart.lines('long',{label:'Long',days:days(2),lines:['Momentum, low volume','Equal-weight benchmark'].map((name,i)=>({name,values:[0,5+i/1000]}))}));
     assert.deepEqual([...long.matchAll(/<span>([^<]*)<\/span> <b>([^<]*)<\/b><\/small>/g)].map(([,name,figure])=>[name,figure]),[['Equal-weight benchmark','+500.1%'],['Momentum, low volume','+500.0%']],'a name that does not fit beside its figure has a line of its own, the figure under it');
     const [first,second]=ended(long).map(([,top])=>top);assert.ok(first>=5-1e-9&&second-first>=20-1e-9,'two lines of words keep the room of two, and stay in the picture');

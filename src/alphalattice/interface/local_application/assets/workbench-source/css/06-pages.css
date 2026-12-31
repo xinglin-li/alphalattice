@@ -2527,6 +2527,7 @@ body[data-page] .data-ask .button[data-control] { min-height: var(--plain-press)
 .plain-rows .form-row > .form-control { flex: none; }
 .plain-rows .form-title { font-weight: var(--weight-strong); }
 /* What an upgrade moved reads whole: a study's name, then why, each on its own lines. */
+.card-list.lines.settings-moved:not(.slotted) { padding-block-end: var(--space-3); }
 .card-list.lines.settings-moved > .list-row { margin-inline: 0; padding-inline: var(--space-4); }
 .card-list.lines.settings-moved .list-row-main { display: grid; gap: var(--space-1); max-height: none; white-space: normal; }
 .card-list.lines.settings-moved .list-row-main > :is(strong, .list-row-why) { overflow: visible; margin: 0; white-space: normal; text-overflow: clip; }
@@ -2553,3 +2554,5 @@ body[data-page][data-reading] .day-switch > .icon-btn:disabled { color: var(--li
 .risk-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: var(--space-3); }
 .risk-row { grid-template-columns: minmax(0, 1fr) var(--risk-strip-col-small) var(--risk-weight-col) var(--risk-share-col); }
 }
+
+.words-together { white-space: nowrap; }

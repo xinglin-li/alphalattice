@@ -152,12 +152,12 @@ run('workbench_record',async()=>{
     const files=['one','two','three'].map(key=>({trial:key,name:key,word:'none',value:'v',left:{one:'Its t of 1.10 is under the bar of 2.80.',two:null,three:'Run failed: KeyError'}[key]}));
     const body={tries_list:files,best:'two',found:['Volume helps.'],not_done:['Not on later days.'],next:['Wait three months.'],to_test:[{idea:'Weigh by volatility',stated_at:NOW}],by:{host:'codex',model:null},lists:['x'],span:{from:'2017-12-22',to:'2025-12-18'},rests_on:[{kind:'try',name:'one',trial:'one',value:'v'},{kind:'filing',name:'Apple',value:'10-K 2026-10-30',address:'https://www.sec.gov/a'}]};
     const r=opened(6,whole(MANY,body),{['/api/experience-research?goal_id='+idOf(6)]:{goal_id:idOf(6),files_tried_in_all:15,to_test:[],tries:[trial('one',1.1,0.05),trial('two',2.95,0.083),trial('three',null,null,DID_NOT_RUN),trial('other',9,0.9)]},'/api/workbench/try?trial=two':BOOKS()}),markup=await r.open();
-    assert.match(titled(markup),/^Momentum Passed .* 00000006$/,'how it ended, how long it took, when, and the end of its id');assert.deepEqual(figuresOf(markup).map(row=>row.slice(0,2)),[['Annual excess','+8.3%'],['t value','2.95'],['Sharpe','1.19'],['Max drawdown','\u221230.0%']]);
+    assert.match(titled(markup),/^Momentum Passed /,'how it ended, how long it took and when');assert.doesNotMatch(titled(markup), /00000006/);assert.deepEqual(figuresOf(markup).map(row=>row.slice(0,2)),[['Annual excess','+8.3%'],['t value','2.95'],['Sharpe','1.19'],['Max drawdown','\u221230.0%']]);
     assert.deepEqual(parts(markup),['Best test','Conclusion','Tested','Findings','Next','Limits','Evidence']);assert.equal(answered(markup),'13 tests, 2 passed, best annual excess +8.3% '+MANY.asked,'and what was asked in grey under it');assert.ok(!markup.includes('panel-fold'),'on a page nothing folds');
     assert.equal(part(markup,'Conclusion'),MANY.conclusion,'the question stands once');assert.equal(words(markup.split('class="part-said">')[1].split('</header>')[0]),'two Passed');assert.ok(part(markup,'Best test').includes(' +230.0% '+r.say('strategies_ahead')+' \u00b7 2017\u20132025 '),part(markup,'Best test'));
     assert.deepEqual(rowsOf(markup,'record-left').map(row=>row.slice(0,3)),[['one','Failed',files[0].left],['two','Passed',r.say('record_is_best')],['three','Run failed',r.say('tries_failed_line')]],'in the order they were made; what an agent reads of a file that stopped is not said');
     assert.ok(!words(markup).includes('KeyError')&&!words(markup).includes('other'));assert.ok(part(markup,'Next').includes('Wait three months.')&&part(markup,'Next').endsWith('Weigh by volatility'));
-    assert.ok(about(markup).includes('ID '+idOf(6))&&about(markup).includes('Run by Codex Tests 13 Passed 2'),about(markup));assert.ok(ways(markup).some(n=>n.attrs.href==='https://www.sec.gov/a'));
+    assert.ok(about(markup).includes('ID Copy the reference')&&about(markup).includes('Run by Codex Tests 13 Passed 2'),about(markup));assert.ok(markupNodes(markup).some(n=>n.attrs['data-action']==='copy-text'&&n.attrs['data-value']===idOf(6)));assert.ok(ways(markup).some(n=>n.attrs.href==='https://www.sec.gov/a'));
     assert.ok(words(markup).includes('Not recorded: Lessons'),'what nobody wrote is named on one line');
   });
   await check('what missed says by how much, as its two figures on the page stand apart, below nothing too, and a near miss is never none',async()=>{
@@ -183,7 +183,7 @@ run('workbench_record',async()=>{
   });
   await check('a file tried for no goal is its try\'s own page, never in the words its agent was given; one that did not run says why and what to say',async()=>{
     const markup=await opened(8,whole(FILE,{tries_list:[{trial:idOf(8),name:'x',word:'passed',left:null}]})).open();assert.deepEqual(parts(markup),['Metrics','Return','By year','Put it to work','Final holdings']);assert.deepEqual(figuresOf(markup)[0].slice(0,2),['Annual excess','+8.9%']);
-    assert.ok(!words(markup).includes('better')&&about(markup).includes('Trading rules')&&about(markup).includes('ID '+idOf(8)),about(markup));assert.equal(about(markup).split(idOf(8)).length,2,'its id once');
+    assert.ok(!words(markup).includes('better')&&about(markup).includes('Trading rules')&&about(markup).includes('ID Copy the reference'),about(markup));assert.equal(markupNodes(markup).filter(n=>n.attrs['data-action']==='copy-text'&&n.attrs['data-value']===idOf(8)).length,1,'one control copies the exact id');
     const r=opened(2,whole(BROKE,{tries_list:[{trial:idOf(2),name:'x',word:'none',left:null}]}),{'/api/experience-research':{tries:[trial(idOf(2),null,null,{...DID_NOT_RUN,idea:'Hold fewer'})],to_test:[]}}),broke=await r.open();
     assert.deepEqual(parts(broke),['Why it did not run','Rationale','Next step']);assert.equal(part(broke,'Why it did not run'),r.say('tries_failed_line'));assert.ok(!words(broke).includes('KeyError'));
   });
@@ -206,7 +206,7 @@ run('workbench_record',async()=>{
   await check('a stopped day says where and why, what to say to have it gone on with, and the last that came through, whose positions hold',async()=>{
     const r=opened(7,whole(CUT,{stopped:{where:'Working out the positions',step:'x',code:'net.off',why:'The network is off.',go_on:'',request:{}}}),{'/api/workbench/record?kind=day&state=finished':listing([HELD,FIRST])}),markup=await r.open();
     assert.deepEqual(parts(markup),['Reason for stopping','Next step','Last completed update']);assert.equal(part(markup,'Reason for stopping'),r.say('record_halted',{step:'Working out the positions'})+' '+CUT.why);
-    const onward=r.say('record_ask_on',{name:'Trend Rebound',day:'Dec 24',id:'00000007'});assert.deepEqual(markupNodes(markup).filter(n=>n.attrs['data-action']==='copy-text').map(n=>n.attrs['data-value']),[idOf(7),onward,idOf(7)],'and the whole id is there to copy, beside its name and among what it is');
+    const onward=r.say('record_ask_on',{name:'Trend Rebound',day:'Dec 24',id:'00000007'});assert.deepEqual(markupNodes(markup).filter(n=>n.attrs['data-action']==='copy-text').map(n=>n.attrs['data-value']),[onward,idOf(7)],'the continuation and the whole reference each have a copy control');
     assert.equal(part(markup,'Last completed update'),'2026-12-23 \u00b7 2 new, 1 exited, 5 held None on watch');assert.ok(!words(markup).includes(CUT.reason_code)&&!words(markup).includes(CUT.reason));
   });
   await check('one left open claims no end and no fault and says what to say to go on; one dropped says why; what a session set for itself says what it taught',async()=>{

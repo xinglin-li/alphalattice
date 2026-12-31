@@ -78,6 +78,7 @@ from alphalattice.control.product_host.publication.goals import (
     GoalStore,
     session_work_declaration,
 )
+from alphalattice.control.product_host.strategies import strategy_sources
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.control.task_control.registry import TaskNotFoundError
 from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
@@ -222,7 +223,7 @@ def risk_source(
     surface_hash = fixture_digest("committee Risk surface")
     manifest_revision = fixture_digest("committee universe")
     authority = SimpleNamespace(
-        authority_hash=fixture_digest(uuid4().hex),
+        authority_hash=readback["source_authority_hash"],
         risk_return_surface_hash=surface_hash,
         sector_map_hash=fixture_digest("committee sector map"),
     )
@@ -285,10 +286,12 @@ def risk_source(
     history = SectorHistory(classification.sector_revision, {v: v[-1] for v in listings})
     stores = SimpleNamespace(load_manifest=lambda _hash: surface)
     relative_path = (
-        f"artifacts/portfolio-strategy-lab/{context.CATEGORY}/"
+        f"artifacts/portfolio-strategy-lab/{strategy_sources.CATEGORY}/"
         f"{blake3_filename(authority.authority_hash)}.json"
     )
-    monkeypatch.setattr(context.PortfolioResearchArtifactStore, "load", lambda *_a, **_k: authority)
+    monkeypatch.setattr(
+        strategy_sources.PortfolioResearchArtifactStore, "load", lambda *_a, **_k: authority
+    )
     monkeypatch.setattr(context, "named_map", lambda *_a, **_k: classification)
     monkeypatch.setattr(
         context, "sector_history", lambda *_a: SimpleNamespace(subset=lambda _v: history)
@@ -299,7 +302,9 @@ def risk_source(
     monkeypatch.setattr(context, "listing_returns", carried)
     manifest = SimpleNamespace(
         strategy_artifacts=(
-            SimpleNamespace(artifact_key=context.ARTIFACT_KEY, relative_path=relative_path),
+            SimpleNamespace(
+                artifact_key=strategy_sources.ARTIFACT_KEY, relative_path=relative_path
+            ),
         ),
         research_strategies=None,
         decision_updates=None,
@@ -308,11 +313,13 @@ def risk_source(
     host = SimpleNamespace(
         workspace_session=SimpleNamespace(workspace=tmp_path),
         manifests=SimpleNamespace(current=manifest),
-        research_updates=object(),
-        _advancement_readback=lambda task: state.update[str(task)],
+        research_updates=SimpleNamespace(
+            final_names=lambda _task: (), publication_task=lambda _of: None
+        ),
+        _advancement_readback=lambda task, **_: state.update[str(task)],
         application=None,
     )
-    state.update = {TASK: readback}
+    state.host, state.update = host, {TASK: readback}
     asked = Request(operation="BOOK_RISK", task_id=UUID(TASK))
     state.ask = lambda: tool_calls.route(WorkspaceOperationCall(host, asked, "HUMAN"))
     state.parts = lambda: context.dated_risk(tmp_path, manifest, readback, positions)
@@ -517,6 +524,20 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     stale = s.risk()
     assert stale["risk_as_of"] == s.days[s.k - 2].isoformat()
     assert stale["sessions_before_the_positions"] == 3
+    # the day the book was chosen on stays its own, with the moment its record gives that day
+    chosen, publication = s.days[s.k], readback["publication"]["content_hash"]
+    lived = {"publication": publication, "day": chosen.isoformat(), "at": 5}
+    patch = request.getfixturevalue("monkeypatch").setattr
+    patch(context, "read_forward_record", lambda: {"records": [{"days": [lived]}]})
+    patch(context, "lived_days", lambda _own: {chosen: 5})
+    plan = {"data_plan": {"binding": {"feature_catalog_hash": "made with"}}}
+    made = SimpleNamespace(input=SimpleNamespace(payload={"plan": plan}))
+    registry = SimpleNamespace(task={TASK: made}.get)
+    s.host.research_updates.publication_task = {publication: TASK}.get
+    s.host.research_updates.session = SimpleNamespace(task_control_registry=registry)
+    book = context.book_day(s.host, UUID(TASK))
+    assert (book.formation, book.decided) == (s.days[s.k - 2], chosen)
+    assert (book.known_us, book.factors) == (5, "made with")
 
 
 @pytest.mark.proves("product_host.a_days_risk_is_derived_once_while_its_market_data_stands")
@@ -573,6 +594,7 @@ def test_a_files_day_is_weighed_again_once_its_returns_are_read_on_another_basis
     known = int(datetime(day.year, day.month, day.day, 23, tzinfo=UTC).timestamp()) * 1_000_000
     body = json.loads(json.dumps(readback, default=str))
     body["publication"]["pending_proposal"]["input"] |= {"kind": "FileDayAnswer", "known_us": known}
+    body["source_authority_hash"] = None  # a file's book was trained on none
     paths = np.cumprod(1.0 + s.table, axis=0)
     split, largest = s.k - 40, int(np.argmax(s.positions.weights))
     paths[split:, largest] /= 2.0

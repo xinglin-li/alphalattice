@@ -58,7 +58,12 @@ from alphalattice.control.workspace_runtime.named_files import holds_documents
 from alphalattice.control.workspace_runtime.storage.capacity import FREE_FLOOR_BYTES
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.backup import before_the_move, read_manifest
+from alphalattice.foundation.data_layer.backup import (
+    before_the_move,
+    last_event,
+    read_manifest,
+    written_since,
+)
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 from alphalattice.foundation.data_layer.root import UNMOVED, local_identity, schema_number
@@ -405,6 +410,10 @@ class StoreMove(OwedUpgrade):
         if schema_number(self.root / "machine/log.sqlite") != UNMOVED:
             kept = before_the_move(Path(machine["repository"]), self.root)
             way = "none" if kept is None else "backup"
+            if kept is not None and written_since(
+                self.root / "machine/log.sqlite", last_event(kept / "machine/log.sqlite")[0]
+            ):
+                way = "passed"
         slots = {"release": release, "backup": str(kept or machine["repository"])}
         return {
             locale: ("" if locale == "zh-CN" else " ").join(

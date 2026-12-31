@@ -42,6 +42,7 @@ from alphalattice.control.task_control.authored_file import identity
 from alphalattice.control.task_control.strategy_child import NO_ROOM
 from alphalattice.control.task_control.strategy_file import STRATEGY
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
+from alphalattice.foundation.data_layer import scripts
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_sets import read_set
 from alphalattice.foundation.data_layer.history_file_tries import counted, enter, ledger
@@ -578,25 +579,31 @@ class TestOnOneHost:
         said, others = {"tried_in_scripts": 40}, {"tried_in_scripts": 5}
         with monkeypatch.context() as busy:
             busy.setattr(strategy_set, "checked_entry", full)
-            sent = client.request(asked | said)
+            with monkeypatch.context() as released:  # 0.3.3.1 sent a set with three items of it
+                released.setattr(scripts.Said, "__iter__", lambda one: iter(one[:3]))
+                sent = client.request(asked | said)
             assert (stopped(finished(live, sent)) or [])[:2] == ["BLOCKED", NO_ROOM]
             waiting = client.request(asked | others)
             finished(live, waiting)
             (late,) = waiting["warnings"]
             assert late["code"] == "strategy_set.count_not_recorded" and " 5 " in late["detail"]
             assert counted(ledger()[0]).files == before, "it is not entered yet"
+        codes = lambda answer: [one["code"] for one in answer.get("warnings", ())]
+        same = ["strategy_judge.same_comparison"]
         again = client.request(asked | said)
         found, log = table(live, again), ledger()[0]
-        assert "warnings" not in again
+        assert codes(again) == same
         bars = [counted(log, row["trial"]).files for row in found["rows"]]
         assert bars == [before + 42] * 2 and counted(log).files == before + 42
 
-        assert "warnings" not in client.request(asked | others)
+        assert codes(client.request(asked | others)) == []
         assert counted(log).files == before + 47, "the number that was not recorded then"
-        client.request(asked | others)
+        assert codes(client.request(asked | others)) == same
+        assert counted(log).files == before + 47
+        assert codes(client.request(asked | others | {"another_comparison": True})) == []
         few(live, "three", count=9)
         table(live, client.request(asked | {"strategy_file": ["two", "three"]} | said))
-        assert counted(log).files == before + 88, "one version more, and those it was chosen from"
+        assert counted(log).files == before + 93, "one version more, and those it was chosen from"
 
     @pytest.mark.proves("product_host.a_set_is_held_to_the_number_its_research_declared")
     def test_a_set_is_held_to_the_number_its_research_declared(

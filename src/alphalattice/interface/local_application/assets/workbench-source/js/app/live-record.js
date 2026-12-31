@@ -281,9 +281,9 @@ const LiveRecord = (() => {
     const took = durationText(Date.parse(x.finished_at) - Date.parse(x.opened_at) - 1000 * paused);
     return paused ? unpaused(took, paused) : took;
   };
-  /* What stands beside its name: how it ended, how long it took, when, and the end of its id, which tells it from any other; and the
+  /* What stands beside its name: how it ended, how long it took, when; and the
    * person's word on it, which leads to where it was given. */
-  const headed = (x) => html`${ended(x, reported(x) ? Researches.days([x.update]).value?.days[x.update] : undefined)}${tookOf(x) ? html`<span class="thing-fact num">${icon('clock')}${tookOf(x)}</span>` : ''}<span class="thing-fact">${aged(x.finished_at || x.moved_at)}</span><span class="thing-fact run-ref"><span class="mono thing-id" data-tip="${x.id}">${idOf(x)}</span>${btnAttrs(icon('copy'), 'copy-text', x.id, 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>${x.judged ? link(html`${icon('gavel')}${t('workbench.page.evaluation_is_' + x.judged.word)}`, 'evaluation', 'text-btn compact', {card: x.id}) : ''}`;
+  const headed = (x) => html`${ended(x, reported(x) ? Researches.days([x.update]).value?.days[x.update] : undefined)}${tookOf(x) ? html`<span class="thing-fact num">${icon('clock')}${tookOf(x)}</span>` : ''}<span class="thing-fact">${aged(x.finished_at || x.moved_at)}</span>${x.judged ? link(html`${icon('gavel')}${t('workbench.page.evaluation_is_' + x.judged.word)}`, 'evaluation', 'text-btn compact', {card: x.id}) : ''}`;
   /* What it is, at the right of its report: when it was begun, how long it took, who did it, how much was tried and how much of it
    * passed, and its id, whole and with the way to copy it; and what it was measured on. */
   function about(x) {

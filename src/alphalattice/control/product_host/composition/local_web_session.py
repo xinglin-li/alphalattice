@@ -50,7 +50,9 @@ from alphalattice.control.product_host.composition.local_web_connection import (
     workspace_web,
 )
 from alphalattice.control.product_host.composition.local_web_query import (
+    PUBLICATION_FIELD,
     _optional,
+    publication_of,
     read_workbench_today,
 )
 from alphalattice.control.product_host.composition.local_web_recovery import (
@@ -1885,7 +1887,14 @@ def read_workbench_portfolio(
     caller: OperationCaller = "HUMAN",
 ) -> dict[str, Any]:
     """Translate the browser's exact selectors into the shared Portfolio read."""
-    if set(query) - {"task_id", "portfolio_session", "performance", "scope", "update_task_id"}:
+    if set(query) - {
+        "task_id",
+        "portfolio_session",
+        "performance",
+        "scope",
+        "update_task_id",
+        PUBLICATION_FIELD,
+    }:
         raise LocalWebError("workbench.query_field_unknown")
     task = _optional(query, "task_id")
     if task is None:
@@ -1897,6 +1906,7 @@ def read_workbench_portfolio(
     if scope not in {None, "holdings"}:
         raise LocalWebError("local_web.query_parameter_invalid:scope")
     session, update = (_optional(query, name) for name in ("portfolio_session", "update_task_id"))
+    publication = publication_of(query, update)
     request = PortfolioResearchOperationRequest(
         operation="PORTFOLIO_READBACK",
         task_id=UUID(task),
@@ -1912,13 +1922,18 @@ def read_workbench_portfolio(
     def read() -> dict[str, Any]:
         if update is not None:
             # The page's own read of an earlier day: the book as that update left it.
-            return read_portfolio(operations, request, update_task_id=_task_uuid(update))
+            return read_portfolio(
+                operations,
+                request,
+                update_task_id=_task_uuid(update),
+                update_publication_hash=publication,
+            )
         if caller == "HUMAN":
             return cast(dict[str, Any], operations.execute(request))
         return cast(dict[str, Any], operations.execute(request, caller=caller))
 
     with operations.dispatcher.serving_request():
-        asked = (task, session, request.performance, scope, update)
+        asked = (task, session, request.performance, scope, update, publication)
         body = kept_portfolio(operations, asked, read)
     refused = (returned_status(body) or "").startswith("REFUSED")
     if caller == "SERVICE_AUTOMATION" and refused:

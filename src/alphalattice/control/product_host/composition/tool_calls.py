@@ -47,7 +47,7 @@ from alphalattice.interface.local_application.tool_table import (
     TAKES,
     WORK,
 )
-from alphalattice.kernel.identity import change_xxh3_128_hex
+from alphalattice.kernel.identity import blake3_filename, change_xxh3_128_hex, is_blake3
 from alphalattice.markets import asked_market
 from alphalattice.protocols.plugin_contract.readers import (
     Course,
@@ -154,7 +154,9 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
     asked = {name: getattr(call.request, name) for name in REQUIREMENTS[operation][1]}
     given = {name: value for name, value in asked.items() if value is not None}
     if operation in KEPT:
-        answer = _of_the_day(operations, tool, named, given["task_id"])
+        answer = _of_the_day(
+            operations, tool, named, given["task_id"], given.get("update_publication_hash")
+        )
         if "beside" in given and answer["status"] != "REFUSED":
             answer["beside"] = _of_the_day(operations, tool, named, given["beside"])
     else:
@@ -186,22 +188,37 @@ def _book_risk_read(answer: dict[str, object]) -> dict[str, object]:
 
 
 def _of_the_day(
-    operations: Any, tool: str, named: tuple[str, ...], task: UUID | str
+    operations: Any,
+    tool: str,
+    named: tuple[str, ...],
+    task: UUID | str,
+    publication_hash: str | None = None,
 ) -> dict[str, object]:
     """A tool's answer of one dated update: worked out once, and kept in the workspace's kept
     files once it is whole. Other code than made it works it out again."""
     workspace = history.kept_file_workspace(operations.workspace_session.workspace)
     with suppress(ValueError):  # one that names no Task is refused by its reader
         task = UUID(str(task))
-    if workspace is None or not isinstance(task, UUID):
-        return _book_risk_read(_worked_out(operations, tool, named, {"task_id": task})[0])
-    # workspaces hold their kept answers under this name, so it stays as it was
-    name, code = f"services/{tool}/{task}.json", made_by(tool, named)
+    if isinstance(task, UUID) and operations.research_updates is not None:
+        # A Task alone and either name of its final publication keep the same answer.
+        # If the Task has no final publication, its own reader decides what it can answer.
+        with suppress(ValueError, OSError, KeyError, DataError):
+            final = operations.research_updates.final_names(task)
+            if final and (publication_hash is None or publication_hash in final):
+                publication_hash = final[-1]
+    asked: dict[str, object] = {"task_id": task}
+    if publication_hash is not None:
+        asked["update_publication_hash"] = publication_hash
+    if workspace is None or not isinstance(task, UUID) or not is_blake3(publication_hash):
+        return _book_risk_read(_worked_out(operations, tool, named, asked)[0])
+    assert publication_hash is not None
+    stem = f"{task}/{blake3_filename(publication_hash)}"
+    name, code = f"services/{tool}/{stem}.json", made_by(tool, named)
     if (held := history.read_kept_file(workspace, name)) is not None:
         kept = json.loads(held)
         if kept["made_by"] == code:
             return _book_risk_read(dict(kept["answer"]))
-    answer, whole = _worked_out(operations, tool, named, {"task_id": task})
+    answer, whole = _worked_out(operations, tool, named, asked)
     if whole:
         body = json.dumps({"made_by": code, "answer": answer}, allow_nan=False)
         history.keep_workspace_file(workspace, name, body.encode())

@@ -493,6 +493,7 @@ class PortfolioResearchOperationRequest(ToolInputs):
     strategy_considered: tuple[ConsideredIdea, ...] | None = None
     strategy_claim: StrategyClaim | None = None
     tried_in_scripts: int | None = None
+    another_comparison: bool | None = None
     search_overrun_reason: str | None = None
     automation_enabled: bool | None = None
     declared_capital_usd: float | None = None

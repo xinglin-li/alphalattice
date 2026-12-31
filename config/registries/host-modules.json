@@ -198,6 +198,7 @@
     "src/alphalattice/control/product_host/publication/goals.py": "COMPOSITION",
     "src/alphalattice/control/product_host/publication/portfolio_research.py": "COMPOSITION",
     "src/alphalattice/control/product_host/upgrades/__init__.py": {"kind": "COMPOSITION", "description": "Names the folder of what brings an earlier release's data over."},
+    "src/alphalattice/control/product_host/strategies/strategy_sources.py": {"kind": "COMPOSITION", "description": "Finds in the workspace the research input a strategy's book names, whatever is installed now."},
     "src/alphalattice/control/product_host/strategies/started.py": {"kind": "COMPOSITION", "description": "Lists the strategy files that went to work from their own activation Tasks, each with the try its bytes were judged under."},
     "src/alphalattice/control/product_host/strategies/__init__.py": {"kind": "COMPOSITION", "description": "Names the folder of what a strategy's file stands on besides the market's own days."},
     "src/alphalattice/control/product_host/limits/__init__.py": {"kind": "COMPOSITION", "description": "Names the folder of the limits the owner of the money sets."},

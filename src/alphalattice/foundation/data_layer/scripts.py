@@ -9,7 +9,7 @@ is. They stand on no span. The calls a run made are the CLI calls whose parent i
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Final, NamedTuple
 
@@ -191,6 +191,19 @@ class Said(NamedTuple):
     """The file it was said with, by its bytes, or the set, by its key."""
     run: str | None = None
     """The run that said it itself; None of one said outside any."""
+    another: bool = False
+    """Whether it is said to be of another comparison than the same number said before."""
+
+    @classmethod
+    def stored(cls, items: Sequence[Any], chose: str) -> Said:
+        """What a set's Task was sent with, which `chose` that set. Of a set sent by 0.3.3.1 it is
+        the first three items alone, and a run that told its own stood fourth for a while."""
+        goal, session, tried, *rest = items
+        match rest:
+            case [_, run, *more]:
+                return cls(goal, session, tried, chose, run, *more)
+            case _:
+                return cls(goal, session, tried, chose, *rest)
 
 
 class Spoken(NamedTuple):
@@ -200,6 +213,8 @@ class Spoken(NamedTuple):
     run: str | None
     settles: bool
     """Whether that run was owed one until now."""
+    again: bool = False
+    """Whether it is taken for one that was said before."""
 
     def kept(self, said: Said) -> dict[str, Any]:
         """What an event keeps of `said`."""
@@ -221,11 +236,17 @@ class _Saying(NamedTuple):
     old: int
 
 
-def _heard(
-    read: Read, workspace: str, goal: str | None, session: str
-) -> tuple[list[_Saying], list[str]]:
-    """What was said for a goal or in a session, and the runs that read prices there since whose
-    last read no number was said for them, the oldest first."""
+class _Heard(NamedTuple):
+    sayings: list[_Saying]
+    read_at: dict[str | None, int]
+    """Where each run that read prices last did."""
+    owed: list[str]
+    """Those since whose last read no number was said for them, the oldest first."""
+
+
+def _heard(read: Read, workspace: str, goal: str | None, session: str) -> _Heard:
+    """What was said for a goal or in a session, and what the runs that read prices there are
+    owed."""
     sayings = [_Saying(*row) for row in read(_SAYINGS, (workspace, goal, session))]
     settled: dict[str | None, int] = {}
     of_all = {True: 0, False: 0}  # an old one settled all its goal had read, and its session
@@ -234,17 +255,19 @@ def _heard(
         for whose, its in ((True, one.of_goal), (False, one.of_session)):
             if one.old and its:
                 of_all[whose] = one.seq
+    read_at: dict[str | None, int] = {}
     owed: list[str] = []
     for run, of_goal, at in read(_READ_BY, (workspace, goal, session)):
+        read_at[run] = max(at, read_at.get(run, 0))
         if at > max(of_all[bool(of_goal)], settled.get(run, 0)) and run not in owed:
             owed.append(run)
-    return sayings, owed
+    return _Heard(sayings, read_at, owed)
 
 
 def unsaid(read: Read, workspace: str, goal: str | None, session: str) -> bool:
     """Whether a run read prices for a goal, or in a session, and nobody said since how many
     versions it compared: a number said settles one run, as it is of one comparison."""
-    return bool(_heard(read, workspace, goal, session)[1])
+    return bool(_heard(read, workspace, goal, session).owed)
 
 
 def speaks(read: Read, workspace: str, said: Said) -> Spoken:
@@ -252,16 +275,19 @@ def speaks(read: Read, workspace: str, said: Said) -> Spoken:
 
     It counts whole, the higher reading, since each is of a comparison of its own: nothing shows
     that two are of one, not that they are of one goal, of one session or of one run, which can
-    compare twice. Only the same declaration sent again adds none: the same number, said by the
-    same run or outside any, with the same file or set, and nothing is owed that it could settle.
-    It settles the run that said it, else the oldest that is owed a number.
+    compare twice. It is taken for one said `again` where the same run, or nobody's, said the same
+    number with the same file or set, and that run has read no prices since; it adds none then and
+    settles nothing, whatever another run is owed. An agent that means another comparison says so.
+    Any other settles the run that said it, else the oldest that is owed a number.
     """
-    sayings, owed = _heard(read, workspace, said.goal, said.session)
+    sayings, read_at, owed = _heard(read, workspace, said.goal, said.session)
+    if not said.another:
+        sent = (said.run, said.chose, said.tried)
+        for one in reversed(sayings):
+            if (one.by, one.chose, one.tried) == sent and read_at.get(one.run, 0) <= one.seq:
+                return Spoken(0, one.run, settles=False, again=True)
     run = said.run or next(iter(owed), None)
-    settles = run in owed
-    sent = (said.run, said.chose, said.tried)
-    again = not settles and any((one.by, one.chose, one.tried) == sent for one in sayings)
-    return Spoken(0 if again else said.tried, run, settles)
+    return Spoken(said.tried, run, run in owed)
 
 
 __all__ = [

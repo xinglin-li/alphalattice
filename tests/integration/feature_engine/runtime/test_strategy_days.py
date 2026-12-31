@@ -50,6 +50,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     closed_sessions,
     first_difference,
     industries,
+    list_then,
     moments,
 )
 from alphalattice.foundation.feature_engine.runtime.strategy_training import past_days
@@ -289,7 +290,10 @@ def test_a_day_keeps_its_bytes_after_a_correction_and_a_later_day(updated: Lived
     assert today.table.returns[-1, column] > seen.table.returns[-1, column]
     assert later.table.sessions[-2:] == (FORMED, NEXT)
     told_then = dict(zip(seen.listings, seen.table.sectors, strict=True))
-    assert industries(updated.workspace, FORMED, known_us=updated.before) == told_then
+    then = list_then(updated.workspace, FORMED, now_us=updated.before)
+    assert ({*then.names}, then.known_us) == ({*seen.listings}, updated.before)
+    known = industries(updated.workspace, FORMED, then.names, known_us=then.known_us)
+    assert known == told_then
     read_then = updated.workspace, FeatureCatalog.load(), updated.before, FORMED, FORMED
     assert moved_since(*read_then) == (True, NEXT), "a company of the list was written again"
 

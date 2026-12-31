@@ -38,12 +38,14 @@ from alphalattice.control.product_host.composition import (
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
-from alphalattice.control.product_host.composition.day_facts import told_industries
+from alphalattice.control.product_host.composition.day_facts import day_ranks, told_industries
 from alphalattice.control.product_host.composition.portfolio_operations_installs import (
     PortfolioOperationsInstalls,
 )
 from alphalattice.control.product_host.composition.portfolio_result_context import (
     dated_risk,
+    factors_of_book,
+    list_of_book,
     position_rows,
 )
 from alphalattice.control.product_host.composition.portfolio_updates import (
@@ -60,12 +62,14 @@ from alphalattice.control.product_host.composition.strategy_file_daily import (
     keep_learned,
     running_file,
 )
+from alphalattice.control.product_host.data_preparation.left_out import listed_elsewhere
 from alphalattice.control.product_host.limits.owner_limits import moved_since
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
     bind_existing_data_workspace,
     installed_data_update_binding,
 )
+from alphalattice.control.product_host.research_authoring import feature_activations
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
@@ -92,6 +96,7 @@ from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildStatus,
 )
 from alphalattice.foundation.feature_engine.runtime import file_lists, strategy_training
+from alphalattice.foundation.feature_engine.runtime import strategy_days as days_read
 from alphalattice.foundation.feature_engine.runtime.service import FeatureFoundationService
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     closed_sessions,
@@ -99,11 +104,13 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     strategy_days,
 )
 from alphalattice.foundation.feature_engine.runtime.strategy_training import past_days
+from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.sources.membership import (
     membership_events_for_transition,
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
 from alphalattice.investment.portfolio_strategy_lab.application import (
     decision_updates,
     strategy_trial,
@@ -134,6 +141,7 @@ from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
 from tests._support.identity_fixtures import fixture_digest
 from tests._support.started_files import identities_read_no_source
 from tests.integration.composition.test_strategy_judge_task import InThisProcess
+from tests.integration.market_data_ops.runtime.test_asked_names import PROFILE, Source
 from tests.portfolio_strategy_lab.local_web_support import admit_market_fixture
 from tests.pytest_environment import closure_on_log
 from tests.researcher_methodology_surface.real_workspace import SYMBOLS
@@ -822,10 +830,13 @@ LARGEST = SOURCE.replace(b"us-current-index-research", b"largest: 4")
 
 def _answers_of(app: Any, strategy: str) -> list[dict[str, Any]]:
     """What a file's update sealed for each day, oldest first."""
-    task = _run(app, strategy)
+    return _sealed_for(app, _run(app, strategy).task_id)
+
+
+def _sealed_for(app: Any, update: UUID) -> list[dict[str, Any]]:
+    task = _task(app, update)
     assert task.lifecycle is TaskLifecycle.SUCCEEDED, task.failure_code
-    days = app.readback(task.task_id)["history"]
-    return [day["pending_proposal"]["input"] for day in days]
+    return [day["pending_proposal"]["input"] for day in app.readback(update)["history"]]
 
 
 @pytest.mark.proves("product_host.a_file_runs_each_day_on_the_list_it_names")
@@ -866,6 +877,79 @@ def test_two_files_on_two_lists_are_asked_from_one_read_of_a_day(
     assert not [answer for answer in own if "judged_on" in answer]
     assert [answer["known_us"] for answer in own] == [answer["known_us"] for answer in largest]
     assert own[-1]["day_hash"] != largest[-1]["day_hash"]
+
+
+@pytest.mark.proves("product_host.a_file_runs_each_day_on_the_list_it_names")
+@pytest.mark.parametrize("first", [STRATEGY, "with-a-fund"], ids=("own-list", "written-list"))
+def test_a_name_the_store_learned_after_a_day_was_read_stops_no_file(
+    quick: Callable[..., Daily], monkeypatch: pytest.MonkeyPatch, first: str
+) -> None:
+    """Days read before the store knew a fund one file names are read for that file as known now,
+    for the other as known then; each book is told of over its own list, as its file read it."""
+    here = quick(SOURCE)
+    line = ", ".join((*SYMBOLS[:3], "VTI")).encode()
+    here.beside("with-a-fund", SOURCE.replace(b"us-current-index-research", b"names: " + line))
+    with _host(here) as session:
+        then = world_reads.cutoff(_machine())
+        AskedNames(here.workspace, PROFILE).fetch(
+            ("VTI",), Source(), through=FRIDAY, observed_at=_machine()
+        )
+        built = days_read.builds
+        monkeypatch.setattr(
+            *(days_read, "builds"),
+            lambda *of, **more: (made := built(*of, **more))._replace(published=made.began),
+        )
+        monkeypatch.setattr(
+            *(days_read, "moments"),
+            lambda _, days, *, now_us, lived, **_more: {
+                day: (lived.get(day, min(now_us, then)), True) for day in days
+            },
+        )
+        app = here.open(session)
+        order = sorted((STRATEGY, "with-a-fund"), key=lambda name: name != first)
+        tasks = {name: _run(app, name).task_id for name in order}
+        answers = {name: _sealed_for(app, task) for name, task in tasks.items()}
+        held = ASKED + AskedNames(here.workspace, PROFILE).listing_id("VTI")
+        of, catalog = (
+            read_list(f"names: {line.decode()}"),
+            workspace_feature_catalog(here.workspace),
+        )
+        assert of is not None
+        for name, days in answers.items():
+            for answer, day in zip(days, (THURSDAY, FRIDAY), strict=True):
+                asked = {"now_us": answer["known_us"], "lived": {}}
+                named = (
+                    None
+                    if name == STRATEGY
+                    else named_list(*(here.workspace, of, (day,)), **asked, across=True)
+                )
+                (read,) = strategy_days(here.workspace, catalog, (day,), **asked, on=named)
+                assert answer["day_hash"] == tagged_blake3(
+                    identity_blake3(read.table.message(0, {}))
+                )
+                assert (read.revisions.known_us == then) is (name == STRATEGY)
+                assert (held in read.listings) is (name != STRATEGY)
+            # Friday's, the last read above, is what the book is told on
+            body = app.readback(tasks[name])
+            published = PortfolioUpdatePublication.model_validate(body["publication"])
+            listed, known_us = list_of_book(here.workspace, body, published, FRIDAY)
+            assert {*listed} == {*read.listings} and known_us == read.revisions.known_us
+            sectors, names = told_industries(here.workspace, body, FRIDAY.isoformat())
+            assert {*names} == {*read.listings} and {*sectors} >= {*body["listing_labels"]}
+            made_with = factors_of_book(app, body)
+            assert made_with == catalog.binding.catalog_hash
+            with_its_own = (FRIDAY, listed, known_us, made_with)
+            ranks = day_ranks(SimpleNamespace(workspace_session=here), *with_its_own)
+            assert {*ranks.listings} == {*read.listings}
+            monkeypatch.setattr(  # a factor turned on since is no part of that day
+                *(feature_activations, "workspace_feature_catalog"),
+                Mock(side_effect=AssertionError("today's factors")),
+            )
+            again = day_ranks(SimpleNamespace(workspace_session=here), *with_its_own)
+            assert again.factors == ranks.factors == catalog.factor_ids
+            np.testing.assert_array_equal(again.ranks, ranks.ranks)
+            elsewhere = listed_elsewhere(here.workspace, listed)
+            assert elsewhere == ({} if name == STRATEGY else {held: "VTI"})
 
 
 @pytest.mark.proves("product_host.a_file_runs_each_day_on_the_list_it_names")

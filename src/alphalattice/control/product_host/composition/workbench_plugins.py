@@ -232,6 +232,7 @@ def _strategies(
     lost += unread
     for one, card in zip(held, strategy_page(held, language)["strategies"], strict=True):
         on = one.state == "in_use"
+        judged = card["judged"]
         asks = ("lately", "beats", "stop") if on else ("test", "start")
         yield {
             "id": one.key,
@@ -239,8 +240,8 @@ def _strategies(
             "says": card["said"],
             "state": one.state,
             "on": on,
-            "judged": card["judged"]["kind"],
-            "at": card["judged"]["to"],
+            "judged": judged.get("word") or judged["kind"],
+            "at": judged["to"],
             **({"package": one.package} if _turns(operations, one, lost) else {}),
             **_of("strategy", language, card["name"], *asks),
         }

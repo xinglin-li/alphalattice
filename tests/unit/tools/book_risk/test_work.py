@@ -17,6 +17,7 @@ from alphalattice.investment.risk_research.surfaces.decomposition import (
 from alphalattice.protocols.plugin_contract.readers import (
     BookDay,
     DayRanks,
+    FundDays,
     NotHeld,
     PriceHistory,
     StudyRecord,
@@ -88,6 +89,8 @@ def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> No
         formation=session,
         entry=date(2026, 1, 6),
         listings=tuple("ABCD"),
+        listed=tuple("BCDF"),
+        known_us=7,
         weights=weights,
         names=names,
         sectors=sectors,
@@ -96,10 +99,15 @@ def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> No
         model=model,
         variances=np.diag(whole),
         study_task=None,
+        decided=date(2026, 1, 7),
+        factors="made with",
     )
 
+    ranked = []
+
     def nothing(code):
-        def read(*_asked):
+        def read(*of):
+            ranked.extend([of] if code == "no.ranks" else [])
             raise NotHeld(code)
 
         return read
@@ -107,7 +115,7 @@ def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> No
     def answered(one, price_history):
         return work.answer(
             task_id=UUID(int=1),
-            book_day=lambda _task: one,
+            book_day=lambda _task, _publication: one,
             price_history=price_history,
             day_ranks=nothing("no.ranks"),
             study_record=nothing("no.study"),
@@ -121,6 +129,9 @@ def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> No
 
     said = answered(book, unpriced)
     assert len(asked) == 1  # three parts go without them, for one read
+    # over the book's own list, by its own factors, on the day it was chosen at its own moment:
+    # the model may stand at an earlier day
+    assert ranked == [(date(2026, 1, 7), tuple("BCDF"), 7, "made with")]
 
     assert said["volatility_annualized"] == pytest.approx((variance * 252) ** 0.5)
     assert (said["risk_as_of"], said["positions_for"]) == ("2026-01-05", "2026-01-06")
@@ -221,6 +232,11 @@ def test_a_book_beside_the_index_holds_its_cash_and_skips_a_day_without_a_price(
     assert told["beta"] == pytest.approx(1.0)
     with pytest.raises(NotHeld, match=r"book_risk\.prices_too_few"):
         work.beside_index(PriceHistory(days, worth, np.ones(60)), ours)
+    closed = index.copy()
+    closed[9] = np.nan  # its exchange was closed on a day the book's own was open
+    assert work.beside_index(PriceHistory(days, worth, closed), ours)["beta"] == pytest.approx(1.0)
+    with pytest.raises(NotHeld, match=r"book_risk\.index_prices_not_held"):
+        work.beside_index(PriceHistory(days, worth, np.full(60, np.nan)), ours)
 
     first = np.datetime64("2026-01-01")
     calendar = first + np.arange(255)
@@ -323,6 +339,45 @@ def test_a_past_fall_is_told_with_todays_holdings_bought_at_its_high() -> None:
     assert (second["from"], second["to"]) == ("2026-03-09", "2026-03-10")
     assert second["book"] == pytest.approx(0.6 * -0.25 + 0.2 * -0.5)
     assert second["without_a_price"] == []
+
+    # a session the index's own exchange was closed on is no fall of it, nor the end of one
+    apart = PriceHistory(
+        (*days[:4], date(2026, 3, 20), *days[4:]),
+        np.insert(prices.worth, 4, prices.worth[3], axis=0),
+        np.insert(index, 4, np.nan),
+    )
+    again = work.past_falls(apart, np.array([0.6, 0.2]), ["Old", "Young"])
+    assert [(one["from"], one["to"], one["index"]) for one in again] == [
+        (one["from"], one["to"], one["index"]) for one in told
+    ]
+    assert again[0]["path"]["index"] == [0.0, 0.0, -0.2]
+
+
+@pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")
+def test_a_fall_of_the_index_is_its_own_beside_a_list_of_another_exchange() -> None:
+    """The index stood highest on a day the second list's exchange was closed. Both lists meet the
+    same fall; the second is told beside it from the session before, which says so."""
+    days = tuple(date(2026, 3, day) for day in (2, 3, 4, 5, 6, 9, 10))
+    index = np.array([1.0, 1.1, 1.05, 1.2, 0.9, 1.0, 1.1])
+    fund = FundDays(days, index)
+    at_home = PriceHistory(days, np.ones((7, 1)), index, fund=fund)
+    (home,) = work.past_falls(at_home, np.ones(1), ["Home"])
+    assert (home["from"], home["to"]) == ("2026-03-05", "2026-03-06")
+    assert home["index"] == pytest.approx(-0.25)
+    assert not {"index_fall", "index_over"} & {*home}
+
+    open_too = [0, 1, 2, 4, 5, 6]
+    away = PriceHistory(
+        tuple(days[at] for at in open_too), np.ones((6, 1)), index[open_too], fund=fund
+    )
+    (told,) = work.past_falls(away, np.ones(1), ["Away"])
+    assert told["index_fall"] == {
+        "from": "2026-03-05",
+        "to": "2026-03-06",
+        "came": pytest.approx(-0.25),
+    }
+    assert (told["from"], told["to"]) == ("2026-03-04", "2026-03-06")
+    assert told["index"] == pytest.approx(0.9 / 1.05 - 1.0)
 
 
 @pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")

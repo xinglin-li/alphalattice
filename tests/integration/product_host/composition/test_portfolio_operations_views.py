@@ -97,6 +97,7 @@ def _asked(
     web=False,
     at_work=(),
     refused=(),
+    publication=None,
 ):
     """Ask for a day over what History lists; the first screen is its book's. `begun` names the
     updates whose review road was approved, `at_work` the accounts that run, the one that has run
@@ -116,7 +117,7 @@ def _asked(
     read = []
 
     def published_floor(_store, task, _hash):
-        read.append(task)
+        read.append((task, _hash))
         return task
 
     monkeypatch.setattr(committee, "published_floor", published_floor)
@@ -145,6 +146,7 @@ def _asked(
         ),
         _first_screen=lambda entry, standing, review, _language, _now, floor: {
             "floor": floor(*entry["book"].values()),
+            "selector": entry["book"],
             "earlier_update": None,
             "owed": owed,
             "waits": "an update brings it",
@@ -156,10 +158,13 @@ def _asked(
         },
     )
     if web:
-        host.today = lambda day, language, book, update: PortfolioOperationsViews.today(
-            host, day, language, book, update
+        host.today = lambda day, language, **asked: PortfolioOperationsViews.today(
+            host, day, language, **asked
         )
-        answer = read_workbench_today(host, {"date": [day]} if day else {})
+        fields = {"date": [day]} if day else {}
+        if publication is not None:
+            fields |= {"update": [update], "update_publication_hash": [publication]}
+        answer = read_workbench_today(host, fields)
     else:
         answer = PortfolioOperationsViews.today(host, day, "en", of, update)
     assert asked == [None], "History is asked once, for every entry"
@@ -523,6 +528,26 @@ def test_a_day_says_whether_it_is_the_one_an_unnamed_ask_answers(
         assert answer["said"] == "The positions of Dec 14 are in another update"
         return
     assert (answer["book"], answer["latest"]) == (shown, latest)
+
+
+@pytest.mark.proves("product_host.today_is_the_latest_delivered_day")
+def test_a_link_to_an_intermediate_publication_opens_its_own_day(monkeypatch):
+    """One Task brought two publications; its hash selects the intermediate despite the date."""
+    task = str(UUID(int=12))
+    first, final = fixture_digest("intermediate day"), fixture_digest("final day")
+    entries = [
+        _book(task, TUE) | {"book": {"update_task_id": task, "update_publication_hash": final}},
+        _book(task, MON, final=False)
+        | {"book": {"update_task_id": task, "update_publication_hash": first}},
+    ]
+    shown = _asked(
+        entries, [first, final], [], TUE, monkeypatch, update=task, web=True, publication=first
+    )
+    assert (shown["date"], shown["earlier_update"], shown["latest"]) == (MON, task, False)
+    assert shown["selector"]["update_publication_hash"] == first
+    assert shown["days"] == [TUE, MON]
+    with pytest.raises(ValueError, match=r"portfolio_update\.publication_not_bound_to_task"):
+        _asked(entries, [], [], TUE, monkeypatch, update=task, web=True, publication=HASH)
 
 
 @pytest.mark.proves("product_host.a_day_without_positions_says_why")

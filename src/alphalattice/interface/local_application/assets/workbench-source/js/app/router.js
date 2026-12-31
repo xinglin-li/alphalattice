@@ -42,7 +42,7 @@ function routeUrl(page, extra = {}) {
   if (typeof LiveTeam!=='undefined' && LiveTeam.pages?.has(page) && LiveTeam.routeContext)Object.assign(context,{...LiveTeam.routeContext(),...context}); // the reader's retained session/actor/exchange; explicit keys win
   if (page==='compare')Object.assign(context,{compare: app.compareOther || '',...context}); // both members of a comparison travel together
   if (page === 'portfolio' && app.page === page && !Object.hasOwn(context, 'list')) context.list = here.get('list'); // another day of the list keeps its order
-  if (DATA_PAGES.has(page) && DATA_PAGES.has(app.page) && !Object.hasOwn(context,'book')) for (const key of ['strategy','performance','date','forward_update']) if (!Object.hasOwn(context,key) && here.get(key)) context[key]=here.get(key); // the book's day is the group's
+  if (DATA_PAGES.has(page) && DATA_PAGES.has(app.page) && !Object.hasOwn(context,'book')) for (const key of ['strategy','performance','date','forward_update','update_publication_hash']) if (!Object.hasOwn(context,key) && here.get(key)) context[key]=here.get(key); // the book's day is the group's
   if (SHOWN_REVIEW.includes(page) && !context.desk) Object.assign(context, OFF_DESK);
   // A cleared value leaves the address rather than lingering as an empty key (the rule below,
   // for links as for rewrites): a copied address stays readable, and the way up to a page's
@@ -152,7 +152,7 @@ const REVIEW_OBJECT = {kind: 'review', ids: ['review_publication', 'review_selec
 // the Reading page's own object is the packet it holds: its dock row and its way up are the chooser, the book stays
 const READING_OBJECT = {kind: 'review', ids: ['review_publication', 'review_selector'], clears: ['prepared_task', 'prepared_unit', 'view_entity_id', 'view_topic', 'view_last_days', 'review_item'], chooser: true};
 const STUDY_OBJECT = {kind: 'study', ids: ['study'], clears: ['study'], chooser: true};
-const BOOK_OBJECT = {kind: 'book', ids: ['book'], clears: ['book', 'strategy', 'compare', 'performance', 'date', 'forward_update'], chooser: true};
+const BOOK_OBJECT = {kind: 'book', ids: ['book'], clears: ['book', 'strategy', 'compare', 'performance', 'date', 'forward_update', 'update_publication_hash'], chooser: true};
 const GOAL_OBJECT = {kind: 'goal', ids: ['goal', 'case'], clears: ['goal', 'case'], chooser: true};
 const OBJECT_KEYS = {
   'tool-counts': {kind: 'tool', ids: ['card'], clears: ['card'], chooser: true}, // one tool's calls
@@ -180,6 +180,7 @@ function routeObject(q = hashParams()) {
  * pushed choices and pending reads use this same grammar, including the object's context. */
 function readingKeys(page) {
   const keys = ['input', 'session', 'task', 'reference', 'team', 'actor', 'event', 'committee', 'committee_point', ...(OBJECT_KEYS[page]?.clears || [])];
+  keys.push('update_publication_hash');
   if (page === 'lab') keys.push('plan', 'origin', 'draft_source', 'research_input', 'input_binding', 'experiment_kind');
   if (['evidence', 'evidence-stream', 'evidence-reading', 'report', 'handoff'].includes(page)) keys.push('book', 'prepared_task', 'prepared_unit', 'work', 'desk', 'reach');
   return [...new Set(keys)];

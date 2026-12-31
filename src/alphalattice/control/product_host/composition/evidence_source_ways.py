@@ -243,10 +243,10 @@ def _ranked(workspace: Path, book: SealedBook | None, *, authored: bool) -> list
     A holding counts when the workspace's universe carries it and, where an acquisition already
     holds the SEC issuer registry, the registry names it (BRK.B is not BRK-B).
     """
-    from alphalattice.control.product_host.composition.portfolio_result_context import (
-        universe_listing_ids,
-    )
     from alphalattice.oversight.chief_risk_officer.decision.book_evidence import holding_weights
+
+    # The symbols are read only where an install is offered.
+    from .portfolio_result_context import listing_symbols  # lazy: on use
 
     if authored:
         return "authored"
@@ -256,7 +256,7 @@ def _ranked(workspace: Path, book: SealedBook | None, *, authored: bool) -> list
         ranking = open_trial_ranking(workspace)
         return "no_book" if ranking is None else [row.symbol for row in ranking.reviewed]
     try:
-        symbols = {listing: symbol for symbol, listing in universe_listing_ids(workspace).items()}
+        symbols = listing_symbols(workspace)
     except (ValueError, OSError):
         return "no_universe"
     registered = _registered(workspace)

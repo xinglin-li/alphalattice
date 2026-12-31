@@ -17,7 +17,7 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol
 
 from alphalattice.control.product_host.composition.plain_refusals import refused
-from alphalattice.control.product_host.research_authoring.factor_inputs import PROFILE
+from alphalattice.control.product_host.strategies.strategy_sources import trained_sectors
 from alphalattice.foundation.data_layer.history_runtime import opened_log
 from alphalattice.foundation.data_layer.owner_limits import (
     LIMITS,
@@ -31,7 +31,8 @@ from alphalattice.foundation.data_layer.owner_limits import (
     percent,
     standing,
 )
-from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.feature_engine.runtime.strategy_days import sectors_over
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.issuers import listing_issuers
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
@@ -116,7 +117,8 @@ def day_rules(
     """What a strategy's `day` is held to under what its plan bound; None with no limit.
 
     Args:
-        market: The workspace's market, whose Sectors are read.
+        market: The workspace's market, which says the Sectors of the names the strategy's own
+            record does not hold.
         bound: The owner's settings, as the plan has them.
         running: The strategy's book.
         history: Its publications before the day, oldest first.
@@ -128,7 +130,7 @@ def day_rules(
         return None
     sectors: Mapping[str, str] = {}
     if limits.largest_sector is not None:
-        sectors = _sectors(market, running.ordered_listing_ids, day)
+        sectors = _sectors(market, running, day)
     issuers = (
         listing_issuers(running.ordered_listing_ids) if limits.largest_name is not None else {}
     )
@@ -141,17 +143,14 @@ def day_rules(
     )
 
 
-def _sectors(
-    market: MarketDataRepository, listings: tuple[str, ...], day: date
-) -> Mapping[str, str]:
-    """The Sector each of `listings` was in on `day`, without those nobody knows one of."""
-    manifest = market.current_quality_filtered_research_manifest(market_profile_id=PROFILE)
-    if manifest is None:
-        return {}
-    feature = FeatureStateRepository(market.database, market_data=market)
-    history = feature.sector_history(manifest, listing_ids=listings)
-    known = {} if history is None else history.at(day)
-    return {listing: known[listing] for listing in listings if listing in known}
+def _sectors(market: MarketDataRepository, running: RunningBook, day: date) -> Mapping[str, str]:
+    """The Sector each name of a strategy's book was in on `day`, without those nobody knows one
+    of: as the strategy's own record says it, and where that names none, or is no longer kept, as
+    last said of the company."""
+    workspace, listings = market.database.workspace, running.ordered_listing_ids
+    said = sectors_over(workspace, listings, known_us=world_reads.LATEST).at(day)
+    known = {**said, **trained_sectors(workspace, running, day)}
+    return {listing: known[listing] for listing in listings if known.get(listing)}
 
 
 def _fall(

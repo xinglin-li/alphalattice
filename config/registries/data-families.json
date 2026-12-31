@@ -3082,6 +3082,7 @@
         "data_layer.backup:generation_reads",
         "data_layer.backup:before_the_move",
         "data_layer.backup:return_backup_tail",
+        "data_layer.backup:written_since",
         "data_layer.backup:last_event",
         "market_data_ops.storage.world_backup:encode",
         "product_host.storage.backup:WorkspaceBackups",

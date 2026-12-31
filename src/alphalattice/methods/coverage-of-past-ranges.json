@@ -3,7 +3,7 @@
  "version": 1,
  "name": {
   "en": "Historical coverage of forecast ranges",
-  "zh": "预测区间的历史命中率"
+  "zh": "预测区间的历史覆盖率"
  },
  "question": {
   "en": "How often did returns fall within the forecast range?",

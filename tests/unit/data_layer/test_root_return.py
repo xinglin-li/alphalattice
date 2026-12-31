@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from alphalattice.foundation.data_layer import root_return
+from alphalattice.foundation.data_layer.backup import first_write
 from alphalattice.foundation.data_layer.root_return import RootReturnError
 from alphalattice.kernel.files import ReplaceBlocked
 from alphalattice.kernel.storage import hold, host_lease_path, return_lock, returns, write_return
@@ -104,6 +105,29 @@ def test_the_answer_says_where_the_note_is_while_its_folder_has_none(cut: Path) 
     kept.unlink()
     answer = root_return._answer(cut, record)
     assert "note_kept_in" not in answer and answer["set_aside"] == str(cut.with_name("data-aside"))
+
+
+UPGRADE = [("upgrade.progress", "ws", "started"), ("upgrade.progress", "ws", "completed")]
+SWEEP = [("task.requested", "t", "study_verification_sweep"), ("task.saved", "t", None)]
+
+
+@pytest.mark.parametrize(
+    ("events", "first"),
+    [
+        pytest.param([("goal.set", "g", None)], None, id="no upgrade begun since"),
+        pytest.param([*UPGRADE, ("cli.call", None, None), *SWEEP], None, id="started and read"),
+        pytest.param([UPGRADE[0], ("goal.set", "g", None), UPGRADE[1]], None, id="moved by it"),
+        pytest.param([*UPGRADE, *SWEEP, ("goal.set", "g", None)], 5, id="a goal"),
+        pytest.param([*UPGRADE, ("task.saved", "resumed", None)], 3, id="a Task that went on"),
+        pytest.param([*UPGRADE, ("of.a.later.release", "x", None)], 3, id="a kind not known"),
+    ],
+)
+def test_the_way_back_ends_at_the_later_releases_first_write(
+    events: list[tuple[str, str, str | None]], first: int | None
+) -> None:
+    """A start, a read and what an upgrade moves are none."""
+    told = [(name, whose, word, word, nth) for nth, (name, whose, word) in enumerate(events, 1)]
+    assert first_write(told) == first
 
 
 def test_two_folders_set_aside_in_one_second_have_names_of_their_own(tmp_path: Path) -> None:

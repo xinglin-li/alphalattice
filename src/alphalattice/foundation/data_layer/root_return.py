@@ -4,6 +4,11 @@ An upgrade leaves each workspace's own tables where the earlier release had them
 root goes back. It returns to its own path, where every workspace of it looks; the one that stands
 there is set aside whole under a name beside it, and nothing of it is removed.
 
+A workspace's own files and the data root name each other's rows, and the return moves only the
+root. So it is there until the later release first writes, and refused by name from then on
+(`written_since`): a daily update kept in the workspace alone would leave it ahead of the root, and
+the earlier release could not run that day again.
+
 One return at a time has the root, from before its Host is stopped until the restored root stands:
 
 - its lock beside the root, for which a start that makes a root waits;
@@ -35,6 +40,7 @@ from alphalattice.foundation.data_layer.backup import (
     return_backup_tail,
     staged_data_root,
     staging_beside,
+    written_since,
 )
 from alphalattice.foundation.data_layer.log import await_workers
 from alphalattice.foundation.data_layer.programs_using import programs_using
@@ -61,13 +67,20 @@ class RootReturnError(ValueError):
     """A data root's return refused, its code naming why."""
 
     def __init__(
-        self, code: str, *, original: Path | None = None, in_use_by: tuple[str, ...] = ()
+        self,
+        code: str,
+        *,
+        original: Path | None = None,
+        in_use_by: tuple[str, ...] = (),
+        written: dict[str, str] | None = None,
     ) -> None:
-        """Keep the refusal code, the observed location of the prior root when it is known, and
-        the programs that use files of the folder that could not be moved, where that is told."""
+        """Keep the refusal code, the observed location of the prior root when it is known, the
+        programs that use files of the folder that could not be moved, where that is told, and
+        when the later release first wrote, with the backup that stays."""
         super().__init__(code)
         self.original = original
         self.in_use_by = in_use_by
+        self.written = written
 
 
 def return_data_root(
@@ -97,9 +110,9 @@ def return_data_root(
         `DATA_ROOT_RETURNED` with the folder the other one is in.
 
     Raises:
-        RootReturnError: There is no such backup, it is another data root's, the yes is missing or
-            to another, the data root's own log does not read, a program still holds the root, or
-            another return of it runs.
+        RootReturnError: There is no such backup, it is another data root's, the later release has
+            written since the upgrade, the yes is missing or to another, the data root's own log
+            does not read, a program still holds the root, or another return of it runs.
         DataError: The backup does not verify, as `staged_data_root` raises.
     """
     root = root.resolve()
@@ -160,14 +173,33 @@ def _chosen(
     if tail is None:
         raise RootReturnError("data_root_return.other_root")
     seq, at = tail
+    if live is not None:
+        _unwritten(live, seq, generation)
     return generation, {
         "data_root": str(root),
         "backup": str(generation),
-        "backup_until": (datetime.fromtimestamp(0, UTC) + timedelta(microseconds=at)).isoformat(
-            timespec="seconds"
-        ),
+        "backup_until": _told_time(at),
         "entries_since": live_seq - seq if live is not None else 0,
     }
+
+
+def _told_time(micros: int) -> str:
+    return (datetime.fromtimestamp(0, UTC) + timedelta(microseconds=micros)).isoformat(
+        timespec="seconds"
+    )
+
+
+def _unwritten(log: Path, tail: int, generation: Path) -> None:
+    """Refuse a return past the later release's first write, by its time and the kept backup."""
+    try:
+        first = written_since(log, tail)
+    except sqlite3.Error as error:
+        raise RootReturnError("data_root_return.failed") from error
+    if first is not None:
+        raise RootReturnError(
+            "data_root_return.written_since",
+            written={"since": _told_time(first), "backup": str(generation)},
+        )
 
 
 def _plan(root: Path, generation: Path, told: dict[str, Any]) -> dict[str, Any]:
@@ -236,6 +268,8 @@ def _return(
                 record |= {"step": "SWITCH", "identity": identity, "stands_at": _last(staged)}
                 if _last(root) != was:
                     raise RootReturnError("data_root_return.still_running")
+                if (root / LOG).is_file():  # what was written between the question and the stop
+                    _unwritten(root / LOG, backup_seq, generation)
                 _switch(root, record, let_go)
     except BaseException as error:
         pending = read_return(root)

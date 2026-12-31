@@ -55,7 +55,15 @@ later updates reuse that work. Your earlier goals, reports and research stay in 
 ## Return to an earlier release
 
 The first workspace you upgrade to 0.3.4 moves its lists, prices and records into the data folder.
-From then on earlier releases refuse that data folder. Two things make the way back:
+From then on earlier releases refuse that data folder.
+
+**You can return only until 0.3.4 first writes to a workspace:** a daily update, a goal, a judged
+strategy or prices it fetched. Starting it, reading its pages and asking about what is already
+there do not count. After that first write the return is refused and nothing changes: 0.3.3.1 could
+not go on from a workspace that is ahead of its data folder. So look around in 0.3.4 first, and
+decide before you ask it to work.
+
+Two things make the way back:
 
 - The upgrade writes a backup of the whole data folder before it moves anything. The plan you
   approve names it, and later backups never replace it.
@@ -94,10 +102,10 @@ data back.
 Know these before you say yes:
 
 - Every workspace that uses the data folder goes back with it.
-- What was recorded after the upgrade stays only in the folder that was set aside. It is not
-  deleted, and you remove it yourself when you no longer need it.
-- Tasks run after the upgrade stay in the workspace's task list, though the earlier release may not
-  open their results.
+- The folder that was set aside is not deleted, and you remove it yourself when you no longer need
+  it.
+- If the return is refused because 0.3.4 has written, go on with 0.3.4. The answer says when it
+  first wrote and where the backup from before the upgrade is kept.
 - Use this backup of the data folder, not a workspace backup. A workspace backup made during the
   upgrade is for 0.3.4 and later.
 

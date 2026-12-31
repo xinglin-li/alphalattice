@@ -29,6 +29,29 @@ const agentOf=markup=>words(partOf(markup,'agent').replace(/^[^>]*>/,'').replace
 const HELD='#page=portfolio',REBALANCE='#page=portfolio&list=changes';
 
 run('workbench_today',async()=>{
+  await check('an Evidence link keeps the exact publication through Today, Book Risk and Holdings',async()=>{
+    const selector={...RAN.selector,update_publication_hash:'intermediate-hash'};
+    const r=reader({hash:'#'+new URLSearchParams({page:'evidence',review_selector:JSON.stringify(selector)})});
+    const address=page=>new URLSearchParams(vm.runInContext(`Window.entryUrlOf('${page}')`,r.c).slice(1));
+    const today=address('overview'),holdings=address('portfolio');
+    for(const page of ['overview','risk-analysis','portfolio']){
+      const link=address(page);
+      assert.equal(link.get('forward_update'),selector.update_task_id);
+      assert.equal(link.get('update_publication_hash'),selector.update_publication_hash);
+    }
+    r.c.location.hash='#'+today;r.p.readRoute();
+    assert.equal(address('risk-analysis').get('update_publication_hash'),selector.update_publication_hash);
+    await r.press('today-day','2026-12-22');
+    assert.equal(q(r.c).get('update_publication_hash'),null);
+    const held=reader({hash:'#'+holdings,day:{...RAN,selector,file:true}});
+    const asked=[], read=held.p.Data.read;
+    held.p.Data.read=async url=>{asked.push(url);return read(url);};
+    await held.open();
+    const cards=asked.filter(url=>url.startsWith('/api/workbench/companies?')).map(url=>new URLSearchParams(url.split('?')[1]));
+    assert.ok(cards.length && cards.every(query=>query.get('update')===selector.update_task_id && query.get('update_publication_hash')===selector.update_publication_hash));
+    await held.press('holdings-day','ran:2026-12-22');
+    assert.deepEqual([q(held.c).get('date'),q(held.c).get('forward_update'),q(held.c).get('update_publication_hash')],['2026-12-22',null,null]);
+  });
   await check('the overview leads with the strategy\'s line beside the index: the last day\'s return, and how the line was judged over which days',async()=>{
     const r=reader(),markup=await r.open(),lead=r.card(markup,'strategy');
     assert.ok(words(markup).startsWith('Trend Rebound All Since launch Open strategy +0.8% on 12-22 \u00b7 S&P 500 \u22120.6%'),words(markup));
@@ -196,6 +219,7 @@ run('workbench_today',async()=>{
   await check('a company opens on what it weighs and came to, its price beside the index, why it is held, each time it was held, its industry, its filings and its review; what it is stands beside them',async()=>{
     const r=opened(),markup=await r.show(),[url]=r.asked.filter(one=>one.startsWith('/api/workbench/company')),query=new URLSearchParams(url.split('?')[1]);
     assert.deepEqual([query.get('company'),query.get('date'),query.get('book'),query.get('language')],['ADI','2026-12-23',BOOK,'en']);
+    assert.deepEqual([query.get('update'),query.get('update_publication_hash')],[RAN.selector.update_task_id,RAN.selector.update_publication_hash]);
     assert.equal(r.strip(),'Weight 1.45% \u22120.50% Share of risk 2.1% Past year +22.7% S&P 14.7% Held for 3 days Since entry \u22122.4% from Dec 21');
     assert.deepEqual(r.heads(),['Price','Reason held When chosen Now','Each time it was held 2','Risk','Industry peers','Filings 3','Review 2']);
     const nodes=markupNodes(markup),ends=nodes.filter(n=>n.tag==='small'&&hasClass(n,'plot-ended')).length;assert.equal(ends,2);assert.ok(r.part('Price').includes('ADI +1.5%')&&r.part('Price').includes('S&P 500 +1.0%'),'both from the same close to the last: '+r.part('Price'));assert.ok(r.part('Price').startsWith('+0.5% Excess over S&P 500'),r.part('Price'));
@@ -210,10 +234,10 @@ run('workbench_today',async()=>{
     assert.equal(r.part('Review'),'Role View Key point Reviewer objects The tax case is not priced Risk analyst has reservations \u2013','each reviewer\'s own stance, the objections first, and none of the answers under one');
     assert.equal(r.about(),'Company and position Ticker ADI Industry Technology Entered on 2026-12-21 Annual volatility 31% Rank by weight 2 / 5');
   });
-  await check('its price and the index are drawn over the days that have both, and alone where the index has none',async()=>{
+  await check('its price is drawn on every day it has one, from a day the index has one too, and alone where the index has none',async()=>{
     const drawn=async more=>{const r=opened({'/api/workbench/company':{...COMPANY,...more}});await r.show();return [r.part('Price'),/class="plot-line is-ours[^"]*" d="([^"]*)"/.exec(r.at())[1].split('L').length];};
     const [waits,four]=await drawn({close:[100,102,104,103,null]});assert.ok(waits.includes('ADI +3.0%')&&waits.includes('S&P 500 0.0%'),waits);assert.equal(four,4);
-    const [gap,three]=await drawn({close:[null,102,104,103,null],index:{name:'S&P 500',close:[500,505,null,510,505]}});assert.ok(gap.includes('ADI +1.0%')&&gap.includes('S&P 500 +1.0%'),gap);assert.equal(three,2);
+    const [gap,three]=await drawn({close:[null,102,104,103,null],index:{name:'S&P 500',close:[500,505,null,510,505]}});assert.ok(gap.includes('ADI +1.0%')&&gap.includes('S&P 500 +1.0%'),gap);assert.equal(three,3,'a day the index\'s exchange was closed on is still a day of its own');
     const {index,...lone}=COMPANY,[alone,five]=await drawn({...lone,index:undefined});assert.ok(alone.startsWith('+1.5% Return')&&alone.includes('ADI +1.5%')&&!alone.includes('S&P'),alone);assert.equal(five,5);
   });
   await check('a company let go says why it went, and a time whose prices are not in has its row and no bar',async()=>{
@@ -407,6 +431,11 @@ run('workbench_today',async()=>{
   await check('a company of the example stands at month ends, and the page says so',async()=>{
     const days=['2026-10-30','2026-11-30','2026-12-23'],grown={...COMPANY,grain:'month',days,close:[100,104,107.5],index:{...COMPANY.index,close:[100,101,102.5]}},shown=words(await opened({'/api/workbench/company':grown}).show());
     assert.ok(shown.includes('Month-end values')&&shown.includes('+7.5%'),shown.slice(0,600));
+  });
+  await check('a company\'s line runs to its own last day where the index\'s exchange was closed, and what it is ahead by says over which days',async()=>{
+    const away={...COMPANY,index:{...COMPANY.index,close:[500,505,null,500,null]}},page=opened({'/api/workbench/company':away}),markup=await page.show(),shown=words(markup);
+    assert.ok(shown.includes('+3.0% '+reader().word('company_ahead_over',{index:'S&P 500',first:'2026-12-17',last:'2026-12-22'})),shown.slice(0,900));assert.ok(shown.includes('ADI +1.5%')&&shown.includes('S&P 500 0.0%'),shown.slice(0,900));
+    assert.ok(words(await opened({'/api/workbench/company':COMPANY}).show()).includes(reader().word('company_ahead',{index:'S&P 500'})+' '),'the same last day needs no dates');
   });
   await check('a company the entry before could not buy has a row of its own kind with the reason, is held on neither day, and opens',async()=>{
     const off={ticker:'KDP',name:'Keurig Dr Pepper',planned:'0.50%',since:'2026-12-22',reason:'Unpriced since 12-22',sector:'Consumer Defensive'};

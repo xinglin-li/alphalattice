@@ -3,8 +3,10 @@ holds and the record of the study it goes on from."""
 
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections.abc import Callable, Sequence
 from datetime import date
+from itertools import pairwise
 from math import ceil, sqrt
 from typing import Any, Final, NamedTuple
 from uuid import UUID
@@ -21,6 +23,7 @@ from alphalattice.investment.risk_research import front as risk_desk
 from alphalattice.protocols.plugin_contract.readers import (
     BookDay,
     DayRanks,
+    FundDays,
     NotHeld,
     PriceHistory,
     StudyRecord,
@@ -52,27 +55,35 @@ PRICED: Final = ("beside_index", "groups", "past_falls")
 YEAR: Final = YEAR_OF_SESSIONS
 MONTH: Final = 21
 HISTORY: Final = 2520
+WHY: Final = {
+    "book_risk.ranks_not_known": "The ranks of that day cannot be told: no record of the book's "
+    "own holds the moment it was made at or the factors it was made with, or those factors are no "
+    "longer kept here. Today's would be no answer of that day, so none are given."
+}
+"""What a part left out says of itself, by its reason."""
 
 
 def answer(
     *,
     task_id: UUID | str,
-    book_day: Callable[[UUID | str], BookDay],
+    book_day: Callable[[UUID | str, str | None], BookDay],
     price_history: Callable[[Sequence[str], date], PriceHistory],
-    day_ranks: Callable[[date], DayRanks],
+    day_ranks: Callable[[date, Sequence[str], int | None, str | None], DayRanks],
     study_record: Callable[[str | None], StudyRecord],
+    update_publication_hash: str | None = None,
 ) -> dict[str, object]:
     """The book's risk on its day. A part whose reader holds nothing, or too little, is left out
     and named in `not_held` with the code that says why.
 
     Args:
         task_id: The dated update whose positions are weighed.
+        update_publication_hash: The particular publication of that update to weigh.
         book_day: The Host's reader of that book beside its day's model.
         price_history: What a dollar in each listing came to.
-        day_ranks: Where each name of the list stood on each factor.
+        day_ranks: Where each name of the book's own list stood on each factor.
         study_record: What the study's model expected, and what came.
     """
-    book = book_day(task_id)
+    book = book_day(task_id, update_publication_hash)
     at = np.flatnonzero(book.weights)
     held, whole = _held(book, at), risk_desk.book_risk(book.model, book.weights)
     # every published position: those the model covers, then those it does not
@@ -80,7 +91,14 @@ def answer(
     weights = np.r_[held.weights, np.array([*book.uncovered.values()], dtype=np.float64)]
 
     parts: dict[str, Callable[[], dict[str, object]]] = {
-        "tilts": lambda: {"tilts": tilts(day_ranks(book.formation), held.listings, held.weights)},
+        "tilts": lambda: {
+            "tilts": tilts(
+                day_ranks(book.decided, book.listed, book.known_us, book.factors),
+                held.listings,
+                held.weights,
+            ),
+            **({} if book.decided == book.formation else {"tilts_as_of": book.decided.isoformat()}),
+        },
         "model_record": lambda: {"model_record": model_record(study_record(book.study_task))},
     }
     said: dict[str, object] = {}
@@ -106,7 +124,8 @@ def answer(
         try:
             said |= told()
         except NotHeld as error:
-            not_held.append({"part": part, "reason": str(error)})
+            words = {"in_words": said_of} if (said_of := WHY.get(str(error))) else {}
+            not_held.append({"part": part, "reason": str(error), **words})
     return {
         "status": "BOOK_RISK",
         "risk_as_of": book.formation.isoformat(),
@@ -286,21 +305,48 @@ def _direction_shares(daily: Array, weights: Array) -> dict[str, float | int] | 
 
 
 def beside_index(prices: PriceHistory, ours: Array) -> dict[str, object]:
-    """How the holdings moved beside the index over the last year, on each session one of them has
-    a price for."""
+    """How the holdings moved beside the index over the last year, from each session both have to
+    the next, and how far the index swung over its own sessions of that year.
+
+    Args:
+        prices: What a dollar in each listing, and in the index, came to.
+        ours: The holdings' return in each session of the last year.
+    """
+    if not np.isfinite(prices.index).any():
+        raise NotHeld("book_risk.index_prices_not_held")
     year = _last_year(prices)
-    index = prices.index[year][1:] / prices.index[year][:-1] - 1.0
-    both = np.isfinite(ours)
-    moved = beta(ours[both], index[both]) if both.sum() > MONTH else None
+    sessions, held = prices.sessions[year], prices.index[year]
+    shared = np.flatnonzero(np.isfinite(held))
+    spans = list(pairwise(shared.tolist()))
+    index = np.array([held[end] / held[start] - 1.0 for start, end in spans])
+    own = np.array(
+        [
+            # a session the index's exchange was closed on goes with the next both have
+            ours[start] if end == start + 1 else np.prod(1.0 + ours[start:end]) - 1.0
+            for start, end in spans
+        ]
+    )
+    both = np.isfinite(own)
+    moved = beta(own[both], index[both]) if both.sum() > MONTH else None
     if moved is None:
         raise NotHeld("book_risk.prices_too_few")
+    fund = _fund_of(prices)
+    alone = fund.worth[[day >= sessions[0] for day in fund.sessions]]
+    swings = alone[1:] / alone[:-1] - 1.0
     return {
-        "since": prices.sessions[year][0].isoformat(),
+        "since": sessions[shared[0]].isoformat(),
+        "through": sessions[shared[-1]].isoformat(),
         "beta": moved,
         "index_volatility_annualized": float(
-            np.std(index, ddof=1) * sqrt(TRADING_SESSIONS_PER_YEAR)
+            np.std(swings[np.isfinite(swings)], ddof=1) * sqrt(TRADING_SESSIONS_PER_YEAR)
         ),
     }
+
+
+def _fund_of(prices: PriceHistory) -> FundDays:
+    """The index on its own exchange's sessions; on those of the listings where nothing says which
+    its own are."""
+    return FundDays(prices.sessions, prices.index) if prices.fund is None else prices.fund
 
 
 def _together(prices: PriceHistory, held: Held, shares: Array) -> dict[str, object]:
@@ -443,14 +489,34 @@ def past_falls(
 ) -> list[dict[str, object]]:
     """Today's holdings bought at the start of each bad stretch and held to its end, oldest first:
     each fall of the index from a high by a tenth or more, and the holdings' own worst month of
-    the last year, which stands for a fall it shares days with.
+    the last year, which stands for a fall it shares days with. A fall is the index's own, by its
+    own exchange's sessions; it is told beside the holdings from the last session both had by its
+    high to the last by its low, and by its own days (`index_fall`) where those are others.
 
     Args:
         prices: What a dollar in each listing, and in the index, came to.
         weights: The holdings' weights, one for each of its columns; what is left of one is cash.
         names: Their names, in the same order.
     """
-    spans = [(*fall, "INDEX_FALL") for fall in _falls(prices.index)]
+    fund, own = _fund_of(prices), {}
+    had = np.flatnonzero(np.isfinite(fund.worth))
+    shared = np.flatnonzero(np.isfinite(prices.index))
+    both = [prices.sessions[at] for at in shared]
+    spans = []
+    for high, low in _falls(fund.worth[had]):
+        began, ended = (fund.sessions[had[at]] for at in (high, low))
+        start, end = (bisect_right(both, day) - 1 for day in (began, ended))
+        if end == start:  # the holdings' exchange was closed from its high through its low
+            end += 1
+        if start < 0 or end == len(both):
+            continue
+        spans.append((int(shared[start]), int(shared[end]), "INDEX_FALL"))
+        if (began, ended) != (both[start], both[end]):
+            own[spans[-1]] = {
+                "from": began.isoformat(),
+                "to": ended.isoformat(),
+                "came": float(fund.worth[had[low]] / fund.worth[had[high]] - 1.0),
+            }
     first = max(0, len(prices.sessions) - YEAR)
     month = [
         _held_through(prices.worth, weights, at, at + MONTH)[0]
@@ -461,8 +527,11 @@ def past_falls(
         spans = [each for each in spans if each[1] < start or each[0] > start + MONTH]
         spans.append((start, start + MONTH, "WORST_MONTH_OF_THE_YEAR"))
     told = []
+    known = _last_known(prices.index[:, None])[:, 0]
     for start, end, kind in sorted(spans):
         ours, priced = _held_through(prices.worth, weights, start, end)
+        over = _shared_ends(prices, fund, start, end)
+        index = None if over is None else known / known[over[0]]
         if np.isfinite(ours):
             told.append(
                 {
@@ -470,12 +539,14 @@ def past_falls(
                     "from": prices.sessions[start].isoformat(),
                     "to": prices.sessions[end].isoformat(),
                     "book": ours,
-                    "index": float(prices.index[end] / prices.index[start] - 1.0),
-                    "path": _path(prices, weights, start, end),
+                    "index": None if index is None else float(index[end] - 1.0),
+                    **_over(prices, over, (start, end)),
+                    **({"index_fall": fell} if (fell := own.get((start, end, kind))) else {}),
+                    "path": _path(prices, index, weights, start, end),
                     "without_a_price": [
                         {"name": name, "weight": float(weight)}
-                        for name, weight, known in zip(names, weights, priced, strict=True)
-                        if not known
+                        for name, weight, has in zip(names, weights, priced, strict=True)
+                        if not has
                     ],
                 }
             )
@@ -494,19 +565,55 @@ def _held_through(
     return ours, known
 
 
-def _path(prices: PriceHistory, weights: Array, start: int, end: int) -> dict[str, list[Any]]:
+def _shared_ends(
+    prices: PriceHistory, fund: FundDays, start: int, end: int
+) -> tuple[int, int] | None:
+    """The last session by each end of a stretch that the index has a price on too; None where
+    there is none, where both are one, and where a session of its own exchange since then is
+    without a price: a price that is missing is no closed exchange."""
+    found = []
+    for row in (start, end):
+        had = np.flatnonzero(np.isfinite(prices.index[: row + 1]))
+        if not len(had):
+            return None
+        last, day = prices.sessions[had[-1]], prices.sessions[row]
+        since = [last < one <= day for one in fund.sessions]
+        if not np.isfinite(fund.worth[since]).all():
+            return None
+        found.append(int(had[-1]))
+    return (found[0], found[1]) if found[0] < found[1] else None
+
+
+def _over(
+    prices: PriceHistory, over: tuple[int, int] | None, asked: tuple[int, int]
+) -> dict[str, object]:
+    """From when to when the index is told, where those are not the stretch's own days."""
+    if over is None or over == asked:
+        return {}
+    began, ended = (prices.sessions[at].isoformat() for at in over)
+    return {"index_over": {"from": began, "to": ended}}
+
+
+def _last_known(worth: Array) -> Array:
+    """Each column with a session it has no price on given its last one; NaN before its first."""
+    rows = np.where(np.isfinite(worth), np.arange(len(worth))[:, None], 0)
+    return np.take_along_axis(worth, np.maximum.accumulate(rows, axis=0), axis=0)
+
+
+def _path(
+    prices: PriceHistory, index: Array | None, weights: Array, start: int, end: int
+) -> dict[str, list[Any] | None]:
     """What the same names, and the index, had come to by each session of a stretch. A session a
-    name has no price on keeps its last one."""
+    name has no price on keeps its last one, as `index` does already; None for no index."""
     span = slice(start, end + 1)
     known = np.isfinite(prices.worth[start]) & np.isfinite(prices.worth[end])
     worth, held = prices.worth[span][:, known], weights[known]
-    rows = np.where(np.isfinite(worth), np.arange(len(worth))[:, None], 0)
-    whole = np.take_along_axis(worth, np.maximum.accumulate(rows, axis=0), axis=0)
+    whole = _last_known(worth)
     ours = (whole / whole[0] - 1.0) @ held / held.sum() * weights.sum()
     return {
         "sessions": [day.isoformat() for day in prices.sessions[span]],
         "book": ours.round(5).tolist(),
-        "index": (prices.index[span] / prices.index[start] - 1.0).round(5).tolist(),
+        "index": None if index is None else (index[span] - 1.0).round(5).tolist(),
     }
 
 

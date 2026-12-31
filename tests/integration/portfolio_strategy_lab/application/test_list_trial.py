@@ -36,6 +36,7 @@ from alphalattice.foundation.feature_engine.runtime import file_lists, past_rows
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     industries,
+    list_then,
     sessions_held,
     workspace_manifest,
 )
@@ -127,7 +128,9 @@ def an_industry(live: LocalPortfolioWebSession) -> tuple[str, int]:
     """The industry with the most of the workspace's names, and how many it has."""
     workspace = live.session.workspace
     known_us = world_reads.cutoff(utc_now())
-    held = list(industries(workspace, sessions_held(workspace)[1], known_us=known_us).values())
+    day = sessions_held(workspace)[1]
+    names = list_then(workspace, day, now_us=known_us).names
+    held = list(industries(workspace, day, names, known_us=known_us).values())
     name = max(sorted(set(held)), key=held.count)
     return name, held.count(name)
 

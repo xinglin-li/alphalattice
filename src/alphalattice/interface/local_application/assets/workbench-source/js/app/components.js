@@ -121,10 +121,14 @@ function refusalParts(error) {
 const unsettled = (code, words) => String(code).startsWith('local_web.outcome_unknown') ? t('local_web.outcome_unknown.word') : words;
 /* Law 17, a refusal in words: why, where its owner says it in the reader's language. A crash's name and a sentence no catalog holds
  * say nothing to a reader, so they wait under `more` with the code, to be copied for a report; `whole` where nothing more waits there. */
+/* Date and quantity typography: keep a date or a number and its unit on one line. */
+const togetherWords = (text) => html`${String(text ?? '').split(/(\d{4}-\d{1,2}-\d{1,2}|\d{4}\s*年\s*\d{1,2}\s*月\s*\d{1,2}\s*日|(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?\s+\d{1,2},?\s+\d{4}|[-−+]?\d[\d.,]*\s+(?:days?\b|shares?\b|USD\b|HKD\b|CNY\b|个百分点|基点|亿|万|天|股|元|倍))/gi).map((part, i) => i % 2 ? html`<span class="words-together">${part}</span>` : part)}`;
+
 function refusalWords(error, words = '') {
-  const {code, detail} = refusalParts(error), own = said(detail || (/\s/.test(code) ? code : ''), code), whole = [code, detail].filter(Boolean).join(': ');
+  const {code, detail} = refusalParts(error), own = said(detail || (/\s/.test(code) ? code : ''), code), whole = [code, completeRefusal(detail) && detail].filter(Boolean).join(': ');
   const foreign = /:[0-9a-f]{8}$/.test(code) || (I18N.locale === 'zh-CN' && !/[\u4e00-\u9fff]/.test(own));
-  const told = words || (own && !foreign ? own : '') || explainCode(code);
+
+  const told = [words, !foreign && own, explainCode(code)].find(completeRefusal);
   const more = whole ? html`<details class="reveal-details is-plain refusal-more"><summary>${t('Details')}</summary><span class="mono refusal-code">${whole}</span>${btn(html`${icon('copy')}${t('Copy')}`, 'copy-text', whole, 'button compact')}</details>` : '';
   return {code, why: told || t('workbench.page.read_failed_why'), more, whole: Boolean(told) && (told === own || !detail)};
 }
@@ -783,12 +787,16 @@ function causeLine(cause, inline = false) {
   const words = html`${t('Raised')} <span class="mono">${cause.exception_type}</span>${where ? html` · ${where}` : ''}${cause.detail ? html` · <span class="owner-text">${t(cause.detail)}</span>` : ''}`;
   return inline ? html`<br><span class="cause-line">${words}</span>` : html`<p class="caption cause-line">${words}</p>`;
 }
+function completeRefusal(text) {
+  return text && !/\{[a-z][a-z\d_]*(?::[^{}]+)?\}/i.test(String(text));
+}
 function refusal(body, tone = 'warning', o = {}) {
   // `o.attrs` names the outcome for the sheet, `o.more` carries an owner's field list or a caption
   const b = body || {}, state = o.state || (tone === TONE.failure ? 'failed' : 'refused');
   const code = b.failure_code || b.refused || b.disposition || b.code || '';
   const said = b.reason || b.detail || b.message || b.explanation || '';
-  const why = literalWords(o.catalog ? t(said || CODE_LINES[code] || '', undefined, code) : said);
+  const words = o.catalog ? t(said || CODE_LINES[code] || '', undefined, code) : said;
+  const why = literalWords(words && !completeRefusal(words) ? t('workbench.page.read_failed_why') : words);
   const next = b.next_action || b.next || '';
   const nextLine = next && ROUTES[String(next).toLowerCase()] ? link(html`${t(ROUTES[String(next).toLowerCase()][1])}${icon('arrow')}`, String(next).toLowerCase(), 'text-btn') : '';
   const known = code && (CODE_WORDS[code] || STATES[String(code).toLowerCase()]);
@@ -829,11 +837,9 @@ function refCell(uri) {
   const kind = m ? codeWords(segment.replace(/-/g, '_')) : t('Reference'), id = m ? short(m[4], SHORT.id) : ''; // never a local named `short`: it would shadow the library's own (2026-09-22: a Task's step list threw)
   return html`<span class="run-ref"><span class="run-ref-kind">${kind}</span>${m ? html`<span class="mono" data-tip="${s}">${id}</span>` : locatorWords(s)}${btnAttrs(icon('copy'), 'copy-text', s, 'icon-btn compact', html`aria-label="${t('Copy the reference')}" data-tip="${t('Copy the reference')}"`)}</span>`;
 }
-/* A hash as one cell: its leading `n` characters, the whole on hover, the copy glyph beside it. */
-function hashCell(h, n = SHORT.hash) {
-  if (!h) return '';
-  const s = String(h), hex = s.replace(/^[a-z][a-z0-9]*:(?=[0-9a-f]{32,}$)/i, ''); // a typed hash shows its hex, as short() cuts it
-  return html`<span class="run-ref"><span class="mono" data-tip="${s}">${hex.length > n ? hex.slice(0, n) + '…' : hex}</span>${btnAttrs(icon('copy'), 'copy-text', s, 'icon-btn compact', html`aria-label="${t('Copy')}" data-tip="${t('Copy')}"`)}</span>`;
+/* Copy the full reference without making it the name of the thing it opens. */
+function hashCell(h) {
+  return h ? btn(html`${icon('copy')}${t('Copy the reference')}`, 'copy-text', String(h), 'text-btn compact') : '';
 }
 /* A locator or a path by its ends -- its scheme and host, then its last segment, the middle elided --
  * cut at its column's edge if even that is too long, whole on hover; `locatorCell` adds the copy glyph. */
@@ -1180,7 +1186,7 @@ function objectHead(name, meta, actions = '', state = '', tools = [], details = 
   // a lede that is the whole meta leaves nothing: an empty remainder is no box (B1: it lowered two book tabs' tabs by the context's gap)
   const after = m ? String(meta).slice(m[0].length).trim() : '';
   const rest = m ? (after ? raw(after) : '') : typeof meta === 'string' ? '' : meta;
-  const identity=details.id ? html`<span class="object-id"><code data-tip="@overflow">${details.id}</code>${btnAttrs(icon('copy'),'copy-text',details.id,'icon-btn code-copy',html`aria-label="${t('Copy object ID')}" data-tip="${t('Copy object ID')}"`)}</span>` : '';
+  const identity=hashCell(details.id);
   // a record opened from a list steps through that list — its position and the pair
   const step = typeof Inspect !== 'undefined' && Inspect.stepping ? Inspect.stepping() : null;
   const stepper = step ? html`<span class="object-step"><b class="num">${count(step.index + 1)} / ${count(step.total)}</b>${btnAttrs(icon('chevron'),'step-prev','','icon-btn compact step-up',html`aria-label="${t('Previous record in the list')}" data-tip="${t('Previous record in the list')}" data-tip-key="["${step.prev ? '' : html` aria-disabled="true"`}`)}${btnAttrs(icon('chevron'),'step-next','','icon-btn compact',html`aria-label="${t('Next record in the list')}" data-tip="${t('Next record in the list')}" data-tip-key="]"${step.next ? '' : html` aria-disabled="true"`}`)}</span>` : '';

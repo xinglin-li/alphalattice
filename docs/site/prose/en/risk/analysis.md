@@ -23,6 +23,10 @@ Where is the risk in my holdings?
 
 The page also shows the days on which the risk model was wrong.
 
+On the command line, `alphalattice portfolio risk <id>` reads the final
+publication of that update. To read an earlier one from the same update,
+pass its publication ID to `--update-publication`.
+
 ## Limits {#limits}
 
 - It is estimated from the past. Future losses may be larger.

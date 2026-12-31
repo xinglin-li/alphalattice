@@ -36,6 +36,12 @@ def sessions(of: Market, first: date, last: date) -> NDArray[np.datetime64]:
     return np.asarray(found, dtype="datetime64[D]")
 
 
+def first_known(of: Market) -> date:
+    """The first session the market's held calendar knows."""
+    found: date = _calendar(of).first_session.date()
+    return found
+
+
 class SessionClock(NamedTuple):
     """The exchange's session label and its open and close."""
 
@@ -148,6 +154,7 @@ __all__ = [
     "bell",
     "close_times",
     "day_starts",
+    "first_known",
     "first_session",
     "market_schedule",
     "next_day_starts",

@@ -56,10 +56,11 @@ def _said(
     run: str | None = None,
     goal: str | None = "g1",
     costs: int = 5,
+    another: bool = False,
 ) -> str:
     """An agent said with a file, outside its scripts or from a run of one, how many versions they
     compared. The try it is said with."""
-    said = scripts.Said(goal, SESSION, tried, file, run)
+    said = scripts.Said(goal, SESSION, tried, file, run, another)
     entry = replace(FILE_ENTRY, file=f"blake3:{file}", label=file, scripts=said)
     entry = replace(entry, costs={"bps_per_side": costs})
     return history_file_tries.enter(log, "w1", entry, **AGENT).trial_id
@@ -111,6 +112,8 @@ def test_prices_a_script_read_are_owed_a_number_until_one_is_said(opened, comman
     _said(log, "one", 0)
     assert (owed(), owed("g1", "codex:s2")) == (False, reads), "the later one is still owed its own"
     _said(log, "one", 0)
+    assert owed("g1", "codex:s2") == reads, "the same said again is of no other comparison"
+    _said(log, "one", 0, another=True)
     assert not owed("g1") and not owed("g1", "codex:s2")
 
     _run(opened, "late", command)

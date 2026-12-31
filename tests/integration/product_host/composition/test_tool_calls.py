@@ -66,6 +66,7 @@ from alphalattice.interface.local_application.message_catalog import catalog_wor
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.kernel.identity import blake3_from_hex
 from alphalattice.protocols.plugin_contract.readers import (
     BookNow,
     Course,
@@ -95,25 +96,46 @@ LISTED = ("KO", "PEP", "SPY")
 @pytest.fixture
 def day(tmp_path, monkeypatch):
     """One update of a registered workspace, and how often its book was read."""
-    state = SimpleNamespace(task=uuid4(), read=[], lacks=False, young=False)
+    final = blake3_from_hex("d" * 64)
+    content = blake3_from_hex("e" * 64)
+    state = SimpleNamespace(
+        task=uuid4(),
+        read=[],
+        publications={final: 0.25},
+        selected=[],
+        lacks=False,
+        young=False,
+        final=final,
+        content=content,
+    )
 
-    def book_day(_operations, task):
+    def book_day(_operations, task, publication):
         state.read.append(str(task))
+        state.selected.append(publication)
         if state.lacks:
             raise ValueError("risk_research.positions_not_published")
-        return 0.25
+        if publication is None:
+            return 0.25
+        if publication not in state.publications:
+            raise ValueError("portfolio_update.publication_not_bound_to_task")
+        return state.publications[publication]
 
-    def answer(*, book_day, task_id, **_readers):
+    def answer(*, book_day, task_id, update_publication_hash=None, **_readers):
         if state.young:
             return {"status": "BOOK_RISK", "not_held": [{"part": "beside_index"}]}
         try:
-            return {"status": "BOOK_RISK", "volatility": book_day(task_id)}
+            return {"status": "BOOK_RISK", "volatility": book_day(task_id, update_publication_hash)}
         except tool_calls.NotHeld:
+            if not state.lacks:
+                raise
             return {"status": "BOOK_RISK"}
 
     monkeypatch.setattr(tool_calls, "READERS", {**tool_calls.READERS, "book_day": book_day})
     monkeypatch.setattr(work, "answer", answer)
-    host = SimpleNamespace(workspace_session=SimpleNamespace(workspace=tmp_path))
+    host = SimpleNamespace(
+        workspace_session=SimpleNamespace(workspace=tmp_path),
+        research_updates=SimpleNamespace(final_names=lambda _: (state.content, state.final)),
+    )
     state.host = host
 
     def ask(*, caller="HUMAN", **given):
@@ -166,7 +188,33 @@ def test_an_answer_worked_out_as_an_update_ends_is_read_after_a_restart(day, mon
             ],
         }
     assert cached.days == fresh.days
+    assert day.ask(update_publication_hash=day.final)["volatility"] == 0.25
+    assert day.ask(update_publication_hash=day.content)["volatility"] == 0.25
+    assert day.selected == [day.final]
     assert day.read == [str(day.task)]
+
+
+@pytest.mark.proves("product_host.a_days_service_answer_is_kept_with_it")
+def test_each_publication_of_one_update_keeps_its_own_risk(day):
+    """The default is the final publication; it cannot stand for an earlier or foreign one."""
+    before, foreign = (blake3_from_hex(v * 64) for v in "ac")
+    final = day.final
+    day.publications.update({before: 0.19, final: 0.32})
+    assert day.ask()["volatility"] == 0.32
+    assert day.ask(update_publication_hash=before)["volatility"] == 0.19
+    assert day.ask(update_publication_hash=final)["volatility"] == 0.32
+
+    history.close_history()
+    day.open()
+    assert day.ask(update_publication_hash=final)["volatility"] == 0.32
+    assert day.ask(update_publication_hash=before)["volatility"] == 0.19
+    assert day.ask()["volatility"] == 0.32
+    refused = day.ask(update_publication_hash=foreign)
+    assert (refused["status"], refused["failure_code"]) == (
+        "REFUSED",
+        "portfolio_update.publication_not_bound_to_task",
+    )
+    assert day.selected == [final, before, foreign]
 
 
 @pytest.mark.proves("product_host.a_days_service_answer_is_kept_with_it")

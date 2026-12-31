@@ -610,8 +610,10 @@ const Events = (() => {
       LiveWorkspace.dismissConfirmation();
       if (app.page==='lab')LiveResearch.followRoute();
       const q = hashParams();
-      if (DATA_PAGES.has(app.page) && q.get('book') && (q.get('book') !== Data.subject()?.task_id || (q.get('session') && q.get('session') !== Data.subject()?.session) || (q.get('performance')==='forward' ? 'forward' : 'historical') !== Data.performanceMode() || (q.get('forward_update') || '') !== Data.portfolioUpdate())) {
-        Data.openPortfolio(q.get('book'), q.get('session'), app.page, q.get('compare') || null, null, q.get('performance')==='forward' ? 'forward' : 'historical', null, q.get('forward_update') || '');
+      const mode = q.get('performance') === 'forward' || q.has('forward_update') ? 'forward' : 'historical';
+      const update = q.get('forward_update') || '', publication = q.get('update_publication_hash') || '';
+      if (DATA_PAGES.has(app.page) && q.get('book') && (q.get('book') !== Data.subject()?.task_id || (q.get('session') && q.get('session') !== Data.subject()?.session) || mode !== Data.performanceMode() || update !== Data.portfolioUpdate() || publication !== Data.portfolioPublication())) {
+        Data.openPortfolio(q.get('book'), q.get('session'), app.page, q.get('compare') || null, null, mode, null, update, publication);
         return;
       }
       if (app.page === 'compare' && ((q.get('compare') || '') !== (app.compareOther || '') || !Data.comparisonShown())) {

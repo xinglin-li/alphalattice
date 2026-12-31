@@ -183,6 +183,8 @@ def _risk(rng: np.random.Generator) -> tuple[dict[str, object], Series, Series, 
         formation=date(2026, 1, 5),
         entry=date(2026, 1, 6),
         listings=tuple("ABCD"),
+        listed=tuple("ABCD"),
+        known_us=None,
         weights=w,
         names=names,
         sectors=dict(zip("ABCD", ("Energy", "Technology", "Technology", "Energy"), strict=True)),
@@ -191,6 +193,7 @@ def _risk(rng: np.random.Generator) -> tuple[dict[str, object], Series, Series, 
         model=model,
         variances=model.per_name_variance(),
         study_task=None,
+        decided=date(2026, 1, 5),
     )
 
     def nothing(*_asked: object) -> object:
@@ -198,7 +201,7 @@ def _risk(rng: np.random.Generator) -> tuple[dict[str, object], Series, Series, 
 
     told = book_risk.answer(
         task_id=UUID(int=1),
-        book_day=lambda _task: book,
+        book_day=lambda _task, _publication: book,
         price_history=nothing,
         day_ranks=nothing,
         study_record=nothing,

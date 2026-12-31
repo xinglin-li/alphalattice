@@ -567,6 +567,11 @@ class TestOnOneHost:
         assert card["files_tried"]["in_scripts_as_agent_said"] == 500
         assert "500" in card["in_words"][-1]
         assert judged(**wrong)["failure_code"] != owed
+        again = judged(tried_in_scripts=500)
+        assert [one["code"] for one in again["warnings"]] == ["strategy_judge.same_comparison"]
+        assert judged(another_comparison=True)["failure_code"] == owed and tried() == before + 501
+        assert "warnings" not in judged(tried_in_scripts=500, another_comparison=True)
+        assert tried() == before + 1001
 
     @pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
     def test_a_file_is_entered_judged_once_and_read_back(

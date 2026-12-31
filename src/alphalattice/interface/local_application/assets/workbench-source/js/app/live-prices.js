@@ -27,9 +27,9 @@ const LivePrices = (() => {
     const cells = [
       {name: say('stands'), value: v.through.slice(5), tip: v.through, note: say('closed', {day: v.closed.slice(5)})},
       {name: say('used'), value: count(v.used), note: say('listed', {n: count(listed(v))})},
-      {name: say('history'), value: many(Math.round(years(v.sessions)), 'years'), note: say('since', {day: v.since})},
+      {name: say('history'), value: many(Math.round(years(v.sessions)), 'years'), note: togetherWords(say('since', {day: v.since}))},
       {name: say('issues'), value: waits === null ? undefined : count(waits), note: settled ? say('issues_settled', {n: count(settled)}) : ''},
-      {name: say('kind_filings'), value: count(v.filings), note: filed ? aged(filed, say('filings_to', {day: ago(filed)})) : say('filings_none')},
+      {name: say('kind_filings'), value: count(v.filings), note: filed ? aged(filed, togetherWords(say('filings_to', {day: ago(filed)}))) : say('filings_none')},
     ];
     return Board.strip(cells, t(dockWord('data')));
   }

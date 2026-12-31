@@ -210,7 +210,8 @@ class _Sealed:
     source: str
     factors: str
     known_us: int
-    days: dict[tuple[str | None, date], DayRead] = field(default_factory=dict)
+    days: dict[tuple[str | None, date, bool], DayRead] = field(default_factory=dict)
+    """By the calendar, the session, and whether it was read as known now (`read_day`)."""
 
 
 class StrategyFileDays:
@@ -258,8 +259,8 @@ class StrategyFileDays:
             self._tell_lists()  # while another writer has the store the day reads what it holds
             now = world_reads.cutoff(self._clock())
         venue = None if of is None else of.venue
-        key = (None if venue is None else venue.id, through)
-        if sealed is None or sealed.source != source or key not in sealed.days:
+        read = (None if venue is None else venue.id, through)
+        if sealed is None or sealed.source != source or read not in {k[:2] for k in sealed.days}:
             return now
         moved = index and list_told_on(index, now) != list_told_on(index, sealed.known_us)
         return now if moved else sealed.known_us
@@ -331,7 +332,11 @@ class StrategyFileDays:
                 across=running.ranks_across,
                 standing=running.ordered_listing_ids,
             )
-            read = self._read(catalog, source, factors, through, known_us, named.union, of=of.venue)
+            read = self._read(
+                *(catalog, source, factors, through, known_us, named.union),
+                of=of.venue,
+                later=through in named.came_later,
+            )
             if short is not None:
                 assert read.own is not None
                 return kept_as_it_is(
@@ -368,19 +373,27 @@ class StrategyFileDays:
         names: Collection[str] = (),
         *,
         of: Market | None = None,
+        later: bool = False,
     ) -> DayRead:
         """The session of these inputs with the workspace's own list and `names`: as it was read
-        for another file, or read now for the files after this one."""
+        for another file, or read now for the files after this one. A list a name of which came
+        `later` has a reading of its own, so no other file's day moves with it."""
         sealed = self._sealed
         if sealed is None or (sealed.source, sealed.factors, sealed.known_us) != (
             *(source, factors),
             known_us,
         ):
             sealed = _Sealed(source, factors, known_us)
-        key = (None if of is None else of.id, day)
+        key = (None if of is None else of.id, day, later)
         if (read := sealed.days.get(key)) is None or not read.holds(names):
             besides = names if read is None else {*names, *read.listings}
-            read = read_day(self._workspace, catalog, day, now_us=known_us, besides=besides, of=of)
+            read = read_day(
+                *(self._workspace, catalog, day),
+                now_us=known_us,
+                besides=besides,
+                of=of,
+                later=later,
+            )
             sealed.days[key] = read
             self._sealed = sealed
         return read

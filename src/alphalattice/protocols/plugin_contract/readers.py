@@ -138,7 +138,7 @@ class KeptDirection:
 
 @dataclass(frozen=True, slots=True)
 class BookDay:
-    """`book_day(task)`: a dated update's book beside the risk model of its day."""
+    """`book_day(task, publication_hash)`: the published book beside its day's risk model."""
 
     formation: date
     """The session the model stands at."""
@@ -146,6 +146,11 @@ class BookDay:
     """The session the positions are for."""
     listings: tuple[str, ...]
     """The model's own order, which `weights` follows."""
+    listed: tuple[str, ...]
+    """Who was on the list the book was chosen from, by the update's own record: those a model
+    scored, or those of the list a strategy file names. Empty where the record names nobody."""
+    known_us: int | None
+    """The moment, in microseconds, the book's day is read at; None where no record holds it."""
     weights: NDArray[np.float64]
     """The book's weights, zero for a name the model does not cover."""
     names: Mapping[str, str]
@@ -163,6 +168,21 @@ class BookDay:
     """What the model says of each listing alone: the variance of its return in one session."""
     study_task: str | None
     """The saved study the update goes on from, which `study_record` reads."""
+    decided: date
+    """The session at whose close the book was chosen. The model stands at an earlier one where the
+    returns up to this day are not all held."""
+    factors: str | None = None
+    """The catalog of the factors the book was made with, by its hash; None where no record of the
+    book's own holds it."""
+
+
+@dataclass(frozen=True, slots=True)
+class FundDays:
+    """What a dollar in a fund came to on each session of the fund's own exchange."""
+
+    sessions: tuple[date, ...]
+    worth: NDArray[np.float64]
+    """At each session's open, dividends put back in; NaN on one without a price."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,18 +190,24 @@ class PriceHistory:
     """`price_history(listings, through)`: what a dollar came to, from the first price held."""
 
     sessions: tuple[date, ...]
+    """The sessions of the listings' own exchange."""
     worth: NDArray[np.float64]
     """One row a session and one column a listing: a dollar's worth at the session's open, its
     dividends put back in; NaN where the listing has no price."""
     index: NDArray[np.float64]
-    """The same of the fund that holds the S&P 500, SPY."""
+    """The same of the fund that holds the S&P 500, SPY; NaN where it has no price, and
+    throughout where none is held."""
     calendar: NDArray[np.datetime64] | None = None
-    """The exchange's sessions, including any without an SPY price."""
+    """The exchange's sessions, including any without a price."""
+    fund: FundDays | None = None
+    """The same fund on its own exchange's sessions, some of which are none of `sessions`; None
+    where none is held."""
 
 
 @dataclass(frozen=True, slots=True)
 class DayRanks:
-    """`day_ranks(day)`: where each name of the list stood on each factor at a day's close."""
+    """`day_ranks(day, listings, known_us, factors)`: where each of a list's names stood on each
+    factor of a catalog at a day's close, as known at a moment."""
 
     listings: tuple[str, ...]
     factors: tuple[str, ...]
@@ -632,6 +658,7 @@ __all__ = [
     "DayRanks",
     "Filing",
     "Forecast",
+    "FundDays",
     "MarketQuote",
     "NotHeld",
     "PriceHistory",

@@ -83,6 +83,17 @@ def written_names(
     }
 
 
+def symbols_of(
+    listings: Collection[str], market: MarketDataRepository, profile: MarketProfile
+) -> dict[str, str]:
+    """The newest symbol of each of `listings` this workspace has held, an asked name's as it is
+    held apart."""
+    ever = {listing: name for name, listing in every_listing(market, profile).items()}
+    if any(one.startswith(ASKED) for one in listings) and (store := asked_store(market)):
+        ever |= {ASKED + one: name for name, one in every_listing(store, profile).items()}
+    return {one: ever[one] for one in listings if one in ever}
+
+
 def written(market: MarketDataRepository) -> tuple[object, ...]:
     """What the market store and the Host's catalogue under it stand at (`world_reads.written`)."""
     return world_reads.written(market.path)

@@ -66,7 +66,6 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     PortfolioUpdatePublication,
     portfolio_update_positions,
 )
-from alphalattice.investment.portfolio_strategy_lab.application.file_day import FileDayAnswer
 from alphalattice.investment.portfolio_strategy_lab.application.finalization import (
     ValidatedPortfolioHandoff,
 )
@@ -400,9 +399,9 @@ class PortfolioEvidenceReviewInputs:
     read_update: Callable[[UUID, str], dict[str, object]] | None = None
     read_experiment: Callable[[UUID, str], dict[str, object]] | None = None
     installed_temporal_statements: Callable[..., tuple[str, ...]] | None = None
-    """An installed strategy's research input stated for a window's first and last session: what
-    an update, a handoff or a result book can claim about time. The strategy is named by the
-    `authority_hash` of a saved book or the `package_id` of a dated one."""
+    """A trained strategy's research input stated for a window's first and last session: what an
+    update, a handoff or a result book can claim about time. The input is the one the book names,
+    by its `authority_hash`."""
 
 
 def _saved_statements(
@@ -531,14 +530,8 @@ def _open_update_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelec
         entry_session=positions.schedule.entry_session.isoformat(),
     )
     formation = positions.schedule.formation_session
-    # The installed statement is of the installed strategy's research input, which a file's
-    # book was not made from.
-    of_a_file = any(
-        isinstance(v.pending_proposal.input, FileDayAnswer)
-        for v in (*history, value)
-        if v.pending_proposal is not None
-    )
-    reader = inputs.installed_temporal_statements
+    # A file's book was made from no research input, so nothing is stated of one.
+    source, reader = body["source_authority_hash"], inputs.installed_temporal_statements
     context = body.get("committee_context")
     exact = {
         "update_task_id": str(subject.update_task_id),
@@ -555,8 +548,8 @@ def _open_update_book(inputs: PortfolioEvidenceReviewInputs, selector: BookSelec
         positions,
         tuple(labels),
         temporal_statements=()
-        if of_a_file or reader is None
-        else reader(formation, formation, package_id=subject.strategy_package_id),
+        if source is None or reader is None
+        else reader(formation, formation, authority_hash=str(source)),
         committee_context=context
         if isinstance(context, dict) and context.get("review_selector") == exact
         else None,

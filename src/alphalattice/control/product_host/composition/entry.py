@@ -130,7 +130,8 @@ def return_root(
     except (RuntimeError, ValueError, OSError) as error:
         original = error.original if isinstance(error, RootReturnError) else None
         used = list(error.in_use_by) if isinstance(error, RootReturnError) else []
-        if stopped is None and original is None and not used:
+        written = error.written if isinstance(error, RootReturnError) else None
+        if stopped is None and original is None and not used and written is None:
             raise
         refused: dict[str, object] = {
             "status": "REFUSED",
@@ -140,6 +141,8 @@ def return_root(
             refused["original_path"] = str(original)
         if used:
             refused["in_use_by"] = used
+        if written is not None:
+            refused["written"] = written
         if stopped is None:
             return refused
         owner, departing = stopped

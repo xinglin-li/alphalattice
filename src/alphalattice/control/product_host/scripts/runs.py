@@ -5,12 +5,17 @@ The run belongs to the goal its session works for, or else to the session, as a 
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, Protocol
 
 from alphalattice.foundation.data_layer import history, scripts
+from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.interface.local_application.call_span import REQUEST_CALL
-from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE, SCRIPT_PATH
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    SCRIPT_PATH,
+    worded,
+)
 
 if TYPE_CHECKING:
     from alphalattice.interface.local_application.web import LocalWebApplication
@@ -43,10 +48,33 @@ def asks() -> bool:
     return asking() is not None
 
 
-def said(host: _Host, tried: int | None, chose: str) -> scripts.Said | None:
+def said(host: _Host, request: Any, chose: str) -> scripts.Said | None:
     """How many versions the request says its scripts compared, and whose, before they `chose` the
     file or the set it names; None of one that says none."""
-    return None if tried is None else scripts.Said(*work_of(host), tried, chose, asking())
+    if request.tried_in_scripts is None:
+        return None
+    another = bool(request.another_comparison)
+    return scripts.Said(*work_of(host), request.tried_in_scripts, chose, asking(), another)
+
+
+def taken(told: scripts.Said) -> dict[str, str]:
+    """The warning that a number is taken for one said before, and how to say that it is not."""
+    code = "strategy_judge.same_comparison"
+    return {"code": code, "detail": str(worded(code, slots={"tried": f"{told.tried:,}"}))}
+
+
+def taken_again(log: HostLog, workspace: str, told: scripts.Said | None) -> list[dict[str, str]]:
+    """That warning where the number would be taken so now, and something rests on it: a number to
+    count, or a run that is owed one."""
+    if told is None or not scripts.speaks(log.read, workspace, told).again:
+        return []
+    rests = told.tried or scripts.unsaid(log.read, workspace, told.goal, told.session)
+    return [taken(told)] if rests else []
+
+
+def warned(answer: dict[str, Any], warnings: Sequence[Mapping[str, str]]) -> dict[str, Any]:
+    """An answer with these warnings beside its own."""
+    return answer | {"warnings": [*answer.get("warnings", ()), *warnings]} if warnings else answer
 
 
 def serve_script_runs(web: LocalWebApplication, host: _Host) -> None:

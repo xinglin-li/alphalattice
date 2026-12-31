@@ -420,6 +420,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
         language: Language,
         book: str | None = None,
         update: str | None = None,
+        *,
+        update_publication_hash: str | None = None,
     ) -> dict[str, object]:
         """What Home shows of a date: the latest delivered one, or the day named.
 
@@ -436,6 +438,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             language: The language of the page's own words; an author's stay as written.
             book: The saved book whose own updates alone are read; every one's when None.
             update: The update Task whose own day is read, whatever else ran on it.
+            update_publication_hash: The publication of that Task, before choosing by day.
 
         Returns:
             The date's first screen (`FirstScreen.answer`), the days its saved book has run
@@ -529,13 +532,30 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 own = own_days[at_book]
                 if day is None or any(e["positions_session"] == day for e in own):
                     choice, listing = own, lost(at_book, running_books[at_book].history_hash)
-            books = [
-                e
-                for e in choice
-                if day in (None, e["positions_session"])
-                and update in (None, e["book"]["update_task_id"])
-                and (book is None or extends(e) == book)
-            ]
+            if update_publication_hash is not None:
+                # History names the entry; the day projection below opens it by its sealed selector.
+                books = [
+                    e
+                    for e in listed
+                    if e["kind"] == "CONTINUOUS_UPDATE"
+                    and e.get("book")
+                    and e["book"]["update_task_id"] == update
+                    and (
+                        e["book"]["update_publication_hash"] == update_publication_hash
+                        or e.get("entry_id") == f"update:{update_publication_hash}"
+                    )
+                    and (book is None or extends(e) == book)
+                ]
+                if not books:
+                    raise ValueError("portfolio_update.publication_not_bound_to_task")
+            else:
+                books = [
+                    e
+                    for e in choice
+                    if day in (None, e["positions_session"])
+                    and update in (None, e["book"]["update_task_id"])
+                    and (book is None or extends(e) == book)
+                ]
             # each at work has a row where there are several, and where the only one has no day yet
             # and another's, or its own earlier account's, could be taken for it
             listed_apart = unnamed and (
@@ -635,7 +655,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 except (DataError, ValueError, OSError, KeyError) as error:
                     return {"unread": public_failure(error, "research_history.entry_unreadable")}
 
-            if day is None and update is None:
+            if day is None and update is None and update_publication_hash is None:
                 newest, chosen = newest_and_latest(books)
             else:
                 newest = chosen = stands(books[0])
@@ -647,13 +667,13 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 for e in computed
                 if e["strategy_package_id"] == package and account(e) == account(shown)
             ]
-            days = sorted({str(e["positions_session"]) for e in own}, reverse=True)
+            days = sorted({str(e["positions_session"]) for e in [*own, shown]}, reverse=True)
             answer["days"] = sorted(set(days) | dates, reverse=True) if damage else days
             if damage:
                 answer["damage"] = damage
             at = running_books.get(package)
             answer["running"] = at is not None and at.history_hash == account(shown)
-            if shown is not own[0] or shown["positions_session"] < days[0]:
+            if not own or shown is not own[0] or shown["positions_session"] < days[0]:
                 answer["earlier_update"] = shown["book"]["update_task_id"]
                 if answer.get("waits"):  # an update came since, and its own page says what waits
                     answer |= {"waits": "", "owed": False}
@@ -674,7 +694,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 except ValueError:
                     return False
 
-            if answer["running"] and its_last():  # outside the kept page: settings move
+            if answer["running"] and own and its_last():  # outside the kept page: settings move
                 from ..limits.owner_limits import moved_since  # lazy: on a day's read
 
                 answer["limits_moved"] = moved_since(planned, language)

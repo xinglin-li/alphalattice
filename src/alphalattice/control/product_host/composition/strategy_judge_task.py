@@ -926,6 +926,8 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     """Enter a checked file and judge it, or answer with what the same bytes came to; the try is
     one of the open goal's the request works for, however many researches asked it."""
     request, operations = call.request, call.operations
+    if request.another_comparison and request.tried_in_scripts is None:
+        return refused("strategy_judge.script_tries_needed")
     named = request.strategy_file
     names = [named] if isinstance(named, str) else list(named)
     if request.strategy_vary is not None or len(names) > 1:
@@ -947,7 +949,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         actor = ("agent", provenance.vendor) if provenance and provenance.vendor else _HOST
         open_goal = operations.goals.attributed_goal(provenance)
         goal = None if open_goal is None else str(open_goal.goal_id)
-        said = runs.said(operations, request.tried_in_scripts, file.hash)
+        said = runs.said(operations, request, file.hash)
         plan = None if open_goal is None else open_goal.declaration.search
         file_name = (
             name if open_goal is not None and open_goal.declaration.kind == "RESEARCH" else None
@@ -976,6 +978,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
                 return missing_judgment_entry(entered)
             if moved := moved_since(workspace, {trial: file}, now_us):
                 return missing_judgment_entry(entered) | moved
+            again = runs.taken_again(log, held, said)
             join(
                 log,
                 held,
@@ -988,7 +991,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
                 told=None if claim is None else (file.hash, claim.tried),
             )
             went_on = _went_on(operations, file, trial, file_result(log, trial), open_goal)
-            return went_on | _told_late(log, trial, file.hash, claim, went_on)
+            return runs.warned(went_on | _told_late(log, trial, file.hash, claim, went_on), again)
         entry = checked_entry(workspace, file, entered, goal, now_us, standing=trial)
         before, unknown = request.changed_from, None
         if kind is STRATEGY and before:
@@ -1011,10 +1014,12 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
             file_name=file_name,
             claim=claim,
         )
+        again = runs.taken_again(log, held, said)
         made = enter(log, held, entry, actor=actor)
         standing = file_result(log, made.trial_id)
         answer = _went_on(operations, file, made.trial_id, standing, open_goal)
         answer |= _told_late(log, made.trial_id, file.hash, claim, answer)
+        answer = runs.warned(answer, again)
         if standing is not None:
             return answer
         if kind is STRATEGY:
@@ -1310,6 +1315,7 @@ def _predecessor_refusal(
         if request.strategy_claim is None
         else request.strategy_claim.model_dump(mode="json", exclude_none=True),
         "tried_in_scripts": request.tried_in_scripts,
+        "another_comparison": request.another_comparison,
     }
     answer["next_requests"] = {
         "judge": {key: value for key, value in offered.items() if value is not None},

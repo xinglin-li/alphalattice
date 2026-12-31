@@ -1509,10 +1509,20 @@
 "category": "NOT_FOUND",
 "classification_note": "The workspace holds no price of the S&P 500 fund, so nothing is told beside it."
 },
+"book_risk.list_not_known": {
+"owner": "book_risk",
+"category": "NOT_FOUND",
+"classification_note": "The update's record names nobody the book was chosen from, or the list held nobody that day, so nothing is told of what it leans on."
+},
 "book_risk.prices_too_few": {
 "owner": "book_risk",
 "category": "FAILED_PRECONDITION",
 "classification_note": "The workspace holds no more than a month of the prices a year's figure is worked out from."
+},
+"book_risk.ranks_not_known": {
+"owner": "book_risk",
+"category": "NOT_FOUND",
+"classification_note": "No record of the book's own holds the moment it was made at or the catalog of the factors it was made with, or that catalog is not kept here, so no ranks of that day are told."
 },
 "book_risk.study_not_held": {
 "owner": "book_risk",
@@ -20326,6 +20336,10 @@
 "category": "FAILED_PRECONDITION"
 },
 "data_root_return.no_backup": {
+"owner": "data_root_return",
+"category": "FAILED_PRECONDITION"
+},
+"data_root_return.written_since": {
 "owner": "data_root_return",
 "category": "FAILED_PRECONDITION"
 },

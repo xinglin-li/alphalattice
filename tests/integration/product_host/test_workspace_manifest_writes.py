@@ -578,6 +578,31 @@ def _drafted(
     return authority, ResearchWorkspaceArtifact(artifact_key=ARTIFACT_KEY, relative_path=relative)
 
 
+@pytest.mark.proves("product_host.a_saved_day_is_told_by_what_its_own_strategy_was_made_from")
+def test_a_dated_book_is_of_the_input_it_names_whatever_is_installed_since(tmp_path: Path) -> None:
+    """Another strategy is installed after a day was published. The day still answers from the
+    input its own strategy was trained on while that stands, and once it is gone nothing answers
+    in its place. A file's day was made from none."""
+    from alphalattice.control.product_host.composition import portfolio_result_context
+
+    own, binding = _drafted(tmp_path, "own")
+    since, other = _drafted(tmp_path, "since")
+    manifest: Any = SimpleNamespace(strategy_artifacts=(other,), research_strategies=())
+
+    def source(named: str | None) -> Any:
+        read = {"source_authority_hash": named, "publication": {}, "history": []}
+        return portfolio_result_context.dated_source(tmp_path, manifest, read)
+
+    assert source(own.authority_hash).authority[1] == own
+    assert source(since.authority_hash).authority[1] == since
+    assert source(None) == (None, None)
+    (tmp_path / binding.relative_path).unlink()
+    for installed in ((other,), ()):
+        manifest.strategy_artifacts = installed
+        with pytest.raises(ValueError, match=r"^portfolio_application.saved_source_not_installed$"):
+            source(own.authority_hash)
+
+
 @pytest.mark.proves("product_host.an_earlier_array_is_told_by_the_record_that_cites_it")
 def test_a_prepared_studys_lanes_are_told_by_its_own_authority_alone(tmp_path: Path) -> None:
     """What a study's authority cites is a portfolio study's; an array no record cites is unknown,
@@ -746,7 +771,7 @@ def test_the_research_installation_is_a_list_each_strategy_keyed_by_its_minted_i
     portfolio_result_context.date_risk(
         tmp_path,
         read_research_workspace_manifest(tmp_path),
-        {"strategy_package_id": second},
+        {"strategy_package_id": second, "source_authority_hash": two.authority_hash},
         cast(Any, SimpleNamespace(schedule=SimpleNamespace(formation_session=date(2026, 1, 5)))),
     )
     assert named == [two.authority_hash]

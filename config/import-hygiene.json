@@ -14,7 +14,6 @@
     "src/alphalattice/control/product_host/composition/evidence_review_bundles.py::bundle_answered::from alphalattice.control.product_host.composition.committee import lead_way": 1,
     "src/alphalattice/control/product_host/composition/evidence_review_bundles.py::bundle_refused::from alphalattice.control.product_host.composition.committee import lead_way": 1,
     "src/alphalattice/control/product_host/composition/evidence_review_delivery.py::EvidenceReviewDelivery.verified_read_view::from alphalattice.interface.local_application.experiment_report import render_experiment_report": 1,
-    "src/alphalattice/control/product_host/composition/evidence_source_ways.py::_ranked::from alphalattice.control.product_host.composition.portfolio_result_context import universe_listing_ids": 1,
     "src/alphalattice/control/product_host/composition/evidence_source_ways.py::_ranked::from alphalattice.oversight.chief_risk_officer.decision.book_evidence import holding_weights": 1,
     "src/alphalattice/control/product_host/composition/evidence_source_ways.py::evidence_setup::from alphalattice.control.product_host.composition.retrieval_pack_setup import pack_command": 1,
     "src/alphalattice/control/product_host/composition/goals.py::GoalApplication.export::from alphalattice.interface.local_application.experiment_report import render_goal": 1,

@@ -488,7 +488,7 @@ def listing(
         "total": total,
         "counts": counts,
         "next": _cursor(shown[-1][0]) if len(rows) > limit else None,
-        "entries": _faced(shown, page) if faced else [row for _, row in shown],
+        "entries": _faced(host, shown, page) if faced else [row for _, row in shown],
         **({"stopped_summary": stopped} if stopped is not None else {}),
     }
 
@@ -572,7 +572,7 @@ def faced_rows(
         )
         for one in chosen
     ]
-    return _faced(rows, page)
+    return _faced(host, rows, page)
 
 
 def listed_title(host: _Host, log: HostLog, page: EntryPage, entry: Entry) -> str | None:
@@ -620,7 +620,7 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
     row |= _search_entry(goal, row, search, language)
     owed = row.get("search", {}).get("owed")
     if faced:
-        (row,) = _faced([(entry, row)], page)
+        (row,) = _faced(host, [(entry, row)], page)
     body = row | _rest(log, entry, goal, row, page, language, host.workspace_session.workspace)
     if faced:
         told = [one["line"] for one in body["taught"]] if teaching(log, (entry,)) else []
@@ -1000,14 +1000,32 @@ def _tested(host: _Host, task: str) -> FactorCame | None:
         return None
 
 
-def _faced(shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage) -> list[dict[str, Any]]:
+def _faced(
+    host: _Host, shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage
+) -> list[dict[str, Any]]:
     """Rows with what a page needs of them and an agent has no use for: where each is from, what
     names one that nobody gave a title, the finished update whose own report it opens, what its
     best try came to (`_led`) and, in a person's words, why it stopped."""
     language, faced = spoken(), []
+    activations = getattr(host, "activations", None)
+    names = (
+        activations.own_names()
+        if activations is not None
+        and any(
+            (entry.day and entry.day.package) or entry.source == "strategy_stop"
+            for entry, _ in shown
+        )
+        else {}
+    )
     for entry, row in shown:
         day = entry.day
-        named = None if day is None or day.package is None else strategy_name(day.package, language)
+        package = day.package if day is not None else None
+        session = _positions_day(day, page)
+        named = (names.get(package) or strategy_name(package, language)) if package else None
+        if package and named != package:
+            row = row | {"title": " · ".join(filter(None, (named, session)))}
+        elif entry.source == "strategy_stop" and entry.title in names:
+            row = row | {"title": _title(entry._replace(title=names[entry.title]), page)}
         errors = _errors_above(entry, page)
         owed = row.get("search", {}).get("owed")
         best = None if owed else max(errors, key=errors.__getitem__, default=None)
@@ -1021,7 +1039,7 @@ def _faced(shown: Sequence[tuple[Entry, dict[str, Any]]], page: EntryPage) -> li
                 ),
                 **_led(next((one for one in entry.tries if one.trial == best), None)),
                 "strategy": named,
-                "session": _positions_day(day, page),
+                "session": session,
                 "first_use": entry.first_use,
                 "session_work": of_the_host(entry),
                 "update": day.task_id if day is not None and delivered(day) else None,

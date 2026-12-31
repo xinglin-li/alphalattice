@@ -710,6 +710,15 @@ def test_every_day_is_named_by_its_strategy_and_its_session(
     asks = entry_word("go_on.doubt", "en", name=found["title"], id=work[-8:])
     assert found["stopped"]["go_on"] == asks
 
+    bench.host.activations = SimpleNamespace(own_names=lambda: {"calm-book": "Calmest eight"})
+    displayed = record.read_workbench_record(bench.host, {"id": [work]})
+    listed = record.read_workbench_record(bench.host, {})
+    assert (displayed["strategy"], displayed["title"]) == (
+        "Calmest eight",
+        "Calmest eight · 2026-12-28",
+    )
+    assert listed["entries"][0]["title"] == displayed["title"]
+
 
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
 def test_a_first_use_is_a_day_of_its_strategy(

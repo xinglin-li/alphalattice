@@ -40,44 +40,63 @@ def test_a_run_whose_texts_were_let_go_still_says_how_it_ended(tmp_path: Path) -
 
 
 def _script_reads(runs, sayings):
-    at = [(run, 1, seq) for seq, run in enumerate(runs, start=1)]
+    """What the log answers `scripts` with: these runs read prices one after another, a run's last
+    read being the one that counts."""
 
     def read(query, fields):
         assert fields == ("w1", "g1", "claude-code:s1")
+        last = {run: seq for seq, run in enumerate(runs, start=1) if run is not None}
+        at = [(run, 1, seq) for run, seq in sorted(last.items(), key=lambda one: one[1])]
         return {scripts._SAYINGS: sayings, scripts._READ_BY: at}[query]
 
     return read
 
 
+ANOTHER = True
+
+
 @pytest.mark.proves("data_layer.a_script_count_belongs_to_its_comparison")
 @pytest.mark.parametrize(
-    ("runs", "declarations", "counts", "owed"),
+    ("came", "counts", "owed"),
     [
-        pytest.param("ab", [("x", 3, None), ("y", 3, None)], [3, 3], False, id="two-runs"),
-        pytest.param("ab", [("x", 3, "a"), ("y", 3, "b")], [3, 3], False, id="each-by-its-own"),
-        pytest.param("a", [("x", 3, "a"), ("y", 3, "a")], [3, 3], False, id="two-inside-one-run"),
-        pytest.param("ab", [("x", 3, "a"), ("x", 3, "a")], [3, 0], True, id="one-sent-again"),
-        pytest.param("a", [("x", 3, None), ("x", 3, None)], [3, 0], False, id="by-hand-again"),
-        pytest.param("a", [("x", 3, "a"), ("x", 5, "a")], [3, 5], False, id="another-number"),
-        pytest.param("a", [("x", 3, "a"), ("x", 3, None)], [3, 3], False, id="not-by-that-run"),
-        pytest.param("", [("x", 3, None), ("y", 3, None)], [3, 3], False, id="no-run-is-known"),
+        pytest.param(["a", "b", ("x", 3), ("y", 3)], [3, 3], False, id="two-runs"),
+        pytest.param(["a", "b", ("x", 3, "a"), ("y", 3, "b")], [3, 3], False, id="by-its-own"),
+        pytest.param(["a", ("x", 3, "a"), ("y", 3, "a")], [3, 3], False, id="two-inside-one"),
+        pytest.param(["a", "b", ("x", 3, "a"), ("x", 3, "a")], [3, 0], True, id="sent-again"),
+        pytest.param(["a", ("x", 3), "b", ("x", 3)], [3, 0], True, id="again-while-one-is-owed"),
+        pytest.param(["a", "b", ("x", 3), ("x", 3)], [3, 0], True, id="again-by-hand"),
+        pytest.param(
+            ["a", "b", ("x", 3), ("x", 3, None, ANOTHER)], [3, 3], False, id="said-to-be-another"
+        ),
+        pytest.param(
+            ["a", ("x", 3, "a"), ("x", 3, "a", ANOTHER)], [3, 3], False, id="another-inside-one"
+        ),
+        pytest.param(["a", ("x", 3, "a"), "a", ("x", 3, "a")], [3, 3], False, id="read-since"),
+        pytest.param(["a", ("x", 3), "a", ("x", 3)], [3, 3], False, id="read-since-by-hand"),
+        pytest.param(["a", ("x", 3, "a"), ("x", 5, "a")], [3, 5], False, id="another-number"),
+        pytest.param(["a", ("x", 3, "a"), ("x", 3)], [3, 3], False, id="not-by-that-run"),
+        pytest.param([("x", 3), ("y", 3)], [3, 3], False, id="no-run-is-known"),
     ],
 )
-def test_a_count_is_of_the_comparison_that_made_it(runs, declarations, counts, owed):
-    """Each counts whole, those of one run too; only the same declaration sent again adds none:
-    the same number of the same run with the same files."""
-    sayings = []
+def test_a_count_is_of_the_comparison_that_made_it(came, counts, owed):
+    """Each counts whole, those of one run too. It is taken for one said before only where the same
+    run said the same number with the same files and has read no prices since, whatever another run
+    is owed, and where nobody says that it is of another comparison; and it tells that it was."""
+    runs, sayings, got = [], [], []
     read = _script_reads(runs, sayings)
-    got = []
-    for seq, (files, tried, run) in enumerate(declarations, start=10):
-        said = scripts.Said("g1", "claude-code:s1", tried, files, run)
+    for one in came:
+        runs.append(one if isinstance(one, str) else None)
+        if isinstance(one, str):
+            continue
+        files, tried, *rest = one
+        said = scripts.Said("g1", "claude-code:s1", tried, files, *rest)
         spoken = scripts.speaks(read, "w1", said)
         got.append(spoken.counts)
-        sayings.append((seq, 1, 1, spoken.run, run, files, tried, 0))
+        assert spoken.again is (spoken.counts == 0)
+        sayings.append((len(runs), 1, 1, spoken.run, said.run, files, tried, 0))
 
     assert got == counts
     assert scripts.unsaid(read, "w1", "g1", "claude-code:s1") is owed
-    assert scripts.speaks(read, "w1", said).counts == 0
 
 
 @pytest.mark.proves("data_layer.a_script_count_belongs_to_its_comparison")
@@ -87,3 +106,18 @@ def test_a_number_of_before_it_told_its_run_settles_its_scope():
     assert not scripts.unsaid(read, "w1", "g1", "claude-code:s1")
     said = scripts.Said("g1", "claude-code:s1", 3, "x")
     assert scripts.speaks(read, "w1", said).counts == 3
+
+
+@pytest.mark.proves("data_layer.a_script_count_belongs_to_its_comparison")
+@pytest.mark.parametrize(
+    ("stored", "run"),
+    [
+        pytest.param(["g1", "s1", 3], None, id="of-three-items-as-released"),
+        pytest.param(["g1", "s1", 3, "a"], "a", id="of-four-with-its-run"),
+        pytest.param(["g1", "s1", 3, "the set", "a"], "a", id="of-five-with-what-it-chose"),
+        pytest.param([*scripts.Said("g1", "s1", 3, "the set", "a")], "a", id="of-now"),
+    ],
+)
+def test_a_number_a_waiting_set_was_sent_with_is_read_in_each_form(stored, run):
+    """What it was said with is the set, whose key its Task holds in every form."""
+    assert scripts.Said.stored(stored, "the set") == scripts.Said("g1", "s1", 3, "the set", run)

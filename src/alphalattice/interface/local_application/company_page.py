@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from functools import reduce
@@ -93,6 +93,8 @@ class Market:
         sector: Its industry as the book's strategy classified it; empty where it has none.
         came: What it, its industry on the list and the index came to over the last month, quarter
             and year, as fractions; None for one without a price then.
+        index_over: The days the index is told between, by the span or `filed`, where they are
+            others than the company's own: the last ones both exchanges were open by then.
         volatility: How far its daily returns spread a year; None before it has a year of them.
         fall: Its deepest fall over that year.
         traded: The money traded in it a day, in dollars.
@@ -115,6 +117,7 @@ class Market:
     how many sessions; None where no filing's day was asked for."""
     former: str = ""
     """The name it went by before; empty for one that kept its name."""
+    index_over: Mapping[str, tuple[str, str]] = field(default_factory=dict)
 
 
 def company_page(one: Company, market: Market, language: Language) -> dict[str, Any]:
@@ -313,6 +316,7 @@ def _figures(one: Company, market: Market, language: Language) -> list[dict[str,
     if year is not None:
         beside: str = worded("report.strategy.beside", language)
         note = "" if index is None else beside.format(value=_percent(index, plus=""))
+        note += _over(market, "year", language)
         figures.append(_figure("year", _percent(year), language, note, year))
     if one.counted:
         note = _word("held.replayed", language, n=one.replayed) if one.replayed else ""
@@ -331,6 +335,7 @@ def _filed(market: Market, language: Language) -> dict[str, str] | None:
     note = _sessions(sessions, language)
     if index is not None:
         note = _word("filed.note", language, held=note, index=_percent(index))
+        note += _over(market, "filed", language)
     return _figure("filed", _percent(own), language, note, own)
 
 
@@ -343,7 +348,8 @@ def _figure(
 
 
 def _peers(market: Market, language: Language) -> dict[str, Any] | None:
-    """What it, its industry on the list and the index came to over the same days."""
+    """What it, its industry on the list and the index came to, and from when to when the index is
+    told where the two exchanges were closed on different days."""
     index: str = worded("report.today.line_index", language)
     names = [market.name, sector_word(market.sector, language), index]
     shown = [at for at, name in enumerate(names) if name]
@@ -355,7 +361,23 @@ def _peers(market: Market, language: Language) -> dict[str, Any] | None:
         for span, came in market.came.items()
         if came[0] is not None
     ]
-    return {"names": [names[at] for at in shown], "rows": rows} if rows else None
+    if not rows:
+        return None
+    over = [
+        f"{_word(f'peers.{span}', language)}{_over(market, span, language)}"
+        for span, came in market.came.items()
+        if came[2] is not None and span in market.index_over
+    ]
+    joined = ("\uff1b" if language == "zh" else "; ").join(over)
+    said = {"said": _word("peers.over", language, spans=joined)} if over else {}
+    return {"names": [names[at] for at in shown], "rows": rows} | said
+
+
+def _over(market: Market, span: str, language: Language) -> str:
+    """From when to when the index is told, where those are not the company's own days."""
+    if (days := market.index_over.get(span)) is None:
+        return ""
+    return _word("over", language, first=days[0], last=days[1])
 
 
 def sector_word(sector: str, language: Language) -> str:

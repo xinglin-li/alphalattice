@@ -11,19 +11,32 @@ const ANSWER={status:'BOOK_RISK',risk_as_of:'2026-12-22',positions_for:'2026-12-
   past_falls:[fall('INDEX_FELL','2020-02-19','2020-03-23',-0.378,-0.321,[{name:'NEW',weight:0.1}]),fall('WORST_MONTH_OF_THE_YEAR','2026-11-13','2026-12-15',-0.078,-0.078)],
   model_record:{spans:[60,250].map(n=>({sessions:n,expected_volatility_annualized:0.182,came_volatility_annualized:0.21,days_beyond_the_loss:n===60?7:16,days_beyond_expected:n/20})),days:{sessions:DAYS,came:[0.01,-0.046,-0.01],loss_line:[-0.021,-0.022,-0.021]}},not_held:[]};
 function reader({answer=ANSWER,day=RAN,lang='en',study=null}={}) {
-  const asked=[],options={hash:'#page=risk-analysis'+(study?'&study=saved':''),body:async url=>{if(study&&url.startsWith('/api/experiments/readback?')){asked.push(url);return study;}if(!url.startsWith('/api/tools/'))return recorded(url)||{};asked.push(url);return typeof answer==='function'?answer():answer;}},c=lang==='en'?makeContext(options):localizedContext(lang,options),p=c.probe;
+  const asked=[],options={hash:'#page=risk-analysis'+(study?'&study=saved':''),body:async url=>{if(study&&url.startsWith('/api/experiments/readback?')){asked.push(url);return study;}if(!url.startsWith('/api/tools/'))return recorded(url)||{};asked.push(url);return typeof answer==='function'?answer(new URL(url, 'http://workbench.test')):answer;}},c=lang==='en'?makeContext(options):localizedContext(lang,options),p=c.probe;
   p.Data.today=()=>({value:day,error:null,loading:false});c.patchMain=()=>{};p.readRoute();
   const page=()=>String(vm.runInContext("PAGES['risk-analysis']()",c)),press=key=>{vm.runInContext('Board',c).press(key);return page();};
   const say=(key,slots)=>words(String(vm.runInContext('t',c)('workbench.tools.book_risk_'+key,slots)));
-  return {asked,page,say,press,open:async()=>{page();await settle();return page();}};
+  return {asked,page,say,press,select:value=>{day=value;},open:async()=>{page();await settle();return page();}};
 }
 const card=(markup,name)=>words(markup.split(`data-part="${name}"`)[1]?.split('data-part=')[0].replace(/^[^>]*>/,'')||'');
 
 run('workbench_book_risk',async()=>{
   await check('it asks for the day in view once, and says what the whole book could lose before anything else',async()=>{
-    const r=reader(),markup=await r.open();r.page();assert.deepEqual(r.asked,['/api/tools/book-risk?task_id='+RAN.selector.update_task_id]);
+    const r=reader(),markup=await r.open();r.page();assert.deepEqual(r.asked,['/api/tools/book-risk?'+new URLSearchParams({task_id:RAN.selector.update_task_id,update_publication_hash:RAN.selector.update_publication_hash})]);
     assert.deepEqual(figuresOf(markup),[['swing','20.3%','swing_note',{value:'14.2%'}],['beta','0.79','beta_note'],['alike',r.say('alike_value',{n:'2'}),'alike_note',{n:'3'}]].map(([name,value,note,slots])=>[r.say(name),value,r.say(note,slots)]));
     assert.ok(markup.includes(r.say('as_of',{date:'2026-12-22'})),'the day whose close the model reads through stands in the head');assert.ok(/NEW.*10\.0%/.test(words(markup)),'a holding in none of the numbers is named with its weight');
+  });
+  await check('two publications of the same update have their own figures',async()=>{
+    const other={...RAN,selector:{...RAN.selector,update_publication_hash:'other'}};
+    const r=reader({answer:url=>({...ANSWER,volatility_annualized:url.searchParams.get('update_publication_hash')==='other'?0.381:0.203})});
+    assert.ok(words(await r.open()).includes('20.3%'));
+    r.select(other);
+    const figures=words(await r.open());
+    assert.ok(figures.includes('38.1%')&&!figures.includes('20.3%'));
+    assert.deepEqual(r.asked.map(url=>new URL(url,'http://workbench.test').searchParams.get('update_publication_hash')),['hash-23','other']);
+    r.select({...other,selector:{update_task_id:RAN.selector.update_task_id}});
+    const unread=await r.open();
+    assert.ok(!words(unread).includes('38.1%')&&unread.includes('risk_research.installed_risk_surface_absent'));
+    assert.equal(r.asked.length,2);
   });
   await check('the tail rows compare the normal and historical figures in both languages',async()=>{
     for(const lang of ['en','zh']){
@@ -64,6 +77,8 @@ run('workbench_book_risk',async()=>{
   await check('without the prices the companies still stand, and many without a price are the first three and how many more',async()=>{
     const {beside_index,groups,past_falls,closest,...bare}=ANSWER,r=reader({answer:{...bare,not_held:[{part:'groups',reason:'book_risk.index_prices_not_held'}]}}),markup=await r.open();
     assert.equal(markupNodes(markup).filter(n=>hasClass(n,'plot-spot')&&n.attrs['data-value']).length,3);assert.ok(!markup.includes('index_prices_not_held'),'the page draws what it has and says nothing of the rest');
+    const own=reader({answer:{...ANSWER,past_falls:[{...fall('INDEX_FALL','2020-02-18','2020-03-24',-0.3,-0.3,[]),index_fall:{from:'2020-02-19',to:'2020-03-23',came:-0.341}}]}}),its=card(await own.open(),'falls');
+    assert.ok(its.includes(own.say('falls_own',{came:'\u221234.1%',from:'2020-02-19',to:'2020-03-23'})),'the index\'s own fall and days where the holdings\' exchange was closed: '+its);
     const gone=['A','B','C','D','E'].map(name=>({name,weight:0.02})),many=reader({answer:{...ANSWER,past_falls:[fall('INDEX_FALL','2020-02-19','2020-03-23',-0.3,-0.3,gone)]}}),told=card(await many.open(),'falls');
     assert.ok(told.includes(many.say('falls_more',{names:'A 2.0%, B 2.0%, C 2.0%',n:'2',weight:'4.0%'})),told);
     for(const lang of ['en','zh']){

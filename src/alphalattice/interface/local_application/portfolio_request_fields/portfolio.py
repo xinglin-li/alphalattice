@@ -151,6 +151,9 @@ class RequestFields(RequestFieldModel):
     tried_in_scripts: int | None = Field(default=None, strict=True, ge=0, le=1_000_000)
     """How many versions your scripts compared to choose this file, 0 for none. Needed
     once a script of the research has read prices; it joins the files tried."""
+    another_comparison: bool | None = Field(default=None, strict=True)
+    """true: the number of versions your scripts compared is of another comparison than the same
+    number said before with this file or set. It counts each time it is given."""
     automation_enabled: bool | None = Field(default=None, strict=True)
     """true lets the daily research update run by itself; false stops it."""
     automation_package_ids: tuple[str, ...] | None = None

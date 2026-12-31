@@ -16,9 +16,10 @@ between.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 
 from alphalattice.markets import Market, market_of_names
 
@@ -123,6 +124,13 @@ def read_list(line: str, *, least: int = 1) -> FileList | None:
     found = FileList(Form(form), value)
     _ = found.venue
     return found
+
+
+def list_asked(answer: Mapping[str, Any]) -> FileList | None:
+    """The list a file was asked over on a day, as that day's sealed answer names it; None for the
+    workspace's own."""
+    named = answer.get("judged_on")
+    return None if named is None else read_list(named["line"])
 
 
 def _names(value: str, least: int) -> list[str]:

@@ -127,3 +127,14 @@ def test_a_return_that_is_stopped_names_the_programs_to_close(
     answer = json.loads(capsys.readouterr().out)
     assert answer["failure_code"] == "data_root_return.held" and answer["data"]["in_use_by"] == used
     assert answer["detail"].endswith(f"are using files of the folder: {'; '.join(used)}.")
+
+    written = {"since": "2026-12-30T20:40:00+00:00", "backup": "a kept backup"}
+    refused = {
+        "status": "REFUSED",
+        "failure_code": "data_root_return.written_since",
+        "written": written,
+    }
+    assert copy_context().run(run) != 0
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["next_action"] == "GO_ON_WITH_THIS_RELEASE"
+    assert all(one in answer["detail"] for one in written.values())

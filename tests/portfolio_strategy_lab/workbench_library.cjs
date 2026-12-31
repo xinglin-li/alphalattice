@@ -216,7 +216,7 @@ library.explainCodeSource = (appDir) => {
 // the whole presentation file or maintaining a second copy of its wording and route behavior.
 library.refusal = (c, appDir) => {
   const text = fs.readFileSync(path.join(appDir, 'components.js'), 'utf8');
-  const from = text.indexOf('function refusal(body, tone =');
+  const from = text.indexOf('function completeRefusal(');
   const to = text.indexOf('\n/* ---- run shapes', from);
   if (from < 0 || to < 0) throw Error('components.js: the refusal renderer is not marked');
   if (!vm.isContext(c)) library.context(c);
