@@ -1461,6 +1461,12 @@ _REACH: dict[str, tuple[str, dict[str, Any], str | None]] = {
         "not moved by a split before that day",
     ),
     "no-share-asked": ("revenue", {"first_of_shares": "2009-03-18"}, None),
+    "two-values": (
+        "revenue",
+        {},
+        "APP, revenue, 2015-01-01 to 2015-12-31, has two values: 3,825,691,000 USD in the 10-K of"
+        " 2016-02-22 (tag SalesRevenueNet), and 3,963,313,000 USD in the 10-K of 2018-02-28",
+    ),
 }
 
 
@@ -1477,6 +1483,16 @@ def test_an_answer_says_what_a_companys_figures_cannot(
     monkeypatch.setattr(
         data_question, "standing", lambda port, listings: dict.fromkeys(listings, reach)
     )
+
+    def twice(_: Any, listings: list[str], *__: Any) -> dict[str, Any]:
+        one: dict[str, Any] = {"figure": "revenue", "start": "2015-01-01", "end": "2015-12-31"}
+        each = {"form": "10-K", "tag": "SalesRevenueNet"}
+        one["earlier"] = each | {"value": 3_825_691_000.0, "day": "2016-02-22"}
+        one["later"] = each | {"value": 3_963_313_000.0, "day": "2018-02-28"}
+        shown = [one | {"listing": listings[0]}] if case == "two-values" else []
+        return {"companies": len(shown), "periods": len(shown), "shown": shown}
+
+    monkeypatch.setattr(data_question, "told_twice", twice)
     host = _host(workspace, Source())
     host.reported_figures = SimpleNamespace(
         command=SimpleNamespace(task=lambda: None, companies=lambda: ())
@@ -1493,6 +1509,17 @@ def test_an_answer_says_what_a_companys_figures_cannot(
         return [said for said in ours if any(said in note for note in notes)]
 
     assert told() == ([] if wanted is None else [wanted])
+    if case == "two-values":  # what a past day knew is told no later value
+        today = asked + " AND until IS NULL"
+        for then, telling in (
+            (today, [wanted]),
+            (asked + " AND public_at < '2017-01-01'", []),
+            (asked + " AND CAST(known_day AS DATE) <= DATE '2017-01-01'", []),
+            (today + " OR until >= '2017-01-01'", []),
+        ):
+            request = replace(request, sql=then, experience_statement=None)
+            assert told() == telling, then
+        request = replace(request, sql=asked, experience_statement=None)
     sent.clear()
     set_network_access(workspace, enabled=False, now=NOW)
     assert told() == ([] if wanted is None else [wanted]) and not sent

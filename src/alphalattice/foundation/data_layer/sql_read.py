@@ -215,7 +215,7 @@ def _what_stands(con: Any, asked: MemberAsked) -> tuple[list[str], Any]:
     """What the view holds for whoever looks at it: the lists this store has watched and, where the
     filed one is not among them, each stay in the fund's reports; and what stands by the day."""
     pa = _pyarrow()
-    days, stays = past_members.filed_stays(con)
+    days, stays, renamed = past_members.filed_stays(con)
     here, since, own = _has_market(con), None, False
     if here:
         (since, own) = storage.first(
@@ -245,6 +245,7 @@ def _what_stands(con: Any, asked: MemberAsked) -> tuple[list[str], Any]:
         f"{stands} Its rows are stays: since is the first report that has the company, until the"
         f" first that has it no more. `{line_of(FILED, days)}` writes the list on each of these"
         " days to a file.",
+        *renamed,
     ], rows
 
 

@@ -1373,6 +1373,8 @@ def refused(code: str, **context: Any) -> dict[str, Any]:
     return {"status": "REFUSED", "failure_code": code, **words}
 
 
+_COUNTED: Final = "<how many versions were tried>"
+"""Left for whoever tried them: a count we wrote would be taken as evidence against luck."""
 NO_LIST_YET: Final = "strategy_days.workspace_not_prepared"
 
 
@@ -1384,7 +1386,7 @@ def no_list_yet(workspace: Path) -> dict[str, Any]:
         first_use_here,
     )
 
-    returns = [*entry(workspace), "strategy", "check", "returns.csv", "--tries", "1"]
+    returns = [*entry(workspace), "strategy", "check", "returns.csv", "--tries", _COUNTED]
     return (
         refused(NO_LIST_YET)
         | refusal_words(NO_LIST_YET)

@@ -54,7 +54,7 @@
   "line": "One row per security in an index list. The Nasdaq-100 of a past day, from 2019-06-30 on, is a fund's own filings: name the day, or several with day IN, and `data take` writes them to one file. Use day BETWEEN two dates with `change` for who joined or left. Other lists are available from their first observation in this store.",
   "columns": {
    "list": "The list: SP500, NASDAQ100 or DJIA.",
-   "symbol": "The company symbol. A filing question uses the filing’s ticker when available.",
+   "symbol": "The company, by its symbol today; for a past day, by that of the last report that has it. An answer says which had another.",
    "since": "The first observed day for an index row. A dated observation uses its earlier filing day.",
    "until": "For a store roster, the first day it was observed gone. For a dated change, the later filing day.",
    "name": "The name the fund filed, for a past day. Today's names are in `company`.",

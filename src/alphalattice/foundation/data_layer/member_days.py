@@ -36,7 +36,8 @@ _OBSERVED: Final = "observed"
 _KNOWN: Final = "known"
 _LINE_DAYS: Final = 30
 """How many days a refusal's line names at most, so that its words are never cut."""
-_AN_EXAMPLE: Final = (date.fromisoformat("2020-06-30"), date.fromisoformat("2020-09-30"))
+_A_DAY: Final = "YYYY-MM-DD"
+"""The place of a day in a line whose days are the reader's to fill."""
 
 
 @dataclass(frozen=True)
@@ -68,17 +69,17 @@ def member_asked(
         if len(reads) == 1 and views == {"member"}:
             index = _pinned(reads[0]).get("index") or ""
             return _left_since(reads[0]) or MemberAsked(index, standing=True)
-        if named_in := [one for one in reads if "name" in _columns(one, held)]:
-            raise _without_names(named_in[0])
+        if any("name" in _columns(one, held) for one in reads):
+            raise _without_names()
         return None
     asked = {_asked(one) for one in reads}
     if views != {"member"} or not all(dated) or None in asked:
-        raise _refused(nodes, reads, beside=views != {"member"})
+        raise _refused(reads, beside=views != {"member"})
     first, *others = [one for one in asked if one is not None]
     if any((one.index, one.basis) != (first.index, first.basis) for one in others) or (
         others and any(one.span for one in (first, *others))
     ):
-        raise _refused(nodes, reads)
+        raise _refused(reads, beside=False)
     days = tuple(sorted({day for one in (first, *others) for day in one.days}))
     by_share = any(one.by_share for one in (first, *others))
     return MemberAsked(first.index, days, first.span, basis=first.basis, by_share=by_share)
@@ -111,7 +112,7 @@ def worth_line(symbols: Iterable[str], days: Iterable[date]) -> str:
     )
 
 
-def line_of(index: str | None, days: Iterable[date], *, known: bool = False) -> str:
+def line_of(index: str | None, days: Iterable[date | str], *, known: bool = False) -> str:
     """The command that writes a list on each of these days to a file: as filed of the day, or as
     it was `known` by its close."""
     basis = f" AND basis = '{_KNOWN}'" if known else ""
@@ -123,83 +124,42 @@ def line_of(index: str | None, days: Iterable[date], *, known: bool = False) -> 
     )
 
 
-def _without_names(select: Mapping[str, Any]) -> DataError:
-    """The refusal of today's list asked with its companies' names, which another view holds."""
-    index = _offered(_pinned(select).get("index"))
+def _without_names() -> DataError:
+    """The refusal of today's names asked of the lists, which another view holds."""
     return DataError(
-        "`member` gives a name with a past day only. Today's list with its names is"
-        ' `alphalattice data ask "SELECT symbol, name FROM member JOIN company USING (symbol)'
-        f" WHERE list = '{index}' AND until IS NULL ORDER BY symbol\"`",
+        "`member` gives a name with a past day, or when it is read by itself. Beside other views"
+        ' `alphalattice data ask "SELECT list, symbol, name FROM member JOIN company'
+        " USING (symbol) WHERE until IS NULL ORDER BY list, symbol\"` has today's",
         code="experience.sql_refused",
     )
 
 
-def _refused(
-    nodes: Sequence[Mapping[str, Any]],
-    reads: Sequence[Mapping[str, Any]],
-    *,
-    beside: bool = False,
-) -> DataError:
-    """The refusal of a form no days can be read from, with the line for the days it speaks of:
-    those it pins or names, or each quarter's end between the two it names. No line is offered
-    where the statement does not say of which basis its list is."""
-    pinned = {day for one in reads for day in (_pinned(one).get("days") or ())}
-    spoken = pinned or {day for one in nodes if (day := _literal_day(one)) is not None}
-    if not pinned and len(spoken) == 2:
-        spoken = {*_quarter_ends(min(spoken), max(spoken))} or spoken
-    said = [_text(one) for one in nodes]  # also what a join's own condition compares with
-    index = next((text for text in said if text in _LISTS), None)
-    if (basis := _basis_of(nodes, reads)) is None:
-        return DataError(
-            "a past day's list is as filed of the day or as it was known by its close, and this"
-            " statement leaves open which. Ask for one: basis = 'observed' or basis = 'known'",
-            code="experience.sql_refused",
-        )
-    line = line_of(index, sorted(spoken or _AN_EXAMPLE)[:_LINE_DAYS], known=basis == _KNOWN)
-    why = (
-        "a past day's list is read alone: its symbols are that day's, and prices stand under"
-        " today's"
+def _refused(reads: Sequence[Mapping[str, Any]], *, beside: bool) -> DataError:
+    """The refusal of a form no days can be read from. One SELECT over the list alone is offered
+    the line for the days it pins, or for each quarter's end in the span it does; of any other
+    nothing is guessed, and it gets the two lines there are, with the days its reader's to fill."""
+    pins = {} if beside or len(reads) != 1 else _pinned(reads[0])
+    days = pins.get("days") or (
+        [*_quarter_ends(*pins["span"])] if "span" in pins else pins.get("since", ())
+    )
+    joins = (
+        "a past day's list is read by itself, and what stands beside it is joined to its file"
         if beside
         else "a past day's list is read by its days, each named"
     )
+    if days and pins["basis"] is not None:
+        line = line_of(pins.get("index"), days[:_LINE_DAYS], known=pins["basis"] == _KNOWN)
+        return DataError(
+            f"{joins}. `{line}` writes it to a file. day BETWEEN two dates, with the column"
+            " `change`, tells who joined or left",
+            code="experience.sql_refused",
+        )
     return DataError(
-        f"{why}. `{line}` writes it to a file. day BETWEEN two dates, with the column"
-        " `change`, tells who joined or left",
+        f"{joins}. Put your days for YYYY-MM-DD in one of two lines. As filed for the day, which"
+        f" was public weeks later: `{line_of(FILED, (_A_DAY,))}`. As known by the day's close, so"
+        f" an older report: `{line_of(FILED, (_A_DAY,), known=True)}`",
         code="experience.sql_refused",
     )
-
-
-def _basis_of(nodes: Sequence[Mapping[str, Any]], reads: Sequence[Mapping[str, Any]]) -> str | None:
-    """The one basis that every past list of a statement holds to, said or left to the usual one;
-    None where they differ, or where anything but that it equals one of them is said of it."""
-    bases, equal, shown = set(), 0, 0
-    for select in reads:
-        said = {
-            _text(sides[1 - at])
-            for condition in (select["where_clause"], *_join_conditions(select["from_table"]))
-            for one in _conjuncts(condition)
-            if one["type"] == "COMPARE_EQUAL"
-            for sides in [_sides(one)]
-            for at in (0, 1)
-            if _column(sides[at]) == "basis"
-        }
-        equal += len(said)
-        bases |= said or {_OBSERVED}
-        parts = [select[key] for key in ("select_list", "group_expressions", "modifiers")]
-        shown += sum(_column(one) == "basis" for one in _own(parts))
-    spoken = sum(_column(one) == "basis" for one in nodes)
-    if spoken != equal + shown or len(bases) != 1:
-        return None
-    (basis,) = bases
-    return basis if basis in {_OBSERVED, _KNOWN} else None
-
-
-def _join_conditions(source: Any) -> Iterator[Mapping[str, Any]]:
-    if isinstance(source, Mapping) and source.get("type") == "JOIN":
-        if source.get("condition") is not None:
-            yield source["condition"]
-        yield from _join_conditions(source.get("left"))
-        yield from _join_conditions(source.get("right"))
 
 
 def _tables(source: Any) -> Iterator[Mapping[str, Any]]:
@@ -318,6 +278,9 @@ def _pinned(select: Mapping[str, Any]) -> dict[str, Any]:
         elif column == "basis":
             said = _text(sides[1]) if kind == "COMPARE_EQUAL" else None
             found["basis"] = said if said in {_OBSERVED, _KNOWN} else None
+        elif column == "since" and kind == "COMPARE_LESSTHANOREQUALTO":
+            if (day := _literal_day(sides[1])) is not None:
+                found["since"] = (day,)
         elif column == "day":
             days = [_literal_day(side) for side in sides[1:]]
             if None in days:

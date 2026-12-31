@@ -14402,15 +14402,20 @@
 "count": 1,
 "description": "The month after December, where a year's quarters end."
 },
-"src/alphalattice/foundation/data_layer/member_days.py::_refused::2": {
-"class": "METHOD",
-"count": 1,
-"description": "Two days in a statement are read as the first and the last of a span."
-},
 "src/alphalattice/foundation/data_layer/past_members.py::_DAYS_SAID::12": {
 "class": "LIMIT",
 "count": 1,
 "description": "The days one note names at most, so that an answer never leaves it out for its length."
+},
+"src/alphalattice/foundation/data_layer/past_members.py::_NAMES_SAID::90": {
+"class": "LIMIT",
+"count": 1,
+"description": "The names that left a list which one note tells, more than have left in the reports that ship."
+},
+"src/alphalattice/foundation/data_layer/past_members.py::days::5": {
+"class": "METHOD",
+"count": 1,
+"description": "The most days between a quarter's last session and its last day, over a weekend beside a holiday."
 },
 "src/alphalattice/foundation/data_layer/sql_read.py::_FILED_PRECISION::28": {
 "class": "METHOD",

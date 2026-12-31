@@ -35,4 +35,5 @@ def test_a_refused_export_says_what_is_in_its_way(tmp_path: Path, first: str, co
         ways = answer["next_commands"]
         assert "first-use prepare" in ways["bring_a_list"]
         assert "strategy check returns.csv" in ways["or_test_your_own_returns"]
+        assert "--tries 1" not in ways["or_test_your_own_returns"], "the count is the person's"
         assert all(f"next_commands.{way}" in answer["detail"] for way in ways)

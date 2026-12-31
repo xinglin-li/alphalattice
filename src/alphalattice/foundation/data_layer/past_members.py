@@ -11,7 +11,7 @@ import json
 import sys
 from collections.abc import Collection, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from itertools import pairwise
 from typing import Any, Final
@@ -20,6 +20,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer.member_days import FILED, MemberAsked
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.kernel import storage
+from alphalattice.markets import market
 
 _NUMBERED: Final = r"\.([A-Z]{2}[A-Z0-9]{9}[0-9]|[0-9-]{20}/.+)$"
 """What `company` adds to a symbol another company has today: the earlier one's number, or the
@@ -28,12 +29,17 @@ filing that names it where it has none."""
 
 SHARED_NASDAQ_FILINGS: Final = "filing-source/NASDAQ-100"
 """The name of the checked QQQ source held once in the Host's universe log."""
+_NAMES_SAID: Final = 90
+"""How many names that left a note tells, all of them for the reports that ship."""
+_NEAR: Final = timedelta(days=5)
+"""How long after a quarter's last session its last day can come."""
 _DAYS_SAID: Final = 12
 """How many days a note names, so that an answer never drops it for its length."""
 
 
 def _filings(con: Any) -> list[dict[str, Any]]:
-    """The filings of the shared source as they are laid here, the earliest first."""
+    """The filings of the shared source as they are laid here, the earliest first. Each security
+    carries the `symbol` of the last report that has it, under which its prices stand today."""
     (records,) = storage.first(
         con.execute(
             "SELECT list(spec ORDER BY version) FROM log.definition"
@@ -41,12 +47,32 @@ def _filings(con: Any) -> list[dict[str, Any]]:
             [SHARED_NASDAQ_FILINGS],
         )
     )
-    return sorted(map(json.loads, records or ()), key=lambda spec: str(spec["report_day"]))
+    filings = sorted(map(json.loads, records or ()), key=lambda spec: str(spec["report_day"]))
+    last = {key: _as_filed(source) for spec in filings for key, source in _positions(spec).items()}
+    for spec in filings:
+        for key, source in _positions(spec).items():
+            source["symbol"] = last[key]
+    return filings
 
 
-def filed_stays(con: Any) -> tuple[list[date], list[dict[str, Any]]]:
-    """The days of the filed reports, and one row for each stay of a company in them: from the
-    first report that has it to the first that has it no more."""
+def _renamed(filings: list[dict[str, Any]], days: Collection[str]) -> list[str]:
+    """What is said of the companies that a report of one of these days has under another symbol
+    than today's."""
+    until: dict[tuple[str, str], str] = {}
+    shown = set()
+    for spec in filings:
+        for source in _held(spec):
+            if (was := _as_filed(source)) != (now := source["symbol"]):
+                until[now, was] = spec["report_day"]
+                if spec["report_day"] in days:
+                    shown.add((now, was))
+    told = ", ".join(f"{now} was {was} up to {until[now, was]}" for now, was in sorted(shown))
+    return [f"A symbol is the one a company's prices stand under today: {told}."] if told else []
+
+
+def filed_stays(con: Any) -> tuple[list[date], list[dict[str, Any]], list[str]]:
+    """The days of the filed reports, one row for each stay of a company in them, from the first
+    report that has it to the first that has it no more, and what is said of their symbols."""
     filings = _filings(con)
     days = [date.fromisoformat(spec["report_day"]) for spec in filings]
     ended: list[dict[str, Any]] = []
@@ -57,9 +83,10 @@ def filed_stays(con: Any) -> tuple[list[date], list[dict[str, Any]]]:
             ended.append(open_stays.pop(key) | {"until": day})
         for key, source in held.items():
             since = open_stays[key]["since"] if key in open_stays else day
-            named = {"symbol": _filed_symbol(source), "name": source["issuer"]}
+            named = {"symbol": source["symbol"], "name": source["issuer"]}
             open_stays[key] = {"list": FILED, "since": since, "until": None, **named}
-    return days, [*ended, *open_stays.values()]
+    stays = [*ended, *open_stays.values()]
+    return days, stays, _renamed(filings, {spec["report_day"] for spec in filings})
 
 
 def filed_days(con: Any, symbols: Collection[str]) -> dict[str, list[date]]:
@@ -67,7 +94,7 @@ def filed_days(con: Any, symbols: Collection[str]) -> dict[str, list[date]]:
     found: dict[str, list[date]] = {}
     for spec in _filings(con):
         for source in _held(spec):
-            if (symbol := _filed_symbol(source)) in symbols:
+            if (symbol := source["symbol"]) in symbols:
                 found.setdefault(symbol, []).append(date.fromisoformat(spec["report_day"]))
     return found
 
@@ -88,7 +115,30 @@ def filed_members(con: Any, asked: MemberAsked) -> tuple[list[dict[str, Any]], l
     if not any(one.rows for one in told):
         raise not_held(" ".join(dict.fromkeys(note for one in told for note in one.notes)))
     rows = [row for one in told for row in one.rows]
-    return rows, told[0].notes if len(told) == 1 else _notes_of_days(asked, told, schedules)
+    notes = told[0].notes if len(told) == 1 else _notes_of_days(asked, told, schedules)
+    renamed = _renamed(filings, {str(row["filed_on"]) for row in rows})
+    return rows, [_priced(rows, filings), *renamed, *notes]
+
+
+def _priced(rows: list[dict[str, Any]], filings: list[dict[str, Any]]) -> str:
+    """That every row has its price, with the names a price source may hold nothing of any more:
+    whoever looks for one of them elsewhere finds none and leaves it out."""
+    last = filings[-1]
+    still = {source["symbol"] for source in _held(last)}
+    asked = {row["symbol"] for row in rows}
+    gone = sorted(asked - still)
+    said = (
+        "Every row has a price, filed_usd_per_share: what a share was worth on the day in filed_on,"
+        " also of a company that has left the market since and of which a price source may have"
+        " nothing."
+    )
+    if not gone:
+        return said
+    more = f" and {len(gone) - _NAMES_SAID} more" if len(gone) > _NAMES_SAID else ""
+    return (
+        f"{said} {len(gone)} of these {len(asked)} are in the last report, of"
+        f" {last['report_day']}, no more: {', '.join(gone[:_NAMES_SAID])}{more}."
+    )
 
 
 @dataclass(frozen=True)
@@ -101,6 +151,7 @@ class _DayTold:
     notes: list[str]
     unsure: int = 0
     stands_in: bool = False
+    same_as: date | None = None
 
 
 def _on_a_day(
@@ -127,6 +178,11 @@ def _on_a_day(
 
     early = max((one for one in days if one <= day), default=None)
     late = min((one for one in days if one >= day), default=None)
+    if late is not None and day < late <= day + _NEAR and _no_session_between(day, late):
+        spec = schedules[late]
+        rows = [_member_row(one, day, late, None, basis, spec) for one in _held(spec)]
+        same = f"No session lies between {day} and {late}: the holdings are {_schedule(spec)}."
+        return _DayTold(day, rows, [same, public, first_source], same_as=late)
     if early is None:
         outside = f"Nasdaq-100 membership on {day} is outside the observed history."
         return _DayTold(day, [], [f"{outside} {first_source}"])
@@ -159,6 +215,14 @@ def _on_a_day(
     return _DayTold(day, rows, notes, unsure=len(changes))
 
 
+def _no_session_between(day: date, late: date) -> bool:
+    """Whether nothing was traded after a day up to a later one, so that what was held at the end
+    of the later is what was held at that day's close."""
+    from alphalattice.capabilities.data.market_days import session_after  # lazy: the calendar
+
+    return session_after(market("XNYS"), day) > late
+
+
 def _notes_of_days(
     asked: MemberAsked, told: list[_DayTold], schedules: dict[date, dict[str, Any]]
 ) -> list[str]:
@@ -168,6 +232,7 @@ def _notes_of_days(
     empty = [str(one.day) for one in told if not one.rows]
     unsure = [f"{one.day} ({one.unsure})" for one in told if one.unsure]
     later = [str(one.day) for one in told if one.stands_in]
+    same = [f"{one.day} ({one.same_as})" for one in told if one.same_as]
     by_close = "Each day has the last schedule public by its close."
     around = (
         "filed_on is the day of the schedule a row is from, and public_on the day it was"
@@ -176,6 +241,14 @@ def _notes_of_days(
     )
     return [
         by_close if asked.basis == "known" else around,
+        *(
+            [
+                "These days have the schedule of the day beside them, with no session between:"
+                f" {_some(same)}."
+            ]
+            if same
+            else []
+        ),
         *(
             [
                 "Between two schedules only the names in both are told. Those that joined or left"
@@ -235,7 +308,7 @@ def _schedule(spec: dict[str, Any]) -> str:
     )
 
 
-def _filed_symbol(source: dict[str, str]) -> str:
+def _as_filed(source: dict[str, str]) -> str:
     return source.get("as_filed_ticker") or source["ticker"]
 
 
@@ -265,7 +338,7 @@ def _member_row(
     value = Decimal(raw_value) if (raw_value := source.get("filed_value_usd")) else None
     return {
         "list": "NASDAQ100",
-        "symbol": _filed_symbol(source),
+        "symbol": source["symbol"],
         "name": source["issuer"],
         "since": since,
         "until": until,

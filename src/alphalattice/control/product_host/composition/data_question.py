@@ -53,7 +53,10 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     workspace_files_transport,
 )
 from alphalattice.evidence.alternative_evidence.sources.reported_figures import RULE
-from alphalattice.evidence.alternative_evidence.storage.company_figures import standing
+from alphalattice.evidence.alternative_evidence.storage.company_figures import (
+    standing,
+    told_twice,
+)
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.data_layer.factor_view import Factors
@@ -144,6 +147,13 @@ if TYPE_CHECKING:
 
 _OF_REPORTS: Final = re.compile(r"\b(?:figure|filing)\b", re.IGNORECASE)
 """The views that hold what companies have reported, as a statement names them."""
+_OF_FIGURES: Final = re.compile(r"\bfigure\b", re.IGNORECASE)
+_AS_KNOWN_THEN: Final = re.compile(
+    r"\b(?:public_at|known_day|until\b(?!\"?\s+IS\s+NULL\b))", re.IGNORECASE
+)
+"""A statement that may ask what a past day knew: a later value told beside it would be hindsight.
+`until IS NULL` alone asks for today's."""
+_YEAR: Final = re.compile(r"\b(?:19|20)\d\d\b")
 FIGURES: Final = tuple(str(one) for one in RULE["figures"])
 OF_SHARES: Final = ("earnings_per_share", "diluted_shares", "shares_outstanding")
 """The figures a split moves."""
@@ -452,6 +462,9 @@ def read_sql(
     if _OF_REPORTS.search(statement):
         figures = words_named(statement, "figure")
         found["notes"] = [*found["notes"], *_how_far_reports_reach(operations, symbols, figures)]
+    if _OF_FIGURES.search(statement) and not _AS_KNOWN_THEN.search(statement):
+        years = {int(one) for one in _YEAR.findall(statement)}
+        found["notes"] = [*found["notes"], *_told_twice(operations, symbols, figures, years)]
     for symbol, why in (unread or {}).items():
         found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
     if said_apart := _said_in_its_filings(symbols, figures, unread or {}):
@@ -544,6 +557,37 @@ def _how_far_reports_reach(
     old = {symbol: said["first_of_shares"] for symbol, said in reach.items() if of_shares}
     if any(old.values()):
         yield from _splits_known_from({one: first for one, first in old.items() if first})
+
+
+def _told_twice(
+    operations: QuestionHost, symbols: Sequence[str], words: Sequence[str], years: Collection[int]
+) -> Iterator[str]:
+    """Where a figure asked has two values for one period, both of them, each with its report; and
+    where no company is named, how many companies have such a figure."""
+    port, apart = history.store(), asked_names(operations.workspace_session.workspace)
+    asked = [
+        one
+        for one in FIGURES
+        if one not in OF_SHARES and (not words or any(_like(word).fullmatch(one) for word in words))
+    ]
+    if port is None or not asked:
+        return
+    ids = {symbol: apart.listing_id(symbol) for symbol in symbols}
+    each = {name(one): symbol for symbol, one in ids.items() for name in _LISTINGS}
+    found = told_twice(port, [*each], asked, years)
+    if not found["periods"]:
+        return
+    if not symbols:
+        yield str(worded("company_reports.some_told_twice", slots=found))
+        return
+    for one in found["shown"]:
+        slots = {"name": each[one["listing"]], **{key: one[key] for key in ("start", "end")}}
+        slots["figure"] = one["figure"].replace("_", " ")
+        for which in ("earlier", "later"):
+            slots |= {f"{which}_{key}": value for key, value in one[which].items()}
+            slots[f"{which}_value"] = f"{one[which]['value']:,.0f}"
+        yield str(worded("company_reports.told_twice", slots=slots))
+    yield str(worded("company_reports.told_twice_why", slots={"periods": found["periods"]}))
 
 
 def _splits_known_from(first_of_shares: Mapping[str, str]) -> Iterator[str]:

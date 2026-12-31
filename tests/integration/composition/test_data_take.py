@@ -108,8 +108,9 @@ def test_a_new_workspace_asks_the_index_filings(tmp_path: Path) -> None:
         observed = ask(statement)
         assert len(observed["rows"]) == 102
         assert any(symbol == "AAPL" and "Apple" in name for symbol, name in observed["rows"])
-        assert all(day in observed["notes"][0] for day in ("2020-12-31", "2021-03-31"))
-        assert all(part in observed["notes"][1] for part in ("2021-03-15", "2021-02-26"))
+        said = " ".join(observed["notes"])
+        days = ("2020-12-31", "2021-03-31", "2021-03-15", "2021-02-26")
+        assert all(day in said for day in days)
         assert ask(statement + ", name")["rows"] == observed["rows"]
         counted = statement.replace("symbol, name", "count(*)").removesuffix(" ORDER BY symbol")
         assert ask(counted)["rows"] == [[102]]
@@ -126,7 +127,8 @@ def test_a_new_workspace_asks_the_index_filings(tmp_path: Path) -> None:
         assert all("No company here" not in note for note in filed["notes"])
         known = ask(known_then)
         assert known["rows"] == observed["rows"]
-        assert "2020-12-31" in known["notes"][0] and "2021-03-31" not in known["notes"][0]
+        said = " ".join(known["notes"])
+        assert "2020-12-31" in said and "2021-03-31" not in said
 
         changes = ask(changed)
         assert {row[3] for row in changes["rows"]} == {"joined", "left"}
@@ -220,6 +222,36 @@ class TestTheListOfPastDays:
         ]
         assert rows == plain
         assert {row[7] for row in rows if row[0] == "2020-06-30"} == {"2020-08-26"}
+
+    def test_a_name_that_no_source_has_any_more_is_told_its_price_is_in_the_file(
+        self, dated: Any
+    ) -> None:
+        """An agent that finds no close for a name drops it, with its price in the last column."""
+        told = dated.take(FILED.format(_in(QUARTERS)))
+        first = told["notes"][0]
+        assert "filed_usd_per_share" in first
+        gone = {"ALXN", "ANSS", "ATVI", "CERN", "CTXS", "MXIM", "SGEN", "SPLK", "WBA", "XLNX"}
+        assert gone <= {one.strip(" .") for one in first.split(":")[-1].split(",")}
+        assert "AAPL" not in first and len(first) < 900
+        assert (
+            "filed_usd_per_share"
+            in dated.ask(
+                "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND day = '2020-06-30'"
+            )["notes"][0]
+        )
+
+    @pytest.mark.parametrize("day", ["2022-12-30", "2024-03-28"], ids=["weekend", "good-friday"])
+    def test_a_quarters_last_session_has_the_list_filed_of_the_quarters_end(
+        self, dated: Any, day: str
+    ) -> None:
+        """No session lies between them, so the report of the 31st is of that session's close."""
+        filed = f"{day[:-2]}31"
+        of_day, of_end = (dated.ask(FILED.format(f"= '{one}'"))["rows"] for one in (day, filed))
+        assert [row[1:] for row in of_day] == [row[1:] for row in of_end]
+        assert {row[6] for row in of_day} == {filed}
+        eve = dated.ask(FILED.format("= '2022-12-29'"))
+        assert {row[6] for row in eve["rows"]} == {"2022-09-30"}
+        assert "2022-12-31" in " ".join(eve["notes"])
 
     def test_a_look_at_what_the_table_holds_shows_the_filed_list(self, dated: Any) -> None:
         """An agent looks before it asks: told of nothing, it stops there."""
@@ -332,91 +364,82 @@ class TestTheListOfPastDays:
         assert "2019-06-30" in alone["statement_error"]
 
     @pytest.mark.parametrize(
-        ("statement", "days"),
+        ("of", "days", "filed_on"),
         [
             (
-                "SELECT m.symbol, p.close FROM member m JOIN price p ON p.symbol = m.symbol AND"
-                " p.day = m.day WHERE m.list = 'NASDAQ100' AND m.day = DATE '2021-03-31'",
-                ["2021-03-31"],
-            ),
-            (
-                "SELECT count(filed_shares) FROM member JOIN company USING (symbol)"
-                " WHERE list = 'NASDAQ100' AND day = DATE '2020-06-30'",
-                ["2020-06-30"],
-            ),
-            (
-                "SELECT symbol FROM member WHERE list = 'NASDAQ100'"
-                " AND day BETWEEN DATE '2020-05-01' AND DATE '2020-12-31'",
+                "day BETWEEN DATE '2020-05-01' AND DATE '2020-12-31'",
                 ["2020-06-30", "2020-09-30", "2020-12-31"],
+                "2020-06-30",
             ),
             (
-                "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND since <= DATE '2021-03-31'"
-                " AND (until IS NULL OR until > DATE '2021-03-31')",
-                ["2021-03-31"],
+                "basis = 'known' AND day >= '2020-06-01' AND day <= '2020-09-30'",
+                ["2020-06-30", "2020-09-30"],
+                "2020-03-31",
             ),
             (
-                "SELECT m.symbol FROM member m JOIN company c USING (symbol)"
-                """ WHERE m.list = 'X"; data stop; "' AND m.day = DATE '2021-03-31'""",
+                "since <= DATE '2021-03-31' AND (until IS NULL OR until > DATE '2021-03-31')",
                 ["2021-03-31"],
+                "2021-03-31",
             ),
         ],
-        ids=[
-            "beside-prices",
-            "bare-beside-companies",
-            "a-span-of-days",
-            "by-since-and-until",
-            "a-list-that-ends-the-line",
-        ],
+        ids=["a-span-of-days", "a-span-as-known", "by-since-and-until"],
     )
     @pytest.mark.parametrize("door", ["ask", "take"])
-    def test_a_form_it_cannot_read_names_the_line_that_gives_the_list(
-        self, dated: Any, door: str, statement: str, days: list[str]
+    def test_a_form_of_the_list_alone_is_offered_the_line_for_its_days(
+        self, dated: Any, door: str, of: str, days: list[str], filed_on: str
     ) -> None:
+        told = getattr(dated, door)
+        refused = told(f"SELECT symbol FROM member WHERE list = 'NASDAQ100' AND {of}")
+        assert refused["failure_code"] == "experience.sql_refused"
+        [line] = re.findall(r'`alphalattice data take "(.+?)"`', refused["statement_error"])
+        rows = _written(dated.take(line))[1:]
+        assert sorted({row[0] for row in rows}) == days
+        assert min(row[6] for row in rows) == filed_on
+
+    @pytest.mark.parametrize(
+        "statement",
+        [
+            "SELECT m.symbol, p.close FROM member m JOIN price p ON p.symbol = m.symbol"
+            " AND p.day = m.day WHERE m.list = 'NASDAQ100' AND m.day = DATE '2021-03-31'",
+            "SELECT count(filed_shares) FROM member JOIN company USING (symbol)"
+            " WHERE list = 'NASDAQ100' AND day = DATE '2020-06-30'",
+            "SELECT m.symbol FROM member m LEFT JOIN company c ON c.symbol = m.symbol"
+            " AND m.basis = 'known' WHERE m.list = 'NASDAQ100' AND m.day = '2021-03-31'",
+            "SELECT m.symbol FROM member m JOIN company c USING (symbol)"
+            """ WHERE m.list = 'X"; data stop; "' AND m.day = DATE '2021-03-31'""",
+            "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND day = '2021-03-31'"
+            " AND basis <> 'known'",
+            "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND day = '2021-03-31' EXCEPT"
+            " SELECT symbol FROM member WHERE list = 'NASDAQ100' AND until IS NULL",
+        ],
+        ids=["prices", "bare", "known-in-the-join", "ends-the-line", "not-known", "then-and-now"],
+    )
+    @pytest.mark.parametrize("door", ["ask", "take"])
+    def test_of_any_other_form_nothing_is_guessed_and_both_lines_are_there(
+        self, dated: Any, door: str, statement: str
+    ) -> None:
+        """A line made from somebody's conditions would answer another question than theirs."""
         refused = getattr(dated, door)(statement)
         assert refused["failure_code"] == "experience.sql_refused"
-        [line] = re.findall(r'`alphalattice data take "(.+?)"`', refused["statement_error"])
-        rows = _written(dated.take(line))
-        assert sorted({row[0] for row in rows[1:]}) == days
+        said = refused["statement_error"]
+        assert "2021" not in said and "stop" not in said and len(refused["detail"]) < 900
+        lines = re.findall(r'`alphalattice data take "(.+?)"`', said)
+        filed_on = [
+            {row[6] for row in _written(dated.take(line.replace("YYYY-MM-DD", "2020-06-30")))[1:]}
+            for line in lines
+        ]
+        assert filed_on == [{"2020-06-30"}, {"2020-03-31"}]
 
-    @pytest.mark.parametrize(
-        "beside",
-        [
-            "USING (symbol) WHERE m.basis = 'known' AND",
-            "ON c.symbol = m.symbol AND m.basis = 'known' WHERE",
-        ],
-        ids=["where", "in-the-join"],
-    )
-    def test_the_line_offered_asks_what_was_known_where_the_refused_form_did(
-        self, dated: Any, beside: str
-    ) -> None:
-        """A list as its day knew it is another one than what was filed of that day later."""
-        refused = dated.ask(
-            f"SELECT m.symbol FROM member m JOIN company c {beside}"
-            " m.list = 'NASDAQ100' AND m.day = DATE '2020-06-30'"
-        )
-        [line] = re.findall(r'`alphalattice data take "(.+?)"`', refused["statement_error"])
-        assert {row[6] for row in _written(dated.take(line))[1:]} == {"2020-03-31"}
-
-    @pytest.mark.parametrize(
-        "of",
-        [
-            "m.basis <> 'observed'",
-            "m.basis <> 'known'",
-            "NOT m.basis = 'known'",
-            "m.basis IN ('known', 'observed')",
-            "m.basis = 'known' AND m.symbol NOT IN (SELECT symbol FROM member WHERE"
-            " list = 'NASDAQ100' AND basis = 'observed' AND day = '2020-06-30')",
-        ],
-        ids=["not-as-filed", "not-as-known", "denied", "either", "one-against-the-other"],
-    )
-    def test_no_line_is_offered_where_the_basis_is_left_open(self, dated: Any, of: str) -> None:
-        refused = dated.ask(
-            "SELECT m.symbol FROM member m JOIN company c USING (symbol)"
-            f" WHERE m.list = 'NASDAQ100' AND m.day = '2020-06-30' AND {of}"
-        )
-        assert refused["failure_code"] == "experience.sql_refused"
-        assert "basis = 'known'" in refused["statement_error"]
-        assert "data take" not in refused["statement_error"]
+    def test_a_company_that_changed_its_symbol_is_told(self, dated: Any) -> None:
+        """Its row has the symbol its prices stand under today, which that day did not know."""
+        then = dated.ask(FILED.format("= '2020-06-30'"))
+        assert [row[2] for row in then["rows"] if row[1] == "META"] == ["Facebook, Inc."]
+        stays = dated.ask("SELECT symbol, since, until FROM member WHERE symbol IN ('FB', 'META')")
+        assert stays["rows"] == [["META", "2019-06-30", None]]
+        for told in (then, stays, dated.take(FILED.format(_in(QUARTERS)))):
+            assert any("META was FB up to 2022-03-31" in note for note in told["notes"])
+        later = dated.ask(FILED.format("= '2025-06-30'"))
+        assert not any(" was FB" in note for note in later["notes"])
 
 
 @pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")

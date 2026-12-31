@@ -118,7 +118,7 @@ def answer(
         led = say("alone", name=_named(found[0]), other=reference if index is None else "NVDA")
     elif len(days.sessions) > len(lately.sessions):
         said = _listed(leads, say)
-        if any(judged) or any(one.kind == "FILE" for one in found):  # a file's own rates lead it
+        if any(one.kind == "FILE" for one in found):  # a file's own rates lead it
             led = say(f"over_all{rows}", **over, said=said)
         else:
             # what each came to comes first: the lead is of the average day, and the two may part

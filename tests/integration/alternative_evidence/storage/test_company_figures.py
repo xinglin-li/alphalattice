@@ -15,16 +15,18 @@ from zoneinfo import ZoneInfo
 import pyarrow as pa
 import pytest
 
-from alphalattice.evidence.alternative_evidence.sources.figure_points import points
+from alphalattice.evidence.alternative_evidence.sources.figure_points import Point, points
 from alphalattice.evidence.alternative_evidence.sources.reported_figures import (
     RULE,
     Figures,
+    Notice,
     figures,
     notices,
 )
 from alphalattice.evidence.alternative_evidence.storage.company_figures import (
     admit_figures,
     standing,
+    told_twice,
 )
 from alphalattice.evidence.alternative_evidence.storage.filing_notices import (
     Name,
@@ -230,3 +232,56 @@ def test_how_far_a_companys_figures_reach_is_told_beside_its_reports(port: Store
         ),
         "without_figures": None,
     }
+
+
+@pytest.mark.proves("alternative_evidence.a_question_reads_what_was_public_that_day")
+def test_a_figure_with_two_values_is_told_with_both_and_their_reports(port: StorePort) -> None:
+    """Under Armour's years: the tag that held its goods alone was given the whole in the next
+    report. A change of a hundredth or less is a rounding, and a share's figure is left out."""
+    (issuer,) = bind_issuers(port, [{("listing", SHARES["AAPL"]): SINCE}], fetched_at=READ)
+    days = [datetime(2016, 2, 22, tzinfo=UTC), datetime(2018, 2, 28, tzinfo=UTC)]
+    filed = [Notice(str(at.year), "10-K", "", None, at, at.date()) for at in days]
+
+    def said(figure: str, year: int, unit: str, *values: float) -> list[Point]:
+        span = date(year, 1, 1), date(year, 12, 31)
+        return [
+            Point(figure, *span, value, unit, "SalesRevenueNet", one.accession, one.form)
+            for value, one in zip(values, filed, strict=True)
+        ]
+
+    points = [
+        *said("revenue", 2014, "USD", 100.0, 150.0),
+        *said("revenue", 2015, "USD", 3_825_691_000.0, 3_963_313_000.0),
+        *said("net_income", 2015, "USD", 1000.0, 1001.0),
+        *said("earnings_per_share", 2015, "USD/shares", 4.0, 1.0),
+    ]
+    admit_figures(port, issuer, figures(points, filed), fetched_at=READ)
+    asked = ["revenue", "net_income"]
+    found = told_twice(port, [SHARES["AAPL"]], asked, [2015])
+    assert (found["companies"], found["periods"]) == (1, 2)
+    first, second = found["shown"]
+    assert (first["end"], second["end"]) == ("2015-12-31", "2014-12-31"), "the year asked is first"
+    assert first["earlier"] == {
+        "value": 3_825_691_000.0,
+        "form": "10-K",
+        "day": "2016-02-22",
+        "tag": "SalesRevenueNet",
+    }
+    assert (first["later"]["value"], first["later"]["day"]) == (3_963_313_000.0, "2018-02-28")
+    assert told_twice(port, [], asked)["periods"] == 2, "of every company where none is named"
+    assert told_twice(port, [SHARES["XOM"]], asked)["shown"] == []
+
+
+@pytest.mark.proves("alternative_evidence.a_question_reads_what_was_public_that_day")
+def test_a_report_without_figures_is_told_though_another_of_its_moment_has_them(
+    port: StorePort,
+) -> None:
+    (apple,) = bind_issuers(port, [{("listing", SHARES["AAPL"]): SINCE}], fetched_at=READ)
+    at = datetime(2018, 2, 28, tzinfo=UTC)
+    both = [Notice(one, "10-Q", "", None, at, at.date()) for one in ("read", "unread")]
+    admit_notices(port, {apple: both}, fetched_at=READ)
+    span = date(2017, 10, 1), date(2017, 12, 31)
+    point = Point("revenue", *span, 5.0, "USD", "Revenues", "read", "10-Q")
+    admit_figures(port, apple, figures([point], both), fetched_at=READ)
+    (reach,) = standing(port, [SHARES["AAPL"]]).values()
+    assert reach["without_figures"] == {"form": "10-Q", "count": 1, "latest": "2018-02-28"}
