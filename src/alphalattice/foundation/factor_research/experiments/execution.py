@@ -70,7 +70,7 @@ from alphalattice.foundation.factor_research.programs.program import (
 )
 from alphalattice.foundation.factor_research.programs.walk_forward import (
     build_factor_walk_forward_policy,
-    factor_walk_forward_development_sessions,
+    factor_walk_forward_window,
 )
 from alphalattice.foundation.feature_engine.panels.reader import FeaturePanelReadRequest
 from alphalattice.protocols.research_authoring.contracts import (
@@ -214,7 +214,7 @@ class FactorExperimentExecutor:
     def describe_execution_window(self, panel_manifest_ref: str) -> dict[str, Any]:
         """Expose the existing policy-derived statistical window, not new statistics."""
         panel_sessions = tuple(self._feature_reader.available_sessions(panel_manifest_ref))
-        sessions = factor_walk_forward_development_sessions(
+        sessions, sealed_days = factor_walk_forward_window(
             panel_sessions=panel_sessions,
             frozen_at=self._frozen_at,
             policy=self._walk_forward_policy,
@@ -256,6 +256,7 @@ class FactorExperimentExecutor:
             "context_factor_count": len(self._inventory),
             "minimum_listings": self.minimum_required_listings,
             "latest_outcome_session": str(available_through),
+            "sealed_holdout_days": [day.isoformat() for day in sealed_days],
             "window_policy": self._walk_forward_policy.model_dump(mode="json"),
             "expected_numerical_calls": 1,
             "interval_semantics": (

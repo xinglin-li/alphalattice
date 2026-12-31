@@ -9,9 +9,13 @@ view's own. The default is unsaid, so a form this module has never seen is never
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
+
+STATEMENT: Final = re.compile(r"\s*(?:--[^\n]*\n\s*)*(?:select|with|from)\b", re.IGNORECASE)
+"""The beginning of a table's SQL source, distinct from its name or file."""
 
 _AT_OR_BEFORE: Final = frozenset({"CURRENT_ROW_ROWS", "CURRENT_ROW_RANGE", "CURRENT_ROW_GROUPS"})
 _BEFORE: Final = frozenset({"EXPR_PRECEDING_ROWS", "EXPR_PRECEDING_RANGE", "EXPR_PRECEDING_GROUPS"})

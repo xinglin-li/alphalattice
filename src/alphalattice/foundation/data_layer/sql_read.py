@@ -86,17 +86,28 @@ the name is taken, and only when the statement itself holds it."""
 # Only a plain SELECT with one relation can rule a read out without parsing or running it.
 # Anything more expressive is inconclusive. Quoted literals are matched as one token.
 _COLUMN: Final = r"(?:[a-z_][a-z_0-9]*\.)?[a-z_][a-z_0-9]*"
-_VALUE: Final = r"(?:DATE\s+)?'(?:[^']|'')*'|[+-]?\d+(?:\.\d+)?"
-_TERM: Final = rf"({_COLUMN})\s*(<=|>=|<>|!=|=|<|>)\s*({_VALUE})"
+_VALUE: Final = r"(?:(?:DATE\s+)?'(?:[^']|'')*'|[+-]?\d+(?:\.\d+)?)"
+_OPERATOR: Final = r"<=|>=|<>|!=|=|<|>"
+_CONDITION: Final = (
+    rf"{_COLUMN}\s*(?:(?:{_OPERATOR})\s*{_VALUE}|BETWEEN\s+{_VALUE}\s+AND\s+{_VALUE})"
+)
+_PROJECTION: Final = (
+    rf"(?:{_COLUMN}|(?:COUNT|MIN|MAX|SUM|AVG)\s*\(\s*(?:DISTINCT\s+)?(?:\*|{_COLUMN})\s*\))"
+    rf"(?:\s+AS\s+{_COLUMN})?"
+)
 _SELECT: Final = re.compile(
-    rf"\s*SELECT\s+(?:DISTINCT\s+)?(?:\*|{_COLUMN}(?:\s*,\s*{_COLUMN})*)"
+    rf"\s*SELECT\s+(?:DISTINCT\s+)?(?:\*|{_PROJECTION}(?:\s*,\s*{_PROJECTION})*)"
     rf"\s+FROM\s+([a-z_][a-z_0-9]*)"
-    rf"(?:\s+WHERE\s+({_TERM}(?:\s+AND\s+{_TERM})*))?"
+    rf"(?:\s+WHERE\s+({_CONDITION}(?:\s+AND\s+{_CONDITION})*))?"
     rf"(?:\s+ORDER\s+BY\s+{_COLUMN}(?:\s+ASC|\s+DESC)?)?"
     rf"(?:\s+LIMIT\s+[0-9]+)?\s*;?\s*",
     re.IGNORECASE,
 )
-_PREDICATE: Final = re.compile(rf"(?:^|\s+AND\s+){_TERM}", re.IGNORECASE)
+_PREDICATE: Final = re.compile(
+    rf"(?:^|\s+AND\s+)({_COLUMN})\s*(?:({_OPERATOR})\s*({_VALUE})"
+    rf"|BETWEEN\s+({_VALUE})\s+AND\s+({_VALUE}))",
+    re.IGNORECASE,
+)
 _DATE_VALUE: Final = re.compile(r"(?:DATE\s+)?'(\d{4}-\d{2}-\d{2})'", re.IGNORECASE)
 _SEALED_VALUE_DAYS: Final = dict.fromkeys(
     ("price", "source_price", "source_value", "source_row", FACTOR), "day"
@@ -117,34 +128,50 @@ def _literal_day(value: str) -> date | None:
     return None
 
 
-def could_read_days(statement: str | None, first: date, last: date) -> bool:
-    """Whether kept SQL could have returned these days' values.
+def price_days(statement: str | None) -> tuple[date, date] | None:
+    """The inclusive price or factor date bounds a query can reach, if any.
 
-    A date it could reach is not a claim that the answer actually returned it. Only a
-    known unrelated relation or an unambiguous predicate of the dated relation rules it out.
+    Other or unrecognized SQL can reach any date. Only an unambiguous predicate or a
+    known unrelated relation can narrow the bounds.
     """
+    first, last = date.min, date.max
     matched = _SELECT.fullmatch(statement or "")
     if matched is None:
-        return True
+        return first, last
     view = matched[1].lower()
     if view in _WITHOUT_SEALED_VALUES:
-        return False
+        return None
     where = matched[2]
     day_column = _SEALED_VALUE_DAYS.get(view)
     if where is None or day_column is None:
-        return True
+        return first, last
     for predicate in _PREDICATE.finditer(where):
-        column, op, value = predicate.groups()
+        column, op, value, low, high = predicate.groups()
         if column.lower() not in {day_column, f"{view}.{day_column}"}:
+            continue
+        if op is None:
+            lower, upper = _literal_day(low), _literal_day(high)
+            if lower is not None:
+                first = max(first, lower)
+            if upper is not None:
+                last = min(last, upper)
             continue
         day = _literal_day(value)
         if day is None:
             continue
-        if (op in {"<", "<=", "="} and (day < first or (op == "<" and day == first))) or (
-            op in {">", ">=", "="} and (day > last or (op == ">" and day == last))
-        ):
-            return False
-    return True
+        if (op == "<" and day == date.min) or (op == ">" and day == date.max):
+            return None
+        if op in {"<", "<=", "="}:
+            last = min(last, day - timedelta(days=1) if op == "<" else day)
+        if op in {">", ">=", "="}:
+            first = max(first, day + timedelta(days=1) if op == ">" else day)
+    return (first, last) if first <= last else None
+
+
+def could_read_days(statement: str | None, first: date, last: date) -> bool:
+    """Whether SQL could have returned values for these days."""
+    bounds = price_days(statement)
+    return bounds is not None and bounds[0] <= last and first <= bounds[1]
 
 
 def lock(session: Any, root: Path, taken: Path | None = None) -> Any:

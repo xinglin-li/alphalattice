@@ -1,5 +1,7 @@
 """A table asked by names, a list, fields and days, or by one SELECT, and what each refusal says."""
 
+from datetime import date
+
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
@@ -64,8 +66,10 @@ def test_the_export_keeps_the_symbol_selection_for_its_snapshot() -> None:
     """The lookup keeps a former symbol as today's and reads a list with the export."""
     asked = _select(names="KO, FB", first_day="2026-12-01", last_day="2026-12-04")
     assert asked.requested == "SELECT unnest(['KO', 'META']) AS symbol"
+    assert asked.price_days == (date(2026, 12, 1), date(2026, 12, 4))
     listed = _select(listed="SP500", first_day="2026-12-01")
     assert listed.requested == "SELECT symbol FROM member WHERE list = 'SP500' AND until IS NULL"
+    assert listed.price_days == (date(2026, 12, 1), date.max)
 
 
 @pytest.mark.parametrize(

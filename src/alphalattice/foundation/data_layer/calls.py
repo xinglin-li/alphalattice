@@ -13,15 +13,18 @@ says.
 from __future__ import annotations
 
 import json
-import sys
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from datetime import UTC, date, datetime
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from statistics import quantiles
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
+from alphalattice.foundation.data_layer.sql_known import STATEMENT
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.log import HostLog
@@ -30,7 +33,21 @@ type By = Literal["agent", "person", "other"]
 type Went = Literal["answered", "refused", "unanswered", "unfinished"]
 type Refusal = Literal["rule", "fields", "fault", "unnamed"]
 DATA_QUESTION_PAGE: Final = 128
-"""One indexed page of a workspace's retained SQL requests."""
+"""The most old selectors considered where the newer read bounds cannot prove a read."""
+PRICE_READ_OPERATIONS: Final = (
+    "DATA_ASK",
+    "DATA_TAKE",
+    "EXPERIENCE_SQL",
+    "ANALYZE_LOOK",
+    "ANALYZE_COMPARE",
+    "ANALYZE_FORETELL",
+    "ANALYZE_GAP",
+    "ANALYZE_RELATE",
+    "ANALYZE_TABLE",
+    "BOOK_RISK",
+    "STRATEGY_DAYS",
+)
+"""The registered operations that can expose a day's prices or factor values."""
 ENOUGH: Final = 20
 """The answered calls from which a middle is told."""
 _TERMINAL: Final = "terminal"
@@ -221,53 +238,170 @@ class Counted(NamedTuple):
     last_us: int | None
 
 
-class DataQuestion(NamedTuple):
-    """One answered SQL request, and its kept selector if the log could keep it."""
+class DataReading(NamedTuple):
+    """A dated record of possible access, or the extent of a negative finding."""
 
-    record_id: str
-    day: date
-    sql: str | None
+    record: tuple[date, str] | None
+    complete: bool = False
 
 
-def data_questions(log: HostLog, workspace: str) -> Iterator[DataQuestion]:
-    """Read a workspace's completed SQL requests, with native or parent CLI selectors.
+@dataclass(slots=True)
+class PriceReads:
+    """The inclusive bounds of the price and factor readers used by one answer."""
 
-    The requests are read by the workspace/type index. Each refusal and parent call is
-    looked up within its own trace. A kept request can have no attributable selector.
-    """
-    before = sys.maxsize
-    while batch := log.read(
-        f"""SELECT h.seq, h.event_id, h.occurred_us,
+    days: tuple[date, date] | None = None
+
+
+_PRICE_READS: ContextVar[PriceReads | None] = ContextVar("price_reads", default=None)
+
+
+@contextmanager
+def tracking_price_reads() -> Iterator[PriceReads]:
+    """Collect one answer's read bounds for its existing Host request record."""
+    reads = PriceReads()
+    token = _PRICE_READS.set(reads)
+    try:
+        yield reads
+    finally:
+        _PRICE_READS.reset(token)
+
+
+def record_price_read(days: tuple[date, date] | None) -> None:
+    """Retain only the day bounds, with no query text, rows or identifiers."""
+    reads = _PRICE_READS.get()
+    if reads is None or days is None:
+        return
+    if reads.days is None:
+        reads.days = days
+        return
+    reads.days = min(reads.days[0], days[0]), max(reads.days[1], days[1])
+
+
+def read_price_days() -> tuple[date, date] | None:
+    """Use the current answer's same bounds in its notice and in the record."""
+    reads = _PRICE_READS.get()
+    return None if reads is None else reads.days
+
+
+_PRICE_REQUEST: Final = f"""
+    FROM event h INDEXED BY event_price_request
+    WHERE h.workspace_id = ?1 AND h.type = '{telemetry.SPAN_HOST_REQUEST}'
+      AND h.phase = 'completed' AND h.occurred_us >= ?4
+      AND json_extract(h.attrs, '$.{telemetry.OPERATION}') IN (SELECT value FROM json_each(?5))
+      AND NOT EXISTS (
+        SELECT 1 FROM event r INDEXED BY event_request_refusal_span
+        WHERE r.trace_id = h.trace_id AND r.span_id = h.span_id
+          AND r.workspace_id = h.workspace_id AND r.type = '{telemetry.EVENT_REQUEST_REFUSED}'
+      )
+"""
+_PRICE_EVIDENCE: Final = f"""
+    WITH spans AS (
+        SELECT h.event_id, h.occurred_us {_PRICE_REQUEST}
+          AND json_extract(h.attrs, '$.{telemetry.PRICE_READ_LAST}') >= ?2
+          AND json_extract(h.attrs, '$.{telemetry.PRICE_READ_FIRST}') <= ?3
+        ORDER BY h.occurred_us DESC LIMIT 1
+    ), exports AS (
+        SELECT event_id, occurred_us FROM event INDEXED BY event_price_export
+        WHERE type = 'strategy_days.exported' AND subject_id = ?1 AND occurred_us >= ?4
+          AND json_extract(attrs, '$.first') <= ?3 AND json_extract(attrs, '$.last') >= ?2
+        ORDER BY occurred_us DESC LIMIT 1
+    ), recorded AS (
+        SELECT * FROM spans UNION ALL SELECT * FROM exports
+        ORDER BY occurred_us DESC LIMIT 1
+    ), older AS (
+        SELECT h.event_id, h.occurred_us,
           coalesce(json_extract(h.attrs, '$.{telemetry.CALL_INPUTS}'), (
-            SELECT json_extract(c.attrs, '$.{telemetry.CALL_INPUTS}') FROM event c
+            SELECT json_extract(c.attrs, '$.{telemetry.CALL_INPUTS}')
+            FROM event c INDEXED BY event_cli_completed_span
             WHERE c.trace_id = h.trace_id AND c.span_id = h.parent_span_id
-              AND +c.workspace_id = h.workspace_id
+              AND c.workspace_id = h.workspace_id
               AND c.type = '{telemetry.SPAN_CLI_CALL}' AND c.phase = 'completed'
-            ORDER BY c.seq DESC LIMIT 1))
-        FROM event h INDEXED BY event_workspace_type
-        WHERE h.workspace_id = ? AND h.type = '{telemetry.SPAN_HOST_REQUEST}'
-          AND h.phase = 'completed' AND h.seq < ?
-          AND json_extract(h.attrs, '$.{telemetry.OPERATION}')
-                IN ('DATA_ASK', 'DATA_TAKE', 'ANALYZE_LOOK')
-          AND NOT EXISTS (
-            SELECT 1 FROM event r WHERE r.trace_id = h.trace_id AND r.span_id = h.span_id
-              AND +r.workspace_id = h.workspace_id AND r.type = '{telemetry.EVENT_REQUEST_REFUSED}'
-          )
-        ORDER BY h.seq DESC LIMIT ?""",
-        (workspace, before, DATA_QUESTION_PAGE),
-    ):
-        for _, record_id, occurred, inputs in batch:
-            try:
-                document = json.loads(inputs) if isinstance(inputs, str) else None
-            except ValueError:
-                document = None
-            values = document.get("values") if isinstance(document, Mapping) else None
-            sql = (values.get("sql") or values.get("experience_statement")) if values else None
-            day = datetime.fromtimestamp(occurred // 1_000_000, UTC).date()
-            yield DataQuestion(record_id, day, sql if isinstance(sql, str) else None)
-        if len(batch) < DATA_QUESTION_PAGE:
-            return
-        before = batch[-1][0]
+            ORDER BY c.seq DESC LIMIT 1)) AS inputs
+        {_PRICE_REQUEST}
+          AND json_extract(h.attrs, '$.{telemetry.PRICE_READ_LAST}') IS NULL
+          AND json_extract(h.attrs, '$.{telemetry.PRICE_READ_TRACKED}') IS NULL
+          AND NOT EXISTS (SELECT 1 FROM recorded)
+        ORDER BY h.occurred_us DESC LIMIT ?6
+    ), coverage AS (
+        SELECT 1 FROM event e INDEXED BY event_workspace_type
+        WHERE e.workspace_id = ?1 AND e.type IN ('workspace.created', 'workspace.opened')
+          AND json_extract(e.attrs, '$.{telemetry.PRICE_READ_TRACKED}') = '1'
+          AND (e.type = 'workspace.created' OR e.occurred_us <= ?4)
+          AND e.seq > coalesce((
+            SELECT max(seq) FROM event INDEXED BY event_workspace_type
+            WHERE workspace_id = ?1 AND type = 'record.brought'
+          ), 0)
+        LIMIT 1
+    )
+    SELECT 'recorded', event_id, occurred_us, NULL FROM recorded
+    UNION ALL SELECT 'older', event_id, occurred_us, inputs FROM older
+    UNION ALL SELECT 'coverage', NULL, NULL, NULL FROM coverage
+"""
+
+
+def data_reading(log: HostLog, workspace: str, days: tuple[date, date]) -> DataReading:
+    """Look up intersecting reads and recording coverage in one indexed log read."""
+    from alphalattice.foundation.data_layer.sql_read import could_read_days  # lazy: old selectors
+
+    first, last = days
+    # An exchange's morning can be on the previous UTC date.
+    earliest = max(first.toordinal() - 1, date.min.toordinal())
+    since = (date.fromordinal(earliest) - date(1970, 1, 1)) // timedelta(microseconds=1)
+    rows = log.read(
+        _PRICE_EVIDENCE,
+        (
+            workspace,
+            first.isoformat(),
+            last.isoformat(),
+            since,
+            json.dumps(PRICE_READ_OPERATIONS),
+            DATA_QUESTION_PAGE,
+        ),
+    )
+    complete, older = False, 0
+    for kind, record, occurred, inputs in rows:
+        if kind == "coverage":
+            complete = older == 0
+            continue
+        statement = _old_sql(inputs)
+        if kind == "recorded" or (statement is not None and could_read_days(statement, *days)):
+            at = datetime.fromtimestamp(occurred // 1_000_000, UTC).date()
+            return DataReading((at, record))
+        older += 1
+    return DataReading(None, complete)
+
+
+def _old_sql(inputs: str | None) -> str | None:
+    """An old Host call can retain its own or its parent CLI's attributed SQL."""
+    try:
+        document = json.loads(inputs) if inputs is not None else None
+    except ValueError:
+        return None
+    values = document.get("values") if isinstance(document, Mapping) else None
+    if not isinstance(values, Mapping):
+        return None
+    sql = values.get("sql") or values.get("experience_statement")
+    if isinstance(sql, str) and sql:
+        return sql
+    source = values.get("rows_from")
+    return source if isinstance(source, str) and STATEMENT.match(source) else None
+
+
+def study_holdout_start(log: HostLog, workspace: str, days: tuple[date, date]) -> date | None:
+    """The first intersecting sealed day recorded by an admitted, completed study's plan."""
+    rows = log.read(
+        """SELECT json_extract(record_json, '$.input.payload.plan.execution_preview.sealed_holdout_days[0]')
+        FROM task INDEXED BY task_study_holdout
+        WHERE lifecycle = 'SUCCEEDED'
+          AND json_type(record_json, '$.input.payload.plan.execution_preview.sealed_holdout_days') = 'array'
+          AND json_extract(record_json, '$.input.payload.plan.workspace_id') = ?
+          AND json_extract(record_json, '$.input.payload.plan.execution_preview.sealed_holdout_days[0]') <= ?
+          AND json_extract(record_json, '$.input.payload.plan.execution_preview.sealed_holdout_days[1]') >= ?
+        ORDER BY json_extract(record_json, '$.input.payload.plan.execution_preview.sealed_holdout_days[0]')
+        LIMIT 1""",  # noqa: E501
+        (workspace, days[1].isoformat(), days[0].isoformat()),
+    )
+    return None if not rows else date.fromisoformat(rows[0][0])
 
 
 def read(

@@ -225,6 +225,28 @@ class HostLog:
             # Index existing observation references and calls before the Host serves read requests.
             con.executescript("""
                 CREATE INDEX IF NOT EXISTS event_workspace_type ON event(workspace_id, type);
+                CREATE INDEX IF NOT EXISTS event_price_request
+                ON event(workspace_id, json_extract(attrs, '$.operation'),
+                         json_extract(attrs, '$.price_read_last'), occurred_us)
+                WHERE type = 'host.request' AND phase = 'completed';
+                CREATE INDEX IF NOT EXISTS event_price_export
+                ON event(subject_id, json_extract(attrs, '$.last'), occurred_us)
+                WHERE type = 'strategy_days.exported';
+                CREATE INDEX IF NOT EXISTS event_request_refusal_span
+                ON event(trace_id, span_id, workspace_id) WHERE type = 'request.refused';
+                CREATE INDEX IF NOT EXISTS event_cli_completed_span
+                ON event(trace_id, span_id, workspace_id, seq)
+                WHERE type = 'cli.call' AND phase = 'completed';
+                CREATE INDEX IF NOT EXISTS task_study_holdout
+                ON task(json_extract(record_json, '$.input.payload.plan.workspace_id'),
+                        json_extract(record_json,
+                                     '$.input.payload.plan.execution_preview.sealed_holdout_days[0]'),
+                        json_extract(record_json,
+                                     '$.input.payload.plan.execution_preview.sealed_holdout_days[1]'))
+                WHERE lifecycle = 'SUCCEEDED'
+                  AND json_type(record_json,
+                                '$.input.payload.plan.execution_preview.sealed_holdout_days')
+                      = 'array';
                 CREATE INDEX IF NOT EXISTS event_reflection_goal
                 ON event(workspace_id, json_extract(attrs, '$.subject.goal_id'), seq)
                 WHERE type = 'product.operation';

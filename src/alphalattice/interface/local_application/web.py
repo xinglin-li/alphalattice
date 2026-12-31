@@ -351,6 +351,9 @@ def _step(
     if not traced:
         yield
         return
+    from alphalattice.foundation.data_layer.calls import (  # lazy: Host call state
+        tracking_price_reads,
+    )
     from alphalattice.foundation.data_layer.history import step  # lazy: the Host's, never the CLI's
     from alphalattice.foundation.data_layer.history_runtime import (  # lazy: Host call state
         remember_call_inputs,
@@ -362,7 +365,11 @@ def _step(
     else:
         named = "unknown" if operation is not None or route.path == OPERATIONS_PATH else route.path
     who = admitted.provenance or RequestProvenance()
-    fields = {telemetry.OPERATION: named, telemetry.ROUTE: f"{route.method} {route.path}"}
+    fields = {
+        telemetry.OPERATION: named,
+        telemetry.ROUTE: f"{route.method} {route.path}",
+        telemetry.PRICE_READ_TRACKED: "1",
+    }
     app = admitted.app if admitted.call is None else None
     command = "" if admitted.call is None else admitted.call.command
     observes = app is not None or named in table["commands"].get(command, ())
@@ -375,13 +382,16 @@ def _step(
             telemetry.AGENT_APP: who.vendor or app,
             telemetry.COMMAND: command or named,
         }
-    with step(
-        telemetry.SPAN_HOST_REQUEST,
-        dict(admitted.trace),
-        caller=None if who.session is None else ("agent", who.session),
-        goal=who.goal_id,
-        **fields,
-    ) as attribute:
+    with (
+        step(
+            telemetry.SPAN_HOST_REQUEST,
+            dict(admitted.trace),
+            caller=None if who.session is None else ("agent", who.session),
+            goal=who.goal_id,
+            **fields,
+        ) as attribute,
+        tracking_price_reads() as prices,
+    ):
         resolved: dict[str, Any] = {}
         try:
             if observes:
@@ -390,6 +400,9 @@ def _step(
             else:
                 yield
         finally:
+            if attribute is not None and prices.days is not None:
+                attribute(telemetry.PRICE_READ_FIRST, prices.days[0].isoformat())
+                attribute(telemetry.PRICE_READ_LAST, prices.days[1].isoformat())
             if resolved or (app is not None and attribute is not None):
                 from alphalattice.foundation.data_layer.admit import secrets_in  # lazy: policy
 

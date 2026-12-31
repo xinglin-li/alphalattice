@@ -14849,7 +14849,7 @@
 "src/alphalattice/foundation/data_layer/calls.py::DATA_QUESTION_PAGE::128": {
 "class": "LIMIT",
 "count": 1,
-"description": "The most retained SQL request rows read per indexed page when stating a study."
+"description": "The most old request selectors inspected when no recorded date bounds establish a read."
 },
 "src/alphalattice/foundation/data_layer/calls.py::ENOUGH::20": {
 "class": "METHOD",
@@ -14861,7 +14861,7 @@
 "count": 1,
 "description": "The values between which a share can stand; one value is its own middle."
 },
-"src/alphalattice/foundation/data_layer/calls.py::day::1000000": {
+"src/alphalattice/foundation/data_layer/calls.py::at::1000000": {
 "class": "METHOD",
 "count": 1,
 "description": "The log records the query time in microseconds and the UTC day is resolved at whole-second precision."
@@ -14870,6 +14870,11 @@
 "class": "METHOD",
 "count": 1,
 "description": "The tenths a set of seconds is cut into: its middle is the fifth cut and its ninetieth the ninth."
+},
+"src/alphalattice/foundation/data_layer/calls.py::since::1970": {
+"class": "METHOD",
+"count": 1,
+"description": "The UTC event clock counts from the start of 1 January 1970."
 },
 "src/alphalattice/foundation/data_layer/calls.py::took::1000000.0": {
 "class": "METHOD",

@@ -99,6 +99,9 @@ _LOG = logging.getLogger(__name__)
 _CONTENT = re.compile(
     r"(?i)(?:^|[._-])(prompt|completion|content|messages?|result|response|input|output|body|text|stacktrace|system_instructions)(?:$|[._-])"
 )
+_LOCAL_PRICE_READ: Final = frozenset(
+    {telemetry.PRICE_READ_FIRST, telemetry.PRICE_READ_LAST, telemetry.PRICE_READ_TRACKED}
+)
 
 _SPAN_KINDS: Final = dict.fromkeys(("study", "strategy", "backtest", "positions"), "TOOL") | dict(
     work="AGENT", data="RETRIEVER", filing="RETRIEVER", review="EVALUATOR"
@@ -343,7 +346,8 @@ def _scrub(
                 item, str(key), include_content=include_content, for_log=for_log
             )
             for key, item in value.items()
-            if include_content or str(key) in NUMERIC or not _CONTENT.search(str(key))
+            if (for_log or key not in _LOCAL_PRICE_READ)
+            and (include_content or str(key) in NUMERIC or not _CONTENT.search(str(key)))
         }
     if isinstance(value, (list, tuple)):
         return tuple(

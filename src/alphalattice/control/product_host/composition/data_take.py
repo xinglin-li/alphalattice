@@ -28,7 +28,9 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     workspace_feature_catalog,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.data_layer.register_asked import TableAsked, nearest, table_select
+from alphalattice.foundation.data_layer.sql_read import price_days
 from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.kernel.telemetry import resolved_input
@@ -117,9 +119,12 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         return body | said_once(uses)
     if found is None:
         return refused("experience.history_unavailable")
+    days = chosen.price_days
     if asked.statement is not None:
         resolved_input("sql", asked.statement, chosen.statement)
-    if warning := holdout_query_notice(chosen.statement, operations, call.caller):
+        days = price_days(chosen.statement)
+    record_price_read(days)
+    if warning := holdout_query_notice(days, operations, call.caller):
         found["notes"] = [warning, *found["notes"]]
     path = repr(found["file"])
     opens = (

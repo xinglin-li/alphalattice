@@ -12,7 +12,6 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from functools import cache, partial
 from itertools import islice
-from sqlite3 import Error as SQLiteError
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast
 
 from alphalattice.capabilities.data import market_days
@@ -36,9 +35,9 @@ from alphalattice.control.product_host.composition.company_reports import (
     registry_of,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
-from alphalattice.control.product_host.composition.task_kinds import (
-    RESEARCH_EXPERIMENT_TASK_KIND,
-    STRATEGY_JUDGE_TASK_KIND,
+from alphalattice.control.product_host.composition.result_standing import (
+    HoldoutWorkspace,
+    holdout_query_cutoff,
 )
 from alphalattice.control.product_host.maintenance.data_update import PROFILE
 from alphalattice.control.product_host.research_authoring.feature_activations import (
@@ -54,8 +53,9 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
 )
 from alphalattice.evidence.alternative_evidence.sources.reported_figures import RULE
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.data_layer.factor_view import Factors
-from alphalattice.foundation.data_layer.sql_read import could_read_days, symbols_named, words_named
+from alphalattice.foundation.data_layer.sql_read import price_days, symbols_named, words_named
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
@@ -125,8 +125,6 @@ if TYPE_CHECKING:
     from .goals import GoalApplication
     from .operation_route_families import WorkspaceOperationCall
     from .reported_figures_task import ReportedFigures
-    from .research_experiments import ResearchExperimentApplication
-    from .strategy_judge_task import StrategyJudgeCommand
 
 _OF_REPORTS: Final = re.compile(r"\b(?:figure|filing)\b", re.IGNORECASE)
 """The views that hold what companies have reported, as a statement names them."""
@@ -169,22 +167,12 @@ _LOOKED: Final = timedelta(minutes=1)
 """When a look among the companies held that did not end is worth another."""
 
 
-class QuestionHost(Protocol):
+class QuestionHost(HoldoutWorkspace, Protocol):
     """What a question needs of the Host: its workspace, and the names its reviews know."""
 
     @property
     def workspace_session(self) -> WorkspaceApplicationSession:
         """The session that holds the workspace."""
-        ...
-
-    @property
-    def experiments(self) -> ResearchExperimentApplication:
-        """The workspace's recorded studies."""
-        ...
-
-    @property
-    def judge_task(self) -> StrategyJudgeCommand:
-        """The workspace's judged strategy files."""
         ...
 
     @property
@@ -360,23 +348,10 @@ def _send_for(
 
 
 def holdout_query_notice(
-    statement: str | None, operations: QuestionHost, caller: OperationCaller
+    days: tuple[date, date] | None, operations: QuestionHost, caller: OperationCaller
 ) -> str | None:
     """Tell the caller before the answer exposes rows that could reach a sealed window."""
-    if caller not in {"INSTALLED_AGENT", "EXTERNAL_AUTOMATION"} or (
-        statement is not None and not could_read_days(statement, date.min, date.max)
-    ):
-        return None
-    try:
-        registry = operations.workspace_session.task_control_registry
-        cutoffs = []
-        if registry.has_tasks(RESEARCH_EXPERIMENT_TASK_KIND):
-            cutoffs.append(operations.experiments.holdout_query_cutoff(statement))
-        if registry.has_tasks(STRATEGY_JUDGE_TASK_KIND):
-            cutoffs.append(operations.judge_task.holdout_query_cutoff(statement))
-        cutoff = min((day for day in cutoffs if day is not None), default=None)
-    except (DataError, OSError, ValueError, SQLiteError):
-        return None
+    cutoff = holdout_query_cutoff(days, operations, caller)
     if cutoff is None:
         return None
     return worded("research_holdout.query_notice", slots={"day": cutoff.isoformat()})
@@ -410,6 +385,8 @@ def read_sql(
         return refused_in_words(error) | used
     if found is None:
         return refused("experience.history_unavailable")
+    days = price_days(statement)
+    record_price_read(days)
     field = "sql" if request.operation == "DATA_ASK" else "experience_statement"
     resolved_input(field, statement, statement)
     if not runs.asks():
@@ -422,11 +399,7 @@ def read_sql(
         found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
     if said_apart := _said_in_its_filings(statement, unread or {}):
         found["notes"] = [said_apart, *found["notes"]]
-    warning = (
-        holdout_query_notice(statement, operations, caller)
-        if request.operation == "DATA_ASK"
-        else None
-    )
+    warning = holdout_query_notice(days, operations, caller)
     if (
         (issue := found.get("file_issue"))
         and found.get("shown_rows") is not None

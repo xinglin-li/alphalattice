@@ -530,7 +530,13 @@ def workspace_on_log(
                     governance.record_workspace_status(log, str(known[0]), "active")
                 return str(known[0])
             workspace_id = uuid7()
-        subject, place = ("workspace", workspace_id), {"folder": where}
+        subject, place = (
+            ("workspace", workspace_id),
+            {
+                "folder": where,
+                telemetry.PRICE_READ_TRACKED: "1",
+            },
+        )
         status = con.execute(
             f"SELECT w.status, {project.UNCONFIRMED_DELETION} FROM workspace w"
             " WHERE w.workspace_id = ?",

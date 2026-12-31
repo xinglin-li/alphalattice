@@ -20,6 +20,8 @@ from typing import Any
 from uuid import uuid4
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from alphalattice.capabilities.data.calendar import exchange_calendar
@@ -48,6 +50,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.workspace_runtime.network_access import set_network_access
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.calls import tracking_price_reads
 from alphalattice.foundation.market_data_ops.runtime import asked_names
 from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -396,7 +399,9 @@ def _served(folder: Path) -> Any:
     made.done, made.activations, made.workspace_manifest = [], None, None
     made.goals.first_use = lambda: None
     made.goals.preparation_completed = lambda: False
-    made.workspace_session.task_control_registry = SimpleNamespace(tasks=tuple)
+    made.workspace_session.task_control_registry = SimpleNamespace(
+        tasks=tuple, has_tasks=lambda task_kind: False
+    )
 
     def execute(request: Any, *, caller: Any) -> dict[str, Any]:
         made.done.append((request.operation, request.companies))
@@ -939,6 +944,33 @@ def test_a_tool_and_a_statement_read_the_prices_of_the_companies_they_name(
     assert [one["code"] for one in off["person_questions"]] == ["network.asked_prices"]
     filed = ask("SELECT form FROM filing WHERE symbol = 'VTI'")  # whose price stands here
     assert filed["notes"][0] == told["detail"] and filed["person_questions"]
+
+    source = f"SELECT symbol, day, close FROM price WHERE symbol = 'KO' AND day = DATE '{FRIDAY}'"
+
+    def read_table(*, statement: str, to: Path, **_asked: Any) -> dict[str, Any]:
+        assert statement == source
+        rows = pa.table({"symbol": ["KO"], "day": [FRIDAY], "close": [70.0]})
+        pq.write_table(rows, to)
+        return {
+            "through": FRIDAY.isoformat(),
+            "columns": [{"name": name, "known": 0, "hides": []} for name in rows.column_names],
+            "notes": [],
+        }
+
+    monkeypatch.setattr(history, "read_table", read_table)
+    monkeypatch.setattr(tool_calls, "holdout_query_notice", lambda *_: "Held days notice.")
+    # The stand-in opens history directly, before workspace initialization creates its blob store.
+    (history.data_root() / "blobs").mkdir(parents=True, exist_ok=True)
+    for request in (_table(source, save_as="fridays-rows"), _table("fridays-rows")):
+        asked = PortfolioResearchOperationRequest(**request)
+        with tracking_price_reads() as read:
+            answer = tool_calls.route(WorkspaceOperationCall(host, asked, "EXTERNAL_AUTOMATION"))
+        assert answer["status"] == "ANALYZE_TABLE", answer
+        assert read.days == (FRIDAY, FRIDAY)
+        assert answer["warnings"][0] == {
+            "code": "research_holdout.query_notice",
+            "detail": "Held days notice.",
+        }
 
 
 @dataclass(frozen=True)

@@ -2033,33 +2033,29 @@ class ResearchExperimentApplication:
             raise AuthoringError("factor_research.verified_readback_receipt_mismatch")
         return sealed
 
-    def holdout_query_cutoff(self, statement: str | None) -> date | None:
+    def holdout_query_cutoff(self, days: tuple[date, date]) -> date | None:
         """The last day before this query reaches a recorded Factor study's sealed days."""
-        from alphalattice.foundation.data_layer.sql_read import could_read_days  # lazy: SQL scope
+        from alphalattice.foundation.data_layer.calls import study_holdout_start  # lazy: notice
 
-        first = None
-        tasks = self.session.task_control_registry.record_collection(task_kind=TASK_KIND)
-        for task in tasks.records:
-            if task.lifecycle is not TaskLifecycle.SUCCEEDED:
-                continue
-            sealed = self._query_study_holdout(task)
-            if sealed is None:
-                continue
-            if (first is None or sealed.first_session < first) and could_read_days(
-                statement, sealed.first_session, sealed.last_session
-            ):
-                first = sealed.first_session
+        opened = history.opened_log()
+        recorded = (
+            None
+            if opened is None
+            else study_holdout_start(opened[0], self.manifest.workspace_id, days)
+        )
+        # Older plans have no date projection. Use any windows already verified in this Host.
+        held = (self._factor_holdouts.get(key) for key in self._factor_holdouts)
+        known = (
+            sealed.first_session
+            for pair in held
+            if pair is not None
+            for _, sealed in (pair,)
+            if days[0] <= sealed.last_session and sealed.first_session <= days[1]
+        )
+        first = min(known, default=recorded)
+        if recorded is not None and first is not None:
+            first = min(first, recorded)
         return None if first is None else first - timedelta(days=1)
-
-    def _query_study_holdout(self, task: TaskRecord) -> SealedHoldoutDescriptor | None:
-        """Retain readable studies beside one with missing or unreadable date metadata."""
-        try:
-            plan, _actor = self._of(task)
-            if plan.program.kind == FACTOR_EXPERIMENT_KIND:
-                return self._factor_holdout(task, plan)
-        except (ValueError, KeyError, OSError):
-            return None
-        return None
 
     def _alpha_holdout(self, plan: ExperimentPlan) -> tuple[date, date] | None:
         """Compare the recorded Alpha split's calendar and tail length to its Factor source.
@@ -3392,7 +3388,7 @@ class ResearchExperimentApplication:
                 evidence=evidence,
                 original=original,
                 currency=method_currency(workflow.verifier(plan.program.kind)),
-                view=self._verified_view(plan, evidence, workflow, output, graph_sink),
+                view=self._verified_view(task, plan, evidence, workflow, output, graph_sink),
                 record_hash=task.record_hash,
                 verified_at=self.clock(),
                 implementation=installed,
@@ -3409,6 +3405,7 @@ class ResearchExperimentApplication:
 
     def _verified_view(
         self,
+        task: TaskRecord,
         plan: ExperimentPlan,
         evidence: ResearchExecutionEvidence,
         workflow: ResearchProgramWorkflow,
@@ -3461,6 +3458,10 @@ class ResearchExperimentApplication:
         if verified_factor is None:
             raise AuthoringError("factor_research.verified_readback_unavailable")
         receipt, child = verified_factor
+        self._factor_holdouts[task.record_hash] = (
+            receipt.receipt_hash,
+            child.walk_forward_plan.formal_split.sealed_holdout,
+        )
         return {
             # The declaration's selection before the context it was screened in, which is
             # its multiple-testing denominator, not the choice (SC3).
@@ -3789,7 +3790,9 @@ class ResearchExperimentApplication:
             "evidence_verification": "METADATA_ONLY_BULK_EVIDENCE_NOT_CHECKED",
             "program": plan.program.model_dump(mode="json", exclude={"resolved_sessions"}),
             "document": plan.document,
-            "execution_preview": self._qualification_preview(plan),
+            "execution_preview": self._qualification_preview(
+                plan, holdout_reading(plan.workspace_id, None)
+            ),
             "research_input_id": plan.binding.input_id,
             "input_binding_hash": plan.binding.binding_hash,
             **recorded_work(evidence, current_numerical_calls=0),

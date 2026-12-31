@@ -10938,6 +10938,12 @@
       "seconds": 15,
       "lower_layer": "The tools, both price stores, the register and the source meet only in an open workspace."
     },
+    "product_host.a_tool_that_reads_prices_is_registered": {
+      "description": "An operation that uses a registered price or factor reader is included in the held-date disclosure.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "contract",
+      "seconds": 1
+    },
     "product_host.a_tools_answer_has_one_form": {
       "description": "If a tool's figures came without their unit or their days, or a kind of thing it cannot answer for were let through, an agent would have to guess what a number is.",
       "owner": "alphalattice.control.product_host",

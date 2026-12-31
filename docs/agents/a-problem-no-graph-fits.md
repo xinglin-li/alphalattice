@@ -22,10 +22,9 @@ Most problems are not one of the graphs whole. This is how one is taken apart by
 ## What no joining changes
 
 Four things are not free. No strategy is put to work without the person's consent; asking for a
-first use gives it for the one it starts. The year a judgement keeps back is opened once, and is
-marked as seen from then on; a question recorded in its workspace that could have reached it counts
-as a possible read, and reading beyond the records is unknown. Every attempt made in AlphaLattice is
-counted in the test. In a study or a strategy, no figure is used before the day it was published.
+first use gives it for the one it starts. A strategy test marks its held-back year when it opens it, and for those days the workspace names the date and record of a question or export that could have reached them, reports no recorded read only when its records cover the period, and otherwise says that the reading history is unknown.
+Every attempt made in AlphaLattice is counted in the test. In a study or a strategy, no figure is
+used before the day it was published.
 
 If a node can be settled neither here nor by you, say which, and what would settle it. That is an
 answer.

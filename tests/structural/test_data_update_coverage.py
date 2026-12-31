@@ -5,7 +5,29 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+import pytest
+
+from alphalattice.control.product_host.composition.tool_calls import PRICE_READERS
+from alphalattice.foundation.data_layer.calls import PRICE_READ_OPERATIONS
+from alphalattice.interface.local_application.tool_table import WORK
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+@pytest.mark.proves("product_host.a_tool_that_reads_prices_is_registered")
+def test_a_tool_that_adds_a_price_reader_must_register_its_operation() -> None:
+    """A new operation trips the guard as soon as one of its readers exposes prices."""
+
+    def missing(tools):
+        return {
+            operation
+            for operation, (_, readers) in tools.items()
+            if PRICE_READERS.intersection(readers)
+        } - set(PRICE_READ_OPERATIONS)
+
+    assert missing(WORK) == set()
+    sample = WORK | {"FUTURE_PRICES": ("future", ("table_factors",))}
+    assert missing(sample) == {"FUTURE_PRICES"}
 
 
 def test_every_research_snapshot_reuse_reader_calls_the_cover_owner():

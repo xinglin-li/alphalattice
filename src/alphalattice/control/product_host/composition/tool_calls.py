@@ -18,7 +18,7 @@ from importlib import import_module
 from pathlib import Path
 from threading import Lock
 from types import MappingProxyType
-from typing import Any, Final
+from typing import Any, Final, cast
 from uuid import UUID
 
 import numpy as np
@@ -27,6 +27,7 @@ from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.product_host.verdicts.index_days import open_to, prepared_index
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.calls import read_price_days, record_price_read
 from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import (
@@ -143,6 +144,13 @@ WRITERS: Final[Mapping[str, str]] = MappingProxyType(
 )
 """The readers that write, each by the effect a tool must declare to be handed it."""
 
+_COURSE_READERS: Final = frozenset(
+    {"courses", "market_comparison", "market_quote", "price_history"}
+)
+"""Readers that can bring a whole course, benchmark or year-to-date price history."""
+PRICE_READERS: Final = _COURSE_READERS | {"table_rows", "table_bars", "table_factors"}
+"""Readers whose declarations must be covered by the held-date disclosure."""
+
 
 def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
     """Serve a tool's operation. An answer that stands with a dated update is read where it is
@@ -153,13 +161,17 @@ def route(call: WorkspaceOperationCall[Any]) -> dict[str, object]:
     given = {name: value for name, value in asked.items() if value is not None}
     if operation not in KEPT:
         answer, _whole = _worked_out(operations, tool, named, given, call.caller)
-        # Its year-to-date and benchmark figures can reach past the requested dates.
-        if (
-            operation == "ANALYZE_LOOK"
-            and answer.get("status") == operation
-            and (warning := holdout_query_notice(None, operations, call.caller))
+        if answer.get("status") == operation and (
+            warning := holdout_query_notice(read_price_days(), operations, call.caller)
         ):
-            answer["sentence"] = f"{warning} {answer['sentence']}"
+            if operation == "ANALYZE_TABLE":
+                warnings = cast(list[dict[str, str]], answer.get("warnings", []))
+                answer["warnings"] = [
+                    {"code": "research_holdout.query_notice", "detail": warning},
+                    *warnings,
+                ]
+            else:
+                answer["sentence"] = f"{warning} {answer['sentence']}"
         return answer
     answer = _of_the_day(operations, tool, named, given["task_id"])
     if "beside" not in given or answer["status"] == "REFUSED":
@@ -262,7 +274,10 @@ def _worked_out(
             if name == "book_now" or (name == "courses" and (asks_book or "book_now" in named)):
                 how["read_book"] = read_book
             try:
-                return READERS[name](operations, *asked, **how)
+                result = READERS[name](operations, *asked, **how)
+                if name in _COURSE_READERS:
+                    record_price_read((date.min, date.max))
+                return result
             except NotHeld as error:
                 if name != "book_now" or asks_book or str(error) != "analysis.nothing_at_work":
                     lacked.append(name)

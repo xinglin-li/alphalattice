@@ -1124,7 +1124,7 @@
     "alphalattice.control.product_host.composition.experience_read": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.research_experiment_projection": "Load the experiment projection before the full Host publishes its endpoint so its first Query can read it immediately.",
     "alphalattice.control.product_host.composition.research_prerequisites": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
-    "alphalattice.foundation.data_layer.calls": "A sealed study reads completed questions only when its current record is stated.",
+    "alphalattice.foundation.data_layer.calls": "Collect resolved read dates inside a Host request and look them up when stating a result.",
     "alphalattice.foundation.data_layer.sql_read": "Load the SQL selector reader only for a data query or a sealed study statement.",
     "alphalattice.control.product_host.composition.result_standing": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.control.product_host.composition.retrieval_recipe": "Loaded by the call that uses it; a Host's start and first answer run none of it.",

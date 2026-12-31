@@ -15,7 +15,7 @@ The purpose is to serve questions nobody foresaw. A product that prescribes ever
 
 Four limits are enforced by the program and do not depend on the agent's judgment:
 - No strategy is put to work without your consent; asking for a first use gives it for the one it starts.
-- The year a judgement keeps back is opened once, and is marked as seen from then on; a question recorded in its workspace that could have reached it counts as a possible read, and reading beyond the records is unknown.
+- A strategy test marks its held-back year when it opens it, and for those days the workspace names the date and record of a question or export that could have reached them, reports no recorded read only when its records cover the period, and otherwise says that the reading history is unknown.
 - Every attempt made in AlphaLattice is counted in the test.
 - In a study or a strategy, no figure is used before the day it was published.
 
@@ -80,7 +80,7 @@ A system that makes research easy also makes it easy to fool oneself. The numeri
 - **Comparisons are paired.** Return-model forecasts are compared on the same sessions with a paired Diebold-Mariano test, adjusted with Holm across tests.
 - **Data enters on one declared basis.** Prices enter on the provider's split-adjusted basis, and a session mark that has been tampered with is refused.
 
-A judgement records when it opens its held-back year. Its scorecard also names the date and record of a completed `data ask`, `data take`, or `analyze look` in the same workspace that could have reached those days. It can name a recorded export of those days too. Ordinary questions still return answers, with a notice when they could reach a known held window. Reads beyond the workspace's records are unknown.
+Ordinary questions still return answers, with a notice when they could reach a known held window.
 
 Dates are part of the method. An information cutoff, a first actionable session and a horizon mean different things, and a later date never silently makes earlier information available. The [first-use goal test](../../tests/integration/product_host/test_first_use_goal.py) fixes the clock and targets a later session. It checks that the first-use deadline names the Host's local moment. The records let an agent explain what happened and what remains held without inventing either; the [agent guide](agents.md) states their limits.
 

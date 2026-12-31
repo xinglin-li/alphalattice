@@ -2231,7 +2231,7 @@ def test_the_prices_kept_from_a_file_are_opened_once_and_its_scorecard_says_when
     log, workspace = ledger()
     standing = file_result(log, card["trial"])
     assert standing is not None
-    assert card["kept_shut"]["reading"] == "NOT_OPENED"
+    assert card["kept_shut"]["reading"] == "READING_UNAVAILABLE"
     through = card["kept_shut"]["through"]
     occurred = int(live.operations.dispatcher.clock().timestamp() * 1_000_000)
     sequence = log.record(

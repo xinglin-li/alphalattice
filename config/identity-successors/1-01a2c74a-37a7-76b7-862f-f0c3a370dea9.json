@@ -1,0 +1,48 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:15fd962e12ab88bf622515b7ac7004228e2652209b83de6d4a12c73683ca7085",
+   "successor": "blake3:7310eb4b9dda15bfeb6098f892fac90583ec6969a8cf4cf49961acbbb607fdf4",
+   "change": "Report which workspace questions could read held study dates",
+   "reason": "The walk-forward preview carries its sealed date bounds. The development replay returned all families, records, first use and next-day values equal."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:ea0ac11e503c6b4c399121c5a29260815721a178849ccae3bf94705754b5fc4a",
+   "successor": "blake3:417faa0bea8fe69e643e82de9563a8d04bd065f5779378d24cd79fd8805285ea",
+   "change": "Report which workspace questions could read held study dates",
+   "reason": "The walk-forward preview carries its sealed date bounds. The development replay returned all families, records, first use and next-day values equal."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:7777703d153d56a0d2a0d12a78a072b22a09e31420af66851679c91b70a41d4b",
+   "successor": "blake3:7e8a62eb13c4a5f42d709ed5631e47e499ffee1628f256b9c3121d4b53572886",
+   "change": "Report which workspace questions could read held study dates",
+   "reason": "The walk-forward preview carries its sealed date bounds. The development replay returned all families, records, first use and next-day values equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:b66eb8d7c442eef30dc846f59a0b9242308c9dbe5643e909d8ef4adead383773",
+   "successor": "blake3:2301116ea245150fb0c82b6deea6775b0ec226601108b6f88a1f4e2e7e6a36b0",
+   "change": "Report which workspace questions could read held study dates",
+   "reason": "The walk-forward preview carries its sealed date bounds. The development replay returned all families, records, first use and next-day values equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:b66eb8d7c442eef30dc846f59a0b9242308c9dbe5643e909d8ef4adead383773",
+   "successor": "blake3:2301116ea245150fb0c82b6deea6775b0ec226601108b6f88a1f4e2e7e6a36b0",
+   "change": "Report which workspace questions could read held study dates",
+   "reason": "The walk-forward preview carries its sealed date bounds. The development replay returned all families, records, first use and next-day values equal."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:fada84b228a030c691fe04d837005a836de1ad732a4678889a6a2f2863631734",
+   "successor": "blake3:dfacc3aedf50e8c46ce1e730dca328be53276866029e18eef205fce0ac06c962",
+   "change": "Report which workspace questions could read held study dates",
+   "reason": "The walk-forward preview carries its sealed date bounds. The development replay returned all families, records, first use and next-day values equal."
+  }
+ ]
+}

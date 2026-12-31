@@ -155,7 +155,6 @@ from alphalattice.foundation.feature_engine.runtime.dated_days import (
 )
 from alphalattice.foundation.feature_engine.runtime.file_lists import NOT_HELD
 from alphalattice.foundation.feature_engine.runtime.strategy_day_export import (
-    export_record,
     open_until,
     was_exported,
 )
@@ -711,13 +710,11 @@ class StrategyJudgeCommand:
             for verb, more in ways.items()
         }
 
-    def holdout_query_cutoff(self, statement: str | None) -> date | None:
+    def holdout_query_cutoff(self, days: tuple[date, date]) -> date | None:
         """The export rule's last open date, if this query could reach the kept year."""
-        from alphalattice.foundation.data_layer.sql_read import could_read_days  # lazy: SQL scope
-
         through = sessions_held(self.session.workspace)[1]
         cutoff = open_until(through)
-        return cutoff if could_read_days(statement, cutoff + timedelta(days=1), through) else None
+        return cutoff if days[0] <= through and cutoff < days[1] else None
 
     def answer(
         self, trial: str, standing: StandingResult, *, language: Literal["en", "zh"] | None = None
@@ -754,10 +751,9 @@ class StrategyJudgeCommand:
         read = judge.read_scorecard(scorecard, standing, shut, since, say=_scorecard_words(locale))
         if kept_year := read.get("kept_shut"):
             first = date.fromisoformat(span["prices_through"]) + timedelta(days=1)
-            log, workspace = ledger()
+            _, workspace = ledger()
             days = (first, shut.through) if first <= shut.through else None
-            exported = None if days is None else export_record(log, workspace, *days)
-            reading = holdout_reading(workspace, days, exported=exported)
+            reading = holdout_reading(workspace, days)
             kept_year.update(
                 reading=reading["status"],
                 **{key: reading[key] for key in ("day", "record_id") if key in reading},

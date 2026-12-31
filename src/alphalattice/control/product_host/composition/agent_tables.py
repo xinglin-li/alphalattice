@@ -32,7 +32,9 @@ from alphalattice.foundation.data_layer import (
     tables,
     world_tables,
 )
+from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.data_layer.log import HostLog, drop, hold
+from alphalattice.foundation.data_layer.sql_read import price_days
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     listed,
     lived_days,
@@ -134,6 +136,7 @@ def _source_rows(
         if made.body is None:
             return readers.TableRows(None, _sessions(()), made.steps, made.through, made.name)
         read = tables.read_rows(made.body, made.card)
+        _record_table_lineage(made.steps)
         return readers.TableRows(
             read,
             _of(read),
@@ -164,6 +167,8 @@ def _source_rows(
             ) from error
         if said is None:
             raise readers.NotHeld("experience.history_unavailable")
+        if tables.STATEMENT.match(source):
+            record_price_read(price_days(source))
         read = tables.read_rows(to, said["columns"], exact=exact)
     if said["through"] is None:
         read = _by_our_names(read)
@@ -171,6 +176,22 @@ def _source_rows(
     if any(one.whole_precision is not None for one in read.values()):
         steps["exact"] = True
     return readers.TableRows(read, _of(read), steps, said["through"], notes=tuple(said["notes"]))
+
+
+def _record_table_lineage(steps: Mapping[str, Any]) -> None:
+    """Use the source and joined sources already recorded with a kept table."""
+    source = steps.get("from")
+    if isinstance(source, str) and tables.STATEMENT.match(source):
+        record_price_read(price_days(source))
+    for step in steps.get("do", ()):
+        if (
+            step.get("after")
+            or (step.get("left") and {"size", "beta"}.intersection(step["left"].get("of", ())))
+            or any(re.search(r"\bmarket\b", formula) for formula in step.get("new", {}).values())
+        ):
+            record_price_read((date.min, date.max))
+        if joined := step.get("join", {}).get("made_by"):
+            _record_table_lineage(joined)
 
 
 def _list_rows(
@@ -354,7 +375,7 @@ def bars_of(
     many after, as they stand or as they were known at `known_us`."""
     sessions = _bar_sessions(first, last, before=before, ahead=ahead)
     if inspect_prices:
-        return _inspection_bars(
+        result = _inspection_bars(
             operations,
             names,
             inspect_listings or listing_ids,
@@ -363,9 +384,15 @@ def bars_of(
             share_coverage=share_coverage,
             coverage_only=coverage_only,
         )
-    return _price_bars(
-        *(operations, names, sessions, before, include_prices, listing_ids), known_us=known_us
-    )
+    else:
+        result = _price_bars(
+            *(operations, names, sessions, before, include_prices, listing_ids), known_us=known_us
+        )
+    if len(sessions):
+        record_price_read(
+            (date.fromisoformat(str(sessions[0])), date.fromisoformat(str(sessions[-1])))
+        )
+    return result
 
 
 def _bar_sessions(first: date, last: date, *, before: int, ahead: int) -> NDArray[np.datetime64]:
@@ -609,10 +636,11 @@ def factors_of(
 
     workspace = operations.workspace_session.workspace
     begins, through = sessions_held(workspace)
+    selected = sorted(day for day in days if begins <= day <= through)
     read = strategy_days(
         workspace,
         feature_activations.workspace_feature_catalog(workspace),
-        sorted(day for day in days if begins <= day <= through),
+        selected,
         now_us=cutoff(utc_now()),
         lived=lived_days(history.read_forward_record()),
     )
@@ -621,6 +649,9 @@ def factors_of(
             yield readers.FactorDay(found.table.day, found.table.names, found.table.ranks)
     except DataError as error:
         raise readers.NotHeld(error.failure.code, statement_error=error.failure.message) from error
+    finally:
+        if selected:
+            record_price_read((selected[0], selected[-1]))
 
 
 def look_ahead(operations: _PortfolioOperationsCore, spans: int) -> int:

@@ -14,7 +14,6 @@ another name for a table nor another span makes a second count of it.
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,14 +27,12 @@ from alphalattice.control.workspace_runtime.verified_facts import verified_file_
 from alphalattice.foundation.data_layer import inputs, table_rows
 from alphalattice.foundation.data_layer.governance import TABLE
 from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
+from alphalattice.foundation.data_layer.sql_known import STATEMENT as STATEMENT
 from alphalattice.protocols.plugin_contract.readers import ModelOrigin, TableColumn
 
 if TYPE_CHECKING:
     import pyarrow as pa
 
-STATEMENT: Final = re.compile(r"\s*(?:--[^\n]*\n\s*)*(?:select|with|from)\b", re.IGNORECASE)
-"""How a table's first step begins where it is a statement over the market's views, and neither
-another table's name nor a file."""
 MADE: Final = "table.made"
 LOOKED: Final = "outcome.looked"
 PAIR_LOOKED: Final = "pair.looked"
