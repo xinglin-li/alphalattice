@@ -51,6 +51,10 @@ from alphalattice.foundation.market_data_ops.returns.execution import (
     admitted_open_to_open_simple_returns,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
+from alphalattice.foundation.market_data_ops.storage.listing_terms import (
+    WorkbookCoverage,
+    workbook_coverage,
+)
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.investment.portfolio_strategy_lab.application.calibration import (
     PreparedPortfolioBookInput,
@@ -93,6 +97,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_autho
 )
 from alphalattice.investment.portfolio_strategy_lab.policies.tranche_book import TrancheBookRecipe
 from alphalattice.kernel.identity import BLAKE3_PATTERN
+from alphalattice.markets import market
 
 
 class _Sealed(BaseModel):  # type: ignore[misc]
@@ -676,6 +681,7 @@ class PortfolioUpdatePublication(_Sealed):
     unpriced_holdings: tuple[UnpricedHolding, ...] = Field(default=(), exclude_if=lambda v: not v)
     left_holdings: tuple[LeftHolding, ...] = Field(default=(), exclude_if=lambda v: not v)
     provisional_session: date | None = Field(default=None, exclude_if=lambda v: v is None)
+    workbook_coverage: WorkbookCoverage | None = Field(default=None, exclude_if=lambda v: v is None)
     publication_hash: str | None = Field(
         default=None, pattern=BLAKE3_PATTERN, exclude_if=lambda v: v is None
     )
@@ -2092,4 +2098,12 @@ def advance_decision_state(
         ),
         left_holdings=left,
         provisional_session=provisional_session,
+        workbook_coverage=(
+            workbook_coverage(
+                observed.listing_terms,
+                dict(zip(checkpoint.ordered_listing_ids, checkpoint.listing_labels, strict=True)),
+            )
+            if market(observed.venue).listing_terms is not None
+            else None
+        ),
     )

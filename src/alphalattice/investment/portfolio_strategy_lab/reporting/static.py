@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from alphalattice.foundation.market_data_ops.storage.listing_terms import WorkbookCoverage
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
     PortfolioBenchmarkComparison,
@@ -136,6 +137,34 @@ def _revision_words(current: PortfolioUpdatePublication) -> str:
     )
 
 
+def workbook_execution_words(coverage: WorkbookCoverage) -> dict[str, str]:
+    """Say how the book sizes names whose exchange terms are absent."""
+    if coverage.published is None:
+        return {
+            "en": (
+                "No HKEX workbook is held. The book sizes each name in single shares "
+                "and charges stamp duty on every name."
+            ),
+            "zh-CN": (
+                "\u672a\u63d0\u4f9b\u6e2f\u4ea4\u6240\u540d\u518c\u3002"
+                "\u8d26\u7c3f\u6309\u5355\u80a1\u8ba1\u7b97\u6570\u91cf\uff0c"
+                "\u6240\u6709\u80a1\u7968\u5747\u8ba1\u6536\u5370\u82b1\u7a0e\u3002"
+            ),
+        }
+    day, names = coverage.published, ", ".join(coverage.missing)
+    return {
+        "en": (
+            f"The HKEX workbook dated {day} omits {names}. "
+            "The book sizes those names in single shares and charges stamp duty on them."
+        ),
+        "zh-CN": (
+            f"{day} \u7684\u6e2f\u4ea4\u6240\u540d\u518c\u672a\u6536\u5f55 {names}\u3002"
+            "\u8fd9\u4e9b\u80a1\u7968\u6309\u5355\u80a1\u8ba1\u7b97\u6570\u91cf\uff0c"
+            "\u5e76\u8ba1\u6536\u5370\u82b1\u7a0e\u3002"
+        ),
+    }
+
+
 def render_decision_update(
     checkpoint: RunningBook,
     history: tuple[PortfolioUpdatePublication, ...],
@@ -232,6 +261,13 @@ def render_decision_update(
         + "</p>"
         for listing, name in sorted((sector_exclusions or {}).items(), key=lambda item: item[1])
     )
+    workbook = ""
+    if current.workbook_coverage is not None:
+        words = workbook_execution_words(current.workbook_coverage)
+        workbook = (
+            f"<p>{html.escape(words['en'])} "
+            f'<span lang="zh-CN">{html.escape(words["zh-CN"])}</span></p>'
+        )
     return (
         '<!doctype html><html lang="en"><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -250,6 +286,7 @@ def render_decision_update(
         "PIT, delisting and capacity authority remain incomplete.</p>"
         + _revision_words(current)
         + _late_split_words(current)
+        + workbook
         + exclusions
         + tables
         + "<h2>As-issued history and observed settlement</h2>"

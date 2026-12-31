@@ -139,6 +139,9 @@ class Sitting:
     """Why it ended without an answer of its own: `limit` or `failed`."""
     usd: float | None = None
     answers: tuple[str, ...] = ()
+    talk: tuple[tuple[str, str], ...] = ()
+    """All the person said, each with the agent's last words to it: `answers` holds only what the
+    talk ended with, and an earlier turn may hold what was asked for."""
     """The answer to each thing the person asked, where the runner kept them apart."""
     places: tuple[str, ...] = ()
     """The folders the agent was given, where the runner named them."""
@@ -164,6 +167,25 @@ def _said(rows: Iterable[Mapping[str, Any]]) -> str:
                 parts = [part.get("text") or "" for part in item.get("content") or ()]
                 last = "\n".join(parts).strip() or last
     return last
+
+
+def _talk(rows: Iterable[Mapping[str, Any]], said: Sequence[str]) -> Iterable[tuple[str, str]]:
+    """The turns of a transcript, by the words the person is known to have said."""
+    known, words, told = {one.strip() for one in said}, "", ""
+    for row in rows:
+        message, payload = row.get("message") or {}, row.get("payload") or {}
+        given = message.get("content") if row.get("type") == "user" else None
+        if isinstance(payload, dict) and payload.get("type") == "user_message":
+            given = payload.get("message")
+        parts = [{"text": given}] if isinstance(given, str) else given or ()
+        for text in (part.get("text", "").strip() for part in parts):
+            if text in known:
+                if words:
+                    yield words, told
+                words, told = text, ""
+        told = _said([row]) or told
+    if words:
+        yield words, told
 
 
 # ---- where the agent looked, and what its readers are shown ----
@@ -367,14 +389,18 @@ def shown(
     sentence: str, points: Sequence[str], sitting: Sitting, end: Path, *, results: bool = False
 ) -> str:
     """What a reader judges a sitting by: every answer of its talk, its steps, and the first files
-    it left, each cut short; `results` adds how each step ended and what stands since then."""
+    it left, each cut short; `results` adds the turns between, how each step ended, the longer the
+    fewer they are, and what stands since then."""
     asked = "\n".join(f"{at}. {say}" for at, say in enumerate(points, 1))
+    room = min(4000, max(600, 48_000 // max(1, len(sitting.steps)))) if results else 0
     steps = "\n".join(
-        f"- {step.tool} {json.dumps(step.arguments, ensure_ascii=False)[:300]}"
-        + (f"\n  {'FAILED' if step.failed else 'result'}: {step.answer[:600]}" if results else "")
+        f"- {step.tool} {json.dumps(step.arguments, ensure_ascii=False)[: max(300, room // 2)]}"
+        + (f"\n  {'FAILED' if step.failed else 'result'}: {step.answer[:room]}" if results else "")
         for step in sitting.steps[: 120 if results else 60]
     )
     said = "\n\n".join(f"ANSWER\n{one}" for one in sitting.answers or (sitting.answer,))
+    if results and sitting.talk:
+        said = "\n\n".join(f"THE PERSON\n{asks}\n\nANSWER\n{one}" for asks, one in sitting.talk)
     found = end.walk(on_error=_unread) if end.is_dir() else ()
     files = sorted(folder / name for folder, _, names in found for name in names)[:3]
     left = "\n\n".join(
@@ -387,11 +413,13 @@ def shown(
     return f"QUESTION\n{sentence}\n\nPOINTS\n{asked}\n\nSTEPS\n{steps}\n\n{said}\n\n{left}"
 
 
-def agreed(votes: Sequence[Sequence[bool]], points: int) -> list[bool] | None:
-    """Each point as most of its readers hold it; None until an odd number of them read all."""
+def agreed(votes: Sequence[Sequence[bool | None]], points: int) -> list[bool | None] | None:
+    """Each point as most of its readers hold it, None where most could not see it or no word has
+    most; None for all until an odd number of them read all."""
     if len(votes) % 2 == 0 or any(len(vote) != points for vote in votes):
         return None
-    return [sum(vote[at] for vote in votes) * 2 > len(votes) for at in range(points)]
+    most = (Counter(vote[at] for vote in votes).most_common(1)[0] for at in range(points))
+    return [word if n * 2 > len(votes) else None for word, n in most]
 
 
 def holds(held: Mapping[str, Any], check: Mapping[str, Any]) -> bool:
@@ -446,6 +474,7 @@ def read_sitting(folder: Path, spent: Mapping[str, Spent] | None = None) -> Sitt
         stop=record.get("stop"),
         usd=usd,
         answers=tuple(record.get("answers") or ()),
+        talk=tuple(_talk(rows, record.get("said") or ())),
         places=tuple(record.get("places") or ()),
     )
 

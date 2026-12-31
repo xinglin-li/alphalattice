@@ -3570,7 +3570,7 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
         try:
             # Rewritten in place, the input keeps its file's identity: the verification center's
             # full proof reads its current bytes and refuses them (FileDigestTrust.identity, EV2).
-            with storage.outside(held):  # the Host has it open
+            with storage.outside(held, replacing=True):  # release the Host read handle
                 held.write_bytes(b"{}")
             with (
                 full_content_proof(),
@@ -3578,7 +3578,7 @@ def test_a_capacity_block_reopens_the_same_study_only_after_capacity_is_restored
             ):
                 read_factor_bundle(inputs, controls["input_binding_hash"])
         finally:
-            with storage.outside(held):
+            with storage.outside(held, replacing=True):
                 held.write_bytes(saved)
         # Replaced by another file, the input is a new identity: the recovery's ordinary read
         # proves it again and refuses it.

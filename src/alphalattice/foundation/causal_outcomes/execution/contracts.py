@@ -130,6 +130,8 @@ class LocalQAMarketSnapshot(_Contract):
         AfterValidator(_freeze_listings),
         PlainSerializer(_listing_document, return_type=dict[str, tuple[HeldListingTerms, ...]]),
     ] = Field(default_factory=_ListingMap, exclude_if=lambda v: not v)
+    settlement_us: int | None = Field(default=None, exclude_if=lambda v: v is None)
+    """The catalog moment this snapshot's clearing calendar was known at."""
     later_split_basis: Annotated[
         Mapping[str, float],
         AfterValidator(_freeze_listings),

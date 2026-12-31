@@ -21,7 +21,9 @@ Price data come from Yahoo Finance, with Market History as the fallback for US s
 
 <a id="network-and-installation"></a>
 <a id="local-retrieval-models"></a>
-## Do I pay for SEC filings or a monthly subscription? {#cost-and-scope}
+<a id="cost-and-scope"></a>
+
+## Do I pay for SEC filings or a monthly subscription?
 
 Public SEC filings and reported figures are free to access. AlphaLattice and its built-in data and retrieval have no monthly fee. Your agent app may charge separately.
 

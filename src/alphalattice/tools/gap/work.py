@@ -209,7 +209,7 @@ def answer(
                 for subject, paired in zip(study.subjects, synopsis.subjects, strict=True)
             ),
         )
-    found = courses(asked, every=True)
+    found = courses(asked, every=True, least_days=_MINIMUM_DAYS)
     if len(found) != 2 or (found[0].listing and found[0].listing == found[1].listing):
         raise NotHeld("analysis.gap_same_name", asked=asked[1])
     looks = pair_look((found[0].name, found[1].name))

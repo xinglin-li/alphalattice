@@ -7,6 +7,7 @@ from .http import (
     EgressRefusal,
     EgressTimeout,
     EgressTransportError,
+    EgressUnreached,
     HttpEgress,
     HttpResponse,
     HttpSource,
@@ -14,6 +15,8 @@ from .http import (
     direct_session,
     require_address,
     require_network,
+    seconds_left,
+    sends_ending_by,
 )
 from .network import OFFLINE_SWITCH, held_offline, offline, running_held_offline
 from .pace import PACE, Pace
@@ -29,6 +32,7 @@ __all__ = [
     "EgressRefusal",
     "EgressTimeout",
     "EgressTransportError",
+    "EgressUnreached",
     "Gate",
     "HttpEgress",
     "HttpResponse",
@@ -41,5 +45,7 @@ __all__ = [
     "require_address",
     "require_network",
     "running_held_offline",
+    "seconds_left",
+    "sends_ending_by",
     "yahoo_session",
 ]

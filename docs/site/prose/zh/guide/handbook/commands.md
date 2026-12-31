@@ -2924,11 +2924,11 @@ alphalattice problem report --output output/report.json --sentence \
 
 ### schema show
 
-查看所有操作及其字段、单条命令的请求与回答格式，或目标格式和初始声明。
+查看操作清单、某一组操作的字段、单条命令的格式或目标格式。用 --section 可读取指定部分。
 
-显示一条命令的请求格式（一条命令含两种操作时分别列出）、回答格式和 YAML 模板。
+查看操作清单、某一组操作的字段、命令的请求和回答格式或目标格式。用 --section 可读取指定部分。
 
-- 接受的参数：`--output`、`<command>`、`--save-declaration`。
+- 接受的参数：`--output`、`<command>`、`--family`、`--section`、`--save-declaration`。
 
 **示例**
 

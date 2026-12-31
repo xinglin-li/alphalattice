@@ -18,7 +18,7 @@ from itertools import pairwise, repeat
 from pathlib import Path
 from threading import Lock
 from types import SimpleNamespace
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Final, Protocol, runtime_checkable
 from zoneinfo import ZoneInfo
 
 import numpy as np
@@ -67,33 +67,53 @@ DEFERRED_PROVIDER_CODES = (
 """Transport refusals still retryable at settlement, in first-use reporting order."""
 
 
+NO_SUCH: Final = "NO_SUCH"
+"""The source says itself that it has nothing under the symbol."""
+INCOMPLETE: Final = "INCOMPLETE"
+"""The source's answer lacks what every whole one has. It says nothing of the symbol: a busy
+source answers late and in pieces."""
+REFUSED: Final = "REFUSED"
+"""An answer came, and a check of ours refused its rows: the code names the check."""
+NOT_REACHED: Final = "NOT_REACHED"
+"""No answer came, since this computer did not reach the source."""
+INCOMPLETE_BACKOFF_SECONDS = 2.0
+
+
 class ProviderFetchError(RuntimeError):
     """A safe provider observation that can be grouped or remediated by the host."""
 
-    def __init__(self, code: str, detail: str, *, retryable: bool) -> None:
+    def __init__(
+        self, code: str, detail: str, *, retryable: bool, answer: str | None = None
+    ) -> None:
         """Record a stable failure code and whether the host may retry.
 
         Args:
             code: Machine-readable provider failure code.
             detail: Safe explanation of the provider observation.
             retryable: Whether another attempt may resolve the failure.
+            answer: `NO_SUCH`, `INCOMPLETE`, `REFUSED` or `NOT_REACHED`; None where nothing more is
+                known.
 
         """
         super().__init__(detail)
         self.code = code
         self.retryable = retryable
+        self.answer = answer
 
     def backed_off(
         self, attempt: int, attempts: int, sleep: Callable[[float], object] = pause
     ) -> ProviderFetchError:
         """This failure of attempt `attempt` of `attempts`, after the wait its retry owes: a rate
         limit waits `RATE_LIMIT_BACKOFF_SECONDS`, doubling up to `RATE_LIMIT_BACKOFF_CAP_SECONDS`,
-        so a retry never asks a provider that refused for load again at once. Any other failure,
-        and a last attempt, waits for nothing."""
+        so a retry never asks a provider that refused for load again at once, and an incomplete
+        answer waits `INCOMPLETE_BACKOFF_SECONDS`. Any other failure, and a last attempt, waits for
+        nothing."""
         if self.code == "data.rate_limited" and attempt < attempts:
             sleep(
                 min(RATE_LIMIT_BACKOFF_CAP_SECONDS, RATE_LIMIT_BACKOFF_SECONDS * 2 ** (attempt - 1))
             )
+        elif self.answer in {INCOMPLETE, REFUSED} and attempt < attempts:
+            sleep(INCOMPLETE_BACKOFF_SECONDS)
         return self
 
 
@@ -107,6 +127,7 @@ class ConflictingSessionRowsError(ProviderFetchError):
             f"Yahoo returned conflicting rows for {symbol} on {session.isoformat()}: "
             + ", ".join(fields),
             retryable=True,
+            answer=REFUSED,
         )
 
 
@@ -240,11 +261,27 @@ def _plain_numbers(values: Any) -> tuple[list[float | None], Any]:
     return plain, np.array([np.nan if value is None else value for value in plain], np.float64)
 
 
+def _names_none(exc: Exception) -> bool:
+    """Whether the library found nothing under a symbol, which it says of a lost answer too."""
+    return any(kind.__name__ == "YFTickerMissingError" for kind in type(exc).__mro__)
+
+
 def _error(exc: Exception) -> ProviderFetchError:
     detail = str(exc).strip()
     if isinstance(exc, EgressRefusal):
-        return ProviderFetchError(exc.failure_code, detail, retryable=False)
+        off = exc.failure_code == "egress.network_disabled"
+        return ProviderFetchError(
+            exc.failure_code, detail, retryable=False, answer=None if off else NOT_REACHED
+        )
     normalized = detail.casefold()
+    if any(kind.__name__ == "ConnectionError" for kind in type(exc).__mro__):
+        # No listing is judged by a lost line: this code defers a first use and a daily update.
+        return ProviderFetchError(
+            "data.provider_timeout",
+            detail or type(exc).__name__,
+            retryable=True,
+            answer=NOT_REACHED,
+        )
     if isinstance(exc, TimeoutError) or "timeout" in normalized or "timed out" in normalized:
         return ProviderFetchError(
             "data.provider_timeout", detail or type(exc).__name__, retryable=True
@@ -269,17 +306,44 @@ def _error(exc: Exception) -> ProviderFetchError:
             detail or type(exc).__name__,
             retryable=True,
         )
+    # What the library makes of an answer it cannot read; a host not reached is an OSError.
+    unread = not isinstance(exc, OSError) and (
+        isinstance(exc, (ValueError, LookupError, TypeError, AttributeError)) or _names_none(exc)
+    )
     return ProviderFetchError(
-        "data.provider_fetch_failed", detail or type(exc).__name__, retryable=False
+        "data.provider_fetch_failed",
+        detail or type(exc).__name__,
+        retryable=unread,
+        answer=INCOMPLETE if unread else None,
+    )
+
+
+def no_such_symbol(symbol: str) -> ProviderFetchError:
+    """The source's own word that it has nothing under this symbol in the window asked for."""
+    return ProviderFetchError(
+        "data.empty_payload", f"no prices of {symbol}", retryable=False, answer=NO_SUCH
     )
 
 
 def names_no_symbol(error: ProviderFetchError) -> bool:
-    """Whether the source answered that it has no such symbol; False where it did not answer."""
-    kinds = type(error.__cause__).__mro__  # the library's own word for it, loaded only with it
-    return error.code == "data.empty_payload" or any(
-        kind.__name__ == "YFTickerMissingError" for kind in kinds
-    )
+    """Whether the source answered that it has no such symbol; False where it did not answer, or
+    its answer lacks what a whole one has."""
+    return error.answer == NO_SUCH
+
+
+def says_nothing_stands(document: Any, start: object = None) -> bool:
+    """Whether a chart answer says itself that nothing stands under its symbol from `start`, in
+    seconds: it names no such symbol, no data of these days, or a last trade before them. An
+    answer that is only empty says nothing."""
+    try:
+        chart = document["chart"]
+        if error := chart.get("error"):
+            told = str(error.get("description") or "")
+            return error.get("code") == "Not Found" or told.startswith("Data doesn't exist for")
+        (found,) = chart["result"]
+        return not found.get("timestamp") and found["meta"]["regularMarketTime"] < start
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
 
 
 def _same_chart_value(left: Any, right: Any) -> bool:
@@ -408,12 +472,16 @@ class YFinanceMarketDataProvider:
         quotes: set[tuple[str | None, str | None, str | None]] | None = None,
         *,
         midnight: bool = False,
+        absent: set[str] | None = None,
+        lost: list[Exception] | None = None,
     ) -> Iterator[Any]:
         """Coalesce native GETs and check daily chart bodies before normalization.
 
         A bounded daily answer's newest row is made its session's own (`newest_row.settle`),
         and named in `provisional` when it was built from the session's regular hours. Every
         intraday answer, which only the library's repair asks for, holds regular hours alone.
+        The symbol goes into `absent` where an answer says itself that nothing stands under it,
+        and a request that got no answer into `lost`, since the library drops some of them.
         """
         require_network(HttpSource.YAHOO_FINANCE)
         ticker = yf.Ticker(symbol, session=self._session)
@@ -451,6 +519,10 @@ class YFinanceMarketDataProvider:
                 refusal = error
                 raise
 
+        def heard(document: Any, start: object = None) -> None:
+            if absent is not None and says_nothing_stands(document, start):
+                absent.add(symbol)
+
         def bounded(document: Any) -> None:
             verify(document)
             if quotes is not None:
@@ -472,17 +544,31 @@ class YFinanceMarketDataProvider:
             if became is NewestRow.PROVISIONAL and provisional is not None and session is not None:
                 provisional.append(session)
 
+        def sent_get(url: str, **options: Any) -> Any:
+            try:
+                return native_get(url, **options)
+            except Exception as error:
+                if lost is not None:
+                    lost.append(error)
+                raise
+
         def checked_get(url: str, params: Any = None, **options: Any) -> Any:
             if "/v8/finance/chart/" not in url or params is None:
-                return native_get(url, params=params, **options)
+                return sent_get(url, params=params, **options)
             if params.get("interval") != "1d":  # the library's repair asks for extended hours
                 regular = {**params, "includePrePost": False}
-                return _ChartResponse(native_get(url, params=regular, **options), regular_hours)
-            response = native_get(url, params=params, **options)
+                return _ChartResponse(sent_get(url, params=regular, **options), regular_hours)
+            response = sent_get(url, params=params, **options)
             # The one-day timezone probe reads metadata only.
             if params.get("range") == "1d":
-                return response
-            return _ChartResponse(response, bounded if "period1" in params else verify)
+                return _ChartResponse(response, heard)
+            since = params.get("period1")
+
+            def checked(document: Any) -> None:
+                heard(document, since)
+                (verify if since is None else bounded)(document)
+
+            return _ChartResponse(response, checked)
 
         get = yf.data.lru_cache_freezeargs(cache(checked_get))
         ticker._data = SimpleNamespace(get=get, cache_get=get)
@@ -551,15 +637,38 @@ class YFinanceMarketDataProvider:
         repair: bool = True,
         midnight: bool = False,
     ) -> Any:
-        with self._ticker(yf, symbol, provisional, quotes, midnight=midnight) as ticker:
-            return ticker.history(
-                start=start.isoformat(),
-                end=(end + timedelta(days=1)).isoformat(),
-                auto_adjust=False,
-                actions=True,
-                repair=repair,
-                raise_errors=True,
-            )
+        """One symbol's daily chart as the library reads it.
+
+        Raises:
+            ProviderFetchError: The source says itself that it has none, or its answer has no
+                rows, which says nothing of the symbol.
+        """
+        absent: set[str] = set()
+        lost: list[Exception] = []
+        with self._ticker(
+            yf, symbol, provisional, quotes, midnight=midnight, absent=absent, lost=lost
+        ) as ticker:
+            try:
+                frame = ticker.history(
+                    start=start.isoformat(),
+                    end=(end + timedelta(days=1)).isoformat(),
+                    auto_adjust=False,
+                    actions=True,
+                    repair=repair,
+                    raise_errors=True,
+                )
+            except Exception as error:
+                if not absent:
+                    if lost and _names_none(error):
+                        raise lost[-1] from error  # its "no such symbol" of a request that failed
+                    raise
+                failed = _error(error)
+                raise ProviderFetchError(
+                    failed.code, str(failed), retryable=False, answer=NO_SUCH
+                ) from error
+        if absent and frame.empty:
+            raise no_such_symbol(symbol)
+        return frame
 
     @spanned("network", "yfinance_daily")
     def fetch_daily(
@@ -587,7 +696,8 @@ class YFinanceMarketDataProvider:
                 raise ProviderFetchError(
                     "data.empty_payload",
                     f"yfinance returned no daily rows for {symbol}",
-                    retryable=False,
+                    retryable=True,
+                    answer=INCOMPLETE,
                 )
             payload[symbol] = self._checked_daily_rows(
                 _HistoryColumns.read(frame, _DAILY_COLUMNS), symbol=symbol, start=start, end=end
@@ -633,13 +743,15 @@ class YFinanceMarketDataProvider:
             raise ProviderFetchError(
                 "data.empty_payload",
                 f"yfinance returned no hydration rows for {provider_symbol}",
-                retryable=False,
+                retryable=True,
+                answer=INCOMPLETE,
             )
         if "Adj Close" not in frame:
             raise ProviderFetchError(
                 "data.adjusted_close_unavailable",
                 f"yfinance returned no adjusted-close history for {provider_symbol}",
-                retryable=False,
+                retryable=True,
+                answer=INCOMPLETE,
             )
         columns = _HistoryColumns.read(frame, (*_DAILY_COLUMNS, "Adj Close", "Repaired?"))
         daily_rows = self._checked_daily_rows(columns, symbol=provider_symbol, start=start, end=end)
@@ -695,7 +807,8 @@ class YFinanceMarketDataProvider:
             raise ProviderFetchError(
                 "data.adjusted_close_unavailable",
                 f"yfinance returned no adjusted-close history for {provider_symbol}",
-                retryable=False,
+                retryable=True,
+                answer=INCOMPLETE,
             )
         return self._adjusted_closes_from_columns(
             _HistoryColumns.read(frame, ("Adj Close",)),
@@ -724,7 +837,8 @@ class YFinanceMarketDataProvider:
                     "data.invalid_adjusted_close_payload",
                     "yfinance returned an invalid adjusted close for "
                     f"{provider_symbol} on {session_date.isoformat()}",
-                    retryable=False,
+                    retryable=True,
+                    answer=REFUSED,
                 )
             points.append(
                 ProviderAdjustedClosePoint(
@@ -818,7 +932,7 @@ class YFinanceMarketDataProvider:
         try:
             validate_split_adjusted_history(rows, symbol=symbol)
         except SplitAdjustedPriceIntegrityError as exc:
-            raise ProviderFetchError(exc.code, str(exc), retryable=False) from exc
+            raise ProviderFetchError(exc.code, str(exc), retryable=False, answer=REFUSED) from exc
 
     @staticmethod
     def _repaired_sessions_from_columns(
@@ -857,6 +971,7 @@ class YFinanceMarketDataProvider:
                         "data.invalid_action_payload",
                         f"yfinance returned an invalid split for {provider_symbol}",
                         retryable=False,
+                        answer=REFUSED,
                     )
                 events.append(
                     CorporateActionEvent(
@@ -873,6 +988,7 @@ class YFinanceMarketDataProvider:
                         "data.invalid_action_payload",
                         f"yfinance returned a negative dividend for {provider_symbol}",
                         retryable=False,
+                        answer=REFUSED,
                     )
                 events.append(
                     CorporateActionEvent(
@@ -889,6 +1005,7 @@ class YFinanceMarketDataProvider:
                         "data.invalid_action_payload",
                         f"yfinance returned a negative capital gain for {provider_symbol}",
                         retryable=False,
+                        answer=REFUSED,
                     )
                 events.append(
                     CorporateActionEvent(

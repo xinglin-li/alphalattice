@@ -2,6 +2,15 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "local_client.schema_show_more": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["command"],
+      "words": {
+        "en": "Each name in omitted_sections has a matching call in next_requests. To read all sections of this selection, run `{command}`.",
+        "zh-CN": "omitted_sections 中列出的每一部分，在 next_requests 中都有对应的调用。运行 `{command}` 可读取本次选择的所有部分。"
+      }
+    },
     "local_client.request_file_or_selected_response_required": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -16,8 +25,17 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "Use the named command or the tool call below to send this request.",
-        "zh-CN": "请用下方指明的命令或工具调用发送此请求。"
+        "en": "The request command has been retired. For a public operation, use its named command. For an internal operation, pass the exact document to the run tool as its document argument.",
+        "zh-CN": "request 命令已停用。公开操作请使用对应的命令。内部操作请将原始文档作为 run 工具的 document 参数传入。"
+      }
+    },
+    "local_client.bundle_preparation_after_retirement": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Use bundle prepare to prepare a folder for the specialist's work. It does not start a Task.",
+        "zh-CN": "请用 bundle prepare 为专家的工作准备一个文件夹。这条命令不会启动任务。"
       }
     },
     "local_client.report_route_not_admitted": {
@@ -5614,6 +5632,10 @@
       "owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "The update's feature result does not match its recorded score plan or update plan, so the update cannot continue. Read the update and its Task, resolve the binding mismatch, then cancel the Task and plan the update again.", "zh-CN": "更新的特征结果与所记录的评分计划或更新计划不匹配，因此无法继续更新。请查看更新及其任务，解决绑定不匹配的问题，然后取消任务并重新规划更新。"}
     },
+    "shared_kernel.source_identity_unsettled": {
+      "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
+      "words": {"en": "AlphaLattice's own program files were changed while this step was reading them, as an install or an upgrade does. When it has finished, send the same request again.", "zh-CN": "本步骤读取期间，AlphaLattice 自身的程序文件发生了变化，通常是正在安装或升级。请等安装或升级结束，再次发送同一请求。"}
+    },
     "research_experiment.input_file_replaced_during_verification": {
       "owner": "alphalattice.control.product_host", "kind": "MESSAGE", "arguments": [],
       "words": {"en": "A file of the research input changed while the Host was proving it, so nothing was planned. Make sure no other program writes the workspace's input files, then send the same request again: the Host proves the files afresh.", "zh-CN": "研究输入的某个文件在主机验证期间发生了变化，因此没有生成计划。请确认没有其他程序在写入工作区的输入文件，然后再次发送同一请求：主机会重新验证这些文件。"}
@@ -8684,8 +8706,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/extending.md describes.",
-        "zh-CN": "这项研究的模型无法向前重新拟合，因此不能成为策略：生命周期只以固定迭代次数重新拟合动态面板 LightGBM 模型。请用该模型重新规划这项研究，或按 docs/public-source/extending.md 的说明在源码检出中加入你自己的模型。"
+        "en": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/verification/extending-workspace.md describes.",
+        "zh-CN": "这项研究的模型无法向前重新拟合，因此不能成为策略：生命周期只以固定迭代次数重新拟合动态面板 LightGBM 模型。请用该模型重新规划这项研究，或按 docs/public-source/verification/extending-workspace.md 的说明在源码检出中加入你自己的模型。"
       }
     },
     "research_strategy.drafted_strategy_active.detail": {
@@ -9067,6 +9089,42 @@
         "zh-CN": "没有从网络读取任何内容：本人在此工作区关闭了网络（在设置中关闭，或此前答复了“否”），或者这次请求来自脚本或必须先征得同意的数据源。请现在就向本人提出 `person_questions` 中的问题，得到同意并开启网络（`network set`）后再问一次；网页上的数字不能代替这些数据。"
       }
     },
+    "asked_names.answer_incomplete": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Yahoo's answer for this company is incomplete just now, which says nothing of the company. Nothing half read was kept; ask again in five minutes.",
+        "zh-CN": "Yahoo 目前返回的该公司数据不完整，这并不说明公司本身有问题。未保存任何不完整的数据；请五分钟后再问。"
+      }
+    },
+    "asked_names.check_refused": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["subject"],
+      "words": {
+        "en": "A check of ours, `{subject}`, refused what Yahoo gave of this company just now, so nothing of it was kept. It says nothing of the company; ask again in five minutes.",
+        "zh-CN": "Yahoo 刚返回的该公司数据未通过检查 `{subject}`，因此未保存任何内容。这并不说明公司本身有问题；请五分钟后再问。"
+      }
+    },
+    "asked_names.not_in_time": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Yahoo did not answer for this company in time. Nothing half read was kept; ask again in five minutes, and what has come by then is not asked for twice.",
+        "zh-CN": "Yahoo 未能及时返回该公司的数据。未保存任何不完整的数据；请五分钟后再问，已取得的数据不会重复请求。"
+      }
+    },
+    "asked_names.source_unreached": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This computer cannot reach Yahoo just now, so nothing is known of this company's prices yet. Check the network connection and ask again in a few minutes.",
+        "zh-CN": "本机目前无法连接 Yahoo，因此尚未取得该公司的价格。请检查网络连接，几分钟后再问。"
+      }
+    },
     "asked_names.no_prices": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -9108,10 +9166,10 @@
     "asked_names.prices_unusable": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
-      "arguments": [],
+      "arguments": ["subject"],
       "words": {
-        "en": "What Yahoo gives of this company did not pass the checks every list's prices pass, so none of it was kept; it is asked for again after the next session closes.",
-        "zh-CN": "Yahoo 提供的这家公司数据未通过名单价格的同一套检查，因此未保存；下一交易日收盘后会再次查询。"
+        "en": "A check of ours, `{subject}`, refused what Yahoo gives of this company twice, so none of it was kept; it is asked for again after the next session closes.",
+        "zh-CN": "Yahoo 提供的该公司数据两次未通过同一项检查 `{subject}`，因此未保存；下一交易日收盘后会再次查询。"
       }
     },
     "asked_names.recent_closes_read_now": {
@@ -14286,6 +14344,7 @@
     "workbench.tools.look_live_under_one_year": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["since", "through", "title"], "words": {"en": "{title} has less than a year of live performance, from {since} to {through}. Earlier results are from a backtest.", "zh-CN": "{title} 从 {since} 到 {through} 的实盘表现不足一年。更早的结果来自回测。"}},
     "workbench.tools.look_lived": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["bps", "day", "title"], "words": {"en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis points a side.", "zh-CN": "{title}在 {day} 之前的数据来自回测；全部数据已扣单边 {bps} 个基点的成本。"}, "one": {"by": "bps", "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis point a side."}},
     "workbench.tools.look_no_limit": {"owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["months"], "words": {"en": "The worst month is the worst of {months} so far, not the worst there can be.", "zh-CN": "最差月份是已有 {months} 个月中的最差值，不代表损失上限。"}},
+    "workbench.tools.look_holdings_earlier_run": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day", "title"], "words": {"en": "This start of {title} has delivered no holdings yet. Its earlier run last delivered holdings for {day}.", "zh-CN": "策略“{title}”本次启用尚未交付持仓。上一次运行最后交付的持仓对应 {day}。"}},
     "workbench.tools.look_holdings_waiting_since": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day", "title"], "words": {"en": "{title} has been active since {day}. Its holdings will be available after its next update.", "zh-CN": "策略“{title}”自 {day} 启用，持仓将在下一次更新后可查看。"}},
     "workbench.tools.look_holdings_waiting": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["title"], "words": {"en": "{title} is active. Its holdings will be available after its next update.", "zh-CN": "策略“{title}”已启用，持仓将在下一次更新后可查看。"}},
     "workbench.tools.look_holdings_stopped": {"by_id": true, "owner": "alphalattice.tools", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "This strategy stopped on {day}.", "zh-CN": "该策略已于 {day} 停止。"}},

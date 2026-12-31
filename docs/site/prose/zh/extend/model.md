@@ -50,4 +50,4 @@ description: 写一个每天给股票评分的文件，检验评分能否预测�
 - 至少需要 504 个交易日。预测的时间越长，需要的年数越多。
 - 得分准确不等于能够获利，因为没有扣除交易成本。
 
-文件的写法见[扩展工作区](https://alphalattice.dev/docs/zh/guide/handbook/extending.md)，计算方法见[秩相关系数](https://alphalattice.dev/docs/zh/reference/methods/rank-correlation.md)。
+文件的写法见[扩展工作区](https://alphalattice.dev/docs/zh/reference/extending-workspace/#a-model-of-your-own)，计算方法见[秩相关系数](https://alphalattice.dev/docs/zh/reference/methods/rank-correlation.md)。

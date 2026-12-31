@@ -48,7 +48,6 @@ from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import 
     history_floor,
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import CandidateDataRecheck
-from alphalattice.foundation.market_data_ops.sources.hkex import fetch_listing_workbook
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
     build_current_index_acquisition_manifest,
@@ -250,7 +249,6 @@ def build_workspace_readiness(
     source_loader: SourceLoader | None = None,
     index_rule: IndexRule | None = None,
     of: Market | None = None,
-    workbook: Callable[[str], bytes] = fetch_listing_workbook,
 ) -> WorkspaceReadinessGate:
     """One composition for CLI, initial preparation and subsequent updates."""
     profile = read_market_profile(profile_path)
@@ -262,7 +260,6 @@ def build_workspace_readiness(
         provider=market_provider(market.workspace, profile.provider, provider),
         _profile_id=profile.market_profile_id if of is None else of.id,
         venue=of,
-        listing_workbook=workbook,
         source_loader=source_loader
         if source_loader is not None
         else partial(guarded_membership_source, workspace=market.workspace),
@@ -448,7 +445,6 @@ class WorkspaceReadinessGate:
 
     _profile_id: InitVar[str | None] = None
     venue: Market | None = None
-    listing_workbook: Callable[[str], bytes] = fetch_listing_workbook
 
     def __post_init__(self, _profile_id: str | None) -> None:
         """Resolve the installed profile and the candidate Data requalification owner."""
@@ -900,7 +896,6 @@ class WorkspaceReadinessGate:
             as_of_session=target_session or latest,
             history_start=qualification_start,
             retained_listing_ids=inherited_listing_ids,
-            listing_workbook=self.listing_workbook,
         )
         self.market_data.bootstrap(runner.acquisition_manifest)
         # Persist the reconstructable Data task before exposing resumable
@@ -976,7 +971,6 @@ class WorkspaceReadinessGate:
                 as_of_session=as_of_session,
                 history_start=history_start,
                 retained_listing_ids=self._inherited_listing_ids(record, bootstrap),
-                listing_workbook=self.listing_workbook,
             ),
             bootstrap=bootstrap,
             transition_id=proposal.transition_id,

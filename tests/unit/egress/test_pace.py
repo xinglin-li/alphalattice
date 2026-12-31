@@ -12,7 +12,6 @@ from alphalattice.kernel.egress import (
     HttpEgress,
     HttpSource,
     Pace,
-    pace,
     yahoo,
     yahoo_session,
 )
@@ -70,7 +69,7 @@ def test_the_slowest_source_holds_its_host_for_everyone(monkeypatch: pytest.Monk
 
     gate, host = Pace(lambda: now[0]), "query1.finance.yahoo.com"
     monkeypatch.setattr(yahoo, "PACE", gate)
-    monkeypatch.setattr(pace, "pause", wait)
+    monkeypatch.setattr(yahoo, "pause", wait)
     market = yahoo_session(Session)
     answer = httpx.MockTransport(lambda _: httpx.Response(200, json=[]))
 

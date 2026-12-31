@@ -169,7 +169,7 @@ The [scenario forms](../../src/devtools/evaluation/forms.py) and [feedback grade
 
 AlphaLattice is not a closed product with a plugin slot. The whole source sits in the person's own checkout, and their coding agent can change it as well as operate it. A person who wants their own Alpha model, Feature or strategy asks their agent to add it, and the agent reads the code it extends. Unlike conventional software, the source is meant to be read and changed by the person's own agent.
 
-So extension is designed in. Each kind of module has one declared place to extend, a scaffold or declaration to start from, and a contract to meet; the [extension guide](extending.md) names each owner.
+So extension is designed in. Each kind of module has one declared place to extend, a scaffold or declaration to start from, and a contract to meet; the [extension guide](verification/extending-workspace.md#source-owners-and-expected-changes) names each owner.
 - **Alpha models.** The `model scaffold` command writes an editable declaration and, from it, an adapter with `fit` and `predict` and its contract test. `model check` checks the file, and `model sandbox` runs a trial on a copy of the workspace.
 - **Features.** A formula factor is a declaration in a bounded numerical language, and a new kernel registers with the Feature catalog.
 - **Strategies.** A strategy is one Python file in the workspace. `strategy check` and `strategy judge` read its exact bytes, `strategy deploy` starts it on the person's yes, and `strategy deactivate` stops it. The trained pair is declared as a package.

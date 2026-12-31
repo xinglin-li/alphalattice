@@ -43,4 +43,4 @@ On each day a strategy sees that day's factors, the sectors, past returns and wh
 - A stock with no price that day cannot be traded.
 - A strategy cannot use the network or read other files. It has 10 seconds and 2 GB of memory for a day.
 
-How to write the file is under [Change and extend the workspace](https://alphalattice.dev/docs/guide/handbook/extending.md).
+How to write the file is under [Change and extend the workspace](https://alphalattice.dev/docs/reference/extending-workspace/#a-strategy-of-your-own).

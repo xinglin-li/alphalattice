@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import math
 import re
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
 from dataclasses import dataclass
 from http.cookiejar import CookieJar, DefaultCookiePolicy
 from threading import Event
@@ -50,6 +52,8 @@ class HttpResponse(Protocol):
 class _Request(Protocol):
     @property
     def url(self) -> object: ...
+    @property
+    def extensions(self) -> dict[str, Any]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +79,6 @@ class HttpSource:
     MODEL_HUB: ClassVar[HttpSource]
     SEC: ClassVar[HttpSource]
     UNIVERSE: ClassVar[HttpSource]
-    EXCHANGE_LISTING_TERMS: ClassVar[HttpSource]
     YAHOO_FINANCE: ClassVar[HttpSource]
 
     def admits(self, host: str | None) -> bool:
@@ -103,13 +106,6 @@ HttpSource.SEC = HttpSource(
 HttpSource.UNIVERSE = HttpSource(
     "universe", frozenset({"en.wikipedia.org"}), 10.0, 30.0, pool_seconds=10.0
 )
-HttpSource.EXCHANGE_LISTING_TERMS = HttpSource(
-    "exchange-listing-terms",
-    frozenset({"www.hkex.com.hk"}),
-    HttpSource.UNIVERSE.connect_seconds,
-    HttpSource.UNIVERSE.read_seconds,
-    redirects=False,
-)
 HttpSource.YAHOO_FINANCE = HttpSource(
     "yfinance",
     frozenset(
@@ -122,14 +118,14 @@ HttpSource.YAHOO_FINANCE = HttpSource(
             "consent.yahoo.com",
         }
     ),
-    30.0,
+    5.0,
     30.0,
 )
 
 HttpSource.MARKET_HISTORY = HttpSource(
     "market-history",
     frozenset({"getmarkethistory.com"}),
-    10.0,
+    5.0,
     15.0,
     redirects=False,
     per_second=0.5,
@@ -190,8 +186,38 @@ class EgressTimeout(EgressTransportError, TimeoutError):
     """A transport time bound expired."""
 
 
+class EgressUnreached(EgressTransportError, ConnectionError):
+    """No connection to the host was made, so nothing was asked of it."""
+
+
 class EgressEnded(EgressTransportError):
     """The session was ended from another thread while a request of it was out."""
+
+
+_ENDS: ContextVar[float] = ContextVar("the_moment_every_send_ends_by", default=math.inf)
+
+
+@contextmanager
+def sends_ending_by(moment: float) -> Iterator[None]:
+    """Until it is left, whatever this thread sends ends by `moment` on `time.monotonic`: each
+    redirect, each wait for a turn and each read takes what is left of it."""
+    token = _ENDS.set(moment)
+    try:
+        yield
+    finally:
+        _ENDS.reset(token)
+
+
+def seconds_left(most: float) -> float:
+    """`most`, or less where this thread's sends must end sooner.
+
+    Raises:
+        EgressTimeout: None is left.
+    """
+    left = _ENDS.get() - time.monotonic()
+    if left <= 0.0:
+        raise EgressTimeout("the time to ask in is over")
+    return min(most, left)
 
 
 def require_network(source: HttpSource) -> None:
@@ -301,7 +327,14 @@ class HttpEgress:
         url = str(request.url)
         require_destination(self._source, url)
         host = urlsplit(url).hostname or ""
-        self._pace.take(host, self._permitted, self._source.hosts, self._interval, self._sleep)
+        self._pace.take(host, self._permitted, self._source.hosts, self._interval, self._wait)
+        bounds = request.extensions.get("timeout", {})
+        request.extensions["timeout"] = {
+            of: most if most is None else seconds_left(most) for of, most in bounds.items()
+        }
+
+    def _wait(self, seconds: float) -> object:
+        return self._sleep(seconds_left(seconds))
 
     def _permitted(self) -> None:
         """Refuse a request that may not leave now, whatever held when it was asked for."""

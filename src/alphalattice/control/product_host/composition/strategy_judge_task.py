@@ -200,6 +200,7 @@ from alphalattice.kernel.identity import (
     tagged_blake3,
 )
 from alphalattice.kernel.telemetry import resolved_input
+from alphalattice.markets import market
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.publication.goals import GoalStore
@@ -702,7 +703,7 @@ class StrategyJudgeCommand:
             scorecard |= {"before_it": _as_judged(self.session.workspace, scorecard["before_it"])}
         if "rule" in scorecard:
             scorecard["rule"] |= {"in_words": rule_said(scorecard["rule"])}
-        since = days_since(scorecard["file"])
+        since = days_since(scorecard["file"], venue=scorecard.get("venue"))
         locale = "zh-CN" if (language or spoken()) == "zh" else "en"
         read = judge.read_scorecard(scorecard, standing, shut, since, say=_scorecard_words(locale))
         if judge.kind is STRATEGY and (
@@ -1080,12 +1081,14 @@ def _predecessor_refusal(
     return answer
 
 
-def days_since(file: str) -> Since:
+def days_since(file: str, *, venue: str | None = None) -> Since:
     """The sessions that have closed, by the exchange, since the day a try of these bytes was first
     entered: the first record of them. A file's own date is none, since a copy can carry any."""
     written, now = first_entered(ledger()[0], file), utc_now()
     after = written + timedelta(days=1)
-    closed = closed_sessions(after, max(after, now.date()), known_us=world_reads.cutoff(now))
+    of = None if venue is None else market(venue)
+    today = now.date() if of is None else now.astimezone(of.zone).date()
+    closed = closed_sessions(after, max(after, today), known_us=world_reads.cutoff(now), of=of)
     return Since(written, len(closed))
 
 
@@ -1570,7 +1573,7 @@ def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str
                 "kind": judge.kind.noun,
                 **strategy_scorecard.tuning_readback(scorecard, _scorecard_words()),
             }
-        beside = judge.stands_beside(scorecard, days_since(file))
+        beside = judge.stands_beside(scorecard, days_since(file, venue=scorecard.get("venue")))
     except DataError as error:
         return refused(public_failure(error, "experience.history_unavailable"))
     if judge.kind is not STRATEGY:

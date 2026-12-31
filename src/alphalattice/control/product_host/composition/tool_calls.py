@@ -26,6 +26,7 @@ import numpy as np
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
 from alphalattice.interface.local_application.cli_contract import refusal_words
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
@@ -210,6 +211,7 @@ def _work_of(tool: str) -> Any:
         return import_module(f"alphalattice.tools.{tool}.work")
 
 
+@one_question()
 def _worked_out(
     operations: Any,
     tool: str,
@@ -262,9 +264,11 @@ def _worked_out(
         assert EFFECTS.get(operation) == WRITERS[name], f"it is handed {name} undeclared"
     uses: list[Mapping[str, Any] | None] = []
 
-    def ask(names: Sequence[str]) -> dict[str, Brought]:
+    def ask(names: Sequence[str], least_days: int = 0) -> dict[str, Brought]:
         unknown = partial(unknown_name, operations)
-        found = bring(names, operations=operations, caller=caller, unknown=unknown)
+        found = bring(
+            names, operations=operations, caller=caller, unknown=unknown, least_days=least_days
+        )
         uses.extend(one.network_use for one in found.values())
         return found
 
@@ -382,15 +386,20 @@ def _taken(
     read_book: BookDelivery,
     allow_missing_book: bool,
     every: bool = False,
+    least_days: int = 0,
     second: Callable[..., PriceWindows | None] | None = None,
     **asked: bool,
 ) -> tuple[Course, ...] | PriceWindows:
     """The courses of the names asked, each of a kind the tool's declaration takes. The Host brings
     the prices that are missing here, never the tool; a name that still has none, or a strategy or
     an industry that is not here, is left out and kept in `brought`, or, where the tool needs
-    `every` one or none stands, refuses the question.
-    The index they all stand beside comes with them where no list's preparation has brought it."""
-    asks = tuple(dict.fromkeys(name.strip() for name in names))
+    `every` one or none stands, refuses the question. A listed company with prices on fewer than
+    `least_days` is sent for as one no list has, and where it does not come that is the refusal.
+    The index they all stand beside comes with them where no list's preparation has brought it;
+    where it does not come the names are answered for all the same, and the answer lacks it."""
+    asks = tuple(
+        dict.fromkeys(INDEX if one.strip().upper() == INDEX else one.strip() for one in names)
+    )
     mentions_book = any(name.casefold() == BOOK for name in asks)
     if mentions_book and (not allow_missing_book or len(asks) == 1) and not read_book().in_use:
         raise NotHeld("analysis.nothing_at_work", asked=BOOK)
@@ -406,7 +415,7 @@ def _taken(
         if len(brought) < len(asks):
             companies.append(INDEX)
     if companies:
-        brought |= ask(companies)
+        brought |= ask(companies, least_days)
         if (
             second is not None
             and all(
@@ -432,9 +441,12 @@ def _taken(
         for name in asks
         if name not in brought or brought[name].first is not None
     ]
-    missing = [(name, one.lack) for name, one in brought.items() if one.first is None and one.lack]
-    alone = INDEX in brought and brought[INDEX].first is None
-    if missing and (every or not stand or alone):
+    missing = [
+        (name, one.lack)
+        for name, one in brought.items()
+        if one.first is None and one.lack and name in asks
+    ]
+    if missing and (every or not stand):
         raise needed(*missing[0], [lack for _, lack in missing])
     if outside := {one.symbol for one in brought.values() if one.first and one.apart}:
         courses = partial(courses, outside=outside)
@@ -454,6 +466,15 @@ def _taken(
             if not stand:
                 lacks = [one.lack for one in brought.values() if one.lack]
                 raise needed(name, lack, lacks) from error
+    for name, one in brought.items():
+        if one.short and one.lack is not None:
+            raise needed(name, one.lack, [one.lack])
+    if INDEX not in brought and not any(np.isfinite(one.index).any() for one in found):
+        lack = lacking(INDEX, NotHeld("analysis.prices_not_held"))
+        brought[INDEX] = Brought(None, lack=lack)  # they stand beside no index, and say so
+    index = brought.get(INDEX)
+    if asked.get("beside") and len(found) < 2 and index is not None and index.lack is not None:
+        raise needed(INDEX, index.lack, [index.lack])  # there is nothing else to set it beside
     for one in found:
         if one.kind not in kinds:
             raise NotHeld("analysis.kind_not_taken", asked=one.name, takes=list(kinds))
@@ -518,6 +539,8 @@ def _beside_the_lists(told: Told, brought: Mapping[str, Brought]) -> Told:
             continue
         since = {"prices_from": own.first.isoformat(), "fetched_now": own.fetched_now}
         subjects.append(replace(one, facts={**one.facts, "in_a_list": own.listed, **since}))
+        if own.short:
+            continue  # its list has all it has of others; the days alone came from elsewhere
         why = _LACKS if own.listed else _OUTSIDE
         words = refusal_words(why)
         lacks.append(

@@ -81,6 +81,9 @@ BEFORE: dict[str, tuple[str, ...]] = {
         "control.product_host.plugins.registry._Activation.lock",
         "control.task_control.child.KeptWorker._lock",
     ),
+    "one fetch of the prices of asked companies at a time, which reads, writes and records them": (
+        "foundation.market_data_ops.runtime.asked_names.AskedNames.fetch.turn",
+    ),
     "one idle observer at a time, whose work reads and records": (
         "interface.local_application.dispatcher.LocalBackgroundDispatcher._idle",
     ),

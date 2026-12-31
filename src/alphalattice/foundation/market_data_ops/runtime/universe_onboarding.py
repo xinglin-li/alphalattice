@@ -42,7 +42,6 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     FailureEvidence,
     ProviderAdjustedClosePoint,
 )
-from alphalattice.foundation.market_data_ops.sources.hkex import fetch_listing_workbook
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
     build_current_index_acquisition_manifest,
@@ -82,8 +81,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from alphalattice.foundation.market_data_ops.storage.listing_terms import (
-    listing_terms_history,
-    refresh_listing_terms,
+    keep_workspace_hkex_terms,
 )
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import execution_port, stop_reason
@@ -580,7 +578,6 @@ class CurrentUniverseOnboarding:
     listing_observer: ListingObserver | None = None
     requested_listing_ids: tuple[str, ...] = ()
     retry_of: str | None = None
-    listing_workbook: Callable[[str], bytes] = fetch_listing_workbook
 
     def __post_init__(self) -> None:
         """Validate bounded work settings and derive the durable onboarding ID."""
@@ -834,24 +831,8 @@ class CurrentUniverseOnboarding:
                 or (manifest is None and not self.requested_listing_ids)
             ):
                 raise ValueError("data.completed_onboarding_binding_invalid")
-            reused = None
-            if manifest is not None and self.venue is not None and self.venue.listing_terms:
-                terms = listing_terms_history(
-                    {one.provider_symbol: one.listing_id for one in manifest.listings},
-                    world_reads.cutoff(completed.updated_at.replace(tzinfo=UTC)),
-                )
-                reused = min(
-                    (
-                        values[-1].read_on
-                        for values in terms.values()
-                        if values[-1].refreshed_session != self.as_of_session
-                    ),
-                    default=None,
-                )
             return self._outcome(
-                CurrentUniverseOnboardingStatus.COMPLETED,
-                research_manifest=manifest,
-                listing_workbook_reused_on=reused,
+                CurrentUniverseOnboardingStatus.COMPLETED, research_manifest=manifest
             )
         durable_worker_limit = self.store.hydration_worker_limit(self.onboarding_id)
         effective_workers = min(
@@ -963,19 +944,17 @@ class CurrentUniverseOnboarding:
             # Another standard's floor carries over by name; the original's has none to carry.
             qualification_obligations=self.acquisition_manifest.qualification_obligations or None,
         )
-        reused = None
         if self.venue is not None and self.venue.listing_terms:
             workspace = world_reads.workspace(self.store.path)
             if workspace is None:
                 raise ValueError("market_data_ops.universe_workspace_unmeasured")
             with self._hold.released():
-                reused = refresh_listing_terms(
+                keep_workspace_hkex_terms(
+                    self.store.workspace,
                     workspace,
-                    self.venue,
                     {one.provider_symbol: one.listing_id for one in research_manifest.listings},
                     session=self.as_of_session,
                     observed_at=now,
-                    read=self.listing_workbook,
                 )
         self.store.bind_action_audit_receipts_to_manifest(
             self.acquisition_manifest,
@@ -993,7 +972,6 @@ class CurrentUniverseOnboarding:
         return self._outcome(
             CurrentUniverseOnboardingStatus.COMPLETED,
             research_manifest=research_manifest,
-            listing_workbook_reused_on=reused,
         )
 
     def _advance_listings(

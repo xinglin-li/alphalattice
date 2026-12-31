@@ -545,6 +545,7 @@ class BookNow:
     other_running: tuple[tuple[str, str], ...] = ()
     stopped_on: date | None = None
     has_settled: bool = False
+    delivery_notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

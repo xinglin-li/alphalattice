@@ -106,7 +106,10 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
 from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
     PortfolioLedgerStore,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.static import render_decision_update
+from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
+    render_decision_update,
+    workbook_execution_words,
+)
 from alphalattice.markets import Market
 from alphalattice.markets import market as venue_of
 
@@ -1308,6 +1311,11 @@ class PortfolioUpdateApplication:
             ),
             "history": [v.model_dump(mode="json") for v in prefix],
             "realized_performance": _realized_performance(checkpoint, value, prefix),
+            **(
+                {"workbook_terms_notice": workbook_execution_words(value.workbook_coverage)}
+                if value.workbook_coverage is not None
+                else {}
+            ),
             **({} if stands is None else {"stands_on_an_old_answer": to_jsonable_python(stands)}),
             "html": self.store.load_html(value.html_hash) if value.html_hash else None,
         }

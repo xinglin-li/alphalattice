@@ -2,34 +2,34 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from datetime import date, datetime, timedelta
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import date, datetime
 from io import BytesIO
-from typing import BinaryIO, Final, NamedTuple
+from pathlib import Path
+from typing import Final, NamedTuple
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
 import pyarrow as pa
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.paths import resolve_confined
+from alphalattice.control.workspace_runtime.verified_facts import verified_bytes
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import define_in
 from alphalattice.foundation.data_layer.store import stage
-from alphalattice.foundation.market_data_ops.sources.hkex import (
-    fetch_listing_workbook,
-    read_listing_terms,
-)
+from alphalattice.foundation.market_data_ops.sources.hkex import read_listing_terms
 from alphalattice.kernel import storage
-from alphalattice.kernel.egress import EgressTransportError
-from alphalattice.kernel.identity import blake3_digest
-from alphalattice.markets import Market, market_of_names
+from alphalattice.markets import market_of_names
 
 from . import world_reads
 from .listing_ids import world_listing
 
 TABLE: Final = "listing_terms"
 SOURCE: Final = "HKEX"
-MAX_AGE: Final = timedelta(days=30)
+WORKBOOK_FILE: Final = "data/ListOfSecurities.xlsx"
+MAX_WORKBOOK_BYTES: Final = 16_000_000
 _SCHEMA: Final = pa.schema(
     [
         ("listing_id", pa.string()),
@@ -47,26 +47,57 @@ _SCHEMA: Final = pa.schema(
 class HeldListingTerms(NamedTuple):
     """The lot, duty eligibility and local date of the exchange's recorded reading."""
 
-    board_lot: int
-    stamp_duty: bool
+    board_lot: int | None
+    stamp_duty: bool | None
     read_on: date
     workbook_on: date
     workbook_digest: str
     refreshed_session: date
 
 
+@dataclass(frozen=True, slots=True)
+class WorkbookCoverage:
+    """The workbook day and the names whose board lots are unavailable."""
+
+    published: date | None
+    missing: tuple[str, ...]
+
+
+def workbook_coverage(
+    terms: Mapping[str, tuple[HeldListingTerms, ...]], names: Mapping[str, str]
+) -> WorkbookCoverage | None:
+    """Name the gaps in the terms the Hong Kong list already holds."""
+    latest = {listing: rows[-1] for listing, rows in terms.items() if rows}
+    missing = tuple(
+        sorted(
+            name
+            for listing, name in names.items()
+            if listing not in latest or latest[listing].board_lot is None
+        )
+    )
+    if not missing:
+        return None
+    return WorkbookCoverage(
+        max((row.workbook_on for row in latest.values()), default=None), missing
+    )
+
+
 def keep_hkex_terms(
     workspace: str,
-    workbook: BinaryIO,
+    body: bytes,
+    digest: str,
     listings: Mapping[str, str],
     observed_at: datetime,
     *,
     session: date | None = None,
 ) -> date:
     """Record one snapshot for the selected symbol-to-listing bindings."""
-    body = workbook.read()
-    digest = blake3_digest(body)
     published, terms = read_listing_terms(BytesIO(body), listings.keys())
+    held = listing_terms_history(listings, world_reads.cutoff(observed_at))
+    if all(rows and rows[-1].workbook_digest == digest for rows in held.values()) and (
+        held.keys() == listings.keys()
+    ):
+        return published
     port = history.store()
     if port is None:
         raise DataError("The market catalog is unavailable.", code="data_layer.history_unavailable")
@@ -78,12 +109,13 @@ def keep_hkex_terms(
                 "workbook_on": published,
                 "workbook_digest": digest,
                 "refreshed_session": session or read_on,
-                "board_lot": term.board_lot,
-                "stamp_duty": term.stamp_duty,
+                "board_lot": None if term is None else term.board_lot,
+                "stamp_duty": None if term is None else term.stamp_duty,
                 "read_on": read_on,
                 "observed_at": observed_at,
             }
-            for symbol, term in terms.items()
+            for symbol in listings
+            for term in (terms.get(symbol),)
         ],
         schema=_SCHEMA,
     )
@@ -107,7 +139,8 @@ def listing_terms_history(
     with storage.cursor(port.lake) as cursor:
         rows = cursor.sql(
             "SELECT CAST(listing_id AS VARCHAR) AS listing,"
-            " list(board_lot ORDER BY workbook_on), list(stamp_duty ORDER BY workbook_on),"
+            " list(coalesce(board_lot, 0) ORDER BY workbook_on),"
+            " list(stamp_duty ORDER BY workbook_on),"
             " list(read_on ORDER BY workbook_on), list(workbook_on ORDER BY workbook_on),"
             " list(workbook_digest ORDER BY workbook_on),"
             " list(refreshed_session ORDER BY workbook_on)"
@@ -116,78 +149,39 @@ def listing_terms_history(
             params=[cutoff_us, list(market_ids)],
         ).to_arrow_table()
     keys, *histories = (column.to_numpy(zero_copy_only=False) for column in rows.columns)
+    # A regular lot is positive. A zero sentinel keeps the Arrow integer column whole.
     return {
-        market_ids[listing]: tuple(map(HeldListingTerms, *(column.tolist() for column in terms)))
+        market_ids[listing]: tuple(
+            HeldListingTerms(lot or None, *rest)
+            for lot, *rest in zip(*(column.tolist() for column in terms), strict=True)
+        )
         for listing, *terms in zip(keys, *histories, strict=True)
     }
 
 
-def _require_complete(listings: Mapping[str, str], held: Mapping[str, object]) -> None:
-    if missing := sorted(listings.keys() - held.keys()):
-        raise DataError(
-            f"No board lot is held for {', '.join(missing)}.",
-            code="strategy_judge.listing_terms_missing",
-        )
-
-
-def held_listing_terms(
-    listings: Mapping[str, str], cutoff_us: int, *, on: date | None = None
-) -> dict[str, HeldListingTerms]:
-    """The recorded terms effective on a day, or the latest terms without a day."""
-    history = listing_terms_history(listings, cutoff_us)
-    _require_complete(listings, history)
-    return {
-        name: next((row for row in reversed(rows) if on is None or row.workbook_on <= on), rows[0])
-        for name, rows in history.items()
-    }
-
-
-def fresh_listing_terms(
-    listings: Mapping[str, str], cutoff_us: int, *, today: date
-) -> dict[str, tuple[HeldListingTerms, ...]]:
-    """The held book may size orders only from a workbook read within the allowed age."""
-    held = listing_terms_history(listings, cutoff_us)
-    _require_complete(listings, held)
-    oldest = min(rows[-1].read_on for rows in held.values())
-    if today - oldest > MAX_AGE:
-        raise DataError(
-            f"The exchange's last workbook was read on {oldest}.",
-            code="strategy_judge.listing_terms_stale",
-        )
-    return held
-
-
-def refresh_listing_terms(
+def keep_workspace_hkex_terms(
+    folder: Path,
     workspace: str,
-    venue: Market,
     listings: Mapping[str, str],
     *,
     session: date,
     observed_at: datetime,
-    read: Callable[[str], bytes] = fetch_listing_workbook,
 ) -> date | None:
-    """One workbook for a list refresh; return the retained read's day only on fallback."""
-    if venue.listing_terms is None:
+    """Read the person's optional workbook from the workspace's data folder."""
+    if not listings:
         return None
-    port = history.store()
-    if port is None:
-        raise DataError("The market catalog is unavailable.", code="data_layer.history_unavailable")
-    history_rows = listing_terms_history(listings, world_reads.cutoff(observed_at))
-    latest = {name: rows[-1] for name, rows in history_rows.items()}
-    if listings.keys() == latest.keys() and all(
-        row.refreshed_session == session for row in latest.values()
-    ):
-        return None
+    path = resolve_confined(folder, WORKBOOK_FILE)
     try:
-        workbook = read(venue.listing_terms)
-        keep_hkex_terms(workspace, BytesIO(workbook), listings, observed_at, session=session)
-    except (BadZipFile, EgressTransportError, KeyError, OSError, ParseError, ValueError) as error:
-        _require_complete(listings, latest)
-        reused = min(row.read_on for row in latest.values())
-        if observed_at.astimezone(venue.zone).date() - reused > MAX_AGE:
-            raise DataError(
-                f"The exchange's last workbook was read on {reused}.",
-                code="strategy_judge.listing_terms_stale",
-            ) from error
-        return reused
-    return None
+        if path.stat().st_size > MAX_WORKBOOK_BYTES:
+            raise ValueError("The HKEX workbook is too large to read.")
+        body, digest = verified_bytes(path)
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as error:
+        raise ValueError(f"{WORKBOOK_FILE}: {error}") from error
+    if len(body) > MAX_WORKBOOK_BYTES:
+        raise ValueError(f"{WORKBOOK_FILE}: The HKEX workbook is too large to read.")
+    try:
+        return keep_hkex_terms(workspace, body, digest, listings, observed_at, session=session)
+    except (BadZipFile, KeyError, OSError, ParseError, ValueError) as error:
+        raise ValueError(f"{WORKBOOK_FILE}: {error}") from error

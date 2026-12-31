@@ -406,6 +406,7 @@ LOCAL_COMMANDS = (
 
 ALIASES: Final[dict[tuple[str, str], tuple[str, str]]] = {}
 RETIRED_MODEL_JUDGE: Final = "model judge"
+RETIRED_SELECTORS: Final = frozenset({"operation list", RETIRED_MODEL_JUDGE})
 RETIRED_COMMANDS: Final = {
     "committee verdict": "committee submit",
     "evidence refresh": "bundle prepare",
@@ -423,7 +424,6 @@ RETIRED_BUNDLE_ROLES: Final = {"evidence refresh": "ANALYST", "review request": 
 RETIRED_SCHEMA_FIELDS: Final[dict[str, dict[str, Any]]] = {
     "goal schema": {"operation_name": ["goal"]},
     "operation": {},
-    "operation list": {},
 }
 SENTENCE_CHARACTERS: Final = 512
 """The longest sentence `search_docs` takes, as recall's own query."""

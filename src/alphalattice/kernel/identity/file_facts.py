@@ -223,12 +223,22 @@ def verified_install_file(path: Path, checksum: str, size: int) -> bool:
 
 @lru_cache(maxsize=1)
 def _matches_install_file(path: Path, stamp: Stamp, checksum: str) -> bool:
-    """Reuse the comparison for this exact file observation and external checksum."""
+    """Reuse the comparison for this exact file observation and external checksum. A link made
+    meanwhile moves the change time alone, and so does a write in the write time's tick: where
+    that time moved, the bytes are read once more and prove themselves by the checksum. The
+    caller opens the path again, so the path must still name the file that was read."""
     with path.open("rb") as stream:
-        if handle_stamp(stream) != stamp:
-            return False
-        actual = integrity_sha256_install_record(stream)
-        return actual == checksum and handle_stamp(stream) == stamp
+        for _ in range(2):
+            if integrity_sha256_install_record(stream) != checksum:
+                return False
+            now = handle_stamp(stream)
+            if now == stamp:
+                break
+            if not FileDigestTrust.same_version(now, stamp):
+                return False
+            stream.seek(0)
+        named = path.lstat()
+        return (named.st_dev, named.st_ino) == stamp[:2]
 
 
 def _descriptor_stamp(fd: int) -> Stamp:
@@ -743,6 +753,13 @@ class FileDigestTrust:
     def stamp(path: Path, *, handle: BinaryIO | None = None) -> Stamp:
         """Observe the file's change stamp, using the caller's handle if it has one."""
         return file_stamp(path) if handle is None else handle_stamp(handle)
+
+    @staticmethod
+    def same_version(one: Stamp, other: Stamp) -> bool:
+        """Whether two stamps name one file with one size and write time. A hard link made or
+        dropped anywhere moves the change time, and with it nothing of the bytes, so that time
+        alone tells of no write: whoever needs to know reads the bytes again."""
+        return one[:4] == other[:4]
 
     @staticmethod
     def fresh_digest(

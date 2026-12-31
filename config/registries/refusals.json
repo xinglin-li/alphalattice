@@ -1,5 +1,6 @@
 {
 "entries": {
+"asked_names.answer_incomplete": {"owner": "alphalattice.control.product_host.composition", "category": "UNAVAILABLE", "classification_note": "The source's answer lacks something, or passed no check once; it says nothing of the company, and is asked for again."},
 "asked_names.companies_invalid": {"owner": "alphalattice.interface.local_application", "category": "INVALID_ARGUMENT", "classification_note": "Name one to 20 companies, each by its symbol or its name."},
 "asked_names.in_no_list": {"owner": "alphalattice.control.product_host.composition", "category": "NOT_FOUND", "classification_note": "What only a list's company has here is not known of one no list holds; its prices are."},
 "asked_names.too_many_to_fetch": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "One question sends for at most 20 companies."},
@@ -14,6 +15,9 @@
 "asked_names.several_fit": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "More than one company fits the name; ask with one symbol."},
 "asked_names.source_busy": {"owner": "alphalattice.control.product_host.composition", "category": "UNAVAILABLE", "classification_note": "The source is busy or did not answer; ask again in five minutes."},
 "asked_names.source_lacks_history": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The workspace's prices come from its own files; add the company's file."},
+"asked_names.check_refused": {"owner": "alphalattice.control.product_host.composition", "category": "UNAVAILABLE", "classification_note": "A check of ours refused the answer once, which says nothing of the company; it is asked for again."},
+"asked_names.not_in_time": {"owner": "alphalattice.control.product_host.composition", "category": "UNAVAILABLE", "classification_note": "No answer came in the time a question takes; ask again in five minutes."},
+"asked_names.source_unreached": {"owner": "alphalattice.control.product_host.composition", "category": "UNAVAILABLE", "classification_note": "This computer did not reach the source; ask again once it is connected."},
 "company_reports.not_a_filer": {"owner": "alphalattice.control.product_host.composition", "category": "NOT_FOUND", "classification_note": "The SEC's file of companies has no such symbol, as with a fund."},
 "company_reports.not_reached": {"owner": "alphalattice.control.product_host.composition", "category": "UNAVAILABLE", "classification_note": "The call's time was spent on the companies before it; the same ask goes on."},
 "company_reports.sec_did_not_answer": {"owner": "alphalattice.control.product_host.composition", "category": "UNAVAILABLE", "classification_note": "The SEC did not answer after the client's own tries; ask again."},
@@ -3743,7 +3747,7 @@
 "alpha_research.study_adapter_not_refittable": {
 "owner": "alpha_research",
 "category": "FAILED_PRECONDITION",
-"classification_note": "A study's model is refit in the lifecycle only for the dynamic-panel LightGBM adapter at a fixed-iteration point; another model needs a source checkout (docs/public-source/extending.md)."
+"classification_note": "A study's model is refit in the lifecycle only for the dynamic-panel LightGBM adapter at a fixed-iteration point; another model needs a source checkout (docs/public-source/verification/extending-workspace.md)."
 },
 "alpha_research.study_factor_not_in_training_axis": {
 "owner": "alpha_research",
@@ -19404,6 +19408,10 @@
 "shared_kernel.source_component_id_invalid": {
 "owner": "shared_kernel",
 "category": "INVALID_ARGUMENT"
+},
+"shared_kernel.source_identity_unsettled": {
+"owner": "shared_kernel",
+"category": "UNAVAILABLE"
 },
 "shared_kernel.source_inventory_invalid": {
 "owner": "shared_kernel",

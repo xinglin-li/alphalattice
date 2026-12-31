@@ -14,7 +14,9 @@
 
 <a id="updates-and-data-issues"></a>
 
-## 怎样把行情更新到当日收盘？ {#how-current-is-my-data}
+<a id="how-current-is-my-data"></a>
+
+## 怎样把行情更新到当日收盘？ {#how-do-i-refresh-price-data-to-todays-close}
 
 如需把行情更新到当日收盘，请在数据源发布收盘价后运行[每日更新](../../positions/daily-update.md)。联网条件见[隐私](privacy.md#workspace-network-and-consent)。
 

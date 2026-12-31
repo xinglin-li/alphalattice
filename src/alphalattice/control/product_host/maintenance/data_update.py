@@ -160,8 +160,8 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.foundation.market_data_ops.storage.listing_terms import (
+    keep_workspace_hkex_terms,
     listing_terms_history,
-    refresh_listing_terms,
 )
 from alphalattice.foundation.market_data_ops.storage.world import market_of
 from alphalattice.foundation.research_foundation.contracts import (
@@ -1136,8 +1136,6 @@ class WorkspaceDataUpdateApplication:
                 else f"the {venue.reference} market reference through session {target}"
             )
         if venue is not None:
-            if venue.listing_terms is not None and not (data and adjusted):
-                work["LISTING_TERMS"] = f"the exchange's listing workbook through session {target}"
             return work
         if source_check_due(
             plan.before.sources_checked_at,
@@ -2893,7 +2891,7 @@ class WorkspaceDataUpdateApplication:
                 )
             content = plan.content_hash
         elif stage == _STAGES[1]:
-            if (network_work := self.network_work(plan)) and not self._source_access_admitted():
+            if self.network_work(plan) and not self._source_access_admitted():
                 return StageExecutionResult(
                     StageDisposition.BLOCKED,
                     failure_code="workspace_data_update.source_access_not_admitted",
@@ -2999,10 +2997,10 @@ class WorkspaceDataUpdateApplication:
             )
             request = plan.request if execution is None else execution.request
             venue = MARKETS.get(plan.binding.market_profile_id)
-            if venue is not None and "LISTING_TERMS" in network_work:
-                refresh_listing_terms(
+            if venue is not None and venue.listing_terms is not None:
+                keep_workspace_hkex_terms(
+                    self.session.workspace,
                     self.manifest.workspace_id,
-                    venue,
                     {one.provider_symbol: one.listing_id for one in manifest.listings},
                     session=request.target_market_session,
                     observed_at=self.clock(),

@@ -58,9 +58,6 @@
   "docs/public-source/agents.md": {
    "name": {
     "serve_workspace": 1
-   },
-   "wall": {
-    "In the committee, initial stances stay blind unt #7089680c": 1
    }
   },
   "docs/public-source/architecture.md": {
@@ -110,64 +107,6 @@
   "docs/public-source/examples/0.2.13/codex-luna/positions-2026-12-08.md": {
    "name": {
     "position_basis": 1
-   }
-  },
-  "docs/public-source/extending.md": {
-   "code": {
-    "alphalattice --workspace \"<dir>\" strategy judge  #2451fcad": 1,
-    "alphalattice --workspace \"<dir>\" strategy judge  #35362761": 1,
-    "alphalattice --workspace \"<dir>\" strategy new be #7e97b6d5": 1
-   },
-   "inside": {
-    "admission": 2,
-    "hash": 2,
-    "manifest": 1,
-    "receipt": 1
-   },
-   "name": {
-    "alpha_modeling": 1,
-    "alpha_research": 1,
-    "arithmetic_identity": 1,
-    "as_held": 1,
-    "at_costs": 1,
-    "before_it": 1,
-    "book_now": 1,
-    "book_risk": 2,
-    "days_left_out": 1,
-    "effect_mode": 1,
-    "first_names": 1,
-    "fit_every": 2,
-    "given_by": 1,
-    "install_frozen_strategies": 1,
-    "installed_strategies": 1,
-    "knowledge_ends": 2,
-    "largest_name": 1,
-    "last_filings": 1,
-    "made_by": 1,
-    "model_scaffold": 1,
-    "names_read": 1,
-    "not_given": 1,
-    "person_confirmation": 1,
-    "question_missing": 1,
-    "read_parquet": 1,
-    "refusal_words": 1,
-    "rows_within": 1,
-    "said_ranges": 1,
-    "session_after": 1,
-    "since_written": 2,
-    "strategy_package": 1,
-    "strategy_test": 1,
-    "table_misses_members": 1,
-    "table_moved": 1,
-    "table_starts_late": 1,
-    "test_method_records": 1,
-    "test_work": 1
-   },
-   "wall": {
-    "`--sentence` hands over your question as you typ #70d75a47": 1,
-    "`--vary` takes a line at the top of the file and #99165bc9": 1,
-    "`strategy check` runs the file in a process of i #1c44b273": 1,
-    "`strategy new` writes a file that already works: #a116449b": 1
    }
   },
   "docs/public-source/methods.md": {
@@ -224,59 +163,6 @@
    "name": {
     "goal_id": 1,
     "tried_before": 2
-   }
-  },
-  "docs/site/prose/zh/guide/handbook/extending.md": {
-   "code": {
-    "alphalattice --workspace \"<dir>\" strategy judge  #2451fcad": 1,
-    "alphalattice --workspace \"<dir>\" strategy judge  #35362761": 1,
-    "alphalattice --workspace \"<dir>\" strategy new be #7e97b6d5": 1
-   },
-   "inside": {
-    "回执": 1
-   },
-   "name": {
-    "alpha_modeling": 1,
-    "alpha_research": 1,
-    "arithmetic_identity": 1,
-    "as_held": 1,
-    "at_costs": 1,
-    "before_it": 1,
-    "book_now": 1,
-    "book_risk": 2,
-    "days_left_out": 1,
-    "effect_mode": 1,
-    "first_names": 1,
-    "fit_every": 2,
-    "given_by": 1,
-    "install_frozen_strategies": 1,
-    "installed_strategies": 1,
-    "knowledge_ends": 2,
-    "largest_name": 1,
-    "last_filings": 1,
-    "made_by": 1,
-    "model_scaffold": 1,
-    "names_read": 1,
-    "not_given": 1,
-    "person_confirmation": 1,
-    "question_missing": 1,
-    "read_parquet": 1,
-    "refusal_words": 1,
-    "rows_within": 1,
-    "said_ranges": 1,
-    "session_after": 1,
-    "since_written": 2,
-    "strategy_package": 1,
-    "strategy_test": 1,
-    "table_misses_members": 1,
-    "table_moved": 1,
-    "table_starts_late": 1,
-    "test_method_records": 1,
-    "test_work": 1
-   },
-   "wall": {
-    "`--vary` 接受文件顶部的一行，以及要在其中尝试的值。每种组合都写成 `strategie #50909164": 1,
-    "它没有比较的内容，会注明：对于由备份带到本机的结论，它列出结论词本身，因为检验时尝试过多少文件在 #b9f26691": 1
    }
   },
   "docs/site/prose/zh/record/lessons.md": {

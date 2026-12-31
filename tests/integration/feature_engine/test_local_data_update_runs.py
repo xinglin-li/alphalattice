@@ -517,7 +517,9 @@ def test_real_update_plan_run_reuse_and_foundation_readback(
         service.stop()
 
 
-def test_a_restarted_host_runs_a_maintenance_plan_by_its_hash_within_its_hour(qualified, tmp_path):
+def test_a_restarted_host_runs_a_maintenance_plan_by_its_hash_within_its_hour(
+    qualified, tmp_path, monkeypatch
+):
     """A restarted host runs a maintenance plan by its hash within its hour."""
 
     workspace = tmp_path / "workspace"
@@ -554,6 +556,24 @@ def test_a_restarted_host_runs_a_maintenance_plan_by_its_hash_within_its_hour(qu
         owner = service.operations.data_update
         assert owner.last_plan is None
         assert owner.prepare(plan_hash).content_hash == plan_hash
+        from alphalattice.interface.local_application.cli_contract import command
+
+        with monkeypatch.context() as moved:
+            moved.setattr(
+                owner, "reusable", Mock(side_effect=ValueError("workspace_data_update.stale_plan"))
+            )
+            refused = _json(
+                service,
+                "/api/data-update/run",
+                method="POST",
+                payload={"update_plan_hash": plan_hash},
+            )
+        assert refused["status"] == "REFUSED", refused
+        assert refused["failure_code"] == "workspace_data_update.stale_plan", refused
+        assert refused["next_requests"] == {"replan": {"operation": "DATA_UPDATE_PLAN"}}, refused
+        assert command(refused["next_requests"]["replan"], prefix=("alphalattice",)) == (
+            "alphalattice data-update plan"
+        )
         clock[0] = NOW + timedelta(minutes=61)
         for hash_sent in (plan_hash, fixture_digest("unknown update plan")):
             refused = _json(

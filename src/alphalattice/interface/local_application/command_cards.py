@@ -19,11 +19,18 @@ from alphalattice.capabilities.domain_contracts.project_layout import runtime_js
 from alphalattice.capabilities.domain_contracts.runtime_resources import REQUESTS_RESOURCE
 from alphalattice.capabilities.knowledge.known import Language
 from alphalattice.interface.local_application import tool_lines
-from alphalattice.interface.local_application.cli_contract import command_table, join, shell
+from alphalattice.interface.local_application.cli_contract import (
+    command_table,
+    join,
+    model_judgment_fields,
+    shell,
+)
 from alphalattice.interface.local_application.cli_profile import (
     RETIRED_BUNDLE_ROLES,
     RETIRED_COMMANDS,
+    RETIRED_MODEL_JUDGE,
     RETIRED_SCHEMA_FIELDS,
+    RETIRED_SELECTORS,
     ROOT_COMMANDS,
     answer_excerpt,
     example_line,
@@ -324,11 +331,21 @@ def refused_form(name: str, given: Mapping[str, Any] | None = None) -> dict[str,
     passes, the fields at fault by name, and its own call set right where it has one reading.
     A retired name gives its replacement's form."""
     replacement = RETIRED_COMMANDS.get(name, name)
+    selected = RETIRED_SCHEMA_FIELDS.get(name)
+    if name == "operation list":
+        replacement, selected = tool_lines.operation_list_replacement(given or {})
+    elif name == RETIRED_MODEL_JUDGE and given and "strategy_file" in given:
+        selected = model_judgment_fields(given)
     card = with_a_call(replacement)
     if card is None:
         return {}
-    if name in RETIRED_SCHEMA_FIELDS:
-        card["example"] = _example(replacement, RETIRED_SCHEMA_FIELDS[name], line=True)
+    if selected is not None:
+        card["example"] = _example(replacement, selected, line=True)
+        if name in RETIRED_SELECTORS:
+            return {
+                "card": card,
+                "next_requests": {"replacement": tool_lines.call_named(replacement, selected)},
+            }
         return {"card": card}
     if role := RETIRED_BUNDLE_ROLES.get(name):
         fields = card["example"]["run"]["fields"]

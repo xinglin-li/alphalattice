@@ -48,7 +48,7 @@ _APP: Final = "src/alphalattice/interface/local_application/assets/workbench-sou
 PAGES: Final = f"{_APP}/tools.js"
 WORDS: Final = "config/registries/messages.json"
 _WORD: Final = "workbench.tools."
-GUIDE: Final = "docs/public-source/extending.md"
+GUIDE: Final = "docs/public-source/verification/extending-workspace.md"
 READS: Final = "src/alphalattice/interface/local_application/cli_contract.py"
 _MARKS: Final = {
     GUIDE: ("<!-- tools: written from their declarations -->\n", "<!-- /tools -->\n"),
@@ -637,7 +637,7 @@ def _guide_table(tools: dict[str, ToolSpec]) -> str:
     table = "| Command | What it answers | Its declaration |\n|---|---|---|\n"
     for name, spec in tools.items():
         command = f"`{spec.command.noun} {spec.command.verb}`"
-        opened = f"[{name}](../../{TOOLS}/{name}/tool.json)"
+        opened = f"[{name}](../../../{TOOLS}/{name}/tool.json)"
         table += f"| {command} | {spec.command.purpose} | {opened} |\n"
     return table
 

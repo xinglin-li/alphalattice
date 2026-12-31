@@ -24,6 +24,7 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from alphalattice.capabilities.data.calendar import calendar_read_scope
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -128,6 +129,7 @@ from alphalattice.control.task_control.contracts import (
     START_REFUSALS,
     ResearchGoal,
     ResearchPlan,
+    StageFailureCause,
     TaskEvidence,
     TaskExecution,
     TaskExecutionCompatibility,
@@ -2130,6 +2132,23 @@ class DecisionAdvancementApplication:
             return StageExecutionResult(StageDisposition.CANCELLED)
         except _DataStopped as stopped:
             return stopped.result
+        except DataError as error:
+            if stage != STAGES[5] or error.failure.code != "data.snapshot_incomplete":
+                raise
+            recovery = (
+                "Refresh that market's settlement calendar, then resume from the last kept book."
+            )
+            return StageExecutionResult(
+                StageDisposition.BLOCKED,
+                failure_code=error.failure.code,
+                failure_cause=StageFailureCause.from_facts(
+                    {
+                        "exception_type": type(error).__name__,
+                        "step": stage,
+                        "detail": f"{error.failure.message} {recovery}",
+                    }
+                ),
+            )
         except ValueError as error:
             return StageExecutionResult(
                 StageDisposition.BLOCKED, failure_code=failure_code_from(error)
@@ -3549,11 +3568,20 @@ class DecisionAdvancementApplication:
             value = self._parent(plan)
         if publication_hash is not None and (value is None or not value.names(publication_hash)):
             raise ValueError("research_update.publication_not_bound_to_task")
+        failure: dict[str, object] = {"failure_code": task.failure_code}
+        if (
+            task.lifecycle is TaskLifecycle.BLOCKED
+            and task.failure_code == "data.snapshot_incomplete"
+        ):
+            for item in self.session.task_control_registry.work_items(task.task_id):
+                if item.stage_id == STAGES[5] and item.failure_cause is not None:
+                    failure["failure_cause"] = item.failure_cause.model_dump(mode="json")
+                    break
         if value is None:
             return {
                 "status": task.lifecycle.value,
                 "task_id": str(task.task_id),
-                "failure_code": task.failure_code,
+                **failure,
             }
         checkpoint = self.updates.store.load_running_book(
             value.input_checkpoint_hash or value.checkpoint_hash
@@ -3613,7 +3641,7 @@ class DecisionAdvancementApplication:
                 )
             ]
         if not completed:
-            body["failure_code"] = task.failure_code
+            body.update(failure)
         return body
 
 

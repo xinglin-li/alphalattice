@@ -12,7 +12,13 @@ from http import HTTPStatus
 from itertools import pairwise
 from typing import ClassVar, Final
 
-from alphalattice.kernel.egress import EgressRefusal, EgressTransportError, HttpEgress, HttpSource
+from alphalattice.kernel.egress import (
+    EgressRefusal,
+    EgressTransportError,
+    HttpEgress,
+    HttpSource,
+    seconds_left,
+)
 
 _URL: Final = "https://getmarkethistory.com/api/v1/bars/stocks/us/{symbol}/1d"
 _LIMIT: Final = 100
@@ -57,6 +63,7 @@ def recent_closes(
                         continue
                     body = bytearray()
                     for chunk in response.iter_bytes():
+                        seconds_left(0.0)  # an answer may come in drops
                         if len(body) + len(chunk) > _MAX_BYTES:
                             break
                         body.extend(chunk)

@@ -10,10 +10,15 @@ from curl_cffi.requests.exceptions import Timeout as CurlTimeout
 from yfinance.exceptions import YFPricesMissingError, YFTzMissingError
 
 from alphalattice.foundation.market_data_ops.sources.providers import (
+    INCOMPLETE,
+    INCOMPLETE_BACKOFF_SECONDS,
+    NOT_REACHED,
     RATE_LIMIT_BACKOFF_CAP_SECONDS,
     ProviderFetchError,
     YFinanceMarketDataProvider,
     names_no_symbol,
+    no_such_symbol,
+    says_nothing_stands,
 )
 from alphalattice.kernel.egress import EgressRefusal
 
@@ -22,15 +27,18 @@ TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/sources/providers.py"
 
 @pytest.mark.proves("market_data_ops.a_rate_limited_retry_backs_off")
 def test_a_rate_limited_retry_waits_longer_each_time_up_to_its_cap():
-    """A retry after a rate limit waits, doubling up to its cap, where another retryable failure,
-    or a last attempt, waits for nothing."""
+    """A retry after a rate limit waits, doubling up to its cap, and one after a cut answer a
+    little, where another retryable failure, or a last attempt, waits for nothing."""
     waits: list[float] = []
     limited = ProviderFetchError("data.rate_limited", "429", retryable=True)
     for attempt in (1, 2, 10, 11):
         assert limited.backed_off(attempt, 11, sleep=waits.append) is limited
     timeout = ProviderFetchError("data.provider_timeout", "timeout", retryable=True)
     timeout.backed_off(1, 11, sleep=waits.append)
-    assert waits == [2.0, 4.0, RATE_LIMIT_BACKOFF_CAP_SECONDS]  # the last attempt waits for none
+    cut = ProviderFetchError("data.empty_payload", "", retryable=True, answer=INCOMPLETE)
+    cut.backed_off(1, 2, sleep=waits.append)
+    # the last attempt waits for none
+    assert waits == [2.0, 4.0, RATE_LIMIT_BACKOFF_CAP_SECONDS, INCOMPLETE_BACKOFF_SECONDS]
 
 
 def _provider_read(monkeypatch, answer, method="fetch_action_history"):
@@ -70,13 +78,14 @@ def _provider_read(monkeypatch, answer, method="fetch_action_history"):
         (RuntimeError("curl: session already in use"), "data.provider_session_unstable", True),
         (RuntimeError("database is locked"), "data.provider_session_unstable", True),
         (CurlTimeout("curl: (28) Operation timed out", 28), "data.provider_timeout", True),
-        (ValueError("unexpected payload"), "data.provider_fetch_failed", False),
+        (ValueError("unexpected payload"), "data.provider_fetch_failed", True),
     ],
     ids=("egress", "timeout", "rate-limit", "curl-session", "locked", "curl-timeout", "other"),
 )
 def test_each_provider_exception_maps_to_its_failure_code(monkeypatch, raised, code, retryable):
     """A provider exception becomes its stable failure code and retry flag: an egress refusal keeps
-    its own, timeouts, rate limits and session instability retry, and anything else does not."""
+    its own, and timeouts, rate limits, session instability and an answer that cannot be read
+    retry."""
     with pytest.raises(ProviderFetchError) as caught:
         _provider_read(monkeypatch, raised)(start=date(2026, 2, 9), end=date(2026, 2, 9))
     assert (caught.value.code, caught.value.retryable) == (code, retryable)
@@ -84,21 +93,61 @@ def test_each_provider_exception_maps_to_its_failure_code(monkeypatch, raised, c
 
 @pytest.mark.proves("market_data_ops.a_source_not_reached_says_nothing_of_a_symbol")
 @pytest.mark.parametrize(
-    ("raised", "none_such"),
+    ("raised", "code", "answer"),
     [
-        (YFPricesMissingError("NOPE", ""), True),
-        (YFTzMissingError("NOPE"), True),
-        (DNSError("curl: (6) Could not resolve host"), False),
-        (TimeoutError("read"), False),
+        (YFPricesMissingError("NOPE", ""), "data.provider_fetch_failed", INCOMPLETE),
+        (YFTzMissingError("NOPE"), "data.provider_fetch_failed", INCOMPLETE),
+        (DNSError("curl: (6) Could not resolve host"), "data.provider_timeout", NOT_REACHED),
+        (ConnectionResetError("reset"), "data.provider_timeout", NOT_REACHED),
+        (TimeoutError("read"), "data.provider_timeout", None),
+        (EgressRefusal("egress.redirect_limit", "yahoo"), "egress.redirect_limit", NOT_REACHED),
+        (EgressRefusal("egress.network_disabled", "yahoo"), "egress.network_disabled", None),
     ],
-    ids=("no-prices", "no-such-symbol", "no-host", "timeout"),
+    ids=("no-prices", "no-time-zone", "no-host", "reset", "timeout", "own-refusal", "off"),
 )
-def test_only_the_sources_own_word_says_a_symbol_is_none(monkeypatch, raised, none_such):
-    """The first two and a host that is not found have one failure code, so the code alone would
-    call a real company missing whenever the network is down."""
+def test_no_failure_alone_says_a_symbol_is_none(monkeypatch, raised, code, answer):
+    """The library raises the first two for a lost answer as for a symbol that is not there, so
+    only the source's own words, read from its answer, say that."""
     with pytest.raises(ProviderFetchError) as caught:
         _provider_read(monkeypatch, raised)(start=date(2026, 2, 9), end=date(2026, 2, 9))
-    assert names_no_symbol(caught.value) is none_such
+    assert (caught.value.code, caught.value.answer) == (code, answer)
+    assert not names_no_symbol(caught.value)
+    assert names_no_symbol(no_such_symbol("NOPE"))
+
+
+def _chart(**said):
+    return {"chart": {"result": None, "error": None} | said}
+
+
+@pytest.mark.proves("market_data_ops.a_source_not_reached_says_nothing_of_a_symbol")
+@pytest.mark.parametrize(
+    ("document", "none_stands"),
+    [
+        (_chart(error={"code": "Not Found", "description": "No data found"}), True),
+        (_chart(error={"code": "Bad Request", "description": "Data doesn't exist for"}), True),
+        (_chart(error={"code": "Internal Server Error", "description": None}), False),
+        (_chart(result=[{"meta": {"regularMarketTime": 99}}]), True),
+        (_chart(result=[{"meta": {"regularMarketTime": 100}}]), False),
+        (_chart(result=[{"meta": {"regularMarketTime": 99}, "timestamp": [100]}]), False),
+        (_chart(), False),
+        ({}, False),
+        (None, False),
+    ],
+    ids=(
+        "not-found",
+        "no-such-days",
+        "a-fault",
+        "last-traded-before",
+        "traded-since",
+        "rows",
+        "no-result",
+        "nothing",
+        "no-document",
+    ),
+)
+def test_only_the_sources_own_words_say_that_nothing_stands(document, none_stands):
+    """From second 100 on: an answer that is only empty is no word on the symbol."""
+    assert says_nothing_stands(document, 100) is none_stands
 
 
 @pytest.mark.proves("market_data_ops.provider_frame_actions_inside_the_window")

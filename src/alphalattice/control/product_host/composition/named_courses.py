@@ -37,7 +37,7 @@ from alphalattice.control.product_host.composition.day_facts import (
     book_cost,
     file_cost,
     index_listing,
-    index_sessions,
+    last_priced,
     listing_prices,
     prepared_index,
     replayed_days,
@@ -59,6 +59,7 @@ from alphalattice.foundation.market_data_ops.publication.cross_market import (
     close_pairs,
     rate_on,
 )
+from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
 from alphalattice.foundation.market_data_ops.sources.h10_rates import H10_PAGE, RateKey, h10_rates
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
@@ -81,6 +82,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
     PortfolioUpdatePublication,
     portfolio_update_positions,
 )
+from alphalattice.kernel.egress import sends_ending_by
 from alphalattice.markets import Market, asked_market, market
 from alphalattice.protocols.plugin_contract.readers import (
     BookNow,
@@ -120,6 +122,7 @@ class SelectedBook:
     readback_operation: BookReadback | None = None
     other_running: tuple[tuple[str, str], ...] = ()
     stopped_on: date | None = None
+    delivery_notes: tuple[str, ...] = ()
 
 
 type BookDelivery = Callable[[], SelectedBook]
@@ -130,8 +133,9 @@ class _Clock(NamedTuple):
 
     at: Literal["CLOSE", "OPEN"]
     prices: Mapping[str, ProjectedColumns]
-    spy: ProjectedColumns
-    fund: str
+    spy: ProjectedColumns | None
+    """The index's own; None where no price of it is here."""
+    fund: str | None
     """The listing `spy` is of."""
     exchange: NDArray[np.datetime64]
     """The exchange's own sessions, from the first any of these has a price on to the last."""
@@ -147,6 +151,12 @@ class _Clock(NamedTuple):
     def beside(self, sessions: NDArray[np.datetime64], own: ProjectedColumns) -> Floats:
         """The same on another's sessions; NaN where it has no price."""
         return _on(sessions, own.sessions, self.worth(own))
+
+    def index(self, sessions: NDArray[np.datetime64]) -> Floats:
+        """The index on another's sessions; NaN throughout where it is not here."""
+        return (
+            np.full(len(sessions), np.nan) if self.spy is None else self.beside(sessions, self.spy)
+        )
 
 
 def _on(sessions: NDArray[np.datetime64], days: Any, values: Any) -> Floats:
@@ -284,15 +294,16 @@ def courses(
     Args:
         operations: The Host's operations: its workspace, its saved books and its register.
         names: A symbol, `SPY`, `book`, `strategy:<name>` or `sector:<name>`.
-        beside: After them also SPY and, where the first is a company, its Sector.
+        beside: After them also SPY, where a price of it is here, and, where the first is a
+            company, its Sector.
         outside: The symbols among them that no index list here holds.
 
     Raises:
         NotHeld: A name nothing here has, with the nearest that stand; a share the workspace
-            holds no price of; or `book` with no strategy at work.
+            holds no price of, SPY among them; or `book` with no strategy at work.
     """
     known = _Names(operations)
-    asked = tuple(dict.fromkeys(name.strip() for name in names))
+    named = asked = tuple(dict.fromkeys(name.strip() for name in names))
     if beside:
         asked = tuple(dict.fromkeys((*asked, INDEX, *known.own_sector(asked[0]))))
     runs = {name for name in asked if name.casefold() == BOOK or _is(STRATEGY, name)}
@@ -311,12 +322,23 @@ def courses(
         fetched = {*apart, fund}  # before a list is prepared, the index is one that was asked for
     prices = listing_prices(known.workspace, asked_for, date.min, date.max, asked_for=fetched)
     if fund is None or fund not in prices:
-        raise NotHeld("analysis.prices_not_held")
+        fund = None
+        if any(name.upper() == INDEX for name in named):
+            raise NotHeld("analysis.prices_not_held", asked=INDEX)
+        asked = tuple(name for name in asked if name != INDEX)
+    if not prices:  # a strategy's own result stands on none
+        if (name := next((one for one in asked if one not in ran), None)) is not None:
+            raise NotHeld(
+                "analysis.share_not_held" if ran else "analysis.prices_not_held", asked=name
+            )
+        return tuple(ran[name] for name in asked)
     at: Literal["CLOSE", "OPEN"] = "OPEN" if ran else "CLOSE"
-    lists = max(own.sessions[-1] for one, own in prices.items() if one not in apart).item()
-    clock = _Clock(at, prices, prices[fund], fund, _exchange(prices), lists, apart)
+    of_lists = [own.sessions[-1] for one, own in prices.items() if one not in apart]
+    lists = max(of_lists or [own.sessions[-1] for own in prices.values()]).item()
+    spy = None if fund is None else prices[fund]
+    clock = _Clock(at, prices, spy, fund, _exchange(prices), lists, apart)
     return tuple(
-        replace(ran[name], index=clock.beside(ran[name].sessions, clock.spy))
+        replace(ran[name], index=clock.index(ran[name].sessions))
         if name in ran
         else _held(known, clock, name, held.get(name))
         for name in asked
@@ -410,15 +432,16 @@ def compare_markets(
     rate_days = market_days.prior_session_days(fx, cutoffs) if fx else cutoffs[:0]
     rates = _rates(operations, ask, currencies, rate_days) if fx else {}
     rate_endpoints = (rate_days[0].item(), rate_days[-1].item()) if rates else ()
-    checks = h10_rates(
-        {(day, currency) for day in rate_endpoints for currency in rates},
-        lambda: (
-            not reads_only(caller)
-            and network_access(
-                operations.workspace_session.workspace, now=operations.goals.clock()
-            ).allowed
-        ),
-    )
+    with one_question() as ends, sends_ending_by(ends):
+        checks = h10_rates(
+            {(day, currency) for day in rate_endpoints for currency in rates},
+            lambda: (
+                not reads_only(caller)
+                and network_access(
+                    operations.workspace_session.workspace, now=operations.goals.clock()
+                ).allowed
+            ),
+        )
     issuers = listing_issuers([first.prices.listing_id, second.prices.listing_id])
     told = (
         _share(
@@ -566,6 +589,7 @@ def _members(known: _Names, name: str, outside: Collection[str]) -> tuple[str, l
 def _held(known: _Names, clock: _Clock, asked: str, found: tuple[str, list[str]] | None) -> Course:
     """A share, the index or an industry, from the prices."""
     if found is None:
+        assert clock.fund is not None  # a name of it is refused where it is not here
         title = "\u6807\u666e 500 \u6307\u6570" if known.language == "zh" else "S&P 500"
         return _priced(clock, INDEX, title, clock.fund, None)
     name, listings = found
@@ -588,7 +612,7 @@ def _held(known: _Names, clock: _Clock, asked: str, found: tuple[str, list[str]]
         clock=clock.at,
         sessions=clock.exchange[within],
         worth=worth[within],
-        index=clock.beside(clock.exchange, clock.spy)[within],
+        index=clock.index(clock.exchange)[within],
         members=tuple(known.symbols[one] for one in listings),
         market=clock.last,
     )
@@ -607,7 +631,7 @@ def _priced(clock: _Clock, name: str, title: str, listing: str, sector: str | No
         clock=clock.at,
         sessions=sessions,
         worth=clock.beside(sessions, own)[:, None],
-        index=clock.beside(sessions, clock.spy),
+        index=clock.index(sessions),
         price=_on(sessions, days, price),
         traded=_on(sessions, days, own.close_split_adjusted * own.volume_split_adjusted),
         sector=sector,
@@ -654,7 +678,7 @@ def _run(known: _Names, name: str, read_book: BookDelivery | None = None) -> Cou
     cost = file_cost() if saved is None else book_cost(operations, str(saved))
     replayed = () if saved is None else book_series(operations, saved)
     first = settled[0]["formation_session"] if settled else None
-    through = max(index_sessions(known.workspace), default=None) if replayed else None
+    through = last_priced(known.workspace) if replayed else None
     days = [
         *(
             day
@@ -694,26 +718,35 @@ def _at_work(
 ) -> SelectedBook:
     """Choose the book once from the activation bindings and final History deliveries."""
     from .company_days import published_update  # lazy: for the chosen book alone
-    from .research_history import strategy_key  # lazy: with the History
 
     activations, manifest = operations.activations, operations.workspace_manifest
-    running = set() if activations is None else set(activations.running())
-    if manifest is None or (not running and not include_stopped):
+    if manifest is None:
+        raise _no_delivery(operations)
+    running = set() if activations is None else set(activations.running(manifest))
+    if not running and not include_stopped:
         raise _no_delivery(operations)
     records = operations._research_history()
     bindings = {row.strategy_package_id: row for row in manifest.decision_updates or ()}
     active = {package: records.checkpoint(bindings[package].checkpoint_hash) for package in running}
-    lineages = {package: strategy_key(checkpoint) for package, checkpoint in active.items()}
+    lineages = {package: checkpoint.history_hash for package, checkpoint in active.items()}
+    earlier: dict[str, str] = {}
+    delivered: set[str] = set()
     starts = {package: _started_at(checkpoint) for package, checkpoint in active.items()}
     earliest = datetime.min.replace(tzinfo=UTC)
 
     def eligible(row: Mapping[str, Any]) -> bool:
         if not active:
             return True
-        lineage = lineages.get(row["strategy_package_id"])
-        return lineage is not None and lineage == strategy_key(
-            records.checkpoint(row["checkpoint_hash"])
-        )
+        package = row["strategy_package_id"]
+        lineage = lineages.get(package)
+        if lineage is None:
+            return False
+        if records.checkpoint(row["checkpoint_hash"]).history_hash == lineage:
+            delivered.add(package)
+            return True
+        if include_stopped:
+            earlier[package] = max(earlier.get(package, ""), row["positions_session"])
+        return False
 
     listing = records.listing(limit=None)
     newest = max(
@@ -745,7 +778,7 @@ def _at_work(
     if newest is None:
         if active:
             package = max(sorted(active), key=lambda name: starts[name] or earliest)
-            raise _waiting_for_delivery(package, _started_at(active[package]))
+            raise _waiting_for_delivery(package, starts[package], earlier=earlier.get(package))
         raise _no_delivery(operations)
 
     package = newest["strategy_package_id"]
@@ -767,7 +800,12 @@ def _at_work(
     elif producer == PORTFOLIO_UPDATE_TASK_KIND:
         reader = "PORTFOLIO_UPDATE_READBACK"
     held = published_update(operations, newest["book"])
-    return SelectedBook(held, bool(active), reader, others, stopped)
+    notes = tuple(
+        _earlier_book(package, day)
+        for package, day in sorted(earlier.items())
+        if package not in delivered
+    )
+    return SelectedBook(held, bool(active), reader, others, stopped, notes)
 
 
 def _started_at(checkpoint: RunningBook) -> datetime | None:
@@ -789,8 +827,6 @@ def _refuse_lost_delivery(
     checkpoint: Callable[[str], Any],
 ) -> None:
     """A possible winner that History cannot read is still a possible winner."""
-    from .research_history import strategy_key  # lazy: with the History
-
     for lost in listing["blocked_entries"]:
         if lost.get("kind") not in {None, ADVANCEMENT_TASK_KIND, PORTFOLIO_UPDATE_TASK_KIND}:
             continue
@@ -808,7 +844,7 @@ def _refuse_lost_delivery(
                 continue
             if (sealed := lost.get("checkpoint_hash")) is not None:
                 try:
-                    lineage = strategy_key(checkpoint(sealed))
+                    lineage = checkpoint(sealed).history_hash
                 except (ValueError, OSError, KeyError) as error:
                     cause = error
                 else:
@@ -822,19 +858,33 @@ def _refuse_lost_delivery(
         ) from cause
 
 
-def _waiting_for_delivery(package: str, at: datetime | None) -> NotHeld:
+def _earlier_book(package: str, day: str) -> str:
+    language = spoken()
+    return filled(
+        "workbench.tools.look_holdings_earlier_run",
+        {"title": strategy_name(package, language), "day": day},
+        locale="zh-CN" if language == "zh" else "en",
+    )
+
+
+def _waiting_for_delivery(
+    package: str, at: datetime | None, *, earlier: str | None = None
+) -> NotHeld:
     language = spoken()
     slots = {"title": strategy_name(package, language)}
     key = "holdings_waiting"
     if at is not None:
         slots["day"] = at.astimezone().date().isoformat()
         key = "holdings_waiting_since"
+    detail = filled(
+        f"workbench.tools.look_{key}", slots, locale="zh-CN" if language == "zh" else "en"
+    )
+    if earlier is not None:
+        detail += " " + _earlier_book(package, earlier)
     return NotHeld(
         "analysis.strategy_without_a_day",
         asked=BOOK,
-        detail=filled(
-            f"workbench.tools.look_{key}", slots, locale="zh-CN" if language == "zh" else "en"
-        ),
+        detail=detail,
         next_requests={
             "strategy_status": {
                 "operation": "RESEARCH_UPDATE_READBACK",
@@ -888,6 +938,7 @@ def book_now(
         other_running=selected.other_running,
         stopped_on=selected.stopped_on,
         has_settled=bool(body["realized_performance"]["observation_count"]),
+        delivery_notes=selected.delivery_notes,
     )
 
 

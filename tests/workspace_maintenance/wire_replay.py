@@ -241,6 +241,8 @@ class WireReplay:
                     "with 0 bytes received.",
                     _TIMEOUT,
                 )
+            if event.status == "unreached":
+                raise CurlError("Failed to perform, curl: (7) Failed to connect", 7)
             headers = [("Content-Type", "text/html")]
             if event.retry_after is not None:
                 headers.append(("Retry-After", str(event.retry_after)))

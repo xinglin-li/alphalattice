@@ -4369,12 +4369,14 @@ alphalattice problem report --output output/report.json --sentence \
 
 ### schema show
 
-Shows the operation map, one command's request and answer schema, or the goal schemas with a starter declaration.
+Shows the operation map, the fields of one family, one command's schema, or the goal schemas. Use --section to read a named part.
 
 Prints the operation map, one command's request and answer schema, or the goal schemas and starter declaration.
 
 - `--output` — Save the full answer.
 - `<command>` — A command (`study plan`), an operation (`EXPERIMENT_PLAN`), or `goal`. Omit it for the map of all operations.
+- `--family` — Read the required and allowed fields of one operation family.
+- `--section` — Read part of the schema by a dotted path, such as schemas.submission.
 - `--save-declaration` — With `goal`, write the starter declaration to this file.
 
 **Example**

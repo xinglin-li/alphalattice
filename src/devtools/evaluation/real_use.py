@@ -694,7 +694,8 @@ def journey_data_roots(journey: Path, errors: list[str]) -> set[Path]:
 def guards(home: Path | str | None, environment: Mapping[str, str]) -> dict[str, Any]:
     """The settings every examinee of Claude Code is given: no writes into the home the person's
     app is signed in from, nor its plugin and config commands; no call with an e-mail address in
-    it (`address_fence`); and, in a home of its own, a place there for what it remembers."""
+    it (`address_fence`); and, in a home of its own, a place there for what it remembers, which it
+    may search as it may the folder it works in: the app lets it do so in its usual place."""
     persons = Path.home() / ".claude"
     place = Path(home or persons).as_posix()
     deny = [f"Edit({place}/**)", f"Write({place}/**)", "Edit(~/.claude/**)", "Write(~/.claude/**)"]
@@ -706,7 +707,10 @@ def guards(home: Path | str | None, environment: Mapping[str, str]) -> dict[str,
     given: dict[str, Any] = {"permissions": {"deny": deny}, "hooks": claude_hooks()}
     own = environment.get("HOME")
     if own and Path(own).resolve() != Path.home().resolve():
-        given["autoMemoryDirectory"] = str(Path(own) / "memory")
+        kept = Path(own) / "memory"
+        kept.mkdir(parents=True, exist_ok=True)
+        given["autoMemoryDirectory"] = str(kept)
+        given["permissions"]["additionalDirectories"] = [str(kept)]
     return given
 
 

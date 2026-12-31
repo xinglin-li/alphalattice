@@ -34,7 +34,9 @@ How has Rocket Lab done this year?
 If the second message answers with a terminal command, run that command in a terminal of your
 own, in this folder, before you ask.
 
-## How do I install it in Codex? {#codex}
+<a id="codex"></a>
+
+## How do I install it in Codex?
 
 To install the AlphaLattice plugin in Codex, run these commands in a terminal or ask Codex to run them. Claude Code has separate installation steps.
 

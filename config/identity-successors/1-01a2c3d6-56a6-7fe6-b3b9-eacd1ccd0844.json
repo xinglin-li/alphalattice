@@ -1,0 +1,90 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:7d684c9887beae1bcf96ddf3ebe6e51cbff97ea809f66b91963972188b95fe0f",
+   "successor": "blake3:162a8b4ee2b07fe977f895f55dfef4fc3795e36703fef36299a2611821378c66",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:73775d4d67154373b5e0c76e9b5b4167b676b6ecaf87b0e2a4a57bf9d536b8aa",
+   "successor": "blake3:531012d5953846fb2313399fdd12ddad100cd66c94c7f627d503180ba6bc856e",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:05b3c0b944f093a6e56ef37f2aea822c370c725b253afebab96654bdba97d320",
+   "successor": "blake3:15fd962e12ab88bf622515b7ac7004228e2652209b83de6d4a12c73683ca7085",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:a108a44d595e15637fef8f5e8eafb74055e2f912b7a45c5818c25c1acde0acab",
+   "successor": "blake3:58528e201371045a0235752d013c3f7e4a140a73574b5990bf5a83fd6dd6c153",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:71253b8af28410ed356f926fab25aafead8d1c130c1d68d3c64f97fe9357a7ab",
+   "successor": "blake3:8be836522925059c78353344aaff5a9ba22d182da7cf0a5abf5fd51b476852d3",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:4aca07aeceb48de4b34c2b41f2fd21d68523fbd9349cf57546c8f195bf27725f",
+   "successor": "blake3:e50191dfcde8ecc6fad1e73102fdc473db22e6cd6a3005d2280cb49855bedaee",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:02ee099347731e57b163a16a639bd54d6f3d66e0ba0c74060cdf371ca0e9de91",
+   "successor": "blake3:cfe9ee9915050b7b86f6486b7b05cecdcfa06e1bf5a892910f18ef1d43df94c3",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:02ee099347731e57b163a16a639bd54d6f3d66e0ba0c74060cdf371ca0e9de91",
+   "successor": "blake3:cfe9ee9915050b7b86f6486b7b05cecdcfa06e1bf5a892910f18ef1d43df94c3",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:efda34cdbbd51b6bd1646375fa93a3d4964a4881b1974459b2e98aa31ab38f97",
+   "successor": "blake3:6e45d22fa1105616905af8f9f2a68495d00e0209080950aa6934bf4bfd3b9de7",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:c6cd83929f19b34a241b33f9a14282a3b261f3c0a880d112ae2b9eb881a86a27",
+   "successor": "blake3:8d18a53d4a7f0a66d104a7f8be528e8217a5593d17ce4236e9b23dbb1a768c07",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:d46ed334263ec310796502d03878aec891cb1658684464eea6f51efaac31ff74",
+   "successor": "blake3:c4fb58f95f6a9d86c8f370ca90a2c90e3976ade4e15ac5b3b5299827e086d3ee",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:c9b92af21db177da06aca4bbb19aad44338ad11345d0c7c7eef15be6c67fa0bf",
+   "successor": "blake3:bb74f72c62f873c6d15e26d3243b30bf98988ab78d987d311d6fb4a6d248faaf",
+   "change": "Use a supplied workbook for Hong Kong board lots and stamp duty",
+   "reason": "Only the source closure changed for this role. Fresh US development replay kept first use, next day, 12,667 records and 11 listing families equal."
+  }
+ ]
+}

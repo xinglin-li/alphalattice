@@ -44,7 +44,26 @@ standing fields: `comparison`, `execution`, `contract`, `evidence` and
 establishes no scientific correctness or activation. [Research flows](research-flows.md)
 covers prerequisites and claims. [Extending](extending.md) covers trials and activation.
 
-In the committee, initial stances stay blind until they are revealed. Each specialist then uses its discussion turn with a `CHALLENGE` or `REPLY`, or yields it with `PASS`. A pass names no target or position and ends that specialist's participation. A specialist can submit up to three challenges or replies while the discussion is open. The portfolio manager rules on every challenge. The floor is settled once every specialist has spoken or passed and no challenge remains unruled, or once its short discussion window after the reveal has passed: a specialist silent past it has passed (silent), and a challenge still unruled is reported as unruled; the portfolio manager can then give the verdict. A time-box close can still leave a member unaddressed. The verdict is the committee's discussion record, not an approval or advice. The portfolio manager is instructed to give `PROCEED_WITH_NOTES` by default, with reservations carried as notes; a problem with particular holdings is a note and a suggestion to avoid or reduce them, never a `DECLINE`; `DECLINE` only for a named book-level hard defect (a data error affecting the book, a breached book Risk bound, or key evidence missing for the book as a whole); `FOR_THE_PERSON` only for a named decision of the person. The Host records any of the four verdicts and does not check these grounds. Members may suggest avoiding, reducing or adding specific holdings, with reasons from the materials. The report's first screen gives the verdict, the holdings to watch and each objection with its ruling. The committee's record below it leads with those suggestions, then the verdict, and ends by saying that the committee changed no number and that whether to act on its suggestions is the person's decision.
+## When the committee meets
+
+1. Each member writes a first view. Nobody sees another's until all are in.
+2. In the discussion a specialist sends a `CHALLENGE` or a `REPLY`, at most three in all, or ends its part with `PASS`.
+3. The portfolio manager rules on every challenge.
+4. The discussion ends once everybody has spoken or passed and every challenge is ruled on, or when its short window closes. A specialist who stayed silent has then passed, and an open challenge is reported as unruled.
+5. The portfolio manager gives the verdict.
+
+The verdict records the discussion. It is no approval and no advice.
+
+| Verdict | When the portfolio manager is told to give it |
+| --- | --- |
+| `PROCEED_WITH_NOTES` | By default. Reservations stand as notes. A problem with one holding is a note, with the suggestion to avoid or reduce it |
+| `PROCEED` | When nothing needs noting |
+| `DECLINE` | Only for a named defect of the whole book: a data error that affects it, a breached risk bound, or key evidence missing |
+| `FOR_THE_PERSON` | Only for a named decision that is yours |
+
+AlphaLattice records any of the four and does not check these grounds.
+
+Members may suggest avoiding, reducing or adding a holding, with reasons from the material. The report's first screen gives the verdict, the holdings to watch and each objection with its ruling. The committee changes no number, and whether to act on its suggestions is your decision.
 
 ## Goals and Team
 

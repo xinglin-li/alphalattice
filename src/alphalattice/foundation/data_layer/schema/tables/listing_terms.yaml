@@ -41,15 +41,15 @@ schema:
       - name: board_lot
         logicalType: integer
         physicalType: INTEGER
-        required: true
-        description: Shares in one regular board lot.
+        required: false
+        description: Shares in one regular board lot, absent if the workbook omits the listing.
         customProperties:
           - {property: unit, value: shares}
       - name: stamp_duty
         logicalType: boolean
         physicalType: BOOLEAN
-        required: true
-        description: Whether the listing is subject to the stock stamp duty.
+        required: false
+        description: Whether the workbook says the listing is subject to stock stamp duty.
       - name: read_on
         logicalType: date
         physicalType: DATE
@@ -67,7 +67,7 @@ schema:
         type: custom
         engine: alphalattice
         description: A regular board lot has at least one share.
-        implementation: board_lot > 0
+        implementation: board_lot IS NULL OR board_lot > 0
     customProperties:
       - {property: knownFrom, value: observed_at}
       - {property: knownLagSeconds, value: 0}

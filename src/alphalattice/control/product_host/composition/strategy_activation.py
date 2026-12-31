@@ -2002,15 +2002,16 @@ class StrategyActivation:
             "horizon": None,
         }
 
-    def running(self) -> tuple[str, ...]:
+    def running(self, manifest: ResearchWorkspaceManifest | None = None) -> tuple[str, ...]:
         """The strategies that run forward, by id: each file, and each package the activation
         record binds that is installed as bound (`_state`'s `ACTIVE`), read from the bindings
-        alone."""
+        alone. A caller that already holds a view passes it with its checkpoint bindings."""
+        view = self.manifest() if manifest is None else manifest
         packages = self.packages()
         return tuple(
             sorted(
                 v.strategy_package_id
-                for v in self.manifest().decision_updates or ()
+                for v in view.decision_updates or ()
                 if v.closes_after is None
                 and (
                     v.runs is not None

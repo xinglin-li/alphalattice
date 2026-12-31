@@ -165,6 +165,7 @@ def list_market(
     venue: Market | None = None,
     lots: Mapping[str, LotSchedule] | None = None,
     capital: Decimal | None = None,
+    settlement_us: int | None = None,
 ) -> ListMarket:
     """The market side of a list whose `members` are named for each decision of `points`.
 
@@ -222,16 +223,25 @@ def list_market(
     paper = None
     if venue is not None and venue.paper_capital is not None:
         held_lots = lots or {}
-        if missing := sorted(set(listings) - held_lots.keys()):
-            raise ListBookRefused(f"No board lot is held for {', '.join(missing)}.")
         prices = {
             name: PaperPrices.of(bars[name], actions.get(name, ()), split_adjusted=True)
             for name in listings
             if name in bars and bars[name].num_rows
         }
-        paper = PaperMarket(venue, listings, points, prices, held_lots, capital)
+        paper = PaperMarket(
+            venue,
+            listings,
+            points,
+            prices,
+            held_lots,
+            capital,
+            settlement_us,
+            frozen=settlement_us is not None,
+        )
         made_from.extend((venue.id, str(capital or venue.paper_capital)))
-        made_from.extend(f"{name} {held_lots[name]}" for name in listings)
+        if settlement_us is not None and "half_day_settlement" in venue.rules:
+            made_from.append(str(settlement_us))
+        made_from.extend(f"{name} {held_lots.get(name)}" for name in listings)
     content_hash = tagged_blake3(identity_blake3("\n".join(made_from).encode("utf-8")))
     over = ListOver.of(universe, members, [point.formation_session for point in points])
     return ListMarket(points, listings, *lanes, content_hash, over, paper)
@@ -389,6 +399,7 @@ def read_list_market(
         revision=snapshot.revision,
         venue=venue,
         lots=lots,
+        settlement_us=known_us,
     )
     if reference is None:
         return loaded

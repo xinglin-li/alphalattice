@@ -100,6 +100,7 @@ from alphalattice.interface.local_application.cli_contract import (
     printed_json,
     reads_stdin,
     refusal_words,
+    schema_families,
     shell,
     terminal_serve_command,
     with_stdin,
@@ -110,7 +111,9 @@ from alphalattice.interface.local_application.cli_invocation import cli_print as
 from alphalattice.interface.local_application.cli_invocation import command_prefix
 from alphalattice.interface.local_application.cli_profile import (
     LOCAL_COMMANDS,
+    RETIRED_BUNDLE_ROLES,
     RETIRED_COMMANDS,
+    RETIRED_SELECTORS,
     ROOT_COMMANDS,
     RULE_OPTIONS,
     SENTENCE_CHARACTERS,
@@ -364,7 +367,15 @@ class _Parser(argparse.ArgumentParser):
         retired = repair.pop("retired", None)
         if retired == "request" and line is not None:
             self.exit(_retired_request(line[1]))
-        form = _refused_form(retired or (observed.command if observed is not None else name))
+        form = _refused_form(
+            retired or (observed.command if observed is not None else name),
+            repair.pop("retired_fields", None),
+        )
+        detail = (
+            str(worded("local_client.bundle_preparation_after_retirement"))
+            if retired in RETIRED_BUNDLE_ROLES
+            else refusal.detail
+        )
         # What the parser found, its usage and the help that answers it, in the envelope where
         # an agent reads (the review's F5); stderr keeps argparse's own lines.
         print(
@@ -376,9 +387,9 @@ class _Parser(argparse.ArgumentParser):
                     elapsed_seconds=0.0,
                     status="REFUSED",
                     failure_code=code,
-                    detail=_form_detail(refusal.detail, form),
+                    detail=_form_detail(detail, form),
                     next_action=refusal.next_action,
-                    next_requests=repair.pop("next_requests", None),
+                    next_requests=repair.pop("next_requests", form.pop("next_requests", None)),
                     next_commands={
                         "correct": join(repair["corrected_command"], shell(), native=True)
                     }
@@ -506,6 +517,25 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
                         ),
                         retired,
                     )
+                if retired in RETIRED_SELECTORS:
+                    from alphalattice.interface.local_application import (  # lazy: old line
+                        tool_lines,
+                    )
+
+                    start = next(
+                        i for i, pair in enumerate(pairwise(arguments)) if " ".join(pair) == retired
+                    )
+                    read = tool_lines.retired_selector_line(
+                        retired, arguments[:start], arguments[start + 2 :]
+                    )
+                    if read is not None:
+                        successor, fields, corrected = read
+                        return {
+                            "retired": retired,
+                            "retired_fields": fields,
+                            "corrected_command": [root.prog, *corrected],
+                            "help": f"{root.prog} {successor} --help",
+                        }
                 if replacement := RETIRED_COMMANDS.get(retired):
                     if replacement.startswith("tool:"):
                         return {"retired": retired}
@@ -758,12 +788,26 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             help="Expected registered operation names; omitted means untriaged.",
         )
     elif noun == "schema":
-        child.add_argument(
+        selector = child.add_mutually_exclusive_group()
+        selector.add_argument(
             "operation_name",
             nargs="*",
             metavar="COMMAND",
             help="A command (`study plan`), an operation (`EXPERIMENT_PLAN`), or `goal`. "
             "Omit it for the map of all operations.",
+        )
+        selector.add_argument(
+            "--family",
+            dest="schema_family",
+            type=str.upper,
+            choices=schema_families(),
+            metavar="FAMILY",
+            help="Read the required and allowed fields of one operation family.",
+        )
+        child.add_argument(
+            "--section",
+            metavar="PATH",
+            help="Read part of the schema by a dotted path, such as schemas.submission.",
         )
         child.add_argument(
             "--save-declaration",
@@ -2048,12 +2092,13 @@ def _demo(args: argparse.Namespace, started: float, *, line: Sequence[str]) -> i
 
 
 def _offline(args: argparse.Namespace, started: float) -> int:
-    known = sorted(command_table()["fields"])
+    table = command_table()
+    known = sorted(table["fields"])
     # A command's words name its operations, each a branch of its schema.
     named = " ".join(" ".join(args.operation_name).split()).removeprefix("alphalattice ")
     if args.declaration is not None and named != "goal":
         return _refused("local_client.declaration_unavailable", started)
-    commands = command_table()["commands"]
+    commands = table["commands"]
     args.operation_name = commands[named][0] if named in commands else named
     from alphalattice.interface.local_application.command_cards import (  # lazy: a schema read
         command_card,
@@ -2088,24 +2133,37 @@ def _offline(args: argparse.Namespace, started: float) -> int:
         note_loaded("alphalattice.interface.local_application.goals")
         body = goal_schema()
     elif not named:
-        from alphalattice.interface.local_application.portfolio_research import (  # lazy: form
-            full_request_document,
-        )
-
-        note_loaded("alphalattice.interface.local_application.portfolio_research")
-        table = command_table()
+        family = args.schema_family
         person_only = set(table["person_only"])
         body = {
             "operation_fields": {
                 op: {**fields, **({"person_only": True} if op in person_only else {})}
                 for op, fields in table["fields"].items()
-            },
-            "operation_schema": full_request_document().model_json_schema(),
+                if family is None or op.partition("_")[0] == family
+            }
         }
+        if family is not None:
+            body["family"] = family
+        else:
+            from alphalattice.interface.local_application.portfolio_research import (  # lazy: form
+                full_request_document,
+            )
+
+            note_loaded("alphalattice.interface.local_application.portfolio_research")
+            body["operation_schema"] = full_request_document().model_json_schema()
     elif named in commands:
         body |= command_schema(named)
     elif card is None:
         body = schema(args.operation_name)
+    shown = body
+    if args.section is not None:
+        from alphalattice.interface.local_application import client  # lazy: read a schema part
+
+        note_loaded(client.__name__)
+        try:
+            shown = client.answer_part(body, args.section)
+        except LocalResearchClientError as error:
+            return _refused(error, started)
     saved: dict[str, Any] = {}
     if args.output is not None or args.declaration is not None:
         from alphalattice.interface.local_application import client  # lazy: write schema answer
@@ -2133,7 +2191,7 @@ def _offline(args: argparse.Namespace, started: float) -> int:
             envelope(
                 operation="SCHEMA",
                 outcome="OK",
-                body=body,
+                body=shown,
                 elapsed_seconds=time.perf_counter() - started,
                 **saved,
             ),

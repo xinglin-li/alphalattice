@@ -13,7 +13,9 @@ The cache can be rebuilt. To find your existing backups, open **Storage**, go to
 <a id="prepare"></a>
 <a id="updates-and-data-issues"></a>
 
-## How do I refresh price data to today's close? {#how-current-is-my-data}
+<a id="how-current-is-my-data"></a>
+
+## How do I refresh price data to today's close?
 
 To refresh price data to today's close, start a [daily update](../site/prose/en/positions/daily-update.md) after your source publishes closing prices. [Privacy](privacy.md#workspace-network-and-consent) explains access to data sources.
 

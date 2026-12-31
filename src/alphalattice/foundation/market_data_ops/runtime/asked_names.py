@@ -8,33 +8,43 @@ reads that store, and nothing here writes the lists'.
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from threading import Event, Lock
-from time import perf_counter
+from threading import Lock
+from time import monotonic, perf_counter
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from alphalattice.capabilities.data import market_days
+from alphalattice.capabilities.domain_contracts.waits import pause
 from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.market_data_ops.sources.manifest import (
+    MarketProfile,
     UniverseManifest,
     asked_name_manifest,
 )
 from alphalattice.foundation.market_data_ops.sources.price_integrity import BAR_SESSION_NOT_TRADING
 from alphalattice.foundation.market_data_ops.sources.providers import (
+    INCOMPLETE,
+    NOT_REACHED,
+    REFUSED,
     HistoricalHydrationProvider,
     HydrationEvidence,
     ProviderFetchError,
     names_no_symbol,
 )
-from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
+from alphalattice.foundation.market_data_ops.sources.sanitization import (
+    CorruptedPayload,
+    sanitize_payload,
+)
 from alphalattice.foundation.market_data_ops.storage import market_snapshots
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
@@ -43,6 +53,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
 )
 from alphalattice.foundation.market_data_ops.storage.listing_markets import quote_currencies
 from alphalattice.foundation.market_data_ops.storage.world_companies import name_asked
+from alphalattice.kernel.egress import sends_ending_by
 from alphalattice.kernel.execution import execution_port
 from alphalattice.markets import Market, asked_market
 
@@ -53,15 +64,6 @@ from .universe_onboarding import history_floor
 if TYPE_CHECKING:
     from alphalattice.foundation.market_data_ops.sources.market_history import RecentCloses
 
-_SECOND_SOURCE_AFTER: Final = frozenset(
-    {
-        "data.rate_limited",
-        "data.provider_timeout",
-        "data.provider_session_unstable",
-        "data.provider_fetch_failed",
-    }
-)
-
 AT_ONCE: Final = 4
 """How many companies are asked of the price source at one time."""
 NO_PRICES: Final = "asked_names.no_prices"
@@ -71,14 +73,61 @@ NO_SUCH_COMPANY: Final = "asked_names.no_such_company"
 NOT_ALLOWED: Final = "asked_names.network_not_allowed"
 """The network was turned off before a company's request could start."""
 PRICES_UNUSABLE: Final = "asked_names.prices_unusable"
-"""What the source gave of a company did not pass the lists' own sanitizing or audit."""
+"""One check of ours refused what the source gave of a company, twice."""
+CHECK_REFUSED: Final = "asked_names.check_refused"
+"""A check of ours refused it once, or two checks did in turn."""
+ANSWER_INCOMPLETE: Final = "asked_names.answer_incomplete"
+"""The source's answer lacks something. It says nothing of the company."""
+NOT_IN_TIME: Final = "asked_names.not_in_time"
+"""No answer came in the time the source, or the question, had."""
+SOURCE_UNREACHED: Final = "asked_names.source_unreached"
+"""This computer did not reach the source, so nothing was asked of it."""
+_DID_NOT_ANSWER: Final = frozenset(
+    {
+        "data.rate_limited",
+        "data.provider_session_unstable",
+        "data.provider_unavailable",
+        "data.provider_fetch_failed",
+    }
+)
+_TIMED_OUT: Final = "data.provider_timeout"
+_CODE: Final = re.compile(r"[a-z_]+(?:\.[a-z_]+)+")
+
+ASK_AGAIN_AFTER = 2.0
+"""Seconds before a company whose answer could not be used is asked for once more."""
+ANSWER_WITHIN = 20.0
+"""Seconds a question may take over the prices it lacks, of however many companies."""
+_ENDS: ContextVar[float | None] = ContextVar("the_moment_a_question_ends_by", default=None)
+
+
+@contextmanager
+def one_question() -> Iterator[float]:
+    """The moment, on `time.monotonic`, by which every wait and send for the prices of one question
+    ends. It is made once, where the question begins, and whatever the question calls has it."""
+    if (ends := _ENDS.get()) is not None:
+        yield ends
+        return
+    token = _ENDS.set(ends := monotonic() + ANSWER_WITHIN)
+    try:
+        yield ends
+    finally:
+        _ENDS.reset(token)
+
+
+class _Refusal(NamedTuple):
+    """Why an ask brought nothing of a company."""
+
+    code: str
+    again: bool = False
+    cause: str | None = None
+
 
 _turns: dict[Path, Lock] = {}
 """One fetch at a time in a workspace: another ask waits, then finds what the first brought."""
-_asked: dict[tuple[history.Place, str], tuple[date, str | None]] = {}
+_asked: dict[tuple[history.Place, str], tuple[date, _Refusal | None]] = {}
 """The session a company was last asked of the source for, and why it brought none: until another
 session closes the source has nothing new to say of it."""
-_late: dict[tuple[history.Place, str], tuple[float, str]] = {}
+_late: dict[tuple[history.Place, str], tuple[float, _Refusal]] = {}
 """When the last ask for a company that its source did not answer ended, and why: one that waited
 for that ask is told the same."""
 
@@ -97,7 +146,9 @@ class AskedName:
     fetched: bool = False
     failure_code: str | None = None
     again: bool = False
-    """Whether the same ask may succeed a little later: the source was busy or did not answer."""
+    """Whether the same ask may succeed a little later."""
+    cause: str | None = None
+    """What was wrong, by the name of the check of ours that refused it, or the source's code."""
     currency: str | None = None
 
 
@@ -106,7 +157,8 @@ def may_try_secondary(asked: AskedName, source: str) -> bool:
     return (
         source == "yfinance"
         and asked.again
-        and asked.failure_code in _SECOND_SOURCE_AFTER
+        and asked.failure_code
+        in {*_DID_NOT_ANSWER, NOT_IN_TIME, ANSWER_INCOMPLETE, CHECK_REFUSED, SOURCE_UNREACHED}
         and asked_market(asked.symbol) is None
     )
 
@@ -177,18 +229,17 @@ class AskedNames:
         """The store of their prices; None before the first."""
         return market_store(self._store)
 
-    def owed(self, symbols: Sequence[str], through: date) -> list[str]:
-        """Those the source must be asked for: not held up to `through`, and not asked for it."""
-        return self._owed(symbols, self.held(symbols), through)
+    def owed(self, through: Mapping[str, date]) -> list[str]:
+        """Those the source must be asked for: not held up to the last day each has a close of
+        (`through`), and not asked for it."""
+        return self._owed(through, self.held(through))
 
-    def _owed(
-        self, symbols: Sequence[str], held: Mapping[str, AskedName], through: date
-    ) -> list[str]:
+    def _owed(self, through: Mapping[str, date], held: Mapping[str, AskedName]) -> list[str]:
         return [
             symbol
-            for symbol in symbols
-            if (symbol not in held or held[symbol].last != through)
-            and _asked.get((self._place, symbol), (None, None))[0] != through
+            for symbol, last in through.items()
+            if (symbol not in held or held[symbol].last != last)
+            and _asked.get((self._place, symbol), (None, None))[0] != last
         ]
 
     def fetch(
@@ -196,44 +247,95 @@ class AskedNames:
         symbols: Sequence[str],
         provider: HistoricalHydrationProvider,
         *,
-        through: date,
+        through: date | Mapping[str, date],
         observed_at: datetime,
         names: Mapping[str, str] = MappingProxyType({}),
         permitted: Callable[[], bool] = lambda: True,
     ) -> dict[str, AskedName]:
-        """Bring each company's prices up to `through`, asking the source for what is missing.
+        """Bring each company's prices up to `through`, the one day of all or, where their markets
+        close apart, each one's own, asking the source for what is missing in the asked order.
 
         Each is written with its audit in one transaction, so a fetch that stops keeps those it
         finished and nothing of another; what was written is published once, at the end. `names`
         are the companies' own, by symbol, for those that are known. Whether the source may be
-        asked (`permitted`) is read before each request: once it may not, none starts.
+        asked (`permitted`) is read before each request: once it may not, none starts. It all ends
+        with the question's time (`one_question`): what has come by then is written, and the
+        others are told of as not answered in time.
         """
-        came = perf_counter()
-        with _turns.setdefault(self.path, Lock()):
-            before = held = self.held(symbols)
-            refused = {
-                one: (late[1], True)
-                for one in symbols
-                if (late := _late.get((self._place, one))) is not None and late[0] > came
-            }
-            owed = [one for one in self._owed(symbols, held, through) if one not in refused]
-            if owed:
-                profile = self._manifest(owed[0]).profile
-                if profile.daily_price_basis in {"split_adjusted", "unadjusted"}:
-                    name_asked(profile, {})  # the share prices' existing provider basis
-                refused |= self._bring(owed, held, provider, through, observed_at, permitted)
+        came, turn = perf_counter(), _turns.setdefault(self.path, Lock())
+        last = {one: through if isinstance(through, date) else through[one] for one in symbols}
+        with one_question() as ends:
+            if not turn.acquire(timeout=max(0.0, ends - monotonic())):
+                late = dict.fromkeys(self.owed(last), _Refusal(NOT_IN_TIME, True))
                 held = self.held(symbols)
-                if profile.daily_price_basis in {"split_adjusted", "unadjusted"}:
-                    name_asked(
-                        profile, {held[one].listing_id: names[one] for one in held if one in names}
-                    )
+                return self._answered(symbols, held, held, late)
+            try:
+                return self._fetch(last, provider, observed_at, names, permitted, came, ends)
+            finally:
+                turn.release()
+
+    def _fetch(
+        self,
+        through: Mapping[str, date],
+        provider: HistoricalHydrationProvider,
+        observed_at: datetime,
+        names: Mapping[str, str],
+        permitted: Callable[[], bool],
+        came: float,
+        ends: float,
+    ) -> dict[str, AskedName]:
+        """`fetch` in its turn: an ask that waited since `came` is told what the last one was."""
+        symbols = tuple(through)
+        before = held = self.held(symbols)
+        refused = {
+            one: late[1]
+            for one in symbols
+            if (late := _late.get((self._place, one))) is not None and late[0] > came
+        }
+        owed = [one for one in self._owed(through, held) if one not in refused]
+        if owed:
+            self._tell_names(owed, {})  # the share prices' existing provider basis
+            refused |= self._bring(owed, held, provider, through, observed_at, permitted, ends)
+            held = self.held(symbols)
+            markets = {self._manifest(one).profile.market_profile_id for one in owed}
+            self._tell_names(
+                [
+                    one
+                    for one in symbols
+                    if self._manifest(one).profile.market_profile_id in markets
+                ],
+                {one: names[one] for one in held if one in names},
+            )
+        return self._answered(symbols, before, held, refused)
+
+    def _tell_names(self, symbols: Iterable[str], names: Mapping[str, str]) -> None:
+        """Tell world the basis of these companies' prices, by their markets, and their names."""
+        profiles: dict[str, tuple[MarketProfile, dict[str, str]]] = {}
+        for one in symbols:
+            profile = self._manifest(one).profile
+            told = profiles.setdefault(profile.market_profile_id, (profile, {}))[1]
+            if one in names:
+                told[self.listing_id(one)] = names[one]
+        for profile, told in profiles.values():
+            if profile.daily_price_basis in {"split_adjusted", "unadjusted"}:
+                name_asked(profile, told)
+
+    def _answered(
+        self,
+        symbols: Sequence[str],
+        before: Mapping[str, AskedName],
+        held: Mapping[str, AskedName],
+        refused: Mapping[str, _Refusal],
+    ) -> dict[str, AskedName]:
+        """Each company as it is held now, and what this ask brought of it or why nothing."""
         return {
             one: replace(
                 each,
                 fetched=each.last is not None
                 and (one not in before or each.last != before[one].last),
-                failure_code=refused[one][0] if one in refused else each.failure_code,
-                again=one in refused and refused[one][1],
+                failure_code=refused[one].code if one in refused else each.failure_code,
+                again=one in refused and refused[one].again,
+                cause=refused[one].cause if one in refused else each.cause,
             )
             for one, each in self._told(symbols, held).items()
         }
@@ -252,7 +354,8 @@ class AskedNames:
             return ()
         from ..sources.market_history import recent_closes  # lazy: only after a Yahoo refusal
 
-        prices = recent_closes(symbols, through=through, admitted=admitted)
+        with one_question() as ends, sends_ending_by(ends):
+            prices = recent_closes(symbols, through=through, admitted=admitted)
         if prices:
             history.keep_workspace_files(
                 workspace,
@@ -268,9 +371,11 @@ class AskedNames:
         return {
             one: replace(
                 held.get(one) or AskedName(one, self.listing_id(one)),
-                failure_code=_asked.get((self._place, one), (None, None))[1],
+                failure_code=None if why is None else why.code,
+                cause=None if why is None else why.cause,
             )
             for one in symbols
+            for why in (_asked.get((self._place, one), (None, None))[1],)
         }
 
     def _bring(
@@ -278,37 +383,59 @@ class AskedNames:
         symbols: Sequence[str],
         held: Mapping[str, AskedName],
         provider: HistoricalHydrationProvider,
-        through: date,
+        through: Mapping[str, date],
         observed_at: datetime,
         permitted: Callable[[], bool],
-    ) -> dict[str, tuple[str, bool]]:
-        """Ask the source for these companies and write what it gives. Why each that brought
-        nothing did not, and whether asking again a little later may."""
-        refused: dict[str, tuple[str, bool]] = {}
-        busy, floor = Event(), history_floor(through)
+        ends: float,
+    ) -> dict[str, _Refusal]:
+        """Ask the source for these companies, in their order and until `ends`, and write what it
+        gives, a company whose answer could not be used once more. Why each that brought nothing
+        did not, and whether asking again a little later may."""
+        refused: dict[str, _Refusal] = {}
+        first: dict[str, str] = {}
+        """What was wrong with a company's first answer."""
+        stopped: list[ProviderFetchError] = []
+        """Why the source is asked for no other company."""
 
         def allowed() -> None:
             if not permitted():
                 raise ProviderFetchError(NOT_ALLOWED, "the network is off", retryable=False)
 
+        def time_for_more() -> bool:
+            return ends - monotonic() > ASK_AGAIN_AFTER
+
+        def once_more(symbol: str) -> tuple[HydrationEvidence, date]:
+            if time_for_more():
+                pause(ASK_AGAIN_AFTER)
+            return read(symbol)
+
         def read(symbol: str) -> tuple[HydrationEvidence, date]:
             listing, known = self._manifest(symbol).listings[0], held.get(symbol)
+            last = through[symbol]
+            floor = history_floor(last)
 
             def ask(start: date) -> HydrationEvidence:
-                if busy.is_set():  # the source has turned one away: the others are not sent
-                    raise ProviderFetchError("data.rate_limited", symbol, retryable=True)
-                try:
-                    return acquire_hydration(
-                        provider,
-                        listing_id=listing.listing_id,
-                        provider_symbol=listing.provider_symbol,
-                        start=start,
-                        end=through,
-                        before_each=allowed,
+                if stopped:  # it has turned one away, or is not reached: the others are not sent
+                    told = stopped[0]
+                    raise ProviderFetchError(
+                        told.code, str(told), retryable=True, answer=told.answer
                     )
+                if monotonic() >= ends:
+                    raise ProviderFetchError(_TIMED_OUT, "not in time", retryable=True)
+                try:
+                    with sends_ending_by(ends):
+                        return acquire_hydration(
+                            provider,
+                            listing_id=listing.listing_id,
+                            provider_symbol=listing.provider_symbol,
+                            start=start,
+                            end=last,
+                            retry_budget=1,  # asked once more below, with what the checks refuse
+                            before_each=allowed,
+                        )
                 except ProviderFetchError as error:
-                    if error.code == "data.rate_limited":
-                        busy.set()  # here, before this thread takes the next company
+                    if error.code == "data.rate_limited" or error.answer == NOT_REACHED:
+                        stopped.append(error)  # before this thread takes the next company
                     raise
 
             if known is None or known.first is None or known.last is None:
@@ -324,9 +451,10 @@ class AskedNames:
                     if not names_no_symbol(error):
                         raise
                     # It has just given this company's last days: the old rows stand, and the
-                    # history they need is asked for again, in this session too.
-                    failed = "data.provider_fetch_failed"
-                    raise ProviderFetchError(failed, symbol, retryable=True) from error
+                    # history they need is asked for again.
+                    raise ProviderFetchError(
+                        error.code, symbol, retryable=True, answer=INCOMPLETE
+                    ) from error
             return found, start
 
         threads = execution_port().held_threads("asked-names", workers=AT_ONCE)
@@ -334,7 +462,10 @@ class AskedNames:
             waiting = {threads.submit(read, symbol): symbol for symbol in symbols}
             try:
                 while waiting:
-                    for done in threads.wait_next(waiting):
+                    came = threads.wait_next(waiting, timeout=max(0.0, ends - monotonic()))
+                    if not came:
+                        break
+                    for done in came:
                         symbol = waiting.pop(done)
                         try:
                             evidence, start = done.result(timeout=0)
@@ -346,30 +477,36 @@ class AskedNames:
                                 and market.currency is None
                                 and evidence.quote_unit != previous.currency
                             ):
-                                raise ValueError(f"{symbol}: the chart changed its quote currency")
+                                raise CorruptedPayload("QUOTE_CURRENCY_CHANGED", symbol)
                             self._write(
-                                symbol, evidence, start, through, provider.name, observed_at
+                                symbol,
+                                evidence,
+                                start,
+                                through[symbol],
+                                provider.name,
+                                observed_at,
                             )
-                        except ProviderFetchError as error:
-                            if error.code == NOT_ALLOWED:  # it was not asked, so nothing is kept
-                                refused[symbol] = NOT_ALLOWED, False
+                        except (ProviderFetchError, ValueError) as error:
+                            if symbol not in first and _may_differ(error) and time_for_more():
+                                first[symbol] = _cause(error)
+                                waiting[threads.submit(once_more, symbol)] = symbol
                                 continue
-                            if error.code == NO_SUCH_COMPANY:
-                                refused[symbol] = NO_SUCH_COMPANY, False
-                            elif names_no_symbol(error):
-                                if symbol not in held:  # else it has no price since, as in a halt
-                                    refused[symbol] = NO_PRICES, False
-                            elif error.retryable or error.code == "data.provider_fetch_failed":
-                                refused[symbol] = error.code, True
-                            else:
-                                refused[symbol] = PRICES_UNUSABLE, False
-                        except ValueError:  # the lists' own sanitizing or audit refused them
-                            refused[symbol] = PRICES_UNUSABLE, False
-                        code, again = refused.get(symbol, (None, False))
-                        if code is not None and again:
-                            _late[self._place, symbol] = perf_counter(), code
+                            same = first.get(symbol) == _cause(error)
+                            why = _refusal(error, symbol in held, same)
                         else:
-                            _asked[self._place, symbol] = through, code
+                            why = None
+                        if why is not None:
+                            refused[symbol] = why
+                        if why is not None and why.again:
+                            _late[self._place, symbol] = perf_counter(), why
+                        elif why is None or why.code != NOT_ALLOWED:  # else it was not asked
+                            _asked[self._place, symbol] = through[symbol], why
+                for done, symbol in waiting.items():
+                    # Its thread is let go: what it still sends ends now, and nothing of it is read.
+                    done.cancel()
+                    why = refused[symbol] = _Refusal(NOT_IN_TIME, True)
+                    _late[self._place, symbol] = perf_counter(), why
+                waiting.clear()
             finally:
                 threads.cancel_batch(waiting)
         return refused
@@ -440,35 +577,88 @@ class AskedNames:
         return found
 
 
+def _by_us(error: ProviderFetchError | ValueError) -> bool:
+    """Whether a check of ours refused what came, the source's adapter's own checks included."""
+    return not isinstance(error, ProviderFetchError) or error.answer == REFUSED
+
+
+def _cause(error: ProviderFetchError | ValueError) -> str:
+    """The name of what was wrong with an ask: the source's adapter's code or our check's. A check
+    without a name of its own is known by what it said."""
+    if isinstance(error, ProviderFetchError):
+        return str(error.code)
+    if isinstance(error, CorruptedPayload) and error.code != "CORRUPTED_PAYLOAD":
+        return error.code if "." in error.code else f"data.sanitizer.{error.code.lower()}"
+    said = str(error).removeprefix("CORRUPTED_PAYLOAD: ")
+    return said if _CODE.fullmatch(said) else f"data.sanitizer.corrupted_payload ({said})"
+
+
+def _may_differ(error: ProviderFetchError | ValueError) -> bool:
+    """Whether another answer may be a whole one: one came that could not be used. A source that
+    is late or not reached is told of at once."""
+    return not isinstance(error, ProviderFetchError) or _by_us(error) or _incomplete(error)
+
+
+def _incomplete(error: ProviderFetchError) -> bool:
+    """Whether an answer came and could not be used, which is not its word on the symbol."""
+    if error.answer is not None or error.code in {NOT_ALLOWED, NO_SUCH_COMPANY, _TIMED_OUT}:
+        return bool(error.answer == INCOMPLETE)
+    return error.code not in _DID_NOT_ANSWER and not error.code.startswith("egress.")
+
+
+def _refusal(
+    error: ProviderFetchError | ValueError, held: bool, same: bool = False
+) -> _Refusal | None:
+    """Why a company brought nothing; None for a held one its source has no price of since, as in
+    a halt. What the `same` check refused twice is so of the company."""
+    cause = _cause(error)
+    if _by_us(error):
+        return _Refusal(PRICES_UNUSABLE if same else CHECK_REFUSED, not same, cause)
+    assert isinstance(error, ProviderFetchError)
+    if error.code in {NOT_ALLOWED, NO_SUCH_COMPANY}:
+        return _Refusal(error.code)
+    if names_no_symbol(error):
+        return None if held else _Refusal(NO_PRICES)
+    if error.answer == NOT_REACHED:
+        return _Refusal(SOURCE_UNREACHED, True, cause)
+    if _incomplete(error):
+        return _Refusal(ANSWER_INCOMPLETE, True, cause)
+    return _Refusal(NOT_IN_TIME if error.code == _TIMED_OUT else cause, True, cause)
+
+
 def _market_prices(
     symbol: str, of: Market, evidence: HydrationEvidence, through: date
 ) -> HydrationEvidence:
     """Admit only the declared instrument and its completed, usable source prices."""
     source = of.sources["yfinance"]
+    if evidence.instrument_type is None and source.instrument_type is not None:
+        raise CorruptedPayload("INSTRUMENT_NOT_NAMED", symbol)
     if source.instrument_type is not None and source.instrument_type != evidence.instrument_type:
         raise ProviderFetchError(NO_SUCH_COMPANY, symbol, retryable=False)
     if of.day_ends == "midnight" and evidence.quote_zone != of.zone.key:
-        raise ValueError(f"{symbol}: the chart does not use the declared day boundary")
+        raise CorruptedPayload("DAY_BOUNDARY", symbol)
     unit = evidence.quote_unit
     if of.currency is None:
         if unit is None or re.fullmatch("[A-Z]{3}", unit) is None:
-            raise ValueError(f"{symbol}: the chart does not name its quote currency")
+            raise CorruptedPayload("QUOTE_CURRENCY_NOT_NAMED", symbol)
     else:
         units = {"GBp", "GBX"} if (of.currency, of.quote_scale) == ("GBP", 0.01) else {of.currency}
         if unit not in units:
-            raise ValueError(f"{symbol}: the chart does not use the declared quote unit")
+            raise CorruptedPayload("QUOTE_UNIT", symbol)
     unfinished = frozenset(evidence.provisional_sessions)
-    rows = tuple(
+    finished = [
         row
         for row in evidence.daily_rows
         if (day := date.fromisoformat(str(row["session_date"]))) <= through
         and day not in unfinished
-        and (not source.zero_volume_missing or row.get("volume") != 0)
+    ]
+    rows = tuple(
+        row for row in finished if not source.zero_volume_missing or row.get("volume") != 0
     )
-    if not rows:
-        raise ProviderFetchError("data.empty_payload", symbol, retryable=False)
+    if not rows:  # rows came, which the source gave: it is our check that takes the last away
+        raise CorruptedPayload("ZERO_VOLUME" if finished else "UNFINISHED_DAY", symbol)
     if of.day_ends == "midnight" and evidence.actions:
-        raise ValueError(f"{symbol}: the chart carries actions for a quote-only series")
+        raise CorruptedPayload("ACTIONS_OF_A_QUOTE", symbol)
     usable = {date.fromisoformat(str(row["session_date"])) for row in rows}
     return replace(
         evidence,

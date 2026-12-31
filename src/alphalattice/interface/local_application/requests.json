@@ -3721,8 +3721,8 @@
   },
   "schema show": {
    "line": {
-    "en": "Shows the operation map, one command's request and answer schema, or the goal schemas with a starter declaration.",
-    "zh": "查看所有操作及其字段、单条命令的请求与回答格式，或目标格式和初始声明。"
+    "en": "Shows the operation map, the fields of one family, one command's schema, or the goal schemas. Use --section to read a named part.",
+    "zh": "查看操作清单、某一组操作的字段、单条命令的格式或目标格式。用 --section 可读取指定部分。"
    },
    "en": [
     "What fields does this request need, and what does its answer look like?",
@@ -5333,7 +5333,7 @@
    "guide/handbook/install#claude-code": [
     "How do I add it to Claude Code?"
    ],
-   "guide/handbook/install#codex": [
+   "guide/handbook/install#how-do-i-install-it-in-codex": [
     "How do I install it in Codex or the ChatGPT desktop app?"
    ],
    "guide/handbook/install#when-it-does-not-install": [
@@ -5400,7 +5400,7 @@
     "My disk is nearly full.",
     "Can I clear the cache or old files?"
    ],
-   "guide/handbook/data-and-care#how-current-is-my-data": [
+   "guide/handbook/data-and-care#how-do-i-refresh-price-data-to-todays-close": [
     "How is the data updated and checked?",
     "What happens when the data has a problem?",
     "How do I get the newest prices?"
@@ -5423,7 +5423,7 @@
     "How many companies can I name in one question?",
     "Where do the prices come from when Yahoo fails?"
    ],
-   "guide/handbook/privacy#what-stays-here-and-for-how-long": [
+   "guide/handbook/privacy#does-alphalattice-record-what-i-ask-or-what-i-use": [
     "What does it record about me?",
     "Does it keep my prompts?",
     "What usage or telemetry does it collect?",
@@ -5451,7 +5451,7 @@
    "reference/telemetry-configuration#privacy-controls": [
     "How do I delete what was recorded?"
    ],
-   "guide/handbook/privacy#what-does-my-agent-app-see": [
+   "guide/handbook/privacy#who-can-see-my-portfolio-and-research-data": [
     "What can my agent app's model see?"
    ],
    "reference/telemetry-configuration#optional-trace-export": [
@@ -5473,7 +5473,7 @@
     "Are the prices from Yahoo reliable?",
     "What is the source of the stock prices?"
    ],
-   "guide/handbook/third-party-and-data#cost-and-scope": [
+   "guide/handbook/third-party-and-data#do-i-pay-for-sec-filings-or-a-monthly-subscription": [
     "Is it free?",
     "How much does it cost?",
     "Do I have to pay for a data feed or a subscription?",
@@ -5743,7 +5743,7 @@
    "guide/handbook/install#claude-code": [
     "在 Claude Code 里怎么装？"
    ],
-   "guide/handbook/install#codex": [
+   "guide/handbook/install#how-do-i-install-it-in-codex": [
     "在 Codex 或 ChatGPT 桌面版里怎么装？"
    ],
    "guide/handbook/install#when-it-does-not-install": [
@@ -5815,7 +5815,7 @@
     "缓存能删吗，删了会怎样？",
     "要多大的硬盘？"
    ],
-   "guide/handbook/data-and-care#how-current-is-my-data": [
+   "guide/handbook/data-and-care#how-do-i-refresh-price-data-to-todays-close": [
     "数据怎么更新和检查？",
     "数据有问题时会怎样？",
     "价格数据怎么更新到最新？"
@@ -5838,7 +5838,7 @@
     "一次最多能问几家公司？",
     "Yahoo 取不到行情时，数据从哪里来？"
    ],
-   "guide/handbook/privacy#what-stays-here-and-for-how-long": [
+   "guide/handbook/privacy#does-alphalattice-record-what-i-ask-or-what-i-use": [
     "它会记录我的什么信息？",
     "会保存我说的话吗？",
     "它收集哪些用量数据？",
@@ -5866,7 +5866,7 @@
    "reference/telemetry-configuration#privacy-controls": [
     "怎么删掉已经记录的内容？"
    ],
-   "guide/handbook/privacy#what-does-my-agent-app-see": [
+   "guide/handbook/privacy#who-can-see-my-portfolio-and-research-data": [
     "智能体应用的模型能看到什么？"
    ],
    "reference/telemetry-configuration#optional-trace-export": [
@@ -5889,7 +5889,7 @@
     "行情数据来自哪里？",
     "股价数据的来源是什么？"
    ],
-   "guide/handbook/third-party-and-data#cost-and-scope": [
+   "guide/handbook/third-party-and-data#do-i-pay-for-sec-filings-or-a-monthly-subscription": [
     "要钱吗？",
     "收费吗，多少钱？",
     "是免费的吗？",
@@ -7264,7 +7264,7 @@
     },
     {
      "asks": "Which operations does this workstation have?",
-     "note": "Run schema show without a name for the operation map, with a command for its contract, or with goal for the goal schemas.",
+     "note": "Run schema show for the operation map, name an operation or command for its contract, or use schema show --family ACTIVITY for one family. Read a named section with --section, for example schema show goal --section schemas.submission. MCP answers name each omitted section and give its call.",
      "family": "schema"
     },
     {

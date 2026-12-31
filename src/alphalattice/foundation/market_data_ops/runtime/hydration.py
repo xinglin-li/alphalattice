@@ -40,4 +40,5 @@ def acquire_hydration(
                 raise
             if not exc.retryable or attempt == retry_budget:
                 raise
+            exc.backed_off(attempt, retry_budget)
     raise AssertionError("bounded hydration retry did not return")

@@ -540,6 +540,12 @@ kind = "prose"
 legacy = {en = "extending.md"}
 
 [[pages]]
+path = "reference/extending-workspace.md"
+group = "agents"
+kind = "prose"
+legacy = {en = "verification/extending-workspace.md"}
+
+[[pages]]
 path = "guide/handbook/where-a-change-goes.md"
 group = "agents"
 kind = "prose"

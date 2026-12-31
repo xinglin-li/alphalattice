@@ -71,6 +71,7 @@ from .cli_contract import (
     outcome_of,
     refusal_code,
     refusal_words,
+    schema_families,
     shell,
     terminal_serve_command,
     told_by_category,
@@ -78,7 +79,7 @@ from .cli_contract import (
     worded,
 )
 from .cli_invocation import command_prefix
-from .cli_profile import RETIRED_COMMANDS, SENTENCE_CHARACTERS
+from .cli_profile import RETIRED_BUNDLE_ROLES, RETIRED_COMMANDS, SENTENCE_CHARACTERS
 from .client import (
     COMPACT_UUID_REFERENCE,
     PAGE_REFUSED,
@@ -413,17 +414,18 @@ INTRODUCTION: Final = (
     "index, for a company's revenue and filings, and to test a strategy on past data. AlphaLattice "
     "works them out here from daily prices and SEC filings.\n"
     "- look: one to five names, their returns, swings and falls.\n"
-    "- compare: which did better, and whether the difference is more than chance.\n"
+    "- compare: which did better, and whether by more than chance.\n"
     "- relate: how a name moves with the market, its sector or another name.\n"
     "- foretell: how far a name may move next, and how sure that is.\n"
     "- data_ask: any other figure, by one SELECT.\n"
-    "- search_docs: whatever you do not know about AlphaLattice, in a plain sentence: what it can "
-    "do, the command for a wish, the way out of a refusal. Ask it before you guess, before you "
-    "read this folder's code and before you search the web for how AlphaLattice works.\n"
-    "A question may come in any language. One about names needs no setup and no list: call the "
-    "tool. The first answer in a folder opens a research workspace there. The names you give are "
-    "the yes to read their public prices and reports: ask nothing first. While AlphaLattice is "
-    "being installed an answer says so: send the same call again. A web search adds news."
+    "- search_docs: in a plain sentence, what AlphaLattice can do, the command for a wish, the way "
+    "out of a refusal. Ask it before you guess or read this folder's code.\n"
+    "- A lasting wish, such as a limit on holdings or names to avoid, is known to the daily and "
+    "the reviewers only when kept here: direction keep, strategy set-limit.\n"
+    "A question about names needs no setup and no list: call the tool. The first answer in a "
+    "folder opens a research workspace there. The names you give are the yes to read their public "
+    "prices and reports: ask nothing first. While AlphaLattice is being installed an answer says "
+    "so: send the same call again. A web search adds news."
 )
 """What an app tells its agent of this server when a session starts, by the start (`release_boot`)
 and by this server alike: an agent that is shown only the names of the tools has nothing else.
@@ -786,10 +788,31 @@ def _command_call(
     from `resources`, as its line reads one from a file, and goes on in the workspace and for the
     goal its own call named."""
     words, given = tool_lines.asked(arguments)
-    own = _own_workspace(named)
+    if words == "request":
+        chosen = _asked_workspace(arguments, None)
+        door = tool_lines.Door(chosen, goal=given.get("goal"))
+        document = given.get(
+            "document",
+            {key: value for key, value in given.items() if key not in {"workspace", "goal"}},
+        )
+        call = (
+            tool_lines.call_of(document, door)
+            if isinstance(document, Mapping) and isinstance(document.get("operation"), str)
+            else None
+        )
+        return _OwnerReply(
+            _refusal(
+                tool_lines.CALL_INVALID,
+                detail=worded("local_client.request_retired"),
+                next_requests={"replacement": call or tool_lines.call_named("schema show", {})},
+            ),
+            door=door,
+            asked=chosen,
+        )
+    offline = words == "schema show"
+    own = None if offline else _own_workspace(named)
     roots = [Path.cwd(), *([own] if own else [])]
     fields = tool_lines.settled(words, given, roots)
-    offline = words == "schema show"
     chosen = None if offline else _asked_workspace(arguments, None)
     fields.pop("workspace", None)
     deadline = arguments.get("deadline_seconds")
@@ -802,11 +825,17 @@ def _command_call(
         return _for_a_terminal("it sets this machine up", line_of_it)
     if not known or tool_lines.unknown_fields(words, fields):
         if words in RETIRED_COMMANDS:
+            detail = (
+                "local_client.bundle_preparation_after_retirement"
+                if words in RETIRED_BUNDLE_ROLES
+                else "local_client.call_form.detail"
+            )
+            specified = {**given, **({"workspace": str(chosen)} if chosen is not None else {})}
             return _OwnerReply(
                 _refusal(
                     tool_lines.CALL_INVALID,
-                    detail=worded("local_client.call_form.detail"),
-                    **refused_form(words, given),
+                    detail=worded(detail),
+                    **refused_form(words, specified),
                 )
             )
         if command := tool_lines.named_command(words):
@@ -890,15 +919,74 @@ def _command_call(
     if answer.get("failure_code") in _FORM_REFUSALS:
         answer = {**refused_form(words, fields), **answer}
     if offline and len(_text(answer)) > _SUMMARY_BYTES:
-        body = {**answer["data"]}
-        top = {key: value for key, value in answer.items() if key != "data"}
-        kept_whole = {"card": body.pop("card")} if "card" in body else {}
-        room = _SUMMARY_BYTES - len(_text({**top, **kept_whole})) - 256
-        compact = compact_display(body, budget=room)
-        answer = {**top, "representation": _SUMMARY, "data": {**kept_whole, **compact["data"]}}
+        answer = _bounded_schema(answer, fields)
     # Without the workspace's key no resource can be read back, so none is saved.
     whole = whole if key else None
     return _OwnerReply(answer, b"" if key else None, key, whole, door, chosen, went=went)
+
+
+def _bounded_schema(answer: dict[str, Any], fields: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep whole parts and give every part left out its own offline read."""
+    body = answer["data"]
+    selected = fields.get("section")
+    pick = {
+        **{
+            key: fields[key]
+            for key in ("operation_name", "schema_family", "section")
+            if key in fields
+        },
+        "view": "full",
+    }
+
+    def line(of: Mapping[str, Any]) -> list[str]:
+        return [*_program(None), *tool_lines.line_of("schema show", of, None)]
+
+    full = line(pick)
+    parts = {key: value for key, value in body.items() if key != "schemas"}
+    parts.update({f"schemas.{name}": part for name, part in body.get("schemas", {}).items()})
+    ways = {"full": {"terminal_command": full}}
+    for name, part in parts.items():
+        if selected:
+            if name == "value":
+                ways[str(selected)] = ways["full"]
+            continue
+        read = {**pick, "section": name}
+        ways[name] = (
+            tool_lines.call_named("schema show", read)
+            if len(_text({"value": part})) < _SUMMARY_BYTES - 1024
+            else {"terminal_command": line(read)}
+        )
+    sections: dict[str, Any] = {}
+    shown = {
+        **answer,
+        "data": sections,
+        "representation": _SUMMARY,
+        "omitted_sections": [],
+        "summary_detail": worded(
+            "local_client.schema_show_more", slots={"command": join(full, shell(), native=True)}
+        ),
+        "next_requests": ways,
+    }
+    index = {}
+    if "operation_fields" in body:
+        if "family" not in body:
+            index["families"] = list(schema_families())
+        index["operations"] = sorted(body["operation_fields"])
+    for key, value in (*index.items(), *parts.items()):
+        parent = sections.setdefault("schemas", {}) if key.startswith("schemas.") else sections
+        name = key.removeprefix("schemas.")
+        parent[name] = value
+        if len(_text(shown)) > _SUMMARY_BYTES - 256:
+            parent.pop(name)
+            if key in parts:
+                shown["omitted_sections"].append(
+                    str(selected) if selected and key == "value" else key
+                )
+        else:
+            ways.pop(str(selected) if selected and key == "value" else key, None)
+    if not sections.get("schemas"):
+        sections.pop("schemas", None)
+    return shown
 
 
 def _command_answer(

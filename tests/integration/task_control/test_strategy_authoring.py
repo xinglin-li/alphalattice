@@ -33,7 +33,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.buffered_equal_weig
 )
 
 TEST_SOURCE = "src/alphalattice/control/task_control/strategy_authoring.py"
-GUIDE = "docs/public-source/extending.md"
+GUIDE = "docs/public-source/verification/extending-workspace.md"
 FACTORS = {each.factor_id: each.formula for each in FeatureCatalog.load().factors}
 
 

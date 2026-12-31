@@ -6,8 +6,10 @@ from datetime import UTC, date, datetime
 from functools import partial, partialmethod
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
+from curl_cffi import CurlError
 
 from alphalattice.capabilities.data import universe as data_universe
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -33,7 +35,13 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     project_research_series,
 )
 from alphalattice.foundation.market_data_ops.sources import universe as current_universe
-from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
+from alphalattice.foundation.market_data_ops.sources.providers import (
+    INCOMPLETE,
+    NO_SUCH,
+    NOT_REACHED,
+    ProviderFetchError,
+    YFinanceMarketDataProvider,
+)
 from alphalattice.foundation.market_data_ops.sources.universe import (
     bootstrap_from_candidate_manifest_document,
     candidate_manifest_document,
@@ -578,6 +586,7 @@ def _assert_duplicate_chart_reads(replay, workspace, first_day):
         ("outage-server-error", None, ([], 1), None),
         ("outage-timeout", None, None, None),
         ("outage-timeout-persistent", "data.provider_timeout", None, None),
+        ("outage-no-connection", "data.provider_timeout", None, None),
         ("chart-empty-200", "data.empty_payload", None, None),
         ("chart-nan-close", "data.maintenance_stale_payload", None, None),
         ("chart-zero-close", "data.maintenance_stale_payload", None, None),
@@ -591,6 +600,7 @@ def _assert_duplicate_chart_reads(replay, workspace, first_day):
         "server-error",
         "timeout",
         "persistent-timeout",
+        "no-connection",
         "empty-http-200",
         "nan-close",
         "zero-close",
@@ -636,12 +646,13 @@ def test_a_provider_outage_ends_as_its_failure_or_its_retry(
         _duplicate_chart_row(replay, duplicate, monkeypatch)
         _assert_duplicate_chart_reads(replay, workspace, first_day)
     state = workspace.daily(first)
-    if case == "outage-timeout-persistent":
+    if case in {"outage-timeout-persistent", "outage-no-connection"}:
         outcome = workspace.daily_outcome
         assert outcome is not None
         assert (outcome.status, outcome.failure_code) == ("deferred", first_day)
         assert (state.state, state.failure_code) == ("PENDING", None)
-        assert replay._faults["AAPL", first] == 2
+        # a host that is not reached is not tried again a moment later
+        assert replay._faults["AAPL", first] == (2 if case == "outage-timeout-persistent" else 1)
         assert _closes(workspace) == before
         return
     if case == "outage-timeout":
@@ -675,6 +686,78 @@ def test_a_provider_outage_ends_as_its_failure_or_its_retry(
         assert _closes(workspace)[later] == pytest.approx(
             replay.history("AAPL", later)[later]["close"]
         )
+
+
+@pytest.mark.proves("market_data_ops.a_lost_line_is_never_a_companys_fault")
+@pytest.mark.parametrize(
+    ("symbol", "down", "told"),
+    [
+        pytest.param("AAPL", {"fc": "late"}, None, id="a-late-cookie"),
+        pytest.param("AAPL", {"fc": "late", "guce": "elsewhere"}, None, id="the-consent-road"),
+        pytest.param(
+            "AAPL",
+            {"fc": "lost", "guce": "lost", "query1": "lost", "query2": "lost"},
+            ("data.provider_timeout", NOT_REACHED),
+            id="no-connection",
+        ),
+        pytest.param(
+            "AAPL",
+            {"query1": "late", "query2": "late"},
+            ("data.provider_timeout", None),
+            id="a-late-chart",
+        ),
+        pytest.param(
+            "AAPL",
+            {"query1": "empty", "query2": "empty"},
+            ("data.provider_fetch_failed", INCOMPLETE),
+            id="an-empty-body",
+        ),
+        pytest.param("NOPE", {}, ("data.provider_fetch_failed", NO_SUCH), id="no-such-symbol"),
+    ],
+)
+def test_what_ends_on_the_way_is_not_told_of_the_company(
+    tmp_path, monkeypatch, request, symbol, down, told
+):
+    """The library goes on without its cookie, and calls a company whose request was lost one
+    that does not exist; the adapter tells the two apart, and tries a dead host once."""
+    replay = WireReplay.load(None)
+    install(request, replay, tmp_path)
+    answer, words = replay.answer, "Failed to perform, curl: "
+
+    def on_the_way(method, url):
+        host = str(urlsplit(url).hostname)
+        what = down.get(host.split(".")[0])
+        if what is None:
+            return answer(method, url)
+        replay.requests.append((host, "", {}))
+        if what == "late":
+            raise CurlError(words + "(28) Operation timed out after 9000 milliseconds", 28)
+        if what == "lost":
+            raise CurlError(words + "(28) Connection timed out after 5001 milliseconds", 28)
+        if what == "empty":
+            return 200, [("Content-Type", "application/json")], b"{}", []
+        return 302, [("Location", "https://www.yahoo.com/?guccounter=1")], b"", []
+
+    monkeypatch.setattr(replay, "answer", on_the_way)
+    provider = YFinanceMarketDataProvider(tmp_path / "provider-cache")
+    fetch = partial(
+        provider.fetch_hydration,
+        listing_id=LISTING,
+        provider_symbol=symbol,
+        start=replay.start,
+        end=replay.today,
+    )
+    if told is None:
+        assert fetch().daily_rows
+    else:
+        for _ in range(2):  # a second company of the same question
+            with pytest.raises(ProviderFetchError) as failed:
+                fetch()
+            assert (failed.value.code, failed.value.answer) == told
+    hosts = [host for host, _path, _query in replay.requests]
+    assert "www.yahoo.com" not in hosts
+    if "lost" in down.values():
+        assert len(hosts) == len(set(hosts))
 
 
 @pytest.mark.proves("market_data_ops.provider_sessions_follow_the_calendar_through_the_wire")

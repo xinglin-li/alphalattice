@@ -66,6 +66,8 @@
     "docs/site/prose/zh/guide/handbook/agent-apps.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/public-source/extending.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/guide/handbook/extending.md": "A page of the documentation, whose sections `search_docs` reads.",
+    "docs/public-source/verification/extending-workspace.md": "The workspace extension reference, indexed by documentation search.",
+    "docs/site/prose/zh/reference/extending-workspace.md": "The workspace extension reference, indexed by documentation search.",
     "docs/public-source/formula-factors.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/guide/handbook/formula-factors.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/public-source/plugins.md": "A page of the documentation, whose sections `search_docs` reads.",

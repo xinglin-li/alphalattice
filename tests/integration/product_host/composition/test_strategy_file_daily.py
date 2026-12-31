@@ -12,7 +12,7 @@ import shutil
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -23,6 +23,7 @@ from uuid import UUID
 import numpy as np
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import (
     agent_tables,
     data_question,
@@ -74,6 +75,7 @@ from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_day import DayTable
 from alphalattice.control.task_control.strategy_file import read_strategy
 from alphalattice.control.task_control.strategy_guard import FAILED, StrategyRefused
+from alphalattice.control.task_control.strategy_learning import Learns
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.data_layer import history, history_runtime, log, project, tables
 from alphalattice.foundation.data_layer.owner_limits import (
@@ -513,6 +515,25 @@ def test_a_file_learns_again_between_two_dailies(daily: Callable[..., Daily]) ->
     assert then["learned"]["fitted"] == then["learned"]["due"] == MONDAY.isoformat()
 
 
+@pytest.mark.proves("product_host.a_running_file_goes_on_learning")
+def test_a_hong_kong_file_refits_after_the_july_holiday(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The next quarter's fit reads the first closed Hong Kong session after July 1."""
+    previous, expected = date(2024, 6, 28), date(2024, 7, 2)
+    names = ", ".join(f"{number:04d}.HK" for number in range(1, 31))
+    strategy = SimpleNamespace(universe=f"names: {names}", learns=Learns("quarter", 8, 1))
+    learned = Learned(previous, Fit(previous, blake3_digest(b"fit")), b"fit")
+    past = Mock(return_value=iter(()))
+    monkeypatch.setattr(strategy_trial, "past_days", past)
+    now_us = world_reads.cutoff(datetime(2024, 7, 2, 12, tzinfo=UTC))
+    strategy_trial.learn_by(
+        tmp_path, None, strategy, learned, expected, tmp_path, now_us=now_us, lived={}
+    )
+
+    assert tuple(past.call_args.args[3]) == (expected,)
+
+
 class InProcess:
     """The file's code run here: what it is asked and may answer, with no guard and no process."""
 
@@ -666,6 +687,33 @@ def test_a_day_has_the_factors_it_names_whatever_is_on_now_or_is_not_asked(
 
 class Killed(BaseException):
     """The process is gone in the middle of a stage."""
+
+
+@pytest.mark.proves("product_host.a_files_day_is_answered_once")
+def test_a_daily_with_a_short_clearing_calendar_keeps_its_previous_book(
+    quick: Callable[[bytes], Daily], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    here = quick(SOURCE)
+    kept = here.running
+
+    def short_calendar(**_asked):
+        raise DataError(
+            "The recorded XHKG settlement calendar ends on 2026-07-31.",
+            code="data.snapshot_incomplete",
+        )
+
+    monkeypatch.setattr(decision_advancement, "advance_decision_state", short_calendar)
+    with _host(here) as session:
+        app = here.open(session)
+        task = _run(app)
+        assert (task.lifecycle, task.failure_code) == (
+            TaskLifecycle.BLOCKED,
+            "data.snapshot_incomplete",
+        )
+        assert here.store.load_running_book(kept.content_hash) == kept
+        assert not app.updates.history(kept.content_hash)
+        detail = app.readback(task.task_id)["failure_cause"]["detail"]
+        assert all(word in detail for word in ("XHKG", "2026-07-31", "resume"))
 
 
 @pytest.mark.proves("product_host.a_files_day_is_answered_once")
@@ -1347,3 +1395,58 @@ def _where() -> tuple[Any, Path, str]:
     opened = history.opened_log()
     assert opened is not None
     return opened[0], history.data_root(), opened[1]
+
+
+@pytest.mark.proves("product_host.daily_names_the_workbook_execution_basis")
+@pytest.mark.parametrize("supplied", ["none", "complete", "missing", "newer"])
+def test_daily_publication_names_the_workbook_basis(supplied):
+    from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
+    from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms
+    from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
+        advance_decision_state,
+    )
+    from alphalattice.investment.portfolio_strategy_lab.reporting.static import (
+        render_decision_update,
+    )
+    from tests.portfolio_strategy_lab.synthetic_numerical import (
+        HASH,
+        build_numerical,
+        prepared_for,
+        snapshot_for,
+    )
+
+    n = build_numerical()
+    snapshot = snapshot_for(n, n.first)
+    old, now = snapshot.through - timedelta(days=2), snapshot.through - timedelta(days=1)
+    first_file = HeldListingTerms(100, True, old, old, HASH, old)
+    missing = HeldListingTerms(None, None, now, now, HASH, now)
+    names = snapshot.ordered_listing_ids
+    terms = {name: (first_file,) for name in names} if supplied != "none" else {}
+    if supplied == "missing":
+        terms[names[0]] = (missing,)
+    elif supplied == "newer":
+        terms[names[0]] += (missing,)
+    fields = {key: getattr(snapshot, key) for key in type(snapshot).model_fields}
+    observed = LocalQAMarketSnapshot.create(**(fields | {"venue": "XHKG", "listing_terms": terms}))
+    value = advance_decision_state(
+        checkpoint=n.checkpoint,
+        previous=None,
+        prepared=prepared_for(n, n.first),
+        observed=observed,
+        plan_hash=HASH,
+        published_at=datetime.combine(snapshot.through, time(23), tzinfo=UTC),
+    )
+    answer = PortfolioUpdateApplication.publication_body(
+        SimpleNamespace(), n.checkpoint, value, (value,), task_id=UUID(int=1)
+    )
+    page = render_decision_update(n.checkpoint, (value,), sector_exclusions=None)
+    if supplied == "complete":
+        assert value.workbook_coverage is None
+        assert "workbook_terms_notice" not in answer
+    else:
+        assert value.workbook_coverage is not None
+        assert value.workbook_coverage.published == (None if supplied == "none" else now)
+        assert n.checkpoint.listing_labels[0] in value.workbook_coverage.missing
+        notice = answer["workbook_terms_notice"]
+        assert set(notice) == {"en", "zh-CN"} and all(words in page for words in notice.values())
+        assert all(word in notice["en"] for word in ("single shares", "stamp duty"))

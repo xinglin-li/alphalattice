@@ -48,7 +48,7 @@ from alphalattice.foundation.data_layer.history_runtime import (
     workspace_folder_key,
 )
 from alphalattice.foundation.data_layer.input_decisions import InputDecisions
-from alphalattice.foundation.data_layer.list_updates import undated
+from alphalattice.foundation.data_layer.list_updates import Dated, require_dated, undated
 from alphalattice.foundation.data_layer.panels import Panels, SealedPanel
 from alphalattice.foundation.data_layer.root import WorldCatalog, data_root, world_table_ids
 from alphalattice.foundation.data_layer.store import newest
@@ -91,27 +91,42 @@ _served: set[tuple[str, history.Place]] = set()
 undone, so a pair once found stays."""
 
 
-def settlement_days(of: Market, first: date, last: date) -> NDArray[np.datetime64]:
-    """Read recorded clearing days, including published sessions beyond the market's bars."""
-    with session() as cursor:
-        if cursor is None:
-            raise DataError(
-                f"No recorded {of.id} settlement calendar covers {first} through {last}.",
-                code="data.snapshot_incomplete",
-            )
-        rows = cursor.sql(
-            f"SELECT s.session_date, s.half_day FROM {newest('session')} s"
-            f" JOIN {newest('market')} m USING (market_id)"
-            " WHERE m.mic = ? AND NOT s.retracted AND NOT m.retracted"
-            " AND s.session_date BETWEEN ? AND ? ORDER BY s.session_date",
-            params=(of.id, first, last + world.CALENDAR_REACH),
-        ).to_arrow_table()
-    days = rows["session_date"].to_numpy(zero_copy_only=False).astype("datetime64[D]", copy=False)
-    half = rows["half_day"].to_numpy(zero_copy_only=False)
-    clears = np.logical_not(half)
-    for at in np.flatnonzero(half):
-        clears[at] = bool(of.rule("half_day_settlement", days[at].item()))
-    return days[clears]
+class SettlementCalendar(Dated):
+    """Read clearing sessions from the live catalog or as a frozen input knew them."""
+
+    def settlement_days(
+        self, of: Market, first: date, last: date, *, moment_us: int | None = None
+    ) -> NDArray[np.datetime64]:
+        """Read recorded clearing days, including sessions beyond the market's price bars."""
+        require_dated(self.cutoff_us, (moment_us,))
+        sessions, markets = newest("session"), newest("market")
+        visible = "NOT s.retracted AND NOT m.retracted"
+        if moment_us is not None:
+            sessions, markets = _seen("session", (moment_us,)), _seen("market", (moment_us,))
+            visible = "s.seen <> 0 AND m.seen <> 0"
+        with session() as cursor:
+            if cursor is None:
+                raise DataError(
+                    f"No recorded {of.id} settlement calendar covers {first} through {last}.",
+                    code="data.snapshot_incomplete",
+                )
+            if moment_us is not None:
+                _log_tables(cursor, "admission")
+            rows = cursor.sql(
+                f"SELECT s.session_date, s.half_day FROM {sessions} s"
+                f" JOIN {markets} m USING (market_id)"
+                f" WHERE m.mic = ? AND {visible}"
+                " AND s.session_date BETWEEN ? AND ? ORDER BY s.session_date",
+                params=(of.id, first, last + world.CALENDAR_REACH),
+            ).to_arrow_table()
+        days = (
+            rows["session_date"].to_numpy(zero_copy_only=False).astype("datetime64[D]", copy=False)
+        )
+        half = rows["half_day"].to_numpy(zero_copy_only=False)
+        clears = np.logical_not(half)
+        for at in np.flatnonzero(half):
+            clears[at] = bool(of.rule("half_day_settlement", days[at].item()))
+        return days[clears]
 
 
 def cutoff(at: datetime) -> int:
@@ -541,10 +556,12 @@ _LOG_TABLES: Final = (
 schema it is registered with."""
 
 
-def _log_tables(cursor: Any) -> None:
+def _log_tables(cursor: Any, *only: str) -> None:
     """Register on `cursor` the log's tables its relations join (`_LOG_TABLES`), as the log holds
     them now: after any admission this read made, whose providers they name."""
     for name, sql, schema in _LOG_TABLES:
+        if only and name not in only:
+            continue
         rows = [dict(zip(schema.names, row, strict=True)) for row in _log_rows(sql, ())]
         cursor.register(name, pa.Table.from_pylist(rows, schema=schema))
 

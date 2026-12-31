@@ -494,7 +494,7 @@ def _holdings_only(held: BookNow, say: Say) -> Told:
     if held.readback_operation == "RESEARCH_UPDATE_READBACK":
         following["the_books_risk"] = {"operation": "BOOK_RISK", "task_id": held.task}
     return Told(
-        sentence=" ".join(words),
+        sentence=" ".join((*words, *held.delivery_notes)),
         basis="POSITIONS",
         subjects=[Subject("book", held.strategy, _holding_figures(held), _holding_facts(held))],
         following=following,

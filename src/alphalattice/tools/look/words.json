@@ -167,6 +167,10 @@
     "en": "The worst month is the worst of {months} so far, not the worst there can be.",
     "zh": "最差月份是已有 {months} 个月中的最差值，不代表损失上限。"
   },
+  "holdings_earlier_run": {
+    "en": "This start of {title} has delivered no holdings yet. Its earlier run last delivered holdings for {day}.",
+    "zh": "策略“{title}”本次启用尚未交付持仓。上一次运行最后交付的持仓对应 {day}。"
+  },
   "holdings_waiting_since": {
     "en": "{title} has been active since {day}. Its holdings will be available after its next update.",
     "zh": "策略“{title}”自 {day} 启用，持仓将在下一次更新后可查看。"

@@ -351,7 +351,7 @@ def judge_try(
             lacks = lacking(workspace, catalog, on, kept.known_us, lived)
             told["judged_on"] = list_facts(of, on, lacks)
         if tables is not None:
-            if name := _begins_with(tables, strategy, trial.first, kept.known_us):
+            if name := _begins_with(tables, strategy, trial.first, kept.known_us, of=venue):
                 told["span"]["begins_with"] = name
             if tables.knowledge_ends is not None:
                 told["span"]["knowledge_ends"] = tables.knowledge_ends.isoformat()
@@ -611,7 +611,9 @@ def learn_by(
         DataError: A day can no longer be read as it was known.
         StrategyRefused: This computer lacks what a fit needs; nothing is lost by asking again.
     """
-    days = closed_sessions(learned.due, day, known_us=now_us)
+    of = read_list(strategy.universe)
+    venue = None if of is None else of.venue
+    days = closed_sessions(learned.due, day, known_us=now_us, of=venue)
     learning = learning_of(
         *(workspace, catalog, strategy, days, folder, now_us, lived, learned),
         across=across,
@@ -734,14 +736,17 @@ def _follows_tables(tables: TableDays | None) -> dict[str, Any]:
     return {} if tables is None else {"tables": dict(sorted(tables.contents.items()))}
 
 
-def _begins_with(tables: TableDays, file: AuthoredFile, first: date, now_us: int) -> str | None:
+def _begins_with(
+    tables: TableDays, file: AuthoredFile, first: date, now_us: int, *, of: Market | None
+) -> str | None:
     """The table whose first row is why a file is judged from its first day; None where the
     list's own prices are."""
     name, begins = max(tables.begins.items(), key=lambda one: one[1] or date.max)
     if begins is None or begins > first:
         return None
     needed = file.learns.needed if file.learns else 0
-    return name if len(closed_sessions(begins, first, known_us=now_us)) == needed + 1 else None
+    days = closed_sessions(begins, first, known_us=now_us, of=of)
+    return name if len(days) == needed + 1 else None
 
 
 def _symbols(

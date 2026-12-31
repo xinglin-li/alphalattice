@@ -28,6 +28,7 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
 )
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.register_asked import TableAsked, nearest, table_select
+from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.kernel.telemetry import resolved_input
 from alphalattice.protocols.plugin_contract.readers import NotHeld
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
     from .operation_route_families import WorkspaceOperationCall
 
 
+@one_question()
 def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
     """Take the table a request asks for, or say what to change."""
     request, operations = call.request, call.operations

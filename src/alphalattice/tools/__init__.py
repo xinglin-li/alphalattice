@@ -19,7 +19,8 @@ the Host works it out as the update ends and keeps it, so nobody waits for it.
 
 A small question about the market or the book has a shorter declaration, which holds the question
 in place of the operation: its folder's name is its command, `alphalattice analyze <folder>`, and
-every such answer has one form. `docs/public-source/extending.md`, "Add a tool", has its steps.
+every such answer has one form. The "Add a tool" section in
+`docs/public-source/verification/extending-workspace.md` has the steps.
 
 Work that commands of ours do already, such as a strategy's test, has `tool.json` alone: a name,
 its `commands` and its `shelf`.

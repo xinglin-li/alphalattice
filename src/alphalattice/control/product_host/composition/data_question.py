@@ -56,6 +56,7 @@ from alphalattice.foundation.market_data_ops.runtime.asked_names import (
     AskedName,
     AskedNames,
     may_try_secondary,
+    one_question,
 )
 from alphalattice.foundation.market_data_ops.runtime.filing_prices import exchange_sessions
 from alphalattice.foundation.market_data_ops.sources.manifest import (
@@ -139,6 +140,10 @@ _TOO_MANY: Final = "asked_names.too_many_to_fetch"
 _PRICES_ALONE: ContextVar[bool] = ContextVar("a_question_of_prices", default=False)
 """Whether a tool that answers from prices sends for them: it has no use for their reports, which
 are read with them only where the person agreed to filings."""
+_LEAST_DAYS: ContextVar[int] = ContextVar("the_days_a_question_needs", default=0)
+"""How many days with a price a question needs of a company: one whose list here has fewer is sent
+for as one no list has."""
+_SOURCE_BUSY: Final = "asked_names.source_busy"
 _BUSY: Final = timedelta(minutes=5)
 """How long a source that turned an ask away is left alone, as the lists' own download does."""
 _LOOKED: Final = timedelta(minutes=1)
@@ -521,12 +526,16 @@ class _Asked:
         self.ids = {one: self.apart.listing_id(one) for one in taken if one in stands}
         listings = [*self.ids.values()]
         found = {} if self.market is None else self.market.raw_bar_sessions_by_listing(listings)
-        # From a list's first price of a company on, the list's are the ones served.
-        self.days = {one: found[listing] for one, listing in self.ids.items() if found.get(listing)}
+        # From a list's first price of a company on, the list's are the ones served, but to a
+        # question that needs more days than it has.
+        held = {one: found[listing] for one, listing in self.ids.items() if found.get(listing)}
+        self.short = {one for one, days in held.items() if len(days) < _LEAST_DAYS.get()}
+        self.days = {one: days for one, days in held.items() if one not in self.short}
         self.owned = [one for one in taken if one not in self.days]
         self.markets: dict[str, Market] = {}
         self.cutoffs: dict[str, date] = {}
-        self.groups: dict[str, list[str]] = {}
+        self.until: dict[str, date] = {}
+        """The last day each of them has a close of, by its own market."""
         for symbol in self.owned:
             of = asked_market(symbol)
             group = "" if of is None else of.id
@@ -534,12 +543,8 @@ class _Asked:
                 self.markets[symbol] = of
             if group not in self.cutoffs:
                 self.cutoffs[group] = self.through if of is None else _settled(of, self.now)
-            self.groups.setdefault(group, []).append(symbol)
-        self.owed = [
-            symbol
-            for group, symbols in self.groups.items()
-            for symbol in self.apart.owed(symbols, self.cutoffs[group])
-        ]
+            self.until[symbol] = self.cutoffs[group]
+        self.owed = self.apart.owed(self.until)
 
     @property
     def registry(self) -> SecIssuerRegistrySnapshot | None:
@@ -621,18 +626,14 @@ def fetch_prices(
     stopped = source if isinstance(source, str) else None
     names = here.names()
     if source is not None and not isinstance(source, str):
-        held = {
-            symbol: record
-            for group, symbols in here.groups.items()
-            for symbol, record in here.apart.fetch(
-                symbols,
-                source,
-                through=here.cutoffs[group],
-                observed_at=here.now,
-                names=names,
-                permitted=lambda: not isinstance(here.admitted(caller), str),
-            ).items()
-        }
+        held = here.apart.fetch(
+            here.owned,
+            source,
+            through=here.until,
+            observed_at=here.now,
+            names=names,
+            permitted=lambda: not isinstance(here.admitted(caller), str),
+        )
     else:
         held = here.apart.told(here.owned)
     # Turned off while the fetch went on: what came before stands, and the rest is asked for.
@@ -687,7 +688,8 @@ def fetch_prices(
         if have := here.days.get(one.symbol):
             return {**known, "in_a_list": True, **_span(have[0], have[-1], len(have))}
         known["in_a_list"] = one.symbol in here.listed
-        lacks = _why("asked_names.list_lacks") if known["in_a_list"] else {}
+        unpriced = known["in_a_list"] and one.symbol not in here.short
+        lacks = _why("asked_names.list_lacks") if unpriced else {}
         waits = _why(stopped) if stopped is not None and one.symbol in waiting else {}
         own = held[one.symbol]
         if own.first is None and own.failure_code == NO_SUCH_COMPANY:
@@ -775,9 +777,26 @@ class Brought(NamedTuple):
     secondary_allowed: bool = False
     network_use: Mapping[str, Any] | None = None
     """What its question read from the network just now, under whose yes."""
+    short: bool = False
+    """Whether a list here has prices of it, on fewer days than the question needs."""
 
 
 def bring(
+    asked: Sequence[str],
+    operations: Any,
+    caller: OperationCaller,
+    unknown: Callable[[str], NotHeld],
+    least_days: int = 0,
+) -> dict[str, Brought]:
+    """`_bring`, with a listed company of fewer than `least_days` sent for too."""
+    token = _LEAST_DAYS.set(least_days)
+    try:
+        return _bring(asked, operations, caller, unknown)
+    finally:
+        _LEAST_DAYS.reset(token)
+
+
+def _bring(
     asked: Sequence[str],
     operations: Any,
     caller: OperationCaller,
@@ -817,8 +836,14 @@ def bring(
     stands = None if not ids else here.market
     ranges = {} if stands is None else stands.listing_raw_ranges(tuple(ids.values()))
 
-    def lacks(name: str, code: str, day: date | None, step: str | None = None) -> Lack:
-        words = refusal_words(code)
+    def lacks(
+        name: str,
+        code: str,
+        day: date | None,
+        step: str | None = None,
+        check: str | None = None,
+    ) -> Lack:
+        words = _worded(code, check)
         return Lack(
             name,
             "prices" if day is None else "newest_prices",
@@ -846,18 +871,19 @@ def bring(
         listed, own = symbol in here.listed, held[symbol]
         begun = (own.first, ranges.get(ids[symbol], (None, None))[0])
         first = min((day for day in begun if day is not None), default=None)
-        code, step = own.failure_code, None
+        code, step, check = own.failure_code, None, own.cause
         if stopped is not None and symbol in waiting:
-            code, step = stopped, fetch_command(waiting)
+            code, step, check = stopped, fetch_command(waiting), None
         elif symbol in again:
-            code, step = "asked_names.source_busy", f"ask again at {again[symbol]['ask_again_at']}"
+            code, step = again[symbol]["why"], f"ask again at {again[symbol]['ask_again_at']}"
+            check = again[symbol].get("cause")
         if code is None:
             return Brought(
                 symbol, listed, True, first, symbol in came, last=own.last, currency=own.currency
             )
         if first is None and code in {NO_PRICES, NO_SUCH_COMPANY} and not one.known:
             return Brought(None, lack=lacking(name, unknown(name)))
-        lack = lacks(name, code, first, step)
+        lack = lacks(name, code, first, step, check)
         secondary_allowed = bool(again.get(symbol, {}).get("may_ask_secondary_prices"))
         return Brought(
             symbol,
@@ -872,7 +898,10 @@ def bring(
         )
 
     use = body.get("network_use")
-    return {name: one_of(name, one)._replace(network_use=use) for name, one in here.found.items()}
+    return {
+        name: one_of(name, one)._replace(network_use=use, short=one.symbol in here.short)
+        for name, one in here.found.items()
+    }
 
 
 def price_windows(
@@ -1008,8 +1037,13 @@ def _span(first: date, last: date, days: int) -> dict[str, object]:
     return {"first_day": str(first), "last_day": str(last), "days_with_a_price": days}
 
 
-def _why(code: str) -> dict[str, object]:
-    return {"why": code, "detail": refusal_words(code)["detail"]}
+def _why(code: str, check: str | None = None) -> dict[str, object]:
+    """Why, in its own words, which name the `check` of ours that refused what came."""
+    return {"why": code, "detail": _worded(code, check)["detail"]}
+
+
+def _worded(code: str, check: str | None) -> dict[str, Any]:
+    return refusal_words(code if check is None else f"{code}:{check}")
 
 
 def _held(one: AskedName, now: datetime) -> dict[str, object]:
@@ -1022,8 +1056,11 @@ def _held(one: AskedName, now: datetime) -> dict[str, object]:
         return told
     if one.again:
         told["ask_again_at"] = (now + _BUSY).isoformat(timespec="seconds")
-        return told | _why("asked_names.source_busy")
-    return told | _why(one.failure_code)
+        own = one.failure_code.startswith("asked_names.")
+        code = one.failure_code if own else _SOURCE_BUSY
+        return told | {"cause": one.cause} | _why(code, one.cause)
+    cause = {} if one.cause is None else {"cause": one.cause}
+    return told | cause | _why(one.failure_code, one.cause)
 
 
 def refused_in_words(error: DataError) -> dict[str, Any]:
@@ -1048,6 +1085,7 @@ def refused_in_words(error: DataError) -> dict[str, Any]:
     return body
 
 
+@one_question()
 def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, object]:
     """Serve a question to the data, the prices it needs, or the list of what one may read."""
     if call.request.operation == "DATA_FETCH":

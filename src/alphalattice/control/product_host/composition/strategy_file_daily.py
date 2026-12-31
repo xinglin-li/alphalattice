@@ -44,7 +44,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     read_day,
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
-from alphalattice.foundation.market_data_ops.storage.listing_terms import held_listing_terms
+from alphalattice.foundation.market_data_ops.storage.listing_terms import listing_terms_history
 from alphalattice.foundation.market_data_ops.storage.world_companies import list_told_on
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     DayInput,
@@ -70,7 +70,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.file_parts impor
 from alphalattice.investment.portfolio_strategy_lab.application.list_day import list_of_day
 from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import (
     HeldPaper,
-    ListingLot,
+    one_lot,
 )
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_book import LastBook
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
@@ -163,13 +163,13 @@ def running_file(
     if venue is not None:
         if last.paper is None:
             raise ValueError("portfolio_update.file_opening_invalid")
-        terms = held_listing_terms({symbols[name]: name for name in axis}, world_reads.cutoff(now))
+        terms = listing_terms_history(
+            {symbols[name]: name for name in axis}, world_reads.cutoff(now)
+        )
+        day = now.astimezone(venue.zone).date()
         paper = HeldPaper(
             venue.id,
-            {
-                name: ListingLot(terms[symbols[name]].board_lot, terms[symbols[name]].stamp_duty)
-                for name in axis
-            },
+            {name: one_lot(terms.get(symbols[name]), day) for name in axis},
             last.paper,
         )
     return PortfolioFileCheckpoint.create(

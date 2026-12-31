@@ -23,6 +23,22 @@
   "detail": "This is a word of our own for a strategy, its book or an industry, and none of them has a price to fetch. `analyze look` tells how one has done; to bring prices, name a company or a fund by its symbol.",
   "next_action": "NAME_A_COMPANY_BY_ITS_SYMBOL"
  },
+ "asked_names.answer_incomplete": {
+  "detail": "Yahoo's answer for this company is incomplete just now, which says nothing of the company. Nothing half read was kept; ask again in five minutes.",
+  "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+ },
+ "asked_names.check_refused": {
+  "detail": "A check of ours, `{subject}`, refused what Yahoo gave of this company just now, so nothing of it was kept. It says nothing of the company; ask again in five minutes.",
+  "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+ },
+ "asked_names.not_in_time": {
+  "detail": "Yahoo did not answer for this company in time. Nothing half read was kept; ask again in five minutes, and what has come by then is not asked for twice.",
+  "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
+ },
+ "asked_names.source_unreached": {
+  "detail": "This computer cannot reach Yahoo just now, so nothing is known of this company's prices yet. Check the network connection and ask again in a few minutes.",
+  "next_action": "CHECK_THE_NETWORK_AND_ASK_AGAIN"
+ },
  "asked_names.no_prices": {
   "detail": "Yahoo has no daily prices under this symbol. Check it; the same symbol is asked for again only after the next session closes.",
   "next_action": "CHECK_THE_SYMBOL"
@@ -32,7 +48,7 @@
   "next_action": "GIVE_THE_SYMBOL"
  },
  "asked_names.prices_unusable": {
-  "detail": "What Yahoo gives of this company did not pass the checks every list's prices pass, so none of it was kept; it is asked for again after the next session closes.",
+  "detail": "A check of ours, `{subject}`, refused what Yahoo gives of this company twice, so none of it was kept; it is asked for again after the next session closes.",
   "next_action": "ASK_AFTER_THE_NEXT_CLOSE"
  },
  "asked_names.session_reads_only": {
@@ -597,7 +613,7 @@
  },
  "alpha_research.study_adapter_not_refittable": {
   "message_id": "alpha_research.study_adapter_not_refittable.detail",
-  "detail": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/extending.md describes.",
+  "detail": "This study's model cannot be refit forward, so it cannot become a strategy: the lifecycle refits only the dynamic-panel LightGBM model at a fixed iteration. Plan the study again with that model, or add your own model from a source checkout as docs/public-source/verification/extending-workspace.md describes.",
   "next_action": "EDIT_DECLARATION_AND_PLAN"
  },
  "alpha_research.factor_decision_selection_required": {
@@ -1353,6 +1369,11 @@
  "research_experiment.input_file_tampered": {
   "detail": "A file of the research input no longer holds the content its binding recorded; restore the file, or bind the input again (`alphalattice input plan`, which a person confirms) and plan from the new binding.",
   "next_action": "ASK_A_PERSON_TO_CONFIRM_A_NEW_INPUT_BINDING"
+ },
+ "shared_kernel.source_identity_unsettled": {
+  "message_id": "shared_kernel.source_identity_unsettled",
+  "detail": "shared_kernel.source_identity_unsettled",
+  "next_action": "SEND_THE_REQUEST_AGAIN"
  },
  "research_experiment.input_file_replaced_during_verification": {
   "message_id": "research_experiment.input_file_replaced_during_verification",

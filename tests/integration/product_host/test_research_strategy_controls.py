@@ -345,7 +345,7 @@ def test_strategy_controls_offer_each_promoted_study_as_a_strategy_of_its_own(
         },
     }
     assert offered[other]["refusal"].startswith("alpha_research.study_adapter_not_refittable")
-    assert "docs/public-source/extending.md" in offered[other]["detail"]
+    assert "docs/public-source/verification/extending-workspace.md" in offered[other]["detail"]
     assert offered[other]["next_action"] == "EDIT_DECLARATION_AND_PLAN"
     binding = canonical_hash({"input": "fixture"})
     lifecycle, earlier_lifecycle, earlier_risk = (str(UUID(int=index)) for index in (21, 22, 23))

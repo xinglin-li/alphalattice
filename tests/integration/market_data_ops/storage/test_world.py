@@ -40,6 +40,7 @@ from alphalattice.control.workspace_runtime.verified_facts import full_content_p
 from alphalattice.foundation.data_layer import history, history_runtime
 from alphalattice.foundation.data_layer.backup import relocate_catalog
 from alphalattice.foundation.data_layer.chain import digest as text_digest
+from alphalattice.foundation.data_layer.log import define_in
 from alphalattice.foundation.data_layer.store import KNOWN, stage
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -79,6 +80,7 @@ from alphalattice.kernel.resources import (
     task_resource_lifetime,
     use_resource_lease,
 )
+from alphalattice.markets import market as market_by_id
 from tests._support.frozen_inputs import frozen_copy
 from tests._support.identity_fixtures import fixture_digest
 from tests.workspace_maintenance.acquisition_manifest import NOW, acquisition_manifest
@@ -956,6 +958,7 @@ def _workspaces_admitted_at_once_take_turns(store: MarketDataRepository, databas
         pytest.param("legacy-newer-read", "written", id="legacy-newer-read"),
         pytest.param("delta-bar", "published", id="delta-bar"),
         pytest.param("delta-action", "published", id="delta-action"),
+        pytest.param("clearing-correction", "written", id="clearing-correction"),
     ],
     indirect=["workspace"],
 )
@@ -968,6 +971,9 @@ def test_a_workspace_open_admits_its_market_tables_once_and_a_correction_from_it
     """A workspace open admits its market tables into world once, equal row for row, and a
     later correction is seen only from its admission."""
     store, manifest, database = workspace
+    if focus == "clearing-correction":
+        _frozen_clearing_calendar_keeps_its_sessions()
+        return
     if focus in {
         "index-freshness",
         "legacy-index-freshness",
@@ -3013,3 +3019,36 @@ def test_a_sealed_index_hashes_the_values_it_holds_never_its_file(tmp_path: Path
     large = written("large", "", None, [rows * 11])
     expected_large = "blake3:6200b2ab395c16fb30d74706f8c5ec10c79f47b293e5ca38d85013ad3b2625d0"
     assert hashed(large) == expected_large
+
+
+def _frozen_clearing_calendar_keeps_its_sessions() -> None:
+    """A market correction changes the live calendar without changing a frozen settlement read."""
+    corrected = date(2024, 12, 24)
+    venue = market_by_id("XHKG")
+    market_id = str(uuid.uuid4())
+    port = history.store()
+    assert port is not None
+    with port.log.unit() as connection:
+        provider = define_in(
+            port.log, connection, "provider", world.CALENDARS, "Market calendar", workspace="w1"
+        )
+    port.publish("market", provider, pa.table({"market_id": [market_id], "mic": [venue.id]}))
+
+    row = {
+        "market_id": [market_id],
+        "session_date": [corrected],
+        "source_observed_at": [datetime(2024, 12, 1, tzinfo=UTC)],
+    }
+    port.publish("session", provider, pa.table(row | {"half_day": [False]}))
+    moment_us = port.log.clock()
+    frozen = world_reads.SettlementCalendar("w1", moment_us)
+    port.publish("session", provider, pa.table(row | {"half_day": [True]}))
+    assert (
+        not world_reads.SettlementCalendar("w1").settlement_days(venue, corrected, corrected).size
+    )
+    assert frozen.settlement_days(venue, corrected, corrected, moment_us=moment_us).tolist() == [
+        corrected
+    ]
+    with pytest.raises(DataError) as undated:
+        frozen.settlement_days(venue, corrected, corrected)
+    assert undated.value.failure.code == "data_layer.frozen_input_read_undated"

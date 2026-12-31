@@ -10,6 +10,7 @@ import pytest
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import company_days, named_courses
+from alphalattice.control.product_host.composition.strategy_activation import StrategyActivation
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
@@ -75,14 +76,14 @@ def host(monkeypatch, tmp_path):
         },
         "index_listing": lambda _workspace: "spy",
         "listing_prices": lambda _w, wanted, *_, asked_for: {one: prices[one] for one in wanted},
-        "index_sessions": lambda _workspace: tuple(DAYS.astype(object)),
+        "last_priced": lambda _workspace: DAYS[-1].item(),
     }
     for name, value in replacements.items():
         monkeypatch.setattr(named_courses, name, value)
     return SimpleNamespace(
         review=None,
         workspace_session=SimpleNamespace(workspace=tmp_path),
-        activations=SimpleNamespace(running=lambda: ()),
+        activations=SimpleNamespace(running=lambda _: ()),
         workspace_manifest=SimpleNamespace(decision_updates=()),
         goals=SimpleNamespace(first_use=lambda: None, preparation_completed=lambda: False),
         _research_history=lambda: SimpleNamespace(
@@ -198,6 +199,30 @@ def test_beside_a_strategy_a_share_is_counted_from_open_to_open(host, monkeypatc
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+@pytest.mark.parametrize("fund", [None, "spy"], ids=["no-index", "an-index-without-a-price"])
+def test_a_held_book_gives_its_own_figures_without_the_index(host, monkeypatch, fund):
+    """It stands on no price. What needs one is refused by its name, so the book is still told."""
+    from alphalattice.control.product_host.composition import strategy_board
+
+    rows = [
+        {"session": str(day), "net_simple_return": came}
+        for day, came in zip(DAYS, (0.5, -0.5, 0.0, 0.0), strict=True)
+    ]
+    monkeypatch.setattr(strategy_board, "saved_books", lambda _operations: {"trend": "book"})
+    monkeypatch.setattr(strategy_board, "book_series", lambda _operations, _task: rows)
+    monkeypatch.setattr(named_courses, "book_cost", lambda _operations, _task: None)
+    monkeypatch.setattr(named_courses, "index_listing", lambda _workspace: fund)
+    monkeypatch.setattr(named_courses, "listing_prices", lambda *_, asked_for: {})
+    (own,) = named_courses.courses(host, ["strategy:trend"])
+    assert _worth(own) == pytest.approx([1.0, 1.5, 0.75]) and np.isnan(own.index).all()
+    assert named_courses.courses(host, ["strategy:trend"], beside=True)[0].name == own.name
+    for asked, lacks in (("SPY", "SPY"), ("NVDA", "NVDA")):
+        with pytest.raises(NotHeld) as refused:
+            named_courses.courses(host, ["strategy:trend", asked])
+        assert refused.value.said["asked"] == lacks
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
 def test_every_company_is_named_by_one_read_an_ask(host, monkeypatch):
     read, listed = [], named_courses.listed_companies
     monkeypatch.setattr(
@@ -263,6 +288,17 @@ def _day(package, session, publication, at):
             id="unreadable same day of the earlier strategy",
         ),
         pytest.param(("first",), ("new-list",), (), ("new-list", True), id="list revised"),
+        pytest.param(
+            ("first",), ("previous-run",), (), "waiting-after-restart", id="same file starts again"
+        ),
+        pytest.param(
+            ("first", "second"),
+            ("previous-run", "same-day"),
+            ("unreadable previous run",),
+            ("same-day", True),
+            id="a second strategy delivers while the new run waits",
+        ),
+        pytest.param(("first",), (), (), "same-view", id="manifest replaced during selection"),
         pytest.param(("first",), (), ("unread",), None, id="latest delivery unreadable"),
         pytest.param(
             ("first",),
@@ -310,6 +346,10 @@ def test_book_reads_the_latest_eligible_publication(
         "restored": _day("first", "2026-12-22", "restored", "2026-12-21T22:00:00+00:00"),
     }
     later["new-list"]["checkpoint_hash"] = "same-try-new-list"
+    later["previous-run"] = _day("first", "2026-12-23", "earlier", "2026-12-22T18:00:00+00:00")
+    later["previous-run"]["checkpoint_hash"] = "earlier-first"
+    if "previous-run" in additions:
+        first["checkpoint_hash"] = "earlier-first"
     unread = {
         "unread": {"kind": ADVANCEMENT_TASK_KIND},
         "later day ended earlier": {
@@ -332,6 +372,12 @@ def test_book_reads_the_latest_eligible_publication(
             "checkpoint_hash": "first",
             "positions_sessions": ["2026-12-22"],
         },
+        "unreadable previous run": {
+            "kind": ADVANCEMENT_TASK_KIND,
+            "strategy_package_id": "first",
+            "checkpoint_hash": "earlier-first",
+            "positions_sessions": ["2026-12-23"],
+        },
         "unknown kind": {},
     }
     listing = {
@@ -343,7 +389,8 @@ def test_book_reads_the_latest_eligible_publication(
     host._research_history = lambda: SimpleNamespace(
         listing=lambda limit: listing,
         checkpoint=lambda named: SimpleNamespace(
-            entry="first" if named == "same-try-new-list" else named,
+            entry="first" if named in {"same-try-new-list", "earlier-first"} else named,
+            history_hash="first" if named == "same-try-new-list" else named,
             activated_at=datetime.fromisoformat(
                 "2026-12-18T19:00:00+00:00" if named == "second" else "2026-12-18T18:00:00+00:00"
             ),
@@ -354,11 +401,26 @@ def test_book_reads_the_latest_eligible_publication(
         "published_update",
         lambda _operations, chosen: read.append(chosen["update_task_id"]) or {"chosen": chosen},
     )
-    host.activations.running = lambda: running
+    host.activations.running = lambda _: running
     host.workspace_manifest.decision_updates = [
         SimpleNamespace(strategy_package_id=one, checkpoint_hash=one) for one in running
     ]
-    if expected is None:
+    if expected == "same-view":
+        expected = ("first-use", True)
+        later_binding = SimpleNamespace(
+            strategy_package_id="second", checkpoint_hash="second", closes_after=None, runs="file"
+        )
+        host.workspace_manifest.decision_updates[0].closes_after = None
+        host.workspace_manifest.decision_updates[0].runs = "file"
+        host.activations.manifest = lambda: SimpleNamespace(decision_updates=(later_binding,))
+        host.activations.packages = dict
+        host.activations.running = StrategyActivation.running.__get__(host.activations)
+    if expected == "waiting-after-restart":
+        with pytest.raises(NotHeld, match=r"analysis\.strategy_without_a_day") as refused:
+            named_courses._at_work(host, include_stopped=True)
+        assert "2026-12-23" in refused.value.said["detail"]
+        assert read == []
+    elif expected is None:
         with pytest.raises(NotHeld, match=r"research_history\.entry_unreadable") as refused:
             named_courses._at_work(host)
         if blocked == ("same unreadable day",):
@@ -379,7 +441,12 @@ def test_book_reads_the_latest_eligible_publication(
         assert read == []
     else:
         task, in_use = expected
-        selected = named_courses._at_work(host, include_stopped=not in_use)
+        selected = named_courses._at_work(
+            host, include_stopped=not in_use or "previous-run" in additions
+        )
+        if "previous-run" in additions:
+            assert len(selected.delivery_notes) == 1
+            assert "2026-12-23" in selected.delivery_notes[0]
         assert selected.in_use == in_use
         assert read == [task]
 

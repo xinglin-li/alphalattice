@@ -36,6 +36,7 @@ from alphalattice.interface.local_application.cli_profile import (
     RETIRED_BUNDLE_ROLES,
     RETIRED_COMMANDS,
     RETIRED_MODEL_JUDGE,
+    RETIRED_SELECTORS,
     LocalCommand,
     registered_commands,
 )
@@ -794,26 +795,24 @@ def as_call(line: str, door: Door) -> dict[str, Any] | None:
     before, after = parts[:start], parts[start:]
     pair = " ".join(after[:2])
     old = pair if pair in RETIRED_COMMANDS else after[0]
+    if old in RETIRED_SELECTORS:
+        translated = retired_selector_line(old, before, after[2:])
+        if translated is None:
+            return None
+        successor, selected_fields, _ = translated
+        return _call(successor, selected_fields, door)
     if replacement := RETIRED_COMMANDS.get(old):
         if replacement.startswith("tool:"):
             return None  # embedded legacy requests were read above; files belong to the caller
         after = [*replacement.split(), *after[len(old.split()) :]]
     if old == "goal schema":
         after.insert(2, "goal")
-    elif old == "operation list":
-        after = [
-            part.removeprefix("--schema-operation=")
-            for part in after
-            if part != "--schema-operation"
-        ]
     name = next((one for one in (" ".join(after[:2]), after[0]) if one in names()), "")
     if not name or name in TERMINAL:
         return None
     fields = _read_back(name, [*_options(before), *after])
     if fields is None:
         return None
-    if old == RETIRED_MODEL_JUDGE:
-        fields = model_judgment_fields(fields)
     if role := RETIRED_BUNDLE_ROLES.get(old):
         fields["agent_role"] = role
         fields.setdefault("bundle_directory", None)
@@ -865,6 +864,50 @@ def _begun(document: str) -> dict[str, Any] | None:
     return {**json.loads(sketch[1]), **{name: f"<{name}>" for name in sketch[2].split(", ")}}
 
 
+def retired_selector_line(
+    old: str, before: list[str], arguments: list[str]
+) -> tuple[str, dict[str, Any], list[str]] | None:
+    """Read a retired selector with the surviving command's reader, keeping the line's scope."""
+    if old == "operation list":
+        remaining, selection = _retired_operation_options(arguments)
+        name, chosen = operation_list_replacement(selection)
+        argv = [*_options(before), *line_of(name, chosen, None), *remaining]
+    else:
+        name = RETIRED_COMMANDS[old]
+        argv = [*_options(before), *name.split(), *arguments]
+    fields = _read_back(name, argv)
+    if fields is None:
+        return None
+    if old == RETIRED_MODEL_JUDGE:
+        fields = model_judgment_fields(fields)
+        argv = line_of(name, fields, None)
+    return name, fields, argv
+
+
+def _retired_operation_options(arguments: list[str]) -> tuple[list[str], dict[str, str]]:
+    """Read the legacy operation list selectors, leaving the common options as printed."""
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False, exit_on_error=False)
+    parser.add_argument("--schema-operation")
+    parser.add_argument("--package", dest="strategy_package_id")
+    try:
+        selected, remaining = parser.parse_known_args(arguments)
+    except argparse.ArgumentError:
+        return arguments, {}
+    return remaining, {key: value for key, value in vars(selected).items() if value is not None}
+
+
+def operation_list_replacement(request: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """The named read for the selection an old operation list made."""
+    scope = {key: request[key] for key in command_forms.COMMON_FIELDS if key in request}
+    if selected := request.get("schema_operation"):
+        return "schema show", {**scope, "operation_name": [selected]}
+    if selected := request.get("operation_name"):
+        return "schema show", {**scope, "operation_name": selected}
+    if package := request.get("strategy_package_id") or request.get("package"):
+        return "strategy-book controls", {**scope, "strategy_package_id": package}
+    return "schema show", scope
+
+
 def call_of(request: Mapping[str, Any], door: Door) -> dict[str, Any] | None:
     """A request the owner offers as the call that sends it; None for one no command has."""
     if "mcp_tool" in request:
@@ -873,11 +916,8 @@ def call_of(request: Mapping[str, Any], door: Door) -> dict[str, Any] | None:
     if operation == "GOAL_SCHEMA":
         return _call("schema show", {"operation_name": ["goal"]}, door)
     if operation == "OPERATION_LIST":
-        if selected := request.get("schema_operation"):
-            return _call("schema show", {"operation_name": [selected]}, door)
-        if package := request.get("strategy_package_id"):
-            return _call("strategy-book controls", {"strategy_package_id": package}, door)
-        return _call("schema show", {}, door)
+        name, fields = operation_list_replacement(request)
+        return _call(name, fields, door)
     named = {op: name for name, ops in command_table()["commands"].items() for op in ops}
     if operation not in named:
         if operation not in command_table()["internal"]:

@@ -43,4 +43,4 @@ description: 把选股和交易规则写成一个文件，检验后可以每天�
 - 当天没有价格的股票不能买卖。
 - 策略不能联网，也不能读取其他文件。计算一天最多用 10 秒和 2 GB 内存。
 
-文件的写法见[扩展工作区](https://alphalattice.dev/docs/zh/guide/handbook/extending.md)。
+文件的写法见[扩展工作区](https://alphalattice.dev/docs/zh/reference/extending-workspace/#a-strategy-of-your-own)。

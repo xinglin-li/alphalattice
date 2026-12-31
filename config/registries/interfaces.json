@@ -6526,6 +6526,7 @@
         "domain_contracts",
         "knowledge",
         "market_data_ops",
+        "product_host",
         "task_control"
       ],
       "description": "Outbound access boundary through the kernel egress port.",
@@ -6590,7 +6591,7 @@
         "ThreadWork": [
           "submit(self, call: Callable[..., T], /, *args: Any, **kwargs: Any) -> Future[T]",
           "submit_latest(self, key: Hashable, call: Callable[[], object]) -> None",
-          "wait_next(self, futures: Iterable[Future[T]]) -> set[Future[T]]",
+          "wait_next(self, futures: Iterable[Future[T]], *, timeout: float | None=None) -> set[Future[T]]",
           "cancel_batch(self, futures: Iterable[Future[Any]]) -> None",
           "close(self, *, deadline: float | None=None, cancel_pending: bool=True) -> None"
         ]

@@ -77,6 +77,10 @@ PAGE = Path(__file__).resolve().parents[3] / "docs/public-source/plugins.md"
 CHINESE_PAGE = PAGE.parents[1] / "site/prose/zh/guide/handbook/plugins.md"
 
 
+def _sections(page: Path) -> dict[str, pages.Section]:
+    return dict(pages.sections_of(page.read_text(encoding="utf-8"), ""))
+
+
 def _least_app_file(sections: dict[str, pages.Section]) -> str:
     section = sections["#the-least-a-file-says"]
     (example,) = re.findall(r"(?ms)^```json\n(.*?)\n```$", section.words)
@@ -107,10 +111,7 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
 ) -> None:
     """The least file on the page for app authors makes one more app and sets up a folder, whose
     session reads the guide, the Skill and every role there and writes no settings file."""
-    english, chinese = (
-        dict(pages.sections_of(path.read_text(encoding="utf-8"), ""))
-        for path in (PAGE, CHINESE_PAGE)
-    )
+    english, chinese = _sections(PAGE), _sections(CHINESE_PAGE)
     declared = json.loads(_least_app_file(english))
     assert app_file_problems("my-agent", _least_app_file(chinese).encode(), ()) == []
     fields_shown = english["#what-more-a-file-can-say"].words
@@ -528,7 +529,7 @@ def test_setup_lists_our_server_and_keeps_every_setting_of_the_persons(
 @pytest.mark.proves("plugin_contract.an_agent_app_is_its_declaration")
 def test_an_app_on_the_shared_cards_may_leave_their_model_out() -> None:
     """Its helpers then run on the session's model, and none is shown for them."""
-    least = json.loads(PAGE.read_text(encoding="utf-8").split("```json\n")[1].split("```")[0])
+    least = json.loads(_least_app_file(_sections(PAGE)))
     body = json.dumps(least | {"role_model": None}).encode()
     assert app_file_problems("my-agent", body, ()) == []
     header = "---\nmodel: haiku\neffort: medium\n---"
@@ -580,7 +581,7 @@ def test_a_file_that_declares_no_app_is_refused_by_its_field(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     """The check names each field at fault, with the nearest name or value that works."""
-    least = json.loads(PAGE.read_text(encoding="utf-8").split("```json\n")[1].split("```")[0])
+    least = json.loads(_least_app_file(_sections(PAGE)))
     file = tmp_path / "my-agent.json"
     file.write_text(json.dumps(least | changed), encoding="utf-8")
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "check-app", str(file)])

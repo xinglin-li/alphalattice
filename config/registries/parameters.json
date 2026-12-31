@@ -45,10 +45,10 @@
 "count": 2,
 "description": "Limit the optional Federal Reserve check to six seconds for each connection and read."
 },
-"src/alphalattice/foundation/market_data_ops/sources/hkex.py::fetch_listing_workbook::16000000": {
+"src/alphalattice/foundation/market_data_ops/storage/listing_terms.py::MAX_WORKBOOK_BYTES::16000000": {
 "class": "LIMIT",
 "count": 1,
-"description": "Bound the workbook transport body before the XML is read."
+"description": "Bound the local workbook's size before its XML is read."
 },
 "src/alphalattice/foundation/market_data_ops/sources/universe.py::minimum_factor_listings::30": {
 "class": "LIMIT",
@@ -59,11 +59,6 @@
 "class": "METHOD",
 "count": 1,
 "description": "Take five years when admitting a named list, including the warmup and the year held out."
-},
-"src/alphalattice/foundation/market_data_ops/storage/listing_terms.py::days::30": {
-"class": "LIMIT",
-"count": 1,
-"description": "Allow the last recorded workbook to stand for at most thirty days."
 },
 "src/alphalattice/foundation/market_data_ops/sources/hkex.py::read_listing_terms::5": {
 "class": "METHOD",
@@ -12445,6 +12440,21 @@
 "class": "EXECUTION",
 "count": 1,
 "description": "The longest wait between two attempts of a rate-limited provider call."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::ANSWER_WITHIN::20.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Seconds a question may take over the prices it lacks, of however many companies."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::ASK_AGAIN_AFTER::2.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Seconds before an asked company whose answer could not be used is asked for once more."
+},
+"src/alphalattice/foundation/market_data_ops/sources/providers.py::INCOMPLETE_BACKOFF_SECONDS::2.0": {
+"class": "EXECUTION",
+"count": 1,
+"description": "The wait before retrying a price answer that lacks what a whole one has."
 },
 "src/alphalattice/foundation/market_data_ops/sources/providers.py::RATE_LIMIT_BACKOFF_SECONDS::2.0": {
 "class": "EXECUTION",

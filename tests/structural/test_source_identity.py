@@ -4,6 +4,7 @@ import ast
 import importlib
 import json
 import os
+import shutil
 import sys
 from collections import Counter
 from collections.abc import Callable
@@ -632,6 +633,147 @@ def _settled_clock(monkeypatch: pytest.MonkeyPatch) -> int:
     return clock
 
 
+def _written(path: Path, text: str) -> None:
+    """Written in place with its write time put back, so the change time alone tells of it."""
+    times = path.stat()
+    path.write_text(text, encoding="utf-8")
+    os.utime(path, ns=(times.st_atime_ns, times.st_mtime_ns))
+
+
+def _replaced_whole(path: Path) -> None:
+    beside = path.with_suffix(".next")
+    shutil.copy2(path, beside)
+    beside.replace(path)
+
+
+MEANWHILE: dict[str, tuple[Callable[[Path], object], bool]] = {
+    "linked": (lambda path: os.link(path, path.with_suffix(".link")), True),
+    "unlinked": (lambda path: path.with_suffix(".held").unlink(), True),
+    "linked and written": (
+        lambda path: (os.link(path, path.with_suffix(".link")), _written(path, "X = 2\n")),
+        False,
+    ),
+    "written back to the same bytes": (lambda path: path.write_bytes(path.read_bytes()), False),
+    "replaced by a file of the same bytes": (_replaced_whole, False),
+}
+
+
+def _held_elsewhere(
+    root: Path, named: str, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Callable[[str], str], list[Callable[[Path], object]]]:
+    """A module or a resource that is linked elsewhere, the identity of a role that reads it, and
+    the changes made to it, one a role, between that role's read of its files and its last look."""
+    from alphalattice.capabilities.domain_contracts import source_identity
+
+    config, module = root / "config", root / "src/alphalattice/control/host/entry.py"
+    for path, text in (
+        (
+            config / "identity-roles.json",
+            '{"number_deciding_packages": ["desk"], "platform_segments": [], "roles": []}',
+        ),
+        (config / "some.lock", "X = 1\n"),
+        (module, "X = 1\n"),
+    ):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        os.link(path, path.with_suffix(".held"))
+        long_ago = path.stat().st_mtime_ns - 3600 * 10**9
+        os.utime(path, ns=(long_ago, long_ago))
+    file = module if named == "module" else config / "some.lock"
+    changes: list[Callable[[Path], object]] = []
+    hash_closure = source_identity.canonical_hash
+
+    def hashed(one: object) -> object:
+        if changes:
+            changes.pop(0)(file)
+        return hash_closure(one)
+
+    def identity(role: str) -> str:
+        return source_identity.source_rule_closure_hash(
+            root=root,
+            tracked_paths=("config/some.lock", "src/alphalattice/control/host/entry.py"),
+            semantic_owner="host",
+            numerical_role=f"{role}:{root}",
+        )
+
+    monkeypatch.setattr(source_identity, "canonical_hash", hashed)
+    return file, identity, changes
+
+
+@pytest.mark.proves("domain_contracts.a_link_made_elsewhere_is_no_write")
+@pytest.mark.parametrize("named", ["module", "resource"])
+@pytest.mark.parametrize("meanwhile", MEANWHILE, ids=list(MEANWHILE))
+def test_a_file_linked_while_an_identity_is_read_stands_and_a_written_one_is_refused(
+    tmp_path: Path, meanwhile: str, named: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A link moves a file's change time alone; the bytes, size, write time and file decide."""
+    from alphalattice.capabilities.domain_contracts import source_identity
+
+    file, identity, changes = _held_elsewhere(tmp_path, named, monkeypatch)
+    change, stands = MEANWHILE[meanwhile]
+    before = [identity("AT REST"), identity("IN A PHASE")]
+    changes.append(change)
+    source_identity._ROLE_CLOSURES.clear()
+    with source_identity.source_role_acquisition(fresh=True):
+        if not stands:
+            with pytest.raises(ValueError, match="source_identity_unsettled:AT REST"):
+                identity("AT REST")
+            return
+        assert identity("AT REST") == before[0]
+        os.link(file, file.with_suffix(".later"))  # and once more, before the phase's next read
+        assert identity("IN A PHASE") == before[1]
+
+
+@pytest.mark.proves("domain_contracts.a_link_made_elsewhere_is_no_write")
+@pytest.mark.parametrize("named", ["module", "resource"])
+def test_a_file_written_after_one_role_looked_at_it_is_refused_to_the_next(
+    tmp_path: Path, named: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What an earlier role of the same phase compared says nothing of a later role's read."""
+    from alphalattice.capabilities.domain_contracts import source_identity
+
+    _, identity, changes = _held_elsewhere(tmp_path, named, monkeypatch)
+    changes += [MEANWHILE["linked"][0], lambda path: _written(path, "X = 2\n")]
+    with source_identity.source_role_acquisition(fresh=True):
+        identity("FIRST")
+        with pytest.raises(ValueError, match="source_identity_unsettled:NEXT"):
+            identity("NEXT")
+
+
+@pytest.mark.proves("domain_contracts.a_link_made_elsewhere_is_no_write")
+@pytest.mark.parametrize("moment", ["before its checksum", "after its checksum"])
+@pytest.mark.parametrize(
+    "meanwhile", ["linked", "linked and written", "replaced by a file of the same bytes"]
+)
+def test_an_installed_file_linked_while_it_is_checked_is_still_the_one_installed(
+    tmp_path: Path, meanwhile: str, moment: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The launcher's bytes prove themselves by the installation's record, whoever links it."""
+    from alphalattice.kernel.identity import file_facts
+
+    launcher = tmp_path / "launcher.py"
+    launcher.write_text("X = 1\n", encoding="utf-8")
+    checksum = file_facts.integrity_sha256_install_record
+    with launcher.open("rb") as body:
+        recorded = checksum(body)
+    change, stands = MEANWHILE[meanwhile]
+    changes, moved = [change], []
+
+    def checked(stream):
+        found = checksum(stream) if moment == "after its checksum" else None
+        for one in changes:
+            changes.remove(one)
+            try:
+                moved.append(one(launcher))
+            except PermissionError:  # Windows lets no one replace a file that is open
+                assert os.name == "nt" and one is _replaced_whole
+        return found or checksum(stream)
+
+    monkeypatch.setattr(file_facts, "integrity_sha256_install_record", checked)
+    size = launcher.stat().st_size
+    assert file_facts.verified_install_file(launcher, recorded, size) is (stands or not moved)
+
+
 @pytest.mark.parametrize("edit", EDITS, ids=list(EDITS))
 def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores_prose(
     tmp_path: Path, edit: str, monkeypatch: pytest.MonkeyPatch
@@ -695,8 +837,13 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
         model = source / MODEL_PATH
         # A same-size rewrite sees the exact same stamp on a coarse filesystem within its tick.
         trust = source_identity.FileDigestTrust
-        version = trust.version
-        racy = (*trust.stamp(model)[:3], clock, clock)
+        version, opened = trust.version, trust.stamp
+        racy = (*opened(model)[:3], clock, clock)
+
+        def same_tick(path, *, handle=None):
+            return racy if path == model else opened(path, handle=handle)
+
+        monkeypatch.setattr(trust, "stamp", staticmethod(same_tick))
         monkeypatch.setattr(
             trust,
             "version",
@@ -744,17 +891,24 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
             probe.setattr(source_identity.FileDigestTrust, "version", staticmethod(observe_version))
             before = identity()
         assert len(observations) == 2  # opening and final confirmation for one acquired source
-    elif edit == "same-tick rewrite":  # a first read inside the racy window is withheld
-        with pytest.raises(ValueError, match="source_identity_unsettled:EXAMPLE"):
-            identity()
+    elif edit == "same-tick rewrite":  # its stamp cannot tell, so its bytes are read twice
         with source_identity.observe_source_closures(lambda _closure: None):
             before = identity()
+        original = model.read_bytes()
+        with monkeypatch.context() as probe:
+            rewrite = EDITS[edit][0]
+            probe.setattr(
+                source_identity, "canonical_hash", lambda one: (rewrite(source), hash_closure(one))
+            )
+            with pytest.raises(ValueError, match="source_identity_unsettled:EXAMPLE"):
+                identity()
+        model.write_bytes(original)
         closures.clear()
+        assert identity() == before
     else:
         before = identity()
-    if edit != "same-tick rewrite":
-        assert identity() == before
-        assert len(closures) == 1
+    assert identity() == before
+    assert len(closures) == 1
     initial_reads = source_reads.copy()
     change, expected = EDITS[edit]
     if edit == "rewrite with restored mtime":
@@ -767,12 +921,7 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
     else:
         change(source)
     role = "ALSO_EXAMPLE" if edit == "module shared by two roles" else "EXAMPLE"
-    if edit == "same-tick rewrite":  # still withheld: nothing unsettled is ever held
-        with pytest.raises(ValueError, match="source_identity_unsettled:EXAMPLE"):
-            identity()
-        closures.clear()
-    else:  # a settled read is held: this process keeps it
-        assert identity() == before
+    assert identity() == before  # this process keeps what it first read
     with source_identity.observe_source_closures(lambda _closure: None):  # a new process's read
         after = identity(role)
     assert (Seen.SAME if after == before else Seen.ROTATES) is expected
@@ -785,11 +934,7 @@ def test_a_rule_closure_follows_imports_inside_the_deciding_packages_and_ignores
     elif edit == "module shared by two roles":
         assert len(closures) == 2 and source_reads == initial_reads
         _assert_shared_advancement_source_stamp(source / MODEL_PATH, identity, monkeypatch)
-    elif edit == "same-tick rewrite":
-        assert (
-            len(closures) == 1 and source_reads[len(initial_reads) :] == [source / MODEL_PATH] * 2
-        )
-    elif edit in ("constant changed", "rewrite with restored mtime"):
+    elif edit in ("constant changed", "same-tick rewrite", "rewrite with restored mtime"):
         assert len(closures) == 2 and source_reads[len(initial_reads) :] == [source / MODEL_PATH]
 
 

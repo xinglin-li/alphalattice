@@ -289,7 +289,7 @@
       "en": "Risk of positions on their first day",
       "zh": "首日持仓风险分析"
      },
-     "planned": "0.3.4"
+     "function": "risk-analysis"
     },
     "loss": {
      "name": {

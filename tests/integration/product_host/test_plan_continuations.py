@@ -518,7 +518,7 @@ def test_history_tells_the_host_alone_which_sessions_an_unfinished_update_was_to
     (whole,), (told,) = (history.listing(limit=limit)["entries"] for limit in (None, 25))
     assert whole["decision_sessions"] == [plan.target.isoformat()]
     assert whole["checkpoint_hash"] == plan.checkpoint_hash
-    assert set(whole) - set(told) == {"decision_sessions", "checkpoint_hash"}
+    assert set(whole) - set(told) == {"decision_sessions", "checkpoint_hash", "producer_kind"}
 
 
 def test_a_stopped_research_update_retains_the_selected_package_and_target(tmp_path):

@@ -25,7 +25,7 @@ For a person-only request that needs a decision now, complete its reads, prepare
 | What decisions are holding work? | `alphalattice decision list --help` | Read only; the answer names each decision and who may make it. |
 | Record this event for the session. | `alphalattice event declare --help` | Adds an activity event; does not change a numerical method. |
 | Bind or detach my session, or show its usage. | `alphalattice session bind --help`; `alphalattice session exporters --help`; `alphalattice session unbind --help`; `alphalattice session usage --help` | Changes the local session binding or reads usage; no research identity changes. |
-| Which operations does this workstation have? | `alphalattice schema show --help` | Run schema show without a name for the operation map, with a command for its contract, or with goal for the goal schemas. |
+| Which operations does this workstation have? | `alphalattice schema show --help` | Run schema show for the operation map, name an operation or command for its contract, or use schema show --family ACTIVITY for one family. Read a named section with --section, for example schema show goal --section schemas.submission. MCP answers name each omitted section and give its call. |
 | Which field can I fill in this request? | `alphalattice schema show --help` | Local schema and declaration template; no Host or calculation required. |
 | Take the next step this answer offers. |  | Sends the offered request with its bound references; the owner rechecks admission and authority. |
 

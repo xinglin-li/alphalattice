@@ -257,8 +257,11 @@ def _data_update(
             "status": "REFUSED",
             **located_failure(error, "workspace_data_update.refused"),
         }
-        if update_refusal["failure_code"] == "workspace_data_update.plan_required":
-            # A plan past its hour or never kept here: plan the update again.
+        if update_refusal["failure_code"] in {
+            "workspace_data_update.plan_required",
+            "workspace_data_update.stale_plan",
+        }:
+            # A missing or displaced plan needs a fresh plan.
             update_refusal["next_requests"] = {"replan": {"operation": "DATA_UPDATE_PLAN"}}
         return update_refusal
 

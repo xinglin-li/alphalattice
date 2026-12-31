@@ -21,7 +21,9 @@ AlphaLattice 使用下列来源。自行添加的插件适用其数据提供方�
 
 <a id="network-and-installation"></a>
 <a id="local-retrieval-models"></a>
-## SEC 财报收费吗？每月需要付费吗？ {#cost-and-scope}
+<a id="cost-and-scope"></a>
+
+## SEC 财报收费吗？每月需要付费吗？ {#do-i-pay-for-sec-filings-or-a-monthly-subscription}
 
 SEC 公开披露文件及财务数据可免费查阅。AlphaLattice 及其内置数据和检索服务不收取月费。智能体应用可能另行收费。
 

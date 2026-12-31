@@ -21,7 +21,7 @@ from alphalattice.capabilities.portfolio_backtesting.metrics import (
 from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.composition.day_facts import (
     index_returns,
-    index_sessions,
+    last_priced,
     replayed_days,
     result_beside_index,
 )
@@ -273,7 +273,9 @@ def _files(
                 operations.todays[key] = held
             scorecard = held["scorecard"]
             # its days are more with every session that closes
-            beside = stands_beside(scorecard, days_since(scorecard["file"]))
+            beside = stands_beside(
+                scorecard, days_since(scorecard["file"], venue=scorecard.get("venue"))
+            )
             word = _word_today(scorecard, result)
             files.append(replace(held["figures"], **known, word=word, robust=beside))
         except (ValueError, LookupError, OSError, DataError) as error:
@@ -434,7 +436,7 @@ def _read(
     """Each strategy with its figures and its line, the index read once for all of them; and those
     whose own record cannot be read."""
     workspace = operations.workspace_session.workspace
-    through = max(index_sessions(workspace), default=None)
+    through = last_priced(workspace)
     books, lost = [], []
     for package, task in saved:
         try:

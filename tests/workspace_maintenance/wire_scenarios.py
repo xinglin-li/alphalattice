@@ -14,6 +14,15 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         "symbols": {"AAPL": 180.0, "MSFT": 410.0},
         "days": ["2026-07-29", "2026-07-30", "2026-07-31"],
         "cases": {
+            "outage-no-connection": [
+                {
+                    "kind": "outage",
+                    "symbol": "AAPL",
+                    "on": "2026-07-30",
+                    "status": "unreached",
+                    "count": 99,
+                }
+            ],
             "chart-empty-200": [{"kind": "chart-empty", "symbol": "AAPL", "on": "2026-07-30"}],
             "chart-nan-close": [{"kind": "chart-null-close", "symbol": "AAPL", "on": "2026-07-30"}],
             "chart-zero-close": [

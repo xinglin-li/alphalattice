@@ -4004,6 +4004,12 @@
       "layer": "contract",
       "seconds": 10
     },
+    "domain_contracts.a_link_made_elsewhere_is_no_write": {
+      "description": "A hard link another program makes of an installed file stops no read of an identity, and a real write to that file during the read is refused.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "contract",
+      "seconds": 5
+    },
     "domain_contracts.a_record_is_sealed_once": {
       "description": "If a record's validator encoded the payload its creator had just sealed, every sealed record would be encoded twice; a record read back still proves its digest.",
       "owner": "alphalattice.capabilities.domain_contracts",
@@ -4185,8 +4191,20 @@
       "lower_layer": "Reopening the real decision file proves that SQLite commits the answer and consumes a paid approval once.",
       "seconds": 1
     },
+    "egress.a_dead_line_is_told_soon": {
+      "description": "If each request waited out a dead line in full, or a redirect of the cookie's ended the request behind it, a person would wait over a minute to be told a wrong reason.",
+      "owner": "alphalattice.kernel.egress",
+      "layer": "unit",
+      "seconds": 1
+    },
     "egress.a_program_reaches_its_named_hosts_alone": {
       "description": "If another program's one way out opened a host its run does not name, or let in a program without the run's token, a library could send the person's key anywhere.",
+      "owner": "alphalattice.kernel.egress",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "egress.every_send_of_a_question_ends_by_one_moment": {
+      "description": "If a redirect, a wait for a turn or a second source each had a bound of its own, a question would take many times the time it says it takes.",
       "owner": "alphalattice.kernel.egress",
       "layer": "unit",
       "seconds": 1
@@ -7602,6 +7620,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_lost_line_is_never_a_companys_fault": {
+      "description": "If the adapter passed on what the library makes of a lost request, a real company would be told as one the source does not know, and a missing cookie would refuse every company.",
+      "lower_layer": "What the library makes of a lost cookie, probe or chart is its own code's, which only its real session shows.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 10
+    },
     "market_data_ops.a_membership_journal_replays_to_dated_intervals": {
       "description": "If a later change of a list moved the members or the identity of an earlier session, every result computed on that session would be read as another list's.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -7653,6 +7678,13 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
+    },
+    "market_data_ops.a_question_ends_in_its_time": {
+      "description": "If each company of a question waited out a slow source in its turn, a person who asks about twenty would wait minutes, and lose what had come.",
+      "lower_layer": "What is kept of a question whose time is over is what a real store holds after it.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5
     },
     "market_data_ops.a_rate_limited_retry_backs_off": {
       "description": "If a rate-limited provider call were retried at once, the retry would hit the same limit and hammer the provider.",
@@ -7967,7 +7999,7 @@
       "seconds": 1
     },
     "market_data_ops.listing_workbook_fallback_is_dated": {
-      "description": "A workbook covers the session it was read for, with a dated fallback after a failed read only while every listing has fresh recorded terms.",
+      "description": "The optional local workbook keeps the publication day even when a requested listing is absent.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
@@ -8060,6 +8092,13 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "unit",
       "seconds": 1
+    },
+    "market_data_ops.one_bad_answer_says_nothing_of_a_company": {
+      "description": "If a lost connection or one cut answer were taken for what is so of a company, a person asking about it would be refused until the next close while its prices stand at the source.",
+      "lower_layer": "Whether an answer is kept is what a real store holds of the company after two askings.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 15
     },
     "market_data_ops.only_a_restatement_waits_for_its_full_audit": {
       "description": "A rolling daily stores a late volume print and a new dividend at its implied factor without a further fetch, and reads the source again itself for a mismatched rescale or a dividend a library's repair changed.",
@@ -9714,6 +9753,13 @@
       "seconds": 2,
       "lower_layer": "It reads an operating-system pipe another thread writes or closes, the launcher's real channel, which a pure unit cannot stand in for."
     },
+    "product_host.a_figure_beside_never_takes_the_answer": {
+      "description": "If the index that stands beside an answer could refuse it, a company whose own prices came would not be answered for.",
+      "lower_layer": "Which names a tool can do without is settled between the Host's fetch and the tool's own work.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 20
+    },
     "product_host.a_file_at_fault_keeps_its_book": {
       "description": "If a file's own fault or its lost bytes stopped what the book already owes, or hid the days before, a person would lose sight of positions they hold.",
       "owner": "alphalattice.control.product_host",
@@ -10058,6 +10104,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "Two sealed plans of a real workspace meet in its own Task queue."
+    },
+    "product_host.a_listed_companys_longer_past_is_asked_for": {
+      "description": "If a question that needs more years than the workspace prepared were refused, two companies of a list could not be compared as two of none can; if the two stores' days were mixed, one series would hold two adjustments.",
+      "lower_layer": "Which of two real stores a listing's days are read from shows only where both hold it.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 25
     },
     "product_host.a_lists_reports_come_in_behind_the_persons_work": {
       "description": "If a list's reports were read without the person's yes, held the queue, or stopped for good at a silent source, a question on figures would read a list half filled.",
@@ -10934,6 +10987,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "Its run is the plugin's guarded child process, whose audit hook and confinement a test in the test process cannot install."
+    },
+    "product_host.daily_names_the_workbook_execution_basis": {
+      "description": "A Hong Kong Daily says which names lack workbook terms and how their shares and duty are counted.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 2,
+      "lower_layer": "It proves the native Daily answer and its page from one completed publication through the product Host."
     },
     "product_host.dated_evidence_preview_shares_its_latest_read": {
       "description": "A dated Evidence preview uses the same latest update read for the review offer and the words about the date.",

@@ -6,12 +6,9 @@ import re
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime
-from http import HTTPStatus
 from typing import BinaryIO, Final
 from xml.etree import ElementTree
 from zipfile import ZipFile
-
-from alphalattice.kernel.egress import EgressPort, HttpEgress, HttpSource
 
 _XML: Final = {"sheet": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 _HEADERS: Final = (
@@ -102,22 +99,4 @@ def read_listing_terms(
 
     if published is None or not columns:
         raise ValueError("HKEX listing terms: missing publication date or required columns")
-    if missing := sorted(set(symbols) - terms.keys()):
-        raise ValueError(f"HKEX listing terms: no terms for {', '.join(missing)}")
     return published, terms
-
-
-def fetch_listing_workbook(url: str, *, egress: EgressPort | None = None) -> bytes:
-    """Read only the registered exchange site through the same gate as price sources."""
-    if egress is None:
-        with HttpEgress(HttpSource.EXCHANGE_LISTING_TERMS) as session:
-            return fetch_listing_workbook(url, egress=session)
-    with egress.stream(url) as response:
-        if response.status_code != HTTPStatus.OK:
-            raise OSError(f"The exchange's workbook returned HTTP {response.status_code}.")
-        held = bytearray()
-        for block in response.iter_bytes():
-            held.extend(block)
-            if len(held) > 16_000_000:
-                raise OSError("The exchange's workbook is too large to read.")
-        return bytes(held)

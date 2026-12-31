@@ -2880,6 +2880,11 @@ def schema_request(operation: str | None = None) -> dict[str, str]:
     return {"operation": "OPERATION_LIST", **({"schema_operation": operation} if operation else {})}
 
 
+def schema_families() -> tuple[str, ...]:
+    """The first component of each registered operation name."""
+    return tuple(sorted({name.partition("_")[0] for name in command_table()["fields"]}))
+
+
 def operation_field_words(name: str, words: str, operation: str | None) -> str:
     """Use the meaning of a shared field for the operation taking it."""
     if name == "names" and operation in {"ANALYZE_COMPARE", "ANALYZE_RELATE", "ANALYZE_FORETELL"}:

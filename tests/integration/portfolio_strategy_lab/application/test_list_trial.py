@@ -232,8 +232,8 @@ def _assert_the_guide_and_refusal_list_examples_can_be_ranked(
         read_list("country: US")
     offered.extend(re.findall(r'"([^"]+)"', str(refused.value)))
     for path in (
-        "docs/public-source/extending.md",
-        "docs/site/prose/zh/guide/handbook/extending.md",
+        "docs/public-source/verification/extending-workspace.md",
+        "docs/site/prose/zh/reference/extending-workspace.md",
     ):
         guide = (root / path).read_text(encoding="utf-8")
         lines = re.findall(r'\| `"([^"\n]+)"` \|', guide)

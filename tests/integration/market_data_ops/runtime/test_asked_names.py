@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from threading import Event, Lock
+from time import monotonic
 from typing import Literal
 
 import pytest
@@ -27,8 +28,11 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
 )
 from alphalattice.foundation.market_data_ops.sources.membership import UniverseBootstrapRecord
 from alphalattice.foundation.market_data_ops.sources.providers import (
+    INCOMPLETE,
+    NOT_REACHED,
     HydrationEvidence,
     ProviderFetchError,
+    no_such_symbol,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
 from alphalattice.foundation.market_data_ops.storage import world, world_reads
@@ -42,6 +46,10 @@ FRIDAY, MONDAY = date(2026, 7, 31), date(2026, 8, 3)
 FIRST = date(2026, 5, 1)
 
 
+_BY_US = {"close", "volume"}
+"""What of an answer a check of ours refuses."""
+
+
 class Source:
     """A price source that keeps what it was asked, and waits where a case makes it."""
 
@@ -51,6 +59,11 @@ class Source:
 
     moves = False
     """Whether its prices move, each company's its own way, or all stand at 100."""
+
+    since = FIRST
+    """The first day it has a price on."""
+    scale = 1.0
+    """What each of its prices is multiplied by, as another adjustment would."""
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, date]] = []
@@ -62,6 +75,8 @@ class Source:
         self.recent: set[str] = set()
         """Whose last days alone it gives: the whole history comes back empty."""
         self.down = False
+        self.cut: dict[str, list[str]] = {}
+        """What is wrong with each next answer for a company, before a whole one."""
         self.hold: Event | None = None
         self.reached = Event()
 
@@ -72,9 +87,21 @@ class Source:
         self.reached.set()
         if self.hold is not None:
             assert self.hold.wait(60)
-        cut = provider_symbol in self.recent and start == FIRST
-        if provider_symbol == "NOPE" or provider_symbol in self.halted or cut:
-            raise ProviderFetchError("data.empty_payload", "nothing", retryable=False)
+        if provider_symbol == "NOPE" or provider_symbol in self.halted:
+            raise no_such_symbol(provider_symbol)
+        cut = self.cut.get(provider_symbol) or [""]
+        wrong = cut.pop(0)
+        if provider_symbol in self.recent and start == FIRST:
+            wrong = "data.empty_payload"
+        if wrong in {"slow", "lost"}:
+            raise ProviderFetchError(
+                "data.provider_timeout",
+                wrong,
+                retryable=True,
+                answer=NOT_REACHED if wrong == "lost" else None,
+            )
+        if wrong and wrong not in _BY_US:
+            raise ProviderFetchError(wrong, "cut", retryable=True, answer=INCOMPLETE)
         if code := self.refusals.get(provider_symbol):
             raise ProviderFetchError(
                 code, "held refusal", retryable=code != "data.provider_fetch_failed"
@@ -89,15 +116,21 @@ class Source:
             turn = day.toordinal() * (1 + sum(map(ord, provider_symbol)) % 10)
             return (
                 -1.0
-                if provider_symbol in self.invalid_prices
-                else 100.0 + (turn % 11 / 10 if self.moves else 0.0)
+                if provider_symbol in self.invalid_prices or wrong == "close"
+                else self.scale * (100.0 + (turn % 11 / 10 if self.moves else 0.0))
             )
 
-        days = [day for day in _sessions(max(start, FIRST), end)]
+        days = [day for day in _sessions(max(start, self.since), end)]
+        flat = {
+            name: value * self.scale
+            for name, value in {"open": 100.0, "high": 102.0, "low": 98.0}.items()
+        }
         return HydrationEvidence(
             daily_rows=tuple(
-                {"session_date": day.isoformat(), "open": 100.0, "high": 102.0, "low": 98.0}
-                | {"close": close(day), "volume": 1_000, "split_ratio": 0.0, "capital_gain": 0.0}
+                {"session_date": day.isoformat()}
+                | flat
+                | {"close": close(day), "volume": -1 if wrong == "volume" else 1_000}
+                | {"split_ratio": 0.0, "capital_gain": 0.0}
                 | {"cash_dividend": 1.0 if day == paid else 0.0}
                 for day in days
             ),
@@ -200,14 +233,156 @@ class _Turn:
     def __init__(self) -> None:
         self.lock, self.second, self.came = Lock(), Event(), 0
 
-    def __enter__(self) -> None:
+    def acquire(self, timeout: float) -> bool:
         self.came += 1
         if self.came == 2:
             self.second.set()
-        self.lock.acquire()
+        return self.lock.acquire(timeout=timeout)
 
-    def __exit__(self, *_error: object) -> None:
+    def release(self) -> None:
         self.lock.release()
+
+
+CUT = asked_names.ANSWER_INCOMPLETE, "data.empty_payload"
+_LOST = asked_names.SOURCE_UNREACHED, "data.provider_timeout"
+_SLOW = asked_names.NOT_IN_TIME, "data.provider_timeout"
+
+
+@pytest.fixture(autouse=True)
+def _no_wait(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The second asking comes at once."""
+    monkeypatch.setattr(asked_names, "ASK_AGAIN_AFTER", 0.001)
+
+
+_UNADJUSTED = "data.adjusted_close_unavailable"
+_CLOSE, _VOLUME = "data.sanitizer.invalid_ohlc", "data.sanitizer.invalid_volume"
+
+
+@pytest.mark.proves("market_data_ops.one_bad_answer_says_nothing_of_a_company")
+@pytest.mark.parametrize(
+    ("answers", "pause", "why", "again", "asks"),
+    [
+        pytest.param([_UNADJUSTED], 0.001, None, False, 2, id="no-adjusted-closes-then-whole"),
+        pytest.param(
+            [_UNADJUSTED] * 2,
+            0.001,
+            (asked_names.ANSWER_INCOMPLETE, _UNADJUSTED),
+            True,
+            2,
+            id="twice-without",
+        ),
+        pytest.param(["data.empty_payload"], 0.001, None, False, 2, id="empty-then-whole"),
+        pytest.param(["data.empty_payload"] * 2, 0.001, CUT, True, 2, id="empty-twice"),
+        pytest.param(["close"], 0.001, None, False, 2, id="refused-by-a-check-then-whole"),
+        pytest.param(
+            ["data.empty_payload", "close"],
+            0.001,
+            (asked_names.CHECK_REFUSED, _CLOSE),
+            True,
+            2,
+            id="empty-then-refused",
+        ),
+        pytest.param(
+            ["close", "volume"],
+            0.001,
+            (asked_names.CHECK_REFUSED, _VOLUME),
+            True,
+            2,
+            id="refused-by-two-checks",
+        ),
+        pytest.param(
+            ["close"] * 2,
+            0.001,
+            (asked_names.PRICES_UNUSABLE, _CLOSE),
+            False,
+            2,
+            id="refused-twice-by-one-check",
+        ),
+        pytest.param(["data.empty_payload"], 60.0, CUT, True, 1, id="no-time-for-another"),
+        pytest.param(["slow"], 0.001, _SLOW, True, 1, id="slow"),
+        pytest.param(["lost"], 0.001, _LOST, True, 1, id="not-reached"),
+    ],
+)
+def test_only_what_is_so_of_a_company_is_kept_of_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    answers: list[str],
+    pause: float,
+    why: tuple[str, str] | None,
+    again: bool,
+    asks: int,
+) -> None:
+    """An answer that cannot be used is asked for once more, and a company is asked for again at
+    the next question unless one check refused it twice."""
+    monkeypatch.setattr(asked_names, "ASK_AGAIN_AFTER", pause)
+    source = Source()
+    source.cut["NVDA"] = [*answers]
+    with _opened(tmp_path) as asked:
+        told = asked.fetch(("NVDA",), source, through=FRIDAY, observed_at=NOW)["NVDA"]
+        assert len(source.asked) == asks
+        assert (told.failure_code, told.cause) == (why or (None, None))
+        assert (told.again, told.last) == (again, FRIDAY if why is None else None)
+        source.cut.clear()
+        later = asked.fetch(("NVDA",), source, through=FRIDAY, observed_at=NOW)["NVDA"]
+        assert len(source.asked) == asks + again
+        assert later.last == (FRIDAY if again or why is None else None)
+
+
+@pytest.mark.proves("market_data_ops.one_bad_answer_says_nothing_of_a_company")
+def test_a_source_that_is_not_reached_is_asked_for_no_other_company(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each would wait out the same dead line, so all are told of it at the first."""
+    monkeypatch.setattr(asked_names, "AT_ONCE", 1)
+    source, names = Source(), ("NVDA", "SPY", "MDLZ")
+    source.cut["NVDA"] = ["lost"]
+    with _opened(tmp_path) as asked:
+        told = asked.fetch(names, source, through=FRIDAY, observed_at=NOW)
+        assert [each.failure_code for each in told.values()] == [_LOST[0]] * 3
+        assert [symbol for symbol, _ in source.asked] == ["NVDA"]
+        later = asked.fetch(names, source, through=FRIDAY, observed_at=NOW)
+        assert all(each.fetched for each in later.values())
+
+
+@pytest.mark.proves("market_data_ops.a_question_ends_in_its_time")
+def test_a_question_of_twenty_companies_ends_in_its_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """What has come is kept, in the asked order. The others are told of as not in time, whoever
+    held the turn, and the next question asks for them alone."""
+    monkeypatch.setattr(asked_names, "ANSWER_WITHIN", 2.0)
+    names, source, open_ = [f"AAA{one:02}" for one in range(20)], Source(), Event()
+    download = source.fetch_hydration
+
+    def answers_eight(**how) -> HydrationEvidence:
+        if how["provider_symbol"] in names[8:]:
+            assert open_.wait(60)
+        return download(**how)
+
+    late = (asked_names.NOT_IN_TIME, True)
+    with _opened(tmp_path) as asked, ThreadPoolExecutor(1) as people:
+        with monkeypatch.context() as slow:
+            slow.setattr(source, "fetch_hydration", answers_eight)
+            began = monotonic()
+            with asked_names.one_question():
+                told = asked.fetch(names, source, through=FRIDAY, observed_at=NOW)
+                asked.fetch(names[8:], source, through=FRIDAY, observed_at=NOW)  # none is left
+            assert monotonic() - began < 30.0
+            assert [one for one, each in told.items() if each.fetched] == names[:8]
+            assert {(told[one].failure_code, told[one].again) for one in names[8:]} == {late}
+            turn = asked_names._turns[asked.path]
+            with turn:
+                waits = people.submit(
+                    asked.fetch, names[8:9], source, through=FRIDAY, observed_at=NOW
+                ).result()[names[8]]
+            assert (waits.failure_code, waits.again) == late
+            open_.set()
+        source.asked.clear()
+        monkeypatch.setattr(asked_names, "ANSWER_WITHIN", 60.0)
+        again = asked.fetch(names, source, through=FRIDAY, observed_at=NOW)
+        assert all(each.last == FRIDAY for each in again.values())
+        assert {one for one, _ in source.asked} >= {*names[12:]}
+        assert not {one for one, _ in source.asked} & {*names[:8]}
 
 
 def _served(symbol: str) -> int:
@@ -253,7 +428,7 @@ def test_an_asked_name_is_fetched_once_and_served_beside_the_lists(tmp_path: Pat
         source.recent.add("VTI")  # what it paid moves every price, and they do not come
         waits = asked.fetch(("VTI",), source, through=MONDAY, observed_at=NOW)["VTI"]
         assert (waits.last, waits.again) == (FRIDAY, True)
-        assert waits.failure_code == "data.provider_fetch_failed"
+        assert (waits.failure_code, waits.cause) == CUT
         source.recent.clear()
         source.asked.clear()
         later = asked.fetch(("RKLB", "VTI", "BRK.B"), source, through=MONDAY, observed_at=NOW)
@@ -449,9 +624,9 @@ class _SecondaryCase:
             _SecondaryCase("asked_names.no_such_company", path=(), outcome="refused"),
             id="no-company",
         ),
-        pytest.param(
-            _SecondaryCase("data.empty_payload", path=(), outcome="refused"), id="no-prices"
-        ),
+        pytest.param(_SecondaryCase("no-such-symbol", path=(), outcome="refused"), id="no-prices"),
+        pytest.param(_SecondaryCase("data.empty_payload"), id="primary-incomplete"),
+        pytest.param(_SecondaryCase("lost"), id="primary-not-reached"),
         pytest.param(
             _SecondaryCase(yahoo="invalid-prices", path=(), outcome="refused"), id="audit-refusal"
         ),
@@ -551,12 +726,17 @@ def test_secondary_prices_answer_only_a_whole_asked_window(
             source.asked.clear()
         if case.yahoo == "invalid-prices":
             source.invalid_prices.update(case.names)
+        elif case.yahoo in {"data.empty_payload", "lost"}:
+            source.cut = {symbol.replace(".", "-"): [case.yahoo] * 2 for symbol in case.names}
+        elif case.yahoo == "no-such-symbol":
+            source.halted.update(case.names)
         else:
             source.refusals = {
                 symbol.replace(".", "-"): case.yahoo for symbol in case.names if symbol != "KO"
             }
         host = _host(workspace, source)
         host.activations = host.workspace_manifest = None
+        host.goals.first_use, host.goals.preparation_completed = lambda: None, lambda: True
         host.execute = lambda request, caller: data_question.route(
             WorkspaceOperationCall(host, request, caller)
         )
@@ -625,7 +805,7 @@ def test_secondary_prices_answer_only_a_whole_asked_window(
             else:
                 assert "secondary_prices" not in answer
                 if case.reply in {"429", "503", "empty", "cut"}:
-                    assert answer["failure_code"] == "asked_names.source_busy"
+                    assert answer["failure_code"] == asked_names.NOT_IN_TIME
                 if case.reads_only:
                     assert answer["failure_code"] == "asked_names.session_reads_only"
                     assert not source.asked

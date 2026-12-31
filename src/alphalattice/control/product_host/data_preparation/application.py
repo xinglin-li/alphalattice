@@ -151,6 +151,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     holds_market,
 )
+from alphalattice.foundation.market_data_ops.storage.listing_terms import WORKBOOK_FILE
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.goals import NASDAQ_100
 from alphalattice.interface.local_application.questions import network_question
@@ -1358,6 +1359,7 @@ class WorkspacePreparationApplication:
         # Past the person's own stop no request opens it, so the plan puts their question.
         stopped = refusal and not cast(Any, refusal["network_access"])["next_requests"]
         asked = network_question(self.session.workspace, self.clock()) if stopped else []
+        workbook = None if plan.venue is None else plan.venue.listing_terms
         return {
             "status": "CONFIRMATION_REQUIRED",
             "confirmation_available": access_failure is None,
@@ -1402,9 +1404,25 @@ class WorkspacePreparationApplication:
                 *(source["source_uri"] for source in captured_source["candidate"]["sources"]),
             ]
             if captured_source is not None
-            else ["yfinance", plan.venue.listing_terms]
-            if plan.venue and plan.venue.listing_terms
+            else ["yfinance"]
+            if workbook
             else readback["sources"],
+            **(
+                {
+                    "listing_workbook": {
+                        "en": (
+                            f"Optional. Open {workbook} in your browser and save the workbook "
+                            f"as {WORKBOOK_FILE} in this workspace."
+                        ),
+                        "zh-CN": (
+                            f"可省略。用浏览器打开 {workbook}。"
+                            f"将下载的名册保存在工作区的 {WORKBOOK_FILE}。"
+                        ),
+                    },
+                }
+                if workbook
+                else {}
+            ),
             "next_action": "WORKSPACE_PREPARE_CONFIRM"
             if access_failure is None
             else "ASK_A_PERSON_TO_ALLOW_NETWORK_ACCESS"

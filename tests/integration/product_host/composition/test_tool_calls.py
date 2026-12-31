@@ -29,6 +29,7 @@ from alphalattice.control.product_host.composition import (
     company_prices,
     data_question,
     data_take,
+    day_facts,
     entry,
     kept_forecasts,
     named_courses,
@@ -47,6 +48,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 from alphalattice.control.workspace_runtime.network_access import set_network_access
 from alphalattice.control.workspace_runtime.storage.readiness import WorkspaceReadinessRepository
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.runtime import asked_names
 from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNames
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.answers import ANSWERS
@@ -69,6 +71,7 @@ from alphalattice.protocols.plugin_contract.readers import (
 )
 from alphalattice.tools.book_risk import work
 from tests.integration.market_data_ops.runtime.test_asked_names import (
+    FIRST,
     FRIDAY,
     NOW,
     PROFILE,
@@ -340,6 +343,12 @@ def test_a_forecast_asked_for_twice_is_kept_once_and_marked_when_its_day_has_com
     )
 
 
+@pytest.fixture(autouse=True)
+def _time_enough(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A slow machine's own work is not what these cases are about."""
+    monkeypatch.setattr(asked_names, "ANSWER_WITHIN", 600.0)
+
+
 @pytest.fixture
 def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     """A workspace whose list holds KO and PEP to Friday, a session behind, and whose Host keeps
@@ -459,6 +468,103 @@ def test_a_tool_brings_a_company_no_list_holds_once(host: Any, tool: str) -> Non
     again = _ask(host, tool, "RKLB", "KO")
     assert len(source.asked) == len(host.done) == 1
     assert tool == "take" or not any(one.get("fetched_now") for one in again["subjects"])
+
+
+@pytest.mark.proves("product_host.a_figure_beside_never_takes_the_answer")
+@pytest.mark.parametrize("tool", ["look", "compare", "relate", "foretell"])
+def test_a_company_is_answered_for_where_the_index_beside_it_did_not_come(
+    bare: Any, tool: str
+) -> None:
+    """Its own figures are the same without SPY, which the answer says it lacks, and stands beside
+    them the next time it comes."""
+
+    def own(answer: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        beside = {"SPY", "index_return"}
+        return {
+            one["name"]: {name: of for name, of in one["figures"].items() if name not in beside}
+            for one in answer["subjects"]
+            if one["name"] not in beside
+        }
+
+    bare.data_update.provider.cut["SPY"] = ["slow"]
+    first = _ask(bare, tool, "RKLB", "VTI")
+    assert first.get("status") != "REFUSED"
+    assert _why(first, "SPY") == ["asked_names.not_in_time"]
+    again = _ask(bare, tool, "RKLB", "VTI")
+    assert again.get("status") != "REFUSED" and not _why(again, "SPY")
+    assert own(first).keys() == own(again).keys() == {"RKLB", "VTI"}
+    if tool in {"look", "compare"}:  # the other two are of what stands beside, or of a longer past
+        assert own(first) == own(again) and own(first)["RKLB"]
+    if tool == "look":
+        assert "index_return" in again["subjects"][0]["figures"]
+
+
+@pytest.mark.proves("product_host.a_figure_beside_never_takes_the_answer")
+def test_a_question_of_the_index_alone_says_that_it_did_not_come(bare: Any) -> None:
+    """With nothing else to set the company beside, or asked by its own name, SPY is refused."""
+    source = bare.data_update.provider
+    for names, tool in ((("RKLB",), "relate"), (("spy",), "look")):
+        source.cut["SPY"] = ["slow"]
+        refused = _ask(bare, tool, *names)
+        assert (refused["status"], refused["asked"]) == ("REFUSED", "SPY")
+        assert refused["failure_code"] == "asked_names.not_in_time"
+
+
+def _gap(host: Any, *pair: str) -> dict[str, Any]:
+    """How the gap between two shares behaves, as a person asks it."""
+    request = PortfolioResearchOperationRequest(operation="ANALYZE_GAP", pair=pair)
+    return tool_calls.route(WorkspaceOperationCall(host, request, "EXTERNAL_AUTOMATION"))
+
+
+@pytest.mark.proves("product_host.a_listed_companys_longer_past_is_asked_for")
+@pytest.mark.parametrize("second", ["PEP", "RKLB"], ids=["both-listed", "one-listed"])
+def test_a_gap_over_years_the_list_does_not_hold_is_answered(
+    host: Any, monkeypatch: pytest.MonkeyPatch, second: str
+) -> None:
+    """The longer past comes by one fetch and stands beside the list's own, each series whole from
+    one store: these prices are three times the list's. No other question's figures move."""
+    source, workspace = host.data_update.provider, host.workspace_session.workspace
+    monkeypatch.setattr(Source, "since", date(2022, 1, 3))
+    monkeypatch.setattr(Source, "scale", 3.0)
+    looks = {"pair_look": lambda *_asked: 1}  # how often a pair was looked at is a goal's to say
+    monkeypatch.setattr(tool_calls, "READERS", {**tool_calls.READERS, **looks})
+    before = _ask(host, "look", "KO")
+    assert not source.asked
+
+    answer = _gap(host, "KO", second)
+    assert answer.get("status") != "REFUSED"
+    assert host.done == [("DATA_FETCH", ("KO", second))]
+    told = {one["name"]: one for one in answer["subjects"]}
+    assert told["KO"]["in_a_list"] and told["KO"]["prices_from"] == "2022-01-03"
+    assert not _why(answer, "KO")
+    assert _gap(host, "KO", second).get("status") != "REFUSED" and len(host.done) == 1
+
+    listing = AskedNames(workspace, PROFILE).listing_id("KO")
+    span = date.min, date.max
+    (own,) = day_facts.listing_prices(workspace, (listing,), *span, asked_for=()).values()
+    (longer,) = day_facts.listing_prices(
+        workspace, (listing,), *span, asked_for=(listing,)
+    ).values()
+    assert (own.sessions[0].item(), longer.sessions[0].item()) == (FIRST, date(2022, 1, 3))
+    assert max(own.close_split_adjusted) < 200 < min(longer.close_split_adjusted)
+    after = _ask(host, "look", "KO")
+    assert after["subjects"][0]["figures"] == before["subjects"][0]["figures"]
+
+
+@pytest.mark.proves("product_host.a_listed_companys_longer_past_is_asked_for")
+def test_a_gap_that_may_not_send_for_the_longer_past_says_so(
+    host: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the network off, or a source that is not reached, that is the reason told."""
+    source, workspace = host.data_update.provider, host.workspace_session.workspace
+    source.cut = {"KO": ["lost"], "PEP": ["lost"]}
+    assert _gap(host, "KO", "PEP")["failure_code"] == "asked_names.source_unreached"
+    monkeypatch.setattr(Source, "fetches_locally", False)
+    set_network_access(workspace, enabled=False, now=NOW)
+    asked = len(source.asked)
+    refused = _gap(host, "KO", "PEP")
+    assert refused["failure_code"] == "asked_names.network_not_allowed"
+    assert refused["asked"] in {"KO", "PEP"} and len(source.asked) == asked
 
 
 @pytest.mark.proves("product_host.a_question_needs_no_list")
@@ -974,10 +1080,12 @@ def _test_inputs(monkeypatch: pytest.MonkeyPatch, live: LocalPortfolioWebSession
         "workspace_manifest",
         operations.workspace_manifest.model_copy(update={"decision_updates": (running,)}),
     )
-    monkeypatch.setattr(operations.activations, "running", lambda: ("trend",))
+    monkeypatch.setattr(operations.activations, "running", lambda *_: ("trend",))
     monkeypatch.setattr(ResearchHistory, "listing", lambda *_args, **_how: _delivered_positions())
     monkeypatch.setattr(
-        ResearchHistory, "checkpoint", lambda _, key: SimpleNamespace(entry=key, activated_at=NOW)
+        ResearchHistory,
+        "checkpoint",
+        lambda _, key: SimpleNamespace(entry=key, history_hash=key, activated_at=NOW),
     )
     monkeypatch.setattr(company_days, "published_update", lambda *_: {})
     monkeypatch.setattr(

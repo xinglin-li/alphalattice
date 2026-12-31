@@ -11,6 +11,7 @@ import io
 import json
 from collections.abc import Iterator
 from contextlib import nullcontext, suppress
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -19,9 +20,10 @@ from uuid import uuid4
 import pytest
 
 from alphalattice.control.product_host.composition.entry import run_line
-from alphalattice.interface.local_application import client, mcp_stdio, tool_lines
+from alphalattice.interface.local_application import cli, client, mcp_stdio, tool_lines
 from alphalattice.interface.local_application.cli import command_parser
-from alphalattice.interface.local_application.cli_contract import command_table, join
+from alphalattice.interface.local_application.cli_contract import command_table, join, worded
+from alphalattice.interface.local_application.cli_invocation import command_prefix
 from alphalattice.interface.local_application.cli_profile import RULE_OPTIONS
 from alphalattice.interface.local_application.thin_cli import WORKSPACE_OPTION
 from alphalattice.interface.local_application.tool_lines import Door, as_call
@@ -45,6 +47,8 @@ def _given(name: str) -> dict[str, Any]:
     for field, one in tool_lines.fields_of(name).items():
         if field in _ANYWHERE:
             continue
+        if name == "schema show" and field in {"schema_family", "section"}:
+            continue  # these selectors are tested with their own valid names
         if field in numbers:
             found[field] = numbers[field]
         elif one.document:
@@ -105,12 +109,93 @@ def test_the_line_of_every_command_is_read_back_as_its_call(quoting: str) -> Non
 
 
 @pytest.mark.proves("local_application.a_call_is_its_commands_line")
-def test_reading_a_line_back_leaves_the_commands_parser_as_it_was() -> None:
+def test_reading_a_line_back_leaves_the_commands_parser_as_it_was(monkeypatch, tmp_path) -> None:
     """The process has one parser of each command, and this server runs its lines by it."""
     parser = command_parser(frozenset({"goal"}))
     before = vars(parser.parse_args(["goal", "show", "x"]))
     assert as_call(LINE + "goal show 0c1f --revision ab", Door()) is not None
     assert vars(parser.parse_args(["goal", "show", "x"])) == before
+    _offline_schema_readbacks(monkeypatch, tmp_path)
+
+
+def _offline_schema_readbacks(monkeypatch, tmp_path) -> None:
+    """A bounded schema answer can be followed without binding a workspace or saving a resource."""
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "posix")
+    no_workspace = lambda _: pytest.fail("schema show read a workspace")
+    monkeypatch.chdir(tmp_path)
+    resources = mcp_stdio._Resources(tmp_path)
+
+    offline_line = partial(cli.main, serve=no_workspace)
+
+    def read(**fields: Any) -> dict[str, Any]:
+        reply = mcp_stdio._command_call(
+            "read",
+            {"command": "schema show", "fields": fields},
+            None,
+            no_workspace,
+            line=offline_line,
+            thread=None,
+            served=None,
+            arrived=monotonic(),
+        )
+        result = mcp_stdio._tool_result(reply, resources, name="read")
+        assert result.structured_content is not None and not result.is_error
+        return result.structured_content
+
+    def terminal(data: dict[str, Any]) -> dict[str, Any]:
+        args = data["terminal_command"]
+        prefix = list(command_prefix())
+        assert args[: len(prefix)] == prefix
+        readback, _ = tool_lines.run_line(
+            args[len(prefix) :],
+            {},
+            offline_line,
+            deadline=None,
+            arrived=monotonic(),
+        )
+        return readback["data"]
+
+    index = read(view="full")
+    fields = command_table()["fields"]
+    assert index["data"]["operations"] == sorted(fields)
+    assert index["data"]["families"] == sorted({name.partition("_")[0] for name in fields})
+    full = index["next_requests"]["full"]
+    assert join(full["terminal_command"], "posix", native=True) in index["summary_detail"]
+    assert set(terminal(full)["operation_fields"]) == set(fields)
+    activity = read(schema_family="activity")
+    assert set(activity["data"]["operation_fields"]) == {
+        n for n in fields if n.startswith("ACTIVITY_")
+    }
+    status = read(operation_name=["STATUS"])
+    assert status["data"]["operation"] == "STATUS"
+    goal = read(operation_name=["goal"], view="full")
+    limits = (index, activity, status, goal)
+    assert any(part.startswith("schemas.") for part in goal["omitted_sections"])
+    for answer in limits:
+        assert len(json.dumps(answer, ensure_ascii=False).encode()) <= mcp_stdio._SUMMARY_BYTES
+        assert "resource_uri" not in answer
+        if not (left := answer.get("omitted_sections")):
+            continue
+        ways = answer["next_requests"]
+        complete = terminal(ways["full"])
+        expected = {key: value for key, value in complete.items() if key != "schemas"}
+        expected.update(
+            {f"schemas.{key}": value for key, value in complete.get("schemas", {}).items()}
+        )
+        visible = set(answer["data"]) | {
+            f"schemas.{key}" for key in answer["data"].get("schemas", {})
+        }
+        assert set(left) == expected.keys() - visible
+        for name in left:
+            way = ways[name]
+            part = (
+                read(**way["mcp_tool"]["arguments"]["fields"])["data"]
+                if "mcp_tool" in way
+                else terminal(way)
+            )
+            assert part == {"section": name, "value": expected[name]}
+    declaration = read(operation_name=["goal"], section="schemas.declaration")
+    assert declaration["data"]["value"]["title"] == "GoalDeclaration"
 
 
 _ONE_AT_A_TIME = frozenset({"host stop", "backup run", "study verify-all", "workbench link"})
@@ -184,8 +269,11 @@ def test_every_command_answers_a_call_as_it_answers_its_line(part: int, live, mo
     asked = sorted(tool_lines.names() - tool_lines.TERMINAL.keys() - _ONE_AT_A_TIME)
     for name in asked[part::_PARTS]:
         waits = ["--max-wait=32"] if tool_lines.waits(name, {}) else []
-        line = _alike(_by_line(live, [*name.split(), "--view=full", *waits], monkeypatch))
+        scope = ["--family", "ACTIVITY"] if name == "schema show" else []
+        line = _alike(_by_line(live, [*name.split(), "--view=full", *scope, *waits], monkeypatch))
         asks = {"view": "full", **({"max_wait": 32} if waits else {})}
+        if scope:
+            asks["schema_family"] = "ACTIVITY"
         if (call := _alike(_by_call(live, name, asks))) != line:
             apart[name] = [*_differs(call, line)]
     assert not apart, "\n".join(f"{name}: {one}" for name, one in apart.items())
@@ -309,6 +397,76 @@ def test_what_no_call_may_do_is_refused_with_the_way_on(live) -> None:
     assert asked == {"sentence": "study shew"}
     assert "study show" in lost["commands"] and lost["commands"].keys() >= {"study run"}, lost
     assert (wrong["card"]["command"], wrong["fields"][0]) == ("study show", "nope"), wrong
+    other = str(live.workspace / "named workspace")
+    for old, tool, fields, replacement, selected in (
+        (
+            "operation list",
+            "read",
+            {"package": "beta"},
+            "strategy-book controls",
+            {
+                "strategy_package_id": "beta",
+            },
+        ),
+        (
+            "model judge",
+            "run",
+            {"strategy_file": "beta"},
+            "strategy judge",
+            {
+                "strategy_file": "models/beta.py",
+            },
+        ),
+    ):
+        reply = mcp_stdio._command_answer(
+            tool,
+            {"command": old, "workspace": other, "fields": fields},
+            live.workspace,
+            lambda _: pytest.fail("the retirement refusal contacted the workspace"),
+            line=lambda _: pytest.fail("the retirement refusal ran a command"),
+            thread=None,
+            served=None,
+            arrived=monotonic(),
+        )
+        result = mcp_stdio._tool_result(reply, mcp_stdio._Resources(live.workspace), name=tool)
+        answer = result.structured_content
+        expected = tool_lines.call_named(replacement, {**selected, "workspace": other})
+        assert result.is_error and answer["next_requests"]["replacement"] == expected
+        mcp = expected["mcp_tool"]
+        mcp_stdio.tool_request(mcp["name"], mcp["arguments"])
+    for old, role in (("evidence refresh", "ANALYST"), ("review request", "CRO")):
+        retired = _by_call(live, old, {}, "run")
+        assert retired["failure_code"] == tool_lines.CALL_INVALID
+        assert retired["detail"] == worded("local_client.bundle_preparation_after_retirement")
+        assert retired["card"]["example"]["run"]["fields"]["agent_role"] == role
+    public = {"operation": "STATUS", "task_id": str(uuid4())}
+    internal = {"operation": "EVIDENCE_REFRESH", "update_task_id": str(uuid4())}
+    for document in ({}, public, internal):
+        arguments = {"command": "request", "fields": {"document": document}}
+        mcp_stdio.tool_request("run", arguments)
+        reply = mcp_stdio._command_answer(
+            "run",
+            arguments,
+            live.workspace,
+            lambda _: pytest.fail("retired request contacted its workspace"),
+            line=lambda _: pytest.fail("retired request ran a command"),
+            thread=None,
+            served=None,
+            arrived=monotonic(),
+        )
+        result = mcp_stdio._tool_result(reply, mcp_stdio._Resources(live.workspace), name="run")
+        answer = result.structured_content
+        assert result.is_error and answer["failure_code"] == tool_lines.CALL_INVALID
+        assert answer["detail"] == worded("local_client.request_retired")
+        offer = answer["next_requests"]["replacement"]["mcp_tool"]
+        tool, arguments = offer["name"], offer["arguments"]
+        mcp_stdio.tool_request(tool, arguments)
+        if document is internal:
+            assert (tool, arguments) == ("run", {"document": internal})
+        elif document is public:
+            assert _sent({"mcp_tool": offer}) == ("task show", {"task_id": public["task_id"]})
+        else:
+            assert tool_lines.asked(arguments) == ("schema show", {})
 
 
 @pytest.mark.proves("local_application.a_call_is_its_commands_line")

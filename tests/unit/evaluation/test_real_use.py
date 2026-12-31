@@ -633,7 +633,9 @@ def test_an_examinee_is_fenced_and_remembers_in_a_home_of_its_own(tmp_path, monk
     persons = (tmp_path / "person/.claude").as_posix()
     assert f"Write({persons}/**)" in given["permissions"]["deny"]
     assert given["hooks"] == real.claude_hooks()
-    assert given["autoMemoryDirectory"] == str(tmp_path / "leg/home/memory")
+    kept = given["autoMemoryDirectory"]
+    assert kept == str(tmp_path / "leg/home/memory") and Path(kept).is_dir()
+    assert given["permissions"]["additionalDirectories"] == [kept]
     for home in ({}, {"HOME": str(tmp_path / "person")}):  # what is the person's is not named
         assert "autoMemoryDirectory" not in real.guards(None, home)
 

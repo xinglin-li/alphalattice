@@ -30,7 +30,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 from alphalattice.foundation.market_data_ops.sources.manifest import UniverseManifest
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.foundation.market_data_ops.storage.listing_terms import fresh_listing_terms
+from alphalattice.foundation.market_data_ops.storage.listing_terms import listing_terms_history
 from alphalattice.kernel.identity import blake3_filename, blake3_from_filename
 from alphalattice.markets import Market
 
@@ -194,10 +194,8 @@ def read_local_qa_market_snapshot(
     if of is not None and of.listing_terms is not None:
         scoped = store.listing_scope(manifest, listing_ids=listing_ids)
         by_name = {listing.provider_symbol: listing.listing_id for listing in scoped}
-        history = fresh_listing_terms(
-            by_name, world_reads.cutoff(observed_at), today=observed_at.astimezone(of.zone).date()
-        )
-        terms = {listing: history[name] for name, listing in by_name.items()}
+        history = listing_terms_history(by_name, world_reads.cutoff(observed_at))
+        terms = {by_name[name]: rows for name, rows in history.items()}
     return LocalQAMarketSnapshot.create(
         source_hash=manifest.revision_sha256,
         through=through,
@@ -207,6 +205,11 @@ def read_local_qa_market_snapshot(
         actions=tuple(actions),
         venue=None if of is None else of.id,
         listing_terms=terms,
+        settlement_us=(
+            world_reads.cutoff(observed_at)
+            if of is not None and "half_day_settlement" in of.rules
+            else None
+        ),
         later_split_basis=({} if of is None else _later_split_basis(actions_by_listing, through)),
     )
 
@@ -310,6 +313,7 @@ def local_qa_prefix(
         actions=tuple(v for v in snapshot.actions if v.effective_date <= through),
         venue=snapshot.venue,
         listing_terms=snapshot.listing_terms,
+        settlement_us=snapshot.settlement_us,
         later_split_basis=basis,
     )
 

@@ -121,7 +121,7 @@ def host(monkeypatch):
     )
     monkeypatch.setattr(owner, "book_record", lambda _host, _package, task: record(task))
     monkeypatch.setattr(owner, "study_record", lambda _host, task: record(task))
-    monkeypatch.setattr(owner, "index_sessions", lambda _workspace: held["sessions"])
+    monkeypatch.setattr(day_facts, "index_sessions", lambda _workspace: held["sessions"])
     monkeypatch.setattr(day_facts, "closed_sessions", every_day)
     monkeypatch.setattr(
         owner,
@@ -276,7 +276,7 @@ def test_a_session_the_index_has_no_price_for_moves_no_holding(host, monkeypatch
 
     monkeypatch.setattr(owner, "index_returns", told)
     _board(host(_book(9, ONE)))
-    monkeypatch.setattr(owner, "index_sessions", lambda _: (*SESSIONS[:100], *SESSIONS[101:]))
+    monkeypatch.setattr(day_facts, "index_sessions", lambda _: (*SESSIONS[:100], *SESSIONS[101:]))
     _board(host(_book(9, ONE)))
     assert asked[0] == asked[1] and len(asked[0]) == len(SESSIONS) - 2
 
@@ -333,7 +333,7 @@ def judged(monkeypatch):
     monkeypatch.setattr(owner, "ledger", lambda: (None, "workspace"))
     monkeypatch.setattr(owner, "file_result", lambda _log, _trial: result)
     monkeypatch.setattr(owner, "files_of", lambda _log, _workspace, _trial: (None, None))
-    monkeypatch.setattr(owner, "days_since", lambda _file: Since(SESSIONS[0], 400))
+    monkeypatch.setattr(owner, "days_since", lambda _file, **_: Since(SESSIONS[0], 400))
     read = Mock(return_value=scorecard)
     monkeypatch.setattr(owner.strategy_documents, "read", read)
     return read
@@ -376,7 +376,7 @@ def test_a_file_stands_at_work_stopping_or_stopped_beside_its_own_list(host, jud
     assert _board(own) == board and judged.call_count == 3
     assert (calm["since_written"]["sessions"], calm["since_written"]["judged"]) == (400, 251)
     assert "since_written" not in installed
-    monkeypatch.setattr(owner, "days_since", lambda _file: Since(SESSIONS[0], 401))
+    monkeypatch.setattr(owner, "days_since", lambda _file, **_: Since(SESSIONS[0], 401))
     assert _board(own)[0]["since_written"]["sessions"] == 401, "worked out at each look"
     assert judged.call_count == 3
     copied = host(_start("calm", 3), _start("copy", 6, trial="try-calm"))

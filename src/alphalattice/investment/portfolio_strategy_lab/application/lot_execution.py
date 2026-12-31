@@ -27,9 +27,10 @@ from alphalattice.foundation.causal_outcomes.execution.contracts import (
     CausalExecutionSchedulePoint,
     LocalQAMarketSnapshot,
 )
+from alphalattice.foundation.data_layer.list_updates import LATEST, undated
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.storage.listing_terms import HeldListingTerms
-from alphalattice.foundation.market_data_ops.storage.world_reads import settlement_days
+from alphalattice.foundation.market_data_ops.storage.world_reads import SettlementCalendar
 from alphalattice.markets import Market, market
 
 _ZERO = Decimal(0)
@@ -45,12 +46,18 @@ class ListingLot(NamedTuple):
 type LotSchedule = ListingLot | tuple[HeldListingTerms, ...]
 
 
-def one_lot(terms: LotSchedule, day: date) -> ListingLot:
-    """The board lot effective on the trade day, with the first workbook as the historical start."""
+def one_lot(terms: LotSchedule | None, day: date) -> ListingLot:
+    """Use the recorded lot and duty, or trade single taxable shares where terms are absent."""
     if isinstance(terms, ListingLot):
         return terms
-    entry = next((row for row in reversed(terms) if row.workbook_on <= day), terms[0])
-    return ListingLot(entry.board_lot, entry.stamp_duty)
+    entry = (
+        next((row for row in reversed(terms) if row.workbook_on <= day), terms[0])
+        if terms
+        else None
+    )
+    if entry is None or entry.board_lot is None:
+        return ListingLot(1, True)
+    return ListingLot(entry.board_lot, entry.stamp_duty is not False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -282,7 +289,9 @@ def _affordable(count: int, price: Decimal, budget: Decimal, fees: _Fees, taxabl
     return low
 
 
-def _settlement_of(market: Market, first: date, last: date) -> Callable[[date], date]:
+def _settlement_of(
+    market: Market, first: date, last: date, *, moment_us: int | None = None, frozen: bool = False
+) -> Callable[[date], date]:
     """Read the clearing axis once per walk, when a sale first needs it."""
 
     recorded: NDArray[np.datetime64] | None = None
@@ -296,11 +305,20 @@ def _settlement_of(market: Market, first: date, last: date) -> Callable[[date], 
             ordinary: date = session_after(market, day, lag)
             return ordinary
         if recorded is None:
-            recorded = settlement_days(market, first, last)
+            if frozen and moment_us is None:
+                raise undated()
+            calendar = SettlementCalendar(None, LATEST if moment_us is None else moment_us)
+            recorded = calendar.settlement_days(market, first, last, moment_us=moment_us)
         following = int(recorded.searchsorted(np.datetime64(day, "D"), side="right")) + lag - 1
         if following >= len(recorded):
+            end = (
+                f"ends on {recorded[-1].item()}"
+                if len(recorded)
+                else "has no clearing days in the recorded window"
+            )
             raise DataError(
-                f"The recorded {market.id} calendar ends before the sale on {day} settles.",
+                f"The recorded {market.id} clearing calendar {end}, "
+                f"before the sale on {day} settles.",
                 code="data.snapshot_incomplete",
             )
         due: date = recorded[following].item()
@@ -335,13 +353,7 @@ def fill_paper_book(
         delta = wanted - shares.get(name, 0)
         if not delta:
             continue
-        terms = lots.get(name)
-        if terms is None:
-            raise DataError(
-                f"No exchange lot terms for listing {name} on {day}.",
-                code="strategy_judge.listing_terms_missing",
-            )
-        lot = one_lot(terms, day)
+        lot = one_lot(lots.get(name), day)
         count = int(abs(delta) // lot.shares)
         amount = count * price * lot.shares
         if delta < 0 and count:
@@ -368,7 +380,7 @@ def fill_paper_book(
     left = _ZERO
     for name, (count, price, budget) in bids.items():
         budget = min(cash, budget * scale)
-        lot = one_lot(lots[name], day)
+        lot = one_lot(lots.get(name), day)
         filled = _affordable(count, price, budget, fees, lot.stamp_duty)
         amount = filled * price
         cost = fees.charge(amount, taxable=lot.stamp_duty)
@@ -395,6 +407,8 @@ class PaperMarket:
     prices: Mapping[str, PaperPrices]
     lots: Mapping[str, LotSchedule]
     capital: Decimal | None = None
+    settlement_us: int | None = None
+    frozen: bool = False
 
     def marks(self, day: date, names: Collection[str]) -> dict[str, Decimal]:
         """Value positions and refuse an unreadable mark by listing and date."""
@@ -457,7 +471,10 @@ class PaperMarket:
             target=orders,
             opens=opens,
             lots=self.lots,
-            settle=settle,
+            settle=settle
+            or _settlement_of(
+                self.venue, day, day, moment_us=self.settlement_us, frozen=self.frozen
+            ),
         )
         recorded = replace(filled.book, marks=self.marks(day, filled.book.shares.keys()))
         return filled._replace(book=recorded), value
@@ -524,7 +541,13 @@ class HeldPaper:
         lots = dict(self.lots)
         lots.update(observed.listing_terms)
         return PaperMarket(
-            market(self.venue), observed.ordered_listing_ids, observed.schedule, prices, lots
+            market(self.venue),
+            observed.ordered_listing_ids,
+            observed.schedule,
+            prices,
+            lots,
+            settlement_us=observed.settlement_us,
+            frozen=True,
         )
 
 
@@ -544,7 +567,11 @@ class PaperWalk:
         self.market = market
         self.settle = (
             _settlement_of(
-                market.venue, market.points[0].entry_session, market.points[-1].entry_session
+                market.venue,
+                market.points[0].entry_session,
+                market.points[-1].entry_session,
+                moment_us=market.settlement_us,
+                frozen=market.frozen,
             )
             if market.points
             else None

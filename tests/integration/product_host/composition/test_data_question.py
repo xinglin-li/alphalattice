@@ -111,9 +111,22 @@ def _host(workspace: Path, provider: object | None) -> SimpleNamespace:
     )
 
 
+def _refused_by(told: dict[str, Any], check: str) -> None:
+    """A check of ours refused this company's prices twice, and the answer names it."""
+    name = f"data.sanitizer.{check}"
+    assert (told["why"], told["cause"]) == ("asked_names.prices_unusable", name)
+    assert f"`{name}`" in told["detail"]
+
+
 def _fetch(host: SimpleNamespace, *companies: str, caller: str = "HUMAN") -> dict[str, Any]:
     request = SimpleNamespace(operation="DATA_FETCH", companies=companies)
     return data_question.route(SimpleNamespace(request=request, operations=host, caller=caller))
+
+
+@pytest.fixture(autouse=True)
+def _time_enough(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A slow machine's own work is not what these cases are about."""
+    monkeypatch.setattr(asked_names, "ANSWER_WITHIN", 600.0)
 
 
 @pytest.fixture
@@ -278,7 +291,7 @@ def test_an_asked_share_uses_its_market_day_and_quote_unit(workspace: Path) -> N
         "2026-08-06T15:30:00+00:00",
     )
     assert uk["price_basis"] == "split_adjusted"
-    assert wrong["why"] == "asked_names.prices_unusable"
+    _refused_by(wrong, "quote_unit")
     assert absent["why"] == "asked_names.no_such_company"
     price = history.read_sql(
         statement="SELECT symbol, day, close FROM price WHERE symbol = 'VOD.L'"
@@ -304,6 +317,7 @@ def test_asked_quotes_follow_their_day_and_keep_their_source_basis(workspace: Pa
         "CL=F": ("USD", "FUTURE", "America/New_York", august),
         "600519.SS": ("CNY", "EQUITY", "Asia/Shanghai", august),
         "000001.SZ": ("CNY", "EQUITY", "Asia/Shanghai", august),
+        "000002.SZ": ("CNY", "EQUITY", "Asia/Shanghai", ("2026-08-06",)),
         "FAKE-USD": ("USD", "EQUITY", "UTC", ("2026-08-09",)),
     }
 
@@ -356,7 +370,7 @@ def test_asked_quotes_follow_their_day_and_keep_their_source_basis(workspace: Pa
     )
     answer = _fetch(host, *fixtures)
     ANSWERS["DATA_FETCH"].model_validate(answer)
-    btc, eth, eur, hkd, es, cl, shanghai, shenzhen, fake = answer["companies"]
+    btc, eth, eur, hkd, es, cl, shanghai, shenzhen, idle, fake = answer["companies"]
     assert (btc["market"], btc["last_day"], btc["ended_at"], btc["price_basis"]) == (
         "COIN",
         "2026-08-09",
@@ -386,6 +400,7 @@ def test_asked_quotes_follow_their_day_and_keep_their_source_basis(workspace: Pa
             1,
             "split_adjusted",
         )
+    _refused_by(idle, "zero_volume")  # the source gave its day, so it has the symbol
     assert fake["why"] == "asked_names.no_such_company"
     assert "market" not in fake
     assert (data_question._symbol("BRK-B"), data_question._symbol("BF-B")) == ("BRK.B", "BF.B")

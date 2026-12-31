@@ -20,6 +20,8 @@ from alphalattice.interface.local_application.cli import command_parser, read_li
 from alphalattice.interface.local_application.cli_contract import (
     agent_surface_manifest,
     command_table,
+    join,
+    worded,
 )
 from alphalattice.interface.local_application.command_cards import command_card
 from alphalattice.interface.local_application.portfolio_research import (
@@ -124,6 +126,7 @@ def _unread(name: str, given: dict[str, Any], scratch: Path) -> str:
     whole = re.sub(SHORT_ID, WHOLE_ID, re.sub(CHOICES, r'"\1"', json.dumps(given)))
     asked = json.loads(re.sub(SHORT_HASH, WHOLE_HASH, whole))
     asked.pop("person_confirmation", None)
+    asked.pop("workspace", None)
     operations = TABLE["commands"].get(name, ())
     if not operations:
         return ""
@@ -275,6 +278,12 @@ def test_a_command_with_no_example_of_its_own_is_answered_with_one_that_passes(
             "--schema-operation STATUS",
             {"operation_name": ["STATUS"]},
         ),
+        (
+            "operation list",
+            "strategy-book controls",
+            "--package=example",
+            {"strategy_package_id": "example"},
+        ),
     ],
     ids=[
         "model",
@@ -285,6 +294,7 @@ def test_a_command_with_no_example_of_its_own_is_answered_with_one_that_passes(
         "rebuild",
         "goal-schema",
         "operation-list",
+        "operation-package",
     ],
 )
 def test_a_retired_command_is_refused_with_a_callable_replacement(
@@ -296,8 +306,11 @@ def test_a_retired_command_is_refused_with_a_callable_replacement(
     tmp_path: Path,
 ) -> None:
     """An old public name cannot parse, and the refusal's example uses the surviving form."""
+    selected = old in {"operation list", "model judge"}
+    prefix = ["--workspace", str(tmp_path / "named workspace")] if selected else []
+    line = [*prefix, *shlex.split(f"{old} {arguments}")]
     with pytest.raises(SystemExit, match=r"^1$"):
-        command_parser().parse_args(old.split())
+        command_parser().parse_args(line)
     refused = json.loads(capsys.readouterr().out)
     assert refused["status"] == "REFUSED"
     assert refused["failure_code"] == "local_client.usage_invalid"
@@ -309,8 +322,23 @@ def test_a_retired_command_is_refused_with_a_callable_replacement(
     assert not _unread(replacement, example_fields, tmp_path)
     if "agent_role" in fields:
         assert example_fields["agent_role"] == fields["agent_role"]
-    saved = tool_lines.as_call(f"alphalattice {old} {arguments}", tool_lines.Door())
-    assert saved == tool_lines.call_named(replacement, fields)
+        assert str(worded("local_client.bundle_preparation_after_retirement")) in refused["detail"]
+    expected = {**fields, **({"workspace": prefix[-1]} if prefix else {})}
+    wanted = tool_lines.call_named(replacement, expected)
+    if selected:
+        assert example_fields == expected
+        assert refused["next_requests"]["replacement"] == wanted
+        printed_fields = (
+            {**expected, "strategy_file": [expected["strategy_file"]]}
+            if old == "model judge"
+            else expected
+        )
+        for printed in (refused["next_commands"]["correct"], example["line"]):
+            assert tool_lines.as_call(printed, tool_lines.Door()) == tool_lines.call_named(
+                replacement, printed_fields
+            )
+    saved = tool_lines.as_call(join(["alphalattice", *line], "posix"), tool_lines.Door())
+    assert saved == wanted
 
 
 @pytest.mark.proves("local_application.a_refused_form_is_answered_with_its_card")
