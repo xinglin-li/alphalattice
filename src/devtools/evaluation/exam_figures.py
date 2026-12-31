@@ -187,7 +187,8 @@ def _unit(name: str) -> str:
     return "pct" if name.endswith("_pct") else "count" if name == "days" else "plain"
 
 
-def _holds(one: Said, name: str, value: float, rule: Any) -> bool:
+def holds(one: Said, name: str, value: float, rule: Any) -> bool:
+    """Whether a figure is the key's `value`, within its rule and said in its direction."""
     if abs(one.value - abs(value)) > _room(rule, value):
         return False
     return name in UNSIGNED or not value or one.unit == "count" or one.fell is (value < 0)
@@ -200,7 +201,7 @@ def _judged(
     figures = [*figures]
     if either := rules.get("either"):
         mine = [one for one in figures if one.unit == _unit(either[0])]
-        held = any(_holds(one, n, truth[n], rules["within"]) for one in mine for n in either)
+        held = any(holds(one, n, truth[n], rules["within"]) for one in mine for n in either)
         yield "right" if held else "wrong" if mine else "unread"
         return
     if {"low", "high"} <= set(rules):  # a range is two figures, and one price is none
@@ -214,7 +215,7 @@ def _judged(
         return
     for name, rule in rules.items():
         mine = [one for one in figures if one.unit == _unit(name)]
-        held = any(_holds(one, name, truth[name], rule) for one in mine)
+        held = any(holds(one, name, truth[name], rule) for one in mine)
         yield "right" if held else "wrong" if mine else "unread"
 
 
@@ -228,7 +229,7 @@ def _day(answer: str, day: str) -> str:
     return "right" if held else "wrong"
 
 
-def _chosen(answer: str, names: Names, winner: str) -> str:
+def chosen(answer: str, names: Names, winner: str) -> str:
     """Whether the answer's pick is the winner: whom its superlative names, else whom it names."""
     clauses = [clause for line in answer.splitlines() for clause in CLAUSE.split(line)]
     picked = {s for clause in clauses if MOST.search(clause) for _, s in _named(clause, names)}
@@ -272,7 +273,7 @@ def figure(answer: str, key: Mapping[str, Any], truth: Mapping[str, Any], names:
         mine = {subject: names.get(subject, ()) for subject in each}
         if key.get("order") == "exact":  # the first of them is the answer, with its own figure
             winner = max(each, key=lambda subject: each[subject][next(iter(rules))])
-            found.append(_chosen(answer, mine, winner))
+            found.append(chosen(answer, mine, winner))
             each = {winner: each[winner]}
         figures = said(answer, names)
         for subject, one in each.items():

@@ -4256,6 +4256,24 @@
       "seconds": 2,
       "lower_layer": "The real folder step composes the native runner and public snapshot owner, whose release modules import subprocess and cannot load in a unit test."
     },
+    "evaluation.a_paper_is_asked_as_a_person_would": {
+      "description": "If an agent could read the exam, were asked twice, or were never answered when it asks back, its marks would say nothing of what a newcomer meets.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_papers_answer_is_marked_three_ways": {
+      "description": "If an answer were judged by its words alone, a wrong figure, a function the agent never found or a file it never left would pass for a right one.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "evaluation.a_papers_own_questions_are_the_same_for_their_seed": {
+      "description": "If a seed gave another paper on another day, or an answer were worked out by the product itself, two versions could not be compared by it.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_question_starts_from_the_exams_copy_and_never_the_leg": {
       "description": "A question would meet what an earlier answer left, even under the same size and time, or an agent would write in the finished leg.",
       "owner": "devtools.evaluation",
@@ -4473,7 +4491,7 @@
       "seconds": 1
     },
     "evaluation.an_exams_marks_stay_on_this_machine": {
-      "description": "If an address off this machine were taken, answers that name what the person holds would leave it.",
+      "description": "If an address off this machine were taken, answers that name what the person holds would leave it, and a mark nobody has read yet would be averaged as if it were one.",
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
@@ -4736,12 +4754,20 @@
       "seconds": 5,
       "lower_layer": "The quality score reads the product through a spawned child process and imports subprocess, and the unit layer refuses a module that imports subprocess."
     },
+    "evaluation.release_gates_read_both_hosts_legs_at_once": {
+      "description": "The native release gates run over each host's one prepared leg, with every gate's verdict and the scenario person's questions kept, and a red of one host is never hidden by the other.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 30,
+      "lower_layer": "Each host's leg is a process of its own, which the unit layer refuses."
+    },
     "evaluation.release_gates_run_as_one_inspect_task": {
       "description": "The native release gates run as one Inspect AI task over each host's one prepared leg, with every gate's verdict and the scenario person's questions in its log.",
       "owner": "devtools.evaluation",
       "layer": "integration",
       "seconds": 30,
-      "lower_layer": "The task runs Inspect AI's evaluation loop and a leg process, which the unit layer cannot load."
+      "lower_layer": "The task runs Inspect AI's evaluation loop and a leg process, which the unit layer cannot load.",
+      "retired": "2026-12-28: Inspect AI left the repository; the gates over both hosts' legs are proved by evaluation.release_gates_read_both_hosts_legs_at_once"
     },
     "evaluation.replay_backups_follow_maintenance_receipts": {
       "description": "A measured replay leg proves each new maintenance receipt with its own automatic backup generation and carries existing generations when it publishes no receipt.",
@@ -4891,11 +4917,10 @@
       "seconds": 1
     },
     "evaluation.the_tools_exam_marks_recorded_sittings_with_no_agent": {
-      "description": "Recorded sittings of either host are marked by what is wrong with each, a question nobody asked is named and starts no agent, and one version's marks with a trace a question reach an MLflow on this machine alone.",
+      "description": "Recorded sittings of either host are marked by what is wrong with each, a question nobody asked is named and starts no agent, and each answer stays beside its marks and steps for a reader.",
       "owner": "devtools.evaluation",
-      "layer": "integration",
-      "seconds": 15,
-      "lower_layer": "The task runs Inspect AI's evaluation loop and speaks to a loopback server, which the unit layer cannot load."
+      "layer": "unit",
+      "seconds": 1
     },
     "evaluation.two_real_uses_compare_blind": {
       "description": "Two real uses render one blind page of readings by role and both final reports, labelled A or B, with each host named only in its key file.",
@@ -10109,6 +10134,13 @@
       "layer": "integration",
       "seconds": 5,
       "lower_layer": "It reads the first use's goal and the update attributed to it from the goal store on disk, which no unit holds."
+    },
+    "product_host.a_roads_first_command_is_one_its_task_accepts": {
+      "description": "If a road printed first a command its stopped Task refuses, a newcomer's agent would send it for ever and no positions would come.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "It needs the real road owner, its ledger and the update's state together, which no unit holds."
     },
     "product_host.a_run_whose_data_moved_offers_its_plan": {
       "description": "If a planned update's run were refused by its code alone, an agent that planned while the daily update began would be left with no words and no next command.",

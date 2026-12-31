@@ -738,6 +738,7 @@ class LocalPortfolioWebSession:
         if self.upgrade is None:
             from ..upgrades.store_move import owed  # lazy: each start, before it composes
 
+            WorkspaceApplicationSession.take_in_restored(self.workspace)
             first = owed(data_root(), held(), self.workspace)
             if first is not None:
                 self.first_start = first

@@ -1,4 +1,4 @@
-"""The native release gates run as one Inspect AI task over each host's one prepared leg."""
+"""The native release gates run over each host's one prepared leg, both at once."""
 
 import json
 import sys
@@ -8,7 +8,7 @@ import pytest
 from devtools.evaluation import gates
 
 TEST_SOURCE = "src/devtools/evaluation/gates.py"
-pytestmark = pytest.mark.proves("evaluation.release_gates_run_as_one_inspect_task")
+pytestmark = pytest.mark.proves("evaluation.release_gates_read_both_hosts_legs_at_once")
 SHA = "a" * 40
 LEG = r"""import hashlib, json, sys
 from pathlib import Path
@@ -65,8 +65,6 @@ sys.exit(leg.main(sys.argv[1:]))
 def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log(
     tmp_path, monkeypatch, capsys
 ):
-    from inspect_ai.log import read_eval_log
-
     script = tmp_path / "leg.py"
     script.write_text(LEG, encoding="utf-8")
     result = gates.run_gates(SHA, tmp_path / "run", leg=(sys.executable, str(script)))
@@ -88,9 +86,12 @@ def test_both_hosts_legs_give_every_native_gate_and_their_questions_join_the_log
     assert json.loads((tmp_path / "run/gates.json").read_text()) == json.loads(
         json.dumps(result, default=str)
     )
-    log = read_eval_log(result["log"])
-    events = [e for s in log.samples for e in s.events if getattr(e, "event", "") == "info"]
-    assert sum(e.source == "scenario_person" for e in events) == 2  # one question per host's leg
+    for found in result["hosts"].values():  # one question per host's leg, and both its steps
+        assert [one["id"] for one in found["asked"]] == ["q1"]
+        assert [(one["step"], one["exit"]) for one in found["native_leg"]] == [
+            ("start", 0),
+            ("wait", 0),
+        ]
 
     # A refused host must not be hidden by the other host's passing gates.
     for hosts in (

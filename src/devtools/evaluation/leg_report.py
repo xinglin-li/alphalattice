@@ -1,7 +1,7 @@
 """What a native leg's own files say: its Host and model time, its grade's findings, and each
 native release gate's verdict.
 
-Read by the native leg's report and the release gates' Inspect task; nothing here runs.
+Read by the native leg's report and the release gates; nothing here runs.
 """
 
 from __future__ import annotations

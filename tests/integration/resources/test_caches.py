@@ -101,13 +101,11 @@ def _bounded() -> None:
         in {
             "lightgbm-binned-dataset-scope",
             "lightgbm-parsed-booster-scope",
-            "world-sector-names-at-cutoff",
         }
     }
     assert bounds == {
         "lightgbm-binned-dataset-scope": 8,
         "lightgbm-parsed-booster-scope": 64,
-        "world-sector-names-at-cutoff": 64,
     }
 
 

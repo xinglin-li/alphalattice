@@ -19,6 +19,9 @@ import pytest
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import first_start
 from alphalattice.control.product_host.composition.first_start import FirstStart
+from alphalattice.control.product_host.composition.local_web_session import (
+    LocalPortfolioWebSession,
+)
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.product_host.upgrades import owed as owed_upgrade
@@ -30,7 +33,7 @@ from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
 )
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
-from alphalattice.foundation.data_layer import carried_record, carried_tables, history, told_move
+from alphalattice.foundation.data_layer import carried_tables, history, told_move
 from alphalattice.foundation.data_layer import upgrade as data_upgrade
 from alphalattice.foundation.data_layer.backup import (
     backup_data_root,
@@ -833,7 +836,14 @@ def test_an_unequal_family_never_switches(
     assert old_table(store) == len(QUALITY) and moved(workspace_id) == {}
 
 
-@pytest.mark.parametrize("made", ["before the move", "before it, without prices", "after it"])
+def _cut(*_: object) -> None:
+    raise OSError("cut short")
+
+
+@pytest.mark.parametrize(
+    "made",
+    ["before the move", "before it, without prices", "before it, a start cut short", "after it"],
+)
 def test_a_backup_made_on_either_side_of_the_move_gives_every_judgement_back(
     old: tuple[MarketDataRepository, str],
     monkeypatch: pytest.MonkeyPatch,
@@ -842,7 +852,8 @@ def test_a_backup_made_on_either_side_of_the_move_gives_every_judgement_back(
     made: str,
 ) -> None:
     """On a computer that never saw the workspace. An earlier release's backup lays its table down
-    and the same upgrade brings it over; a later one has the judgements among its prices."""
+    and the same upgrade brings it over, though a first start ended once it had taken in what the
+    restore left; a later one has the judgements among its prices."""
     store, workspace_id = old
     backups = WorkspaceBackups(
         store.path.parent, workspace_id=workspace_id, root=tmp_path / "backups"
@@ -877,18 +888,30 @@ def test_a_backup_made_on_either_side_of_the_move_gives_every_judgement_back(
     assert "market/data_quality" not in told["absent"] and "columns_left_out" not in told
 
     back = MarketDataRepository(restored)
-    history.open_history(workspace_id, "restored", restored)
-    world_backup.admit(restored, workspace_id)
-    if made != "after it":
-        assert old_table(back) == len(QUALITY)
-        asked(back).run()
-
-    assert moved(workspace_id) == WHOLE and old_table(back) is None and start(back) is None
-    if made == "after it":  # the updates are in its record, which a first open takes in
-        assert carried_record.admit(restored)
-    assert listed(workspace_id) == {k: n for k, n in TOLD.items() if k not in IN_NO_BACKUP}
-    # An earlier release's backup held the receipts alone: a past day is worked out from them.
-    assert built(workspace_id) == 1 and factor_days(workspace_id) == 0
+    if made.endswith("cut short"):
+        with monkeypatch.context() as cut:
+            cut.setattr(store_move, "owed", _cut)
+            with pytest.raises(OSError, match="cut short"):
+                LocalPortfolioWebSession.from_workspace(restored).start()
+        assert not (restored / world_backup.FOLDER).exists()
+    host = LocalPortfolioWebSession.from_workspace(restored)
+    try:
+        host.start()  # it takes in what the restore left, and then asks what it owes
+        if made == "after it":
+            assert host.first_start is None
+        else:
+            assert host.first_start is not None and host.first_start.plan is not None
+            assert old_table(back) == len(QUALITY)
+            host.first_start.admit(host.first_start.plan.plan_hash)
+            host._upgrade_in_background()
+            assert host.upgraded(timeout=300), host.first_start.failure
+        assert moved(workspace_id) == WHOLE and old_table(back) is None and start(back) is None
+        assert listed(workspace_id) == {k: n for k, n in TOLD.items() if k not in IN_NO_BACKUP}
+        # An earlier release's backup held the receipts alone: a past day is worked out from them.
+        days = FACTOR_DAYS if made == "after it" else 0
+        assert built(workspace_id) == 1 and factor_days(workspace_id) == days
+    finally:
+        host.stop()
 
 
 def test_every_known_table_and_family_is_declared() -> None:

@@ -1,14 +1,31 @@
 """Inclusive admitted-session coverage; refresh remains a separate operation."""
 
+from contextlib import ExitStack
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
+from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
 from alphalattice.control.product_host.maintenance.data_update import (
     WorkspaceDataUpdateApplication,
 )
+from tests._support import sector_tables
+from tests._support.history_fixtures import workspace_recorded
+
+
+@pytest.fixture
+def hosted():
+    """Open a copy as its Host does: its history held, its earlier sectors brought over."""
+    with ExitStack() as held:
+
+        def opened(workspace):
+            named = str(named_workspace_id(workspace))
+            held.enter_context(workspace_recorded(named, workspace))
+            sector_tables.bring(workspace / "market-data.duckdb", named)
+
+        yield opened
 
 
 def _plan(bounds=(2, 2, 2), ready="RESEARCH_READY"):
@@ -98,7 +115,9 @@ def test_a_due_membership_check_is_named_apart_from_missing_market_data():
 
 
 @pytest.mark.parametrize("raw", (False, True))
-def test_candidate_work_stays_planned_and_only_missing_source_needs_a_provider(qualified, raw):
+def test_candidate_work_stays_planned_and_only_missing_source_needs_a_provider(
+    qualified, hosted, raw, tmp_path
+):
     from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
     from tests.researcher_methodology_surface.real_workspace import OBSERVED_AT
 
@@ -114,8 +133,12 @@ def test_candidate_work_stays_planned_and_only_missing_source_needs_a_provider(q
     else:
         from alphalattice.control.workspace_runtime.mutation_gate import WorkspaceMutationGate
         from tests.portfolio_strategy_lab.held_friday_provider import prepare_friday_sector
+        from tests.researcher_methodology_surface.session_workspace import copy_workspace
         from tests.workspace_maintenance.local_data_provider import recording_provider
 
+        qualified = copy_workspace(qualified, tmp_path / "workspace")
+        owner.session = SimpleNamespace(workspace=qualified)
+        hosted(qualified)
         parent = MarketDataRepository(qualified).source_admission_manifest(
             market_profile_id=plan.binding.market_profile_id
         )
@@ -159,7 +182,7 @@ def test_a_feature_retry_names_missing_parent_data_even_when_the_qualified_child
     ids=["no-consent", "standing-consent", "complete-staging-no-consent"],
 )
 def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(
-    qualified, standing, staged, monkeypatch, tmp_path
+    qualified, hosted, standing, staged, monkeypatch, tmp_path
 ):
     from alphalattice.control.workspace_runtime.network_access import set_network_access
     from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
@@ -189,6 +212,7 @@ def test_a_due_candidate_sector_check_names_its_need_even_when_all_data_is_held(
         from tests.workspace_maintenance.local_data_provider import recording_provider
 
         observed_at = plan.request.request_clock
+        hosted(qualified)
         prepare_friday_sector(
             recording_provider(symbols=tuple(row.provider_symbol for row in parent.listings)),
             market,

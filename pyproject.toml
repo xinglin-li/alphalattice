@@ -196,8 +196,6 @@ dev = [
     "griffelib==2.4.1",
     "hypothesis>=6.140,<7",
     "import-linter>=2.15,<3",
-    # The release gates' shared environment (devtools.evaluation) runs on Inspect AI's structure.
-    "inspect-ai==0.3.293",
     "agent-client-protocol>=1.1,<2",
     # Preserve the product environment while the docs tools use mdformat's <4 range.
     "markdown-it-py==4.3.0",
@@ -265,7 +263,7 @@ DEP002 = [
 ]
 # These imports are in src/devtools, which is not included in the product wheel;
 # they are correctly declared in the development dependency group.
-DEP004 = ["inspect_ai", "pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
+DEP004 = ["pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
 
 [tool.alphalattice.dependency-uses]
 python-dotenv = { use = "Has no product runtime reader. Kept for the published 0.3.3 requirements pin until removal at the 0.3.4 cut." }

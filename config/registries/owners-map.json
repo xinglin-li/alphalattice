@@ -4367,7 +4367,7 @@
       "defined_by": [
         "devtools.evaluation.forms",
         "devtools.evaluation.cited_precision",
-        "devtools.evaluation.inspect_task",
+        "devtools.evaluation.tools_exam",
         "devtools.evaluation.committee",
         "devtools.evaluation.explorer",
         "devtools.evaluation.feedback",

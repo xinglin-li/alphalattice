@@ -13,7 +13,7 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 from threading import Lock
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Final
 from uuid import uuid4
 
 from alphalattice.capabilities.data.errors import DataError
@@ -426,6 +426,44 @@ def carried_result_checks() -> dict[str, CarriedCheck]:
     }
 
 
+_RESTORED: Final = (
+    carried_record.FOLDER,
+    *world_backup.FOLDERS.values(),
+    world_backup.MEMBERS,
+    carried_tables.FOLDER,
+    carried_values.FOLDER,
+)
+"""The folders a restore leaves in a workspace, for the first Host that opens it."""
+
+
+def _open_records(root: Path, gate: WorkspaceMutationGate) -> DuckDbTaskControlRegistry:
+    """Open the workspace's Task registry, with what a restore left and what an earlier writer had
+    not published brought to this machine's stores around it. The caller holds the lease."""
+    workspace_id = named_workspace_id(root)
+    if workspace_id is not None:
+        # A restored workspace's prices come first, then its record with its Tasks, as their
+        # registry opens; the record is refused before any of it is written.
+        carried_record.refuse_unfit(root / carried_record.FOLDER, history.data_root())
+        world_backup.admit(root, workspace_id)
+    registry = DuckDbTaskControlRegistry(
+        resolve_task_control_database(root),
+        gate=gate,
+        submitted_by=_submitting_agent,
+        workspace_id=workspace_id,
+    )
+    if workspace_id is not None:  # a Host's open publishes its market data and documents
+        # before it answers: what a stage wrote and committed before a crash, or what was
+        # written outside a Host since its last publish (world.publish_pending)
+        for store in (WORKSPACE_MARKET_DATA_DATABASE_FILENAME, ASKED_NAMES_DATABASE_FILENAME):
+            world.publish_pending(root / store, workspace_id)
+        # after the prices, or each table would read as older than its own market
+        carried_tables.admit(root, workspace_id)
+        carried_values.admit(root, workspace_id)
+        runtime = root / "runtime"
+        evidence_world.admit(runtime / "artifacts", runtime / "evidence-knowledge", workspace_id)
+    return registry
+
+
 @dataclass
 class WorkspaceApplicationSession:
     """The one lease, gate, Task registry, and the runners' runtime file."""
@@ -713,6 +751,19 @@ class WorkspaceApplicationSession:
             framework_identity_hash=self.execution_identity(workflow),
         )
 
+    @staticmethod
+    def take_in_restored(workspace: Path) -> None:
+        """Take in what a restore left in the workspace's folder, before its Host asks which upgrade
+        it owes: that upgrade's backup reads what stands on this machine. A stop part-way is
+        finished by the next start; where a restore left nothing, nothing is opened."""
+        root = workspace.resolve()
+        if any((root / folder).is_dir() for folder in _RESTORED):
+            lease = WorkspaceWriterLease.acquire(root)
+            try:
+                _open_records(root, WorkspaceMutationGate())
+            finally:
+                lease.close()
+
     @classmethod
     def acquire(
         cls,
@@ -755,33 +806,8 @@ class WorkspaceApplicationSession:
                         code="upgrade.refused",
                     )
                 upgrade.run()
-            workspace_id = named_workspace_id(root)
-            if workspace_id is not None:
-                # A restored workspace's prices come first, then its record with its Tasks, as their
-                # registry opens; the record is refused before any of it is written.
-                carried_record.refuse_unfit(root / carried_record.FOLDER, history.data_root())
-                world_backup.admit(root, workspace_id)
             gate = WorkspaceMutationGate()
-            registry = DuckDbTaskControlRegistry(
-                resolve_task_control_database(root),
-                gate=gate,
-                submitted_by=_submitting_agent,
-                workspace_id=workspace_id,
-            )
-            if workspace_id is not None:  # a Host's open publishes its market data and documents
-                # before it answers: what a stage wrote and committed before a crash, or what was
-                # written outside a Host since its last publish (world.publish_pending)
-                for store in (
-                    WORKSPACE_MARKET_DATA_DATABASE_FILENAME,
-                    ASKED_NAMES_DATABASE_FILENAME,
-                ):
-                    world.publish_pending(root / store, workspace_id)
-                # after the prices, or each table would read as older than its own market
-                carried_tables.admit(root, workspace_id)
-                carried_values.admit(root, workspace_id)
-                evidence_world.admit(
-                    runtime / "artifacts", runtime / "evidence-knowledge", workspace_id
-                )
+            registry = _open_records(root, gate)
             _reconcile_host_stop(root, registry)
             scratch_epoch = str(uuid4())
             session = cls(

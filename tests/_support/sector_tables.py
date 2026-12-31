@@ -238,8 +238,8 @@ def bring_at_open() -> None:
 
     def publish_pending(database: Path, workspace_id: str) -> Any:
         found = world.publish_pending(database, workspace_id)
-        bring(database, workspace_id)
-        if history.recording():
+        if history.recording():  # a session with no Host brings nothing, as the product's own open
+            bring(database, workspace_id)
             documents_on_log(database.parent, workspace_id)
         return found
 

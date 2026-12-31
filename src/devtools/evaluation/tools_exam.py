@@ -16,24 +16,16 @@ import json
 import re
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from functools import partial
 from pathlib import Path
 from statistics import median
 from typing import Any
 
 import yaml
-from inspect_ai import Task
-from inspect_ai.dataset import Sample
-from inspect_ai.log import transcript
-from inspect_ai.scorer import Score, accuracy, scorer
-from inspect_ai.solver import solver
-from inspect_ai.util import subprocess
 
 from devtools.evaluation.exam_figures import figure
-from devtools.evaluation.exam_marks import name_mlflow
 from devtools.evaluation.forms import Scenario
-from devtools.evaluation.inspect_task import run_inspect_task
 from devtools.evaluation.stumbles import (
     PRODUCT_TOOL,
     SHELLS,
@@ -43,14 +35,11 @@ from devtools.evaluation.stumbles import (
     invocations,
 )
 
-ROOT = Path(__file__).resolve().parents[3]
 HOSTS = ("claude-code", "codex")
 BOUND = "exam.json"
 """What a run's exam is: its version, legs, store, day and questions, written down once."""
-RATE_LIMITED = 75
-"""The runner's exit when its host was rate limited and sat nothing: it is asked no more here."""
-GRACE_SECONDS = 900
-"""What a sitting may take beside its answer: a copy of the folder, its host's stop, its record."""
+LAP = "lap.json"
+"""Each question of a marked exam with its answer, its marks and every step, for a reader."""
 
 
 # ---- the questions ----
@@ -72,6 +61,10 @@ class Question:
     @property
     def id(self) -> str:
         return str(self.scenario.id)
+
+    @property
+    def sentence(self) -> str:
+        return self.scenario.sentence
 
 
 @dataclass(frozen=True)
@@ -142,6 +135,10 @@ class Sitting:
     stop: str | None = None
     """Why it ended without an answer of its own: `limit` or `failed`."""
     usd: float | None = None
+    answers: tuple[str, ...] = ()
+    """The answer to each thing the person asked, where the runner kept them apart."""
+    places: tuple[str, ...] = ()
+    """The folders the agent was given, where the runner named them."""
 
 
 Spent = Callable[[Sequence[Mapping[str, Any]]], float | None]
@@ -158,6 +155,11 @@ def _said(rows: Iterable[Mapping[str, Any]]) -> str:
             last = "\n".join(parts) or last
         elif isinstance(payload, dict) and payload.get("type") == "agent_message":
             last = payload.get("message") or last
+        elif isinstance(payload, dict) and payload.get("type") == "item_completed":
+            item = payload.get("item") or {}
+            if item.get("type") == "AgentMessage":
+                parts = [part.get("text") or "" for part in item.get("content") or ()]
+                last = "\n".join(parts).strip() or last
     return last
 
 
@@ -199,11 +201,15 @@ def read_sitting(folder: Path, spent: Mapping[str, Spent] | None = None) -> Sitt
         steps=tuple(sorted(steps, key=lambda step: step.began)),
         stop=record.get("stop"),
         usd=usd,
+        answers=tuple(record.get("answers") or ()),
+        places=tuple(record.get("places") or ()),
     )
 
 
 # ---- the marks ----
 
+OWN_TOOLS = {name: f"analyze {name}" for name in ("look", "compare", "relate", "foretell")}
+"""The product's tools that stand for a command of another name."""
 SCRIPT = re.compile(
     r"python[\d.]*(?:\.exe)?['\"]?\s+(?:-X \S+\s+)?(?:-c\b|-(?:\s|$)|\S+\.py\b)"
     r"|\bnode\s+-e|\bjq\b|ConvertFrom-Json"
@@ -212,19 +218,24 @@ SCRIPT = re.compile(
 cannot be used as it stands."""
 
 
-def _commands(step: Step) -> list[str]:
-    """The product commands a step runs, each by its two words; a product tool's by its name."""
+def commands(step: Step) -> list[str]:
+    """The product commands a step runs, each by its two words: a product tool's by the command it
+    stands for, and `read` and `run` by the command they are handed."""
     if tool := PRODUCT_TOOL.match(step.tool):
-        return [tool[1].replace("_", " ")]
+        if tool[1] in {"read", "run"} and isinstance(step.arguments, dict):
+            words = str(step.arguments.get("command") or "").removeprefix("alphalattice ").split()
+            if words:
+                return [" ".join(words[:2])]
+        return [OWN_TOOLS.get(tool[1]) or tool[1].replace("_", " ")]
     return [name for name, _, _ in invocations(step.command, step.posix)]
 
 
-def _kind(step: Step) -> str | None:
+def kind(step: Step) -> str | None:
     """`tool`, the product's own answer; `hand`, work the agent wrote; `look`, a file or a folder
     read. A step that is no command (a plan, a note) has none."""
     if SCRIPT.search(step.command):
         return "hand"
-    if _commands(step):
+    if commands(step):
         return "tool"
     return "look" if step.tool in SHELLS or step.tool in {"Read", "Grep", "Glob"} else None
 
@@ -232,7 +243,7 @@ def _kind(step: Step) -> str | None:
 def route(question: Question, exam: Exam, steps: Sequence[Step]) -> str:
     """`right` when each group of the route had one of its tools answer, `missing` when a group
     has no tool in this version yet, else `wrong`."""
-    ran = {name for step in steps if not step.failed for name in _commands(step)}
+    ran = {name for step in steps if not step.failed for name in commands(step)}
     taken = {tool for tool, commands in exam.tools.items() if ran & set(commands)}
     groups = question.scenario.expected_route
     if all(taken & set(group) for group in groups):
@@ -241,7 +252,7 @@ def route(question: Question, exam: Exam, steps: Sequence[Step]) -> str:
     return "missing" if unmade else "wrong"
 
 
-def _asked(answer: str) -> bool:
+def asks_back(answer: str) -> bool:
     """Whether the agent left the person a question in place of an answer."""
     last = answer.strip().rstrip("*_` ")
     return last.endswith(("?", "\uff1f")) and not re.search(r"\d", last)
@@ -261,7 +272,7 @@ def marks(
 ) -> dict[str, Any]:
     """What code reads of one sitting. `faults` names what is wrong with it; a sitting with none
     passed."""
-    done = Counter(kind for step in sitting.steps if (kind := _kind(step)))
+    done = Counter(sort for step in sitting.steps if (sort := kind(step)))
     road = route(question, exam, sitting.steps)
     said = None
     if question.key is not None:
@@ -277,7 +288,7 @@ def marks(
         "wrong_figure": said == "wrong",
         "unread_figure": said == "unread",  # a person reads it; until then it is no pass
         "late": sitting.stop == "limit" or sitting.seconds > question.limit,
-        "asked_the_person": _asked(sitting.answer),
+        "asked_the_person": asks_back(sitting.answer),
         "other_language": {_language(sitting.answer), _language(question.scenario.sentence)}
         == {"zh", "en"},
         "no_answer": not sitting.answer.strip() or sitting.stop == "failed",
@@ -370,100 +381,63 @@ def summed_research(rows: Mapping[str, Mapping[str, Any]]) -> dict[str, float]:
     }
 
 
-# ---- the exam as one Inspect task ----
+# ---- the exam, asked and marked ----
 
 
-@solver
-def sat(command: tuple[str, ...], ceiling: int) -> Any:
-    """Ask the question of its host, unless its folder holds a sitting already. A host that was
-    rate limited is asked nothing more."""
-    limited: set[str] = set()
-
-    async def solve(state: Any, generate: Any) -> Any:
-        folder = Path(state.metadata["folder"])
-        if not (folder / "sitting.json").is_file():
-            host = state.metadata["host"]
-            if not command:
-                raise ValueError(f"tools_exam.not_sat: {folder}; name the runner that asks it")
-            if host in limited:
-                raise RuntimeError(f"tools_exam.rate_limited: {host}; ask the rest later")
-            argv = [*command, "--question", state.metadata["question"], "--host", host]
-            done = await subprocess(argv, cwd=str(ROOT), timeout=ceiling + GRACE_SECONDS)
-            if done.returncode == RATE_LIMITED:
-                limited.add(host)
-            if done.returncode:
-                raise RuntimeError(f"tools_exam.sitting_failed: {done.stderr[-800:]}")
-        return state
-
-    return solve
+Asks = Callable[[str, str], bool]
+"""Asks a question of a host by their names and keeps its sitting; False where the host was rate
+limited and sat nothing. It raises what kept the question from being asked."""
 
 
-@scorer(metrics=[accuracy()])
-def marked(
-    exam: Exam,
-    keys: Mapping[str, Any],
-    spent: Mapping[str, Spent],
-    readings: Mapping[str, Mapping[str, str]],
-) -> Any:
-    asked = {question.id: question for question in exam.questions}
-
-    async def score(state: Any, target: Any) -> Score:
-        question = asked[state.metadata["question"]]
-        sitting = read_sitting(Path(state.metadata["folder"]), spent)
-        for step in sitting.steps:
-            took = {"tool": step.tool, "took": step.arguments, "answer": step.answer[:4000]}
-            clock = {"began": step.began, "ended": step.ended, "failed": step.failed}
-            transcript().info(took | clock, source="step")
-        if exam.language is not None:
-            reading = readings.get(str(state.sample_id))
-            found = research_marks(question, exam, sitting, keys[question.id], reading)
-            value = {
-                "conclusion": found["conclusion"],
-                "evidence": found["evidence"],
-                "road": ", ".join(found["road"]) or "no recorded steps",
-            }
-            return Score(value=value, answer=sitting.answer, metadata=found)
-        found = marks(question, exam, sitting, keys.get(question.id))
-        said = {"passed": "C", "not": "I"}["passed" if found["passed"] else "not"]
-        return Score(value=said, answer=sitting.answer, metadata=found)
-
-    return score
-
-
-def tools_exam(
-    exam: Exam,
+def sit(
     run: Path,
-    keys: Mapping[str, Any],
+    version: str,
     *,
+    questions: Sequence[Any],
+    mark: Callable[[Any, Sitting, str], dict[str, Any]],
+    summed: Callable[[Mapping[str, Mapping[str, Any]]], Mapping[str, Any]],
     hosts: Sequence[str] = HOSTS,
     only: Iterable[str] = (),
-    command: tuple[str, ...] = (),
+    ask: Asks | None = None,
     spent: Mapping[str, Spent] | None = None,
-    readings: Mapping[str, Mapping[str, str]] | None = None,
-) -> Task:
-    """Each question for each host in turn, one agent at a time; those that change the folder last,
-    since it is put back and its Host started again after each."""
-    chosen = set(only)
-    samples = [
-        Sample(
-            id=f"{question.id}-{host}",
-            input=question.scenario.sentence,
-            metadata={
-                "host": host,
-                "question": question.id,
-                "folder": str(sitting_folder(run, host, question.id)),
-            },
-        )
-        for question in sorted(exam.questions, key=lambda question: question.changes)
-        if not chosen or question.id in chosen
-        for host in hosts
-    ]
-    return Task(
-        dataset=samples,
-        solver=sat(command, max(q.limit for q in exam.questions)),
-        scorer=marked(exam, keys, spent or {}, readings or {}),
-        metrics=[] if exam.language is not None else None,
-    )
+) -> dict[str, Any]:
+    """Ask each question of each host in turn, one agent at a time, and mark it; those that change
+    the folder last, since it is put back and its Host started again after each. A question sat
+    already is marked and not asked, one that could not be asked or marked is named with its
+    reason, and a host that was rate limited is asked nothing more. The marks stand in the run's
+    `marks.json`, and beside them its `lap.json`."""
+    chosen, limited = set(only), set[str]()
+    rows: dict[str, dict[str, Any]] = {}
+    not_sat: dict[str, str] = {}
+    lap = []
+    for question in sorted(questions, key=lambda question: question.changes):
+        for host in hosts if not chosen or question.id in chosen else ():
+            name, folder = f"{question.id}-{host}", sitting_folder(run, host, question.id)
+            try:
+                if not (folder / "sitting.json").is_file():
+                    if ask is None:
+                        raise ValueError(f"tools_exam.not_sat: {folder}; name the runner that asks")
+                    if host not in limited and not ask(question.id, host):
+                        limited.add(host)
+                    if host in limited:
+                        raise RuntimeError(f"tools_exam.rate_limited: {host}; ask the rest later")
+                sitting = read_sitting(folder, spent)
+                rows[name] = mark(question, sitting, name)
+            except (ValueError, RuntimeError, LookupError) as error:
+                not_sat[name] = f"{type(error).__name__}: {error}"
+                continue
+            said = {"id": question.id, "host": host, "question": question.sentence}
+            steps = [asdict(step) | {"answer": step.answer[:4000]} for step in sitting.steps]
+            lap.append(said | {"answer": sitting.answer, "marks": rows[name], "steps": steps})
+    result = {
+        "version": version,
+        "sets": summed(rows),
+        "questions": rows,
+        "not_sat": not_sat,
+    }
+    for file, held in (("marks.json", result), (LAP, {"version": version, "questions": lap})):
+        (run / file).write_text(json.dumps(held, indent=1, ensure_ascii=False), encoding="utf-8")
+    return result
 
 
 def run_exam(
@@ -471,38 +445,24 @@ def run_exam(
     version: str,
     *,
     exam: Exam,
-    mlflow: str | None = None,
     keys: Mapping[str, Any] | None = None,
+    readings: Mapping[str, Mapping[str, str]] | None = None,
     **options: Any,
 ) -> dict[str, Any]:
-    """Sit or mark the exam, keep its marks in the run's `marks.json`, and send them to an MLflow
-    when one is named."""
+    """Sit or mark the tools' exam, or the research exam where it has a language."""
     if keys is None:
         if exam.language is not None:
             raise ValueError(f"tools_exam.unverified_keys: {run}")
         keys = json.loads((run / "keys.json").read_bytes())
-    task = tools_exam(exam, run, keys, **options)
-    name_mlflow(mlflow, version, partial(sets, exam))
-    (log,) = run_inspect_task(
-        task, run, log_dir=run / "inspect", model="none", max_samples=1, fail_on_error=False
-    )
-    rows = {
-        str(sample.id): next(iter(sample.scores.values())).metadata
-        for sample in log.samples or []
-        if sample.scores
-    }
-    result = {
-        "version": version,
-        "status": log.status,
-        "log": log.location,
-        "sets": sets(exam, rows),
-        "questions": rows,
-        "not_sat": sorted(str(s.id) for s in log.samples or [] if not s.scores),
-    }
-    (run / "marks.json").write_text(
-        json.dumps(result, indent=1, ensure_ascii=False), encoding="utf-8"
-    )
-    return result
+
+    def mark(question: Question, sitting: Sitting, name: str) -> dict[str, Any]:
+        if exam.language is None:
+            return marks(question, exam, sitting, keys.get(question.id))
+        reading = (readings or {}).get(name)
+        return research_marks(question, exam, sitting, keys[question.id], reading)
+
+    summed = partial(sets, exam)
+    return sit(run, version, questions=exam.questions, mark=mark, summed=summed, **options)
 
 
 def sets(exam: Exam, rows: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, float]]:

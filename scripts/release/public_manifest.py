@@ -102,6 +102,7 @@ RULES = [
             "config/agent-eval/**",
             "src/devtools/evaluation/function_questions.py",
             "third_party/code-analysis/**",
+            "third_party/mlflow/**",
             "scripts/document_indexes.py",
             "scripts/qa_retention.py",
             "probe/source_release/**",

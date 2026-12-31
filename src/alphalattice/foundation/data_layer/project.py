@@ -637,7 +637,7 @@ def _withdraw_deletion(con: Con, e: Row) -> None:
         "INSERT OR IGNORE INTO live_ref"
         " SELECT h.subject_id, 'workspace', h.workspace_id, max(h.seq)"
         " FROM event h JOIN artifact a ON a.artifact_id = h.subject_id AND a.body_state = 'present'"
-        " WHERE h.workspace_id = ? AND (h.type IN ('artifact.held', 'artifact.restored')"
+        " WHERE +h.workspace_id = ? AND (h.type IN ('artifact.held', 'artifact.restored')"
         " OR h.type = 'artifact.produced' AND json_extract(h.attrs, '$.held'))"
         " AND NOT EXISTS (SELECT 1 FROM event r WHERE r.type = 'artifact.released'"
         " AND r.subject_id = h.subject_id AND r.workspace_id = h.workspace_id AND r.seq > h.seq)"

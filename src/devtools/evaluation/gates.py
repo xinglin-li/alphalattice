@@ -1,11 +1,11 @@
-"""The native release gates as one Inspect AI task over the shared native leg.
+"""The native release gates over the shared native leg, both hosts at once.
 
-Each sample is a host. Its solver runs that host's one prepared native leg (the native runner's
-own start and wait, outside every Windows Job), and its scorer reads native-<host>,
-resource-budget, fault-walk and, for Claude Code with a previous release, upgrade-axis from that
-one leg by the release lane's own rules. The scenario person's questions, each recorded when it
-was asked, join the sample's transcript as events. No model is called here (Inspect's ``none``
-model): the hosts under test run their scenario's own models inside the leg.
+A host's one prepared native leg is run (the native runner's own start and wait, outside every
+Windows Job), and native-<host>, resource-budget, fault-walk and, for Claude Code with a previous
+release, upgrade-axis are read from that one leg by the release lane's own rules. What the runner
+said and the scenario person's questions, each recorded when it was asked, stand beside the
+verdicts in `gates.json`. No model is called here: the hosts under test run their scenario's own
+models inside the leg.
 
     python -m devtools.evaluation.gates --source SHA --run RUN [--previous 0.2.9] [--full]
 """
@@ -14,18 +14,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from inspect_ai import Task
-from inspect_ai.dataset import Sample
-from inspect_ai.log import transcript
-from inspect_ai.scorer import Score, accuracy, scorer
-from inspect_ai.solver import solver
-from inspect_ai.util import subprocess
-
-from devtools.evaluation.inspect_task import run_inspect_task
+from alphalattice.capabilities.domain_contracts import spawn
 from devtools.evaluation.leg_report import gate_verdicts
 from devtools.evaluation.scenario_person import EVENTS, asking
 
@@ -36,79 +31,66 @@ DEFAULT_PREVIOUS = "0.2.9"
 WAIT_SECONDS = 14_400
 
 
-@solver
-def native_leg(source: str, previous: str | None, smoke: bool, leg: tuple[str, ...] = ()) -> Any:
-    async def solve(state: Any, generate: Any) -> Any:
-        host, run = state.metadata["host"], state.metadata["run"]
-        command = list(leg or (sys.executable, "-m", LEG))  # the native runner, or a stand-in
-        start = [*command, "start", "--run", run, "--host", host]
-        start += ["--source", source, *(["--smoke"] if smoke else [])]
-        start += ["--previous", previous] if previous and host == "claude-code" else []
-        for argv in (start, [*command, "wait", "--run", run]):
-            done = await subprocess(argv, cwd=str(ROOT), timeout=WAIT_SECONDS)
-            said = dict(
-                step=argv[len(command)],
-                exit=done.returncode,
-                said=(done.stdout + done.stderr)[-800:],
-            )
-            transcript().info(said, source="native_leg")
-        for path in sorted(Path(run).joinpath("fresh").rglob(EVENTS)):
-            for line in path.read_text(encoding="utf-8").splitlines():
-                transcript().info(json.loads(line), source="scenario_person")
-        return state
-
-    return solve
+def _step(argv: Sequence[str]) -> dict[str, Any]:
+    done = spawn.run(
+        argv,
+        cwd=str(ROOT),
+        timeout=WAIT_SECONDS,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    return dict(exit=done.returncode, said=(done.stdout + done.stderr)[-800:])
 
 
-@scorer(metrics=[accuracy()])
-def gates(source: str) -> Any:
-    async def score(state: Any, target: Any) -> Score:
-        run = Path(state.metadata["run"])
-        if not (run / "leg.json").is_file():  # its start refused: every gate fails, by name
-            return Score(value="I", answer="native_leg.not_started", metadata=dict(verdicts={}))
-        verdicts = gate_verdicts(run, source)
-        evidence = dict(leg=str(run / "leg.json"), summary=str(run / "acceptance-summary.json"))
-        evidence["fault-walk"] = str(run / "fresh" / "fault-walk.json")  # a red names the walk
-        return Score(
-            value="C" if all(verdicts.values()) else "I",
-            answer=json.dumps(verdicts, sort_keys=True),
-            metadata=dict(verdicts=verdicts, evidence=evidence, asking=asking(run / "fresh")),
-        )
-
-    return score
+def _read(run: Path, source: str) -> dict[str, Any]:
+    """One host's gates, read from its leg; a leg whose start refused fails every one, by name."""
+    asked = [
+        json.loads(line)
+        for path in sorted((run / "fresh").rglob(EVENTS))
+        for line in path.read_text(encoding="utf-8").splitlines()
+    ]
+    if not (run / "leg.json").is_file():
+        return dict(asked=asked, verdicts={}, refused="native_leg.not_started")
+    evidence = dict(leg=str(run / "leg.json"), summary=str(run / "acceptance-summary.json"))
+    evidence["fault-walk"] = str(run / "fresh" / "fault-walk.json")  # a red names the walk
+    verdicts = gate_verdicts(run, source)
+    return dict(asked=asked, verdicts=verdicts, evidence=evidence, asking=asking(run / "fresh"))
 
 
-def release_gates(
+def run_gates(
     source: str,
     run: Path,
     previous: str | None = DEFAULT_PREVIOUS,
     smoke: bool = True,
-    leg: tuple[str, ...] = (),
-) -> Task:
-    samples = [
-        Sample(
-            id=host,
-            input=f"The native leg of {host}.",
-            metadata=dict(host=host, run=str(run / host)),
-        )
-        for host in HOSTS
-    ]
-    return Task(
-        dataset=samples, solver=native_leg(source, previous, smoke, leg), scorer=gates(source)
-    )
-
-
-def run_gates(source: str, run: Path, **options: Any) -> dict[str, Any]:
-    """Run both hosts' legs at once and return each gate's verdict and evidence."""
-    (log,) = run_inspect_task(
-        release_gates(source, run, **options), run, log_dir=run / "inspect", model="none"
-    )
-    found = {
-        str(sample.id): next(iter((sample.scores or {}).values())).metadata
-        for sample in log.samples or []
-        if sample.scores
-    }
-    result = dict(status=log.status, source=source, log=log.location, hosts=found)
+    leg: Sequence[str] = (),
+) -> dict[str, Any]:
+    """Run both hosts' legs at once, each started and then each waited for, and return each
+    gate's verdict and evidence. A host whose leg broke off is named with its error, beside what
+    the other's gave."""
+    command = [*(leg or (sys.executable, "-m", LEG))]  # the native runner, or a stand-in
+    said: dict[str, list[dict[str, Any]]] = {host: [] for host in HOSTS}
+    hosts, broken = {}, {}
+    for step in ("start", "wait", "read"):
+        for host in HOSTS:
+            place = run / host
+            argv = [*command, step, "--run", str(place)]
+            if step == "start":
+                argv += ["--host", host, "--source", source, *(["--smoke"] if smoke else [])]
+                argv += ["--previous", previous] if previous and host == "claude-code" else []
+            if host in broken:
+                continue
+            try:
+                if step == "read":
+                    hosts[host] = _read(place, source) | dict(native_leg=said[host])
+                else:
+                    said[host].append(dict(step=step) | _step(argv))
+            except (OSError, ValueError, LookupError, subprocess.SubprocessError) as error:
+                broken[host] = f"{step}: {type(error).__name__}: {error}"
+    status = "error" if broken else "success"
+    result = dict(status=status, source=source, hosts=hosts, broken=broken)
+    run.mkdir(parents=True, exist_ok=True)
     (run / "gates.json").write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
     return result
 

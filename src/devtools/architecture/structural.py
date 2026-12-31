@@ -4327,9 +4327,8 @@ def content_store_absence_violations(sources: Mapping[str, str]) -> tuple[str, .
 
 
 def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str, int, str]]:
-    """Evaluation imports past its forms, stdlib, YAML, Inspect AI (the release gates' runner,
-    adopted 2026-11-09), the
-    kernel's files owner, the observation digest's pure aggregation seam, the product's process-tree
+    """Evaluation imports past its forms, stdlib, YAML, the kernel's files owner, the
+    observation digest's pure aggregation seam, the product's process-tree
     owner (`spawn` from the domain contracts, which reaps a child's whole tree), the digest door's
     change digest (`change_xxh3_128_hex`), the open-file integrity check (`whole_digest`), the
     CLI's own search of an answer for its offers (`found_offers`), and the `module:name` entry.
@@ -4375,7 +4374,7 @@ def evaluation_imports(sources: Mapping[str, str], entry: str) -> list[tuple[str
                 if not allowed:
                     names = [node.module or ""]
             for imported in names:
-                libraries = {"yaml", "inspect_ai"}
+                libraries = {"yaml"}
                 if not (
                     imported.split(".")[0] in sys.stdlib_module_names | libraries
                     or imported.startswith("devtools.evaluation.")

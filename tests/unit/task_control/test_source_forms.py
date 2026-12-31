@@ -25,6 +25,7 @@ DAYS = pd.DatetimeIndex(["2026-08-03", "2026-08-04", "2026-08-05"])
 XNYS = SimpleNamespace(
     name="XNYS",
     tz=ZoneInfo("America/New_York"),
+    weekmask="1111100",
     closes=pd.Series(DAYS.tz_localize("UTC") + pd.Timedelta(hours=20), index=DAYS),
 )
 SOURCE = {
