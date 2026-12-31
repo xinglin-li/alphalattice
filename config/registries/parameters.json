@@ -14597,7 +14597,7 @@
 "count": 1,
 "description": "The default number of fused hits the lexical and vector channels are combined into, the top of the ranking."
 },
-"src/alphalattice/foundation/data_layer/knowledge.py::retrieve::20": {
+"src/alphalattice/foundation/data_layer/knowledge.py::admit_query::20": {
 "class": "LIMIT",
 "count": 1,
 "description": "The largest result limit a knowledge retrieval accepts, with any higher limit refused as invalid."
@@ -14612,7 +14612,7 @@
 "count": 1,
 "description": "The candidate count per channel and the result cap a retrieval uses when no precise depth is named."
 },
-"src/alphalattice/foundation/data_layer/knowledge.py::retrieve::512": {
+"src/alphalattice/foundation/data_layer/knowledge.py::admit_query::512": {
 "class": "LIMIT",
 "count": 1,
 "description": "The longest query, in characters, a knowledge retrieval accepts before it refuses the query as invalid."

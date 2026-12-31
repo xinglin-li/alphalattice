@@ -7,6 +7,7 @@ import json
 import time
 from contextlib import closing
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -17,6 +18,7 @@ from alphalattice.foundation.data_layer import (
     history,
     lessons,
     reading,
+    recall,
 )
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
 
@@ -310,6 +312,14 @@ def test_a_lesson_is_recorded_weighed_and_opened_by_its_commands(tmp_path, monke
     history.open_history("w1", "one", folder, tmp_path / "data")
     try:
         said = [MERGER | {"lesson": f"{n} was said."} for n in range(4)]
+        ask = SimpleNamespace(experience_query=FIRST, experience_workspace=None)
+        ask.experience_known_at = ask.experience_limit = None
+        with monkeypatch.context() as patch:  # a pack that cannot be read is not reached
+            patch.setattr(recall, "recall", Mock(side_effect=AssertionError("a search began")))
+            untried = experience_read.recall_experience(ask)
+            ask.experience_query = " "
+            blank = experience_read.recall_experience(ask)
+            ask.experience_query = FIRST
         first = record("g1", MERGER | both, *said)
         second = record("g2", MERGER | both | {"lesson": AGAIN}, "The sun rose.")
         one, unlike = second.lessons
@@ -331,9 +341,14 @@ def test_a_lesson_is_recorded_weighed_and_opened_by_its_commands(tmp_path, monke
         history.record("goal.closed", ("goal", "g3"), {"state": "done", "outcome": "ACHIEVED"})
         after = brief("g2")
         elsewhere = weigh(False, **fails, lesson_found="holds")
+        ask.experience_known_at = "2020-01-01T00:00:00+00:00"
+        before = experience_read.recall_experience(ask)
     finally:
         history.close_history()
-
+    assert (untried["hits"], untried["vector_half"]) == ([], None), "no model is asked for"
+    assert blank["failure_code"] == "experience.recall_query_invalid"
+    assert before["detail"] == untried["detail"], "as known then"
+    assert str(untried["detail"]).startswith("Nothing has been tried here yet")
     assert first.detail is None and "experience weigh" in str(second.detail)
     assert (near["lesson"], near["state"]) == (FIRST, "unverified")
     assert [e["lesson"] for e in one["earlier"][1:]] == ["3 was said.", "2 was said."]

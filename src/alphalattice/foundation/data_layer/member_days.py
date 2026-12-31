@@ -80,18 +80,23 @@ def member_asked(
     return MemberAsked(first.index, days, first.span, basis=first.basis, by_share=by_share)
 
 
+_LISTS: Final = frozenset(one.value for one in UniverseIndex)
+
+
 def _offered(index: str | None) -> str:
     """The list a line offered to be run names: one that is registered, never a statement's text."""
-    return index if index in {one.value for one in UniverseIndex} else FILED
+    return index if index in _LISTS else FILED
 
 
-def line_of(index: str | None, days: Iterable[date]) -> str:
-    """The command that writes a list on each of these days to a file."""
+def line_of(index: str | None, days: Iterable[date], *, known: bool = False) -> str:
+    """The command that writes a list on each of these days to a file: as filed of the day, or as
+    it was `known` by its close."""
+    basis = f" AND basis = '{_KNOWN}'" if known else ""
     said = ", ".join(f"'{day}'" for day in days)
     return (
         'alphalattice data take "SELECT day, symbol, name, filed_shares, filed_value_usd,'
         " filed_usd_per_share, filed_on, public_on FROM member"
-        f" WHERE list = '{_offered(index)}' AND day IN ({said}) ORDER BY day, symbol\""
+        f" WHERE list = '{_offered(index)}' AND day IN ({said}){basis} ORDER BY day, symbol\""
     )
 
 
@@ -113,12 +118,24 @@ def _refused(
     beside: bool = False,
 ) -> DataError:
     """The refusal of a form no days can be read from, with the line for the days it speaks of:
-    those it pins or names, or each quarter's end between the two it names."""
+    those it pins or names, or each quarter's end between the two it names. No line is offered
+    where the statement does not say of which basis its list is."""
     pinned = {day for one in reads for day in (_pinned(one).get("days") or ())}
     spoken = pinned or {day for one in nodes if (day := _literal_day(one)) is not None}
     if not pinned and len(spoken) == 2:
         spoken = {*_quarter_ends(min(spoken), max(spoken))} or spoken
-    index = next((name for one in reads if (name := _pinned(one).get("index"))), None)
+    said = [_text(one) for one in nodes]  # also what a join's own condition compares with
+    index = next((text for text in said if text in _LISTS), None)
+    known = _KNOWN in said
+    if (known and _OBSERVED in said) or (
+        not known and any(_pinned(one)["basis"] is None for one in reads)
+    ):
+        return DataError(
+            "a past day's list is as filed of the day or as it was known by its close, and this"
+            " statement leaves open which. Ask for one: basis = 'observed' or basis = 'known'",
+            code="experience.sql_refused",
+        )
+    line = line_of(index, sorted(spoken or _AN_EXAMPLE)[:_LINE_DAYS], known=known)
     why = (
         "a past day's list is read alone: its symbols are that day's, and prices stand under"
         " today's"
@@ -126,8 +143,8 @@ def _refused(
         else "a past day's list is read by its days, each named"
     )
     return DataError(
-        f"{why}. `{line_of(index, sorted(spoken or _AN_EXAMPLE)[:_LINE_DAYS])}` writes it to a"
-        " file. day BETWEEN two dates, with the column `change`, tells who joined or left",
+        f"{why}. `{line}` writes it to a file. day BETWEEN two dates, with the column"
+        " `change`, tells who joined or left",
         code="experience.sql_refused",
     )
 

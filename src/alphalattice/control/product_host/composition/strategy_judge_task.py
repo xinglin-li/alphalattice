@@ -32,7 +32,11 @@ from alphalattice.control.product_host.composition.data_question import (
     names_told,
 )
 from alphalattice.control.product_host.composition.local_web_query import named
-from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.plain_refusals import (
+    NO_LIST_YET,
+    no_list_yet,
+    refused,
+)
 from alphalattice.control.product_host.composition.research_workspace import (
     read_research_workspace_manifest,
 )
@@ -1039,6 +1043,8 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         code = public_failure(error, "strategy_judge.refused")
         if code in _SAID_WHOLE:
             return refused(code) | {"detail": worded(code)}
+        if code == NO_LIST_YET:
+            return no_list_yet(workspace)
         if code in operations.judge_task.waits_for_years:  # its own list reads them to be entered
             return refused(code) | operations.years_behind.way_on()
         return refused(code) | {"detail": error.failure.message}

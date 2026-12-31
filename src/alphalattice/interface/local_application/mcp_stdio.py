@@ -110,6 +110,7 @@ from .failure_codes import (
     LocalResearchClientError,
     client_recovery_fields,
     host_contact_error,
+    unforeseen_refusal,
 )
 from .host_lookup import (
     LATE_HOST_PROBE_SECONDS,
@@ -2396,37 +2397,34 @@ def _server(
                         sent.cancel()
 
                 progress = report
-        try:
-            with host_contact_lifetime() as disconnect:
+        with host_contact_lifetime() as disconnect:
 
-                def stop_contact() -> None:
-                    nonlocal active
-                    active = False
-                    disconnect()
+            def stop_contact() -> None:
+                nonlocal active
+                active = False
+                disconnect()
 
-                try:
-                    reply = await grant.run(
-                        _request,
-                        named,
-                        bind,
-                        document,
-                        control=control,
-                        disconnect=stop_contact,
-                        deadline=deadline,
-                        progress=progress,
-                        approval_task_id=(
-                            arguments.get("task_id") if name == "resolve_data_issue" else None
-                        ),
-                        served=served,
-                        tool=(name, arguments),
-                        sender=member_session(client(context), context.meta, arguments),
-                    )
-                finally:
-                    active = False
-            reply = reply._replace(answer={**reply.answer, **opened})
-            return await result(reply, _head(name, document), control=control)
-        except Exception as error:
-            raise MCPError(types.INTERNAL_ERROR, "Unable to read the workspace") from error
+            try:
+                reply = await grant.run(
+                    _request,
+                    named,
+                    bind,
+                    document,
+                    control=control,
+                    disconnect=stop_contact,
+                    deadline=deadline,
+                    progress=progress,
+                    approval_task_id=(
+                        arguments.get("task_id") if name == "resolve_data_issue" else None
+                    ),
+                    served=served,
+                    tool=(name, arguments),
+                    sender=member_session(client(context), context.meta, arguments),
+                )
+            finally:
+                active = False
+        reply = reply._replace(answer={**reply.answer, **opened})
+        return await result(reply, _head(name, document), control=control)
 
     async def observed_tool(
         context: ServerRequestContext, params: types.CallToolRequestParams
@@ -2453,6 +2451,8 @@ def _server(
             await grant.run(_record_tool_refusal, name, named, bind, served=served, control=True)
             # A client need not give its model a protocol's error: what mends the call is a result.
             return _tool_result(_OwnerReply(_form_answer(name, error)), resources, name=name)
+        except Exception as error:  # what no owner foresaw still tells its kind and its remedy
+            return _tool_result(_OwnerReply(unforeseen_refusal(error)), resources, name=name)
         finally:
             HOST_STARTER.reset(starter)
             MCP_TOOL.reset(observed)

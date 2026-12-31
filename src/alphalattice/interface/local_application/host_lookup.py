@@ -53,7 +53,7 @@ from alphalattice.interface.local_application.thin_cli import (
     connect_current_host,
 )
 from alphalattice.kernel import storage
-from alphalattice.kernel.config import agent_app
+from alphalattice.kernel.config import agent_app, data_root
 from alphalattice.kernel.files import path_spelling, resolved_path
 
 LATE_HOST_PROBE_SECONDS: Final = 3.0
@@ -289,47 +289,84 @@ def one_start(project: Path) -> Iterator[None]:
 
 
 def _alone(key: str) -> Callable[[], object]:
-    """Take the one place where a project's starts meet, and what gives it back. It is the
-    system's own, by the project alone: no caller's environment, temporary folder or data root
-    moves it, and it ends with the process that holds it.
+    """Take the one place where a project's starts meet, and what gives it back.
 
-    On Windows it is a name in the system, since the folders of an app from its store are not
-    those of a terminal; elsewhere a lock in a folder of this user's.
+    It spares a second start its work and judges nothing: the workspace has one writer, whom the
+    second finds. So where the system refuses a place, as an app's sandbox may, the start goes on
+    to the next, and with none it goes on alone.
 
     Raises:
         BlockingIOError: Another start has it.
     """
+    return _unless_refused(in_the_system, key) or _unless_refused(in_the_data_root, key) or _nothing
+
+
+def _unless_refused(
+    place: Callable[[str], Callable[[], object]], key: str
+) -> Callable[[], object] | None:
+    try:
+        return place(key)
+    except BlockingIOError:
+        raise
+    except OSError:
+        return None
+
+
+def _nothing() -> None:
+    """What a start that no place holds gives back."""
+
+
+def in_the_system(key: str) -> Callable[[], object]:
+    """The system's own place, by the project alone: no caller's environment, temporary folder or
+    data root moves it, and it ends with the process that holds it.
+
+    On Windows it is a name in the system, since the folders of an app from its store are not
+    those of a terminal; elsewhere a lock in a folder of this user's."""
     if sys.platform == "win32":
         kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CreateMutexW.restype = kernel32.OpenMutexW.restype = ctypes.c_void_p
         kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-        held = kernel32.CreateMutexW(None, False, f"Global\\alphalattice-start-{key}")
+        name = f"Global\\alphalattice-start-{key}"
+        held = kernel32.CreateMutexW(None, False, name)
         found = ctypes.get_last_error()
         if held and found != _EXISTS:
             return partial(kernel32.CloseHandle, held)
-        if held:
-            kernel32.CloseHandle(held)
-        elif found != _ANOTHER_USERS:
+        # A refusal alone does not say whether another start has the name or none may make it.
+        held = held or kernel32.OpenMutexW(_SYNCHRONIZE, False, name)
+        if not held:
             raise ctypes.WinError(found)
+        kernel32.CloseHandle(held)
         raise BlockingIOError(EAGAIN, "another start has it", key)
     folder = Path(f"/tmp/alphalattice-starts-{os.getuid()}")
     folder.mkdir(mode=0o700, exist_ok=True)
     if (own := folder.lstat()).st_uid != os.getuid() or not stat.S_ISDIR(own.st_mode):
         raise PermissionError(EACCES, "another user holds this folder", str(folder))
-    handle = (folder / f"{key}.lock").open("a+b", buffering=0)
+    return _locked(folder / f"{key}.lock")
+
+
+def in_the_data_root(key: str) -> Callable[[], object]:
+    """Beside the Host's own lease, where the Host this start is for has to write."""
+    place = storage.host_lease_path(data_root()).with_name(f"start-{key}.lock")
+    place.parent.mkdir(parents=True, exist_ok=True)
+    return _locked(place)
+
+
+def _locked(path: Path) -> Callable[[], object]:
+    handle = path.open("a+b", buffering=0)
     try:
         storage.lock_byte(handle)
     except OSError as error:
         handle.close()
-        if error.errno not in {EACCES, EAGAIN}:
+        if error.errno != (EACCES if sys.platform == "win32" else EAGAIN):
             raise
-        raise BlockingIOError(EAGAIN, "another start has it", key) from error
+        raise BlockingIOError(EAGAIN, "another start has it", str(path)) from error
     return handle.close
 
 
 _EXISTS: Final = 183
-_ANOTHER_USERS: Final = 5
-"""What Windows says of a name another start holds: this user's, or another's."""
+"""What Windows says of a name another start holds."""
+_SYNCHRONIZE: Final = 0x100000
+"""The least right to a name: enough to tell that it stands."""
 _BESIDE_ANOTHER_START: Final = 0.1
 """The seconds between two looks at whether another start of the project ended."""
 

@@ -1169,6 +1169,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "Compares settled results with each running strategy's history, gives the first "
         "threshold crossing and estimated start separately, and lists a named strategy's "
         "daily results.",
+        "strategy_package_id",
         effect="reads",
     ),
     "STRATEGY_LIMITS": Command(

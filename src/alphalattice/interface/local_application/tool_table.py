@@ -195,7 +195,8 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "type": "string",
         "description": (
             "A table kept here by name, a SELECT over the views of `data show` "
-            "with `symbol` and `day`, or the full path of a CSV or Parquet file."
+            "with `symbol` and `day`, or a CSV or Parquet file, by its name in "
+            "the folder you are in or its full path."
         ),
     },
     "steps": {

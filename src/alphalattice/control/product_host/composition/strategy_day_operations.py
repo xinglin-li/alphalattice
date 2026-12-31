@@ -7,7 +7,11 @@ from threading import Lock
 from typing import TYPE_CHECKING, Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.plain_refusals import (
+    NO_LIST_YET,
+    no_list_yet,
+    refused,
+)
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
@@ -48,6 +52,8 @@ def route(call: WorkspaceOperationCall[PortfolioResearchOperations]) -> dict[str
             )
     except DataError as error:
         code = public_failure(error, "strategy_days.export_failed")
+        if code == NO_LIST_YET:
+            return no_list_yet(workspace)
         return refused(code) | {"detail": error.failure.message}
 
 

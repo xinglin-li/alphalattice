@@ -2830,7 +2830,7 @@
       "location": "workspace-file",
       "bytes": 1,
       "writers": [
-        "local_application.host_lookup:_alone",
+        "local_application.host_lookup:_locked",
         "workspace_runtime.lock:WorkspaceLock",
         "workspace_runtime.writer_lease:WorkspaceWriterLease"
       ],

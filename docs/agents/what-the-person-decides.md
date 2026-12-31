@@ -87,7 +87,7 @@ prepared offer exceeds.
 
 Give the person the launch link once the Host serves, and it alone: the
 `/launch?key=` link on serve's `Portfolio Research workspace:` line or `workbench.launch_url`.
-On a Host already serving, run `alphalattice --workspace <workspace> workbench link`.
+On a Host already serving, run `alphalattice --workspace "<workspace>" workbench link`.
 
 Cite product answers for research figures. Give the verdict, tries and judged dates with every
 strategy return. Until the file is judged, give no return for it. Complete a goal with actual

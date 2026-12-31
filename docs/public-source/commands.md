@@ -2008,7 +2008,7 @@ Answers a question over one share, a few or the whole list in steps: fetches the
 - Required `<id>`.
 - Optional `--keep-always`, `--save-as`, `--steps`.
   - `--keep-always` — With --save-as, keep the saved table indefinitely instead of seven days.
-  - `<id>` — A table kept here by name, a SELECT over the views of `data show` with `symbol` and `day`, or the full path of a CSV or Parquet file.
+  - `<id>` — A table kept here by name, a SELECT over the views of `data show` with `symbol` and `day`, or a CSV or Parquet file, by its name in the folder you are in or its full path.
   - `--save-as` — The name to keep the table under, for a later question to begin from.
   - `--steps` — Steps in order, each by its `do`: transform, describe, check, sort, regress or test; positions or curve only first.
 
@@ -2629,8 +2629,8 @@ Shows how each running strategy compares with its history and when the warning t
 
 Compares settled results with each running strategy's history, gives the first threshold crossing and estimated start separately, and lists a named strategy's daily results.
 
-- Optional `--package`.
-  - `--package` — The installed strategy package, by its id.
+- Optional `<id>`.
+  - `<id>` — A strategy at work, by its name, its file such as `strategies/mine.py`, or its id.
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.

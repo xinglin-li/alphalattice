@@ -273,7 +273,8 @@
  "strategy_judge.claim_days_turned": {"detail": "The days its figure is over end before they begin: `first` comes before `last`.", "next_action": "CHECK_THE_DAYS_OF_ITS_FIGURE"},
  "strategy_judge.entry_needed": {"message_id": "strategy_judge.entry_needed", "detail": "strategy_judge.entry_needed"},
  "strategy_judge.file_ambiguous": {"detail": "Both workspace folders have this name. Give one of the full names in files.", "next_action": "NAME_ONE_FILE"},
- "strategy_watch.not_at_work": {"detail": "No strategy of this name is at work.", "next_action": "READ_THE_STRATEGIES_AT_WORK"},
+ "strategy_watch.not_at_work": {"detail": "No strategy of this name is at work.", "next_action": "READ_THE_STRATEGIES_AT_WORK", "next_requests": {"at_work": {"operation": "STRATEGY_WATCH"}}},
+ "strategy_watch.file_not_at_work": {"message_id": "strategy_watch.file_not_at_work", "detail": "strategy_watch.file_not_at_work", "next_action": "PUT_THE_FILE_TO_WORK"},
  "strategy_watch.history_missing": {"detail": "The history this strategy was put to work on is no longer in the workspace.", "next_action": "RUN_THE_STRATEGY_BOOK_AGAIN_AND_PUT_IT_TO_WORK"},
  "strategy_watch.history_too_short": {"detail": "The history before this strategy went to work is shorter than a year, too short to say what is usual for it.", "next_action": "PUT_IT_TO_WORK_FROM_A_LONGER_HISTORY"},
  "strategy_watch.history_has_no_excess": {"detail": "Before it went to work this strategy earned exactly what it is measured against, so there is nothing to compare.", "next_action": "NONE"},
@@ -338,7 +339,7 @@
  "alternative_evidence.sec_search_form_changed": {"detail": "The SEC's search answered in a form this version does not know, so nothing of it was used or kept. The SEC's own search page still answers a person.", "next_action": "SEARCH_ON_THE_SEC_PAGE"},
  "alternative_evidence.sec_search_incomplete": {"detail": "The SEC's search said its own answer was incomplete, so it was not used. Ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
  "alternative_evidence.sec_header_invalid": {"detail": "A filing's own header does not say when the SEC accepted it. Ask the same question again.", "next_action": "ASK_THE_SAME_QUESTION_AGAIN"},
- "strategy_days.workspace_not_prepared": {"detail": "The workspace is not prepared yet.", "next_action": "PREPARE_THE_WORKSPACE"},
+ "strategy_days.workspace_not_prepared": {"detail": "This works on a list of companies with its years of prices, and none is prepared here. A first use brings one: run `next_commands.bring_a_list` once the person agrees to the download. In 0.3.3's measured runs on the Nasdaq-100 a whole first use took 10 to 17 minutes, and the prices are one part of it. To go on without a list, save the daily returns your own code worked out as a CSV file, a day and that day's return in each row, and test them with `next_commands.or_test_your_own_returns`.", "next_action": "BRING_A_LIST_OR_TEST_YOUR_OWN_RETURNS"},
  "strategy_days.factors_not_built": {"detail": "There are no factor values here that this release can read: an earlier release worked them out, or none are worked out yet. Update the data, which works them out, then send the same line again.", "next_action": "PLAN_THE_DATA_UPDATE", "next_requests": {"plan": {"operation": "DATA_UPDATE_PLAN"}}},
  "strategy_days.not_a_closed_session": {"detail": "A strategy's day is a session that has closed.", "next_action": "NAME_A_CLOSED_SESSION"},
  "strategy_days.no_factor_values": {"detail": "The workspace holds no factor values on that day.", "next_action": "START_THE_SPAN_LATER"},
@@ -1780,6 +1781,8 @@
  "goal.closure.report_unavailable": {"message_id": "goal.closure.report_unavailable", "detail": "goal.closure.report_unavailable", "next_action": "SEND_THE_REPAIR_IT_OFFERS", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
  "goal.search_rests_on_required": {"message_id": "goal.search_rests_on_required", "detail": "goal.search_rests_on_required", "next_action": "NAME_THE_TRY_OR_NONE", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
  "goal.search_rests_on_unknown": {"message_id": "goal.search_rests_on_unknown", "detail": "goal.search_rests_on_unknown", "next_action": "NAME_THE_TRY_OR_NONE", "next_requests": {"goals": {"operation": "GOAL_LIST"}}},
+ "local_client.system_refused": {"message_id": "local_client.system_refused", "detail": "The operating system refused a step of this call. It says: {told}. If the app runs commands in a sandbox, let AlphaLattice write to its data folder in the sandbox's settings, or set ALPHALATTICE_DATA_ROOT to a folder it may write to. Then send the call again.", "next_action": "LET_THE_PROGRAM_WRITE_THERE_OR_NAME_ANOTHER_FOLDER"},
+ "local_client.unforeseen_failure": {"message_id": "local_client.unforeseen_failure", "detail": "The call ended on an error that AlphaLattice did not expect. It is {subject}. Send it once more. If it ends the same way, report this code to AlphaLattice with what was asked.", "next_action": "SEND_ONCE_MORE_THEN_REPORT_THE_CODE"},
  "local_client.question_task_runs": {"message_id": "local_client.question_task_runs", "detail": "local_client.question_task_runs", "next_action": "WAIT_FOR_THE_TASK_THEN_SEND_AGAIN"},
  "local_client.workspace_outside_project": {
   "message_id": "local_client.workspace_outside_project.detail",
@@ -3188,7 +3191,7 @@
   "next_action": "WIDEN_THE_CONDITIONS"
  },
  "table.file_missing": {
-  "detail": "No file stands at `asked`. Give its full path, from the drive or the root.",
+  "detail": "No file stands at `asked`. A name alone is read from the folder the call was made in; give the full path of a file that stands elsewhere.",
   "next_action": "GIVE_THE_FILES_FULL_PATH"
  },
  "table.file_unreadable": {
@@ -3356,7 +3359,7 @@
   "next_action": "KEEP_ONE_ROW_A_SHARE_A_DAY"
  },
  "table.source_unreadable": {
-  "detail": "`rows_from` is a kept table's name, one SELECT, or the full path of a file that ends in .csv or .parquet; `asked` is none of them.",
+  "detail": "`rows_from` is a kept table's name, one SELECT, or a file that ends in .csv or .parquet; `asked` is none of them.",
   "next_action": "GIVE_A_NAME_A_SELECT_OR_A_FILE"
  },
  "table.step_lacks": {
@@ -3380,7 +3383,7 @@
   "next_action": "SELECT_MORE_DAYS"
  },
  "table.unknown": {
-  "detail": "No table here is called `asked`; `tables` lists those kept, the newest first. To begin from the data, give a SELECT or the full path of a CSV or Parquet file.",
+  "detail": "No table here is called `asked`; `tables` lists those kept, the newest first. To begin from the data, give a SELECT or a CSV or Parquet file.",
   "next_action": "NAME_A_KEPT_TABLE_OR_GIVE_A_SELECT"
  },
  "analysis.market_comparison_unavailable": {

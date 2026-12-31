@@ -20,6 +20,8 @@ _FORM: Final = re.compile(
 )
 _NAMES: Final = ("names", "pair")
 """The fields of a request that hold names."""
+_SOURCE: Final = "rows_from"
+"""The field of a request that holds one file, a kept table's name or a statement."""
 
 
 class OwnFile(NamedTuple):
@@ -47,17 +49,25 @@ def with_whole_paths(document: Mapping[str, Any], folder: Path) -> dict[str, Any
     """A request whose files stand by their whole paths, as its caller's folder has them: the Host
     that reads them stands in another."""
 
-    def whole(name: Any) -> Any:
+    def placed(name: Any) -> tuple[Path, str] | None:
         if not isinstance(name, str) or (own := own_file(name)) is None:
-            return name
-        return ":".join((str(folder / own.path.expanduser()), *own.parts))
+            return None
+        path = folder / own.path.expanduser()
+        return path, ":".join((str(path), *own.parts))
 
-    return {
+    def whole(name: Any) -> Any:
+        return name if (at := placed(name)) is None else at[1]
+
+    sent = {
         field: [whole(name) for name in value]
         if field in _NAMES and isinstance(value, list | tuple)
         else value
         for field, value in document.items()
     }
+    # A statement may end as a file's name does, so only a file that stands there is taken for one.
+    if (source := placed(sent.get(_SOURCE))) is not None and source[0].is_file():
+        sent[_SOURCE] = source[1]
+    return sent
 
 
 __all__ = ["READ", "OwnFile", "own_file", "with_whole_paths"]

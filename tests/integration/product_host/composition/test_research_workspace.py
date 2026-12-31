@@ -4,14 +4,21 @@ over (research_workspace, host_lookup)."""
 from __future__ import annotations
 
 import argparse
+import asyncio
+import ctypes
 import errno
 import json
+import os
 import shutil
+import sys
 import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 from threading import Event, Thread
+from unittest.mock import Mock
 
 import pytest
+from mcp import Client
 
 from alphalattice.capabilities.domain_contracts import project_layout
 from alphalattice.capabilities.domain_contracts.project_layout import (
@@ -27,9 +34,9 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME as MANIFEST,
 )
 from alphalattice.control.product_host import serving
-from alphalattice.control.product_host.composition import research_workspace
+from alphalattice.control.product_host.composition import entry, research_workspace
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
-from alphalattice.interface.local_application import host_lookup, mcp_stdio
+from alphalattice.interface.local_application import host_lookup, mcp_stdio, thin_cli
 from alphalattice.interface.local_application.cli_contract import LocalResearchClientError
 from alphalattice.interface.local_application.goals import first_use_here
 from alphalattice.interface.local_application.host_lookup import (
@@ -41,6 +48,7 @@ from alphalattice.interface.local_application.host_lookup import (
 )
 from alphalattice.kernel import files
 from alphalattice.kernel.config import Change, data_root, port, process_override
+from alphalattice.kernel.execution import execution_port
 from tests.portfolio_strategy_lab import local_web_support
 from tests.portfolio_strategy_lab.local_web_support import _resolved, _Resolver
 
@@ -264,6 +272,86 @@ def test_two_starts_meet_whatever_folders_their_callers_chose(tmp_path, monkeypa
             beside.__enter__()
 
 
+@pytest.mark.proves("product_host.a_start_the_system_refuses_a_lock_goes_on")
+@pytest.mark.parametrize("refused", [1, 2], ids=["the system's", "the data root's too"])
+def test_a_start_goes_on_where_the_system_refuses_its_lock(tmp_path, monkeypatch, refused):
+    """An app's sandbox may close the system's place: starts then meet in the data root, and with
+    that closed too each goes on, since the workspace's one writer judges them."""
+
+    def closed(_key):
+        raise PermissionError(errno.EPERM, "Operation not permitted")
+
+    monkeypatch.setattr(host_lookup, "HOST_READY_SECONDS", 0.0)
+    for place in ("in_the_system", "in_the_data_root")[:refused]:
+        monkeypatch.setattr(host_lookup, place, closed)
+    with one_start(tmp_path):
+        beside = one_start(tmp_path)
+        if refused == 2:
+            with beside:
+                return
+        with pytest.raises(LocalResearchClientError, match="host_handover_pending"):
+            beside.__enter__()
+    with one_start(tmp_path):
+        assert [*(data_root() / "machine").glob("start-*.lock")]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a name in the system is Windows's own")
+@pytest.mark.proves("product_host.a_start_the_system_refuses_a_lock_goes_on")
+@pytest.mark.parametrize("rights", ["", "(A;;0x100000;;;WD)"], ids=["nobody may open it", "held"])
+def test_windows_tells_a_refused_name_from_one_another_start_holds(tmp_path, rights):
+    """Both answer a start's own try with the same refusal; one that stands can be opened."""
+    api, name = ctypes.WinDLL("kernel32"), f"Global\\alphalattice-start-{tmp_path.name}"
+    api.CreateMutexW.restype = ctypes.c_void_p
+    given, described = ctypes.c_void_p(), ctypes.WinDLL("advapi32")
+    described.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+        f"D:{rights}", 1, ctypes.byref(given), None
+    )
+    security = (ctypes.c_void_p * 3)(24, given.value, 0)
+    held = api.CreateMutexW(security, False, name)
+    assert held
+    try:
+        with pytest.raises(BlockingIOError if rights else PermissionError):
+            host_lookup.in_the_system(tmp_path.name)
+    finally:
+        api.CloseHandle(ctypes.c_void_p(held))
+
+
+@pytest.mark.proves("product_host.a_start_the_system_refuses_a_lock_goes_on")
+@pytest.mark.parametrize("own", [True, False], ids=["the data root's", "another's"])
+@pytest.mark.parametrize("by", ["tool", "line"])
+def test_what_the_system_refused_is_told_and_what_lets_it(tmp_path, monkeypatch, capsys, by, own):
+    """A client words an error that leaves the server only "Internal server error". A path is told
+    in the folders of AlphaLattice's own and of the work; any other, like the error's own prose,
+    stays in the local log."""
+    private = Path.home() / "private-notes"
+    at = data_root().resolve() / "machine" if own else private
+    closed = PermissionError(errno.EPERM, "prose of its own", str(at))
+    failing = Mock(side_effect=closed)
+    monkeypatch.chdir(tmp_path)
+    if by == "line":
+        monkeypatch.setattr(thin_cli, "invoke", failing)
+        assert entry._run(["data", "ask", "SELECT 1"], example=False, thin=True) == 2
+        told = json.loads(capsys.readouterr().out)
+    else:
+        monkeypatch.setattr(mcp_stdio, "opened_by_a_question", failing)
+        work = execution_port().open_threads("mcp-stdio-reads", workers=2)
+        kept = mcp_stdio._Resources(tmp_path)
+        grant = mcp_stdio.ConnectionGrant(work)
+        server = mcp_stdio._server(None, lambda _: nullcontext(), "", kept, grant)
+
+        async def asks():
+            async with Client(server) as app:
+                return await app.call_tool("data_ask", {"experience_statement": "SELECT 1"})
+
+        told = json.loads(asyncio.run(asks()).content[0].text)
+        work.close()
+    code, kind, _digest = told["failure_code"].split(":")
+    assert (code, kind) == ("local_client.system_refused", "PermissionError")
+    assert os.strerror(errno.EPERM) + (f": {at}." if own else ". ") in told["detail"]
+    assert "ALPHALATTICE_DATA_ROOT" in told["detail"]
+    assert "prose" not in json.dumps(told) and private.name not in json.dumps(told)
+
+
 @pytest.mark.proves("product_host.the_first_work_takes_over_what_was_asked")
 def test_an_old_place_named_in_a_terminal_is_read_again_under_the_lock(asked):
     """The first work ends its move while a serve of the old place waits: the one served is the
@@ -287,14 +375,35 @@ def test_an_old_place_named_in_a_terminal_is_read_again_under_the_lock(asked):
 
 
 @pytest.mark.proves("product_host.the_first_work_takes_over_what_was_asked")
-def test_what_a_place_was_taken_over_by_is_never_forgotten(asked):
+def test_a_question_that_met_no_other_start_never_takes_a_move_back(asked, monkeypatch):
+    """Where the system refuses a lock, a question may have found no record while the first work
+    of another start wrote its own and moved what was asked."""
+    project, home, _manifest = asked
+    home.with_suffix(".project").unlink()
+    publish = project_layout.publish_new
+
+    def moved_meanwhile(staged, record):
+        research_workspace.initialize_research_workspace(project / OWN)
+        publish(staged, record)
+
+    monkeypatch.setattr(project_layout, "publish_new", moved_meanwhile)
+    keep_question_home(home, project)
+    assert moved_from(home) == project / OWN
+    assert [*home.parent.iterdir()] == [home.with_suffix(".project")]
+
+
+@pytest.mark.proves("product_host.the_first_work_takes_over_what_was_asked")
+def test_what_a_place_was_taken_over_by_is_never_forgotten(asked, monkeypatch):
     """The workspace's folder is lost and a question is asked anew: its backups of the old place
     are still its own, and the next workspace has its part beside it."""
     project, home, _manifest = asked
     own, other = project / OWN, project / "workspaces/another"
     research_workspace.initialize_research_workspace(own)
     keep_question_home(home, project)
-    assert moved_from(home) == own, "a late question's record takes nothing back"
+    with monkeypatch.context() as held:
+        held.setattr(project_layout, "read_replaced", Mock(side_effect=PermissionError))
+        keep_question_home(home, project)
+    assert moved_from(home) == own, "a late question's record takes nothing back, read or not"
     shutil.rmtree(own)
     assert moved_from(home) is None and held_questions_of(home, own)
     assert asked_workspace(project) == home

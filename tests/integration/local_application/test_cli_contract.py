@@ -3160,6 +3160,10 @@ def test_the_option_terminator_keeps_the_following_id_as_an_operand(
     code, body, _ = _inprocess_cli(tmp_path, "goal", "show", "--", goal_id, capsys=capsys)
     assert (code, body["data"]["goal_id"]) == (0, goal_id), body
     assert fake_host.sent == [{"operation": "GOAL_SHOW", "goal_id": goal_id}]
+    # A strategy watched is named in first place, and a line with its released flag still reads.
+    for line in (["mine"], ["--package=mine"], ["--package", "mine"]):
+        assert cli.read_line(["strategy", "watch", *line]) == {"strategy_package_id": "mine"}
+    assert cli.read_line(["strategy", "watch"]) == {}
 
 
 def test_choices_require_the_saved_answer_they_fill(

@@ -594,7 +594,8 @@ def take_with_tree(
             code="data_take.history_view",
         )
     if membership is not None and membership.left_since is None and not past_lists:
-        line = line_of(membership.index, membership.days or membership.span or ())
+        days = membership.days or membership.span or ()
+        line = line_of(membership.index, days, known=membership.basis == "known")
         raise DataError(
             f"a table begins from a past day's list by its file: `{line}` writes it",
             code="experience.sql_refused",

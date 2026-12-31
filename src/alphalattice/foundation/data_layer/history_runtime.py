@@ -2037,7 +2037,7 @@ def recall_experiences(
     on, that trial's class as known then (`read_experience_class`); beside them how alike the
     nearest is. None while the history is not open. With the retrieval models not installed the
     hits are ranked from the full-text half and `vector_half` names the missing half; it is None
-    when both halves ran."""
+    when both halves ran, and where nothing is there to search, which `nearest` then says."""
     with _lock:
         log, root = _open.get("log"), _open.get("root")
         if log is None or root is None or _open.get("reading") is None:
@@ -2045,6 +2045,10 @@ def recall_experiences(
     # Flushed after `_lock` is let go: a registry write holds the log's guard and then asks
     # `held()` for `_lock`, so flushing under `_lock` would take the two locks in the other order.
     log.flush()
+    # Asked before the search: it opens the models, or refuses a pack, for nothing to look through.
+    asked: dict[str, Any] = {"query": query, "workspace": workspace, "cutoff_us": cutoff_us}
+    if (nothing := recall.nothing_to_search(log, **asked)) is not None:
+        return {"score_type": "RELEVANCE", "nearest": nothing, "vector_half": None, "hits": []}
     found, missing = recall.recall(
         log,
         Path(root),

@@ -11138,6 +11138,13 @@
       "lower_layer": "The unit layer may not import product_host.research_authoring (testing.layer_contract), and file_digests is that module's own binding helper.",
       "seconds": 1
     },
+    "product_host.a_start_the_system_refuses_a_lock_goes_on": {
+      "description": "If a folder that an app's sandbox closes stopped a start, every question there would end in an internal error, though the Host could serve it.",
+      "lower_layer": "It takes the operating system's own locks and reads each door's outermost answer.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 3
+    },
     "product_host.a_start_waits_for_an_update_that_has_not_ended": {
       "description": "If a start changed the strategies while a daily update of any of them had not ended, that update could neither go on nor end, and every later day would wait on it.",
       "owner": "alphalattice.control.product_host",

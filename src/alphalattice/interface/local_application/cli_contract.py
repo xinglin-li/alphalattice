@@ -915,7 +915,8 @@ def worded_refusal(
                 **_onward(code, words)["next_requests"],
             },
         }
-    if workspace is not None and code in NEEDS_A_LIST and "command" not in body:
+    offered = "command" in body or "bring_a_list" in (body.get("next_commands") or {})
+    if workspace is not None and code in NEEDS_A_LIST and not offered:
         begins = first_use_command(workspace, "<their exact sentence>", "<date>")
         body = {**body, "command": begins}
     # An owner that words a refusal under `message` (a bundle's, a contract's located fields)
@@ -3067,6 +3068,8 @@ def operation_field_words(name: str, words: str, operation: str | None) -> str:
         return words.replace(
             "`book` (your latest research positions)", "`book` (the strategy in use)"
         )
+    if name == "strategy_package_id" and operation == "STRATEGY_WATCH":
+        return "A strategy at work, by its name, its file such as `strategies/mine.py`, or its id."
     return words
 
 
@@ -3122,6 +3125,8 @@ def operation_schema(
 
 GIVEN_AGAIN: Final = frozenset({"filing_phrases", "filing_years", "strategy_vary"})
 """The lists whose option is given once for each of their parts, as it is written."""
+FLAG_KEPT: Final = frozenset({("STRATEGY_WATCH",)})
+"""The commands whose name in first place was a flag in a release, which still reads."""
 SAID_FIELDS: Final = frozenset({"file_kind"})
 """A stored judgment may hold a kind. The command takes the file's workspace-relative name."""
 

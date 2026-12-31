@@ -10,6 +10,7 @@ price that comes or changes later moves it.
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
@@ -27,10 +28,13 @@ from alphalattice.control.product_host.composition.day_facts import book_cost, h
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.verdicts.index_days import index_returns, replayed_days
 from alphalattice.control.task_control.file_list import read_list
+from alphalattice.control.task_control.strategy_file import STRATEGY
+from alphalattice.control.workspace_runtime.paths import resolve_confined
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_tries import ledger
-from alphalattice.interface.local_application.cli_contract import refusal_words, worded
+from alphalattice.interface.local_application.cli_contract import entry, refusal_words, worded
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.request_offers import join, shell
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
@@ -51,6 +55,8 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_watch imp
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from alphalattice.capabilities.portfolio_backtesting.contracts import FloatArray
 
     from .operation_route_families import WorkspaceOperationCall
@@ -82,12 +88,12 @@ def route(call: WorkspaceOperationCall[_PortfolioOperationsCore]) -> dict[str, A
     operations, named = call.operations, call.request.strategy_package_id
     activations = operations.activations
     running = () if activations is None else activations.running()
-    if named is not None and named not in running:
-        return refused("strategy_watch.not_at_work")
+    if named is not None and not (at_work := _at_work(named, running)):
+        return _not_at_work(operations.workspace_session.workspace, named)
     if activations is None or not running:
         return {"status": "WATCHED", "strategies": []}
     record = operations._research_history().forward_record()
-    asked = running if named is None else (named,)
+    asked = running if named is None else at_work
     strategies = [
         _watched(operations, row, record, course=named is not None)
         for row in activations.manifest().decision_updates or ()
@@ -100,6 +106,32 @@ def route(call: WorkspaceOperationCall[_PortfolioOperationsCore]) -> dict[str, A
             worded("workbench.page.watch_warning_evidence"),
             worded("workbench.page.watch_estimate_evidence"),
         ],
+    }
+
+
+def _at_work(named: str, running: Sequence[str]) -> tuple[str, ...]:
+    """The running strategies a name is of: its id, or the name it was given, which its id has
+    before the start of its bytes' hash."""
+    if named in running:
+        return (named,)
+    its = re.compile(re.escape(_stem(named)) + "-[0-9a-f]{12}")
+    return tuple(one for one in running if its.fullmatch(one))
+
+
+def _stem(named: str) -> str:
+    return named.removeprefix(f"{STRATEGY.folder}/").removesuffix(".py")
+
+
+def _not_at_work(workspace: Path, named: str) -> dict[str, Any]:
+    """That no strategy of this name runs; where it is a file of the workspace's, how it would."""
+    stem = _stem(named)
+    if not re.fullmatch(r"[\w-]+", stem) or not (
+        resolve_confined(workspace, STRATEGY.shown(stem)).is_file()
+    ):
+        return refused("strategy_watch.not_at_work")
+    deploy = join([*entry(workspace), "strategy", "deploy", stem], shell())
+    return refused(f"strategy_watch.file_not_at_work:{stem}") | {
+        "next_commands": {"put_to_work": deploy}
     }
 
 

@@ -381,3 +381,28 @@ def test_what_cannot_be_read_is_said_with_its_reason(
     assert desk.ask("another")["failure_code"] == "strategy_watch.not_at_work"
     desk.refused = {"another": {"outcome": {}}, "trend": {"outcome": {"failure_code": "a.b"}}}
     assert desk.one("trend") == said | {"refused_day": desk.refused["trend"]}  # its day's own
+
+
+@pytest.mark.proves("product_host.a_strategy_at_work_is_read_by_the_page_and_the_agent_alike")
+def test_a_strategy_is_asked_for_by_the_name_it_was_given(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A running file goes by its name and the start of its bytes' hash, and its name alone finds
+    it, or its place; one that only stands here is told how it goes to work."""
+    runs_as = "mine-0123456789ab"
+    operations = desk.operations()
+    operations.activations.running = lambda: ("mine-again-0123456789ab", runs_as)
+    (row,) = operations.activations.manifest().decision_updates
+    row.strategy_package_id = runs_as
+    monkeypatch.setattr(desk, "operations", lambda: operations)
+    for name in ("mine", "strategies/mine.py", runs_as):
+        assert desk.one(name)["strategy_package_id"] == runs_as
+
+    file = desk.workspace / "strategies" / "idle.py"
+    file.parent.mkdir(exist_ok=True)
+    file.write_text("", encoding="utf-8")
+    idle = desk.ask("idle")
+    assert idle["failure_code"] == "strategy_watch.file_not_at_work:idle"
+    assert idle["next_commands"]["put_to_work"].endswith("strategy deploy idle")
+    for nobody in ("min", "../idle", "0123456789ab"):
+        assert desk.ask(nobody)["failure_code"] == "strategy_watch.not_at_work"

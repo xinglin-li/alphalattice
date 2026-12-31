@@ -343,6 +343,44 @@ class TestTheListOfPastDays:
         rows = _written(dated.take(line))
         assert sorted({row[0] for row in rows[1:]}) == days
 
+    @pytest.mark.parametrize(
+        "beside",
+        [
+            "USING (symbol) WHERE m.basis = 'known' AND",
+            "ON c.symbol = m.symbol AND m.basis = 'known' WHERE",
+        ],
+        ids=["where", "in-the-join"],
+    )
+    def test_the_line_offered_asks_what_was_known_where_the_refused_form_did(
+        self, dated: Any, beside: str
+    ) -> None:
+        """A list as its day knew it is another one than what was filed of that day later."""
+        refused = dated.ask(
+            f"SELECT m.symbol FROM member m JOIN company c {beside}"
+            " m.list = 'NASDAQ100' AND m.day = DATE '2020-06-30'"
+        )
+        [line] = re.findall(r'`alphalattice data take "(.+?)"`', refused["statement_error"])
+        assert {row[6] for row in _written(dated.take(line))[1:]} == {"2020-03-31"}
+
+    @pytest.mark.parametrize(
+        "of",
+        [
+            "m.basis <> 'observed'",
+            "m.basis IN ('known', 'observed')",
+            "m.basis = 'known' AND m.symbol NOT IN (SELECT symbol FROM member WHERE"
+            " list = 'NASDAQ100' AND basis = 'observed' AND day = '2020-06-30')",
+        ],
+        ids=["not-the-one", "either", "one-against-the-other"],
+    )
+    def test_no_line_is_offered_where_the_basis_is_left_open(self, dated: Any, of: str) -> None:
+        refused = dated.ask(
+            "SELECT m.symbol FROM member m JOIN company c USING (symbol)"
+            f" WHERE m.list = 'NASDAQ100' AND m.day = '2020-06-30' AND {of}"
+        )
+        assert refused["failure_code"] == "experience.sql_refused"
+        assert "basis = 'known'" in refused["statement_error"]
+        assert "data take" not in refused["statement_error"]
+
 
 @pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")
 @pytest.mark.parametrize(

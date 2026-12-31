@@ -24,7 +24,11 @@ from uuid import UUID
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
-from alphalattice.control.product_host.composition.plain_refusals import refused
+from alphalattice.control.product_host.composition.plain_refusals import (
+    NO_LIST_YET,
+    no_list_yet,
+    refused,
+)
 from alphalattice.control.product_host.composition.strategy_judge_task import (
     Declared,
     StrategyJudgeCommand,
@@ -655,6 +659,8 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
         return file_refused(error, shown)
     except DataError as error:
         code = public_failure(error, "strategy_judge.refused")
+        if code == NO_LIST_YET:
+            return no_list_yet(workspace)
         return refused(code) | {"detail": error.failure.message}
 
 

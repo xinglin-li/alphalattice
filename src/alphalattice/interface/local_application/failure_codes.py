@@ -19,12 +19,16 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from copy import deepcopy
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
+from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.cli_contract import schema_request
 from alphalattice.interface.local_application.thin_cli import HostContact, host_contact_failure
+from alphalattice.kernel.config import backup_root, cache_root, data_root
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import identity_blake3, is_blake3
 
 from .cli_contract import (
@@ -278,6 +282,42 @@ def public_failure(error: BaseException, fallback: str, *, traceback: bool = Fal
     return _withheld(
         f"{name}: {error}", prefix=f"{fallback}:{name}", exception=error if traceback else None
     )
+
+
+def unforeseen_refusal(error: Exception) -> dict[str, Any]:
+    """The answer to a failure that no owner of the call had foreseen, at a door's outermost catch.
+
+    Args:
+        error: What reached the door.
+
+    Returns:
+        The owner's code, or the kind of the error and the digest under which the local log keeps
+        its text. Of a system's error also the standard word of its number and, inside a folder
+        that the answers name anyway, the path.
+    """
+    of_system = isinstance(error, OSError)
+    kind = "local_client.system_refused" if of_system else "local_client.unforeseen_failure"
+    code = public_failure(error, kind, traceback=True)
+    words = refusal_words(code)
+    if isinstance(error, OSError) and "detail" in words:
+        told = type(error).__name__ if error.errno is None else os.strerror(error.errno)
+        if (at := _own_path(error.filename)) is not None:
+            told = f"{told}: {at}"
+        words["detail"] = str(words["detail"]).replace("{told}", told)
+    return {"status": "REFUSED", "failure_code": code, **words}
+
+
+def _own_path(name: object) -> Path | None:
+    """The path a system's error names, where it lies in a folder of AlphaLattice's own or in the
+    one that is worked in; any other may be private, and only the local log has it."""
+    if not isinstance(name, str):
+        return None
+    try:
+        at = resolved_path(name)
+        own = (data_root(), cache_root(), backup_root(), cli_invocation.cwd())
+        return at if any(at.is_relative_to(resolved_path(one)) for one in own) else None
+    except (OSError, ValueError, RuntimeError):
+        return None
 
 
 _UNTYPED: Final = re.compile(r"^[a-z0-9_.]+:[A-Z][A-Za-z0-9_]*:[0-9a-f]{8}$")

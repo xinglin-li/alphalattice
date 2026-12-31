@@ -70,6 +70,7 @@ from alphalattice.interface.local_application.cli_contract import (
     ANSWER_LANGUAGE,
     BOUND_WORKSPACE,
     EXIT_CODES,
+    FLAG_KEPT,
     GIVEN_AGAIN,
     LINE_AGAIN,
     PERSON_WORDS,
@@ -144,6 +145,7 @@ from alphalattice.interface.local_application.failure_codes import (
     owner_failure_code,
     public_failure,
     safe_failure_code,
+    unforeseen_refusal,
 )
 from alphalattice.interface.local_application.host_lookup import (
     failure_with_hosts,
@@ -1279,10 +1281,13 @@ def command_parser(
             child.add_argument(
                 positional,
                 nargs="*" if many else "?",
-                default=None,
+                # one its released flag may give too leaves the flag's word where it stands
+                default=argparse.SUPPRESS if operations in FLAG_KEPT else None,
                 metavar="NAME" if many else "ID",
                 help=_field_help(positional, required, operations[0]),
             )
+        if positional and operations in FLAG_KEPT:
+            child.add_argument(*_flags(noun, positional), dest=positional, help=argparse.SUPPRESS)
         if documents:
             child.add_argument(
                 "--file",
@@ -3357,6 +3362,16 @@ def refuse_workspace_data_root(arguments: list[str], error: WorkspaceDataRootRef
     finally:
         ANSWER_LANGUAGE.reset(language)
         READ_VIEW.reset(reading)
+
+
+def refuse_unforeseen(arguments: list[str], error: Exception) -> int:
+    """Report a failure that no owner foresaw, in the line's own language."""
+    language = ANSWER_LANGUAGE.set(_line_context(arguments))
+    try:
+        print(printed_json(unforeseen_refusal(error)))
+        return 2
+    finally:
+        ANSWER_LANGUAGE.reset(language)
 
 
 WORKSPACE_FREE: Final = frozenset({("session", "unbind")})

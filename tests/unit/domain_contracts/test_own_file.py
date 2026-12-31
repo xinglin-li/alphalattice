@@ -42,3 +42,10 @@ def test_a_request_carries_the_whole_path_from_its_callers_folder(tmp_path):
     assert asked["pair"][0] == "mine.csv:close"
     whole = {"names": (f"{tmp_path / 'mine.csv'}",)}
     assert with_whole_paths(whole, tmp_path / "other")["names"] == [*whole["names"]]
+    (tmp_path / "mine.csv").write_text("day,close", encoding="utf-8")
+    for source, read in (
+        ("mine.csv", str(tmp_path / "mine.csv")),
+        ("SELECT close FROM mine.csv", "SELECT close FROM mine.csv"),
+        ("kept", "kept"),
+    ):
+        assert with_whole_paths({"rows_from": source}, tmp_path) == {"rows_from": read}

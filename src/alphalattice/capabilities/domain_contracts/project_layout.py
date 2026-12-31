@@ -43,7 +43,13 @@ from alphalattice.capabilities.domain_contracts.runtime_resources import (
 )
 from alphalattice.kernel.config import DATA_ROOT_ENV, Change, data_root, declare, users_data_root
 from alphalattice.kernel.config import current as process_config
-from alphalattice.kernel.files import path_spelling, replace_with_retry, resolved_path
+from alphalattice.kernel.files import (
+    path_spelling,
+    publish_new,
+    read_replaced,
+    replace_with_retry,
+    resolved_path,
+)
 from alphalattice.kernel.identity import identity_blake3, verified_install_file
 
 
@@ -479,16 +485,27 @@ more, and what is asked meanwhile finds the project's."""
 def keep_question_home(home: Path, project: Path, workspace: Path | None = None) -> None:
     """Write beside a question's workspace which project it is of, which its own name does not say,
     and, as a move begins, which `workspace` takes it over, after any that did before. The record
-    stays, for whoever still names the old place and for the backups made of it."""
+    stays, for whoever still names the old place and for the backups made of it.
+
+    The move writes under the lease of the place it empties. A question holds none, and its start
+    may have met no other, so it only ever makes a record: one that stands, read or not, may say
+    what took the place over, and stays."""
+    from uuid import uuid4  # lazy: only a place's first question and its move write one
+
     home.parent.mkdir(parents=True, exist_ok=True)
+    record = home.with_suffix(".project")
     taken = _question_record(home).get("taken_over_by", [])
     if workspace is not None and str(resolved_path(workspace)) not in taken[-1:]:
         taken = [*taken, str(resolved_path(workspace))]
-    record = home.with_suffix(".project")
-    staged = record.with_name(f".{record.name}.{os.getpid()}.tmp")
     kept = {"project": str(resolved_path(project)), "taken_over_by": taken}
-    staged.write_text(json.dumps(kept), encoding="utf-8")
-    replace_with_retry(staged, record)
+    staged = record.with_name(f".{record.name}.{uuid4().hex}.tmp")
+    try:
+        staged.write_text(json.dumps(kept), encoding="utf-8")
+        (publish_new if workspace is None else replace_with_retry)(staged, record)
+    except FileExistsError:
+        pass  # another start's, or the move's, stands
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def _question_record(home: Path) -> dict[str, Any]:
@@ -496,7 +513,7 @@ def _question_record(home: Path) -> dict[str, Any]:
     if home.parent.name != "questions":
         return {}
     try:
-        record = json.loads(home.with_suffix(".project").read_text(encoding="utf-8"))
+        record = json.loads(read_replaced(home.with_suffix(".project")))
         ours = question_home(Path(record["project"]), home.parents[1]) == home
     except (OSError, ValueError, KeyError, TypeError):
         return {}

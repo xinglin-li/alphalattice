@@ -958,7 +958,7 @@
   "road_decision": "The decision at the road's checkpoint named by `road_checkpoint`, as a JSON object, inline or `@` and a file; the road walks on from it, and the same decision sent again is the one recorded.",
   "road_id": "An approved road, as its approval answered it.",
   "road_inputs": "The road's inputs as a JSON object, inline or `@` and a file; a name the road does not declare is refused.",
-  "rows_from": "A table kept here by name, a SELECT over the views of `data show` with `symbol` and `day`, or the full path of a CSV or Parquet file.",
+  "rows_from": "A table kept here by name, a SELECT over the views of `data show` with `symbol` and `day`, or a CSV or Parquet file, by its name in the folder you are in or its full path.",
   "save_as": "The name to keep the table under, for a later question to begin from.",
   "schema_operation": "Only this operation's request schema and fields.",
   "score_plan_hash": "A score plan, by the hash its PLAN answered.",
@@ -3900,6 +3900,7 @@
   "STRATEGY_DEPLOY": "strategy_name",
   "STRATEGY_JUDGE": "strategy_file",
   "STRATEGY_REPRODUCE": "strategy_trial",
+  "STRATEGY_WATCH": "strategy_package_id",
   "TASK_RECOVERY": "task_id",
   "TASK_REMEDIATE": "incident_key",
   "UPGRADE_ACKNOWLEDGE": "upgrade_set_hash"

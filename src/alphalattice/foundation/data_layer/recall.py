@@ -33,6 +33,7 @@ from alphalattice.foundation.data_layer.knowledge import (
     Retrieved,
     RetrievedHit,
     SearchHit,
+    admit_query,
 )
 from alphalattice.foundation.data_layer.log import HostLog
 
@@ -71,6 +72,12 @@ _REFERENCE: Final = (
     " LEFT JOIN event_text t ON t.seq = v.body_seq"
     " WHERE w.workspace_id = ?1 AND w.document_id = ?2 AND w.revision = ?3 AND s.kind = 'reference'"
 )
+_STANDS: Final = (  # whether anything was tried in a workspace by then, and any of it reviewed
+    "SELECT EXISTS (SELECT 1 FROM event"
+    " WHERE workspace_id = ?1 AND type = 'trial.registered' AND recorded_us <= ?2),"
+    " EXISTS (SELECT 1 FROM experience_version v JOIN event e ON e.seq = v.recorded_seq"
+    " WHERE e.workspace_id = ?1 AND e.recorded_us <= ?2)"
+)
 _BODY: Final = (
     "SELECT t.text FROM knowledge_source_version v JOIN event_text t ON t.seq = v.body_seq"
     " WHERE v.source_id = ? AND v.version = ?"
@@ -78,6 +85,8 @@ _BODY: Final = (
 
 type ClosedHalf = Literal["NOT_INSTALLED", "NOT_READABLE", "NOT_IN_TIME"]
 """Why a recall cannot search by meaning at once."""
+type Nothing = Literal["NOTHING_TRIED", "NONE_REVIEWED"]
+"""Why there is nothing to search."""
 type Alike = Literal["CLEAR", "UNCLEAR", "UNLIKE", "ACROSS_LANGUAGES"]
 """How like a query a review is; between two languages that cannot be told."""
 
@@ -539,6 +548,19 @@ def recall(
         cutoff_us=cutoff_us,
         limit=limit,
     ), missing
+
+
+def nothing_to_search(
+    log: HostLog, *, query: str, workspace: str, cutoff_us: int
+) -> Nothing | None:
+    """Why a recall over a workspace as known at `cutoff_us` has nothing to look through: nothing
+    was tried in it, or no try had a review; None where one did. It opens no model. A query that a
+    search would refuse is refused here too."""
+    admit_query(query)
+    ((tried, reviewed),) = log.read(_STANDS, (workspace, cutoff_us))
+    if reviewed:
+        return None
+    return "NONE_REVIEWED" if tried else "NOTHING_TRIED"
 
 
 def likeness(log: HostLog, query: str | np.ndarray, passages: Sequence[str]) -> list[float] | None:

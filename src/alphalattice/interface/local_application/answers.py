@@ -1607,12 +1607,14 @@ class ExperienceRecallAnswer(_Answer):
     RELEVANCE, the full-text channel's alone, while the vector channel did not run. Equal ones stand
     by recency and importance; recall calls no cross-encoder."""
     detail: str | None = None
-    """Said where no hit is clearly like the query: that the search found none, or that it cannot be
+    """Said where no hit is clearly like the query: that nothing was tried here yet, or nothing
+    tried has a review yet, that the search found none, or that it cannot be
     told, as between two languages. The hits are then only the nearest."""
     vector_half: dict[str, Any] | None
-    """None when both channels ran. Else the vector channel's state, NOT_INSTALLED: the relevance
-    is the full-text channel's alone, and it carries the words naming the missing model, the model
-    store, the pack install command and the consent it runs under."""
+    """None when both channels ran, or where nothing is there to search. Else the vector channel's
+    state, NOT_INSTALLED: the relevance is the full-text channel's alone, and it carries the words
+    naming the missing model, the model store, the pack install command and the consent it runs
+    under."""
     hits: list[dict[str, Any]]
     """Each hit, best first: its experience_id, version, score, likeness (a cosine, null without the
     vector channel) and in words how alike that is (alike), recency (0.995 per hour since it

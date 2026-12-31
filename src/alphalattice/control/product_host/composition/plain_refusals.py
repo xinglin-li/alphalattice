@@ -13,7 +13,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import ValidationError
 
@@ -26,6 +26,7 @@ from alphalattice.foundation.factor_research.experiments.authoring import (
 )
 from alphalattice.interface.local_application.cli_contract import (
     NETWORK_ACCESS_REFUSALS,
+    entry,
     refusal_words,
     schema_request,
     worded,
@@ -1370,6 +1371,30 @@ def refused(code: str, **context: Any) -> dict[str, Any]:
     if for_stop:
         words.update(refusal_words(code, for_stop=True))
     return {"status": "REFUSED", "failure_code": code, **words}
+
+
+NO_LIST_YET: Final = "strategy_days.workspace_not_prepared"
+
+
+def no_list_yet(workspace: Path) -> dict[str, Any]:
+    """That what was asked needs a list of companies with its prices, which the workspace has not:
+    the call that brings one, and the one that tests returns worked out elsewhere, which needs
+    none."""
+    from alphalattice.interface.local_application.goals import (  # lazy: for this refusal alone
+        first_use_here,
+    )
+
+    returns = [*entry(workspace), "strategy", "check", "returns.csv", "--tries", "1"]
+    return (
+        refused(NO_LIST_YET)
+        | refusal_words(NO_LIST_YET)
+        | {
+            "next_commands": {
+                "bring_a_list": first_use_here(workspace)["next_command"],
+                "or_test_your_own_returns": join(returns, shell()),
+            }
+        }
+    )
 
 
 def task_record_refusal(task_id: str) -> dict[str, Any]:

@@ -624,7 +624,11 @@ def _run(line: list[str], *, example: bool, thin: bool) -> int:
         )
 
         if not cli_invocation.closed_output_pipe(error, sys.stdout):  # noqa: TID251
-            raise
+            from alphalattice.interface.local_application.cli import (  # lazy: refusal
+                refuse_unforeseen,
+            )
+
+            return refuse_unforeseen(arguments, error)
         # Avoid a second flush of buffered stdout during interpreter shutdown.
         with suppress(OSError, ValueError, AttributeError), open(os.devnull, "w") as sink:
             os.dup2(sink.fileno(), sys.stdout.fileno())  # noqa: TID251  # stop shutdown flush

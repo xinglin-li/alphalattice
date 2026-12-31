@@ -259,6 +259,7 @@
 "strategy_judge.claim_days_turned": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "The claimed span ends before it begins."},
 "strategy_judge.entry_needed": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "A file is judged only once its idea, its label and the chance its writer gives it are written down; the request left one out and no try of these bytes stands."},
 "strategy_judge.file_ambiguous": {"owner": "alphalattice.control.product_host.composition", "category": "INVALID_ARGUMENT", "classification_note": "The bare name matches files in both workspace folders. Give the path of one file before starting a try."},
+"strategy_watch.file_not_at_work": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "A strategy file of the workspace was named that no yes has put to work."},
 "strategy_watch.not_at_work": {"owner": "alphalattice.control.product_host.composition", "category": "NOT_FOUND", "classification_note": "A person or an agent named a strategy that does not run forward."},
 "strategy_watch.history_missing": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "The running book names no judged history, or one the workspace no longer holds."},
 "strategy_watch.history_too_short": {"owner": "alphalattice.control.product_host.composition", "category": "FAILED_PRECONDITION", "classification_note": "A history under a year promises nothing."},
@@ -10824,6 +10825,16 @@
 "owner": "local_client",
 "category": "DEADLINE_EXCEEDED",
 "classification_note": "A bounded contact with the Host's published endpoint timed out before dispatch."
+},
+"local_client.system_refused": {
+"owner": "local_client",
+"category": "FAILED_PRECONDITION",
+"classification_note": "A door's outermost catch met an operating system's error that no owner had foreseen, as a folder that an app's sandbox closes. The words carry the system's own word and the path."
+},
+"local_client.unforeseen_failure": {
+"owner": "local_client",
+"category": "INTERNAL",
+"classification_note": "A door's outermost catch met an exception without a product code. The code names its class and a digest of it, under which the log holds the rest."
 },
 "local_client.question_task_runs": {
 "owner": "local_client",
