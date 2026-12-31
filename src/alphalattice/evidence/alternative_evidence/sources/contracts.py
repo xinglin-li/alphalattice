@@ -927,10 +927,12 @@ class SecFilingInventoryRead(AlternativeEvidenceContract):
     nothing in the window), and the unit's acquisition takes it, so the index
     is read once per cutoff and what was packed is what is fetched. Found by
     what it answers (`inventory_read_key`), not by what the index held.
+    A plan carried from an earlier cutoff says when the index itself was read.
     """
 
     kind: Literal["SecFilingInventoryRead"] = "SecFilingInventoryRead"
     plan: SecFilingSelectionPlan
+    carried_from: datetime | None = Field(default=None, exclude_if=lambda v: v is None)
     read_hash: str = Field(pattern=_HASH)
 
     @model_validator(mode="after")  # type: ignore[untyped-decorator]
@@ -959,6 +961,12 @@ class SecFilingInventoryRead(AlternativeEvidenceContract):
     def nothing_filed(self) -> bool:
         """Nothing accepted in the window: its plan's own `nothing_filed`."""
         return self.plan.nothing_filed
+
+    @property
+    def index_read_at(self) -> datetime:
+        """The cutoff the issuer's index itself was last read at, however often its plan was
+        carried since."""
+        return self.carried_from or self.plan.evidence_as_of
 
 
 __all__ = [

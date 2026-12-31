@@ -73,7 +73,7 @@ _ALLOWED_MIME = {"application/json", "text/json", "text/plain", "text/html"}
 _FULL_TEXT_SEARCH = re.compile(
     r"https://efts\.sec\.gov/LATEST/search-index\?(?:q=%22[A-Za-z0-9%._~-]+%22&)?"
     r"dateRange=custom&startdt=\d{4}-\d\d-\d\d&enddt=\d{4}-\d\d-\d\d"
-    r"&forms=(?:10-K|10-Q|8-K)(?:,(?:10-K|10-Q|8-K))*&ciks=\d{10}(?:,\d{10})*(?:&from=[1-9]00)?"
+    r"&forms=(?:NT%20)?(?:10-K|10-Q|8-K)(?:,(?:NT%20)?(?:10-K|10-Q|8-K))*&ciks=\d{10}(?:,\d{10})*(?:&from=[1-9]00)?"
 )
 """The SEC's own full-text search, asked only in `filing_search.address`'s form."""
 

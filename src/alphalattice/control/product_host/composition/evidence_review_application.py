@@ -1523,7 +1523,8 @@ class EvidenceReviewApplication:
         adapter = self.evidence_task_adapter
         if adapter is None:
             raise PortfolioEvidenceReviewError("product_host.evidence_task_adapter_absent")
-        resolved = self.resolve_book(selector)
+        with span("verify", "review_book"):
+            resolved = self.resolve_book(selector)
         if resume and (kept := resumed(self, resolved.scope)):
             return ResolvedCoverage(resolved, kept[0], prepare_only, kept[1])
         policy = (
@@ -1567,6 +1568,10 @@ class EvidenceReviewApplication:
                 request_for=lambda entities: self.evidence_policy.request(
                     ordered_entity_ids=entities, evidence_as_of=evidence_as_of
                 ),
+                earlier={
+                    datetime.fromisoformat(str(task.input.payload["evidence_as_of"]))
+                    for task in self._run_tasks(None)
+                },
             )
             if unread:
                 _log_unread_inventory(unread, len(resolved.scope.ordered_entity_ids))
@@ -2201,10 +2206,11 @@ class EvidenceReviewApplication:
         )
 
     def _run_tasks(
-        self, scope: PortfolioIssuerScope, *, evidence_as_of: datetime | None = None
+        self, scope: PortfolioIssuerScope | None, *, evidence_as_of: datetime | None = None
     ) -> Iterator[TaskRecord]:
-        """Every coverage Task of this scope's issuers -- at this cutoff, when
-        one is named -- newest first, whatever became of it. Each run is read
+        """Every coverage Task of this scope's issuers, or of any book without
+        one -- at this cutoff, when one is named -- newest first, whatever
+        became of it. Each run is read
         as the caller reaches it, and a Task at another cutoff is passed over
         by the cutoff its input names, so a caller reads the runs it wants,
         not one a day (X2)."""
@@ -2227,7 +2233,7 @@ class EvidenceReviewApplication:
             key=lambda task: (task.updated_at, str(task.task_id)),
             reverse=True,
         )
-        yield from (task for task in tasks if self._run_covers_scope(task, scope))
+        yield from (task for task in tasks if scope is None or self._run_covers_scope(task, scope))
 
     def active_evidence_refresh(self, *, scope: PortfolioIssuerScope) -> TaskSafeProjection | None:
         """The Alternative Evidence Task this scope is currently owed, if any.

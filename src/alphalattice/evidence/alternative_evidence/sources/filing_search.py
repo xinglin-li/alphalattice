@@ -2,8 +2,9 @@
 
 The search finds words, not meanings, over every electronic filing since 2001. Its address stands
 behind the SEC's search page and is documented for no program, so its answer is read strictly: one
-in another form is refused by name (`sec_search_form_changed`) and never kept. Nothing but a
-person's question reads it: no book and no review depends on it.
+in another form is refused by name (`sec_search_form_changed`) and never kept. A review asks it
+one thing, which of its companies filed since their filing indexes were last read (`filed_since`);
+where it has no answer the review reads every index, so no review depends on it.
 
 It is asked of a whole list of companies at once: which filings hold a phrase (`read_page`), which
 of the companies found had said it before (`first_since`) or had filed nothing to say it in, and
@@ -17,10 +18,11 @@ from __future__ import annotations
 import json
 import re
 from bisect import bisect_right
-from collections.abc import Callable, Iterable, Mapping
+from collections import defaultdict
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from html.parser import HTMLParser
-from itertools import islice
+from itertools import chain, islice
 from typing import Final, Literal
 from urllib.parse import quote
 from uuid import UUID
@@ -28,7 +30,10 @@ from zoneinfo import ZoneInfo
 
 from pydantic import Field
 
-from ..contracts import AlternativeEvidenceContract
+from alphalattice.capabilities.domain_contracts.spans import span
+
+from ..contracts import AlternativeEvidenceContract, seal_contract
+from .contracts import SecFilingSelectionDeferral, SecFilingSelectionPlan
 from .issuer_numbers import numbers, since
 from .sec_edgar import SecOfficialResponse
 
@@ -48,6 +53,11 @@ SEARCH_PAGE_BYTES: Final = 2_000_000
 HEADER_BYTES: Final = 1_000_000
 FIRST_YEAR: Final = date(2001, 1, 1)
 """The first day the search covers."""
+
+MATERIAL_FORMS: Final = ("10-K", "10-Q", "8-K", "NT 10-K", "NT 10-Q")
+"""The forms a filing plan selects from (`SecMaterialForm`), each with its amendments."""
+STANDING_DAYS: Final = 7
+"""The oldest index read a plan stands on, in days: five trading days, or fewer over a holiday."""
 
 _MARKET: Final = ZoneInfo("America/New_York")
 _CHANGED: Final = "alternative_evidence.sec_search_form_changed"
@@ -241,7 +251,7 @@ def answered(filings: Mapping[str, Held]) -> dict[str, Held]:
 
 
 def address(
-    question: FilingQuestion,
+    forms: Iterable[str],
     ciks: Iterable[str],
     phrase: str | None,
     *,
@@ -253,7 +263,7 @@ def address(
     said = "" if phrase is None else f"q={quote(f'"{phrase}"', safe='')}&"
     return (
         f"{SEARCH_ADDRESS}?{said}dateRange=custom&startdt={first}&enddt={last}"
-        f"&forms={','.join(question.forms)}&ciks={','.join(ciks)}"
+        f"&forms={quote(','.join(forms), safe=',')}&ciks={','.join(ciks)}"
         + (f"&from={start}" if start else "")
     )
 
@@ -286,6 +296,89 @@ def read_page(
     if len(documents) > PAGE or (total and not documents):
         raise ValueError(_CHANGED)
     return total, relation == "gte", documents
+
+
+def filed_since(
+    read: Read, ciks: Collection[str], *, after: datetime, until: datetime
+) -> dict[str, frozenset[str]]:
+    """Each company's filings of `MATERIAL_FORMS` from the day before `after`, by the CIK it has
+    now: what it filed under an earlier one is its own.
+
+    The day before, so a filing the search was late to show is named by the next question. The
+    days after `until` are asked too: a filing accepted in the evening is dated the next business
+    day. An answer cut short is refused: a company it does not name must have filed nothing.
+    """
+    first = after.astimezone(_MARKET).date() - timedelta(days=1)
+    last = until.astimezone(_MARKET).date() + timedelta(days=5)
+    found: defaultdict[str, set[str]] = defaultdict(set)
+    asked = sorted(ciks)
+    for at in range(0, len(asked), MAXIMUM_COMPANIES):
+        companies = frozenset(asked[at : at + MAXIMUM_COMPANIES])
+        numbered = _asked(sorted(companies))
+        seen: set[tuple[str, str]] = set()
+        for start in range(0, MAXIMUM_PAGES * PAGE, PAGE):
+            url = address(MATERIAL_FORMS, numbered, None, first=first, last=last, start=start)
+            with span("network", "sec_filed_since"):
+                content = read(url, SEARCH_PAGE_BYTES).content
+            total, at_least, documents = read_page(
+                content,
+                forms=MATERIAL_FORMS,
+                ciks=frozenset(numbered),
+                first=first,
+                last=last,
+            )
+            if at_least:  # more match than it counts
+                raise ValueError("alternative_evidence.sec_search_incomplete")
+            seen.update((one.accession, one.name) for one in documents)
+            for one in documents:
+                for cik in companies.intersection(chain.from_iterable(map(since, one.filers))):
+                    found[cik].add(one.accession)
+            if start + PAGE >= total:
+                break
+        if len(seen) != total:
+            raise ValueError("alternative_evidence.sec_search_incomplete")
+    return {cik: frozenset(accessions) for cik, accessions in found.items()}
+
+
+def standing_plan(
+    plan: SecFilingSelectionPlan,
+    *,
+    evidence_as_of: datetime,
+    filed: frozenset[str],
+    read_earlier: frozenset[str],
+) -> SecFilingSelectionPlan | None:
+    """The plan a company's index gives at a later cutoff when it filed nothing since `plan`: the
+    same filings, less those the window left behind and those read since. None where only the
+    index can say: a filing `plan` does not name, or one it left for its capacity that may move
+    up, since a filing selected before it was read or left the window. What was read since stands
+    first among the deferred."""
+    start = evidence_as_of - timedelta(days=plan.event_window_days)
+    named = {value.accession for value in plan.events} | {one.accession for one in plan.deferred}
+    events = [value for value in plan.events if value.accepted_at >= start]
+    deferred = [value for value in plan.deferred if value.accepted_at >= start]
+    selected = tuple(value for value in events if value.accession not in read_earlier)
+    waiting = {one.accession for one in plan.deferred if one.reason == "BEYOND_CAPACITY"}
+    unread = {one.accession for one in deferred if one.accession not in read_earlier}
+    if not filed <= named or unread != waiting or (waiting and selected != plan.events):
+        return None
+    passed = [
+        SecFilingSelectionDeferral(
+            accession=value.accession,
+            form=value.form,
+            accepted_at=value.accepted_at,
+            reason="READ_EARLIER",
+        )
+        for value in events
+        if value.accession in read_earlier
+    ]
+    held = dict(plan) | {
+        "evidence_as_of": evidence_as_of,
+        "events": selected,
+        "deferred": (*passed, *deferred),
+        "outside_window_event_count": plan.discovered_count - len(events) - len(deferred),
+    }
+    del held["plan_hash"]
+    return seal_contract(SecFilingSelectionPlan, "plan_hash", **held)
 
 
 def _document(hit: Mapping[str, object]) -> FiledDocument:
@@ -386,7 +479,7 @@ def _turn(search: FilingSearch, phrase: str, read: Read) -> FilingSearch:
     start = 0 if pages is None else pages.read
     first, last = question.filed_from, question.filed_to
     asked = _asked(search.companies)
-    url = address(question, asked, phrase, first=first, last=last, start=start)
+    url = address(question.forms, asked, phrase, first=first, last=last, start=start)
     total, at_least, documents = read_page(
         read(url, SEARCH_PAGE_BYTES).content,
         forms=question.forms,
@@ -414,7 +507,7 @@ def _ask(
 ) -> _Roll:
     """Ask a roll's next page. With no phrase any document shows that its company filed."""
     asked = _asked(roll.left)
-    url = address(question, asked, phrase, first=first, last=last, start=roll.start)
+    url = address(question.forms, asked, phrase, first=first, last=last, start=roll.start)
     left = frozenset(roll.left)
     total, _, documents = read_page(
         read(url, SEARCH_PAGE_BYTES).content,
@@ -540,9 +633,11 @@ def sentences(text: str, phrases: Iterable[str], *, limit: int) -> tuple[str, ..
 
 
 __all__ = [
+    "MATERIAL_FORMS",
     "MAXIMUM_COMPANIES",
     "MAXIMUM_FILINGS",
     "SEARCH_ADDRESS",
+    "STANDING_DAYS",
     "FiledDocument",
     "FilingQuestion",
     "FilingSearch",
@@ -552,8 +647,10 @@ __all__ = [
     "advance",
     "answered",
     "archive",
+    "filed_since",
     "filing_text",
     "holds",
     "read_page",
     "sentences",
+    "standing_plan",
 ]

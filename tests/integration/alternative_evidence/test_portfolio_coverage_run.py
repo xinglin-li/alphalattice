@@ -1161,6 +1161,49 @@ def test_official_acquisition_reviews_a_wide_book_with_quiet_holdings_at_one_cut
         assert {entity: states[entity] for entity in quiet} == dict.fromkeys(quiet, "NOTHING_FILED")
         assert (dossier.coverage.nothing_filed_ending_weight_coverage or 0.0) > 0.0
         assert dossier.coverage.unreached_ending_weight_coverage == 0.0
+
+        # The next day one holding filed. The SEC's search names it: its index is read, and the two
+        # that could not be read before. With no answer, or the last read too old, every index is.
+        cik = registry["QA05"][0]
+        late = ScenarioFiling(
+            f"{cik}-26-000077", "NT 10-Q", "2026-08-13", "2026-08-12T22:00:00Z", "nt.htm"
+        )
+        transport.add_filing(cik, late, b"")
+        selector = BookSelector(result_hash=service.result_hash())
+
+        def asked(days: int) -> tuple[int, set[str]]:
+            transport.reset_calls()
+            at = run.evidence_as_of + timedelta(days=days)
+            service.review.resolve_coverage(selector, evidence_as_of=at, read_inventory=True)
+            return transport.search_calls, {u for u in transport.calls if "/submissions/" in u}
+
+        every = {f"https://data.sec.gov/submissions/CIK{cik}.json" for cik, _ in registry.values()}
+        transport.searchable = True
+        filed = f"https://data.sec.gov/submissions/CIK{cik}.json"
+        assert asked(1) == (1, {filed, *refused.values()})
+
+        # A plan carried on is as old as the index behind it: days later the question still starts
+        # before that read, and once it is a week old the index is read, however new the plan.
+        def carried(days: float, *read: float) -> tuple[int, set[str]]:
+            transport.reset_calls()
+            at = run.evidence_as_of + timedelta(days=days)
+            adapter.read_inventory(
+                entities=tuple(sorted(registry)),
+                evidence_as_of=at,
+                request_for=lambda one: service.review.evidence_policy.request(
+                    ordered_entity_ids=one, evidence_as_of=at
+                ),
+                earlier={run.evidence_as_of + timedelta(days=day) for day in read},
+            )
+            return transport.search_calls, {u for u in transport.calls if "/submissions/" in u}
+
+        assert carried(3, 0, 1) == (1, set())
+        (question,) = [url for url in transport.calls if "efts.sec.gov" in url]
+        assert f"startdt={run.evidence_as_of.date() - timedelta(days=1)}" in question
+        assert carried(7.5, 0, 1, 3) == (1, every - {filed, *refused.values()})
+        assert asked(8) == (0, every)
+        transport.searchable = False
+        assert asked(2) == (1, every)
     finally:
         service.session.stop()
 

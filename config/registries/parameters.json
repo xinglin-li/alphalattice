@@ -90,6 +90,16 @@
 "count": 1,
 "description": "The most bytes read of one page of the search; a full one is about 100 KB."
 },
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::STANDING_DAYS::7": {
+"class": "METHOD",
+"count": 1,
+"description": "A filing plan stands at most five trading days, seven days, before the company's list is read again."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::days::5": {
+"class": "METHOD",
+"count": 1,
+"description": "Days asked past a review's cutoff: an evening filing is dated the next business day, a holiday weekend away at most."
+},
 "src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::max_length::3": {
 "class": "METHOD",
 "count": 1,

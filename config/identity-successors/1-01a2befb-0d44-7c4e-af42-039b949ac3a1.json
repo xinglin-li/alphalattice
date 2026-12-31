@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alternative_evidence.acquisition_binding",
+   "predecessor": "blake3:bd5ce15ff25306cd3c26751817f745455733480f03fac08fc1e828146c10fd3c",
+   "successor": "blake3:f13df53058ddb8c1b79b78d2671ff747d1a4ce92429d2ebcdc9e55e1462bf0e2",
+   "change": "A day's review starts in seconds",
+   "reason": "The SEC's own search may also be asked for the late-filing notices, as a review asks it who filed since the last read. Which filings are selected, fetched and sealed is unchanged: a recorded holiday and two days of an earnings week gave the same plans for 140 companies"
+  }
+ ]
+}

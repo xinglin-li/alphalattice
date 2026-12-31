@@ -418,6 +418,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.a_review_reads_the_index_of_a_company_that_filed": {
+      "description": "If a company that filed since the last read were taken for a quiet one, a day's review would pass over the very filing it was asked to read.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.a_stopped_filing_search_goes_on": {
       "description": "If a stopped search began again, the SEC would be asked twice for what was read and a long question might never end.",
       "owner": "alphalattice.evidence.alternative_evidence",

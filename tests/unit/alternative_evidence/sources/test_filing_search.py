@@ -1,14 +1,16 @@
 """The SEC's own full-text search, read strictly, page by page, for a list of companies."""
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 import pytest
 
 from alphalattice.evidence.alternative_evidence.sources import filing_search as sec
+from alphalattice.evidence.alternative_evidence.sources.contracts import SecFilingInventoryEntry
 from alphalattice.evidence.alternative_evidence.sources.sec_edgar import require_official_url
 from tests._support.sec_full_text_search import Filed, SmallSec
+from tests.alternative_evidence_desk.sec_fixture_transport import fixture_sec_plan
 
 TEST_SOURCE = "src/alphalattice/evidence/alternative_evidence/sources/filing_search.py"
 FIRST, LAST = date(2026, 10, 1), date(2026, 12, 23)
@@ -249,7 +251,7 @@ def test_an_answer_in_another_form_is_refused_by_name_and_not_kept(change: str) 
     """The address is documented for no program: a page that is not what was asked is never used."""
     source = SmallSec(filed(1, 1))
     body = _changed(
-        source.search(sec.address(question(), (cik(1),), None, first=FIRST, last=LAST)), change
+        source.search(sec.address(("10-Q",), (cik(1),), None, first=FIRST, last=LAST)), change
     )
     content = (
         b"<html>Down for maintenance</html>" if "words" in change else json.dumps(body).encode()
@@ -259,6 +261,111 @@ def test_an_answer_in_another_form_is_refused_by_name_and_not_kept(change: str) 
     named = "incomplete" if change == "partial" else "form_changed"
     assert refusal == f"alternative_evidence.sec_search_{named}"
     assert not stopped.pages
+
+
+@pytest.mark.proves("alternative_evidence.a_review_reads_the_index_of_a_company_that_filed")
+def test_who_filed_since_is_every_page_or_a_refusal() -> None:
+    """From the day before the last read to past the cutoff, late notices and amendments among
+    them, over more than one page, and a company's under its earlier number; an answer cut short
+    is refused, never read as quiet."""
+    on = {"form": "8-K", "day": date(2026, 12, 22)}
+    source = SmallSec(
+        *(filed(number, 1, **on) for number in range(1, 100)),
+        filed(100, 2, form="NT 10-K", day=date(2026, 12, 21)),
+        filed(101, 3, form="10-Q/A", day=date(2026, 12, 24)),
+        filed(102, 4, day=date(2026, 12, 20)),
+        filed(103, 4, form="4", day=date(2026, 12, 22)),
+        filed(104, 34088, day=date(2026, 12, 22)),
+    )
+
+    def ask():
+        return sec.filed_since(
+            lambda url, cap: source.get(url, maximum_bytes=cap),
+            {cik(one) for one in (1, 2, 3, 4, 2115436)},
+            after=datetime(2026, 12, 23, 1, tzinfo=UTC),  # the evening of the 22nd in New York
+            until=datetime(2026, 12, 23, 23, tzinfo=UTC),
+        )
+
+    counts = {one: len(found) for one, found in ask().items()}
+    assert counts == {cik(1): 99, cik(2): 1, cik(3): 1, cik(2115436): 1}
+    assert source.counts() == {"search": 2}
+    whole = source.search
+    source.search = lambda url: whole(url.replace("&from=100", ""))  # the first page twice
+    with pytest.raises(ValueError, match="sec_search_incomplete"):
+        ask()
+
+    def at_least(url):
+        page = whole(url)
+        page["hits"]["total"]["relation"] = "gte"
+        return page
+
+    source.search = at_least  # every hit it counts is here, and it says more match
+    with pytest.raises(ValueError, match="sec_search_incomplete"):
+        ask()
+
+
+AT = datetime(2026, 12, 24, 22, tzinfo=UTC)
+
+
+def entry(number, days, *, form="8-K"):
+    """A filing accepted some days before the cutoff `AT`."""
+    accepted = AT - timedelta(days=days)
+    return SecFilingInventoryEntry(
+        entity_id="ACME",
+        cik=cik(1),
+        accession=f"0000999999-26-{number:06d}",
+        form=form,
+        filed_on=accepted.date(),
+        accepted_at=accepted,
+        primary_document="d.htm",
+        amendment_relation="NOT_APPLICABLE",
+    )
+
+
+def planned(entries, at, read=()):
+    return fixture_sec_plan(
+        tuple(one for one in entries if one.accepted_at <= at),
+        entity_id="ACME",
+        cik=cik(1),
+        evidence_as_of=at,
+        event_window_days=30,
+        policy_budget=3,
+        unit_capacity=24,
+        read_earlier=frozenset(f"0000999999-26-{one:06d}" for one in read),
+    )
+
+
+@pytest.mark.parametrize(
+    ("entries", "read_before", "read_now", "stands"),
+    [
+        pytest.param((entry(1, 5), entry(2, 9, form="10-Q")), (), (), True, id="nothing-new"),
+        pytest.param((entry(1, 5), entry(2, 31)), (), (), True, id="one-left-the-window"),
+        pytest.param((entry(1, 5), entry(2, 9)), (2,), (1, 2), True, id="read-since"),
+        pytest.param([entry(n, n + 1) for n in range(1, 6)], (), (), True, id="none-moves-up"),
+        pytest.param([entry(n, n + 1) for n in range(1, 6)], (), (1,), False, id="one-moves-up"),
+        pytest.param((entry(1, 5), entry(2, 9)), (1, 2), (2,), False, id="to-be-read-again"),
+        pytest.param((entry(1, 5), entry(2, 0)), (), (), False, id="filed-since"),
+        pytest.param((), (), (), True, id="never-filed"),
+    ],
+)
+@pytest.mark.proves("alternative_evidence.a_review_reads_the_index_of_a_company_that_filed")
+def test_a_plan_stands_only_where_the_index_would_give_it(
+    entries, read_before, read_now, stands
+) -> None:
+    """The plan two days later is the one the company's index gives then, or none; only the order
+    of what it passes over may differ."""
+
+    def said(plan):
+        held = plan.model_dump(exclude={"plan_hash", "deferred"})
+        return held, {(one.accession, one.reason) for one in plan.deferred}
+
+    filed = frozenset(one.accession for one in entries if one.accepted_at >= AT - timedelta(days=3))
+    before = planned(entries, AT - timedelta(days=2), read_before)
+    now = planned(entries, AT, read_now)
+    read = frozenset(f"0000999999-26-{one:06d}" for one in read_now)
+    found = sec.standing_plan(before, evidence_as_of=AT, filed=filed, read_earlier=read)
+    assert (found is not None) == stands
+    assert not stands or said(found) == said(now)
 
 
 @pytest.mark.parametrize(
@@ -275,7 +382,7 @@ def test_an_answer_in_another_form_is_refused_by_name_and_not_kept(change: str) 
 def test_the_official_client_admits_the_search_in_its_one_form(url: str) -> None:
     """Control: the address this module writes passes, for a phrase with marks in it too."""
     good = sec.address(
-        question(phrases=("workers' pay & benefits",)), (cik(1), cik(2)), "workers' pay & benefits",
+        sec.MATERIAL_FORMS, (cik(1), cik(2)), "workers' pay & benefits",
         first=FIRST, last=LAST, start=100,
     )  # fmt: skip
     require_official_url(good)
