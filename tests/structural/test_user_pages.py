@@ -67,35 +67,40 @@ def test_a_bare_opening_example_is_introduced_in_both_builds_and_search(monkeypa
 
 
 def _workbench_names() -> tuple[dict[str, set[str]], dict[str, set[str]]]:
-    """The names of the pages in the Workbench's navigation and of those under its Settings, in
-    each language, as it draws them."""
+    """The names of the pages in the Workbench's navigation and of the rows its Settings page
+    offers, in each language, as it draws them."""
     source = ROOT / "src/alphalattice/interface/local_application/assets/workbench-source/js"
     window = (source / "app/window.js").read_text(encoding="utf-8")
-    rail, rest = window.split("const PAGE_GROUPS", 1)
-    groups, dock = rest.split("const DOCK_WORDS", 1)
-    keys = dict(re.findall(r"['\s{]([\w-]+)'?: '([\w.]+)'", dock.split("};", 1)[0]))
+    rail = window.split("const PAGE_GROUPS", 1)[0]
+    dock = window.split("const DOCK_WORDS", 1)[1].split("};", 1)[0]
+    keys = dict(re.findall(r"['\s{]([\w-]+)'?: '([\w.]+)'", dock))
     said = json.loads((ROOT / "config/registries/messages.json").read_text(encoding="utf-8"))
     chinese = dict(
         re.findall(r'^  "([^"]+)": "([^"]+)"', (source / "data/zh.js").read_text("utf-8"), re.M)
     )
 
-    def named(pages: list[str]) -> dict[str, set[str]]:
-        words = [keys.get(page, page.capitalize()) for page in pages]  # its own title, else
+    def named(words: list[str]) -> dict[str, set[str]]:
         told = [(one, said["entries"].get(one, {}).get("words")) for one in words]
         return {
             "en": {both["en"] if both else word for word, both in told},
             "zh": {both["zh-CN"] if both else chinese[word] for word, both in told},
         }
 
-    rows = named(re.findall(r"\['([\w-]+)', '\w+'\]", rail))
+    pages = re.findall(r"\['([\w-]+)', '\w+'\]", rail)
+    rows = named([keys.get(page, page.capitalize()) for page in pages])  # else its own title
     for tool in (ROOT / "src/alphalattice/tools").glob("*/tool.json"):
         declared = json.loads(tool.read_text(encoding="utf-8"))
         if "page" in declared:
             for tongue, shown in rows.items():
                 shown.add(declared["name"][tongue])
-    under = re.search(r"place: 'settings'[^\n]*pages: \[([^]]+)\]", groups)
-    assert under is not None
-    return rows, named([one for one in re.findall(r"'([\w-]+)'", under[1]) if one in keys])
+    settings = (source / "app/pages-settings.js").read_text(encoding="utf-8")
+    drawn = settings.split("Board.rooms(t(dockWord('settings')), [", 1)[1].split("], app.page", 1)[
+        0
+    ]
+    offered = re.findall(r"name: (t|say)\('([\w.]+)'\)", drawn)
+    assert len(offered) == drawn.count("{page: ")
+    own = {"t": "", "say": "workbench.page.settings_"}  # the page's short form for its own words
+    return rows, named([own[how] + word for how, word in offered])
 
 
 _ROW = {
@@ -112,7 +117,7 @@ _UNDER_SETTINGS = {
 
 @pytest.mark.proves("architecture.a_users_page_never_grows_worse")
 def test_a_page_of_the_workbench_goes_by_the_name_in_its_navigation() -> None:
-    """A reader who is sent to a page of the navigation, or to one under Settings, in one of the
+    """A reader who is sent to a page of the navigation, or to a row of Settings, in one of the
     forms above finds that word there. A view inside a page is not read here."""
     rows, under = _workbench_names()
     assert {"Research log", "Settings"} <= rows["en"] and {"研究记录", "设置"} <= rows["zh"]
@@ -329,3 +334,40 @@ def test_a_repaired_page_lowers_its_ceiling_and_a_worse_one_raises_none() -> Non
     held = {"a.md": {"name": {"x_y": 3, "z_z": 1}}, "gone.md": {"alone": {"": 1}}}
     rows = [("a.md", "name", "x_y", 1), ("a.md", "name", "new_one", 2)]
     assert user_pages.lowered(held, rows) == {"a.md": {"name": {"x_y": 1}}}
+
+
+@pytest.mark.proves("architecture.a_users_page_never_grows_worse")
+@pytest.mark.parametrize(
+    ("was", "told", "says"),
+    [
+        pytest.param("", "", None, id="as-it-stands"),
+        pytest.param("| +1.5% |", "| -1.5% |", "+1.5%", id="a-change-reversed"),
+        pytest.param("earned 14.3%", "earned 11.0%", "earned 14.3%", id="the-two-swapped"),
+        pytest.param("## Limits", "It made 11.0% once.\n\n## Limits", "11.0", id="one-more"),
+        pytest.param("## Limits", "It made 90% once.\n\n## Limits", "90", id="one-more-whole"),
+        pytest.param(
+            '5.0,\n      "first": "2019',
+            '8.0,\n      "first": "2019',
+            "charged 8 basis",
+            id="its-cost",
+        ),
+    ],
+)
+def test_a_page_told_with_one_answer_tells_each_figure_by_its_name(
+    tmp_path: Path, was: str, told: str, says: str | None
+) -> None:
+    """The page of a found strategy against the answer kept for it, in both languages."""
+    from docs import verify_reference  # as the other scripts of the documentation are read here
+
+    row = user_pages.functions(ROOT)["research-outside"]
+    pages = [f"docs/site/prose/{one}/{row['page']}" for one in ("en", "zh")]
+    for name in (user_pages.FUNCTIONS, row["answer"], *pages):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        text = (ROOT / name).read_text("utf-8")
+        (tmp_path / name).write_text(text.replace(was, told, 1) if was else text, "utf-8")
+
+    if says is None:
+        verify_reference.check_kept_answers(tmp_path)
+        return
+    with pytest.raises(ValueError, match=re.escape(says)):
+        verify_reference.check_kept_answers(tmp_path)

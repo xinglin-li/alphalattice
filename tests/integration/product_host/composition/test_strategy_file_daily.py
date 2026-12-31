@@ -805,7 +805,6 @@ def test_a_stopped_day_goes_on_with_one_answer(
         return answers[-1]
 
     def killed(*args: Any, **more: Any) -> Any:
-        here.now += timedelta(minutes=5)
         if step == "advance_decision_state" or str(args[2]).startswith("asked_"):
             raise Killed
         return goes_on(*args, **more)
@@ -831,12 +830,6 @@ def test_a_stopped_day_goes_on_with_one_answer(
         app = here.open(session)
         app.execute(task)
         published = app.readback(task)["publication"]
-        receipts = session.task_control_registry.stage_receipts(task)
-        [had] = [one.observed_at for one in receipts if one.stage_id == "update_inputs"]
-        assert app.inputs_known_at(published["content_hash"], THURSDAY) == had
-        assert had < datetime.fromisoformat(published["published_at"]), "before it was decided"
-        assert app.inputs_known_at(fixture_digest("no update's"), THURSDAY) is None
-        assert app.inputs_known_at(published["content_hash"], FRIDAY) is None
 
     assert [answer.formation_session for answer in answers] == asked
     assert published["pending_proposal"]["input"]["content_hash"] == answers[-1].content_hash

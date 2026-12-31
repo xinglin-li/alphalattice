@@ -57,10 +57,15 @@ from alphalattice.control.task_control.contracts import (
 from alphalattice.control.workspace_runtime.content_store import verified_array_read_scope
 from alphalattice.control.workspace_runtime.mutation_gate import gate_subject, run_background
 from alphalattice.control.workspace_runtime.verified_facts import VerifiedRun, verified_file_scope
-from alphalattice.interface.local_application.cli_contract import waited_for
+from alphalattice.interface.local_application.cli_contract import (
+    REQUEST_PROVENANCE,
+    RequestProvenance,
+    waited_for,
+)
 from alphalattice.interface.local_application.failure_codes import owner_failure_code
 from alphalattice.interface.local_application.thin_cli import HOST_ABORTED, TREE_MEMORY_LIMIT
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.config import HOST_ITSELF
 from alphalattice.kernel.execution import (
     EVENTS,
     TIMERS,
@@ -89,7 +94,13 @@ _Value = TypeVar("_Value")
 def _admitted[Function: Callable[..., object]](method: Function) -> Function:
     @wraps(method)
     def run(self: LocalBackgroundDispatcher, *args: object, **kwargs: object) -> object:
-        return self._admit(lambda: method(self, *args, **kwargs))
+        with self._lock:
+            self._submitting += 1
+        try:
+            return self._admit(lambda: method(self, *args, **kwargs))
+        finally:
+            with self._lock:
+                self._submitting -= 1
 
     return cast(Function, run)
 
@@ -344,6 +355,8 @@ class LocalBackgroundDispatcher:
     """Commands that returned before their Task's turn came: another Task held the running
     place (a deferral, which no command drives while it waits, among them) or stood ahead of
     it in the queue. Each is driven again once the place is free, in admission order."""
+    _submitting: int = field(default=0, init=False, repr=False)
+    """Submissions and resumes under way: a Task is recorded before its command is held."""
     _owned_tasks: set[UUID] = field(default_factory=set, init=False, repr=False)
     """Submitted here or restored with an installed command under the Host lease."""
     _lock: threading.Condition = field(default_factory=threading.Condition, init=False, repr=False)
@@ -888,6 +901,15 @@ class LocalBackgroundDispatcher:
 
     # -------------------------------------------------------------- submit
 
+    def begin(self, command: LocalApplicationCommand) -> CommandSubmission:
+        """Submit what the Host does by itself, with nobody asking for it, now or by a standing
+        yes: its Task's record says so, and no admission waits for it."""
+        asker = REQUEST_PROVENANCE.set(RequestProvenance(vendor=HOST_ITSELF))
+        try:
+            return self.submit(command)
+        finally:
+            REQUEST_PROVENANCE.reset(asker)
+
     @_admitted
     def submit(self, command: LocalApplicationCommand) -> CommandSubmission:
         """Admit one command and return the task it owns. Never waits for the work.
@@ -1080,6 +1102,13 @@ class LocalBackgroundDispatcher:
         """
         with self._lock:
             return task_id in self._running or task_id in self._waiting
+
+    def may_drive(self, task_id: UUID) -> bool:
+        """Whether its command is held here, or may be about to be: a queued Task this dispatcher
+        does not know yet, read while a submission is under way, is likely that submission's."""
+        with self._lock:
+            unknown = task_id not in self._owned_tasks
+            return self.command_running(task_id) or (self._submitting > 0 and unknown)
 
     def active(self) -> tuple[TaskSafeProjection, ...]:
         """Return the registry's latest safe Task projections."""

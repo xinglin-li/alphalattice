@@ -1810,7 +1810,7 @@ class WorkspaceDataUpdateApplication:
             for task in registry.tasks():
                 if task.input == envelope and task.lifecycle is not TaskLifecycle.CANCELLED:
                     return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
-                if admission_waits_for(task):
+                if admission_waits_for(registry, task):
                     raise ValueError(
                         f"workspace_data_update.finish_or_recover_existing_task:{task.task_id}"
                     )

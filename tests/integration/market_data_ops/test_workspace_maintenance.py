@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import os
+from collections.abc import Sequence
 from concurrent.futures import ALL_COMPLETED
 from concurrent.futures import wait as futures_wait
 from contextlib import closing, nullcontext
@@ -2917,6 +2918,53 @@ def test_rolling_provider_receipt_cannot_be_laundered_into_full_audit_anchor(
     )
 
     assert required == ("listing-aapl",)
+
+
+@pytest.mark.proves("market_data_ops.a_question_left_open_is_worked_out_again")
+def test_a_difference_the_last_whole_read_left_open_is_read_again_on_a_later_session(
+    tmp_path: Path,
+) -> None:
+    """A question that a join of two reads raised is worked out anew by the next update, once a
+    session; one that finds the source agreeing with itself asks for nothing."""
+    manifest, market_data, feature_state, panel_state = _maintenance_workspace(tmp_path)
+    sessions = tuple(date(2026, 7, 20) + timedelta(days=offset) for offset in range(5))
+    seed_action_audit_rows(market_data, manifest, sessions, observed_at=NOW)
+    coordinator = WorkspaceMaintenanceCoordinator(
+        market_data=market_data,
+        feature_state=feature_state,
+        panel_state=panel_state,
+        manifest=manifest,
+        provider=SimpleNamespace(name="fixture"),
+        mutation_gate=WorkspaceMutationGate(),
+        readiness_gate=SimpleNamespace(),
+        feature_foundation=SimpleNamespace(catalog=FeatureCatalog.load(), progress_sink=None),
+        registry=registry_of(market_data.path),
+    )
+
+    def due(closes: Sequence[float], session: date, *, seconds: int) -> tuple[str, ...]:
+        audit_one(
+            market_data,
+            manifest,
+            listing_id="listing-aapl",
+            provider="fixture",
+            actions=(),
+            adjusted_closes=tuple(
+                ProviderAdjustedClosePoint("listing-aapl", "fixture", on, close)
+                for on, close in zip(sessions, closes, strict=True)
+            ),
+            history_start=sessions[0],
+            history_end=sessions[-1],
+            requested_as_of=sessions[-1],
+            observed_at=NOW + timedelta(seconds=seconds),
+        )
+        return coordinator._required_full_audit_listing_ids(
+            NOW, as_of_session=session, progress_operation_id="full-audit-preflight-fixture"
+        )
+
+    joined, later = (101.0, 101.0, 100.0, 100.0, 100.0), sessions[-1] + timedelta(days=3)
+    assert due(joined, sessions[-1], seconds=0) == ()
+    assert due(joined, later, seconds=1) == ("listing-aapl",)
+    assert due((100.0,) * 5, later, seconds=2) == ()
 
 
 def test_a_batched_action_audit_keeps_every_per_event_outcome(tmp_path: Path) -> None:

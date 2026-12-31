@@ -9,10 +9,10 @@ from __future__ import annotations
 
 import time
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import Future
 from contextlib import ExitStack, contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import partial
@@ -43,6 +43,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
+    ManifestListing,
     UniverseManifest,
     build_current_index_acquisition_manifest,
     build_quality_filtered_research_manifest,
@@ -71,7 +72,11 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ActionAuditObservation,
+    AdjustedHistory,
+    acted,
+    implied_factors,
     projection_refusal_listing,
+    tail_rescale,
 )
 from alphalattice.foundation.market_data_ops.storage.company_audits import ActionAuditReceipt
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
@@ -578,6 +583,9 @@ class CurrentUniverseOnboarding:
     listing_observer: ListingObserver | None = None
     requested_listing_ids: tuple[str, ...] = ()
     retry_of: str | None = None
+    adjusted_tolerance: float = 0.0
+    """The relative precision within which a dividend explains the scale of a kept history
+    against the prices read after it; none is explained at zero."""
 
     def __post_init__(self) -> None:
         """Validate bounded work settings and derive the durable onboarding ID."""
@@ -1426,38 +1434,9 @@ class CurrentUniverseOnboarding:
             overlap_start = max(self.history_start, raw_through - timedelta(days=45))
             for attempt in range(1, self.retry_budget + 1):
                 try:
-                    if isinstance(self.provider, HistoricalHydrationProvider):
-                        evidence = self.provider.fetch_hydration(
-                            listing_id=listing.listing_id,
-                            provider_symbol=listing.provider_symbol,
-                            start=overlap_start,
-                            end=self.as_of_session,
-                        )
-                    else:
-                        payload = self.provider.fetch_daily(
-                            (listing.provider_symbol,),
-                            start=overlap_start,
-                            end=self.as_of_session,
-                        )
-                        evidence = HydrationEvidence(
-                            daily_rows=tuple(payload[listing.provider_symbol]),
-                            actions=tuple(
-                                self.provider.fetch_action_history(
-                                    listing_id=listing.listing_id,
-                                    provider_symbol=listing.provider_symbol,
-                                    start=overlap_start,
-                                    end=self.as_of_session,
-                                )
-                            ),
-                            adjusted_closes=tuple(
-                                self.provider.fetch_adjusted_close_history(
-                                    listing_id=listing.listing_id,
-                                    provider_symbol=listing.provider_symbol,
-                                    start=overlap_start,
-                                    end=self.as_of_session,
-                                )
-                            ),
-                        )
+                    evidence = self._read_since(listing, overlap_start)
+                    if self._moves_the_kept(listing, evidence.actions, overlap_start, raw_through):
+                        evidence = self._read_since(listing, existing[0])
                 except KeyError:
                     self._record_listing_failure(
                         item,
@@ -1496,9 +1475,18 @@ class CurrentUniverseOnboarding:
                     raw_through=through_by_listing[item.listing_id],
                     tail_acquired=True,
                 )
-                if not self._complete_retained_action_audit(
-                    item, evidence=evidence, observed_at=observed_at
-                ):
+                try:
+                    audited = self._complete_retained_action_audit(
+                        item, evidence=evidence, observed_at=observed_at
+                    )
+                except ProviderFetchError as exc:
+                    if exc.code in DEFERRED_PROVIDER_CODES:
+                        return exc
+                    self._record_listing_failure(
+                        item, code=exc.code, observed_at=observed_at, state="AUDIT_FAILED"
+                    )
+                    return "FAILED"
+                if not audited:
                     return "FAILED"
                 self._admit_audited(observed_at)
                 return "READY"
@@ -1512,6 +1500,54 @@ class CurrentUniverseOnboarding:
         )
         return "READY"
 
+    def _read_since(self, listing: ManifestListing, start: date) -> HydrationEvidence:
+        """A listing's bars, actions and adjusted closes from `start`."""
+        if isinstance(self.provider, HistoricalHydrationProvider):
+            return self.provider.fetch_hydration(
+                listing_id=listing.listing_id,
+                provider_symbol=listing.provider_symbol,
+                start=start,
+                end=self.as_of_session,
+            )
+        payload = self.provider.fetch_daily(
+            (listing.provider_symbol,), start=start, end=self.as_of_session
+        )
+        return replace(
+            self._actions_since(listing, start), daily_rows=tuple(payload[listing.provider_symbol])
+        )
+
+    def _actions_since(self, listing: ManifestListing, start: date) -> HydrationEvidence:
+        """A listing's actions and adjusted closes from `start`, with no bar."""
+        asked = {
+            "listing_id": listing.listing_id,
+            "provider_symbol": listing.provider_symbol,
+            "start": start,
+            "end": self.as_of_session,
+        }
+        return HydrationEvidence(
+            daily_rows=(),
+            actions=tuple(self.provider.fetch_action_history(**asked)),
+            adjusted_closes=tuple(self.provider.fetch_adjusted_close_history(**asked)),
+        )
+
+    def _moves_the_kept(
+        self,
+        listing: ManifestListing,
+        actions: Iterable[CorporateActionEvent],
+        start: date,
+        through: date,
+    ) -> bool:
+        """Whether a read from `start` moves the history kept `through` a session by more than one
+        scale, so that all of it is read, as the daily update does: an action there that the read
+        corrects, withdraws or tells late, or a split since, which divides every earlier price."""
+        kept = self.store.actions(listing.listing_id)
+        held, told = acted(one for one in kept if one.effective_date >= start), acted(actions)
+        return bool(held - told) or any(
+            one.effective_date <= through or one.action_kind == "SPLIT"
+            for one in actions
+            if acted((one,)) - held
+        )
+
     def _complete_retained_action_audit(
         self,
         item: CurrentUniverseOnboardingListing,
@@ -1521,45 +1557,27 @@ class CurrentUniverseOnboarding:
     ) -> ActionAuditReceipt | None:
         """Splice bounded fresh evidence onto durable history before publication."""
         with self._hold.released():
+            listing = self._listing(item.listing_id)
             existing = self.store.raw_bar_sessions(item.listing_id, through=self.as_of_session)
             bars = self.store._onboarding_bar_table(
                 self.onboarding_id, (item.listing_id,), through=self.as_of_session
             )
             if evidence is None:
                 start = max(self.history_start, existing[-1] - timedelta(days=45))
-                listing = self._listing(item.listing_id)
-                evidence = HydrationEvidence(
-                    daily_rows=(),
-                    actions=self.provider.fetch_action_history(
-                        listing_id=item.listing_id,
-                        provider_symbol=listing.provider_symbol,
-                        start=start,
-                        end=self.as_of_session,
-                    ),
-                    adjusted_closes=self.provider.fetch_adjusted_close_history(
-                        listing_id=item.listing_id,
-                        provider_symbol=listing.provider_symbol,
-                        start=start,
-                        end=self.as_of_session,
-                    ),
-                )
-            action_by_key = {
-                (value.effective_date, value.action_kind): value
-                for value in self.store.actions(item.listing_id)
-            }
-            action_by_key.update(
-                {(value.effective_date, value.action_kind): value for value in evidence.actions}
-            )
-            adjusted_by_session = {
-                value.session_date: value
-                for value in self.store.provider_adjusted_closes(
-                    item.listing_id,
-                    through=self.as_of_session,
-                )
-            }
-            adjusted_by_session.update(
-                {value.session_date: value for value in evidence.adjusted_closes}
-            )
+                evidence = self._actions_since(listing, start)
+                if self._moves_the_kept(listing, evidence.actions, start, existing[-1]):
+                    evidence = self._actions_since(listing, existing[0])
+            kept = self.store.provider_adjusted_closes(item.listing_id, through=self.as_of_session)
+            if (scale := self._scale(kept, evidence, bars)) is None:
+                # Its actions since do not explain the difference: all of it is read, once.
+                evidence, scale = self._actions_since(listing, existing[0]), 1.0
+            since = min((one.session_date for one in evidence.adjusted_closes), default=date.max)
+            actions = [a for a in self.store.actions(item.listing_id) if a.effective_date < since]
+            actions += evidence.actions
+            adjusted = {
+                one.session_date: replace(one, adjusted_close=one.adjusted_close * scale)
+                for one in kept
+            } | {one.session_date: one for one in evidence.adjusted_closes}
         try:
             with self.store.writing():
                 return self.store.complete_onboarding_audit(
@@ -1568,10 +1586,10 @@ class CurrentUniverseOnboarding:
                         ActionAuditObservation(
                             listing_id=item.listing_id,
                             provider=self.provider.name,
-                            actions=tuple(action_by_key[key] for key in sorted(action_by_key)),
-                            adjusted_closes=tuple(
-                                adjusted_by_session[key] for key in sorted(adjusted_by_session)
+                            actions=tuple(
+                                sorted(actions, key=lambda a: (a.effective_date, a.action_kind))
                             ),
+                            adjusted_closes=tuple(adjusted[day] for day in sorted(adjusted)),
                             history_start=bars.column("session_date")[0].as_py(),
                             history_end=self.as_of_session,
                             observed_at=observed_at,
@@ -1587,6 +1605,29 @@ class CurrentUniverseOnboarding:
                 state="AUDIT_FAILED",
             )
             return None
+
+    def _scale(
+        self,
+        kept: Sequence[ProviderAdjustedClosePoint],
+        evidence: HydrationEvidence,
+        bars: pa.Table,
+    ) -> float | None:
+        """What brings the kept adjusted closes to the scale of a later read: one where no action
+        came since or the read holds them all, else the store's own rule for the dividends since
+        (`tail_rescale`), or None where they do not explain it. The newest kept close is no
+        evidence, since its source may have settled it after it was read."""
+        read = evidence.adjusted_closes
+        since = [a for a in evidence.actions if kept and a.effective_date > kept[-1].session_date]
+        if not since or not read or read[0].session_date <= kept[0].session_date:
+            return 1.0
+        prior, observed = (
+            AdjustedHistory.from_mapping({one.session_date: one.adjusted_close for one in points})
+            for points in (kept[:-1], read)
+        )
+        raw = AdjustedHistory(
+            bars.column("session_date").to_numpy(), bars.column("close").to_numpy()
+        )
+        return tail_rescale(prior, observed, self.adjusted_tolerance, implied_factors(since, raw))
 
     def _defer_hydration(
         self,

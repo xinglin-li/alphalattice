@@ -34,6 +34,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
 from alphalattice.control.product_host.composition.task_kinds import (
     STUDY_VERIFICATION_TASK_KIND,
     VERIFICATION_LEDGER_DIRECTORY,
+    begun_by_host,
 )
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
@@ -152,6 +153,17 @@ class StudyVerificationSweep:
         """Run or recover an admitted sweep through Task Control's runner."""
         task = self.session.task_control_registry.task(task_id)
         self.session.execute_admitted(task, self, self.clock, expected_task_hash)
+
+    def end_unfit(self, task: TaskRecord) -> None:
+        """End a cut sweep the Host began, whose resume was just refused, as under study code that
+        moved since: the next one due takes up what it had left, and nobody is asked about it."""
+        registry = self.session.task_control_registry
+        if (
+            task.task_kind == SWEEP_TASK_KIND
+            and task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+            and begun_by_host(registry, task)
+        ):
+            registry.end_waiting(task, next_request=None, observed_at=self.clock())
 
     def due(self) -> bool:
         """Whether an idle Host admits a sweep.

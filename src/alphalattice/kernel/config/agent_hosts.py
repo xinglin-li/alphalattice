@@ -31,6 +31,9 @@ LEGACY_BINDING_APP: Final = "codex"
 TERMINAL_SETUP_APP: Final = "codex"
 """The original, still supported setup command in a bare terminal selects this installer."""
 
+HOST_ITSELF: Final = "HOST"
+"""Where a Task's record names the app that asked for it, the Host itself: nobody asked."""
+
 TERMINAL_REVIEW_APP: Final = "claude-code"
 """Historical prompts in a bare terminal use this app's helper call."""
 

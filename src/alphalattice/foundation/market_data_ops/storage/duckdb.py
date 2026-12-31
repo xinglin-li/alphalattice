@@ -141,6 +141,7 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import (
     adjusted_stage,
     audited_natural_keys,
     closed_years,
+    implied_factors,
     mapping_in_force,
     receipt_payload,
     record_series_revisions,
@@ -934,7 +935,7 @@ class _AdjustedRefresh:
     tolerance: float = 0.0
     actions: Iterable[date] = ()
     implied: Mapping[date, float] = field(default_factory=dict)
-    """Each cash dividend's implied adjustment factor, by its ex-date (`_implied_factors`)."""
+    """Each cash dividend's implied adjustment factor, by its ex-date (`implied_factors`)."""
     append_scale: AdjustedAppendScale | None = None
     settled: date | None = None
     """The newest stored session the source settled since (`settled_session`)."""
@@ -1635,29 +1636,6 @@ def _stored_history(saved: Sequence[pa.RecordBatch]) -> AdjustedHistory:
             [batch.column("adjusted_close") for batch in saved], type=pa.float64()
         ).to_numpy(),
     )
-
-
-def _implied_factors(
-    actions: Iterable[CorporateActionEvent],
-    bars: _BarColumns,
-    held: Iterable[CorporateActionEvent] = (),
-) -> dict[date, float]:
-    """Each cash dividend's implied adjustment factor, by its ex-date: one minus its amount (a
-    day's dividends together) over the raw close of the session before it, where held. A day
-    whose ``held`` dividend moved has the factor from the one to the other."""
-    paid: dict[date, float] = {}
-    for action in actions:
-        if action.action_kind == "CASH_DIVIDEND" and action.cash_amount:
-            paid[action.effective_date] = paid.get(action.effective_date, 0.0) + action.cash_amount
-    factors = {}
-    for day, amount in paid.items():
-        at = int(np.searchsorted(bars.sessions, np.datetime64(day, "D")))
-        if at:
-            factors[day] = 1.0 - amount / float(bars.closes[at - 1])
-    for day, carried in (_implied_factors(held, bars) if held else {}).items():
-        if carried != factors.get(day):
-            factors[day] = factors.get(day, 1.0) / carried
-    return factors
 
 
 @dataclass(frozen=True)
@@ -5972,7 +5950,7 @@ class MarketDataRepository(WorkspaceRepository):
                             receipt=receipt_for,
                             tolerance=item.adjusted_tolerance,
                             actions={action.effective_date for action in item.actions},
-                            implied=_implied_factors(
+                            implied=implied_factors(
                                 item.actions, bars[listing], item.settled_actions
                             ),
                             append_scale=item.append_scale if not any(count.values()) else None,

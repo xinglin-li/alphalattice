@@ -51,7 +51,6 @@ from alphalattice.control.product_host.composition.task_kinds import STRATEGY_JU
 from alphalattice.control.product_host.limits.owner_limits import limits_now
 from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
-    session_work_operation,
 )
 from alphalattice.control.product_host.research_authoring import earlier_strategy_tries
 from alphalattice.control.product_host.research_authoring.feature_activations import (
@@ -1425,7 +1424,7 @@ def still_asked(store: GoalStore, workspace: Path, trial: str, goal: Goal | None
     if not is_version_of(log, goal_id, trial):
         return {}
     shown = len(versions_shown(log, goal_id))
-    own = session_work_operation(goal.declaration) is None
+    own = store.session_work(goal) is None
     asked = goal_history.sentence(goal) or (goal.declaration.objective if own else None)
     told = (
         ""

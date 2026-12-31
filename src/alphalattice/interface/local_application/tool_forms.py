@@ -36,7 +36,6 @@ _GIVEN_WHOLE: Final = frozenset({"step"})
 """What an agent takes from an answer as it stands: its own fields are checked here, not listed."""
 _BY_AN_ANSWER: Final = frozenset({"port", "resident", "no_resident", "document"})
 """What an answer's own call gives whole, as one that starts again does: no list names it."""
-_FIGURE: Final = re.compile(r"`(\w+)` \((fraction|ratio|usd|count|years)\)")
 _EVERY: Final = frozenset({"status", "error_info", "read_request", "next_requests", "network_use"})
 """What any answer may hold beside its own, which no tool says of itself."""
 
@@ -97,18 +96,8 @@ def _fields(operation: str) -> dict[str, Any]:
         kinds = sorted({str(one["type"]) for one in options(node) if "type" in one})
         if node.get("default", "") is None and "null" not in kinds:
             kinds.append("null")
-        said = _units(str(node.get("description", "")))
-        kind = {"type": kinds[0] if len(kinds) == 1 else kinds} if kinds else {}
-        found[name] = {**kind, **({"description": said} if said else {})}
+        found[name] = {"type": kinds[0] if len(kinds) == 1 else kinds} if kinds else {}
     return found
-
-
-def _units(words: str) -> str:
-    """The figures a field holds, by their units."""
-    by_unit: dict[str, list[str]] = {}
-    for figure, unit in dict(_FIGURE.findall(words)).items():
-        by_unit.setdefault(unit, []).append(figure)
-    return "; ".join(f"{unit}: {', '.join(held)}" for unit, held in by_unit.items())
 
 
 def input_schema(schema: Mapping[str, Any]) -> dict[str, Any]:

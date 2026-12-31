@@ -2122,7 +2122,7 @@ class WorkspaceMaintenanceCoordinator:
         publish_progress(1, current_item="legacy provider receipts")
         missing_ids = tuple(listing_id for listing_id in listing_ids if listing_id not in receipts)
         provider_receipts = self.market_data.latest_action_audit_receipts(
-            missing_ids,
+            listing_ids,
             provider=self.provider.name,
         )
         seeds: list[ActionAuditChainReceipt] = []
@@ -2185,6 +2185,16 @@ class WorkspaceMaintenanceCoordinator:
                 due.append(listing.listing_id)
                 continue
             if listing.listing_id in historical_revisions:
+                due.append(listing.listing_id)
+                continue
+            # A difference the last whole read left open is read anew by the next session's update,
+            # so a question that a join of two reads raised does not stay the person's.
+            told = provider_receipts.get(listing.listing_id)
+            if (
+                told is not None
+                and told.adjusted_close_mismatch_count
+                and told.requested_as_of < as_of_session
+            ):
                 due.append(listing.listing_id)
         publish_progress(
             4,

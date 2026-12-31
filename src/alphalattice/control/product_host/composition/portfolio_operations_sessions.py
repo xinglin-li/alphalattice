@@ -96,14 +96,11 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
                 ),
                 "EXTERNAL_AUTOMATION",
                 provenance,
+                by_host=True,
             )
-            status = opened.get("status")
-            if status not in {"GOAL_SAVED", "REUSED_EXACT"}:
+            if opened.get("status") not in {"GOAL_SAVED", "REUSED_EXACT"}:
                 return None
-            goal_id = UUID(str(opened["goal_id"]))
-            if status == "GOAL_SAVED":
-                self.goals.store.attribute(goal_id, {"goal_origin": "SESSION_WORK"})
-            return self.goals.store.head(goal_id)
+            return self.goals.store.head(UUID(str(opened["goal_id"])))
         except Exception:
             return None
 

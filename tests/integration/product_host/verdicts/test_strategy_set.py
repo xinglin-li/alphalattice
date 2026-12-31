@@ -416,6 +416,20 @@ class TestOnOneHost:
             assert f"offset = {row['varies']['offset']}\n" in source
             assert f"parts = {row['varies']['parts']}\n" in source
 
+        # of a set no version of which may be a file, the number said with it counts nowhere
+        before, number = counted(ledger()[0]).files, {"tried_in_scripts": 40}
+        sent = judge(live, "split", **ENTRY, **number, strategy_vary=["parts=0", "offset=-1,2"])
+        none = table(live, sent)
+        assert states(none) == ["refused", "refused"]
+        assert none["scripts"] == [{"said": 40, "counted": 0}]
+        assert [one for one in none["notes"] if "scripts" in one] == [
+            "None of the 40 versions its agent said its scripts compared are counted, since no"
+            " version of this set could be tested."
+        ]
+        again = judge(live, "split", **number, strategy_vary=["parts=0", "offset=-1,2"])
+        assert [one["code"] for one in again["warnings"]] == ["strategy_set.count_none"]
+        assert counted(ledger()[0]).files == before
+
     @pytest.mark.proves("product_host.a_set_answers_with_one_table_in_the_order_named")
     def test_each_version_runs_on_the_list_its_file_names(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
@@ -556,9 +570,9 @@ class TestOnOneHost:
     def test_a_set_a_script_chose_counts_what_it_compared(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Without the number, or changed from a try nobody made, nothing is sent; with both,
-        every version is held to a bar that has it. Said again with this set it adds nothing; a
-        number of another comparison counts whole, and is told of while the set has not begun."""
+        """Without the number, or changed from a try nobody made, nothing is sent. Each number said
+        by the time it is entered is in every version's bar and in its table; one said again adds
+        nothing, and one of another comparison counts whole."""
         session = str(uuid4())
         monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", session)
         monkeypatch.setattr(data_question, "told", lambda *_: None)
@@ -585,24 +599,28 @@ class TestOnOneHost:
                 sent = client.request(asked | said)
             assert codes(sent) == ["strategy_set.count_waits"]
             assert (stopped(finished(live, sent)) or [])[:2] == ["BLOCKED", NO_ROOM]
-            waiting = client.request(asked | others)
-            finished(live, waiting)
-            (late,) = waiting["warnings"]
-            assert late["code"] == "strategy_set.count_not_recorded" and " 5 " in late["detail"]
+            for _ in range(2):  # the same command given again says nothing more
+                waiting = client.request(asked | others)
+                finished(live, waiting)
+                (late,) = waiting["warnings"]
+                assert late["code"] == "strategy_set.count_waits" and " 5 " in late["detail"]
             assert counted(ledger()[0]).files == before, "it is not entered yet"
         same = ["strategy_judge.same_comparison"]
         again = client.request(asked | said)
         found, log = table(live, again), ledger()[0]
         assert codes(again) == ["strategy_set.count_waits"]
-        assert found["scripts"] == {"said": 40, "counted": 40}
+        both = [{"said": 40, "counted": 40}, {"said": 5, "counted": 5}]
+        assert found["scripts"] == both
+        assert [" 40 " in one or " 5 " in one for one in found["notes"][-2:]] == [True, True]
         bars = [counted(log, row["trial"]).files for row in found["rows"]]
-        assert bars == [before + 42] * 2 and counted(log).files == before + 42
+        assert bars == [before + 47] * 2 and counted(log).files == before + 47
 
-        assert codes(client.request(asked | others)) == []
-        assert counted(log).files == before + 47, "the number that was not recorded then"
+        more = ["strategy_set.count_added"]
         assert codes(client.request(asked | others)) == same
         assert counted(log).files == before + 47
-        assert codes(client.request(asked | others | {"another_comparison": True})) == []
+        added = client.request(asked | others | {"another_comparison": True})
+        assert codes(added) == more and " 5 " in added["warnings"][0]["detail"]
+        assert added["versions"]["scripts"] == both, "as it was entered"
         few(live, "three", count=9)
         table(live, client.request(asked | {"strategy_file": ["two", "three"]} | said))
         assert counted(log).files == before + 93, "one version more, and those it was chosen from"
@@ -637,19 +655,27 @@ class TestOnOneHost:
         def full(*_: Any, **__: Any) -> Any:
             raise StrategyRefused(NO_ROOM, "not now")
 
-        monkeypatch.setattr(strategy_set, "lists_stand", lambda *_: False)
-        with monkeypatch.context() as busy:
-            busy.setattr(strategy_set, "checked_entry", full)
-            finished(live, client.request(asked | ENTRY))
-        if reads:
-            script_asked_for_prices(session, run)
-        waits = client.request(asked | ENTRY)
-        found = table(live, waits)
+        with monkeypatch.context() as moved:
+            moved.setattr(strategy_set, "lists_stand", lambda *_: False)
+            with monkeypatch.context() as busy:
+                busy.setattr(strategy_set, "checked_entry", full)
+                finished(live, client.request(asked | ENTRY))
+            if reads:
+                script_asked_for_prices(session, run)
+            waits = client.request(asked | ENTRY)
+            found = table(live, waits)
 
         assert [one["code"] for one in waits["warnings"]] == ["strategy_set.count_waits"]
-        assert found["scripts"] == {"said": 40, "counted": counts}
-        assert any("--another-comparison" in one for one in found["notes"]) is not reads
+        assert found["scripts"] == [{"said": 40, "counted": counts}]
+        (note,) = [one for one in found["notes"] if "scripts" in one]
+        assert note.startswith("When this set was entered") and "--" not in note
+        assert ("counted once" in note) is not reads
         assert counted(ledger()[0]).files == first + counts
+
+        added = client.request(asked | {"another_comparison": True})
+        assert [one["code"] for one in added["warnings"]] == ["strategy_set.count_added"]
+        assert note in added["versions"]["notes"]
+        assert counted(ledger()[0]).files == first + counts + 40
 
     @pytest.mark.proves("product_host.a_set_is_held_to_the_number_its_research_declared")
     def test_a_set_is_held_to_the_number_its_research_declared(
@@ -761,7 +787,10 @@ class TestOnOneHost:
         assert counted(ledger()[0]).files == before + 1, "a file judged alone now is one more"
         with monkeypatch.context() as moved:
             moved.setattr(strategy_set, "lists_stand", lambda *_: False)
-            assert "warnings" not in judge(live, names, **ENTRY, tried_in_scripts=3)
+            counted_again = judge(live, names, **ENTRY, tried_in_scripts=3)
+            assert [warning["code"] for warning in counted_again["warnings"]] == [
+                "strategy_set.count_added"
+            ]
         _json(live, "/api/cancel", method="POST", payload={"task_id": sent["task_id"]})
         ended = finished(live, sent)
 

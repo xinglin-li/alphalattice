@@ -265,7 +265,7 @@ class ReportedFigures(behind_task.Behind[ReportedFiguresCommand]):
             self.take_up(task)
         elif task is None or (command.followed(task) and command.behind(task)):
             if command.companies():
-                self._dispatcher.submit(command)
+                self._dispatcher.begin(command)
         elif command.followed(task):
             now: datetime = self._dispatcher.clock()
             self._wake.set_next_due(now + _LOOK)

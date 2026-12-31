@@ -283,6 +283,31 @@ def test_a_capped_data_ask_keeps_its_whole_result_through_the_take_owner(host) -
 
 
 @pytest.mark.proves("composition.a_table_is_taken_whole_through_the_host")
+@pytest.mark.parametrize(
+    ("statement", "total"),
+    [
+        ("SELECT 0 AS n UNION ALL SELECT 1 UNION ALL SELECT 2", 3),
+        ("SELECT i % 9 AS n FROM range(200000) t(i) GROUP BY n", 9),
+        ("FROM range(400) t(n) UNION ALL FROM range(400, 1000) t(n)", 1000),
+        ("FROM range(400) t(n) UNION ALL FROM range(400, 1001) t(n)", 1001),
+        ("SELECT 1 AS n WHERE false", 0),
+    ],
+    ids=["three of one row", "nine groups", "the limit", "the limit and one", "none"],
+)
+def test_an_answer_ends_where_its_stream_does(tmp_path: Path, statement: str, total: int) -> None:
+    """The database gives the rows that are ready, often fewer than are asked for."""
+    file = tmp_path / "whole.parquet"
+    with duckdb.connect() as session:
+        told = sql_read.answer(
+            session, statement=statement, root=tmp_path, count_all=True, file=file
+        )
+    assert sorted(told["rows"]) == [[one] for one in range(min(total, 1000))]
+    assert told["truncated"] is file.is_file() is (total > 1000)
+    if told["truncated"]:
+        assert duckdb.read_parquet(str(file)).fetchall() == [(one,) for one in range(total)]
+
+
+@pytest.mark.proves("composition.a_table_is_taken_whole_through_the_host")
 def test_a_capped_answer_past_the_file_bound_counts_without_writing(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

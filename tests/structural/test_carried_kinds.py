@@ -21,7 +21,11 @@ SRC = Path(__file__).parents[2] / "src"
 TABLED: Final = {
     "alphalattice.control.product_host.composition.roads": ("_EVENTS",),
     "alphalattice.foundation.data_layer.directions": ("_DEFINITIONS",),
-    "alphalattice.foundation.data_layer.history_file_sets": ("SET_ENTERED", "SET_ENDED"),
+    "alphalattice.foundation.data_layer.history_file_sets": (
+        "SET_ENTERED",
+        "SET_ENDED",
+        "SET_SAID",
+    ),
     "alphalattice.foundation.data_layer.history_startup": ("STEPS", "FACTS"),
     "alphalattice.foundation.data_layer.history_work_facts": ("_DEFINITIONS",),
     "alphalattice.foundation.data_layer.list_updates": (),  # of a table of `Forms`, read by itself

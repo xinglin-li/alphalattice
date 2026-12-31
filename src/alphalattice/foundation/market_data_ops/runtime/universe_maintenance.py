@@ -71,6 +71,7 @@ from alphalattice.foundation.market_data_ops.storage.action_audit import (
     PRECISION_KEPT,
     ActionAuditObservation,
     AdjustedAppendScale,
+    acted,
 )
 from alphalattice.foundation.market_data_ops.storage.company_audits import ActionAuditReceipt
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
@@ -245,14 +246,6 @@ class _Refused(Exception):
 class _AuditOwed(_Refused):
     """A listing whose short refresh disagrees with its stored history: its transaction rolls
     back whole, so nothing it wrote stands before its whole history is read (`_audited`)."""
-
-
-def _acted(actions: Iterable[Any]) -> set[tuple[object, ...]]:
-    """What each corporate action says, whoever observed it."""
-    return {
-        (a.effective_date, a.action_kind, a.cash_amount, a.new_shares_per_old_share)
-        for a in actions
-    }
 
 
 class _Audit(NamedTuple):
@@ -923,7 +916,7 @@ class CurrentUniverseMaintenance:
                 own = self._read_again(listing, audit_start, repair=False)
                 held = self.store.actions_by_listing((item.listing_id,))[item.listing_id]
                 unsettled = self._unsettled_session(item.listing_id, existing)
-                if all(new[0] == unsettled for new in _acted(own.actions) - _acted(held)):
+                if all(new[0] == unsettled for new in acted(own.actions) - acted(held)):
                     return self._apply_listing(
                         (item, listing, existing, audit_start, own), observed_at=observed_at
                     )
@@ -1240,7 +1233,7 @@ class CurrentUniverseMaintenance:
         rolling = audit_start != existing["session_date"][0].as_py()
         if (
             rolling
-            and not _acted(hydration.actions) <= _acted(before_actions)
+            and not acted(hydration.actions) <= acted(before_actions)
             and min(hydration.repaired_sessions, default=date.max)
             <= existing["session_date"][-1].as_py()
         ):  # a new action the library's repair may have made up: the whole history says
@@ -1263,7 +1256,7 @@ class CurrentUniverseMaintenance:
             item.listing_id,
             before_bars,
             restatement_observation,
-            {action[0] for action in _acted(hydration.actions) ^ _acted(before_actions)},
+            {action[0] for action in acted(hydration.actions) ^ acted(before_actions)},
         )
         # A restated price is known before any write, so its whole history is read first: a
         # current row never changes without the change document and the dependency impact its
@@ -1539,7 +1532,7 @@ class CurrentUniverseMaintenance:
         )
         restated_on = {
             action[0]
-            for action in _acted(before_actions) - _acted(hydration.actions)
+            for action in acted(before_actions) - acted(hydration.actions)
             if action[0] >= audit_start
         }
         needs_full = force_full_audit or (

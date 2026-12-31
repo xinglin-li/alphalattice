@@ -66,7 +66,6 @@
     "src/alphalattice/control/product_host/research_authoring/risk_reports.py::RiskReportLinks.export::from alphalattice.interface.local_application.experiment_report import render_linked_risk_report": 1,
     "src/alphalattice/foundation/market_data_ops/runtime/universe_maintenance.py::CurrentUniverseMaintenance._publish_progress::from alphalattice.control.observation_runtime.telemetry.progress import WorkProgressUpdate": 1,
     "src/alphalattice/foundation/market_data_ops/sources/providers.py::YFinanceMarketDataProvider._module::import yfinance as yf": 1,
-    "src/alphalattice/interface/local_application/answers.py::_declared_answers::from .operations import table": 1,
     "src/alphalattice/interface/local_application/answers.py::_rereads::from .client import LocalResearchClientError, continued": 1,
     "src/alphalattice/interface/local_application/answers.py::continuation_problem::from .client import LocalResearchClientError, continued, reference_field": 1,
     "src/alphalattice/interface/local_application/cli.py::_answer_parts::from alphalattice.foundation.factor_research.experiments.development_evidence import FactorDevelopmentReceipt": 1,

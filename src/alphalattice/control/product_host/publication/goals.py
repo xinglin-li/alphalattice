@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from secrets import token_hex
 from typing import Any, Final, NamedTuple, Protocol, cast
@@ -106,8 +106,15 @@ def opened_by_host(title: str | None) -> bool:
     return title is not None and _SESSION_WORK.fullmatch(title) is not None
 
 
+HOST_OPENED: Final = {"goal_origin": "SESSION_WORK"}
+"""What a goal's record says where the Host opened it for a session's first request."""
+AUTHORED: Final = {"goal_origin": "AUTHORED"}
+"""What it says where a person or an agent declared it in the words the Host uses."""
+
+
 def session_work_operation(declaration: GoalDeclaration) -> str | None:
-    """The operation whose automatic declaration this is, for its display; None for any other.
+    """The operation whose automatic declaration this looks to be; None for any other. Who opened
+    a goal is `GoalStore.session_work`'s to say, which asks its record too.
     It is known by what it holds, never by the sentences a release would write today: the
     command its title names, quoted in its objective, and its one criterion's id. The record
     keeps its declaration as written: a page says it in the operation's own words, never its
@@ -144,14 +151,14 @@ def _deliverables(goal: Goal) -> list[dict[str, object]] | None:
     ]
 
 
-def _metadata(value: Goal) -> dict[str, object]:
+def _metadata(value: Goal, session_work: str | None) -> dict[str, object]:
     """The same owner facts in discovery rows and the selected question."""
     return {
         "goal_id": str(value.goal_id),
         "goal_hash": value.goal_hash,
         "title": value.declaration.title,
         "objective": value.declaration.objective,
-        "session_work": session_work_operation(value.declaration),
+        "session_work": session_work,
         "target_date": value.declaration.model_dump(mode="json", include={"target_date"}).get(
             "target_date"
         ),
@@ -694,11 +701,28 @@ class GoalStore:
             raise ValueError("goal.attribution_invalid")
         return entries
 
+    def session_work(
+        self, goal: Goal, entries: Iterable[Mapping[str, object]] | None = None
+    ) -> str | None:
+        """The operation of the session's first request, where the Host opened the goal for it;
+        None for a goal somebody declared, however its declaration reads. `entries` are its record
+        where the caller holds it; one that cannot be read says nothing of its origin."""
+        operation = session_work_operation(goal.declaration)
+        if operation is None:
+            return None
+        if entries is None:
+            try:
+                entries = self.attributed(goal.goal_id)
+            except (ValueError, OSError):
+                return operation
+        authored = any(AUTHORED.items() <= entry.items() for entry in entries)
+        return None if authored else operation
+
     def question(self, goal: Goal, entries: tuple[dict[str, object], ...]) -> str | None:
         """Authored intent, never an automatic session label; old records remain unchanged."""
-        if goal.revision == 1 and any(e.get("goal_origin") == "SESSION_WORK" for e in entries):
+        if goal.revision == 1 and any(HOST_OPENED.items() <= e.items() for e in entries):
             return None
-        if session_work_operation(goal.declaration) is not None:
+        if self.session_work(goal, entries) is not None:
             return None
         return goal.declaration.objective
 
@@ -718,7 +742,7 @@ class GoalStore:
         goal = None if goal_id is None else self.head(goal_id)
         if goal is not None and goal.declaration.kind != "FIRST_USE":
             entries = self.attributed(goal.goal_id)
-            host = any(entry.get("goal_origin") == "SESSION_WORK" for entry in entries)
+            host = any(HOST_OPENED.items() <= entry.items() for entry in entries)
             if not host and (said := self.question(goal, entries)) is not None:
                 return said
             goal = None
@@ -1029,7 +1053,11 @@ class GoalStore:
                 if not any(item["session_id"] == agent_session for item in named):
                     continue
                 sessions[str(value.goal_id)] = named
-            metadata = _metadata(value)
+            if str(goal_id) not in records:  # one that cannot be read is named by its question
+                with suppress(ValueError, OSError):
+                    records[str(goal_id)] = self.attributed(goal_id)
+            work = self.session_work(value, records.get(str(goal_id), ()))
+            metadata = _metadata(value, work)
             heads.append((value, metadata))
             rows.append(metadata)
         rows.sort(key=lambda r: (str(r["recorded_at"]), str(r["goal_id"])), reverse=True)

@@ -1147,3 +1147,18 @@ def test_a_kind_that_is_not_built_in_is_told_before_what_was_found(
         search_docs.absent("en")["index"].if_asked if told else None
     )
     assert answer["found"][0]["family"] == "analyze"
+
+
+@pytest.mark.proves("local_application.an_agents_page_stands_beside_what_does_it")
+def test_a_search_reads_what_is_declared_once_and_not_for_every_command(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The first search of a session builds every passage; the declared requests' file is looked
+    at a few times for that, however many commands and pages there are."""
+    looked, read = [], search_docs.requests
+    monkeypatch.setattr(search_docs, "requests", lambda: looked.append(1) or read())
+    monkeypatch.setenv("ALPHALATTICE_MODEL_STORE", str(tmp_path))
+    for built in (search_docs._built, search_docs._paged):
+        built.cache_clear()
+    search_docs.answer("How far did it fall from its high?", needs)
+    assert len(looked) < 25 < len(COMMANDS)

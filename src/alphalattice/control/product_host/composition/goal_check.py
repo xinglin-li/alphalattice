@@ -21,7 +21,6 @@ from alphalattice.control.product_host.publication.goals import (
     GoalRefusal,
     GoalStore,
     opened_by_host,
-    session_work_operation,
 )
 from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_contract import refusal_words, worded
@@ -260,11 +259,11 @@ READING_GOAL_REFERENCE: ContextVar[bool] = ContextVar("reading_goal_reference", 
 WAITING = frozenset({"DEFERRED", "REVIEW_PENDING", "BLOCKED", "RECOVERY_REQUIRED"})
 
 
-def end_owes(declaration: GoalDeclaration, caller: str) -> tuple[str, ...]:
+def end_owes(declaration: GoalDeclaration, caller: str, *, by_host: bool) -> tuple[str, ...]:
     """The answers a goal's end will be asked for beyond its declaration, fixed as it opens. A
     research an agent opens says what it considered and did not run, and what it taught; one the
     Host opens for a Session's first request, a guided first use and other work owe none."""
-    own = declaration.kind == "RESEARCH" and session_work_operation(declaration) is None
+    own = declaration.kind == "RESEARCH" and not by_host
     return tuple(UNANSWERED) if own and caller != "HUMAN" else ()
 
 

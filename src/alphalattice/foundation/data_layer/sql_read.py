@@ -300,17 +300,22 @@ def _capped(
     found: dict[str, Any] | None = None
     try:
         with query.to_arrow_reader(shown + 1) as batches:
-            first = next(batches, None)
-            values = () if first is None else _batch_cells(first.slice(0, shown), kinds)
-            truncated = first is not None and first.num_rows > shown
+            # A batch holds as many rows as were ready, often fewer than were asked for.
+            read, rows = [], 0
+            while rows <= shown and (batch := next(batches, None)) is not None:
+                read.append(batch)
+                rows += batch.num_rows
+            head = pa.Table.from_batches(read, batches.schema).slice(0, shown)
+            truncated = rows > shown
+            values = _batch_cells(head, kinds)
             found = _preview_answer(root, columns, types, values, truncated, notes)
-            if first is None or not truncated:
+            if not truncated:
                 return found
             found["shown_rows"] = shown
             if preview is not None:
                 preview(found)
             history = bool(SURFACE["history"].keys() & set(named))
-            return found | _count_and_write(chain((first,), batches), file, history, types)
+            return found | _count_and_write(chain(read, batches), file, history, types)
     except (OSError, pa.ArrowException) as error:
         if found is None:
             raise _refused(error, "experience.sql_refused", statement, named) from None

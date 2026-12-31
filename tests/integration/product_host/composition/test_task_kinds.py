@@ -23,7 +23,10 @@ from alphalattice.control.product_host.data_preparation import (
 )
 from alphalattice.control.product_host.maintenance import data_update
 from alphalattice.control.task_control.contracts import TaskLifecycle
+from alphalattice.control.task_control.ledger import SubmittingAgent
+from alphalattice.control.task_control.strategy_authoring import example
 from alphalattice.interface.local_application.cli_contract import worded_refusal
+from alphalattice.kernel.config import HOST_ITSELF
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/task_kinds.py"
 HELD = UUID(int=7)
@@ -104,6 +107,21 @@ ADMISSIONS: dict[str, tuple[Any, Callable[[Any], Any], dict[str, Any], dict[str,
 """Each owner's admission by the first word of its refusal: its module, the call, and what of the
 owner and of the module stands in for the reads before the Tasks are looked over."""
 ENDED = {TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED}
+_HOSTS, _APPS = SubmittingAgent(vendor=HOST_ITSELF), SubmittingAgent(vendor="codex", session="s")
+_SHIPPED = {"file": example().hash}
+BEGUN: dict[str, tuple[str, SubmittingAgent | None, dict[str, str]]] = {
+    "the Host's sweep": (task_kinds.STUDY_VERIFICATION_TASK_KIND, _HOSTS, {"scope": "DUE"}),
+    "the Host's judge": (task_kinds.STRATEGY_JUDGE_TASK_KIND, _HOSTS, {}),
+    "an earlier sweep": (task_kinds.STUDY_VERIFICATION_TASK_KIND, None, {"scope": "DUE"}),
+    "earlier figures": (task_kinds.REPORTED_FIGURES_TASK_KIND, None, {}),
+    "earlier years": (task_kinds.YEARS_BEHIND_TASK_KIND, None, {}),
+    "an earlier judge of the example": (task_kinds.STRATEGY_JUDGE_TASK_KIND, None, _SHIPPED),
+    "asked sweep": (task_kinds.STUDY_VERIFICATION_TASK_KIND, None, {"scope": "ALL"}),
+    "asked judge": (task_kinds.STRATEGY_JUDGE_TASK_KIND, _APPS, _SHIPPED),
+    "asked judge of a person's own": (task_kinds.STRATEGY_JUDGE_TASK_KIND, None, {"file": "own"}),
+    "asked study": (task_kinds.RESEARCH_EXPERIMENT_TASK_KIND, None, {}),
+}
+"""Each Task that may stand: its kind, who its record says submitted it, and its request."""
 
 
 @pytest.mark.proves("product_host.nothing_waits_for_the_work_behind")
@@ -111,34 +129,40 @@ ENDED = {TaskLifecycle.SUCCEEDED, TaskLifecycle.CANCELLED}
 def test_an_admission_waits_for_no_work_that_makes_way(
     owner: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Over every kind and state: the two kinds a Host reads behind the person's own work refuse
-    nothing in any state; another kind is waited for until it has ended, and a preparation waits for
-    a blocked one too. What is refused names the Task and offers its read and its wait."""
+    """In every state, what the Host began by itself refuses nothing, and what an app, the page or
+    a standing yes asked for is waited for until it ended; a preparation waits for a blocked one
+    too. The refusal names the Task, its read and its wait."""
     module, admit, own, stands_in = ADMISSIONS[owner]
     if hasattr(module, "require_no_pending_cleanup"):
         monkeypatch.setattr(module, "require_no_pending_cleanup", lambda _: None)
     for name, value in stands_in.items():
         monkeypatch.setattr(module, name, value)
     refused = dict[tuple[str, TaskLifecycle], str]()
-    behind = (task_kinds.REPORTED_FIGURES_TASK_KIND, task_kinds.YEARS_BEHIND_TASK_KIND)
-    for kind in (*behind, task_kinds.RESEARCH_EXPERIMENT_TASK_KIND):
+    for case, (kind, by, payload) in BEGUN.items():
         for state in TaskLifecycle:
-            task = SimpleNamespace(task_id=HELD, task_kind=kind, lifecycle=state, input="another")
-            registry = SimpleNamespace(tasks=lambda task=task: (task,), admit=None)
+            task = SimpleNamespace(
+                task_id=HELD,
+                task_kind=kind,
+                lifecycle=state,
+                input=SimpleNamespace(payload=payload),
+            )
+            registry = SimpleNamespace(
+                tasks=lambda task=task: (task,), admit=None, submitted_by=lambda _, by=by: by
+            )
             gate = SimpleNamespace(hold=nullcontext, run=lambda admitted: admitted())
             session = SimpleNamespace(
                 workspace=None, mutation_gate=gate, task_control_registry=registry
             )
             stand = SimpleNamespace(session=session, clock=_goes_on, **own)
             if (said := _refusal(admit, stand)) is not None:
-                refused[kind, state] = said
+                refused[case, state] = said
 
     waits_for = set(TaskLifecycle) - ENDED
     if owner != "workspace_preparation":
         waits_for -= {TaskLifecycle.BLOCKED}
     code = f"{owner}.finish_or_recover_existing_task:{HELD}"
-    another = task_kinds.RESEARCH_EXPERIMENT_TASK_KIND
-    assert refused == {(another, state): code for state in waits_for}
+    asked = [case for case in BEGUN if case.startswith("asked")]
+    assert refused == {(case, state): code for case in asked for state in waits_for}
     answer = worded_refusal({"status": "REFUSED", "failure_code": code})
     read = {"operation": "STATUS", "task_id": str(HELD)}
     assert answer["blocking_task_id"] == str(HELD)

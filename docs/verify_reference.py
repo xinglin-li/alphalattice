@@ -271,6 +271,52 @@ def check_first_study(root: Path) -> None:
                 raise ValueError(f"{told}: figures the example's record does not hold: {odd}")
 
 
+def told_figures(answer: dict[str, Any]) -> dict[str, float]:
+    """What the page of one answer may tell, each by its name: a change keeps its sign, and what the
+    rule trailed by is above zero only where it trailed."""
+    claim, book, listed = answer["claim"], answer["strategy"], answer["held_list"]
+    steps = {one["step"]: one for one in claim["priced_again"]["steps"]}
+    at = {step: one["yearly_return"] for step, one in steps.items()}
+    (cash,) = (one["points"] for one in answer["causes"] if one["cause"] == "cash")
+    return {
+        "claimed": claim["yearly"],
+        "at_the_close": at["at_the_close"],
+        "at_the_open": at["its_costs"],
+        "cost": steps["its_days"]["basis_points_a_side"],
+        "after_costs": at["its_days"],
+        "judged": book["yearly_return"],
+        "unexplained": at["at_the_close"] - claim["yearly"],
+        "for_the_open": at["its_costs"] - at["at_the_close"],
+        "for_costs": at["its_days"] - at["its_costs"],
+        "for_all_days": book["yearly_return"] - at["its_days"],
+        "listed": listed["yearly_return"],
+        "trailed": -100 * answer["lead"]["yearly"],
+        "cash_cost": -100 * cash,
+        "trading_cost": 100 * (book["costs_a_year"] - listed["costs_a_year"]),
+    }
+
+
+def check_kept_answers(root: Path) -> None:
+    """A page told with one answer names it in its row of functions.yml. The answer's file holds the
+    rows and sentences the page tells it in: each stands on the page with the answer's own figures
+    in its places, and the page has no other percentage and no other figure with a decimal."""
+    site = root / "docs/site"
+    for row in yaml.safe_load((site / "functions.yml").read_text("utf-8")).values():
+        if "answer" not in row:
+            continue
+        kept = json.loads((root / row["answer"]).read_text("utf-8"))
+        figures = told_figures(kept["answer"])
+        for language in ("en", "zh"):
+            page = site / "prose" / language / row["page"]
+            text = page.read_text("utf-8")
+            for told in (one.format(**figures) for one in kept["told"][language]):
+                if text.count(told) != 1:
+                    raise ValueError(f"{page}: its kept answer says: {told}")
+                text = text.replace(told, "")
+            if odd := re.findall(rf"{FIGURE.pattern}|\d+(?=\s?%)", re.sub(r"\.(?=\s)", " ", text)):
+                raise ValueError(f"{page}: figures its kept answer does not tell: {odd}")
+
+
 def check_generated(stage: Path) -> None:
     expected = json.loads((stage / "generated.json").read_text(encoding="utf-8"))
     actual = inventory(stage)
@@ -406,6 +452,7 @@ def main() -> None:
     if args.examples_only:
         check_examples(stage)
         check_first_study(Path(__file__).resolve().parent.parent)
+        check_kept_answers(Path(__file__).resolve().parent.parent)
         return
     logging.basicConfig(level=logging.INFO, format="%(levelname)s - %(message)s")
 

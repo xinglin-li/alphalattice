@@ -530,7 +530,7 @@ def test_a_folder_the_last_release_wrote_opens(monkeypatch: pytest.MonkeyPatch) 
     """A table it declares moves only under a higher version, and one of its log or its catalog not
     at all: a person's Host would refuse the folder at its first start after the upgrade."""
     from alphalattice.control.product_host.publication import goals
-    from alphalattice.foundation.data_layer import world_tables
+    from alphalattice.foundation.data_layer import project, world_tables
     from devtools.architecture import released_stores
 
     kept, now = json.loads((ROOT / released_stores.KEPT).read_bytes()), released_stores.stands(ROOT)
@@ -542,7 +542,8 @@ def test_a_folder_the_last_release_wrote_opens(monkeypatch: pytest.MonkeyPatch) 
     )
     text = (SCHEMA / "tables" / "filing_notice.yaml").read_text(encoding="utf-8")
     needed = "      - {name: gauge, physicalType: VARCHAR, required: true, description: A gauge.}\n"
-    kept["tables"]["filing_notice"]["checks"] = {}  # the release judged its rows by another check
+    # as if the release held version 1 and judged its rows by another check
+    kept["tables"]["filing_notice"] |= {"version": 1, "checks": {}}
     for version, more, why in (("1", "", "under version 1"), ("9", needed, "gained gauge")):
         moved = re.sub(r'(?m)^version: "\d+"', f'version: "{version}"', text)
         moved = moved.replace("    quality:\n", f"{more}    quality:\n", 1)
@@ -551,6 +552,10 @@ def test_a_folder_the_last_release_wrote_opens(monkeypatch: pytest.MonkeyPatch) 
         (told,) = released_stores.refused(kept, now)
         assert "the declared table filing_notice" in told and why in told
     monkeypatch.undo()
+    # as if the release had none of the tables a log is given later
+    for name, table_name, _ in released_stores._log():
+        if table_name in project.LATER_TABLES:
+            kept["log"].pop(name, None)
     # a log that has the table already is given no guard that came to it since
     kept["log"]["maintenance_cycle"] = now["log"]["maintenance_cycle"]
     (told,) = released_stores.refused(kept, now)

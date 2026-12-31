@@ -1,0 +1,138 @@
+{
+ "asked": {
+  "rule": [
+   "name = \"SPY above its 100-day line, else cash\"",
+   "universe = \"names: SPY\"",
+   "parts = 1",
+   "largest_name = 1.0",
+   "",
+   "",
+   "def positions(day):",
+   "    line = (1 + day.returns[\"SPY\"].fillna(0)).cumprod()",
+   "    return {\"SPY\": 1.0} if line.iloc[-1] > line.tail(100).mean() else {}"
+  ],
+  "claim": {
+   "public": "2025-06-02",
+   "yearly": 0.21,
+   "first": "2019-01-02",
+   "last": "2025-05-30",
+   "tried": 12
+  }
+ },
+ "answer": {
+  "word": "cannot be told from luck",
+  "span": {
+   "first": "2017-12-22",
+   "last": "2025-12-18",
+   "sessions": 2008,
+   "prices_through": "2025-12-22"
+  },
+  "costs": {
+   "basis_points_a_side": 5
+  },
+  "strategy": {
+   "yearly_return": 0.11027948636650174,
+   "costs_a_year": 0.004706175298804782,
+   "traded_a_year": 4.706175298804781,
+   "cash": 0.23655378486055778,
+   "deepest_fall": -0.16250932287984876
+  },
+  "held_list": {
+   "yearly_return": 0.14297589341591235,
+   "costs_a_year": 6.274900398406375e-05,
+   "traded_a_year": 0.06274900398406374,
+   "cash": 0.0,
+   "deepest_fall": -0.3205457103296907
+  },
+  "lead": {
+   "yearly": -0.03882741096195325,
+   "error": 0.044601980542198515
+  },
+  "beside_its_average": {
+   "changes": 74,
+   "invested": 0.7634462151394422,
+   "lead": {
+    "error": 0.03429770900185229,
+    "yearly": -0.0025707178602931416
+   },
+   "yearly_return": 0.11055222301090402
+  },
+  "causes": [
+   {
+    "cause": "cash",
+    "facts": {
+     "cash": 0.23655378486055778
+    },
+    "points": -0.03418398466713253
+   }
+  ],
+  "claim": {
+   "yearly": 0.21,
+   "priced_again": {
+    "left_out": [],
+    "not_explained": 0.10547180655154526,
+    "steps": [
+     {
+      "basis_points_a_side": 5.0,
+      "first": "2017-12-22",
+      "last": "2025-12-22",
+      "list": 0.14297589341591235,
+      "sessions": 2008,
+      "step": "judged",
+      "yearly_return": 0.11027948636650174
+     },
+     {
+      "basis_points_a_side": 5.0,
+      "first": "2019-01-02",
+      "last": "2025-05-30",
+      "list": 0.1623975757535407,
+      "sessions": 1610,
+      "step": "its_days",
+      "yearly_return": 0.11393939066240782
+     },
+     {
+      "basis_points_a_side": 0.0,
+      "first": "2019-01-02",
+      "last": "2025-05-30",
+      "list": 0.1623975757535407,
+      "sessions": 1610,
+      "step": "its_costs",
+      "yearly_return": 0.11944478287960032
+     },
+     {
+      "basis_points_a_side": 0.0,
+      "first": "2019-01-02",
+      "last": "2025-05-30",
+      "list": 0.1613200832822558,
+      "sessions": 1610,
+      "step": "at_the_close",
+      "yearly_return": 0.10452819344845474
+     }
+    ]
+   }
+  }
+ },
+ "told": {
+  "en": [
+   "made {claimed:.0%} a year from 2019 to 2025.",
+   "| Claimed | | {claimed:.1%} |",
+   "| Not explained by anything checked here | {unexplained:+.1%} | {at_the_close:.1%} |",
+   "| Filled at the next open, not at the close it was decided on | {for_the_open:+.1%} | {at_the_open:.1%} |",
+   "| Trades charged {cost:g} basis points a side | {for_costs:+.1%} | {after_costs:.1%} |",
+   "| All the days judged, not only the ones it chose | {for_all_days:+.1%} | {judged:.1%} |",
+   "Holding SPY all the time earned {listed:.1%} a year on the same days, so the rule failed.",
+   "By the average of its daily returns it trailed SPY by {trailed:.1f} points a year.",
+   "Being out of the market cost it {cash_cost:.1f} of them, and trading the other {trading_cost:.1f}."
+  ],
+  "zh": [
+   "2019 到 2025 年一年能赚 {claimed:.0%}。",
+   "| 声称的收益 | | {claimed:.1%} |",
+   "| 无法解释的部分 | {unexplained:+.1%} | {at_the_close:.1%} |",
+   "| 按次日开盘价成交，而非决策当日收盘价 | {for_the_open:+.1%} | {at_the_open:.1%} |",
+   "| 按单边 {cost:g} 个基点计交易成本 | {for_costs:+.1%} | {after_costs:.1%} |",
+   "| 计入全部检验区间，而非仅其所选区间 | {for_all_days:+.1%} | {judged:.1%} |",
+   "同一区间一直持有 SPY 的年化收益为 {listed:.1%}，因此该规则未通过检验。",
+   "按日均收益折算，该规则每年落后 SPY {trailed:.1f} 个百分点，其中空仓占 {cash_cost:.1f} 个，交易成本占 {trading_cost:.1f} 个。"
+  ]
+ }
+}

@@ -31,6 +31,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     METHOD,
     SET_ENDED,
     SET_ENTERED,
+    SET_SAID,
     FileEntry,
     bar_of_ended,
     compared_in,
@@ -53,6 +54,10 @@ _KINDS: Final[Mapping[str, tuple[str, Mapping[str, Any]]]] = {
     SET_ENDED: (
         "A set of versions was ended before all of them had a result: how many had begun.",
         {"required": ["ran", "of"], "text": "none"},
+    ),
+    SET_SAID: (
+        "An agent said how many versions its scripts compared, with a set not entered yet.",
+        {"required": ["goal", "session", "tried", "chose"], "text": "none"},
     ),
 }
 _SETS: Final = (
@@ -127,9 +132,10 @@ class StandingSet(NamedTuple):
     sealed: Mapping[str, int] | None = None
     """How many files its own bar counted `first` and how many `files` it has counted since it was
     ended with versions that never began; None where its bar stayed."""
-    scripts: Mapping[str, int] | None = None
-    """How many versions its agent `said` its scripts compared, and how many were `counted` when it
-    was entered: none where the number was said before. None where none was said with it."""
+    scripts: Sequence[Mapping[str, int]] = ()
+    """How many versions its agent `said` its scripts compared, each time it did before the set was
+    entered, and how many of them were `counted` then: none where the number was said before, or
+    where no version of it has a try."""
 
     @property
     def tries(self) -> tuple[str, ...]:
@@ -163,6 +169,35 @@ def key_of(goal: str | None, files: Collection[str]) -> str:
     return key
 
 
+def say_with(
+    log: HostLog,
+    workspace: str,
+    set_id: str,
+    said: Said,
+    sent: Said | None,
+    *,
+    actor: tuple[str, str],
+) -> bool:
+    """Keep a number said with a set that waits, for its entry to decide with the one it was
+    `sent` with (`enter_set`); the same command given again says nothing more. False where the set
+    is entered by now, and nothing is kept: the number is said of its first try then (`join`)."""
+    with log.unit(durable=True) as con:
+        if _found(con, workspace, "s.subject_id = ?", set_id):
+            return False
+        waits = [*filter(None, [sent]), *_said_since(con, set_id)]
+        if not any(said in (one, one._replace(another=False)) for one in waits):
+            _record(log, con, SET_SAID, workspace, set_id, said._asdict(), actor=actor)
+        return True
+
+
+def _said_since(con: sqlite3.Connection, set_id: str) -> list[Said]:
+    """The numbers said with a set since it was sent, in their order."""
+    rows = con.execute(
+        "SELECT attrs FROM event WHERE type = ? AND subject_id = ? ORDER BY seq", (SET_SAID, set_id)
+    )
+    return [Said(**json.loads(attrs)) for (attrs,) in rows]
+
+
 def enter_set(
     log: HostLog,
     workspace: str,
@@ -179,8 +214,9 @@ def enter_set(
 ) -> None:
     """Enter a set whole, each version under its own try or the one that stands for its bytes, in
     one write that is on the disk when this returns. One entered already is left as it is. What an
-    agent said its `scripts` compared (`FileEntry.scripts`) counts from here, before any of it
-    starts, so that the bar of each version holds it, and the set keeps what it came to."""
+    agent said its `scripts` compared (`FileEntry.scripts`), and what it said while the set waited
+    (`say_with`), counts from here, before any of it starts, so that the bar of each version holds
+    it, and the set keeps what each number came to."""
     if not 1 <= len(versions) <= MOST:
         raise DataError(f"a set holds 1 to {MOST} versions", code="data_layer.file_entry_invalid")
     for one in versions:
@@ -211,10 +247,14 @@ def enter_set(
             "valid_to": valid_to,
             "tries": [entered(one) for one in versions],
         }
-        if scripts is not None and tries:
-            of = next(iter(tries.values()))
-            spoken = compared_in(log, con, workspace, of, scripts, actor=actor)
-            attrs["scripts"] = {"said": scripts.tried, "counted": spoken.counts}
+        of, came = next(iter(tries.values()), None), list[dict[str, int]]()
+        for said in [*filter(None, [scripts]), *_said_since(con, set_id)]:
+            counts = 0  # none of a set that has no try
+            if of is not None:
+                counts = compared_in(log, con, workspace, of, said, actor=actor).counts
+            came.append({"said": said.tried, "counted": counts})
+        if came:
+            attrs["scripts"] = came
         named = [
             {"name": one.name, "file": one.file, "varies": dict(one.varies)}
             | ({} if one.refused is None else {"refused": dict(one.refused)})
@@ -341,7 +381,7 @@ def _read(row: Mapping[str, Any]) -> StandingSet:
         sealed={"first": came["files_first"], "files": came["files"]}
         if came and "files" in came
         else None,
-        scripts=entered.get("scripts"),
+        scripts=entered.get("scripts", ()),
     )
 
 
@@ -375,5 +415,6 @@ __all__ = [
     "newest_set",
     "ran",
     "read_set",
+    "say_with",
     "sets_of",
 ]

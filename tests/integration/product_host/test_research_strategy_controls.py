@@ -91,7 +91,9 @@ def test_a_preparation_reports_in_flight_only_when_its_task_was_taken(tmp_path, 
         return SimpleNamespace(record=task)
 
     owner.session.mutation_gate = SimpleNamespace(hold=nullcontext)
-    owner.session.task_control_registry = SimpleNamespace(tasks=lambda: tuple(tasks), admit=admit)
+    owner.session.task_control_registry = SimpleNamespace(
+        tasks=lambda: tuple(tasks), admit=admit, submitted_by=lambda _task: None
+    )
     owner.admit(plan, "EXTERNAL_AUTOMATION")
     (task,) = tasks
     monkeypatch.setattr(
@@ -271,6 +273,7 @@ def test_strategy_controls_fill_the_plan_once_its_parents_are_determined(
         owner.session.mutation_gate = SimpleNamespace(hold=nullcontext)
         registry = owner.session.task_control_registry
         registry.tasks = lambda: (pending,)
+        registry.submitted_by = lambda _task: None
         registry.admit = lambda **_values: SimpleNamespace(
             record=SimpleNamespace(task_id=UUID(int=100), lifecycle=TaskLifecycle.QUEUED)
         )

@@ -86,6 +86,7 @@ from alphalattice.control.workspace_runtime.verified_readbacks import VerifiedRe
 from alphalattice.evidence.alternative_evidence.publication.artifacts import (
     AlternativeEvidenceArtifactStore,
 )
+from alphalattice.foundation.causal_outcomes.execution.contracts import CapturedMarketBar
 from alphalattice.foundation.data_layer import history as data_history
 from alphalattice.foundation.data_layer import private_store
 from alphalattice.foundation.feature_engine.runtime import strategy_days
@@ -220,6 +221,7 @@ def risk_source(
     rows = {d: i for i, d in enumerate(days)}
     state = SimpleNamespace(positions=positions, k=days.index(session), days=days, table=table)
     state.sessions, state.bars, state.listings = days, set(listings), listings
+    state.issued_table, state.market_available = table.copy(), True
     surface_hash = fixture_digest("committee Risk surface")
     manifest_revision = fixture_digest("committee universe")
     authority = SimpleNamespace(
@@ -242,45 +244,43 @@ def risk_source(
         ),
     )
     state.epoch = surface.epoch
-    published = datetime.fromisoformat(readback["publication"]["published_at"])
-    state.inputs_at = published - timedelta(minutes=9)
 
-    def carried(_universe: Any, listing: Any, sessions: Any, _sources: Any) -> Any:
+    def carried(_universe: Any, listing: Any, sessions: Any, sources: Any) -> Any:
         state.derived += 1
-        if listing.listing_id not in state.bars:
+        values = {
+            bar["session_date"]: bar["open"] for bar in sources[listing.listing_id][0].to_pylist()
+        }
+        if not set(sessions) <= values.keys():
             raise RiskReturnSurfaceError("risk_research.return_bars_missing")
-        column = listings.index(listing.listing_id)
         return tuple(
             {
-                "open_total_return_log": table[rows[d], column],
-                "row_hash": canonical_hash((d.isoformat(), float(table[rows[d], column]))),
+                "open_total_return_log": values[d],
+                "row_hash": canonical_hash((d.isoformat(), values[d])),
             }
             for d in sessions[1:]
         )
 
-    def bars(starts: Any, *, through: Any, cutoff_us: int) -> Any:
-        assert cutoff_us == context.world_reads.cutoff(state.inputs_at), "not as it was published"
-        state.reads += 1
-        kept = {v: [d for d in days if since <= d <= through] for v, since in starts.items()}
-        return {
-            v: pa.table(
-                {
-                    "listing_id": pa.array([v for _ in at], pa.string()),
-                    "session_date": pa.array(at, pa.date32()),
-                    "open": pa.array([table[rows[d], listings.index(v)] for d in at], pa.float64()),
-                }
-            )
-            for v, at in ((v, at if v in state.bars else []) for v, at in kept.items())
-        }
+    def issued(snapshot_hash: str) -> Any:
+        assert snapshot_hash == readback["publication"]["source_snapshot_hash"]
+        if not state.market_available:
+            raise ValueError("content_store.artifact_missing")
+        return SimpleNamespace(
+            bars=tuple(
+                CapturedMarketBar(listing, "fixture", day, price, price, price, price, 1)
+                for day in days[max(0, state.k - 8) : state.k + 1]
+                for column, listing in enumerate(listings)
+                if listing in state.bars
+                for price in (float(state.issued_table[rows[day], column]),)
+            ),
+            actions=tuple(event for events in state.actions.values() for event in events),
+        )
 
-    state.reads, state.derived, state.actions, state.symbols = 0, 0, {}, {}
+    state.derived, state.actions, state.symbols = 0, {}, {}
     market = SimpleNamespace(
         load_universe_manifest_revision=lambda revision: SimpleNamespace(revision_sha256=revision),
         listing_scope=lambda _u, listing_ids: [
             SimpleNamespace(listing_id=v, symbol=state.symbols.get(v, v)) for v in listing_ids
         ],
-        raw_bar_tables=bars,
-        actions_by_listing=lambda ids, *, cutoff_us: {v: state.actions.get(v, ()) for v in ids},
     )
     reader = SimpleNamespace(
         available_sessions=lambda _surface: tuple(state.sessions),
@@ -315,7 +315,7 @@ def risk_source(
     updates = SimpleNamespace(
         final_names=lambda _task: (),
         publication_task=lambda _of: None,
-        inputs_known_at=lambda _publication, _decided: state.inputs_at,
+        updates=SimpleNamespace(store=SimpleNamespace(load_decision_observation=issued)),
     )
     state.risk = lambda body=readback, held=positions: date_risk(
         tmp_path, manifest, updates, body, held
@@ -477,8 +477,8 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     readback: dict[str, Any],
     request,
 ) -> None:
-    """requirement: dated Risk follows its return history, corrections and recipe; without later
-    returns it stands at the session after the surface ends."""
+    """Dated Risk carries the issued prices and recipe. Without those prices it stands at the
+    session after the surface ends."""
     s = risk_source
     context.configure_projection_memos(capacity=1)
     request.addfinalizer(context.configure_projection_memos)
@@ -515,6 +515,8 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     s.sessions = s.days[: s.k - 2]
     largest = int(np.argmax(np.abs(s.positions.weights)))
     s.table[s.k - 1, largest] += 0.1
+    assert s.risk() == carried, "a correction outside the issued snapshot cannot change its Risk"
+    s.issued_table[s.k - 1, largest] = s.table[s.k - 1, largest]
     corrected = s.risk()
     assert corrected["source_hash"] != carried["source_hash"]
     assert corrected["volatility_per_session"] != carried["volatility_per_session"]
@@ -528,11 +530,11 @@ def test_a_dates_risk_stands_at_its_formation_or_dated_at_the_surfaces_next_sess
     revised = s.risk()
     assert revised["source_hash"] == corrected["source_hash"]
     assert revised["volatility_per_session"] != corrected["volatility_per_session"]
-    # an update whose own moment nothing here tells is weighed at the surface's last day
-    told, s.inputs_at = s.inputs_at, None
+    # The report falls back to the earlier surface if its issued observations cannot be read.
+    s.market_available = False
     unknown = s.risk()
     assert unknown["risk_as_of"] == s.days[s.k - 2].isoformat()
-    s.inputs_at, s.bars = told, set()
+    s.market_available, s.bars = True, set()
     stale = s.risk()
     assert stale["risk_as_of"] == s.days[s.k - 2].isoformat()
     assert stale["sessions_before_the_positions"] == 3
@@ -571,7 +573,7 @@ def test_a_dates_risk_derives_its_returns_only_where_what_they_follow_from_moved
     assert (first["risk_status"], derived) == ("EVALUATED", len(held))
     split = CorporateActionEvent(held[1], "fixture", s.days[s.k - 1], "SPLIT", 2.0)
     moves = {
-        "a corrected bar": lambda: s.table.__setitem__((s.k - 1, 0), 0.05),
+        "a different issued bar": lambda: s.issued_table.__setitem__((s.k - 1, 0), 0.05),
         "a new action": lambda: s.actions.update({held[1]: (split,)}),
         "a listing without any": lambda: setattr(s, "bars", s.bars - {held[2]}),
         "a new symbol": lambda: s.symbols.update({held[3]: "NEW"}),

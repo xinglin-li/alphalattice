@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from .agent_hosts import (
     AGENT_APPS,
     AGENT_HOSTS,
+    HOST_ITSELF,
     LEGACY_BINDING_APP,
     PROJECT_BINDING_FOLDER,
     PROJECT_DECLARATION_NAME,
@@ -66,6 +67,7 @@ __all__ = [
     "CACHE_ROOT_ENV",
     "CPU_SHARE",
     "DATA_ROOT_ENV",
+    "HOST_ITSELF",
     "HOST_RESIDENT_ENV",
     "LEGACY_BINDING_APP",
     "PROJECT_BINDING_FOLDER",

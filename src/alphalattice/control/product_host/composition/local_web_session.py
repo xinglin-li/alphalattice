@@ -1157,11 +1157,20 @@ class LocalPortfolioWebSession:
         """
         if self.dispatcher is None:
             return ()
+        operations = self.operations
+
+        def refusal(task: TaskRecord) -> str | None:
+            refused = self.resume_refusal(task)
+            # One a person asked for by name is theirs to end.
+            if refused is not None and only_task_id is None and operations is not None:
+                operations.sweep.end_unfit(task)
+            return refused
+
         return self.dispatcher.resume(
             self._recovery_commands,
             only_task_id=only_task_id,
             expected_task_hash=expected_task_hash,
-            refusal=self.resume_refusal,
+            refusal=refusal,
             stopping=self.stop_requested,
         )
 

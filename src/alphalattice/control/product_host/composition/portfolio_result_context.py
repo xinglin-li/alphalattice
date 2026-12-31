@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from bisect import bisect_left
 from collections.abc import Callable, Mapping
-from dataclasses import astuple, dataclass
+from dataclasses import asdict, astuple, dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
@@ -70,7 +70,8 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     sessions_held,
     workspace_manifest,
 )
-from alphalattice.foundation.market_data_ops.storage import coverage, world_reads
+from alphalattice.foundation.market_data_ops.sources.sanitization import RAW_BAR_SCHEMA
+from alphalattice.foundation.market_data_ops.storage import coverage
 from alphalattice.foundation.market_data_ops.storage.company_sectors import (
     NOT_KEPT as SECTOR_NOT_KEPT,
 )
@@ -138,7 +139,6 @@ from alphalattice.investment.risk_research.surfaces.returns import (
     RiskReturnArtifactStore,
     RiskReturnSurfaceError,
     listing_returns,
-    listing_sources,
 )
 from alphalattice.kernel.identity import (
     change_xxh3_128_hex,
@@ -150,6 +150,7 @@ from .research_experiments import review_requests
 from .strategy_activation import position_basis
 
 if TYPE_CHECKING:
+    from alphalattice.foundation.causal_outcomes.execution.contracts import LocalQAMarketSnapshot
     from alphalattice.foundation.feature_engine.panels.closure_contracts import SectorRevisionMap
     from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
     from alphalattice.foundation.market_data_ops.sources.manifest import (
@@ -1252,13 +1253,11 @@ def _dated_book(
         else [session]
     )
     gap = tuple(v for v in calendar if sessions[-1] < v < session)
-    known_at = _inputs_known_at(updates, readback) if gap else None
+    issued = _issued_market(updates, readback) if gap else None
     later = (
         None
-        if known_at is None
-        else _later_market(
-            workspace, surface, listings, (sessions[-1], *gap), world_reads.cutoff(known_at)
-        )
+        if issued is None
+        else _later_market(workspace, surface, listings, (sessions[-1], *gap), issued)
     )
     held = dict(zip(readback["listing_labels"], positions.weights, strict=True))
     recipe_hash, required = risk_desk.day_model()
@@ -1308,16 +1307,17 @@ def _dated_book(
     return _DatedSources((*follows, session, sessions[-1], gap, read), book)
 
 
-def _inputs_known_at(updates: Any, readback: Mapping[str, Any]) -> datetime | None:
-    """The moment by which all was known that a book's last day was decided from; None where no
-    update kept here says it."""
+def _issued_market(updates: Any, readback: Mapping[str, Any]) -> LocalQAMarketSnapshot | None:
+    """Read the market basis of the last decision in this publication's own history."""
     if updates is None or (chosen := _last_decided(readback)) is None:
         return None
-    decided = chosen["pending_proposal"]["schedule"]["formation_session"]
-    known_at: datetime | None = updates.inputs_known_at(
-        chosen["content_hash"], date.fromisoformat(str(decided))
-    )
-    return known_at
+    try:
+        market: LocalQAMarketSnapshot = updates.updates.store.load_decision_observation(
+            chosen["source_snapshot_hash"]
+        )
+    except (ValueError, OSError, KeyError):
+        return None
+    return market
 
 
 def _file_asked(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
@@ -1549,17 +1549,28 @@ def _later_market(
     surface: CausalRiskReturnSurface,
     listings: tuple[str, ...],
     sessions: tuple[date, ...],
-    known_us: int,
+    issued: LocalQAMarketSnapshot,
 ) -> _Later | None:
-    """The market data of `sessions`, the surface's last and those since, as it was known when the
-    book was chosen; None when the workspace holds no such universe or listing."""
+    """The issued observations over the surface's last session and the gap it can cover."""
     market = MarketDataRepository(workspace)
     try:
         universe = market.load_universe_manifest_revision(surface.epoch.universe_manifest_revision)
         scope = market.listing_scope(universe, listing_ids=listings)
     except (ValueError, OSError, KeyError):
         return None
-    sources = listing_sources(market, scope, sessions, known_us=known_us)
+    bars: dict[str, list[dict[str, Any]]] = {listing.listing_id: [] for listing in scope}
+    actions: dict[str, list[CorporateActionEvent]] = {listing: [] for listing in bars}
+    days = frozenset(sessions)
+    for bar in issued.bars:
+        if bar.listing_id in bars and bar.session_date in days:
+            bars[bar.listing_id].append(asdict(bar))
+    for action in issued.actions:
+        if action.listing_id in actions and sessions[0] <= action.effective_date <= sessions[-1]:
+            actions[action.listing_id].append(action)
+    sources = {
+        listing: (pa.Table.from_pylist(rows, schema=RAW_BAR_SCHEMA), tuple(actions[listing]))
+        for listing, rows in bars.items()
+    }
     return _Later(universe, scope, sessions, sources)
 
 

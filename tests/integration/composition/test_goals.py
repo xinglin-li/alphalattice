@@ -214,11 +214,15 @@ def goals(recording_history: str, tmp_path: Path) -> GoalApplication:
 
 
 def _opened(
-    goals: GoalApplication, who: RequestProvenance = CLAUDE, declared: Any = None, **given: str
+    goals: GoalApplication,
+    who: RequestProvenance = CLAUDE,
+    declared: Any = None,
+    by_host: bool = False,
+    **given: str,
 ) -> dict[str, Any]:
     declaration = {**DECLARATION, "title": f"Facts {uuid4()}"} if declared is None else declared
     request = Request(operation="GOAL_OPEN", goal_declaration=declaration, **given)
-    answer: dict[str, Any] = goals.operate(request, "EXTERNAL_AUTOMATION", who)
+    answer: dict[str, Any] = goals.operate(request, "EXTERNAL_AUTOMATION", who, by_host=by_host)
     assert answer["status"] == "GOAL_SAVED"
     return answer
 
@@ -393,12 +397,27 @@ def test_a_goals_end_owes_what_its_own_opening_asked(goals: GoalApplication) -> 
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
-def test_a_goal_the_host_opened_owes_nothing_more(goals: GoalApplication) -> None:
-    """A Session's first request opened it, and no person asked for it in words."""
-    opened = _opened(goals, declared=session_work_declaration("EXPERIMENT_RUN", "claude-code"))
+@pytest.mark.parametrize("by_host", [True, False], ids=["the_host", "an_agent"])
+def test_a_goal_is_its_openers_however_its_declaration_reads(
+    goals: GoalApplication, by_host: bool
+) -> None:
+    """One the Host opened at a Session's first request owes nothing more and asks nothing; an
+    agent's own, in the same words, keeps its question and what its end owes."""
+    declared = session_work_declaration("EXPERIMENT_RUN", "claude-code")
+    opened = _opened(goals, declared=declared, by_host=by_host)
 
     said, _objective = _opening(opened["goal_id"])
-    assert "asks" not in said and "sentence" not in said and "end_asks" not in opened
+    assert "sentence" not in said
+    assert ("asks" in said, "end_asks" in opened) == (not by_host, not by_host)
+    store, goal = goals.store, UUID(opened["goal_id"])
+    head = store.head(goal)
+    assert head is not None
+    work, question = (None, declared["objective"]) if not by_host else ("EXPERIMENT_RUN", None)
+    assert store.question(head, store.attributed(goal)) == question
+    listed = store.listing(limit=25, cursor=None)["goals"]
+    assert [row["session_work"] for row in listed] == [work]
+    shown = goals.operate(Request(operation="GOAL_SHOW", goal_id=goal), "HUMAN")
+    assert shown["goal"]["session_work"] == work
 
 
 @pytest.mark.proves("composition.a_works_facts_are_kept_as_they_happen")
@@ -415,7 +434,7 @@ def test_an_end_says_once_that_no_idea_left_out_was_written_down(
 ) -> None:
     """Of a research whose files were judged; it stops nothing."""
     declared = session_work_declaration("STRATEGY_JUDGE", "codex")
-    goal = _opened(goals, CODEX, declared=declared)["goal_id"]
+    goal = _opened(goals, CODEX, declared=declared, by_host=True)["goal_id"]
     log, workspace = tries.ledger()
     version = replace(FILE_ENTRY, goal=goal, considered=at_a_try)
     tries.enter(log, workspace, version, actor=("agent", "codex"))

@@ -86,6 +86,7 @@ from alphalattice.foundation.data_layer.history_file_sets import (
     newest_set,
     ran,
     read_set,
+    say_with,
     sets_of,
 )
 from alphalattice.foundation.data_layer.history_file_tries import (
@@ -420,7 +421,7 @@ class StrategySetCommand(StrategyJudgeCommand):
                 *(rows, came, better, ends_at, held.ended, held.sealed), one_list=len(lists) < 2
             ),
             "notes": notes(rows, held.scripts),
-            **({} if held.scripts is None else {"scripts": dict(held.scripts)}),
+            **({"scripts": [dict(one) for one in held.scripts]} if held.scripts else {}),
             "lines": {line: line_named(line) for one in rows for line in one["varies"]},
             "rows": rows,
         }
@@ -572,10 +573,11 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
             left = stopped and stands is not None and sent.input.payload["set"] == stands.set_id
             if sent is not None and not left:
                 asked = sent.input.payload
-                if stands is not None and asked["set"] == stands.set_id:  # it goes on
-                    again = _record(stands, said, goal_id, actor)
-                else:
-                    again = _not_entered(said, _said_with(asked))
+                its, number = (log, held, str(asked["set"])), _said_with(asked)
+                if said is not None and say_with(*its, said, number, actor=actor):
+                    again = [_waits(said)]
+                else:  # it is entered, and goes on
+                    again = _record(read_set(*its), said, goal_id, actor)
                 return runs.warned(command.send(asked), again)
             entered = (request.strategy_idea, request.strategy_label, request.strategy_chance)
             if None in entered:
@@ -651,30 +653,24 @@ def route(call: WorkspaceOperationCall[Any], names: Sequence[str]) -> dict[str, 
 
 
 def _record(
-    stands: StandingSet, said: scripts.Said | None, goal: str | None, actor: tuple[str, str]
+    stands: StandingSet | None, said: scripts.Said | None, goal: str | None, actor: tuple[str, str]
 ) -> list[dict[str, str]]:
-    """Count the number said with a set that is entered, beside the try of its first version; the
-    warning where it is taken for one said before."""
-    if said is None or not stands.tries:
+    """Count the number said with a set that is entered, beside the try of its first version, and
+    say what it came to: the set's own table keeps the one it was entered with."""
+    if said is None or stands is None:
         return []
-    return runs.taken(said, join(*ledger(), stands.tries[0], goal, compared=said, actor=actor))
+    if not stands.tries:
+        return [runs.warning("strategy_set.count_none", said)] if said.tried else []
+    spoken = join(*ledger(), stands.tries[0], goal, compared=said, actor=actor)
+    if spoken is not None and spoken.counts:
+        return [runs.warning("strategy_set.count_added", said)]
+    return runs.taken(said, spoken)
 
 
 def _said_with(asked: Mapping[str, Any]) -> scripts.Said | None:
     """What was said of scripts with the set a Task was sent, whichever version sent it."""
     kept = asked["scripts"]
     return None if kept is None else scripts.Said.stored(kept, asked["key"])
-
-
-def _not_entered(said: scripts.Said | None, sent: scripts.Said | None) -> list[dict[str, str]]:
-    """The warning beside a number said with a set whose Task has not entered it: that the one it
-    was `sent` with is counted then, which the ledger alone decides, and that another counts
-    nowhere yet, as the Task enters the set with that one or with none."""
-    if said is None:
-        return []
-    if sent is not None and said in (sent, sent._replace(another=False)):
-        return [_waits(said)]
-    return [runs.warning("strategy_set.count_not_recorded", said)]
 
 
 def _waits(said: scripts.Said) -> dict[str, str]:

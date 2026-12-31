@@ -492,7 +492,9 @@ def test_a_formula_factors_trial_and_packet_are_goal_evidence(goal_app):
         app.operate(attach, "EXTERNAL_AUTOMATION")
     located = located_failure(refused.value, "goal.document_invalid")
     assert located["fields"] == [["request", "update_task_id"]], located
-    assert located["allowed_fields"] == {"request": ["strategy_package_id", "task_id"]}
+    assert located["allowed_fields"] == {
+        "request": ["strategy_package_id", "task_id", "update_publication_hash"]
+    }
     assert "task_id" in str(located["message"]).partition("update_task_id")[2]
 
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
@@ -2584,9 +2586,9 @@ def test_home_question_uses_the_dated_binding_and_excludes_session_work(goal_app
             goal_declaration=session_work_declaration("COMMITTEE_SUBMIT", "codex"),
         ),
         "EXTERNAL_AUTOMATION",
+        by_host=True,
     )
     auto_goal = app.store.load(automatic["goal_hash"])
-    # Retained pre-origin-marker attribution, through its existing storage owner.
     app.store.attribute(
         auto_goal.goal_id,
         {
@@ -2612,7 +2614,6 @@ def test_home_question_uses_the_dated_binding_and_excludes_session_work(goal_app
         ]["question"]
         is None
     )
-    app.store.attribute(auto_goal.goal_id, {"goal_origin": "SESSION_WORK"})
     task = str(UUID(int=20))
     app.store.place_committee(task, UUID(first["goal_id"]))
     app.store.attribute(

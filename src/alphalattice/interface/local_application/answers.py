@@ -14,7 +14,7 @@ from __future__ import annotations
 import functools
 import json
 import operator
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any, Final, Literal, Self, get_args, get_origin
 
@@ -138,9 +138,10 @@ class VersionsJudged(_Answer):
     notes: list[str]
     """What to read the table with: which versions were refused, had begun before the set or were
     judged by other prices, and what the number its agent said its scripts compared came to."""
-    scripts: dict[str, int] | None = None
-    """How many versions its agent `said` its scripts compared, and how many of them were `counted`
-    when the set was entered: none where the number was taken for one said before."""
+    scripts: list[dict[str, int]] | None = None
+    """How many versions its agent `said` its scripts compared, each time it did before the set was
+    entered, and how many of them were `counted` then: none where the number was taken for one said
+    before, or where no version could be tested."""
     lines: dict[str, str]
     """What each line that varies is called."""
     rows: list[dict[str, Any]]
@@ -1853,60 +1854,101 @@ def _declared(operation: str, row: dict[str, Any], purpose: str) -> type[BaseMod
     return model
 
 
-def _declared_answers() -> dict[str, type[BaseModel]]:
-    """Each row of `answers.json` as its operation's model, its purpose the registry's; a read's
-    model names, optional, the request the CLI's copy of its answer keeps (`named_read`, OP15)."""
-    from .operations import table
+def _forms(name: str, purpose: str, root: Any) -> type[BaseModel]:
+    """An answer that has one of several forms."""
+    model: type[BaseModel] = create_model(
+        name, __base__=RootModel, __doc__=purpose, root=(root, ...)
+    )
+    return model
 
-    contract = table()
-    rows: dict[str, dict[str, Any]] = json.loads(_DECLARED.read_text(encoding="utf-8"))
-    rows |= {operation: {"fields": list(fields)} for operation, fields in TOOL_ANSWERS.items()}
-    common = rows.pop("$defs")
-    for operation, row in rows.items():
-        row["fields"] = [*row["fields"], *common.values()]
-        if operation not in contract["reads"]:
-            continue
-        if "read_request" in {str(field["name"]) for field in row["fields"]}:
-            continue
-        row["fields"] = [
-            *row["fields"],
-            {
-                "name": "read_request",
-                "kind": "object|null",
-                "required": False,
-                "meaning": "The request this read sent, its whole selection, which the CLI's "
-                "copy of the answer keeps so `--from` reads the same read again.",
-            },
-        ]
-    models = {
-        operation: _declared(operation, row, contract["purposes"][operation])
-        for operation, row in rows.items()
-    }
-    models["RESEARCH_STRATEGY_READBACK"] = create_model(
-        "StrategyReadbackForms",
-        __base__=RootModel,
-        __doc__="A preparation Task or the activation standing of a named strategy.",
-        root=(models["RESEARCH_STRATEGY_READBACK"] | StrategyStandingAnswer, ...),
-    )
-    models["STRATEGY_ACTIVATE"] = create_model(
-        "StrategyActivateForms",
-        __base__=RootModel,
-        __doc__="The completed activation, or the Task to follow when the request ends first.",
-        root=(models["STRATEGY_ACTIVATE"] | models["STRATEGY_ACTIVATE_RUN"], ...),
-    )
-    models["GOAL_TAKE"] = create_model(
-        "GoalTakeForms",
-        __base__=RootModel,
-        __doc__="The goal bound and where its work stands, or, named none, the works to take.",
-        root=(models["GOAL_TAKE"] | GoalsToTakeAnswer, ...),
-    )
-    models["STRATEGY_JUDGE"] = create_model(
-        "StrategyJudgeForms",
-        __base__=RootModel,
-        __doc__="A judged file's scorecard or its Task, or, of several versions, their table.",
-        root=(StrategyJudgeAnswer | StrategySetAnswer, ...),
-    )
-    return models
+
+def _declared_answers(operation: str, fields: list[dict[str, Any]]) -> type[BaseModel]:
+    """One declared operation's own form, its purpose the registry's; a read's names, optional,
+    the request the CLI's copy of its answer keeps (`named_read`, OP15)."""
+    from .operations import GRAMMAR  # lazy: written answers need no request grammar
+
+    contract = GRAMMAR[operation]
+    named = {str(field["name"]) for field in fields}
+    if contract.effect != "changes" and "read_request" not in named:
+        fields = [*fields, _READ_REQUEST]
+    return _declared(operation, {"fields": fields}, contract.purpose)
+
+
+class _Answers(Mapping[str, type[BaseModel]]):
+    """Each operation's model: those written here, and each row of `answers.json`, whose model is
+    made when it is first asked for and kept."""
+
+    def __init__(self, written: Mapping[str, type[BaseModel]]) -> None:
+        self._written = tuple(written)
+        self._made = dict(written)
+        self._read: dict[str, dict[str, Any]] | None = None
+
+    @property
+    def _rows(self) -> dict[str, dict[str, Any]]:
+        """Each declared operation's row, with the fields every one of them has; read once."""
+        if self._read is not None:
+            return self._read
+        rows: dict[str, dict[str, Any]] = json.loads(_DECLARED.read_text(encoding="utf-8"))
+        rows |= {operation: {"fields": list(fields)} for operation, fields in TOOL_ANSWERS.items()}
+        common = rows.pop("$defs")
+        for row in rows.values():
+            row["fields"] = [*row["fields"], *common.values()]
+        self._read = rows
+        return rows
+
+    def __iter__(self) -> Iterator[str]:
+        """Every operation the Host answers."""
+        yield from self._written
+        yield from self._rows
+
+    def __len__(self) -> int:
+        """How many there are."""
+        return len(self._written) + len(self._rows)
+
+    def __contains__(self, operation: object) -> bool:
+        """Whether the Host answers it; no model is made to know."""
+        return operation in self._made or operation in self._rows
+
+    def __getitem__(self, operation: str) -> type[BaseModel]:
+        """Its model.
+
+        Raises:
+            KeyError: The Host answers no such operation.
+        """
+        if (made := self._made.get(operation)) is None:
+            made = self._made.setdefault(operation, self._make(operation))
+        return made
+
+    def _make(self, operation: str) -> type[BaseModel]:
+        model = _declared_answers(operation, self._rows[operation]["fields"])
+        if operation == "RESEARCH_STRATEGY_READBACK":
+            return _forms(
+                "StrategyReadbackForms",
+                "A preparation Task or the activation standing of a named strategy.",
+                model | StrategyStandingAnswer,
+            )
+        if operation == "STRATEGY_ACTIVATE":
+            return _forms(
+                "StrategyActivateForms",
+                "The completed activation, or the Task to follow when the request ends first.",
+                model | self["STRATEGY_ACTIVATE_RUN"],
+            )
+        if operation == "GOAL_TAKE":
+            return _forms(
+                "GoalTakeForms",
+                "The goal bound and where its work stands, or, named none, the works to take.",
+                model | GoalsToTakeAnswer,
+            )
+        return model
+
+
+_READ_REQUEST: Final = {
+    "name": "read_request",
+    "kind": "object|null",
+    "required": False,
+    "meaning": "The request this read sent, its whole selection, which the CLI's "
+    "copy of the answer keeps so `--from` reads the same read again.",
+}
 
 
 class GoalProfileAnswer(_Answer):
@@ -1934,47 +1976,53 @@ class GoalProfileAnswer(_Answer):
     """The bilingual catalog note about bounded display and the complete output file."""
 
 
-ANSWERS: Final[dict[str, type[BaseModel]]] = {
-    "GOAL_PROFILE": GoalProfileAnswer,
-    "STATUS": TaskStatusAnswer,
-    "TASKS": TasksAnswer,
-    "TASK_RECOVERY": TaskRecoveryAnswer,
-    "TASK_GUARDIAN": TaskGuardianAnswer,
-    "EXPERIMENTS": ExperimentsAnswer,
-    "EXPERIMENT_READBACK": ExperimentReadbackAnswer,
-    "PENDING_DECISIONS": PendingDecisionsAnswer,
-    "ACTIVITY_REFUSALS": ActivityRefusalsAnswer,
-    "RESULTS": ResultsAnswer,
-    "RESEARCH_INPUTS": ResearchInputsAnswer,
-    "RESEARCH_HISTORY": ResearchHistoryAnswer,
-    "RECORD_LIST": RecordListAnswer,
-    "RECORD_SHOW": RecordEntryAnswer,
-    "RECORD_JUDGE": RecordJudgeAnswer,
-    "EXPERIENCE_READ": ExperienceAnswer,
-    "EXPERIENCE_BRIEF": ExperienceBriefAnswer,
-    "EXPERIENCE_CLASS": ExperienceClassAnswer,
-    "EXPERIENCE_RECALL": ExperienceRecallAnswer,
-    "EXPERIENCE_SQL": ExperienceSqlAnswer,
-    "DATA_SHOW": DataSurfaceAnswer,
-    "DATA_ASK": ExperienceSqlAnswer,
-    "DATA_FETCH": AskedPricesAnswer,
-    "DATA_TAKE": TakenTableAnswer,
-    "EXPERIENCE_RECORD": ExperienceRecordAnswer,
-    "EXPERIENCE_ABOUT": ExperienceAboutAnswer,
-    "EXPERIENCE_WEIGH": ExperienceWeighAnswer,
-    "DIRECTION_KEEP": DirectionKeepAnswer,
-    "DIRECTION_TAKE_BACK": DirectionTakeBackAnswer,
-    "EXPERIENCE_RESEARCH": ExperienceResearchAnswer,
-    "STRATEGY_DAYS": StrategyDaysAnswer,
-    "EVIDENCE_SEARCH": FilingSearchAnswer,
-    "EVIDENCE_QUOTE": FilingSentencesAnswer,
-    "STRATEGY_REPRODUCE": StrategyReproduceAnswer,
-    "STRATEGY_WATCH": StrategyWatchAnswer,
-    "STRATEGY_LIMITS": StrategyLimitsAnswer,
-    "STRATEGY_LIMITS_SET": StrategyLimitsAnswer,
-    "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
-    **_declared_answers(),
-}
+ANSWERS: Final[Mapping[str, type[BaseModel]]] = _Answers(
+    {
+        "GOAL_PROFILE": GoalProfileAnswer,
+        "STATUS": TaskStatusAnswer,
+        "TASKS": TasksAnswer,
+        "TASK_RECOVERY": TaskRecoveryAnswer,
+        "TASK_GUARDIAN": TaskGuardianAnswer,
+        "EXPERIMENTS": ExperimentsAnswer,
+        "EXPERIMENT_READBACK": ExperimentReadbackAnswer,
+        "PENDING_DECISIONS": PendingDecisionsAnswer,
+        "ACTIVITY_REFUSALS": ActivityRefusalsAnswer,
+        "RESULTS": ResultsAnswer,
+        "RESEARCH_INPUTS": ResearchInputsAnswer,
+        "RESEARCH_HISTORY": ResearchHistoryAnswer,
+        "RECORD_LIST": RecordListAnswer,
+        "RECORD_SHOW": RecordEntryAnswer,
+        "RECORD_JUDGE": RecordJudgeAnswer,
+        "EXPERIENCE_READ": ExperienceAnswer,
+        "EXPERIENCE_BRIEF": ExperienceBriefAnswer,
+        "EXPERIENCE_CLASS": ExperienceClassAnswer,
+        "EXPERIENCE_RECALL": ExperienceRecallAnswer,
+        "EXPERIENCE_SQL": ExperienceSqlAnswer,
+        "DATA_SHOW": DataSurfaceAnswer,
+        "DATA_ASK": ExperienceSqlAnswer,
+        "DATA_FETCH": AskedPricesAnswer,
+        "DATA_TAKE": TakenTableAnswer,
+        "EXPERIENCE_RECORD": ExperienceRecordAnswer,
+        "EXPERIENCE_ABOUT": ExperienceAboutAnswer,
+        "EXPERIENCE_WEIGH": ExperienceWeighAnswer,
+        "DIRECTION_KEEP": DirectionKeepAnswer,
+        "DIRECTION_TAKE_BACK": DirectionTakeBackAnswer,
+        "EXPERIENCE_RESEARCH": ExperienceResearchAnswer,
+        "STRATEGY_DAYS": StrategyDaysAnswer,
+        "EVIDENCE_SEARCH": FilingSearchAnswer,
+        "EVIDENCE_QUOTE": FilingSentencesAnswer,
+        "STRATEGY_REPRODUCE": StrategyReproduceAnswer,
+        "STRATEGY_WATCH": StrategyWatchAnswer,
+        "STRATEGY_LIMITS": StrategyLimitsAnswer,
+        "STRATEGY_LIMITS_SET": StrategyLimitsAnswer,
+        "UPGRADE_OVERVIEW": UpgradeOverviewAnswer,
+        "STRATEGY_JUDGE": _forms(
+            "StrategyJudgeForms",
+            "A judged file's scorecard or its Task, or, of several versions, their table.",
+            StrategyJudgeAnswer | StrategySetAnswer,
+        ),
+    }
+)
 """Each operation and the model of its answer: every operation the Host answers."""
 
 

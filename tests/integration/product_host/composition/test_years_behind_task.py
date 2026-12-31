@@ -114,7 +114,7 @@ class _Years:
             intent_registered_at=self.now(),
         )
         dispatcher = SimpleNamespace(
-            clock=self.now, submit=live.dispatcher.submit, admit_idle=live.dispatcher.admit_idle
+            clock=self.now, begin=live.dispatcher.begin, admit_idle=live.dispatcher.admit_idle
         )
         self.host: Any = SimpleNamespace(
             workspace_session=live.session,
@@ -460,7 +460,7 @@ def test_a_judgement_without_its_years_is_told_what_brings_them_or_that_nothing_
     ended = SimpleNamespace(state="ABANDONED", declaration=asked)
     large = SimpleNamespace(state="OPEN", declaration=SimpleNamespace(first_use_list="large"))
     begun: list[object] = []
-    years.host.dispatcher.submit = begun.append
+    years.host.dispatcher.begin = begun.append
     gave_way, no_yes = ("BLOCKED", owner.GAVE_WAY), ("BLOCKED", owner.NOT_PERMITTED)
     for comes, task, of, stands, offers in (
         ("read", ("RUNNING", None), first, "portfolio", {"read", "wait"}),

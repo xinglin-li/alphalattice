@@ -103,6 +103,7 @@ _HELD: Final = (
 )
 SET_ENTERED: Final = "strategy_set.entered"
 SET_ENDED: Final = "strategy_set.ended"
+SET_SAID: Final = "strategy_set.scripts_said"
 SEALED_AGAIN: Final = (
     "(SELECT json_extract(z.attrs, '$.files') FROM event o JOIN event z"
     f" ON z.type = '{SET_ENDED}' AND z.subject_id = json_extract(o.attrs, '$.set')"

@@ -48,7 +48,6 @@ from alphalattice.control.product_host.goals.standing import (
 )
 from alphalattice.control.product_host.publication.goals import (
     opened_by_host,
-    session_work_operation,
 )
 from alphalattice.control.task_control.authored_file import Kind, kept
 from alphalattice.control.task_control.file_list import OWN_LIST
@@ -621,7 +620,10 @@ def show(host: _Host, work: str, *, export: bool = False, faced: bool = False) -
     owed = row.get("search", {}).get("owed")
     if faced:
         (row,) = _faced(host, [(entry, row)], page)
-    body = row | _rest(log, entry, goal, row, page, language, host.workspace_session.workspace)
+    began = None if goal is None else host.goals.store.session_work(goal)
+    body = row | _rest(
+        log, entry, goal, row, page, language, began, host.workspace_session.workspace
+    )
     if faced:
         told = [one["line"] for one in body["taught"]] if teaching(log, (entry,)) else []
         told = lessons.for_a_person(log, told) if told else []
@@ -674,9 +676,14 @@ def entry_title(work: str) -> tuple[str, str] | None:
     return here[0].subject, _title(here[0], page) or here[0].subject
 
 
-def goal_entry(goal: Goal, workspace: Path, search: SearchReading | None = None) -> dict[str, Any]:
+def goal_entry(
+    goal: Goal,
+    workspace: Path,
+    search: SearchReading | None = None,
+    session_work: str | None = None,
+) -> dict[str, Any]:
     """The entry of a goal's revision, for the page the goal is exported as from its `workspace`,
-    also where the log does not hold the goal."""
+    also where the log does not hold the goal; `session_work` as `GoalStore` says it."""
     opened = opened_log()
     log = None if opened is None else opened[0]
     page = EntryPage((), {}, 0, 0, {}, {}) if log is None else entries(log, work=str(goal.goal_id))
@@ -697,7 +704,7 @@ def goal_entry(goal: Goal, workspace: Path, search: SearchReading | None = None)
     language = entry_language(_row(entry, page, "en"))
     row = _row(entry, page, language)
     row |= _search_entry(goal, row, search, language)
-    body = row | _rest(log, entry, goal, row, page, language)
+    body = row | _rest(log, entry, goal, row, page, language, session_work)
     return {name: value for name, value in body.items() if name not in STAYS}
 
 
@@ -1142,6 +1149,7 @@ def _rest(
     row: Mapping[str, Any],
     page: EntryPage,
     language: Language,
+    session_work: str | None,
     workspace: Path | None = None,
 ) -> dict[str, Any]:
     """What stands behind an entry's row: who asked it and did it, its evidence, what it weighed
@@ -1178,7 +1186,7 @@ def _rest(
             {"id": one.id, "said": one.said, "followed": one.followed, "why": one.why}
             for one in (() if log is None or goal is None else answers(log, entry.subject))
         ],
-        "opened_by": _opened_by(goal, facts),
+        "opened_by": _opened_by(goal, facts, session_work),
         "opened_in_workbench_at": None
         if facts is None or facts.opened_us is None
         else moment(facts.opened_us),
@@ -1325,12 +1333,12 @@ def _considered(
     return [{"idea": one.idea, "why": one.why} for one in came.considered]
 
 
-def _opened_by(goal: Goal | None, facts: WorkFacts | None) -> str | None:
+def _opened_by(goal: Goal | None, facts: WorkFacts | None, session_work: str | None) -> str | None:
     """Whose act a goal's opening was: the person's, an agent's, or the Host's own at a session's
     first request; None for what is no goal."""
     if goal is None or facts is None:
         return None
-    return facts.began_by if session_work_operation(goal.declaration) is None else "host"
+    return facts.began_by if session_work is None else "host"
 
 
 def _change(one: TryFacts | None, workspace: Path | None) -> dict[str, Any]:

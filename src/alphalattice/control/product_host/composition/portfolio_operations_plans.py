@@ -82,6 +82,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_package
 from alphalattice.investment.portfolio_strategy_lab.application.task import (
     portfolio_research_task_input,
 )
+from alphalattice.kernel.config import HOST_ITSELF
 from alphalattice.kernel.execution import EVENTS, EventDeadline
 from alphalattice.kernel.telemetry import resolved_input
 
@@ -326,7 +327,9 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             body["failure_cause"] = cause.model_dump(mode="json")
         # The agent session that submitted it, where its request named one.
         agent = registry.submitted_by(task_id)
-        body["submitted_by"] = None if agent is None else agent.model_dump(mode="json")
+        body["submitted_by"] = (
+            None if agent is None or agent.vendor == HOST_ITSELF else agent.model_dump(mode="json")
+        )
         # Its open incident, as the Supervisor last found it (GY2, WK).
         incident = self.supervisor.open_incident(task_id)
         body["incident"] = (

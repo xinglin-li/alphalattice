@@ -1248,10 +1248,10 @@ def test_two_first_requests_are_recorded_under_the_goal_they_share(live, monkeyp
     original = application.operate
     both = threading.Barrier(2)
 
-    def opening(self, request, caller, provenance=None):
+    def opening(self, request, caller, provenance=None, **opener):
         if request.operation == "GOAL_OPEN":
             both.wait(timeout=10)
-        return original(self, request, caller, provenance)
+        return original(self, request, caller, provenance, **opener)
 
     monkeypatch.setattr(application, "operate", opening)
     request = {"operation": "PLAN", "spec": {}}

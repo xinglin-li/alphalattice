@@ -6917,6 +6917,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "local_application.an_answer_model_is_built_only_on_first_use": {
+      "description": "If listing answers built their models, or one model rebuilt the operation table, the server would redo schema work at startup.",
+      "owner": "alphalattice.interface.local_application",
+      "layer": "unit",
+      "seconds": 1
+    },
     "local_application.an_answers_head_names_all_it_leaves": {
       "description": "If an answer an agent acts on hid its next command among its parts, or dropped a part without its path, the agent would save it and write a script to read it.",
       "owner": "alphalattice.interface.local_application",
@@ -7902,6 +7908,33 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_kept_history_takes_the_scale_of_a_later_read": {
+      "description": "If a kept history were joined to prices read after its next dividend without that dividend's share, a person whose list changed would be asked about companies whose prices are right, and a split would halve their history unseen.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 16,
+      "lower_layer": "It takes a changed list in over a real store, whose files a unit test may not write.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "Kept adjusted prices were joined to later ones without a scale through three releases, because no test had a dividend, a correction or a split between the two reads (issue 1230-T1-9).",
+        "decided": "2026-12-30: approved test scope of about 200 lines against 50 of source; one integration case over a table, one unit case of the rule, one of the standing question; seven of nine cases were red on 085cda958"
+      }
+    },
+    "market_data_ops.a_kept_series_is_scaled_by_the_dividends_since": {
+      "description": "If a scale that the dividends since do not explain were applied to a kept series, a wrong price of the source would pass unasked.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1,
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "Kept adjusted prices were joined to later ones without a scale through three releases, because no test had a dividend, a correction or a split between the two reads (issue 1230-T1-9).",
+        "decided": "2026-12-30: approved test scope of about 200 lines against 50 of source; one integration case over a table, one unit case of the rule, one of the standing question; seven of nine cases were red on 085cda958"
+      }
+    },
     "market_data_ops.a_late_split_through_the_wire_continues_the_issued_prefix": {
       "description": "If a split reported late through the real HTTP client stopped the issued book, or continued it undisclosed, the book would end or hide the issued holdings the split moved.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -8027,6 +8060,20 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "seconds": 5
+    },
+    "market_data_ops.a_question_left_open_is_worked_out_again": {
+      "description": "If a difference between two reads stood open until a person answered it, someone who upgrades would still be asked about companies whose prices the next read finds right.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 5,
+      "lower_layer": "It reads the audits of a real store, whose files a unit test may not write.",
+      "exception": {
+        "kinds": [
+          "growth"
+        ],
+        "why": "Kept adjusted prices were joined to later ones without a scale through three releases, because no test had a dividend, a correction or a split between the two reads (issue 1230-T1-9).",
+        "decided": "2026-12-30: approved test scope of about 200 lines against 50 of source; one integration case over a table, one unit case of the rule, one of the standing question; seven of nine cases were red on 085cda958"
+      }
     },
     "market_data_ops.a_rate_limited_retry_backs_off": {
       "description": "If a rate-limited provider call were retried at once, the retry would hit the same limit and hammer the provider.",

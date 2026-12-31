@@ -304,14 +304,14 @@ class YearsBehind(Behind[YearsBehindCommand]):
         the years are in."""
         if task is None:
             if self.comes() is Comes.BEGINS:
-                self._host.dispatcher.submit(self.command)
+                self._host.dispatcher.begin(self.command)
         elif self.command.paused(task):
             self.take_up(task)
         elif task.lifecycle is TaskLifecycle.SUCCEEDED:
             self._ended = self._judged(task)
         elif task.lifecycle is TaskLifecycle.RECOVERY_REQUIRED:
             if self.command.followed(task) and self.command.permitted():
-                self._host.dispatcher.submit(self.command)
+                self._host.dispatcher.begin(self.command)
         elif task.lifecycle in (TaskLifecycle.CANCELLED, TaskLifecycle.BLOCKED):
             self._ended = True
 
@@ -334,9 +334,9 @@ class YearsBehind(Behind[YearsBehindCommand]):
         if judge is not None and judge.failure_code not in self._host.judge_task.waits_for_years:
             return judge.lifecycle in (TaskLifecycle.BLOCKED, TaskLifecycle.CANCELLED)
         if place > tasks.index(read):
-            self._host.dispatcher.submit(self.command)
+            self._host.dispatcher.begin(self.command)
         else:
-            self._host.dispatcher.submit(self._host.judge_task.for_try(trial, file))
+            self._host.dispatcher.begin(self._host.judge_task.for_try(trial, file))
         return False
 
 

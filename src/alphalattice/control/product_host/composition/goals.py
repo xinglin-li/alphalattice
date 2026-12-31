@@ -70,6 +70,8 @@ from alphalattice.control.product_host.composition.strategy_scorecards import go
 from alphalattice.control.product_host.composition.task_kinds import STRATEGY_ACTIVATION_TASK_KIND
 from alphalattice.control.product_host.goals import taking
 from alphalattice.control.product_host.publication.goals import (
+    AUTHORED,
+    HOST_OPENED,
     SCHEDULE,
     GoalRefusal,
     GoalStore,
@@ -2280,8 +2282,11 @@ class GoalApplication:
         request: PortfolioResearchOperationRequest,
         caller: str,
         provenance: RequestProvenance | None = None,
+        *,
+        by_host: bool = False,
     ) -> dict[str, Any]:
-        """Run one goal operation for its caller and the provenance its request carried."""
+        """Run one goal operation for its caller and the provenance its request carried; a goal
+        opened `by_host` is the Host's own, for a session's first request."""
         if request.operation == "GOAL_SCHEMA":
             return goal_schema()
         if request.operation == "GOAL_LIST":
@@ -2294,7 +2299,7 @@ class GoalApplication:
                 page_token=request.page_token,
             )
         if request.operation == "GOAL_OPEN":
-            return self._open(request, caller, provenance)
+            return self._open(request, caller, provenance, by_host=by_host)
         if (
             request.operation in _SESSION_GOAL_OPERATIONS
             and request.goal_id is None
@@ -2458,6 +2463,7 @@ class GoalApplication:
         caller: str,
         provenance: RequestProvenance | None,
         *,
+        by_host: bool,
         meanwhile: bool = False,
     ) -> dict[str, Any]:
         assert request.goal_declaration is not None
@@ -2470,7 +2476,7 @@ class GoalApplication:
             raise ValueError("goal.continuation_requires_parent_goal")
         if (road := journey.route(declaration)) is not None:
             return road
-        asks = end_owes(declaration, caller)
+        asks = end_owes(declaration, caller, by_host=by_host)
         session = self._session(provenance)
         opener = session.model_dump(mode="json") if session else caller
         near, found = None, goal_opening.Directed()
@@ -2540,13 +2546,17 @@ class GoalApplication:
                     beside=opening,
                     declared=key,
                 )
+                if by_host:
+                    self.store.attribute(goal_id, HOST_OPENED)
+                elif session_work_operation(declaration) is not None:
+                    self.store.attribute(goal_id, AUTHORED)
                 self._resumes(request, caller, goal_id, ended)
             else:
                 goal_id = None
         if goal_id is None:  # another request opened it meanwhile: this one is answered by it
             if meanwhile:  # the record says it stands, and no read finds it
                 raise ValueError("goal.opened_not_read_back")
-            return self._open(request, caller, provenance, meanwhile=True)
+            return self._open(request, caller, provenance, by_host=by_host, meanwhile=True)
         if journey.names_project_workspace:
             record_open_first_use(self.workspace)
         look_behind(self.workspace, Work("goal", str(goal_id)))
@@ -3385,7 +3395,7 @@ class GoalApplication:
             "goal_hash": goal.goal_hash,
             "goal": {
                 **goal.model_dump(mode="json"),
-                "session_work": session_work_operation(goal.declaration),
+                "session_work": self.store.session_work(goal),
             },
             "statement_context": statement_context,
             "head_hash": head.goal_hash if head else None,
@@ -3741,7 +3751,12 @@ class GoalApplication:
             "verification_counts": scope.counts(),
         }
         snapshot["entry"] = (
-            goal_entry(goal, self.workspace, goal_search(self.store, goal))
+            goal_entry(
+                goal,
+                self.workspace,
+                goal_search(self.store, goal),
+                self.store.session_work(goal),
+            )
             if entry is None
             else entry
         )

@@ -598,9 +598,7 @@ def test_who_had_factors_on_a_day_is_told_as_the_day_is_read(updated: Lived) -> 
 @pytest.mark.parametrize(
     ("kept", "code"),
     [
-        pytest.param(
-            lambda _: False, "strategy_days.workspace_not_prepared", id="no-build-is-kept"
-        ),
+        pytest.param(lambda _: False, "strategy_days.factors_not_built", id="no-build-is-kept"),
         pytest.param(
             lambda began: began >= us(NOW),
             "feature.past_row_unavailable",

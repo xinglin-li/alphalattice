@@ -422,7 +422,6 @@ REQUEST_PROVENANCE: ContextVar[RequestProvenance | None] = ContextVar(
 )
 """The provenance of the request the Host's boundary is running: set by `web.py` around one
 external request's handler, read where the Host records what that request did."""
-
 BINDING_NOTICE: ContextVar[dict[str, Any] | None] = ContextVar(
     "alphalattice_binding_notice", default=None
 )

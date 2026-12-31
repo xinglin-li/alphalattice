@@ -1228,7 +1228,7 @@ class ResearchStrategyPreparation:
                     and task.lifecycle is not TaskLifecycle.CANCELLED
                 ):
                     return CommandAdmission(task_id=task.task_id, lifecycle=task.lifecycle.value)
-                if admission_waits_for(task):
+                if admission_waits_for(registry, task):
                     if (
                         task.lifecycle is TaskLifecycle.RUNNING
                         and task.task_id == plan.request.risk_task_id

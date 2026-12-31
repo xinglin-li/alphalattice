@@ -235,10 +235,11 @@ def commands(needs: Needs = dict) -> dict[str, dict[str, Any]]:
     return found
 
 
-def whole_of(name: str) -> str:
+def whole_of(name: str, said: Mapping[str, Any] | None = None) -> str:
     """The command that does the whole of what `name` is a step of or does again; `name` itself
-    where it stands alone. What leads to the one leads to the other (`passages`)."""
-    said = requests()["commands"]
+    where it stands alone. What leads to the one leads to the other (`passages`). `said` is the
+    declared commands, for whoever asks of many."""
+    said = requests()["commands"] if said is None else said
     while whole := said.get(name, {}).get("step_of") or said.get(name, {}).get("same_as"):
         name = whole
     return name
@@ -249,17 +250,17 @@ def family(command: str) -> str:
     return command.partition(" ")[0]
 
 
-def routed(row: Mapping[str, str], here: Collection[str]) -> list[Target]:
+def routed(row: Mapping[str, str], here: Collection[str], said: Mapping[str, Any]) -> list[Target]:
     """What a row of the requests table sends to, in its order: each command it names of those
     `here`, by its whole (`whole_of`), or the family it lists whole. A family of steps alone is led
-    to by no row: the words of each step lead to its own whole."""
+    to by no row: the words of each step lead to its own whole. `said` is the declared commands."""
     if "family" in row:
-        stands = any(whole_of(name) == name for name in here if family(name) == row["family"])
+        stands = any(whole_of(name, said) == name for name in here if family(name) == row["family"])
         return [("family", row["family"])] if stands else []
     found: dict[Target, None] = {}
     for noun, verb in _ROUTE.findall(row.get("route", "") + row.get("note", "")):
         both = f"{noun} {verb}"
-        found["command", whole_of(both if both in here else noun)] = None
+        found["command", whole_of(both if both in here else noun, said)] = None
     return [one for one in found if one[1] in here]
 
 
@@ -285,7 +286,7 @@ def passages(
     each installed capability; and last each refusal, so that the others can be searched alone."""
     said = requests()["commands"]
     for name, row in here.items():
-        words, leads = said.get(name, {"en": (), "zh": ()}), (("command", whole_of(name)),)
+        words, leads = said.get(name, {"en": (), "zh": ()}), (("command", whole_of(name, said)),)
         yield Passage(f"{name}: {row['does']} {' '.join((*words['en'], *words['zh']))}", leads)
         if tasks := words.get("tasks"):
             yield Passage(f"{name}: {'. '.join(tasks)}", leads)
@@ -295,7 +296,7 @@ def passages(
         for row in block.get("rows", ()):
             if "limit" in row:
                 yield Passage(row["asks"], (("limit", row["asks"]),))
-            elif "fields" not in row and (named := routed(row, here)):
+            elif "fields" not in row and (named := routed(row, here, said)):
                 yield Passage(row["asks"], tuple(named))
     for name, entry in known.items():
         for language in ("en", "zh"):
@@ -408,9 +409,10 @@ def _built(store: Path, _installed: bool, needs: Needs) -> Search:
 @lru_cache(maxsize=2)  # one a language
 def _paged(store: Path, installed: bool, needs: Needs, language: Language) -> PageSearch:
     held, sections = _built(store, installed, needs), pages.page_sections(language)
+    declared = requests()
     said = {
         (one := pages.section_at(place, language)): (f"{sections[one].page}.", *words)
-        for place, words in requests()["pages"][language].items()
+        for place, words in declared["pages"][language].items()
     }
     for one, section in sections.items():  # a heading that is a question is what is asked of it
         if (heading := next(iter(section.headings[-1:]), "")).endswith(("?", "\uff1f")):
@@ -419,13 +421,13 @@ def _paged(store: Path, installed: bool, needs: Needs, language: Language) -> Pa
         name: " ".join(
             [
                 f"{one.page}. {'. '.join(one.headings)}.",
-                *requests()["agents"][name][language],
+                *declared["agents"][name][language],
                 one.words,
             ]
         )
         for name, one in pages.page_sections("agents").items()
     }
-    others = [one for words in requests()["commands"].values() for one in words[language]]
+    others = [one for words in declared["commands"].values() for one in words[language]]
     read = {
         pages.name_of(one, start): f"{section.page}. {'. '.join(section.headings)}. {words}"
         for one, section in sections.items()

@@ -1682,7 +1682,7 @@ class WorkspacePreparationApplication:
 
             for t in self.session.task_control_registry.tasks():
                 if (
-                    admission_waits_for(t, stopped=True)
+                    admission_waits_for(self.session.task_control_registry, t, stopped=True)
                     and t.task_id != plan.predecessor_task_id
                     and (anchor is None or not pinned_to_unready_anchor(t, anchor))
                     and str(t.task_id)

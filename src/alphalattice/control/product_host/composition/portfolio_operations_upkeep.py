@@ -315,7 +315,7 @@ class PortfolioOperationsUpkeep(_PortfolioOperationsCore):
 
         with self.sweep.admission:
             if self.sweep.due() and not self._tasks_wait():
-                self.dispatcher.submit(StudyVerificationSweepCommand(self.sweep, "DUE"))
+                self.dispatcher.begin(StudyVerificationSweepCommand(self.sweep, "DUE"))
 
     def verify_all(self) -> dict[str, object]:
         """Admit a whole sweep at once: every saved study verified in full."""

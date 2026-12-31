@@ -61,6 +61,7 @@ research-outside:
   commands: [strategy check, strategy judge]
   code: src/alphalattice/control/task_control/handed_over.py
   test: tests/unit/task_control/test_handed_over.py::test_nothing_named_says_what_every_kind_needs_and_an_own_file_is_checked
+  answer: docs/site/outside-answer.json
   since: 0.3.4
 research-strategy:
   page: research/strategy.md

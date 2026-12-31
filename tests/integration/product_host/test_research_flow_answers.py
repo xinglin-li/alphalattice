@@ -718,6 +718,15 @@ def test_a_daily_read_waits_for_a_provider_deferred_task_that_was_resumed(monkey
     projection = SimpleNamespace(task_id=task.task_id, lifecycle=task.lifecycle)
     projection.model_copy = lambda *, update: SimpleNamespace(task_id=task.task_id, **update)
     registry.safe_projection = lambda _key: projection
+
+    def advancement_readback(_key, *, publication_hash=None):
+        assert publication_hash is None
+        return {
+            "status": task.lifecycle.value,
+            "task_id": str(task.task_id),
+            "failure_code": task.failure_code,
+        }
+
     operations = SimpleNamespace(
         service=True,
         dispatcher=dispatcher,
@@ -726,11 +735,7 @@ def test_a_daily_read_waits_for_a_provider_deferred_task_that_was_resumed(monkey
         _led_on=lambda _body, _task, _nobody_did_it: None,
         workspace_session=SimpleNamespace(task_control_registry=registry),
         _strategy_task=lambda request: request.task_id,
-        _advancement_readback=lambda _key: {
-            "status": task.lifecycle.value,
-            "task_id": str(task.task_id),
-            "failure_code": task.failure_code,
-        },
+        _advancement_readback=advancement_readback,
         _research_update_way=lambda _key, read: read,
         _positions=lambda body, _caller: body,
     )

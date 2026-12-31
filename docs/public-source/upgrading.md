@@ -26,8 +26,9 @@ after an upgrade may need a one-time rebuild of derived work.
 5. Say yes to the data upgrade. 0.3.4 moves your lists, prices and records into the data folder, once,
    and the Workbench asks you first. Its data upgrade page shows what moves, the backup it makes
    before that, and the time and the disk space it takes. Nothing changes until you press
-   **Start data upgrade**. After that an earlier release does not open this data. The backup made
-   before it stays on this computer. The workspace does nothing else until the upgrade has finished.
+   **Start data upgrade**. After the upgrade, an earlier release does not open this data. The backup
+   made before it stays on this computer. The workspace does nothing else until the upgrade has
+   finished.
 
 6. If your agent project was set up with `configure`, renew what it wrote there. The guides, the
    specialists' cards and, on Codex, the line that starts AlphaLattice for your agent stay with the

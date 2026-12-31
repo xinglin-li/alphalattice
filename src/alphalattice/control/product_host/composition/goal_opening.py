@@ -21,7 +21,7 @@ from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition.plain_refusals import refused
-from alphalattice.control.product_host.publication.goals import GoalStore, session_work_operation
+from alphalattice.control.product_host.publication.goals import GoalStore
 from alphalattice.foundation.data_layer import directions, earlier_works, history
 from alphalattice.foundation.data_layer.directions import Direction
 from alphalattice.foundation.data_layer.earlier_works import EarlierWork, Nearest
@@ -106,7 +106,7 @@ def before_a_try(
     directions stand that were said elsewhere: it hands over what `goal open` does, and nothing runs
     until the same request is sent again. None where no direction is to be handed; what fails here
     stops no request."""
-    if operation not in TRIES or session_work_operation(goal.declaration) is None:
+    if operation not in TRIES or store.session_work(goal) is None:
         return None
 
     def first() -> dict[str, Any] | None:
@@ -151,7 +151,7 @@ def question_missing(store: GoalStore, operation: str, goal: Goal, place: int) -
     the Host itself opened the goal and holds none: the first request recorded under it that could
     have said it. `place` is this request's own in that record, so of several at once one is first.
     What fails here stops no request."""
-    if operation not in _SAYS_IT or session_work_operation(goal.declaration) is None:
+    if operation not in _SAYS_IT or store.session_work(goal) is None:
         return {}
 
     def told() -> bool:

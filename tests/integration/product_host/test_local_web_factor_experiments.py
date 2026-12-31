@@ -14,6 +14,7 @@ import time
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import UUID
 
 import pytest
@@ -29,12 +30,21 @@ from alphalattice.control.product_host.composition.research_workspace import (
     publish_research_workspace_manifest,
     read_research_workspace_manifest,
 )
-from alphalattice.control.product_host.composition.task_kinds import VERIFICATION_LEDGER_DIRECTORY
+from alphalattice.control.product_host.composition.task_kinds import (
+    VERIFICATION_LEDGER_DIRECTORY,
+    admission_waits_for,
+    begun_by_host,
+)
+from alphalattice.control.product_host.composition.verification_sweep import (
+    StudyVerificationSweepCommand,
+)
 from alphalattice.control.product_host.research_authoring.factor_inputs import (
     bind_factor_inputs,
     factor_input_paths,
     read_factor_bundle,
 )
+from alphalattice.control.task_control.child import ChildStopDeadline
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer import inputs as kept_inputs
 from alphalattice.foundation.data_layer.panel_storage import (
@@ -2483,6 +2493,23 @@ def test_the_sweep_is_due_after_a_week_or_an_upgrade_and_takes_up_what_it_left(
         monkeypatch.setattr(sweep, "clock", lambda: week_on)
         monkeypatch.setattr(sweep, "installed", lambda: fixture_digest("new installed study code"))
         assert sweep.due()  # the installed study code moved
+        # One the Host began and a stop cut holds up nothing and nobody: its record names the
+        # Host, and where it can no longer go on it is ended and the next one is due.
+        registry = live.session.task_control_registry
+        with monkeypatch.context() as stopping:
+            stopping.setattr(sweep, "execute_stage", Mock(side_effect=ChildStopDeadline(())))
+            task_id = live.dispatcher.begin(StudyVerificationSweepCommand(sweep)).task_id
+            live.dispatcher.drain_for_tests()
+        cut = registry.task(task_id)
+        assert cut.lifecycle is TaskLifecycle.RECOVERY_REQUIRED and begun_by_host(registry, cut)
+        assert not sweep.due() and not admission_waits_for(registry, cut)
+        with monkeypatch.context() as moved:
+            refused = Mock(return_value="task_control.execution_compatibility_changed")
+            moved.setattr(LocalPortfolioWebSession, "resume_refusal", refused)
+            assert live.resume(cut.task_id) == ()  # one named is its asker's to end
+            assert registry.task(cut.task_id).lifecycle is TaskLifecycle.RECOVERY_REQUIRED
+            assert live.resume() == () and refused.call_count == 2
+        assert registry.task(cut.task_id).lifecycle is TaskLifecycle.CANCELLED
         assert all(
             path.stem
             == blake3_filename(canonical_hash(json.loads(path.read_text(encoding="utf-8"))))

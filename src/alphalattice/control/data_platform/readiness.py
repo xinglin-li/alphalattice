@@ -24,6 +24,7 @@ from alphalattice.capabilities.data.market_days import session_clocks
 from alphalattice.control.data_platform.candidate_requalification import (
     CandidateDataRequalification,
 )
+from alphalattice.control.data_platform.data_decision_rule import SHIPPED_PRECISION
 from alphalattice.control.data_platform.index_changes import (
     IndexChangeTaken,
     IndexRule,
@@ -896,6 +897,7 @@ class WorkspaceReadinessGate:
             as_of_session=target_session or latest,
             history_start=qualification_start,
             retained_listing_ids=inherited_listing_ids,
+            adjusted_tolerance=SHIPPED_PRECISION,
         )
         self.market_data.bootstrap(runner.acquisition_manifest)
         # Persist the reconstructable Data task before exposing resumable
@@ -971,6 +973,7 @@ class WorkspaceReadinessGate:
                 as_of_session=as_of_session,
                 history_start=history_start,
                 retained_listing_ids=self._inherited_listing_ids(record, bootstrap),
+                adjusted_tolerance=SHIPPED_PRECISION,
             ),
             bootstrap=bootstrap,
             transition_id=proposal.transition_id,

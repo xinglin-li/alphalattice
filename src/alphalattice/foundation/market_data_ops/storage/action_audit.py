@@ -330,6 +330,37 @@ def standing(
     return observed, (observed if replaces else prior.overlay(observed)), {}
 
 
+def acted(actions: Iterable[CorporateActionEvent]) -> set[tuple[object, ...]]:
+    """What each corporate action says, whoever observed it."""
+    return {
+        (a.effective_date, a.action_kind, a.cash_amount, a.new_shares_per_old_share)
+        for a in actions
+    }
+
+
+def implied_factors(
+    actions: Iterable[CorporateActionEvent],
+    bars: AdjustedHistory,
+    held: Iterable[CorporateActionEvent] = (),
+) -> dict[date, float]:
+    """Each cash dividend's implied adjustment factor, by its ex-date: one minus its amount (a
+    day's dividends together) over the raw close of the session before it, where held. A day
+    whose ``held`` dividend moved has the factor from the one to the other."""
+    paid: dict[date, float] = {}
+    for action in actions:
+        if action.action_kind == "CASH_DIVIDEND" and action.cash_amount:
+            paid[action.effective_date] = paid.get(action.effective_date, 0.0) + action.cash_amount
+    factors = {}
+    for day, amount in paid.items():
+        at = int(np.searchsorted(bars.sessions, np.datetime64(day, "D")))
+        if at:
+            factors[day] = 1.0 - amount / float(bars.closes[at - 1])
+    for day, carried in (implied_factors(held, bars) if held else {}).items():
+        if carried != factors.get(day):
+            factors[day] = factors.get(day, 1.0) / carried
+    return factors
+
+
 def tail_rescale(
     prior: AdjustedHistory,
     observed: AdjustedHistory,
@@ -338,11 +369,11 @@ def tail_rescale(
 ) -> float | None:
     """The factor a rolling refresh may apply to the whole stored series, or None.
 
-    It is the back-adjustment (`_adjustment`) of one cash dividend dated after the last stored
-    session, the series' only cut, whose factor equals that dividend's implied factor
-    (`implied`: one minus its amount over the raw close before it) within `tolerance`. Every
-    stored close is then that close times the factor, read from the store with no fetch; any
-    other disagreement is no such rescale and keeps its full-history audit.
+    It is the back-adjustment (`_adjustment`) of the cash dividends dated after the last stored
+    session, the series' only cut, whose factor equals theirs together (`implied`: for each,
+    one minus its amount over the raw close before it) within `tolerance`. Every stored close is
+    then that close times the factor, read from the store with no fetch; any other disagreement
+    is no such rescale and keeps its full-history audit.
     """
     common, old_at, new_at = np.intersect1d(
         prior.sessions, observed.sessions, assume_unique=True, return_indices=True
@@ -358,7 +389,8 @@ def tail_rescale(
         return None
     factor = float(form[1][0][2])
     # A row that settled with its own dividend leaves two dates here, one of them stored already.
-    return factor if any(abs(factor / implied[d] - 1.0) <= tolerance for d in after) else None
+    explained = (math.prod(implied[day] for day in after), *(implied[day] for day in after))
+    return factor if any(abs(factor / one - 1.0) <= tolerance for one in explained) else None
 
 
 def rescaled(

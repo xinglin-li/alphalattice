@@ -17,11 +17,11 @@ Your agent writes the rule down, tells you what it had to assume, and tests it o
 | --- | ---: | ---: |
 | Claimed | | 21.0% |
 | Not explained by anything checked here | -10.5% | 10.5% |
-| Filled at the next open, not at the close it was decided on | +1.5% | 12.0% |
-| Trades charged 5 basis points a side | -0.6% | 11.5% |
-| All the days judged, not only the ones it chose | -0.3% | 11.1% |
+| Filled at the next open, not at the close it was decided on | +1.5% | 11.9% |
+| Trades charged 5 basis points a side | -0.6% | 11.4% |
+| All the days judged, not only the ones it chose | -0.4% | 11.0% |
 
-Holding SPY all the time earned 14.4% a year on the same days, so the rule failed. By the average of its daily returns it trailed SPY by 3.8 points a year. Being out of the market cost it 3.6 of them. With all of that won back it would still trail by 0.2.
+Holding SPY all the time earned 14.3% a year on the same days, so the rule failed. By the average of its daily returns it trailed SPY by 3.9 points a year. Being out of the market cost it 3.4 of them, and trading the other 0.5.
 
 ## What to hand over {#bring}
 

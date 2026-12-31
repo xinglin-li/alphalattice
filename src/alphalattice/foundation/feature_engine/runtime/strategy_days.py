@@ -956,7 +956,7 @@ def _factor_values(
         panels=world_reads.panels(feature.database.path).begun_hours(),
     )
     if not held and not made.began.size:
-        return values[:0], _not_prepared()
+        return values[:0], _factors_not_built()
     if held:
         stored = feature.feature_rows(
             catalog_hash=catalog.binding.catalog_hash,
@@ -1053,6 +1053,15 @@ def _give_back(
 def _not_prepared() -> DataError:
     return DataError(
         "the workspace is not prepared yet", code="strategy_days.workspace_not_prepared"
+    )
+
+
+def _factors_not_built() -> DataError:
+    """A list with prices and no factor value of the installed catalog: an upgrade brings none of
+    another catalog's, and a restored workspace has none, until a data update works them out."""
+    return DataError(
+        "this workspace has no factor values that this release reads; a data update works them out",
+        code="strategy_days.factors_not_built",
     )
 
 

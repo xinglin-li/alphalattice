@@ -270,6 +270,8 @@ def test_a_name_a_file_wrote_that_cannot_be_brought_is_refused_by_name(
     listed = _list_of(("KO",))
     MarketDataRepository(workspace).bootstrap(listed)
     monkeypatch.setattr(data_question, "workspace_manifest", lambda _market: listed)
+    # In their order: one that a busy source is not asked for any more is refused as well.
+    monkeypatch.setattr("alphalattice.foundation.market_data_ops.runtime.asked_names.AT_ONCE", 1)
     source = Told()
     source.busy.add("QQQ")
 

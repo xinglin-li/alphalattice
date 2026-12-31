@@ -199,7 +199,7 @@ class Owners:
 
     def _model(self, value: str) -> _Told | None:
         try:
-            return self._task("model", value)
+            return self._task("model", value, publication=None)
         except LookupError:
             return self._try(value)
 

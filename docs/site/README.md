@@ -42,7 +42,10 @@ python docs/task_page.py --hold 0.3.4
 ```
 
 `functions.yml` names each function's page, commands, code, test and version. The build refuses a function
-of the overview without a row, and a row whose page, code, test or version is gone.
+of the overview without a row, and a row whose page, code, test or version is gone. A page told with
+one answer of the product names the file that keeps it as `answer`. That file holds the page's rows
+and sentences too, with a named place for each figure, and the build refuses a page that tells one
+otherwise.
 
 The pictures come from the public example alone. Take them again after the Workbench or the
 example changes. The same command takes the READMEs' overview and report.

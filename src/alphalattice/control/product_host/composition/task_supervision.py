@@ -235,6 +235,14 @@ class TaskSupervisor:
                 seen.add(key)
                 remedies = _remedies(view)
                 kept = self.store.get(key)
+                if (
+                    finding.code == "task_runtime.parked"
+                    and (kept is None or kept.state == "RESOLVED")
+                    and self.operations.dispatcher.may_drive(task.task_id)
+                ):
+                    # Asked after the view was read: one just submitted has its command by now, or
+                    # is about to; the next pass opens it if none came. An open incident stays so.
+                    continue
                 if kept is None or kept.state == "RESOLVED":
                     kept = IncidentRecord.create(
                         key=key,

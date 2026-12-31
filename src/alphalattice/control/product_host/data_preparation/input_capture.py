@@ -462,7 +462,7 @@ class ResearchInputCaptureApplication:
             if same is not None:
                 return CommandAdmission(task_id=same.task_id, lifecycle=same.lifecycle.value)
             for t in registry.tasks():
-                if admission_waits_for(t):
+                if admission_waits_for(registry, t):
                     raise ValueError(f"research_input.finish_or_recover_existing_task:{t.task_id}")
             task = registry.admit(
                 input_envelope=envelope, goal=goal, plan=workflow, observed_at=self.clock()
