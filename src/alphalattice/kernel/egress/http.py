@@ -71,6 +71,7 @@ class HttpSource:
     domains: tuple[str, ...] = ()
     """Registered domains whose every host it admits: the model hub's alone, never a plugin's."""
 
+    MARKET_HISTORY: ClassVar[HttpSource]
     MODEL_HUB: ClassVar[HttpSource]
     SEC: ClassVar[HttpSource]
     UNIVERSE: ClassVar[HttpSource]
@@ -115,6 +116,15 @@ HttpSource.YAHOO_FINANCE = HttpSource(
     ),
     30.0,
     30.0,
+)
+
+HttpSource.MARKET_HISTORY = HttpSource(
+    "market-history",
+    frozenset({"getmarkethistory.com"}),
+    10.0,
+    15.0,
+    redirects=False,
+    per_second=0.5,
 )
 
 

@@ -49,6 +49,7 @@ from alphalattice.markets import asked_market
 from alphalattice.protocols.plugin_contract.readers import (
     Course,
     NotHeld,
+    PriceWindows,
     TableBars,
     TableColumn,
     TableRows,
@@ -64,7 +65,17 @@ from .agent_tables import (
     pair_look,
     rows_of,
 )
-from .data_question import INDEX, NO_LIST, Brought, bring, is_company, lacking, market_quote, needed
+from .data_question import (
+    INDEX,
+    NO_LIST,
+    Brought,
+    bring,
+    is_company,
+    lacking,
+    market_quote,
+    needed,
+    price_windows,
+)
 from .day_facts import day_ranks, prepared_index, price_history, study_record
 from .experience_read import kept_directions
 from .kept_forecasts import keep, said_ranges, session_after
@@ -244,8 +255,25 @@ def _worked_out(
                     unknown=partial(unknown_name, operations),
                 )
             if "courses" in readers:
+                second = (
+                    partial(
+                        price_windows,
+                        operations,
+                        caller=caller,
+                        since=given.get("since"),
+                        say=partial(_said, tool),
+                    )
+                    if tool == "look"
+                    else None
+                )
                 readers["courses"] = partial(
-                    _taken, readers["courses"], TAKES[operation], ask, brought, operations
+                    _taken,
+                    readers["courses"],
+                    TAKES[operation],
+                    ask,
+                    brought,
+                    operations,
+                    second=second,
                 )
             told = work.answer(**given, **readers, say=partial(_said, tool))
             return tool_answer(operation, _beside_the_lists(told, brought)), not lacked
@@ -319,8 +347,9 @@ def _taken(
     names: Sequence[str],
     *,
     every: bool = False,
+    second: Callable[..., PriceWindows | None] | None = None,
     **asked: bool,
-) -> tuple[Course, ...]:
+) -> tuple[Course, ...] | PriceWindows:
     """The courses of the names asked, each of a kind the tool's declaration takes. The Host brings
     the prices that are missing here, never the tool; a name that still has none, or a strategy or
     an industry that is not here, is left out and kept in `brought`, or, where the tool needs
@@ -338,6 +367,15 @@ def _taken(
             companies.append(INDEX)
     if companies:
         brought |= ask(companies)
+        if (
+            second is not None
+            and all(
+                (one := brought.get(name)) is not None and one.secondary_allowed for name in asks
+            )
+            and (fallback := second([brought[name] for name in asks]))
+        ):
+            brought.clear()  # the price-only answer stands wholly on the fallback data
+            return fallback
     for name in asks:
         one = brought.get(name)
         if one is not None and one.first is not None and one.symbol is not None:

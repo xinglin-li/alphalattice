@@ -355,7 +355,7 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
     from tests import conftest as hooks
     from tests.researcher_methodology_surface import external_factor_method as method
     from tests.researcher_methodology_surface import session_workspace as session
-    from tests.researcher_methodology_surface.golden_variants import F120_SYMBOLS, FACTOR_SCALE
+    from tests.researcher_methodology_surface.golden_variants import FEW_STANDARD, FEW_SYMBOLS
 
     # Collection warms each declared variant its items read (golden_variants.GOLDEN_VARIANTS), and
     # the default for an item that reads none, but none for a structural one, which reads source
@@ -393,7 +393,10 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
             ([item(path=structural), item()], ("default",)),
             ([membership], ("membership",)),
             ([membership, item("external_factor_workspace")], ("external", "membership")),
-            ([item("input_seed", params={"input_seed": "f120"}), item()], ("default", "f120")),
+            (
+                [item("input_seed", params={"input_seed": "sufficient"}), item()],
+                ("default", "factor_scale"),
+            ),
             ([item("real_risk_workspace", path=alpha)], ("factor_scale",)),  # its own override
             ([item("real_risk_workspace")], ("default",)),
             (
@@ -419,11 +422,11 @@ def test_cache_dependencies_follow_build_imports_resources_and_identity_members(
         assert calls == [expected]
     with pytest.raises(LookupError, match=r"^golden\.variant_undeclared: 9 symbols .* no declared"):
         build_real_risk_workspace(tmp_path / "nine", symbols=SYMBOLS[:9])
-    with pytest.raises(LookupError, match=r"kernels are not the pair f120 warms"):
+    with pytest.raises(LookupError, match=r"kernels are not the pair few warms"):
         build_real_risk_workspace(
             tmp_path / "kernels",
-            symbols=F120_SYMBOLS,
-            standard=FACTOR_SCALE,
+            symbols=FEW_SYMBOLS,
+            standard=FEW_STANDARD,
             feature_kernels=method.external_kernel_registry(),
         )
 

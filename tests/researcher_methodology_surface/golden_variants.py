@@ -11,7 +11,7 @@ build.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,10 @@ training, three 252-session folds, a 252-session holdout) after the catalog's 25
 so eight years of history; at seven the walk cannot fill its folds. The sufficient set's standard,
 never the full ten years; its tests are large, nightly only."""
 F120_SYMBOLS = tuple(f"F{index:03d}" for index in range(120))
+FEW_SYMBOLS = F120_SYMBOLS[:20]
+FEW_STANDARD = replace(FACTOR_SCALE, minimum_factor_listings=10)
+"""A Factor, Alpha, Risk or Portfolio study's own floor is time: `FACTOR_SCALE`'s eight years, each
+fold at its real length. Its breadth follows the list, so twenty names in four sectors carry it."""
 READINESS_UNIVERSE = (F120_SYMBOLS, 6)
 """The workspace-readiness tests' listings and sector size, a golden of its own."""
 READINESS_STANDARD = FACTOR_SCALE
@@ -89,7 +93,7 @@ GOLDEN_VARIANTS: dict[str, GoldenVariant] = {
     "factor_scale": GoldenVariant(
         SUFFICIENT_SYMBOLS,
         (
-            "input_seed",
+            "input_seed[sufficient]",
             _FILE + "alpha_research/test_alpha_development_execution.py::real_risk_workspace",
             _FILE + "factor_research/test_factor_development_execution.py::real_risk_workspace",
             _FILE + "sector_research/test_sector_research_development.py::campaign_workspace",
@@ -102,7 +106,7 @@ GOLDEN_VARIANTS: dict[str, GoldenVariant] = {
         standard=FACTOR_SCALE,
         external=True,
     ),
-    "f120": GoldenVariant(F120_SYMBOLS, ("input_seed[f120]",), standard=FACTOR_SCALE),
+    "few": GoldenVariant(FEW_SYMBOLS, ("input_seed",), standard=FEW_STANDARD),
     "readiness": GoldenVariant(
         READINESS_UNIVERSE[0],
         ("prepared", "revision_seed"),

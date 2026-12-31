@@ -1,4 +1,16 @@
 {
+  "fallback_return": {
+    "en": "{name} moved {came} by price and last closed at ${price}.",
+    "zh": "{name} 的价格变动为 {came}，最后收于 {price} 美元。"
+  },
+  "fallback_basis": {
+    "en": "Market History supplied {first} through {last}. Its close is the last regular-session trade and can differ from the official close by a few tenths of a percent. Each day's close is available the following morning. Returns exclude dividends.",
+    "zh": "行情来自 Market History，覆盖 {first} 至 {last}。收盘价取常规交易时段的最后一笔成交，可能与官方收盘价相差零点几个百分点。当天行情次日上午提供。收益率不含股息。"
+  },
+  "fallback_available": {
+    "en": "Market History has prices for {name} from {first} through {last}. Those prices do not cover the requested period.",
+    "zh": "Market History 持有 {name} 从 {first} 至 {last} 的行情，未覆盖整个查询区间。"
+  },
   "market_close": {
     "en": "{name} last closed at {price} {unit} on {day} ({basis}).",
     "zh": "{name} 最近收于 {price} {unit}，交易日为 {day}（{basis}）。"

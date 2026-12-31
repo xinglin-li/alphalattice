@@ -67,7 +67,7 @@ These can be asked about since 0.3.4. Two shares from different markets [can be 
 
 - It describes the past and forecasts nothing. For the next days, ask [how far it may move](range.md).
 - Under 63 trading days, a return says little, and the answer tells you so.
-- A company outside your lists is fetched from Yahoo Finance when you ask, if the workspace may use the network.
+- A company outside your lists is fetched from Yahoo Finance when you ask, if the workspace may use the network. When Yahoo has a temporary failure, Market History can answer a price-only question about US shares if it covers the full period. It provides up to 100 sessions, with the last regular-session trade as the close and the price available the following morning. Returns exclude dividends.
 
 ## Ask next {#next}
 

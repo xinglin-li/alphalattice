@@ -105,6 +105,8 @@ from tests._support.surfaces_0210 import keep_legacy_panel_part, keep_risk_retur
 from tests.researcher_methodology_surface.golden_variants import (
     DEVELOPMENT_SYMBOLS,
     FACTOR_SCALE,
+    FEW_STANDARD,
+    FEW_SYMBOLS,
     GOLDEN_VARIANTS,
     SUFFICIENT_SYMBOLS,
     SYMBOLS,
@@ -1634,6 +1636,8 @@ def _build_workspace(
 __all__ = [
     "AS_OF",
     "FACTOR_SCALE",
+    "FEW_STANDARD",
+    "FEW_SYMBOLS",
     "HISTORY_START",
     "MARKET_PROFILE_ID",
     "OBSERVED_AT",

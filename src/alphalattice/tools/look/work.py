@@ -20,6 +20,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     Filing,
     MarketQuote,
     NotHeld,
+    PriceWindows,
     further,
 )
 from alphalattice.protocols.plugin_contract.tool import (
@@ -53,7 +54,7 @@ def answer(
     *,
     names: Sequence[str],
     say: Say,
-    courses: Callable[[Sequence[str]], tuple[Course, ...]],
+    courses: Callable[[Sequence[str]], tuple[Course, ...] | PriceWindows],
     book_now: Callable[[], BookNow],
     last_filings: Callable[[str], tuple[Filing, ...]],
     since: str | None = None,
@@ -75,6 +76,8 @@ def answer(
     if len(names) == 1 and market_quote is not None and (quote := market_quote(names[0])):
         return _quote(quote, say)
     found = courses(names)
+    if isinstance(found, PriceWindows):
+        return _price_only(found, amount, say)
     shared = reduce(np.intersect1d, [one.sessions for one in found])
     # from the first day all of them have a price on to the last
     priced = np.flatnonzero(np.all([one.on(shared).known() for one in found], axis=0))
@@ -131,6 +134,55 @@ def answer(
         following=_following(own, held, base),
         warnings=_live_history(own, shared[-1].item(), say),
     )
+
+
+def _price_only(found: PriceWindows, amount: float | None, say: Say) -> Told:
+    """Describe what the prices did, with the source's close and its actual days."""
+    subjects, sentences = [], []
+    for share in found.shares:
+        days, values = zip(*share.closes, strict=True)
+        close = np.asarray(values, dtype=np.float64)
+        first, last, count = days[0], days[-1], len(days) - 1
+        came = close[-1] / close[0] - 1.0
+        low, high = _deepest(close)
+        figures = {
+            "return_by_price": Figure(came, first, last, count),
+            "last_price": Figure(close[-1], last=last),
+            "deepest_fall_since": Figure(
+                close[low] / close[high] - 1.0, days[high], days[low], low - high
+            ),
+        }
+        if count > 1:
+            daily = close[1:] / close[:-1] - 1.0
+            figures["volatility_annualized"] = Figure(
+                float(daily.std(ddof=1) * np.sqrt(YEAR)), first, last, count
+            )
+        if amount is not None:
+            figures["worth_by_price"] = Figure(amount * (1.0 + came), first, last, count)
+        subjects.append(
+            Subject(
+                share.symbol,
+                share.symbol,
+                figures,
+                {
+                    "source": share.source,
+                    "first_day": str(first),
+                    "last_day": str(last),
+                    "price_basis": "regular_session_last_trade",
+                    "dividends_included": False,
+                    "available": "next_morning",
+                },
+            )
+        )
+        sentences.append(
+            say(
+                "fallback_return", name=share.symbol, came=_percent(came), price=f"{close[-1]:,.2f}"
+            )
+        )
+    first = str(found.shares[0].closes[0][0])
+    last = str(found.shares[0].closes[-1][0])
+    sentences.append(say("fallback_basis", first=first, last=last))
+    return Told(" ".join(sentences), "CLOSE_TO_CLOSE", subjects)
 
 
 def _quote(one: MarketQuote, say: Say) -> Told:

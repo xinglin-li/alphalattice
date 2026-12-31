@@ -973,7 +973,9 @@ class AskedPricesAnswer(_Answer):
     companies: list[dict[str, Any]]
     """Each as it was asked, with its symbol and name; the first and last day held, how many days
     between them have a price and how many have none; whether it was fetched now, and whether an
-    index list here holds it. Of one without prices, why and when to ask again. `reports` says
+    index list here holds it. Of one without prices, why and when to ask again. Where a temporary
+    refusal permits the price tool to try its second source, `may_ask_secondary_prices` is true.
+    `reports` says
     what its filings and figures came to, which the views `filing` and `figure` hold, or why none
     came."""
     note: str

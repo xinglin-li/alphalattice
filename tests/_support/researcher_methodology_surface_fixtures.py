@@ -48,6 +48,8 @@ from tests.researcher_methodology_surface.factor_web_support import (
 from tests.researcher_methodology_surface.real_workspace import (
     DEVELOPMENT_SYMBOLS,
     FACTOR_SCALE,
+    FEW_STANDARD,
+    FEW_SYMBOLS,
     SUFFICIENT_SYMBOLS,
     RealRiskWorkspace,
     build_real_risk_workspace,
@@ -179,15 +181,17 @@ def input_seed(tmp_path_factory: pytest.TempPathFactory, request: pytest.Fixture
 def session_factor_input_seed(factory: pytest.TempPathFactory, variant: str | None) -> Path:
     """Build and bind a Factor input once on the machine that published its Panel."""
     development = variant == "development"
-    symbols = DEVELOPMENT_SYMBOLS if development else SUFFICIENT_SYMBOLS
-    if variant == "f120":
-        symbols = tuple(f"F{index:03d}" for index in range(120))
+    symbols, standard = {
+        None: (FEW_SYMBOLS, FEW_STANDARD),
+        "development": (DEVELOPMENT_SYMBOLS, development_universe.STANDARD),
+        "sufficient": (SUFFICIENT_SYMBOLS, FACTOR_SCALE),
+    }[variant]
 
     def build(root: Path) -> dict:
         data = build_real_risk_workspace(
             factory.mktemp("factor-input-source"),
             symbols=symbols,
-            standard=development_universe.STANDARD if development else FACTOR_SCALE,
+            standard=standard,
             fresh=development,
         )
         # The Portfolio artifact is deliberately not consumed by this Factor-only

@@ -1093,7 +1093,9 @@ def test_a_name_that_came_and_went_since_the_last_daily_can_be_held(
     assert len(held - here.listings.keys()) == 1
     assert thursday["entry_session"] == FRIDAY.isoformat()
     assert newest["update"]["entry_session"] == MONDAY.isoformat()
-    assert not {"entry_session", "replaced"} & earlier["update"].keys()
+    # The replaced day, read by its own name, says which day stands in its place.
+    assert earlier["update"]["entry_session"] == MONDAY.isoformat()
+    assert earlier["update"]["replaced"] == [thursday]
 
 
 @pytest.mark.proves("product_host.a_committee_sits_on_a_files_day")

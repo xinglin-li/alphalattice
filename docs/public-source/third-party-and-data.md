@@ -7,7 +7,7 @@ AlphaLattice is Apache-2.0. Software, models and data retain their terms; [NOTIC
 
 The [agent guide](../../AGENTS.md) owns first-use authority and [your choices](../../AGENTS.md#what-only-a-person-decides). Acquisition starts closed; `ALPHALATTICE_NETWORK_DISABLED=1` forces it offline; calculations stay offline. Installation's `--network` consent is separate from workspace authority, and the override still holds the download offline. Local import accepts held pinned files.
 
-Each outbound request has a timeout and a source-specific list of HTTPS hosts. When a request follows a redirect, it checks the new destination before connecting. The list covers the existing Yahoo Finance, Wikipedia, SEC EDGAR, and Hugging Face sources, including the Hub's file-delivery hosts. The product's local Host remains reachable while outbound networking is disabled.
+Each outbound request has a timeout and a source-specific list of HTTPS hosts. When a request follows a redirect, it checks the new destination before connecting. The list covers Yahoo Finance, Market History, Wikipedia, SEC EDGAR, and Hugging Face sources, including the Hub's file-delivery hosts. The product's local Host remains reachable while outbound networking is disabled.
 
 ## Local retrieval models
 
@@ -31,6 +31,10 @@ The US profile uses `yfinance`, USD, the `XNYS_XNAS` calendar and split-adjusted
 | Current Sector labels use `sector` and `sectorKey`. | `yfinance.Ticker(...).get_info()` supplies the labels. | Acquisition occurs when the Sector reference is absent or its refresh is due. |
 
 Yahoo's own terms apply to the data. Observations are stored in your workspace. Sector labels are current observations rather than historical GICS. Current membership and historical backfill do not establish a survivorship-free point-in-time universe.
+
+## Market History
+
+When Yahoo Finance temporarily fails on a price question about US shares, the Host sends the requested symbol to `getmarkethistory.com` if the workspace allows networking. This keyless request retrieves up to 100 recent daily bars. The Host keeps their closes separately. A close is the last regular-session trade, can differ from the official close by a few tenths of a percent, and arrives the following morning. [Market History's data terms](https://getmarkethistory.com/docs/can-i/) allow storage and private research. Raw data may not be redistributed.
 
 ## Wikipedia membership
 

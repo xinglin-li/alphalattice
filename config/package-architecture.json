@@ -1160,6 +1160,7 @@
     "alphalattice.foundation.factor_research.programs.walk_forward": "Load the horizon-specific split policy when the Host composes a longer Factor study.",
     "alphalattice.foundation.feature_engine.panels.observation_clock_authority": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.foundation.feature_engine.storage.contracts": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
+    "alphalattice.foundation.market_data_ops.sources.market_history": "Load the alternate HTTP source only for a permitted asked-name fallback.",
     "alphalattice.foundation.market_data_ops.sources.sector_forward": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.alpha_research.experiments.campaign_evidence": "Loaded by the call that uses it; a Host's start and first answer run none of it.",
     "alphalattice.investment.alpha_research.experiments.campaign_execution": "Loaded by the call that uses it; a Host's start and first answer run none of it.",

@@ -142,8 +142,10 @@ def _lightgbm_parameters(seed=1729):
     )
 
 
-# The fixed F120 book supplies exact zero turnover on the embargo HOLDs.
-@pytest.mark.parametrize("input_seed", ["f120"], indirect=True)
+RANKS = {"top_k": 17, "exit_rank": 18}
+"""The least a book holds, on the studies' twenty names: a draft's own ranks are 20 and 40."""
+
+
 @pytest.mark.usefixtures("review_on_the_store")
 def test_completed_alpha_hands_off_to_portfolio_without_refitting(
     completed_alpha_case, monkeypatch, tmp_path
@@ -191,11 +193,16 @@ def test_completed_alpha_hands_off_to_portfolio_without_refitting(
         )
         assert draft["status"] == "PORTFOLIO_DRAFT_READY", draft
         assert draft["numerical_call_count"] == 0
+        assert yaml.safe_load(draft["yaml"]) == draft["document"]
+        draft["document"]["portfolio"].update(RANKS)
         request = {"experiment_document": draft["document"]}
         plan = _json(live, "/api/experiments/plan", method="POST", payload=request)
         assert plan["status"] == "PLANNED", plan
         yaml_plan = _json(
-            live, "/api/experiments/plan", method="POST", payload={"experiment_yaml": draft["yaml"]}
+            live,
+            "/api/experiments/plan",
+            method="POST",
+            payload={"experiment_yaml": yaml.safe_dump(draft["document"])},
         )
         assert yaml_plan == plan
         bridge = InstalledAgent(live.operations)
@@ -968,6 +975,8 @@ def test_pending_task_damage_keeps_curation_for_a_readable_factor_study(inputs, 
         }
 
 
+# An exploration samples at least the hundred names an Alpha study ranks in a session.
+@pytest.mark.parametrize("input_seed", ["sufficient"], indirect=True)
 def test_pending_task_damage_withholds_absence_based_preview_and_promotion_offers(
     sampled_alpha_case,
 ):
@@ -2166,19 +2175,16 @@ def test_factor_curation_and_alpha_handoff_are_durable_actor_neutral_and_never_t
             payload={**selector, "experiment_yaml": preview["yaml"]},
         )
         assert replay == preview
-        # The decision remains historical evidence if an enhanced input breaks;
-        # fresh downstream preparation must not silently reuse earlier success.
-        target = factor_input_paths(inputs, enhanced.binding_hash)[0]
-        mapping = (
-            target
-            / "artifacts/feature-panel/closure/logical/operational/snapshot-mappings"
-            / f"{blake3_filename(bundle.panel_snapshot_hash)}.json"
-        )
-        saved = mapping.read_bytes()
-        try:
-            mapping.write_bytes(saved + b" ")
+    # The decision stays as evidence if an enhanced input breaks; fresh downstream preparation must
+    # not reuse the earlier success. A Host holds the input's sealed index open while it serves.
+    held = factor_input_paths(inputs, enhanced.binding_hash)[0] / "market-data.duckdb"
+    saved, mode = held.read_bytes(), held.stat().st_mode
+    held.chmod(0o644)
+    try:
+        held.write_bytes(saved + b" ")
+        with _session(inputs) as broken:
             refused = _json(
-                restarted,
+                broken,
                 "/api/experiments/handoff",
                 method="POST",
                 payload={**selector, "experiment_yaml": preview["yaml"]},
@@ -2186,10 +2192,11 @@ def test_factor_curation_and_alpha_handoff_are_durable_actor_neutral_and_never_t
             assert refused["status"] == "REFUSED" and "tampered" in refused["failure_code"]
             assert (
                 human["decision"]
-                in _json(restarted, f"/api/experiments/curation?task_id={task_id}")["decisions"]
+                in _json(broken, f"/api/experiments/curation?task_id={task_id}")["decisions"]
             )
-        finally:
-            mapping.write_bytes(saved)
+    finally:
+        held.write_bytes(saved)
+        held.chmod(mode)
 
 
 def test_agent_and_yaml_use_the_same_program_but_cannot_claim_provenance(inputs: Path) -> None:
@@ -3325,6 +3332,7 @@ def risk_seed(completed_alpha_seed, tmp_path_factory):
             )
             assert draft["status"] == "PORTFOLIO_DRAFT_READY", draft
             document = draft["document"]
+            document["portfolio"].update(RANKS)
             window = document["experiment"]["sessions"]
 
             binding = alpha_case[1]
@@ -3397,6 +3405,9 @@ def _planned(link, **portfolio):
     from copy import deepcopy
 
     request = deepcopy(link.document)
+    if "policy" in portfolio:  # it stands in place of the book's own ranks
+        for rank in RANKS:
+            del request["portfolio"][rank]
     request["portfolio"].update(portfolio)
     return _json(
         link.live, "/api/experiments/plan", method="POST", payload={"experiment_document": request}
@@ -3713,6 +3724,8 @@ def test_a_portfolio_study_weighs_by_a_linked_risk_studys_volatility(risk_link):
     # weight_ignores_risk), so no second, equal-weight study is published here.
 
 
+# A list under forty names is refused the exit rank a policy never sets.
+@pytest.mark.parametrize("input_seed", ["sufficient"], indirect=True)
 def test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covariance(
     risk_link, monkeypatch
 ):
@@ -3721,7 +3734,7 @@ def test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covaria
     import numpy as np
 
     link, task = risk_link, risk_link.risk_task
-    minimum = {"family": "TOP_K_MINIMUM_VARIANCE", "top_k": 20, "maximum_weight": 0.1}
+    minimum = {"family": "TOP_K_MINIMUM_VARIANCE", "top_k": 10, "maximum_weight": 0.2}
     conflict = _planned(link, policy=minimum, weight_rule="iv1", risk_task_id=task)
     assert conflict["failure_code"] == "portfolio_research.policy_book_conflict", conflict
     assert conflict["fields"] == [["portfolio", "policy"]]
@@ -3746,15 +3759,15 @@ def test_a_portfolio_study_runs_a_catalog_policy_on_a_linked_risk_studys_covaria
     tranche = {"top_k", "tranches", "exit_rank", "weight_rule"}
     assert not tranche & set(variance["receipt"]["spec"]), variance["receipt"]["spec"]
     held = [w for w in variance["position"]["weights"] if w > 1e-9]
-    assert 0 < len(held) <= 20 and max(held) <= 0.1 + 1e-6
+    assert 0 < len(held) <= 10 and max(held) <= 0.2 + 1e-6
     costed = _published(
         link,
         _planned(
             link,
             policy={
                 "family": "TOP_K_SCORE_RISK_COST",
-                "top_k": 20,
-                "maximum_weight": 0.1,
+                "top_k": 10,
+                "maximum_weight": 0.2,
                 "risk_aversion": 10.0,
                 "turnover_regularization": 0.001,
             },

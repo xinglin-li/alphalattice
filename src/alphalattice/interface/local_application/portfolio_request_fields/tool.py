@@ -71,7 +71,10 @@ class RequestFields(RequestFieldModel):
             "at work), `strategy:<name>`, `sector:<name>`. A name is read once "
             "the SEC's file of companies is here. A company no index list here "
             "holds is fetched from Yahoo as it is asked about, where the "
-            "workspace's network allows it."
+            "workspace's network allows it. If Yahoo is temporarily unavailable, "
+            "Market History can answer for a complete recent US share price "
+            "window. The answer names its source and excludes dividends, index "
+            "comparisons and dollar volume."
         ),
         min_length=1,
         max_length=5,

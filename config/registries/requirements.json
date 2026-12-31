@@ -4294,6 +4294,12 @@
       "seconds": 10,
       "lower_layer": "The reading opens a copy of the store's log and of a workspace's database, which the unit layer cannot load."
     },
+    "evaluation.a_recorded_review_asks_before_its_analysts_read": {
+      "description": "If a recorded review read its bundles before the person answered on its Analysts, or asked twice, a first use's walk would pass on a road no person is offered.",
+      "owner": "devtools.evaluation",
+      "layer": "unit",
+      "seconds": 1
+    },
     "evaluation.a_recorded_review_names_its_missing_models": {
       "description": "If a recorded review built with no search models, it would run for minutes and end as a product failure that names no cause.",
       "owner": "devtools.evaluation",
@@ -7529,6 +7535,13 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "seconds": 10
+    },
+    "market_data_ops.asked_share_fallback_keeps_one_source": {
+      "description": "A temporarily refused US price question can read a complete recent window from Market History, without changing the primary store or permission.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "seconds": 20,
+      "lower_layer": "The tool runs its normal dispatch, primary fetch and isolated durable write with the network transport at its boundary."
     },
     "market_data_ops.bars_are_admitted_in_whole_years_under_a_bound": {
       "description": "A provider's bars are admitted as consecutive whole years while their count fits a bound, a year over it alone.",
@@ -11977,7 +11990,7 @@
       "seconds": 1
     },
     "testing.a_golden_builds_only_where_declared": {
-      "description": "If a golden a session reads were built inside a test, its build would spend that test's bound, as f120's FACTOR_SCALE build killed its setup on a loaded night.",
+      "description": "If a golden a session reads were built inside a test, its build would spend that test's bound, as the Factor studies' input once killed its setup on a loaded night.",
       "owner": "devtools.testing",
       "layer": "integration",
       "seconds": 10,

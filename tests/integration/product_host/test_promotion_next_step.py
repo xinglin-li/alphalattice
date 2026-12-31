@@ -15,6 +15,8 @@ from tests.researcher_methodology_surface.factor_web_support import (
 )
 
 
+# An exploration samples at least the hundred names an Alpha study ranks in a session.
+@pytest.mark.parametrize("input_seed", ["sufficient"], indirect=True)
 def test_portfolio_promotion_keeps_its_upstream_stop_and_exact_recovery(
     sampled_alpha_case, monkeypatch: pytest.MonkeyPatch, tmp_path, capsys
 ):

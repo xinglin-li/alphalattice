@@ -38,7 +38,9 @@ from alphalattice.foundation.market_data_ops.runtime.asked_names import (
     NO_SUCH_COMPANY,
     AskedName,
     AskedNames,
+    may_try_secondary,
 )
+from alphalattice.foundation.market_data_ops.runtime.filing_prices import exchange_sessions
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     asked_name_manifest,
     read_market_profile,
@@ -68,8 +70,13 @@ from alphalattice.interface.local_application.portfolio_research import (
 )
 from alphalattice.kernel.telemetry import resolved_input
 from alphalattice.markets import Market, asked_market, market
-from alphalattice.protocols.plugin_contract.readers import MarketQuote, NotHeld
-from alphalattice.protocols.plugin_contract.tool import Lack, told_lack
+from alphalattice.protocols.plugin_contract.readers import (
+    MarketQuote,
+    NotHeld,
+    PriceWindow,
+    PriceWindows,
+)
+from alphalattice.protocols.plugin_contract.tool import Lack, Say, told_lack
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -535,6 +542,13 @@ def fetch_prices(
             if own.last is not None:
                 key = "closed_at" if of.day_ends == "exchange_close" else "ended_at"
                 market_facts[key] = market_days.session_end(of, own.last).isoformat()
+        if (
+            own.again
+            and source is not None
+            and not isinstance(source, str)
+            and may_try_secondary(own, source.name)
+        ):
+            known["may_ask_secondary_prices"] = True
         return {**known, **lacks, **_held(own, here.now), **market_facts, **waits}
 
     # What stops the fetch is the answer's own refusal, with its question; it still tells each name.
@@ -573,6 +587,7 @@ class Brought(NamedTuple):
     last: date | None = None
     """The last day with a price in the asked-name store."""
     currency: str | None = None
+    secondary_allowed: bool = False
 
 
 def bring(
@@ -606,7 +621,11 @@ def bring(
         )
     stopped = body.get("failure_code")
     came = {one["symbol"] for one in body.get("companies", ()) if one.get("fetched_now")}
-    again = {one["symbol"]: one.get("ask_again_at") for one in body.get("companies", ())}
+    again = {
+        one["symbol"]: one
+        for one in body.get("companies", ())
+        if "symbol" in one and one.get("ask_again_at") is not None
+    }
     held = here.apart.told(here.owned)
     # One that left the lists has prices in their store, before those that were asked for.
     ids = {symbol: here.apart.listing_id(symbol) for symbol in here.owned}
@@ -645,8 +664,8 @@ def bring(
         code, step = own.failure_code, None
         if stopped is not None and symbol in here.owed:
             code, step = stopped, fetch_command(here.owed)
-        elif symbol in again and again[symbol] is not None:
-            code, step = "asked_names.source_busy", f"ask again at {again[symbol]}"
+        elif symbol in again:
+            code, step = "asked_names.source_busy", f"ask again at {again[symbol]['ask_again_at']}"
         if code is None:
             return Brought(
                 symbol, listed, True, first, symbol in came, last=own.last, currency=own.currency
@@ -654,9 +673,77 @@ def bring(
         if first is None and code in {NO_PRICES, NO_SUCH_COMPANY} and not one.known:
             return Brought(None, lack=lacking(name, unknown(name)))
         lack = lacks(name, code, first, step)
-        return Brought(symbol, listed, True, first, symbol in came, lack, own.last, own.currency)
+        secondary_allowed = bool(again.get(symbol, {}).get("may_ask_secondary_prices"))
+        return Brought(
+            symbol,
+            listed,
+            True,
+            first,
+            symbol in came,
+            lack,
+            own.last,
+            own.currency,
+            secondary_allowed,
+        )
 
     return {name: one_of(name, one) for name, one in here.found.items()}
+
+
+def price_windows(
+    operations: QuestionHost,
+    brought: Sequence[Brought],
+    *,
+    caller: OperationCaller,
+    since: str | None,
+    say: Say,
+) -> PriceWindows | None:
+    """Offer only complete asked-name windows from the secondary source."""
+    provenance = REQUEST_PROVENANCE.get()
+    if caller == "SERVICE_AUTOMATION" or (provenance is not None and provenance.reads_only):
+        return None
+    symbols = tuple(dict.fromkeys(one.symbol for one in brought if one.symbol is not None))
+    if INDEX in symbols or any(one.symbol is None for one in brought):
+        return None
+    workspace = operations.workspace_session.workspace
+    clock = operations.goals.clock
+    through = latest_settled_us_session(clock())
+
+    def allowed() -> bool:
+        return network_access(workspace, now=clock()).allowed
+
+    try:
+        prices = asked_names(workspace).secondary(symbols, through=through, admitted=allowed)
+    except (DataError, OSError):
+        return None
+    if not prices or len(prices) != len(symbols):
+        return None
+    try:
+        first = None if since is None else date.fromisoformat(since)
+    except ValueError as error:
+        raise NotHeld("analysis.day_invalid", asked=since) from error
+    sessions = exchange_sessions(first, through) if first is not None and first < through else []
+    source = prices[0].source
+    windows = {one.symbol: dict(one.rows) for one in prices}
+    if len(sessions) >= 2 and all(
+        all(day in window for day in sessions) for window in windows.values()
+    ):
+        return PriceWindows(
+            tuple(
+                PriceWindow(symbol, source, tuple((day, window[day]) for day in sessions))
+                for symbol, window in windows.items()
+            )
+        )
+    failure = next(one.lack for one in brought if one.lack is not None)
+    error = needed(failure.name, failure, (one.lack for one in brought if one.lack is not None))
+    spans = {one.symbol: _span(one.rows[0][0], one.rows[-1][0], len(one.rows)) for one in prices}
+    error.said["secondary_prices"] = {"source": source, "available": spans}
+    note = " ".join(
+        say("fallback_available", name=symbol, first=span["first_day"], last=span["last_day"])
+        for symbol, span in spans.items()
+    )
+    error.said["secondary_prices_note"] = note
+    error.said["detail"] = f"{failure.detail} {note}"
+    raise error
 
 
 def market_quote(

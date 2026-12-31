@@ -44,6 +44,22 @@ class MarketQuote:
 
 
 @dataclass(frozen=True, slots=True)
+class PriceWindow:
+    """An asked share's raw closes from one fallback source over the requested sessions."""
+
+    symbol: str
+    source: str
+    closes: tuple[tuple[date, float], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PriceWindows:
+    """Raw price windows for all the shares explicitly asked for."""
+
+    shares: tuple[PriceWindow, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class CurrencyMark:
     """One exact FX day in USD per native unit, checked independently against H.10."""
 

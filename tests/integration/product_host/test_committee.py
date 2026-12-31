@@ -4860,6 +4860,8 @@ def test_the_alpha_strength_reads_the_books_study_or_names_why_not(
 
 
 @pytest.mark.proves("product_host.the_alpha_strength_reads_its_books_study")
+# An exploration sample of a study's names holds at least a hundred of them.
+@pytest.mark.parametrize("input_seed", ["sufficient"], indirect=True)
 def test_the_alpha_strength_reads_a_sealed_study_by_its_books_own_task_and_program(
     sampled_alpha_case: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:

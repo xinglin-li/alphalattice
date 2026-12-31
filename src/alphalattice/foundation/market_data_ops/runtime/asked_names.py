@@ -8,14 +8,14 @@ reads that store, and nothing here writes the lists'.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from threading import Event, Lock
 from time import perf_counter
 from types import MappingProxyType
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
 from alphalattice.capabilities.data import market_days
 from alphalattice.control.workspace_runtime.database import (
@@ -49,6 +49,18 @@ from alphalattice.markets import Market, asked_market
 from .filing_prices import exchange_sessions
 from .hydration import acquire_hydration
 from .universe_onboarding import history_floor
+
+if TYPE_CHECKING:
+    from alphalattice.foundation.market_data_ops.sources.market_history import RecentCloses
+
+_SECOND_SOURCE_AFTER: Final = frozenset(
+    {
+        "data.rate_limited",
+        "data.provider_timeout",
+        "data.provider_session_unstable",
+        "data.provider_fetch_failed",
+    }
+)
 
 AT_ONCE: Final = 4
 """How many companies are asked of the price source at one time."""
@@ -87,6 +99,16 @@ class AskedName:
     currency: str | None = None
 
 
+def may_try_secondary(asked: AskedName, source: str) -> bool:
+    """A transient refusal from this primary fetch permits a second US price source."""
+    return (
+        source == "yfinance"
+        and asked.again
+        and asked.failure_code in _SECOND_SOURCE_AFTER
+        and asked_market(asked.symbol) is None
+    )
+
+
 class AskedNames:
     """One workspace's prices of the companies no list of it holds."""
 
@@ -99,6 +121,7 @@ class AskedNames:
         """Bind the workspace's second market store and the profile its lists are of. `named` are
         the declarations, by symbol, of those that stand under another id than a list's own."""
         self._profile = profile_path
+        self._workspace = workspace
         self._store = MarketDataRepository(
             WorkspaceDatabase(workspace, filename=ASKED_NAMES_DATABASE_FILENAME)
         )
@@ -210,6 +233,28 @@ class AskedNames:
             )
             for one, each in self._told(symbols, held).items()
         }
+
+    def secondary(
+        self,
+        symbols: Sequence[str],
+        *,
+        through: date,
+        admitted: Callable[[], bool],
+    ) -> tuple[RecentCloses, ...]:
+        """Bring secondary prices after the caller establishes the primary refusals."""
+        if not symbols or any(asked_market(symbol) is not None for symbol in symbols):
+            return ()
+        if not admitted() or (workspace := history.kept_file_workspace(self._workspace)) is None:
+            return ()
+        from ..sources.market_history import recent_closes  # lazy: only after a Yahoo refusal
+
+        prices = recent_closes(symbols, through=through, admitted=admitted)
+        if prices:
+            history.keep_workspace_files(
+                workspace,
+                {f"asked-names/{one.source}/{one.symbol}.json": one.kept() for one in prices},
+            )
+        return prices
 
     def told(self, symbols: Sequence[str]) -> dict[str, AskedName]:
         """Each of these companies as it is held, or with why the last ask of it brought none."""

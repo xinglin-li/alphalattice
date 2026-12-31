@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from threading import Event, Lock
+from typing import Literal
 
 import pytest
 
@@ -55,6 +56,8 @@ class Source:
         self.asked: list[tuple[str, date]] = []
         self.dividends: dict[str, date] = {}
         self.busy: set[str] = set()
+        self.refusals: dict[str, str] = {}
+        self.invalid_prices: set[str] = set()
         self.halted: set[str] = set()
         self.recent: set[str] = set()
         """Whose last days alone it gives: the whole history comes back empty."""
@@ -72,6 +75,10 @@ class Source:
         cut = provider_symbol in self.recent and start == FIRST
         if provider_symbol == "NOPE" or provider_symbol in self.halted or cut:
             raise ProviderFetchError("data.empty_payload", "nothing", retryable=False)
+        if code := self.refusals.get(provider_symbol):
+            raise ProviderFetchError(
+                code, "held refusal", retryable=code != "data.provider_fetch_failed"
+            )
         if provider_symbol in self.busy:
             raise ProviderFetchError("data.rate_limited", "busy", retryable=True)
         if self.down:
@@ -80,7 +87,11 @@ class Source:
 
         def close(day: date) -> float:
             turn = day.toordinal() * (1 + sum(map(ord, provider_symbol)) % 10)
-            return 100.0 + (turn % 11 / 10 if self.moves else 0.0)
+            return (
+                -1.0
+                if provider_symbol in self.invalid_prices
+                else 100.0 + (turn % 11 / 10 if self.moves else 0.0)
+            )
 
         days = [day for day in _sessions(max(start, FIRST), end)]
         return HydrationEvidence(
@@ -396,3 +407,210 @@ def test_an_asked_names_prices_stand_until_the_list_has_its_own(tmp_path: Path) 
         assert _served("KO") == len(_sessions(FIRST, MONDAY))
         _hydrated(store, manifest, FRIDAY)
         assert _served("KO") == len(_sessions(FIRST, FRIDAY)), "the list's own, from its first"
+
+
+@dataclass(frozen=True, slots=True)
+class _SecondaryCase:
+    yahoo: str = "data.provider_timeout"
+    names: tuple[str, ...] = ("RKLB",)
+    path: tuple[str, ...] = ("RKLB",)
+    since: str | None = "2026-07-31"
+    reply: str = "bars"
+    network: bool = True
+    reads_only: bool = False
+    outcome: str = "prices"
+    recovery: bool = False
+    language: Literal["en", "zh"] = "en"
+
+
+@pytest.mark.proves("market_data_ops.asked_share_fallback_keeps_one_source")
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(_SecondaryCase("data.rate_limited"), id="primary-rate-limited"),
+        pytest.param(_SecondaryCase(), id="primary-timeout"),
+        pytest.param(_SecondaryCase("data.provider_session_unstable"), id="primary-unstable"),
+        pytest.param(
+            _SecondaryCase("data.provider_fetch_failed", recovery=True), id="yahoo-recovers"
+        ),
+        pytest.param(
+            _SecondaryCase("asked_names.no_such_company", path=(), outcome="refused"),
+            id="no-company",
+        ),
+        pytest.param(
+            _SecondaryCase("data.empty_payload", path=(), outcome="refused"), id="no-prices"
+        ),
+        pytest.param(
+            _SecondaryCase(yahoo="invalid-prices", path=(), outcome="refused"), id="audit-refusal"
+        ),
+        pytest.param(_SecondaryCase(reply="503", outcome="refused"), id="secondary-refusal"),
+        pytest.param(
+            _SecondaryCase(names=("RKLB", "VTI"), reply="429", outcome="refused"),
+            id="secondary-rate-limit-ends-batch",
+        ),
+        pytest.param(_SecondaryCase(since=None, outcome="coverage"), id="default-window-too-long"),
+        pytest.param(
+            _SecondaryCase(since="2026-07-30", reply="split", outcome="coverage"),
+            id="window-crosses-possible-split",
+        ),
+        pytest.param(_SecondaryCase(reply="split"), id="window-after-possible-split"),
+        pytest.param(_SecondaryCase(reply="empty", outcome="refused"), id="empty-ndjson"),
+        pytest.param(_SecondaryCase(reply="cut", outcome="refused"), id="cut-ndjson"),
+        pytest.param(
+            _SecondaryCase(reply="gap", outcome="coverage", since="2026-07-29"),
+            id="missing-session",
+        ),
+        pytest.param(
+            _SecondaryCase(since="2026-07-30", reply="late", outcome="coverage"),
+            id="day-is-not-available-yet",
+        ),
+        pytest.param(
+            _SecondaryCase(names=("BRK.B",), path=("BRK.B",), language="zh"), id="class-with-dot"
+        ),
+        pytest.param(
+            _SecondaryCase(names=("RKLB", "KO"), path=(), outcome="mixed"), id="mixed-availability"
+        ),
+        pytest.param(_SecondaryCase(path=(), reads_only=True, outcome="refused"), id="read-only"),
+        pytest.param(_SecondaryCase(path=(), network=False, outcome="refused"), id="network-off"),
+    ],
+)
+def test_secondary_prices_answer_only_a_whole_asked_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: _SecondaryCase
+) -> None:
+    """Send the public look request through the primary owner and the real egress gate."""
+    import json
+    from functools import partial
+
+    import httpx
+
+    from alphalattice.control.product_host.composition import data_question, tool_calls
+    from alphalattice.control.product_host.composition.operation_route_families import (
+        WorkspaceOperationCall,
+    )
+    from alphalattice.control.workspace_runtime.network_access import set_network_access
+    from alphalattice.foundation.market_data_ops.sources import market_history
+    from alphalattice.interface.local_application.cli_contract import (
+        REQUEST_LANGUAGE,
+        REQUEST_PROVENANCE,
+        RequestProvenance,
+    )
+    from alphalattice.interface.local_application.portfolio_research import (
+        PortfolioResearchOperationRequest,
+    )
+    from alphalattice.kernel.egress import HttpEgress, Pace
+    from tests.integration.product_host.composition.test_data_question import _host
+
+    monkeypatch.delenv("ALPHALATTICE_NETWORK_DISABLED", raising=False)
+    monkeypatch.setattr(data_question, "bring_reports", lambda *args, **kwargs: {})
+    asked_at = []
+    days = _sessions(date(2026, 7, 29), MONDAY)
+    closes = (100, 150, 150, 153) if case.reply == "split" else (100, 101, 102, 104)
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "getmarkethistory.com"
+        assert request.headers["user-agent"] == "AlphaLattice"
+        assert request.url.path.startswith("/api/v1/bars/stocks/us/")
+        assert request.url.path.endswith("/1d") and not request.url.query
+        asked_at.append(request.url.path.split("/")[-2])
+        if case.reply in {"429", "503"}:
+            return httpx.Response(int(case.reply))
+        bars = [
+            json.dumps({"timestamp": f"{day}T00:00:00Z", "close": close})
+            for day, close in zip(days, closes, strict=True)
+            if (case.reply != "gap" or day != FRIDAY) and (case.reply != "late" or day != MONDAY)
+        ]
+        if case.reply == "cut":
+            bars.append('{"timestamp":')
+        return httpx.Response(200, text="" if case.reply == "empty" else "\n".join(bars))
+
+    monkeypatch.setattr(
+        market_history,
+        "HttpEgress",
+        partial(HttpEgress, transport=httpx.MockTransport(reply), pace=Pace()),
+    )
+    with _opened(tmp_path) as apart:
+        workspace = tmp_path / "workspace"
+        set_network_access(workspace, enabled=case.network, now=NOW)
+        source = Source()
+        if case.recovery:
+            apart.fetch(("RKLB",), source, through=FRIDAY, observed_at=NOW)
+            source.asked.clear()
+        if case.yahoo == "invalid-prices":
+            source.invalid_prices.update(case.names)
+        else:
+            source.refusals = {
+                symbol.replace(".", "-"): case.yahoo for symbol in case.names if symbol != "KO"
+            }
+        host = _host(workspace, source)
+        host.activations = host.workspace_manifest = None
+        host.execute = lambda request, caller: data_question.route(
+            WorkspaceOperationCall(host, request, caller)
+        )
+        request = PortfolioResearchOperationRequest(
+            operation="ANALYZE_LOOK", names=case.names, since=case.since
+        )
+        language = REQUEST_LANGUAGE.set(case.language)
+        provenance = REQUEST_PROVENANCE.set(RequestProvenance(reads_only=case.reads_only))
+        try:
+            answer = tool_calls.route(WorkspaceOperationCall(host, request, "HUMAN"))
+        finally:
+            REQUEST_PROVENANCE.reset(provenance)
+            REQUEST_LANGUAGE.reset(language)
+        assert tuple(asked_at) == case.path
+        if case.outcome == "prices":
+            assert answer["status"] == "ANALYZE_LOOK"
+            (share,) = answer["subjects"]
+            assert (share["name"], share["source"], share["first_day"], share["last_day"]) == (
+                case.names[0],
+                "market-history",
+                "2026-07-31",
+                "2026-08-03",
+            )
+            assert share["price_basis"] == "regular_session_last_trade"
+            assert share["dividends_included"] is False and share["available"] == "next_morning"
+            assert share["figures"]["return_by_price"]["value"] == round(
+                closes[-1] / closes[-2] - 1, 6
+            )
+            assert share["figures"].keys() == {
+                "return_by_price",
+                "last_price",
+                "deepest_fall_since",
+            }
+            assert "Market History" in answer["sentence"]
+            if case.language == "zh":
+                assert "最后一笔成交" in answer["sentence"] and "不含股息" in answer["sentence"]
+            key = f"asked-names/market-history/{case.names[0]}.json"
+            workspace_id = history.kept_file_workspace(workspace)
+            assert workspace_id is not None
+            held = history.read_kept_file(workspace_id, key)
+            assert held is not None and json.loads(held)[-1] == ["2026-08-03", closes[-1]]
+            assert apart.held(case.names).keys() == ({"RKLB"} if case.recovery else set())
+            if case.recovery:
+                assert apart.held(case.names)["RKLB"].last == FRIDAY
+                source.refusals.clear()
+                recovered = tool_calls.route(WorkspaceOperationCall(host, request, "HUMAN"))
+                assert recovered["status"] == "ANALYZE_LOOK"
+                assert "source" not in recovered["subjects"][0]
+                assert apart.held(case.names)["RKLB"].last == MONDAY
+                assert [start for symbol, start in source.asked if symbol == "RKLB"] == [
+                    date(2026, 8, 1),
+                    date(2026, 8, 1),
+                ]
+                assert tuple(asked_at) == case.path
+        elif case.outcome == "mixed":
+            assert [share["name"] for share in answer["subjects"]] == ["KO"]
+            assert all("source" not in share for share in answer["subjects"])
+        else:
+            assert answer["status"] == "REFUSED"
+            if case.outcome == "coverage":
+                assert answer["secondary_prices"]["source"] == "market-history"
+                assert "Market History" in answer["secondary_prices_note"]
+            else:
+                assert "secondary_prices" not in answer
+                if case.reply in {"429", "503", "empty", "cut"}:
+                    assert answer["failure_code"] == "asked_names.source_busy"
+                if case.reads_only:
+                    assert answer["failure_code"] == "asked_names.session_reads_only"
+                    assert not source.asked
+                if case.yahoo == "invalid-prices":
+                    assert answer["failure_code"] == "asked_names.prices_unusable"

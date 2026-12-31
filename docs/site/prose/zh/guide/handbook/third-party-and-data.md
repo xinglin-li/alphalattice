@@ -11,7 +11,7 @@ AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留�
 - 安装时的 `--network` 同意与工作区的授权彼此独立，上述覆盖设置仍会使下载保持离线。
 - 本地导入只接受已持有且固定版本的文件。
 
-每个对外请求都有超时时间，并有针对各数据源的 HTTPS 主机清单。请求经过重定向时，连接前会先检查新的目的地。该清单涵盖现有的 Yahoo Finance、Wikipedia、SEC EDGAR 和 Hugging Face 数据源，包括 Hub 的文件分发主机。对外网络关闭时，产品的本地服务（Host）仍可访问。
+每个对外请求都有超时时间，并有针对各数据源的 HTTPS 主机清单。请求经过重定向时，连接前会先检查新的目的地。该清单涵盖Yahoo Finance、Market History、Wikipedia、SEC EDGAR 和 Hugging Face 数据源，包括 Hub 的文件分发主机。对外网络关闭时，产品的本地服务（Host）仍可访问。
 
 ## 本地检索模型 {#local-retrieval-models}
 
@@ -44,6 +44,10 @@ AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留�
 数据适用 Yahoo 自己的条款。观测值保存在你的工作区中。
 
 板块标签是当前的观测值，而不是历史的 GICS。当前的成员名单和历史回补，都不能构成无幸存者偏差、按当时可知（point in time）的股票池。
+
+## Market History {#market-history}
+
+工作区允许联网时，如果 Yahoo Finance 暂时无法回答美股价格问题，Host 会向 `getmarkethistory.com` 发送所问的证券代码。这项请求无需密钥，最多读取最近 100 个交易日的行情。Host 会把收盘价单独保存。收盘价取常规交易时段的最后一笔成交，可能与官方收盘价相差零点几个百分点，次日上午提供。[Market History 的数据条款](https://getmarkethistory.com/docs/can-i/) 允许保存数据并用于个人研究。原始数据不可转发。
 
 ## Wikipedia membership {#wikipedia-membership}
 

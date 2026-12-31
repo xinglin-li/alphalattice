@@ -5383,6 +5383,21 @@
 "count": 1,
 "description": "An asked name's symbol stands from before any price of it."
 },
+"src/alphalattice/foundation/market_data_ops/sources/market_history.py::_CLOSE_MOVE::0.25": {
+"class": "METHOD",
+"count": 1,
+"description": "Exclude the latest close-to-close change greater than a quarter and the days through it because an unadjusted series could cross a corporate action."
+},
+"src/alphalattice/foundation/market_data_ops/sources/market_history.py::_LIMIT::100": {
+"class": "LIMIT",
+"count": 1,
+"description": "Accept at most the 100 recent bars the keyless endpoint serves without dates."
+},
+"src/alphalattice/foundation/market_data_ops/sources/market_history.py::_MAX_BYTES::65536": {
+"class": "LIMIT",
+"count": 1,
+"description": "Bound one NDJSON response to 64 KiB before parsing a possible 100 daily bars."
+},
 "src/alphalattice/foundation/market_data_ops/sources/membership.py::_membership_clocks::2": {
 "class": "METHOD",
 "count": 1
