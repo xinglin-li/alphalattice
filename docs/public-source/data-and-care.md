@@ -40,7 +40,7 @@ Make a workspace backup before moving your work to another computer.
 2. Select **Back up now**, then confirm. The backup is written outside the workspace.
 3. Check that the new backup appears before relying on it.
 
-An update returns its answer first. Its automatic backup starts later, when AlphaLattice is idle.
+An update returns its answer first. Its automatic backup starts right after it, when AlphaLattice is idle, and takes seconds to a minute. If you close AlphaLattice before it is made, it is made after the next start. If the next update goes by without it too, the update after that makes it first.
 
 A backup includes the research record, workspace prices, and the saved strategy and model files it names. It may omit some saved tables or files. Read the backup and restore summaries for what was included and what needs to be prepared again. Keep the backup as private as the workspace.
 
@@ -68,7 +68,7 @@ Use the workspace from one computer at a time. To continue on another computer, 
 
 ## How do I recover after an upgrade fails?
 
-Start the same release again: an upgrade that was cut goes on from where it stopped, and what it had not moved stays as it was. If it refuses again, follow the step that the answer gives. The backup made before [the data upgrade](upgrading.md) stays on this computer.
+Start the same release again: an upgrade that was cut goes on from where it stopped, and what it had not moved stays as it was. If it refuses again, follow the step that the answer gives. The backup made before [the data upgrade](upgrading.md) is marked to stay on this computer: no later backup replaces it, and AlphaLattice never removes it by itself. Where the mark fails, the upgrade's answer and its page say so.
 
 <a id="storage"></a>
 

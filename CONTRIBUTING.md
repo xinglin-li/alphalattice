@@ -70,9 +70,9 @@ uses it installs with the [install page](docs/public-source/install.md).
 
 ### Prerequisites by system
 
-The 0.3.3.1 checkout and wheel use Python 3.14, uv and a browser. A source checkout
+The 0.3.4 checkout and wheel use Python 3.14, uv and a browser. A source checkout
 uses locked Node dependencies to build the Workbench.
-From 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](docs/public-source/upgrading.md#upgrade-to-0331) using
+From 0.3.3.1, 0.3.3, 0.3.2, 0.3.1, 0.3.0, 0.2.16, 0.2.15.2, 0.2.15.1, 0.2.15, 0.2.14 or 0.2.13, [upgrade in place](docs/public-source/upgrading.md#upgrade-to-034) using
 your existing data root and workspace. From releases before 0.2.10,
 [start with a fresh data root and workspace](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210).
 
@@ -144,7 +144,7 @@ holds the installation and launch procedure.
 
 5. Choose a fresh data root, then start one Host on a new workspace and keep
    its printed launch link. Run in a folder whose `alphalattice-data` is new for
-   0.3.3.1. In PowerShell:
+   0.3.4. In PowerShell:
 
    ```powershell
    $env:ALPHALATTICE_DATA_ROOT = Join-Path $PWD.Path 'alphalattice-data'

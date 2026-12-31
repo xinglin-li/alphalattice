@@ -12,7 +12,7 @@
 # product needs all of them; a narrower environment is a deliberate choice.
 [project]
 name = "alphalattice"
-version = "0.3.3.1"
+version = "0.3.4"
 description = "A local quantitative research workstation for Claude Code and Codex."
 authors = [{ name = "Xinglin Li", email = "hello@alphalattice.dev" }]
 readme = "README.md"
@@ -48,7 +48,6 @@ dependencies = [
     # Imported directly; Pydantic supplies the compatible core and metadata versions.
     "pydantic-core",
     "annotated-types>=0.6.0",
-    "python-dotenv>=1.1,<2",
     "pyyaml>=6.0,<7",
     # `protocols.actor_execution.projections` imports it at module load and is
     # reached by deterministic Factor and Evidence contracts.
@@ -181,7 +180,6 @@ semantic = [
     # Held at 1.27.0: 1.32.0 keeps the passage vectors bit-equal but moves the reranker's scores
     # (47 of 60 development pairs, by up to 0.27) and with them the rerank order.
     "onnxruntime==1.27.0",
-    "sentencepiece==0.2.3",
     # config/requirements-retrieval.lock is the set the retrieval models were proved with, and
     # moves as one with them: mmh3 5.3.0 there is what ships, a newer one here is a tool's.
     # Held at 0.23.3: the 1.x tokenizer setup API changed. Move after the rewrite
@@ -249,8 +247,6 @@ mutation = [
 DEP001 = ["tokenizers", "fastembed", "torch"]
 # Each exception has a use in tool.alphalattice.dependency-uses or the installed script library list.
 DEP002 = [
-    "python-dotenv",
-    "sentencepiece",
     "duckdb-extension-ducklake",
     "duckdb-extension-sqlite-scanner",
     "tzdata",
@@ -265,8 +261,6 @@ DEP002 = [
 DEP004 = ["pytest", "xdist", "pytest_socket", "_pytest", "packaging", "griffe"]
 
 [tool.alphalattice.dependency-uses]
-python-dotenv = { use = "Has no product runtime reader. Kept for the published 0.3.3.1 requirements pin until removal at the 0.3.4 cut." }
-sentencepiece = { use = "The installed encoder reads tokenizer.json through tokenizers. Kept for the published 0.3.3.1 requirements pin until removal at the 0.3.4 cut." }
 duckdb-extension-ducklake = { use = "Offline DuckLake binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
 duckdb-extension-sqlite-scanner = { use = "Offline SQLite scanner binary loaded by ducklake_extensions in capabilities/domain_contracts/environment.py." }
 tzdata = { use = "Pinned zoneinfo data for strategy evaluation, selected by control/task_control/strategy_guard.py." }

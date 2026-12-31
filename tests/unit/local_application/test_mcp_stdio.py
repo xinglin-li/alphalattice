@@ -17,7 +17,7 @@ from alphalattice.capabilities.domain_contracts.project_layout import (
     RESEARCH_WORKSPACE_MANIFEST_NAME,
     record_research_workspace,
 )
-from alphalattice.interface.local_application import mcp_stdio
+from alphalattice.interface.local_application import mcp_stdio, native_bridge
 from alphalattice.interface.local_application.cli_contract import command_table, tool_name
 from alphalattice.interface.local_application.host_lookup import (
     question_workspace,
@@ -473,6 +473,7 @@ def test_the_tools_are_the_registrys_own_each_named_by_its_command(
 @pytest.mark.proves("local_application.a_question_chooses_among_no_workspaces")
 def test_a_question_goes_to_the_one_workspace_that_stands_and_chooses_among_none(
     tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Of several the agent names one; in a folder of anything else nothing is made."""
     for number, name in enumerate(("mine", "workspaces/other")):
@@ -483,6 +484,7 @@ def test_a_question_goes_to_the_one_workspace_that_stands_and_chooses_among_none
     (kept / "workspaces" / "my-research").mkdir(parents=True)
     (kept / "workspaces" / "my-research" / "thesis.docx").touch()
     assert question_workspace(kept) is None
+    monkeypatch.setattr(native_bridge, "native_configuration", lambda host: f".{host}/settings")
     declared = tmp_path / "declared"
     configuration = declared / ".codex"
     configuration.mkdir(parents=True)

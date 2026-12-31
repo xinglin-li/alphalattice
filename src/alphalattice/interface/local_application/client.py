@@ -6767,6 +6767,10 @@ def run(
         repair = body.get("next_templates")  # the owner's own whole request, sent as printed
         repair = repair if isinstance(repair, dict) else {}
         told = {k: v for k, v in body.items() if k != "next_templates"} if repair else body
+        if outcome == "OK":  # what waits for a person's yes is the command that sends it
+            repair = {
+                name: whole for name, whole in repair.items() if name not in (templates or {})
+            }
         offers = templates
         # A head gives the way on as the command that is run; its request stays at its path.
         ways = (repair, templates or {}) if head is not None else (templates or {}, repair)

@@ -291,13 +291,13 @@ const Settings = (() => {
     const family = (name) => { const [tone, word] = FAMILY_MARKS[f.active?.family === name ? 'running' : done.has(name) ? 'done' : f.family_failed === name ? 'failed' : 'waiting']; return objectRow({lead: tile('task', 'neutral'), name: familyName(name)}, {key: 'family:' + name, props: [badge(tone, t(word))]}); };
     const backup = (b) => {
       const name = b.workspace || 'machine';
-      const why = b.writing && b.written_bytes != null ? t('upgrade.first_start.backup_progress', {written: size(b.written_bytes), total: size(b.bytes)}) : b.generation ? t('upgrade.first_start.backup_kept') : b.written || b.writing ? '' : t('upgrade.first_start.backup_written', {size: size(b.bytes), free: size(b.free_after)});
+      const why = b.kept_for_good === false ? t('upgrade.first_start.backup_not_for_good') : b.writing && b.written_bytes != null ? t('upgrade.first_start.backup_progress', {written: size(b.written_bytes), total: size(b.bytes)}) : b.generation ? t('upgrade.first_start.backup_kept') : b.written || b.writing ? '' : t('upgrade.first_start.backup_written', {size: size(b.bytes), free: size(b.free_after)});
       const mark = b.writing ? badge('running', t('upgrade.first_start.writing_backup')) : b.written ? badge('verified', t('Done')) : '';
       return objectRow({lead: tile('file', 'neutral'), name: backupName(name), why: html`${why}${locatorCell(b.repository)}`}, {key: 'backup:' + name, props: [mark]});
     };
     const workspaces = (f.workspaces || []).map((w) => objectRow({lead: tile('file', 'neutral'), name: folder(w), why: ''}, {key: 'workspace:' + w}));
     const stopped = f.refusal ? noteLine(t('upgrade.first_start.not_moving'), f.refusal, 'warning') : '';
-    return html`${stopped}${upgradeGroup(t('Backups'), (f.backups || []).map(backup), false, t('upgrade.first_start.backups_stay'))}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces, false)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family), false)}`;
+    return html`${stopped}${upgradeGroup(t('Backups'), (f.backups || []).map(backup), false, (f.backups || []).some((b) => b.kept_for_good === false) ? '' : t('upgrade.first_start.backups_stay'))}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces, false)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family), false)}`;
   }
   /* What it takes, said before it begins: time and space on each drive. */
   function firstStartTakes(f) {

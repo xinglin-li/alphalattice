@@ -1,5 +1,5 @@
 # How we research, and how we test
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-31 against 0.3.4 at develop `67cadf7ffa3573b6499ac9f213600e7abafdd6fe`
 
 A number is worth what its making is worth. This page says what AlphaLattice does at each step and which way of fooling yourself it guards against. Each row of the method tables links to the code that does it.
 
@@ -76,7 +76,9 @@ Plugins. Both read the [packaged catalog](../../src/alphalattice/capabilities/kn
 
 - Market impact and capacity are not computed, so results flatter a very large book.
 - The early years of the lists that come with it carry survivorship bias, and the pages say so.
-- Attribution of returns, event studies and "since when has it stopped working" are not in this version.
+- Attribution of returns to single decisions is not in this version.
+- What follows a kind of day, such as a sharp fall, can be tested for the stocks of a list. An event study around single dates, with an estimation window of its own, is not in this version.
+- A strategy that runs here is held to the range of its past, and a warning gives the day its threshold was first crossed and an estimated start of the decline. For any other strategy the day it stopped working is not estimated.
 - Nothing here is investment advice. Every figure is a research result.
 
 ## Zipline

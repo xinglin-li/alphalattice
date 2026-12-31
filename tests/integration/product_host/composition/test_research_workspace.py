@@ -180,6 +180,14 @@ def test_a_task_of_a_question_is_named_and_nothing_is_moved_from_under_it(
 
 
 @pytest.mark.proves("product_host.the_first_work_takes_over_what_was_asked")
+def test_the_first_work_starts_where_no_host_serves_the_questions(asked):
+    """The command that begins it has stopped that Host, or its app was closed since."""
+    project, home, _manifest = asked
+    assert question_workspace(project) == project / OWN and questions_of(project) == home
+    assert serving._reuse_before_launch(project / OWN) is None
+
+
+@pytest.mark.proves("product_host.the_first_work_takes_over_what_was_asked")
 def test_two_apps_that_begin_at_once_get_one_place(asked, monkeypatch):
     """The second start chooses once the first one's place stands, whichever data root it would
     have taken itself, and the first work goes where the questions are."""

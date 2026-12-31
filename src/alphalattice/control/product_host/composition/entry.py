@@ -670,7 +670,7 @@ def _run(line: list[str], *, example: bool, thin: bool) -> int:
                             "install",
                             "--python",
                             sys.executable,
-                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.3.1",
+                            "alphalattice[data,data-live,live-evidence,quant,semantic]==0.3.4",
                         ]
                     ),
                     "interpreter": sys.executable

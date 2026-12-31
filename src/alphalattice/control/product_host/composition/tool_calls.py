@@ -653,11 +653,13 @@ def _readings(title: str, flows: Mapping[str, Any]) -> dict[str, str]:
 
 
 class _InDoubt(Exception):
-    """What a person's account did cannot be judged by one number, so no verdict is given."""
+    """What a person's account did cannot be judged by one number, so no verdict is given of the
+    courses it is raised with."""
 
-    def __init__(self, found: tuple[Course, ...]) -> None:
-        super().__init__("analysis.file_doubt")
-        self.found = found
+    @property
+    def found(self) -> tuple[Course, ...]:
+        found: tuple[Course, ...] = self.args[0]
+        return found
 
 
 def _doubt_of(how: Mapping[str, Any] | None) -> str | None:

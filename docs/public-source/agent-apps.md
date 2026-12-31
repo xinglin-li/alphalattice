@@ -26,7 +26,7 @@ DeepSeek Harness uses the project guide and terminal commands by default. If you
 
 ## Do the tools appear by themselves?
 
-In OpenCode and Codex the AlphaLattice tools are there from the first question. Claude Code loads them when the agent needs them. In Cursor and VS Code, allow the project's tools once when the app asks. In every app the agent can also work through the project guide and terminal commands. [What each app sent in our checks](plugins.md#the-first-request-in-each-app).
+In Codex the AlphaLattice tools are there from the first question. In Claude Code and OpenCode they can join a little after the app opens; a question sent before that is worked on with the project guide and terminal commands. In Cursor and VS Code, allow the project's tools once when the app asks. In every app the agent can also work through the project guide and terminal commands. [What each app sent in our checks](plugins.md#the-first-request-in-each-app).
 
 <a id="what-stays-the-persons"></a>
 

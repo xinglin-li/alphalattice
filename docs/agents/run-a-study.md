@@ -34,8 +34,10 @@ offers → `alphalattice study plan` → `alphalattice study run`. Where
 `alphalattice study show` gives `in_words`, say it first: a sentence a candidate, whether its score
 says anything of what the names did next. Where it gives none, say that it gave no verdict.
 
-**A Risk study**: `alphalattice study controls --kind risk.covariance-development` →
-`alphalattice study plan` → `alphalattice study run`.
+**A Risk study** evaluates the covariance estimator over the formation dates it declares. Its
+report sizes no book; a book whose sizing uses a risk estimate takes a Risk study of the same
+input. Its kind is `risk.covariance-development`, and its commands are `alphalattice study controls
+--kind risk.covariance-development` → `alphalattice study plan` → `alphalattice study run`.
 
 **A book**: `alphalattice book draft` → `alphalattice study plan` → `alphalattice study run` →
 `alphalattice study show`.

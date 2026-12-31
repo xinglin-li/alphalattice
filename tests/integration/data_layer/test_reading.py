@@ -898,7 +898,9 @@ def test_compare_converts_an_older_metric_version_to_the_newer(tmp_path):
     assert row["relation"] == "convertible"
 
 
-def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_gaps=False):
+def _market(
+    root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_gaps=False, ip_dispute=False
+):
     """A world of shares under the names a person asks by, over four sessions: SPLT split four for
     one before the last, or as `splits` say, its prices as traded; NEWN was OLDN once and has a
     split to come; two listings have had DUPL and one trades still; HELD has passed to a listing
@@ -921,6 +923,11 @@ def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_g
         ("NEWN", days[2], "dividend", None, 1.0),
         ("NEWN", "2026-12-10", "split", 2.0, None),
     ]
+    provider_name = "raw"
+    if ip_dispute:
+        days = ["2026-12-04", "2026-12-07", "2026-12-08", "2026-12-09"]
+        prices["SPLT"] = [32.73, 32.05, 32.28, 32.14]
+        provider_name = "yfinance"
     market = str(uuid.UUID(int=99))
     friday = "2026-11-27"
     if return_gaps:
@@ -932,7 +939,7 @@ def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_g
         ]
     with HostLog.open(root) as log:
         for family, name, spec in (
-            ("provider", "raw", {"daily_price_basis": basis}),
+            ("provider", provider_name, {"daily_price_basis": basis}),
             ("provider", "mute", {}),
             ("provider", "display", {}),
             ("provider", "SEC_EDGAR", {}),
@@ -945,7 +952,7 @@ def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_g
             log.record("definition.registered", ("definition", f"{family}/{name}"), key, text=text)
         raw, mute, display, sec, brought = (
             log.require_lineage("provider", name)
-            for name in ("raw", "mute", "display", "SEC_EDGAR", "ISSUER_RECORDED")
+            for name in (provider_name, "mute", "display", "SEC_EDGAR", "ISSUER_RECORDED")
         )
         listed = log.require_lineage("universe", "index-list/SP500")
         seen = {"source_observed_at": "2026-12-04"}
@@ -997,7 +1004,11 @@ def _market(root, *, basis="unadjusted", splits=(("2026-12-02", 4.0),), return_g
             (
                 "provider_symbol",
                 display,
-                [alias(one, one, days[0]) for one in MARKET if one not in ("gone", "ended")]
+                [
+                    alias(one, "IP" if ip_dispute and one == "SPLT" else one, days[0])
+                    for one in MARKET
+                    if one not in ("gone", "ended")
+                ]
                 + [alias("gone", "DUPL", "2020-01-02"), alias("ended", "HELD", "2020-01-02")],
             ),
             (
@@ -1207,18 +1218,31 @@ def test_a_statement_is_written_whole_with_when_each_column_was_known(agent_read
         assert refused.value.failure.code == code
 
 
-@pytest.mark.proves("data_layer.a_table_begins_from_every_row_of_a_statement")
-@pytest.mark.parametrize("order", [1, -1], ids=["as-they-came", "the-last-recorded-first"])
-def test_several_splits_are_put_back_in_the_order_of_their_days(tmp_path, order):
-    """To the last bit: another order of the same ratios is another number, and the engine's own
-    changes from one run to the next."""
-    splits = (("2026-12-01", 1.01), ("2026-12-02", 1.02), ("2026-12-03", 1.03))
-    assert 1.01 * 1.02 * 1.03 != 1.03 * 1.02 * 1.01
+@pytest.mark.proves(
+    "data_layer.a_table_begins_from_every_row_of_a_statement",
+    "data_layer.an_agent_statement_reads_one_select_with_nothing_in_reach",
+)
+@pytest.mark.parametrize(
+    "order", [1, -1, None], ids=["as-they-came", "the-last-recorded-first", "a-disputed-split"]
+)
+def test_close_as_traded_puts_back_the_splits_that_it_can(tmp_path, order):
+    """Known splits multiply in date order and a disputed split leaves the earlier price empty."""
     create_data_root(tmp_path)
-    _market(tmp_path, basis="split_adjusted", splits=splits[::order])
-    asked = "SELECT close_as_traded FROM price WHERE symbol = 'SPLT' ORDER BY day LIMIT 1"
+    splits = (("2026-12-01", 1.01), ("2026-12-02", 1.02), ("2026-12-03", 1.03))
+    held = splits[::order] if order is not None else (("2026-12-07", 1.118),)
+    _market(tmp_path, basis="split_adjusted", splits=held, ip_dispute=order is None)
     with closing(reading_session(tmp_path)) as session:
-        assert session.execute(asked).fetchone() == (80.0 * (1.01 * 1.02 * 1.03),)
+        if order is not None:
+            assert 1.01 * 1.02 * 1.03 != 1.03 * 1.02 * 1.01
+            asked = "SELECT close_as_traded FROM price WHERE symbol = 'SPLT' ORDER BY day LIMIT 1"
+            assert session.execute(asked).fetchone() == (80.0 * (1.01 * 1.02 * 1.03),)
+            return
+        asked = "SELECT close, close_as_traded FROM price WHERE symbol = 'IP' ORDER BY day LIMIT 2"
+        answer = sql_read.answer(session, statement=asked, root=tmp_path)
+    assert answer["rows"] == [[32.73, None], [32.05, 32.05]]
+    assert any(
+        "IP" in note and "2026-12-07" in note and "1.118" in note for note in answer["notes"]
+    )
 
 
 @pytest.mark.proves("data_layer.an_agent_statement_reads_one_select_with_nothing_in_reach")

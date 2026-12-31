@@ -80,10 +80,23 @@ WHERE NOT r.retracted AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHER
   AND NOT EXISTS (SELECT 1 FROM company_sector_latest c WHERE c.listing_id = r.listing_id)
 QUALIFY row_number() OVER (PARTITION BY r.listing_id ORDER BY r.valid_from DESC) = 1;
 
+-- The adjacent closes cannot prove that this action was applied. The two filed closes agree
+-- with the served closes before it, while the reported ratio raises both by 11.8 percent.
+CREATE VIEW market_trade_close_dispute AS
+SELECT DISTINCT a.listing_id, a.provider_id, m.symbol, a.effective_date, a.ratio
+FROM corporate_action_versions a
+JOIN market_alias m ON m.listing_id = a.listing_id AND m.shown AND m.symbol = 'IP'
+JOIN log.definition_lineage p ON p.definition_id = a.provider_id AND p.family = 'provider' AND p.name = 'yfinance'
+JOIN log.definition_version v USING (definition_id)
+WHERE a.visible_to IS NULL AND NOT a.retracted AND a.kind = 'split'
+  AND a.effective_date = DATE '2026-12-07' AND a.ratio = 1.118
+QUALIFY row_number() OVER (PARTITION BY a.listing_id, a.provider_id ORDER BY v.version DESC) = 1
+  AND json_extract_string(v.spec, '$.daily_price_basis') = 'split_adjusted';
+
 -- A provider's definition says what its prices carry (`daily_price_basis`), never guessed from a jump. A later split
 -- changes only unadjusted prices, and only once a price has come in on or after the split. The return spans consecutive
 -- observations. Each action goes with the first bar on or after its effective date. `close_as_traded` puts every later
--- split held here back into a price the provider adjusted, so it is what a share cost on its day.
+-- split held here back into a price the provider adjusted, with an empty value before a disputed split.
 -- Ratios are multiplied and dividends added in an order given here: in the engine's own the last bit changes by the run.
 CREATE VIEW price AS
 WITH piece AS MATERIALIZED (SELECT *, dense_rank() OVER (ORDER BY symbol) AS place FROM market_piece
@@ -104,7 +117,7 @@ WITH piece AS MATERIALIZED (SELECT *, dense_rank() OVER (ORDER BY symbol) AS pla
   WHERE NOT a.retracted AND a.kind IN ('split', 'dividend')
   GROUP BY ALL
 ), bars AS (
-  SELECT r.provider_id, m.place, r.session_date, r.open, r.high, r.low, r.close, r.volume,
+  SELECT r.listing_id, r.provider_id, m.place, r.session_date, r.open, r.high, r.low, r.close, r.volume,
          terms.currency, terms.quote_scale, terms.reach,
          CASE WHEN terms.day_ends = 'midnight' THEN terms.price_basis ELSE b.basis_name END AS price_basis,
          lag(r.session_date) OVER observed AS since, lag(r.close) OVER observed AS before
@@ -132,7 +145,7 @@ WITH piece AS MATERIALIZED (SELECT *, dense_rank() OVER (ORDER BY symbol) AS pla
   FROM applied WHERE split <> 1 OR taken <> 1
   WINDOW onwards AS (PARTITION BY provider_id, place ORDER BY session_date ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING)
 ), today AS (
-  SELECT m.symbol, c.sector, r.session_date AS day, coalesce(l.shares, 1) AS shares,
+  SELECT r.listing_id, r.provider_id, m.symbol, c.sector, r.session_date AS day, coalesce(l.shares, 1) AS shares,
          coalesce(l.taken, 1) AS taken, r.open, r.high, r.low, r.close, r.volume,
          coalesce(a.paid, 0) AS paid, coalesce(a.split, 1) AS split, r.before, r.since,
          r.currency, r.quote_scale, r.reach, r.price_basis
@@ -145,7 +158,10 @@ WITH piece AS MATERIALIZED (SELECT *, dense_rank() OVER (ORDER BY symbol) AS pla
 SELECT symbol, sector, day, open / shares AS open, high / shares AS high, low / shares AS low, close / shares AS close,
        volume * shares AS volume, paid / shares AS dividend,
        CASE WHEN reach IS DISTINCT FROM 'asked about' THEN split * (close + paid) / before - 1 END AS total_return, since,
-       CASE WHEN price_basis IS NULL OR price_basis NOT IN ('indicative', 'vendor_chain') THEN close * taken END AS close_as_traded,
+       CASE WHEN (price_basis IS NULL OR price_basis NOT IN ('indicative', 'vendor_chain')) AND NOT EXISTS (
+         SELECT 1 FROM market_trade_close_dispute d
+         WHERE d.listing_id = today.listing_id AND d.provider_id = today.provider_id AND day < d.effective_date
+       ) THEN close * taken END AS close_as_traded,
        currency, quote_scale, price_basis FROM today;
 
 -- The preceding session can differ from the preceding observation. The lookup uses the listing's

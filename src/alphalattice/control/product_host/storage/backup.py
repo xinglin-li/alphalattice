@@ -38,7 +38,7 @@ import shutil
 import sqlite3
 import tempfile
 from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -120,7 +120,7 @@ from alphalattice.foundation.data_layer import (
 )
 from alphalattice.foundation.data_layer.array_uses import LetGo
 from alphalattice.foundation.data_layer.backup import GENERATIONS_KEPT as MACHINE_KEPT
-from alphalattice.foundation.data_layer.backup import generations_made, keep_generations
+from alphalattice.foundation.data_layer.backup import UPGRADE, generations_made, keep_generations
 from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOVED_GRACE
 from alphalattice.foundation.data_layer.governance import kept_bytes
 from alphalattice.foundation.data_layer.log import HostLog
@@ -985,6 +985,11 @@ class _Captured(NamedTuple):
     factors: carried_values.Held | None
 
 
+def _for_good(path: Path) -> bool:
+    """Whether a generation's file is marked as one an upgrade rested on."""
+    return path.name.startswith(UPGRADE)
+
+
 class WorkspaceBackups:
     """Back up one workspace's held state, and restore a generation onto a new directory."""
 
@@ -1119,11 +1124,31 @@ class WorkspaceBackups:
             self.note_pruning_failure(error)
         return generation
 
-    def _publish(self, generation: BackupGeneration) -> Path:
+    def keep_for_good(self, generation: BackupGeneration) -> bool:
+        """Mark a generation an upgrade rests on, in its file's name as the machine's is, so that
+        no later one removes it.
+
+        Args:
+            generation: The verified generation, kept here.
+
+        Returns:
+            Whether it is marked; its file may refuse the new name, and it stands as it was then.
+        """
+        kept, marked = generation.generation_hash, False
+        with suppress(OSError):
+            for path in (self.root / "generations").glob(f"*-{blake3_hex(kept)[:16]}.json"):
+                if kept in path.read_text(encoding="utf-8"):
+                    if not _for_good(path):
+                        replace_durably(path, path.with_name(UPGRADE + path.name))
+                    marked = True
+        return marked
+
+    def _publish(self, generation: BackupGeneration, *, for_good: bool = False) -> Path:
         generations = self.root / "generations"
         generations.mkdir(parents=True, exist_ok=True)
         stamp = generation.created_at.strftime("%Y%m%dT%H%M%S%fZ")
-        path = generations / f"{stamp}-{blake3_hex(generation.generation_hash)[:16]}.json"
+        name = f"{stamp}-{blake3_hex(generation.generation_hash)[:16]}.json"
+        path: Path = generations / (UPGRADE * for_good + name)
         staged = path.with_suffix(".partial")
         staged.write_text(generation.model_dump_json(indent=1), encoding="utf-8")
         replace_durably(staged, path)
@@ -1154,7 +1179,7 @@ class WorkspaceBackups:
                 continue
             without = self._without(generation, inside, gone)
             if without is not None:
-                self._publish(without)
+                self._publish(without, for_good=_for_good(path))
                 path.unlink()
                 sealed += 1
         if sealed:
@@ -1738,8 +1763,9 @@ class WorkspaceBackups:
 
     def _keep(self, generations_kept: int) -> None:
         """Prune this folder's generations past the newest `generations_kept`, then every object no
-        generation names. One that cannot be read may name any object, so while it stands the
-        objects all stay; `generation_collection` lists it with its reason."""
+        generation names. One an upgrade rested on (`keep_for_good`) is neither pruned nor counted.
+        One that cannot be read may name any object, so while it stands the objects all stay;
+        `generation_collection` lists it with its reason."""
         readable, unread = [], False
         for path in (self.root / "generations").iterdir():  # glob would hide a folder unread
             if path.suffix != ".json":
@@ -1749,13 +1775,15 @@ class WorkspaceBackups:
             except (OSError, ValueError, TypeError):
                 unread = True
         # Only this directory's generations are pruned: a copy never evicts the original's.
-        mine = [pair for pair in readable if self._of_this_folder(pair[1])]
+        mine = [
+            pair for pair in readable if self._of_this_folder(pair[1]) and not _for_good(pair[0])
+        ]
         mine.sort(key=lambda pair: pair[1].created_at, reverse=True)
-        for path, _ in mine[generations_kept:]:
+        pruned = {path for path, _ in mine[generations_kept:]}
+        for path in pruned:
             path.unlink()
         if unread:
             return
-        pruned = {path for path, _ in mine[generations_kept:]}
         named = {
             blake3_filename(entry.digest)
             for path, generation in readable
@@ -1845,9 +1873,15 @@ class WorkspaceBackups:
         """Verify sealed bytes; first-upgrade admission also compares the current held set.
 
         Current verification exports only temporary table snapshots. It publishes no generation,
-        stores no object and prunes nothing; historical restore verification stays unchanged.
+        stores no object and prunes nothing; historical restore verification stays unchanged. The
+        newest that reads is compared: it holds what stands now, whatever lies unread beside it.
         """
-        chosen = self._generation(generation_hash)
+        if current and generation_hash is None:
+            if not (readable := self.generation_collection()[0]):
+                raise WorkspaceBackupError("workspace_backup.generation_not_found")
+            chosen = readable[0]
+        else:
+            chosen = self._generation(generation_hash)
         if chosen.workspace_id != self.workspace_id:
             raise WorkspaceBackupError("workspace_backup.generation_invalid")
         for entry in chosen.entries:
@@ -2462,6 +2496,8 @@ def record_backup_failure(
 ) -> None:
     """Record the last automatic backup's outcome in the workspace.
 
+    A refusal leaves standing whether an update passed the backup over; a backup made clears it.
+
     Args:
         workspace: The workspace directory.
         error: What refused the backup; None when it was made.
@@ -2475,6 +2511,7 @@ def record_backup_failure(
         None if code is None else code.split(":")[0][:200],
         at,
         pruning,
+        passed_over=error is not None and _passed_over(last_automatic_attempt(workspace) or {}),
     )
 
 
@@ -2483,14 +2520,20 @@ def defer_automatic_backup(workspace: Path, *, at: datetime) -> None:
 
     The update publishes without it; `take_automatic_backup` takes it once no Task runs or may
     start now (a deferred Task, or one queued behind a held place, writes nothing until its own
-    command runs), in this Host or the next. No later update waits for it; one that failed is
-    taken by the next update's first stage (`settle_automatic_backup`).
+    command runs), in this Host or the next. The next update does not wait for it. One that this
+    update has passed over is marked so in the same write, until a whole one is made: where a Host
+    is stopped while it copies each time, the first stage of the update after takes it
+    (`settle_automatic_backup`). An earlier failure stands beside it as `earlier`, at its own time.
 
     Args:
         workspace: The workspace directory.
         at: When the update deferred it.
     """
-    _record_attempt(workspace, "PENDING", None, at)
+    last = last_automatic_attempt(workspace) or {"status": "BACKED_UP"}
+    owed, earlier = last.get("status") != "BACKED_UP", last.get("earlier")
+    if last.get("status") == "FAILED":
+        earlier = {name: last.get(name) for name in ("failure_code", "at")}
+    _record_attempt(workspace, "PENDING", None, at, passed_over=owed, earlier=earlier)
 
 
 def take_automatic_backup(
@@ -2557,13 +2600,16 @@ def take_automatic_backup(
 def settle_automatic_backup(
     workspace: Path, *, clock: Callable[[], datetime], gate: WorkspaceMutationGate
 ) -> str | None:
-    """Take the last update's backup again, in an update, where it had failed.
+    """Take the last update's backup in an update, where it had failed or an update before this
+    one has passed it over.
 
-    One that still waits is left to the Host's idle time: no update waits for a copy that nothing
-    has refused. The copy gives way between files to each who waits for the gate, then goes on
-    with what it stored: the update waits for its end. Each turn reads the tables again before its
-    first new file, so it gives way only once it has copied for as long as that took: however many
-    ask, the whole costs about twice what it costs when nobody does.
+    One that waits for the first time is left to the Host's idle time: no update waits for a copy
+    that nothing has refused. One passed over is due whether its record says so or, as an earlier
+    release's, says nothing of it; where it fails here the update goes on, and the record keeps
+    why. The copy gives way between files to each who waits for the gate, then goes on with what
+    it stored: the update waits for its end. Each turn reads the tables again before its first new
+    file, so it gives way only once it has copied for as long as that took: however many ask, the
+    whole costs about twice what it costs when nobody does.
 
     Args:
         workspace: The workspace directory.
@@ -2571,13 +2617,16 @@ def settle_automatic_backup(
         gate: The workspace's mutation gate.
 
     Returns:
-        The failure code the backup still ends with; None when it succeeded or none had failed.
+        The failure code a backup that had failed still ends with; None when it succeeded, none
+        was due, or it was one passed over.
 
     Raises:
         HostStopping: The Host stops; the backup is left at its next file and still owed.
         ExecutionStopped: The update is cancelled; the backup is left as at a stop.
     """
-    if (last_automatic_attempt(workspace) or {}).get("status") != "FAILED":
+    last = last_automatic_attempt(workspace) or {}
+    waits = last.get("status") == "PENDING"
+    if not (last.get("status") == "FAILED" or (waits and _passed_over(last))):
         return None
     stored: Stored = {}
     before = 0
@@ -2603,7 +2652,7 @@ def settle_automatic_backup(
             gate=gate,
             stop=gives_way,
             wait_seconds=30.0,
-            due=frozenset({"FAILED"}),
+            due=frozenset({str(last.get("status"))}),
             stored=stored,
         )
 
@@ -2614,7 +2663,13 @@ def settle_automatic_backup(
         checkpoint()
         gate.let_in(1.0)  # who waited takes the free gate before this asks for it again
         outcome = turn()
-    return outcome
+    return None if waits else outcome
+
+
+def _passed_over(last: Mapping[str, object]) -> bool:
+    """Whether a whole update has gone by a backup that is not made; so is one whose record does
+    not say, as 0.3.3.1 left it."""
+    return last.get("passed_over") is not False
 
 
 class _Stopped(Exception):
@@ -2669,11 +2724,22 @@ def _take(
 
 
 def _record_attempt(
-    workspace: Path, status: str, code: str | None, at: datetime, pruning: str | None = None
+    workspace: Path,
+    status: str,
+    code: str | None,
+    at: datetime,
+    pruning: str | None = None,
+    *,
+    passed_over: bool = False,
+    earlier: object = None,
 ) -> None:
     path = workspace / ATTEMPT
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"status": status, "failure_code": code, "at": at.isoformat()}
+    payload: dict[str, object] = {"status": status, "failure_code": code, "at": at.isoformat()}
+    if status != "BACKED_UP":
+        payload["passed_over"] = passed_over
+    if earlier:
+        payload["earlier"] = earlier
     if pruning is not None:
         payload["pruning_failure_code"] = pruning
     staged = path.with_suffix(".partial")
@@ -2688,8 +2754,8 @@ def last_automatic_attempt(workspace: Path) -> dict[str, object] | None:
         workspace: The workspace directory.
 
     Returns:
-        Its status, failure code and time, and why older generations were not pruned, if so; None
-        when none was attempted.
+        Its status, failure code and time, why older generations were not pruned, if so, and
+        of one not made whether a whole update passed it over; None when none was attempted.
     """
     path = workspace / ATTEMPT
     if not path.is_file():
@@ -2729,6 +2795,9 @@ def backup_answer(backups: WorkspaceBackups, generation: BackupGeneration | None
     if automatic is not None and automatic.get("failure_code"):
         # The automatic backup's refusal reads in words, with its way on, as a request's does.
         automatic = {**automatic, **refusal_words(str(automatic["failure_code"]))}
+    elif automatic is not None and isinstance(earlier := automatic.get("earlier"), dict):
+        words = refusal_words(str(earlier.get("failure_code")))
+        automatic = {**automatic, "earlier": {**earlier, **words}}
     readable_generations, refusals = backups.generation_collection()
     body = {
         "status": "BACKED_UP" if generation is not None else "READ",

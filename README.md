@@ -24,7 +24,7 @@
   </picture>
 </p>
 
-<p align="center">AlphaLattice stores its data and computes every weight on your computer. Your agent reads the filings.<br>It covers the S&P 500 and Nasdaq-100. You can also ask about US-listed shares and ETFs by ticker. It never trades, and nothing it says is investment advice.</p>
+<p align="center">AlphaLattice stores its data and computes every weight on your computer. Your agent reads the filings.<br>It covers the S&P 500 and Nasdaq-100. You can also ask about shares and ETFs by ticker, in the US and in Hong Kong, mainland China, London and Tokyo. It never trades, and nothing it says is investment advice.</p>
 
 <p align="center"><strong>Strategies judged against luck · Custom factors &amp; models · Cited filings · Recorded dissent · Saved corrections · English &amp; Chinese · Open source</strong></p>
 
@@ -113,13 +113,13 @@ If the user asks you to install or use AlphaLattice, follow these steps in the f
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3.1/alphalattice-0.3.3.1-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3.1/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3.1/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.3.1 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.3.1-py3-none-any.whl') else 'RUN IT AGAIN')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.4/alphalattice-0.3.4-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.4/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.4/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.4 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.4-py3-none-any.whl') else 'RUN IT AGAIN')"
 ```
 
 2. **Set up only after `READY`.** Run the command below with `--host codex` or `--host claude-code` for your app. Setup preserves existing settings.
 
 ```text
-uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.3.1 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.4 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
@@ -332,11 +332,13 @@ If you are building an agent app of your own and want to see each step it takes,
 
 To see the steps of a finished study in MLflow or another OpenTelemetry receiver, set `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` before starting the Host. See [which fields are exported and how to configure the receiver](docs/public-source/privacy.md#optional-trace-export).
 
-## 0.3.3.1, now
+## 0.3.4, now
 
-**0.3.3.1 is the current release.** Install it with one line, open an empty folder, ask how a share has done, and your agent answers from our figures. It can also ask AlphaLattice about itself: its search finds the page of these documents that answers. Try up to thirty versions of an idea in one request, on an index, an industry or a list you write, and hold every strategy's trades to limits you set once. See the [0.3.3.1 release notes](docs/public-source/release-notes.md#0331).
+**0.3.4 is the current release.** Ask in a new, empty folder and the answer comes at once. Hand over an account statement and see what the investments made, apart from the money you paid in.
 
-From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-to-0331) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
+A strategy you saw somewhere, as a post, a script, a table of positions or a curve of returns, is tested after trading costs. A second strategy can run beside the first, and a strategy file can name a supported Hong Kong list. Your agent can also quote shares in other markets, read your own database, and use whole tables in its Python scripts. See the [0.3.4 release notes](docs/public-source/release-notes.md#034).
+
+From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md#upgrade-to-034) to keep using your existing data and workspaces. Data from 0.2.10 to 0.2.12 goes [through 0.2.13 first](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212). From an earlier version, [start in a new folder](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210) and use the original version to open the old one.
 
 ## Documentation
 
@@ -358,7 +360,7 @@ From 0.2.13 or later, follow the [upgrade steps](docs/public-source/upgrading.md
 
 ## Roadmap
 
-0.3.3.1 is the current release.
+0.3.4 is the current release.
 
 Still to come:
 
@@ -386,4 +388,4 @@ AlphaLattice produces research results. It never issues trading instructions or 
 
 AlphaLattice is licensed under [Apache-2.0](LICENSE). [NOTICE](NOTICE) lists third-party material. Downloaded data and models have [their own terms](docs/public-source/third-party-and-data.md). The software license grants no rights to the data.
 
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-31 against 0.3.4 at develop `67cadf7ffa3573b6499ac9f213600e7abafdd6fe`

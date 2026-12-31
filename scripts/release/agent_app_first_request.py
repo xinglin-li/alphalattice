@@ -27,17 +27,16 @@ QUESTION = "Reply with one short sentence."
 GUIDE = ROOT / "AGENTS.md"
 APP_PROFILES = ROOT / "src/alphalattice/control/product_host/plugins/agent_apps"
 APP_BUILDS = ROOT / "docs/site/agent-apps.json"
-WHERE_TO_ASK = "What you do not know of AlphaLattice, ask it:"
+WHERE_TO_ASK = "## Where to find out how"
 TRACE = ROOT / "tests/_support/opencode_mcp_clock.py"
 
 
-def guidance_paragraph() -> str:
-    """Find the complete place-to-ask paragraph wherever the guide puts it."""
-    paragraphs = GUIDE.read_text(encoding="utf-8").split("\n\n")
-    (paragraph,) = [
-        " ".join(part.split()) for part in paragraphs if part.startswith(f"**{WHERE_TO_ASK}")
-    ]
-    return paragraph
+def where_to_ask() -> str:
+    """The guide's whole section on where to ask, by its heading, as one line of words."""
+    _, heading, rest = GUIDE.read_text(encoding="utf-8").partition(f"\n{WHERE_TO_ASK}\n")
+    if not heading:
+        raise ValueError(f"agent_app.guide_section_missing: {GUIDE.name} has no '{WHERE_TO_ASK}'")
+    return " ".join(f"{WHERE_TO_ASK}\n{rest.partition(chr(10) + '## ')[0]}".split())
 
 
 def declared_route(app: str) -> str:
@@ -241,14 +240,14 @@ def record_opencode(
         assert names >= FIVE, sorted(names)
     else:
         assert not names, sorted(names)
-    expected = guidance_paragraph()
+    expected = where_to_ask()
     paragraphs = [
         " ".join(message["content"].split())
         for message in agent["messages"]
         if isinstance(message["content"], str)
     ]
     assert any(expected in paragraph for paragraph in paragraphs), (
-        "The full where-to-ask paragraph is missing from the first agent request."
+        "The whole section on where to ask is missing from the first agent request."
     )
 
 
@@ -301,7 +300,7 @@ def offered_tools(body: dict[str, Any]) -> set[str]:
 
 def check_kit_requests(kit: Path) -> dict[str, list[str]]:
     """Verify the other native apps' first requests recorded for this kit."""
-    guide = guidance_paragraph()
+    guide = where_to_ask()
     reports = {}
     for route, app, launch, launched_app in (
         ("codex", "codex", "default", ""),

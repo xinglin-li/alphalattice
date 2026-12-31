@@ -36,6 +36,14 @@ _OBSERVED: Final = "observed"
 _KNOWN: Final = "known"
 _LINE_DAYS: Final = 30
 """How many days a refusal's line names at most, so that its words are never cut."""
+MEMBERS_WERE_PUBLIC: Final = (
+    "The rows are what a fund that follows the index held: they stand in for the index's own list"
+    " and can differ from it for some days around a change. Who was in the index was public on the"
+    " day, since a change is announced before it takes effect. The fund's shares and values were"
+    " not, until public_on: a rule that uses those two adds AND basis = 'known', which gives the"
+    " last report public by each day, so an older list."
+)
+"""What of a past list its day knew already, for whoever tests a rule on it."""
 _A_DAY: Final = "YYYY-MM-DD"
 """The place of a day in a line whose days are the reader's to fill."""
 
@@ -157,9 +165,10 @@ def _refused(reads: Sequence[Mapping[str, Any]], *, beside: bool) -> DataError:
             code="experience.sql_refused",
         )
     return DataError(
-        f"{joins}. Put your days for YYYY-MM-DD in one of two lines. As filed for the day, which"
-        f" was public weeks later: `{line_of(FILED, (_A_DAY,))}`. As known by the day's close, so"
-        f" an older report: `{line_of(FILED, (_A_DAY,), known=True)}`",
+        f"{joins}. Put your days for YYYY-MM-DD in one of two lines, best each a quarter's end, a"
+        f" report's own day. The list of the day: `{line_of(FILED, (_A_DAY,))}`. The last one the"
+        f" fund had published by the day's close, so an older list:"
+        f" `{line_of(FILED, (_A_DAY,), known=True)}`",
         code="experience.sql_refused",
     )
 

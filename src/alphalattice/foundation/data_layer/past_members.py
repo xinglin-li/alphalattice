@@ -17,7 +17,11 @@ from itertools import pairwise
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.member_days import FILED, MemberAsked
+from alphalattice.foundation.data_layer.member_days import (
+    FILED,
+    MEMBERS_WERE_PUBLIC,
+    MemberAsked,
+)
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.kernel import storage
 from alphalattice.markets import market
@@ -29,6 +33,20 @@ filing that names it where it has none."""
 
 SHARED_NASDAQ_FILINGS: Final = "filing-source/NASDAQ-100"
 """The name of the checked QQQ source held once in the Host's universe log."""
+RENEWED_ISINS: Final = {
+    "US8125781026": "US81181C1045",
+    "BMG5876H1051": "US5738741041",
+    "GB00BZ09BD16": "US0494681010",
+    "US5128071082": "US5128073062",
+    "US4385161066": "US4385162056",
+    "CA8849038085": "CA8849038812",
+}
+"""The ISIN that a company of these lists came under, by the one it had: a split or a new home
+gives it another while it stays. Each pair was read by both names, since a symbol can pass on."""
+_TEST_ON_REPORT_DAYS: Final = (
+    "On such a day a test would know already who leaves later: test on the reports' own days, each"
+    " quarter's end."
+)
 _NAMES_SAID: Final = 90
 """How many names that left a note tells, all of them for the reports that ship."""
 _NEAR: Final = timedelta(days=5)
@@ -136,8 +154,8 @@ def _priced(rows: list[dict[str, Any]], filings: list[dict[str, Any]]) -> str:
         return said
     more = f" and {len(gone) - _NAMES_SAID} more" if len(gone) > _NAMES_SAID else ""
     return (
-        f"{said} {len(gone)} of these {len(asked)} are in the last report, of"
-        f" {last['report_day']}, no more: {', '.join(gone[:_NAMES_SAID])}{more}."
+        f"{said} {len(gone)} of these {len(asked)} are no longer in the last report, of"
+        f" {last['report_day']}: {', '.join(gone[:_NAMES_SAID])}{more}."
     )
 
 
@@ -182,7 +200,8 @@ def _on_a_day(
         spec = schedules[late]
         rows = [_member_row(one, day, late, None, basis, spec) for one in _held(spec)]
         same = f"No session lies between {day} and {late}: the holdings are {_schedule(spec)}."
-        return _DayTold(day, rows, [same, public, first_source], same_as=late)
+        told = [same, MEMBERS_WERE_PUBLIC, public, first_source]
+        return _DayTold(day, rows, told, same_as=late)
     if early is None:
         outside = f"Nasdaq-100 membership on {day} is outside the observed history."
         return _DayTold(day, [], [f"{outside} {first_source}"])
@@ -194,16 +213,18 @@ def _on_a_day(
             f"The last observed QQQ holdings are a stand-in for {day}: {_schedule(before)}. "
             "There is no later schedule held to confirm that date."
         )
-        return _DayTold(day, rows, [stand_in, public, first_source], stands_in=True)
+        told = [stand_in, MEMBERS_WERE_PUBLIC, public, first_source]
+        return _DayTold(day, rows, told, stands_in=True)
     after = schedules[late]
     held = _positions(before)
     steady = held.keys() & _positions(after).keys()
     rows = [_member_row(held[key], day, early, None, basis, before) for key in sorted(steady)]
     if early == late:
         observed = f"Observed QQQ holdings: {_schedule(before)}."
-        return _DayTold(day, rows, [observed, public, first_source])
+        return _DayTold(day, rows, [observed, MEMBERS_WERE_PUBLIC, public, first_source])
     notes = [
-        f"The rows occur in both QQQ schedules: {_schedule(before)} and {_schedule(after)}.",
+        f"The rows occur in both QQQ schedules: {_schedule(before)} and {_schedule(after)}."
+        f" {_TEST_ON_REPORT_DAYS}",
         public,
         first_source,
     ]
@@ -220,7 +241,7 @@ def _no_session_between(day: date, late: date) -> bool:
     of the later is what was held at that day's close."""
     from alphalattice.capabilities.data.market_days import session_after  # lazy: the calendar
 
-    return session_after(market("XNYS"), day) > late
+    return session_after(market(None), day) > late
 
 
 def _notes_of_days(
@@ -236,8 +257,7 @@ def _notes_of_days(
     by_close = "Each day has the last schedule public by its close."
     around = (
         "filed_on is the day of the schedule a row is from, and public_on the day it was"
-        " published: what stands here for a day was not all known on it. With basis = 'known' each"
-        " day has the last schedule public by its close."
+        f" published. {MEMBERS_WERE_PUBLIC}"
     )
     return [
         by_close if asked.basis == "known" else around,
@@ -253,7 +273,7 @@ def _notes_of_days(
             [
                 "Between two schedules only the names in both are told. Those that joined or left"
                 " between them are not in the rows, since the day they did is not filed, for these"
-                f" days, with how many: {_some(unsure)}."
+                f" days, with how many: {_some(unsure)}. {_TEST_ON_REPORT_DAYS}"
             ]
             if unsure
             else []
@@ -317,12 +337,12 @@ def _held(spec: dict[str, Any]) -> Iterable[dict[str, str]]:
 
 
 def _positions(spec: dict[str, Any]) -> dict[str, dict[str, str]]:
+    """A report's positions by what links them to another report: the last ISIN of each company."""
     # Securities without a published ISIN cannot be linked across two schedules.
     return {
-        position["source"].get("isin") or f"{spec['accession']}/{position['source_key']}": position[
-            "source"
-        ]
-        for position in spec["positions"]
+        RENEWED_ISINS.get(isin := source.get("isin", ""), isin)
+        or f"{spec['accession']}/{key}": source
+        for key, source in ((one["source_key"], one["source"]) for one in spec["positions"])
     }
 
 

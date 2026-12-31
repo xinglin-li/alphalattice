@@ -184,6 +184,7 @@ from alphalattice.foundation.research_foundation.contracts import (
 )
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.kernel import storage
 from alphalattice.kernel.files import path_spelling, resolved_path
 from alphalattice.kernel.identity import integrity_blake3_canonical
@@ -990,6 +991,15 @@ def _moved(
     }
 
 
+def list_question(change: Mapping[str, Any], *, later: bool) -> str:
+    """What a changed stock list asks of the person: who left it, who joined it, what waits and the
+    question to put to them, with the yes to the index's later changes too where it is offered."""
+    asked = "workspace_data_update.list_change_asked" + ("_with_later" if later else "")
+    moved = {"left": change["removals"], "joined": change["additions"]}
+    named = {side: ", ".join(tickers) or "none" for side, tickers in moved.items()}
+    return filled(asked, named, locale="en")
+
+
 def _task_contract(plan: WorkspaceDataUpdatePlan):  # type: ignore[no-untyped-def]
     envelope = TaskInputEnvelope.create(
         task_kind=DATA_UPDATE_TASK_KIND,
@@ -1722,15 +1732,19 @@ class WorkspaceDataUpdateApplication:
         formation = self.changes.formation_scope(state) if change is not None else None
         network_work = self.network_work(planned)
         native = planned.binding.market_profile_id in MARKETS
+        change_said = None if change is None else change.model_dump(mode="json")
         needs_words = confirm and change is not None and change.action == "UNIVERSE"
         follow: dict[str, object] = {
             "operation": "DATA_CHANGE_CONFIRM" if confirm else "DATA_UPDATE_RUN",
             "update_plan_hash": planned.content_hash,
         }
-        if needs_words:
+        asks: dict[str, object] = {}
+        if needs_words and change_said is not None:
             follow["person_confirmation"] = {"question": None, "words": None}
+            asks["detail"] = list_question(change_said, later=False)
         return {
             "status": "CONFIRMATION_REQUIRED" if confirm else "PLANNED",
+            **asks,
             "plan_hash": planned.content_hash,
             "target_session": target.isoformat(),
             "inputs": state.model_dump(mode="json"),
@@ -1762,7 +1776,7 @@ class WorkspaceDataUpdateApplication:
             "candidate_data_recheck": asdict(request.candidate_data_recheck)
             if request.candidate_data_recheck is not None
             else None,
-            "change": None if change is None else change.model_dump(mode="json"),
+            "change": change_said,
             **(
                 {"renamed": list(renames_said(change.renamed))} if change and change.renamed else {}
             ),

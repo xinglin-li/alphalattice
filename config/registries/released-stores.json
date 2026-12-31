@@ -1,7 +1,11 @@
 {
- "release": "0.3.3.1",
- "log_version": 17,
+ "release": "0.3.4",
+ "log_version": 18,
  "log": {
+  "action_audit": "c749fd17",
+  "action_audit_newest": "df58fa6f",
+  "action_audit_no_delete": "a159c364",
+  "action_audit_no_update": "4401bfee",
   "admission": "70798648",
   "artifact": "0a3d71c1",
   "artifact_body": "bc3c52f5",
@@ -20,6 +24,10 @@
   "chain_checkpoint_no_delete": "1a9a09e6",
   "chain_checkpoint_no_update": "9ece19ed",
   "chain_head": "7dd91c09",
+  "company_audit": "deda0563",
+  "company_audit_newest": "84eda7c4",
+  "company_audit_of_session": "d338bb5b",
+  "company_audit_receipt": "cc0b4e56",
   "daily_span": "a1c92a8f",
   "decision": "aeb06074",
   "definition": "3a7033bf",
@@ -64,12 +72,31 @@
   "experience_made": "995bae4f",
   "experience_task": "c7afa0d1",
   "experience_version": "86fb8866",
+  "feature_panel": "58661a1e",
+  "feature_panel_in_use": "dabd3376",
+  "feature_panel_snapshot": "8dbaa01f",
+  "feature_panel_snapshot_state_moves": "27255fff",
   "feedback": "f545ed0b",
+  "foundation_rebuild": "d2a607bc",
+  "foundation_rebuild_lifecycle_moves": "bd04eece",
+  "foundation_rebuild_of_list": "956a68ff",
   "goal": "4afadc1c",
   "goal_state_moves": "2a6ac7a1",
   "hypothesis": "86c9393e",
   "hypothesis_scope": "a03668ed",
   "hypothesis_standing_moves": "621c3045",
+  "input_admission": "c08722b1",
+  "input_admission_from": "a4fcd7aa",
+  "input_admission_list": "6e43969f",
+  "input_admission_no_delete": "fbc40ad2",
+  "input_admission_no_update": "589d2fdd",
+  "input_candidate": "a71fd84a",
+  "input_grant": "1483e1f7",
+  "input_question": "b056d872",
+  "input_question_list": "b3eb6241",
+  "input_question_status_moves": "9ef4e902",
+  "input_source_deferral": "132afad3",
+  "input_source_deferral_list": "759019ab",
   "knowledge_chunk": "60e8a003",
   "knowledge_chunk_source": "7a1401c0",
   "knowledge_embedding": "ef162f8d",
@@ -92,16 +119,35 @@
   "ledger_no_delete": "a3788ffd",
   "ledger_no_update": "89d886c2",
   "ledger_unbalanced": "4d9e4a83",
+  "list_change": "ffe4ae2e",
+  "list_change_lifecycle_moves": "18db1df0",
+  "list_change_of_market": "7af2f067",
+  "list_reading": "7264795f",
+  "list_reading_newest": "47b60046",
+  "list_waiting": "4c4cf709",
+  "list_work": "20b88a75",
+  "list_work_company": "c417397b",
+  "list_work_company_state_moves": "546bcff0",
+  "list_work_lifecycle_moves": "8853efa6",
+  "list_work_newest": "737bfc2b",
+  "list_work_put_off": "74e4ec38",
+  "listing_set_aside": "e818afbf",
+  "listing_set_aside_company": "cb4a0a08",
   "live_ref": "c1571064",
+  "maintenance_cycle": "28c1ed3e",
+  "maintenance_cycle_status_moves": "9522eb1e",
   "measure": "101b7cf1",
   "measure_by_metric": "654a84b1",
   "measure_no_delete": "09191e8d",
   "measure_no_update": "81de7447",
   "method": "94c0ebf8",
   "metric": "062f0ef8",
+  "operation_file": "6d81a5b3",
+  "operation_file_state_moves": "f90fa321",
   "position": "aabe1a2c",
   "prediction": "c06764de",
   "prediction_due": "318556e3",
+  "provisional_bar": "eb106994",
   "recipe": "b6a8c5c3",
   "recipe_method": "3c20f9e8",
   "recipe_no_update": "8e1a2a4f",
@@ -178,8 +224,89 @@
   "CREATE TABLE results.validation_receipt": "04beafcd"
  },
  "tables": {
-  "filing_notice": {
+  "company_sector": {
    "version": 1,
+   "columns": {
+    "scheme_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "valid_from": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "sector": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "sector_key": [
+     "VARCHAR",
+     false,
+     false,
+     false
+    ],
+    "kind": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "source_symbol": [
+     "VARCHAR",
+     false,
+     false,
+     false
+    ],
+    "payload_hash": [
+     "VARCHAR",
+     false,
+     false,
+     false
+    ],
+    "evidence_hash": [
+     "VARCHAR",
+     false,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "scheme_id",
+    "listing_id",
+    "valid_from",
+    "observed_at"
+   ],
+   "known_from": "valid_from",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "sector-answers",
+   "checks": {
+    "unknown_kind": "kind IN ('first', 'changed', 'corrected', 'lost')",
+    "lost_with_a_sector": "kind <> 'lost' OR sector IS NULL"
+   },
+   "keep": "forever",
+   "market_close": true
+  },
+  "filing_notice": {
+   "version": 2,
    "columns": {
     "issuer_id": [
      "UUID",
@@ -246,7 +373,7 @@
    "source": "SEC_EDGAR",
    "checks": {
     "public_before_accepted": "public_at >= accepted_at",
-    "not_a_companys_report": "regexp_full_match(form, '(10-KT?|10-QT?|8-K)(/A)?|(PRE|DEF)[AMR ]14A')"
+    "not_a_companys_report": "regexp_full_match(form, '(10-KT?|10-QT?|8-K(12B|12G3)?|6-K|20-F|40-F)(/A)?|(PRE|DEF)[AMR ]14A')"
    },
    "keep": "forever"
   },
@@ -296,6 +423,578 @@
    "checks": {
     "unknown_scheme": "scheme IN ('listing', 'cik')"
    },
+   "keep": "forever"
+  },
+  "listing_issuer": {
+   "version": 1,
+   "columns": {
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "issuer_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "instrument_figi": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "evidence": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "listing_id"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "issuer-register",
+   "checks": {},
+   "keep": "forever"
+  },
+  "listing_quality": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "judgement": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "summary": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "listing_id"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-checks",
+   "checks": {
+    "unknown_judgement": "judgement IN ('READY', 'DATA_UNREADY', 'QUALITY_INELIGIBLE', 'LISTING_REQUIRES_REVIEW')"
+   },
+   "keep": "forever"
+  },
+  "listing_terms": {
+   "version": 1,
+   "columns": {
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "workbook_on": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "workbook_digest": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "refreshed_session": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "board_lot": [
+     "INTEGER",
+     false,
+     true,
+     false
+    ],
+    "stamp_duty": [
+     "BOOLEAN",
+     false,
+     true,
+     false
+    ],
+    "read_on": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "listing_id",
+    "workbook_on"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "HKEX",
+   "checks": {
+    "invalid_board_lot": "board_lot IS NULL OR board_lot > 0"
+   },
+   "keep": "forever"
+  },
+  "panel_availability": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "cross_section_identity": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "catalog_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "policy_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "session_date": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "factor_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "universe_size": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "computed_count": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "coverage": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "sector_counts_json": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "winsor_lower": [
+     "DOUBLE",
+     false,
+     true,
+     false
+    ],
+    "winsor_upper": [
+     "DOUBLE",
+     false,
+     true,
+     false
+    ],
+    "residual_median": [
+     "DOUBLE",
+     false,
+     true,
+     false
+    ],
+    "residual_mad": [
+     "DOUBLE",
+     false,
+     true,
+     false
+    ],
+    "judgement": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "reason": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "small_sector_warning": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "small_sector_names_json": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "panel_binding_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "availability_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "materialization_receipt_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "measured_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "cross_section_identity",
+    "catalog_hash",
+    "policy_hash",
+    "session_date",
+    "factor_id"
+   ],
+   "known_from": "measured_at",
+   "lag_seconds": 0,
+   "judged_by": "measured_at",
+   "source": "workspace-panels",
+   "checks": {},
+   "keep": "forever"
+  },
+  "price_rebase": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "provider": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "ex_date": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "known_as": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "receipt_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "first_session": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "last_session": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "price_factor": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "volume_factor": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "largest_difference": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "ingestion_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "listing_id",
+    "provider",
+    "ex_date",
+    "observed_at"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-updates",
+   "checks": {},
+   "keep": "forever"
+  },
+  "quality_measure": {
+   "version": 2,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "onboarding_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "known_as": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "eligible": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "expected_sessions": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "observed_sessions": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "missing_sessions": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "missing_ratio": [
+     "DOUBLE",
+     true,
+     true,
+     false
+    ],
+    "maximum_consecutive_gap": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "reasons_json": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ],
+    "measured_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     false,
+     true,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "onboarding_id",
+    "listing_id"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-checks",
+   "checks": {},
+   "keep": "forever"
+  },
+  "reference_reading": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "reference_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "known_as": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "provider": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "symbol": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "revision_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "action_audit_receipt_hash": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "latest_session": [
+     "DATE",
+     false,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     false,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "reference_id"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-updates",
+   "checks": {},
    "keep": "forever"
   },
   "reported_figure": {
@@ -395,6 +1094,125 @@
     "ends_before_it_starts": "period_start <= period_end",
     "no_number": "isfinite(value)"
    },
+   "keep": "forever"
+  },
+  "series_revision": {
+   "version": 1,
+   "columns": {
+    "workspace_id": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "listing_id": [
+     "UUID",
+     true,
+     true,
+     false
+    ],
+    "provider": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "observed_at": [
+     "TIMESTAMP WITH TIME ZONE",
+     true,
+     true,
+     false
+    ],
+    "known_as": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "receipt_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "prior_series_hash": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ],
+    "next_series_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "scope_start": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "scope_end": [
+     "DATE",
+     true,
+     true,
+     false
+    ],
+    "full_history": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "changed_value_count": [
+     "INTEGER",
+     true,
+     true,
+     false
+    ],
+    "changed_return_sessions_json": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "session_set_changed": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "uniform_rescale": [
+     "BOOLEAN",
+     true,
+     true,
+     false
+    ],
+    "source_receipt_hash": [
+     "VARCHAR",
+     true,
+     true,
+     false
+    ],
+    "disclosed_json": [
+     "VARCHAR",
+     false,
+     true,
+     false
+    ]
+   },
+   "key": [
+    "workspace_id",
+    "listing_id",
+    "provider",
+    "observed_at"
+   ],
+   "known_from": "observed_at",
+   "lag_seconds": 0,
+   "judged_by": "observed_at",
+   "source": "workspace-updates",
+   "checks": {},
    "keep": "forever"
   }
  },

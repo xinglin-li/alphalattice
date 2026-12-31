@@ -25,6 +25,7 @@ from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
 )
 from alphalattice.control.product_host.composition.research_workspace import named_workspace_id
+from alphalattice.control.product_host.storage import backup as workspace_backup
 from alphalattice.control.product_host.storage.backup import (
     WorkspaceBackupError,
     WorkspaceBackups,
@@ -773,6 +774,40 @@ def test_the_backup_an_upgrade_made_is_kept_until_the_person_removes_it(
     assert backup.verify_data_root(upgrades)
     shutil.rmtree(upgrades)
     assert backup.keep_generations(repository, 1) == [last] and start(store) is None
+
+
+@pytest.mark.parametrize("refused", [False, True], ids=["marked", "its mark refused"])
+def test_no_upgrade_stops_for_another_backup_or_for_the_mark_of_its_own(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch, refused: bool
+) -> None:
+    """One of another day that does not read lies beside the good one, through a cut and to the
+    end. Where the good one's file refuses its new name, the answer says it is not kept for good."""
+    store, workspace_id = old
+    folder = WorkspaceBackups(store.path.parent, workspace_id=workspace_id).root / "generations"
+    folder.mkdir(parents=True)
+    unread = folder / "20200101T000000000000Z-0123456789abcdef.json"
+    unread.write_text("{", encoding="utf-8")
+    renamed = workspace_backup.replace_durably
+
+    def locked(source: Path, target: Path) -> None:
+        if refused and target.name.startswith(backup.UPGRADE):
+            raise PermissionError(13, "in use", str(source))
+        renamed(source, target)
+
+    monkeypatch.setattr(workspace_backup, "replace_durably", locked)
+    with monkeypatch.context() as patch:
+        patch.setattr(*STEPS["carry"], cut_at(*STEPS["carry"], "after"))
+        with pytest.raises(Cut):
+            asked(store).run()
+    history.close_history()
+    move = start(store)
+    assert move is not None and move.state == "RUNNING"
+    move.run()
+    assert moved(workspace_id) == WHOLE and move.state == "COMPLETED"
+    (own,) = (one.name for one in folder.iterdir() if one != unread)
+    assert own.startswith(backup.UPGRADE) is not refused
+    said = {row["kind"]: row.get("kept_for_good") for row in move.view()["first_start"]["backups"]}
+    assert said == {"machine": None, "workspace": False if refused else None}
 
 
 @pytest.mark.usefixtures("backed_up")

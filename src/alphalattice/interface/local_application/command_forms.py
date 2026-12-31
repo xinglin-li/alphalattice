@@ -185,6 +185,8 @@ def fields_of(name: str, own: argparse.ArgumentParser | None) -> dict[str, Field
     for action in own._actions:
         if action.dest in WITHHELD or action.dest.startswith("_sql_"):
             continue
+        if action.help is argparse.SUPPRESS and action.dest in found:
+            continue  # a released flag that still reads; the field is told by its present place
         said = "" if action.help in (None, argparse.SUPPRESS) else str(action.help)
         if action.dest == "primary_file":
             alone = len(documents) == 1 and action.required

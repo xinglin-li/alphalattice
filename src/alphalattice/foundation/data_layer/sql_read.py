@@ -43,6 +43,7 @@ from alphalattice.foundation.data_layer import (
 )
 from alphalattice.foundation.data_layer.member_days import (
     FILED,
+    MEMBERS_WERE_PUBLIC,
     MemberAsked,
     changes_line,
     line_of,
@@ -127,8 +128,9 @@ _STANDING: Final = ("list", "symbol", "since", "until", "name")
 _FILED_PRECISION: Final = 28
 _FILED_DECIMALS: Final = 8
 _AS_TRADED: Final = (
-    "filed_usd_per_share is as traded on filed_on. A split or a dividend between two days is not"
-    " taken out of it, so it gives no return by itself: `total_return` in `price` does."
+    "filed_usd_per_share is as traded on filed_on. From one report to the next it gives how the"
+    " price moved only where no split lies between, and never the dividends. `total_return` in"
+    " `price` takes both in, for the companies that `price` holds."
 )
 
 
@@ -239,12 +241,14 @@ def _what_stands(con: Any, asked: MemberAsked) -> tuple[list[str], Any]:
         f" to {days[-1]}."
     )
     if own:
-        return [*notes, f"{stands} Name the day, or several with day IN."], rows
+        named = "Name the day, or several with day IN, best each a quarter's end."
+        return [*notes, f"{stands} {named}", MEMBERS_WERE_PUBLIC], rows
     return [
         *notes,
         f"{stands} Its rows are stays: since is the first report that has the company, until the"
         f" first that has it no more. `{line_of(FILED, days)}` writes the list on each of these"
         " days to a file.",
+        MEMBERS_WERE_PUBLIC,
         *renamed,
     ], rows
 
@@ -1054,6 +1058,30 @@ def _notes(con: Any, tree: dict[str, Any], named: Iterable[str], waits: str | No
     list `waits` to be recorded, how many rows a day before their correction misses, and what sets
     two sources' prices apart."""
     waiting = _set_apart(con, tree, named)
+    if "price" in named and (
+        (columns := _columns_read(tree)) is None or "close_as_traded" in columns
+    ):
+        asked = list(
+            dict.fromkeys(
+                value for node, _ in _scoped(tree, frozenset()) for value in _compared(node)
+            )
+        )
+        (disputes,) = storage.first(
+            con.execute(
+                "SELECT list(row(symbol, effective_date, ratio)"
+                " ORDER BY symbol, effective_date, ratio)"
+                " FROM (SELECT DISTINCT d.symbol, d.effective_date, d.ratio"
+                " FROM market_trade_close_dispute d"
+                " JOIN market_piece p ON p.listing_id = d.listing_id AND p.source = d.provider_id"
+                " WHERE len(?) = 0 OR p.symbol IN (SELECT unnest(?)))",
+                [asked, asked],
+            )
+        )
+        waiting += [
+            f"{symbol}: close_as_traded is unavailable before {day}. The reported {ratio:g} split"
+            " conflicts with prices in the fund's filings."
+            for symbol, day, ratio in disputes or ()
+        ]
     waiting += [waits] if waits and not SURFACE["market"].keys().isdisjoint(named) else []
     declared = {view.name: name for name, view in declared_views().items() if view.name in named}
     if declared:
@@ -1146,6 +1174,51 @@ def words_named(statement: str, column: str) -> tuple[str, ...]:
             value for node, _ in _scoped(tree, frozenset()) for value in _compared(node, column)
         )
     )
+
+
+_WHEN_IT_STOOD: Final = frozenset({"public_at", "known_day", "until"})
+"""The columns that say from when to when a reported value was the latest word."""
+
+
+def may_ask_of_a_past_day(statement: str) -> bool:
+    """Whether a SELECT over what companies reported may ask what some past day knew, so that a
+    later value told beside it would be hindsight. It does wherever it uses a column that says
+    when a value stood, by whatever words. The one exception is `until IS NULL` as a condition
+    that the whole statement requires: that asks for today's values."""
+    import duckdb  # lazy: a question's own parse
+
+    with storage.memory() as con:
+        try:
+            (asked,) = _tree(con, statement)["statements"]
+        except (duckdb.Error, KeyError, ValueError):
+            return True
+    where = asked["node"].get("where_clause") or {}
+    required = where["children"] if where.get("type") == "CONJUNCTION_AND" else [where]
+    today = sum(
+        one.get("type") == "OPERATOR_IS_NULL"
+        and one["children"][0].get("column_names", [""])[-1].lower() == "until"
+        for one in required
+    )
+    return _renames(asked) or sum(one.lower() in _WHEN_IT_STOOD for one in _texts(asked)) != today
+
+
+def _renames(value: Any) -> bool:
+    """Whether a parse tree gives columns names of its own or picks them by a pattern."""
+    if isinstance(value, list):
+        return any(map(_renames, value))
+    if not isinstance(value, dict):
+        return False
+    own = value.get("column_name_alias") or (value.get("type") == "STAR" and value.get("columns"))
+    return bool(own) or any(map(_renames, value.values()))
+
+
+def _texts(value: Any) -> Iterator[str]:
+    """Every text a parse tree holds."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, list | dict):
+        for one in value.values() if isinstance(value, dict) else value:
+            yield from _texts(one)
 
 
 def _compared(node: Mapping[str, Any], column: str = "symbol") -> Iterator[str]:

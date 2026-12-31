@@ -10,7 +10,7 @@ from contextvars import ContextVar
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from functools import cache, partial
-from itertools import islice
+from itertools import chain, islice
 from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast
 
 from alphalattice.capabilities.data import market_days
@@ -64,6 +64,7 @@ from alphalattice.foundation.data_layer.sql_read import (
     as_meant,
     columns_listed,
     filings_asked,
+    may_ask_of_a_past_day,
     price_days,
     symbols_named,
     words_named,
@@ -148,11 +149,8 @@ if TYPE_CHECKING:
 _OF_REPORTS: Final = re.compile(r"\b(?:figure|filing)\b", re.IGNORECASE)
 """The views that hold what companies have reported, as a statement names them."""
 _OF_FIGURES: Final = re.compile(r"\bfigure\b", re.IGNORECASE)
-_AS_KNOWN_THEN: Final = re.compile(
-    r"\b(?:public_at|known_day|until\b(?!\"?\s+IS\s+NULL\b))", re.IGNORECASE
-)
-"""A statement that may ask what a past day knew: a later value told beside it would be hindsight.
-`until IS NULL` alone asks for today's."""
+_TOTALS: Final = ("revenue", "assets", "shares_outstanding")
+"""The figures that are a whole: a company at work seldom has nought of one, and never less."""
 _YEAR: Final = re.compile(r"\b(?:19|20)\d\d\b")
 FIGURES: Final = tuple(str(one) for one in RULE["figures"])
 OF_SHARES: Final = ("earnings_per_share", "diluted_shares", "shares_outstanding")
@@ -464,9 +462,12 @@ def read_sql(
     if _OF_REPORTS.search(statement):
         figures = words_named(statement, "figure")
         found["notes"] = [*found["notes"], *_how_far_reports_reach(operations, symbols, figures)]
-    if _OF_FIGURES.search(statement) and not _AS_KNOWN_THEN.search(statement):
-        years = {int(one) for one in _YEAR.findall(statement)}
-        found["notes"] = [*found["notes"], *_told_twice(operations, symbols, figures, years)]
+    if _OF_FIGURES.search(statement):
+        if _asks_a_total(figures) and any(map(_nought_or_less, chain(*found["rows"]))):
+            found["notes"] = [*found["notes"], str(worded("company_reports.nought_or_less"))]
+        if not may_ask_of_a_past_day(statement):
+            years = {int(one) for one in _YEAR.findall(statement)}
+            found["notes"] = [*found["notes"], *_told_twice(operations, symbols, figures, years)]
     for symbol, why in (unread or {}).items():
         found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
     if said_apart := _said_in_its_filings(symbols, figures, unread or {}):
@@ -535,6 +536,13 @@ def _said_in_its_filings(
     )
 
 
+def _listings_of(apart: Any, symbols: Iterable[str]) -> dict[str, str]:
+    """The symbol of each listing these go by: a company in a list has another listing there than
+    where it was asked about by name."""
+    ids = {symbol: apart.listing_id(symbol) for symbol in symbols}
+    return {name(one): symbol for symbol, one in ids.items() for name in _LISTINGS}
+
+
 def _how_far_reports_reach(
     operations: QuestionHost, symbols: Sequence[str], words: Sequence[str]
 ) -> Iterator[str]:
@@ -544,9 +552,7 @@ def _how_far_reports_reach(
     port, apart = history.store(), asked_names(operations.workspace_session.workspace)
     if port is None or not symbols:
         return
-    ids = {symbol: apart.listing_id(symbol) for symbol in symbols}
-    # a company in a list has another listing there than where it was asked about by name
-    each = {name(one): symbol for symbol, one in ids.items() for name in _LISTINGS}
+    each = _listings_of(apart, symbols)
     reach = {each[listing]: said for listing, said in standing(port, [*each]).items()}
     for symbol, said in reach.items():
         if (last := said["without_figures"]) is None:
@@ -559,6 +565,20 @@ def _how_far_reports_reach(
     old = {symbol: said["first_of_shares"] for symbol, said in reach.items() if of_shares}
     if any(old.values()):
         yield from _splits_known_from({one: first for one, first in old.items() if first})
+
+
+def _asks_a_total(words: Sequence[str]) -> bool:
+    """Whether a statement that compares a figure with these words may ask for a whole."""
+    return not words or any(_like(word).fullmatch(one) for word in words for one in _TOTALS)
+
+
+def _nought_or_less(cell: Any) -> bool:
+    """Whether a cell of an answer is a number of nought or less, a decimal's text included. Of
+    which company or figure is not asked: a statement may give any number any name."""
+    try:
+        return float(str(cell)) <= 0
+    except ValueError:
+        return False
 
 
 def _told_twice(
@@ -574,8 +594,7 @@ def _told_twice(
     ]
     if port is None or not asked:
         return
-    ids = {symbol: apart.listing_id(symbol) for symbol in symbols}
-    each = {name(one): symbol for symbol, one in ids.items() for name in _LISTINGS}
+    each = _listings_of(apart, symbols)
     found = told_twice(port, [*each], asked, years)
     if not found["periods"]:
         return

@@ -9158,6 +9158,12 @@
     "meaning": "`DATA_CHANGE_CONFIRM` when a change waits for approval; null otherwise."
    },
    {
+    "name": "detail",
+    "kind": "string",
+    "required": false,
+    "meaning": "For a stock-list change: who left the list and who joined it, what waits, and the question to put to the person."
+   },
+   {
     "name": "candidate_recheck",
     "kind": "object|null",
     "required": true,
@@ -11893,7 +11899,7 @@
     "name": "last_automatic_attempt",
     "kind": "object|null",
     "required": true,
-    "meaning": "The last automatic backup's outcome: its status, failure code and time; none when none was attempted."
+    "meaning": "The last automatic backup's outcome: its status, failure code and time; none when none was attempted. One that waits holds an earlier failure apart, as `earlier`, with its own time."
    },
    {
     "name": "generation_hash",
@@ -11951,7 +11957,7 @@
     "name": "last_automatic_attempt",
     "kind": "object|null",
     "required": true,
-    "meaning": "The last automatic backup's outcome: its status, failure code and time; none when none was attempted."
+    "meaning": "The last automatic backup's outcome: its status, failure code and time; none when none was attempted. One that waits holds an earlier failure apart, as `earlier`, with its own time."
    },
    {
     "name": "generation_hash",

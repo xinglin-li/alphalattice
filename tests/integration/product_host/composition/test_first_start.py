@@ -28,6 +28,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
     publish_research_workspace_manifest,
     read_research_workspace_manifest,
 )
+from alphalattice.control.product_host.storage import backup as workspace_backup
 from alphalattice.control.product_host.storage.backup import WorkspaceBackups
 from alphalattice.control.product_host.upgrades import owed
 from alphalattice.control.product_host.verdicts import index_days
@@ -41,6 +42,7 @@ from alphalattice.foundation.data_layer import (
     history_startup,
     risk_history,
 )
+from alphalattice.foundation.data_layer.backup import UPGRADE
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, Family, UpgradeEnded, UpgradeRunner
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
@@ -136,15 +138,26 @@ def _started(workspace: Path) -> LocalPortfolioWebSession:
 
 
 @pytest.mark.proves("product_host.first_start_upgrades_every_old_workspace")
-@pytest.mark.parametrize("case", ["upgrade", "stop", "backup-refusal", "started-refusal"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        "upgrade",
+        "file held, then free",
+        "file free, then held",
+        "stop",
+        "backup-refusal",
+        "started-refusal",
+    ],
+)
 def test_the_first_start_upgrades_every_old_workspace_on_one_plan(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], case: str
 ) -> None:
     """The Host can stop while waiting, and only upgrades on acknowledgement."""
     if case == "stop":
         _stop_an_idle_upgrade(tmp_path, monkeypatch, capsys)
-    elif case == "upgrade":
-        _upgrades_on_one_plan(tmp_path, monkeypatch, capsys)
+    elif case == "upgrade" or case.startswith("file"):
+        held = {"file held, then free": 1, "file free, then held": 2}.get(case)
+        _upgrades_on_one_plan(tmp_path, monkeypatch, capsys, held=held)
     else:
         _reads_a_named_end_before_retry(
             tmp_path, monkeypatch, before_backup=case == "backup-refusal"
@@ -251,9 +264,23 @@ def _stop_an_idle_upgrade(tmp_path, monkeypatch, capsys):
 
 
 def _upgrades_on_one_plan(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    held: int | None = None,
 ) -> None:
-    """Upgrade three held old workspaces on one plan: two at the first start, one later."""
+    """Upgrade three held old workspaces on one plan: two at the first start, one later. At start
+    `held` another program holds the backups' files, so they take no mark: that is told, and no
+    start is refused for it."""
+    renamed, starts = workspace_backup.replace_durably, 0
+
+    def rename(source: Path, target: Path) -> None:
+        if starts == held and target.name.startswith(UPGRADE):
+            raise PermissionError(13, "in use", str(source))
+        renamed(source, target)
+
+    monkeypatch.setattr(workspace_backup, "replace_durably", rename)
     monkeypatch.setenv("ALPHALATTICE_BACKUP_ROOT", str(tmp_path / "backups"))
     stops = ["stopped mid-family"]
     monkeypatch.setattr(first_start, "FAMILIES", (_held_family(stops),))
@@ -271,6 +298,7 @@ def _upgrades_on_one_plan(
         store.execute("INSERT INTO workspace_maintenance_cycle VALUES (?)", [stamp])
     (second / ".alphalattice-writer.lock").write_bytes(b"0")  # the lock byte alone
 
+    starts = 1
     # The first start shows its plan and serves nothing else; nothing moves before acknowledgement.
     host = _started(first)
     try:
@@ -338,6 +366,8 @@ def _upgrades_on_one_plan(
         assert not host.upgraded(timeout=600)
         stopped = _json(host, "/api/upgrade")["first_start"]
         assert stopped["state"] == "FAILED" and stopped["family_failed"] == "held"
+        told = [row.get("kept_for_good", True) for row in stopped["backups"]]
+        assert told == [True, held != 1, held != 1]
         assert _request(host, "/api/tasks")[0] == 503
     finally:
         host.stop()
@@ -352,6 +382,7 @@ def _upgrades_on_one_plan(
     )
     assert [generation.created_at > ahead for generation in kept.generations()] == [True]
 
+    starts = 2
     # The next start resumes the recorded plan with no new acknowledgement, then serves in full.
     host = _started(first)
     try:
@@ -368,6 +399,9 @@ def _upgrades_on_one_plan(
         (name, "ALL EQUAL") for name in families
     ]
     assert progress[-1]["kind"] == "completed"
+
+    marked = [path.name.startswith(UPGRADE) for path in (kept.root / "generations").iterdir()]
+    assert marked == [True], "made at the first start or at the next, and never undone"
 
     # A third old workspace that appears afterwards is upgraded alone at its open.
     _old(later, "later")

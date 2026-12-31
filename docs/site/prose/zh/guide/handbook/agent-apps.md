@@ -26,7 +26,7 @@ DeepSeek Harness 默认通过项目指南和终端命令使用 AlphaLattice。�
 
 ## 工具会自动出现吗？ {#do-the-tools-appear-by-themselves}
 
-在 OpenCode 和 Codex 中，第一次提问时即可使用 AlphaLattice 的工具。Claude Code 会在智能体需要时载入工具。Cursor 和 VS Code 会询问是否允许使用项目工具，允许一次即可。在任何应用中，智能体也可以通过项目指南和终端命令完成工作。[各应用的检查记录](plugins.md#the-first-request-in-each-app)。
+在 Codex 中，第一次提问时即可使用 AlphaLattice 的工具。在 Claude Code 和 OpenCode 中，工具可能在应用打开稍后才就绪；在此之前提问，智能体会按项目说明使用命令行。Cursor 和 VS Code 会询问是否允许使用项目工具，允许一次即可。在任何应用中，智能体也可以通过项目指南和终端命令完成工作。[各应用的检查记录](plugins.md#the-first-request-in-each-app)。
 
 <a id="what-stays-the-persons"></a>
 

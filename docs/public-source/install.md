@@ -74,7 +74,7 @@ Mac and Linux:
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```
 
-The line installs [uv](https://docs.astral.sh/uv/) first if you have none, then AlphaLattice 0.3.3.1
+The line installs [uv](https://docs.astral.sh/uv/) first if you have none, then AlphaLattice 0.3.4
 with Python 3.14. It asks nothing and needs no administrator. The first install downloads about
 270 MB on Windows, 260 MB on a Mac and 360 MB on Linux. Then:
 

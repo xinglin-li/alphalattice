@@ -402,8 +402,12 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
         "person_confirmation.words",
     ]
     cli_prefix = ["--workspace", str(tmp_path), "data-update"]
-    assert cli.main([*cli_prefix, "plan", "--output", str(saved_plan)], serve=lambda _: 99) == 0
     capsys.readouterr()
+    for output in ([], ["--output", str(saved_plan)]):
+        assert cli.main([*cli_prefix, "plan", *output], serve=lambda _: 99) == 0
+        way = json.loads(capsys.readouterr().out)["next_templates"]["confirm"]
+        assert way == templates["confirm"], "the command that sends the yes, never its raw request"
+        assert "data-update confirm" in way["command"] and plan_hash in way["command"]
     fake_host.answer = {"status": "OK"}
     question, words = "Use the proposed list?", "Yes, use that list."
     relay = ["--asked", question, "--person-said", words]

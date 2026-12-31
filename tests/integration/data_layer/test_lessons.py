@@ -348,7 +348,7 @@ def test_a_lesson_is_recorded_weighed_and_opened_by_its_commands(tmp_path, monke
     assert (untried["hits"], untried["vector_half"]) == ([], None), "no model is asked for"
     assert blank["failure_code"] == "experience.recall_query_invalid"
     assert before["detail"] == untried["detail"], "as known then"
-    assert str(untried["detail"]).startswith("Nothing has been tried here yet")
+    assert str(untried["detail"]).startswith("Nothing that was tried is kept here")
     assert first.detail is None and "experience weigh" in str(second.detail)
     assert (near["lesson"], near["state"]) == (FIRST, "unverified")
     assert [e["lesson"] for e in one["earlier"][1:]] == ["3 was said.", "2 was said."]

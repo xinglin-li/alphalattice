@@ -6,7 +6,7 @@ from unittest.mock import Mock
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner
+from alphalattice.foundation.data_layer.upgrade import Family, UpgradeRunner, rests_on
 
 TEST_SOURCE = "src/alphalattice/foundation/data_layer/upgrade.py"
 
@@ -102,3 +102,18 @@ def test_a_family_declares_its_old_data_by_its_holds_predicate_alone(tmp_path):
     assert family.holds is holds
     assert family.deferred is None
     assert Family("y", step, verify).holds(tmp_path) is False
+
+
+@pytest.mark.proves("data_layer.upgrade_stops_before_unverified_readers")
+def test_a_resumed_upgrade_compares_which_backups_it_rests_on_and_not_how_it_went():
+    """What is not named as compared is told alone: another generation or head is another backup."""
+    row = {"workspace": "w", "workspace_id": "i", "root": "r", "generation": "g"}
+    verified = {"machine": {"generation": "m", "head": {"seq": 1}}, "workspaces": [row]}
+    told = {**verified, "workspaces": [row | {"kept_for_good": False}], "seconds": 3}
+    assert rests_on(told) == rests_on(verified) == verified
+    for field in row:
+        assert rests_on({**verified, "workspaces": [row | {field: "x"}]}) != verified
+    for field in verified["machine"]:
+        machine = {**verified, "machine": verified["machine"] | {field: "x"}}
+        assert rests_on(machine) != verified
+    assert rests_on({**verified, "workspaces": []}) != verified

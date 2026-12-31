@@ -262,11 +262,11 @@
     "zh": "知识截止后的样本尚不足以下结论。仍缺 {missing} 个可用交易日，最早可在 {retry_on} 取得对应结果。"
   },
   "curve_made_a_year": {
-    "en": "From {first} to {last} it made {curve} a year, and {name} {other}. A lead counts the average row, so it is not quite the difference of the two.",
+    "en": "From {first} to {last} it made {curve} a year, and the benchmark made {other} ({name}). A lead counts the average row, so it is not quite the difference of the two.",
     "zh": "自 {first} 至 {last}，该曲线年化收益为 {curve}，基准（{name}）为 {other}。超额收益按各行的平均值计算，与两者之差略有不同。"
   },
   "curve_made_over_the_days": {
-    "en": "From {first} to {last} it made {curve}, and {name} {other}.",
+    "en": "From {first} to {last} it made {curve}, and the benchmark made {other} ({name}).",
     "zh": "自 {first} 至 {last}，该曲线收益为 {curve}，基准（{name}）为 {other}。"
   },
   "curve_lead_luck": {

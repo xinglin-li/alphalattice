@@ -1222,6 +1222,11 @@ def test_a_book_begun_anew_while_a_plan_is_made_is_the_one_planned(tmp_path, mon
 def test_a_plan_whose_day_keeps_changing_is_refused_by_name(tmp_path, monkeypatch):
     """It begins anew three times, then says that another plan is changing the day and offers the
     same request, its date included."""
+    from alphalattice.control.product_host.composition import portfolio_operations
+    from alphalattice.control.product_host.composition.portfolio_operations_plans import (
+        PortfolioOperationsPlans,
+    )
+
     day = _WaitingDay(tmp_path, monkeypatch, "BUILD_DIED")
     looks = Mock(return_value={})  # something changed at every look
     day.app._ended_the_stopped = looks
@@ -1244,6 +1249,20 @@ def test_a_plan_whose_day_keeps_changing_is_refused_by_name(tmp_path, monkeypatc
     assert "storing the company list" in waiting["detail"] and "in a moment" in waiting["detail"]
     assert waiting["next_requests"] == {"plan": same}
     preparing_list.assert_called_once_with("chosen-package", date(2026, 10, 1))
+
+    # While an update stores that list, the refusal offers its wait, not the same plan again.
+    storing = SimpleNamespace(task_id=uuid4())
+    operations = SimpleNamespace(
+        service=True,
+        research_updates=SimpleNamespace(plan=preparing_list),
+        dispatcher=SimpleNamespace(clock=day.app.clock),
+        _settling=lambda: storing,
+    )
+    operations._inputs_way = lambda body: PortfolioOperationsPlans._inputs_way(operations, body)
+    met = portfolio_operations.execute(operations, asked, caller="INSTALLED_AGENT")
+    read = {"operation": "STATUS", "task_id": str(storing.task_id)}
+    assert (met["failure_code"], met["detail"]) == (publish_pending, waiting["detail"])
+    assert met["next_requests"] == {"read": read, "wait": {**read, "wait_seconds": 20}}
 
 
 @pytest.mark.proves("product_host.a_day_its_worker_left_unfinished_goes_on")
@@ -1890,9 +1909,11 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
             operations, PortfolioResearchOperationRequest(**run), caller="INSTALLED_AGENT"
         )
         assert answer["failure_code"] == "task_control.recovery_waits_for_the_running_task"
+        said = refusal_words(answer["failure_code"])["detail"]
+        assert answer["detail"] == said != answer["failure_code"]
         assert answer["running_place_holder"] == str(holder_id)
-        assert answer["next_requests"] == {"replan": offered}
-        _assert_request(answer["next_requests"]["replan"], offered)
+        read = {"operation": "STATUS", "task_id": str(holder_id)}
+        assert answer["next_requests"] == {"read": read, "wait": {**read, "wait_seconds": 20}}
         assert refusal_problem(answer, operation="RESEARCH_UPDATE_RUN") is None
         assert app._moves(plan) == [] and app._confirmed == {}
         registry.may_start = lambda _id: True

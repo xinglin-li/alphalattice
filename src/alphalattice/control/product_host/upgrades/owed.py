@@ -46,6 +46,7 @@ class OwedUpgrade:
         self._backing_up: tuple[str, datetime, int | None] | None = None
         self._backed_up: frozenset[str] = frozenset()
         self._checking_backups: datetime | None = None
+        self._unmarked: frozenset[str] = frozenset()
 
     @property
     def reads_again(self) -> bool:
@@ -152,12 +153,14 @@ class OwedUpgrade:
                     generation = Path(machine["generation"])
                 self._checking_backups = utc_now()
                 self._backing_up = None
-                return verify_upgrade_backups(
-                    root,
-                    workspaces,
-                    recorded,
-                    machine_generation=generation,
-                    workspace_backups=tuple(kept),
+                return self._marks(
+                    verify_upgrade_backups(
+                        root,
+                        workspaces,
+                        recorded,
+                        machine_generation=generation,
+                        workspace_backups=tuple(kept),
+                    )
                 )
             except WorkspaceBackupError as error:
                 if (code := owner_failure_code(error)) is None:
@@ -238,11 +241,19 @@ class OwedUpgrade:
             ),
         }
 
+    def _marks(self, verified: dict[str, Any]) -> dict[str, Any]:
+        """Take up which workspaces' backups could not be marked to be kept for good."""
+        rows = verified["workspaces"]
+        self._unmarked = frozenset(row["workspace"] for row in rows if not row["kept_for_good"])
+        return verified
+
     def _backup_status(
         self, row: dict[str, Any], writing: tuple[str, datetime, int | None] | None
     ) -> dict[str, Any]:
         """Distinguish the backup being written from those already present or still waiting."""
         name = row.get("workspace", "machine")
+        if name in self._unmarked:
+            row = row | {"kept_for_good": False}
         if writing and writing[0] == name:
             return row | {"writing": True, "written_bytes": writing[2]}
         if name in self._backed_up:

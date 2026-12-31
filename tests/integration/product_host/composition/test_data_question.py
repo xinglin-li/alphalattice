@@ -1510,19 +1510,72 @@ def test_an_answer_says_what_a_companys_figures_cannot(
 
     assert told() == ([] if wanted is None else [wanted])
     if case == "two-values":  # what a past day knew is told no later value
-        today = asked + " AND until IS NULL"
-        for then, telling in (
-            (today, [wanted]),
-            (asked + " AND public_at < '2017-01-01'", []),
-            (asked + " AND CAST(known_day AS DATE) <= DATE '2017-01-01'", []),
-            (today + " OR until >= '2017-01-01'", []),
-        ):
-            request = replace(request, sql=then, experience_statement=None)
+        at = " AND public_at < '2017-01-01'"
+        for then, telling in ((" AND until IS NULL", [wanted]), (at, [])):
+            request = replace(request, sql=asked + then, experience_statement=None)
             assert told() == telling, then
         request = replace(request, sql=asked, experience_statement=None)
     sent.clear()
     set_network_access(workspace, enabled=False, now=NOW)
     assert told() == ([] if wanted is None else [wanted]) and not sent
+
+
+_ALL_DAYS = ["period_start", "period_end", "value"]
+_NOUGHT: dict[str, tuple[str, object, bool]] = {
+    "a-revenue-of-nought": ("figure = 'revenue'", 0.0, True),
+    "of-a-past-day": ("figure = 'revenue' AND known_day <= DATE '2026-12-31'", "0.00", True),
+    "a-share-that-earned-nought": ("figure = 'earnings_per_share'", 0.0, False),
+    "above-nought": ("figure = 'revenue'", 1200.0, False),
+}
+
+
+@pytest.mark.proves("product_host.a_question_on_reports_says_how_far_they_are_read")
+@pytest.mark.parametrize("case", _NOUGHT, ids=str)
+def test_a_total_of_nought_is_never_confirmed(
+    workspace: Path, sent: list[str], monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """In one sentence that names no company: whose a number is, a statement may leave open."""
+    where, value, told = _NOUGHT[case]
+    found = {"columns": ["value"], "types": [], "rows": [[value]], "truncated": False, "notes": []}
+    monkeypatch.setattr(history, "read_sql", lambda **_: found)
+    host = _host(workspace, Source())
+    host.reported_figures = SimpleNamespace(
+        command=SimpleNamespace(task=lambda: None, companies=lambda: ())
+    )
+    host.execute = lambda request, caller: data_question.route(
+        WorkspaceOperationCall(host, request, caller)
+    )
+    request = PortfolioResearchOperationRequest(
+        operation="DATA_ASK", sql=f"SELECT value FROM figure WHERE symbol = 'APP' AND {where}"
+    )
+    notes = data_question.route(WorkspaceOperationCall(host, request, "HUMAN"))["notes"]
+    assert (str(worded("company_reports.nought_or_less")) in notes) == told
+
+
+_TODAYS = ("", " AND until IS NULL", " AND (f.UNTIL IS NULL) ORDER BY value LIMIT 3")
+_THEN = (
+    " AND CAST(known_day AS DATE) <= DATE '2017-01-01'",
+    " AND until IS NOT NULL",
+    " AND NOT (until IS NULL)",
+    " AND (until IS NULL) = false",
+    " AND (until IS NULL OR until >= '2017-01-01')",
+    " AND until IS NULL OR value > 0",
+    " AND until IS NULL AND public_at < '2017-01-01'",
+    " AND NOT EXISTS (SELECT 1 FROM figure g WHERE g.value = f.value AND until IS NULL)",
+    " EXCEPT SELECT value FROM figure WHERE until IS NULL",
+    " QUALIFY row_number() OVER (ORDER BY public_at) = 1",
+)
+
+
+@pytest.mark.proves("product_host.a_question_on_reports_says_how_far_they_are_read")
+def test_a_statement_of_a_past_day_is_told_from_one_of_today() -> None:
+    """However it is written: only `until IS NULL`, required by the whole statement, is today's."""
+    asked = "SELECT value FROM figure f WHERE symbol = 'APP'"
+    past = data_question.may_ask_of_a_past_day
+    assert [one for one in _TODAYS if past(asked + one)] == []
+    assert [one for one in _THEN if not past(asked + one)] == []
+    assert past("SELECT v FROM figure AS f(s, n, a, b, v, u, p) WHERE p < '2017-01-01'")
+    assert past("SELECT * FROM figure WHERE COLUMNS('unt.*') IS NOT NULL")
 
 
 _OWN_WORDS: dict[str, tuple[str, str | None]] = {

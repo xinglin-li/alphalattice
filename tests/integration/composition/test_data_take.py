@@ -14,6 +14,8 @@ import time
 from collections.abc import Iterable, Iterator
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from importlib.resources import files
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final, cast
@@ -22,14 +24,27 @@ import duckdb
 import pandas as pd
 import pytest
 
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import agent_tables, data_question, data_take
 from alphalattice.control.product_host.composition.data_question import Brought
 from alphalattice.control.product_host.research_authoring.feature_activations import (
     workspace_feature_catalog,
 )
-from alphalattice.foundation.data_layer import create_data_root, history, history_runtime, sql_read
+from alphalattice.foundation.data_layer import (
+    create_data_root,
+    history,
+    history_runtime,
+    past_members,
+    sql_read,
+)
+from alphalattice.foundation.data_layer.member_days import FILED as FILED_LIST
+from alphalattice.foundation.data_layer.member_days import MemberAsked
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
+from alphalattice.foundation.market_data_ops.sources.filings import (
+    NASDAQ_100_LIST,
+    shipped_fund_filings,
+)
 from alphalattice.protocols.plugin_contract.readers import NotHeld
 from alphalattice.script import tables
 from tests.integration.data_layer.test_reading import _market, _values
@@ -156,6 +171,7 @@ def test_a_new_workspace_asks_the_index_filings(tmp_path: Path) -> None:
         history.close_history()
 
 
+KNOWLEDGE: Final = files("alphalattice.foundation.resources") / "knowledge"
 QUARTERS: Final = [
     date(year, month, last)
     for year in range(2020, 2026)
@@ -200,6 +216,70 @@ def _written(taken: dict[str, Any]) -> list[list[str]]:
     assert "file" in taken, taken
     with open(taken["file"], encoding="utf-8", newline="") as file:
         return list(csv.reader(file))
+
+
+@pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")
+def test_each_company_that_came_under_a_new_isin_is_one_and_the_same() -> None:
+    """These are all the next-door reports' rows that share a symbol and not an ISIN. A list's
+    reader joins these by name and no other: look at one more before it is added, since a symbol
+    can pass on."""
+    found, renewed = {}, {}
+    for before, after in pairwise(shipped_fund_filings(NASDAQ_100_LIST)):
+        held = {one.source["ticker"]: one.source for one in before.members}
+        for now in (one.source for one in after.members):
+            was = held.get(now["ticker"])
+            if was is not None and was["isin"] != now["isin"]:
+                found[str(after.report_day), now["ticker"]] = (was["issuer"], now["issuer"])
+                renewed[was["isin"]] = now["isin"]
+    assert renewed == past_members.RENEWED_ISINS
+    assert found == {
+        ("2020-12-31", "SGEN"): ("Seattle Genetics, Inc.", "Seagen, Inc."),
+        ("2021-06-30", "MRVL"): ("Marvell Technology Group Ltd.", "Marvell Technology, Inc."),
+        ("2022-12-31", "TEAM"): ("Atlassian Corp.", "Atlassian Corp."),
+        ("2024-12-31", "LRCX"): ("Lam Research Corp.", "Lam Research Corp."),
+        ("2026-06-30", "HON"): ("Honeywell International Inc.", "Honeywell International Inc."),
+        ("2026-06-30", "TRI"): ("Thomson Reuters Corp.", "Thomson Reuters Corp."),
+    }
+
+
+@pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")
+def test_a_symbol_that_passed_to_another_company_joins_no_two() -> None:
+    """The older company left, the newer one joined, and two that share a symbol both stand."""
+    reports = {
+        "2024-03-31": {"US0000000001": "Older Co."},
+        "2024-06-30": {"US0000000002": "Newer Co."},
+        "2024-09-30": {"US0000000002": "Newer Co.", "US0000000003": "Another Co."},
+    }
+    specs = [
+        {
+            **dict.fromkeys(("form", "filing_url"), ""),
+            **dict.fromkeys(("report_day", "public_day", "first_session", "known_us"), day),
+            "accession": day,
+            "positions": [
+                {"source_key": isin, "source": {"isin": isin, "ticker": "SAME", "issuer": name}}
+                for isin, name in held.items()
+            ],
+        }
+        for day, held in reports.items()
+    ]
+    with duckdb.connect() as con:
+        con.execute("CREATE SCHEMA log")
+        con.execute("CREATE TABLE log.definition (family TEXT, name TEXT, version INT, spec TEXT)")
+        for version, spec in enumerate(specs, 2):
+            row = ["universe", past_members.SHARED_NASDAQ_FILINGS, version, json.dumps(spec)]
+            con.execute("INSERT INTO log.definition VALUES (?, ?, ?, ?)", row)
+
+        def told(**asked: Any) -> set[tuple[str, str | None]]:
+            rows, _ = past_members.filed_members(con, MemberAsked(FILED_LIST, **asked))
+            return {(row["name"], row["change"]) for row in rows}
+
+        with pytest.raises(DataError, match=r"joined .*Newer Co.*left .*Older Co"):
+            told(days=(date(2024, 5, 15),))
+        assert told(days=(date(2024, 9, 30),)) == {("Newer Co.", None), ("Another Co.", None)}
+        assert told(span=(date(2024, 4, 1), date(2024, 6, 30))) == {
+            ("Older Co.", "left"),
+            ("Newer Co.", "joined"),
+        }
 
 
 @pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")
@@ -273,6 +353,43 @@ class TestTheListOfPastDays:
         now = "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND until IS NULL"
         assert {row[0] for row in dated.ask(now)["rows"]} == last_filed
 
+    def test_a_test_is_offered_the_list_of_the_day_and_told_what_came_later(
+        self, dated: Any
+    ) -> None:
+        """A change of the index is announced before it takes effect: with the list of the report
+        published last, 22 of 27 tests answered another question. The fund's shares came later."""
+        entry = json.loads(
+            (KNOWLEDGE / "data" / "an-index-list-has-dates.json").read_text(encoding="utf-8")
+        )
+        offered = entry["call"]["fields"]["sql"]
+        register = sql_read.SURFACE["market"]["member"]["asks"]
+        [example] = [sql for asked, sql in register if "backtest" in asked]
+        looked = dated.ask("SELECT * FROM member LIMIT 5")
+        [line] = re.findall(r'`alphalattice data take "(.+?)"`', " ".join(looked["notes"]))
+        for asked in (offered, example):  # nothing in them came out after the day
+            columns, *rows = _written(dated.take(asked))
+            assert not {"filed_shares", "filed_value_usd"} & {*columns}
+            assert rows and all(row[columns.index("filed_on")] == row[0] for row in rows)
+        for asked in (line, FILED.format("= '2020-06-30'")):
+            taken = dated.take(asked)
+            assert all(row[6] == row[0] < row[7] for row in _written(taken)[1:])
+            said = " ".join(taken["notes"])
+            assert "stand in for the index's own list" in said
+            [known] = {*re.findall(r"AND basis = '\w+'", said)}
+            older = _written(dated.take(asked.replace(" ORDER BY", f" {known} ORDER BY")))[1:]
+            assert older and all(row[7] <= row[0] for row in older)
+
+    def test_a_day_between_two_reports_is_told_to_be_none_to_test_on(self, dated: Any) -> None:
+        """Its rows leave out who was to leave later, which that day did not know."""
+        between, end = (
+            dated.ask(FILED.format(f"= '{day}'")) for day in ("2020-08-14", "2020-06-30")
+        )
+        several = dated.take(FILED.format("IN ('2020-06-30', '2020-08-14')"))
+        told = "know already who leaves later"
+        assert all(told in " ".join(one["notes"]) for one in (between, several))
+        assert told not in " ".join(end["notes"])
+        assert {row[1] for row in between["rows"]} < {row[1] for row in end["rows"]}
+
     def test_a_list_nobody_holds_is_not_told_from_one_that_is_filed(self, dated: Any) -> None:
         """Two lists set against each other need both; one of them has no row here."""
         told = dated.ask(
@@ -280,6 +397,24 @@ class TestTheListOfPastDays:
             " SELECT symbol FROM member WHERE list = 'SP500'"
         )
         assert not told.get("rows")
+
+    def test_a_company_under_a_new_isin_has_neither_left_nor_joined(self, dated: Any) -> None:
+        """Lam Research split its shares between two reports that both have it."""
+        between = dated.ask(FILED.format("= DATE '2024-11-15'"))
+        assert "LRCX" in {row[1] for row in between["rows"]}
+        assert "LRCX" not in str([note for note in between["notes"] if "Observed" in note])
+        told = dated.ask(
+            "SELECT day, symbol, change FROM member WHERE list = 'NASDAQ100'"
+            " AND day BETWEEN '2019-07-01' AND '2026-12-31'"
+        )
+        left, joined = (
+            {(day, symbol) for day, symbol, change in told["rows"] if change == one}
+            for one in ("left", "joined")
+        )
+        assert not left & joined and len(told["rows"]) == len(left) + len(joined)
+        # One of them did leave, three years after its new number, and is told once.
+        assert [day for day, symbol in left if symbol == "SGEN"] == ["2023-12-31"]
+        assert ("2024-12-31", "DLTR") in left
 
     def test_who_left_the_filed_list_is_told_by_its_changes(self, dated: Any) -> None:
         refused = dated.ask(
@@ -291,7 +426,7 @@ class TestTheListOfPastDays:
     def test_every_question_the_register_puts_to_a_past_list_is_answered(self, dated: Any) -> None:
         asks = sql_read.SURFACE["market"]["member"]["asks"]
         past = [sql for _, sql in asks if " day " in sql]
-        assert len(past) == 6
+        assert len(past) == 7
         for sql in past:
             assert dated.ask(sql)["rows"], sql
 

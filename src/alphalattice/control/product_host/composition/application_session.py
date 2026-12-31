@@ -270,7 +270,9 @@ def verify_upgrade_backups(
     machine_generation: Path,
     workspace_backups: tuple[WorkspaceBackups, ...],
 ) -> dict[str, Any]:
-    """The production seam verifies the exact pre-upgrade roots without publishing backups.
+    """The production seam verifies the exact pre-upgrade roots without publishing backups, and
+    marks each workspace's generation as one to keep for good; a mark that is refused is said, and
+    stops nothing.
 
     The Host binds generation/repositories with functools.partial. Missing, mismatched or
     damaged backups refuse through their existing owners before any family step begins.
@@ -316,6 +318,7 @@ def verify_upgrade_backups(
         )
         generations.append(
             dict(
+                kept_for_good=value.keep_for_good(chosen),
                 workspace=str(path),
                 workspace_id=value.workspace_id,
                 root=str(value.root),

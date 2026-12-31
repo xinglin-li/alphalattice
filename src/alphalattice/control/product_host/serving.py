@@ -831,8 +831,8 @@ def _question_at_work(workspace: Path) -> HostStartOutcome | None:
 
     from .composition.goal_check import MOVING  # lazy: as above
 
-    asked = client.LocalResearchClient(home)
     try:
+        asked = client.LocalResearchClient(home)
         tasks = asked.request({"operation": "TASKS"}).get("tasks") or ()
     except client.LocalResearchClientError:
         return None  # no Host serves it, so nothing runs

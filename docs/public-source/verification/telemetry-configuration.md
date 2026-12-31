@@ -1,6 +1,6 @@
 # Telemetry configuration and network permissions
 
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-31 against 0.3.4 at develop `67cadf7ffa3573b6499ac9f213600e7abafdd6fe`
 
 This reference keeps the export settings, local records and exact network permission rules.
 

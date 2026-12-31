@@ -44,6 +44,28 @@ _FACT_PART_CHARACTERS: Final = 1800
 """An ASCII fragment can at most double when put in an attr string (log attrs allow 4096)."""
 
 
+_RESTS_ON: Final = {
+    "machine": ("generation", "head"),
+    "workspaces": ("workspace", "workspace_id", "root", "generation"),
+}
+"""What says which backups an upgrade rests on: of the machine's, and of each workspace's."""
+
+
+def rests_on(verified: Mapping[str, Any]) -> dict[str, Any]:
+    """Of the backups a check verified, what a run records and a resumed one compares: which they
+    are, by the fields `_RESTS_ON` names. Any other says how something went, as whether a file
+    took its mark; it is told, and compared by nobody."""
+
+    def of(name: str, row: Mapping[str, Any]) -> dict[str, Any]:
+        return {field: row[field] for field in _RESTS_ON[name] if field in row}
+
+    named = {name: value for name, value in verified.items() if name in _RESTS_ON}
+    return {
+        name: of(name, value) if isinstance(value, Mapping) else [of(name, row) for row in value]
+        for name, value in named.items()
+    }
+
+
 def workspace_files(workspace: Path) -> Iterator[Path]:
     """Every file of a workspace, and each link as itself: what it leads to, be it lost, outside
     or a circle, is never entered. An unreadable directory is raised, never read as empty."""
@@ -377,7 +399,7 @@ class UpgradeRunner:
         if (
             not isinstance(verified, dict)
             or not verified
-            or (self._backups is not None and verified != self._backups)
+            or (self._backups is not None and rests_on(verified) != rests_on(self._backups))
         ):
             raise DataError(
                 "Verified pre-upgrade backups of the data root and every workspace are "
@@ -387,9 +409,9 @@ class UpgradeRunner:
             )
         self._register()
         if self._plan is None:
-            self._record("started", families=names, backups=verified)
+            self._backups = rests_on(verified)
+            self._record("started", families=names, backups=self._backups)
             self._plan = names
-            self._backups = verified
         for family in self.families:
             if family.name in self._done:
                 continue

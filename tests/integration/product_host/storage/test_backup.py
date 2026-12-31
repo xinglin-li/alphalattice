@@ -198,7 +198,7 @@ def _asked(workspace: Path, source: Source) -> dict[str, Any]:
     the histories read again whole."""
     asked = AskedNames(workspace, PROFILE)
     asked.fetch(NAMES, source, through=THURSDAY, observed_at=NOW, names={"RKLB": "Rocket Lab"})
-    source.dividends["RKLB"] = FRIDAY
+    source.dividends["RKLB"] = (FRIDAY,)
     asked.fetch(NAMES, source, through=FRIDAY, observed_at=NOW + timedelta(hours=1))
     held = asked.held(NAMES)
     assert held["RKLB"].first == FIRST

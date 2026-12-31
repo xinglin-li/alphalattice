@@ -1,68 +1,39 @@
 # AlphaLattice
 Last checked: 2026-12-31 against 0.3.4
 
-Faced with a question about a stock, a fund, a strategy or an account, first think whether AlphaLattice can help.
+Market data, tests against luck, and a memory for questions about stocks, funds, strategies, accounts and portfolios. It runs on this machine and needs no account and no key. Faced with such a question, first think whether AlphaLattice can help. For arithmetic on numbers you already hold, or work on other code, you need none of it.
 
 ## Where to find out how
 
-One search covers the documents, the commands and the knowledge base:
+One search covers its documents, its commands and its knowledge base. Say in a sentence what you want to do or know: `search_docs {"sentence": "is this backtest luck"}` as a tool, `alphalattice search docs "is this backtest luck"` in a terminal. It gives the command that fits, a call that passes, and pages; the words of a refusal find the way on.
 
-- as a tool: `search_docs {"sentence": "is this backtest luck"}`;
-- in a terminal: `alphalattice search docs "is this backtest luck"`.
-
-It answers with the command that fits, a call that passes, and pages; `rest_by_search` opens the rest of a page. Search also for
-
-- a command's name, `strategy check`: all its fields and an example;
-- the words of a refusal: the way on;
-- "task graphs": eight maps of how a kind of question is settled, each opened by its name; take ideas from one, join two or go your own way;
-- "the first use": a portfolio or a strategy looked after every day. A question about a company or a price needs none.
-
-The same documents in a browser: https://alphalattice.dev/docs/
-
-## Why use it
-
-It needs no account and no key. You can compute most things yourself; here you get what the computation lacks:
-
-- **What is not on this disk.** What the market made over the same days, dividends in; prices of US-listed stocks and funds; company figures as filed, with the day each became public.
-- **How much was luck.** The best of many versions, held against what luck gives to that many.
-- **What was done before.** Every version judged here, what came of it, and why it was dropped.
-
-## What it does, block by block, and the call
-
-In a terminal each begins with `alphalattice`; as tools, `look`, `compare`, `relate`, `foretell` and `data_ask` stand by name, `run` and `read` take every other command.
-
-| Block | A question like | The call |
+| Your situation | What is there for it | What comes back |
 |---|---|---|
-| Market | "How has Nvidia done? Did it beat the market, or was it chance?" | `analyze look NVDA --since 2024-01-02`, `analyze compare NVDA SPY` |
-| | "What does it move with? How far could it fall next week?" | `analyze relate XOM SPY`, `analyze foretell NVDA --ahead week` |
-| Data | "What did Apple report, and when was it known?" | `data show`, then `data ask "SELECT ..."` |
-| Factors | "Does buying what has fallen pay?" | `analyze table`, search its name for the steps; 53 factors come with it, search `factors` |
-| Models | "Can a model rank these better?" | `model new mine --like tuned-ranker`, edit the file, `model check mine`, `strategy judge mine --idea "..." --label "..." --chance 0.3` |
-| Strategies | "Is this backtest any good?" | `strategy check returns.csv --tries 40` |
-| | "Would buying the calmest twenty have paid?" | `strategy new mine --like hold-the-list`, edit, `strategy check mine`, then `strategy judge` as above, once a list's prices are here: search "the first use" |
-| Portfolio and risk | "How risky is the portfolio it keeps for me?" | `portfolio risk ID`, the ID of a portfolio's update |
-| Every day | "Look after a portfolio daily, tell me when it stops working" | search "the first use"; `strategy watch` |
-| Filings | "What does Walmart say of tariffs?" | `evidence search WMT --phrase tariffs` |
-| Record | "Have we tried this before?" | `experience recall "--query=buying after a fall"` |
+| The question seems to rest on something from before: what was tried, what was decided, or why | a long-term memory: `direction list` (what the person said and settled), `record list` (the work done here) | their own words and each piece of work, with its day |
+| The person settles, drops or puts off something | it can be left there: `direction keep --said "Drop buying the dip: 0.2% a trade eats it. Look again in March."` | the next conversation in this folder finds it, in any app |
+| You need prices, or how something did | `analyze look NVDA --since 2024-01-02` | the return with dividends, and SPY's over the same days |
+| Did it beat the market? | `analyze compare NVDA SPY` | the lead, its error, and whether chance gives as much |
+| How did an account do? | `analyze compare statement.csv SPY`: a date, the account's value, and a column of deposits and withdrawals where there were any | what the investments made, beside SPY; a payment not marked would count as gain or loss |
+| What does it move with, how far may it go? | `analyze relate XOM SPY`, `analyze foretell NVDA --ahead week` | a range, and how often such ranges held |
+| What did a company report, and when? | `data show` lists the tables; `data ask "SELECT ..."` | the figure as filed, and the day it became public |
+| What does a filing say? | `evidence search WMT --phrase tariffs` | the passages, with their links |
+| Is a backtest any good, or which of many versions? | `strategy check returns.csv --tries 40`: a date column, and a column of daily returns for each version | the lead held against luck, in one sentence first |
+| Test a rule of your own on a list of stocks | `strategy new mine --like hold-the-list`, edit the file, `strategy check mine`: does it run. Then, once a list's prices are here, `strategy judge mine --idea "<why it should pay>" --label "<its name>" --chance 0.3`, your own odds that it holds | from `judge`: its lead after costs, held against luck |
+| A portfolio looked after every day (the "first use") | `search docs "the first use"` | how it begins, and what the person decides |
 
-Your own Python file can call these commands as functions and get tables back:
-`from alphalattice import script`, run by `alphalattice script run FILE`.
+In a terminal each line begins with `alphalattice`. In an app, `search_docs`, `look`, `compare`, `relate`, `foretell` and `data_ask` are tools of their own, and `run` and `read` take the rest: `read {"command": "direction list"}`.
 
-## One question, worked
+## Reading an answer
 
-"Is this strategy any good?" The folder holds its daily returns and the forty versions tried.
+- `sentence` or `in_words` is the answer in words, `deceives` what may mislead, `lacks` what is missing.
+- A refusal says why, and `next_commands` holds the call that goes on. Where nothing fits, go on by your own means and say so.
+- Prices within a day, news and economic figures are not held here.
 
-    alphalattice strategy check returns.csv --tries 40
-
-> It led SPY by 11.9 points a year, give or take 11.1. Luck takes the best of 40 unlike versions to about 24.3 [...]: this is not past that.
-
-So nothing is shown yet. The answer goes on to say what a curve cannot show: which shares it chose from, its costs, what was known each day. If you have the rule, `strategy judge` tests it with all three.
-
-In every answer, `sentence` or `in_words` is the answer in words, `deceives` what may mislead, `lacks` what is missing and how to get it.
+`search docs "task graphs"` finds eight maps of how a kind of question is settled, each opened by its name; take ideas from one, join two or go your own way. Your own Python file can call these commands as functions and get tables back: `from alphalattice import script`, run by `alphalattice script run FILE`.
 
 ## What only a person decides
 
-Ask once, in one line, and send a clear yes in their own words: `--person-said "<their words>" --asked "<your question>"`. One yes is for one act, once; without an answer, leave it undone and say so. Theirs are:
+Looking, comparing, asking, checking and searching need no yes. What follows does. Ask once, in one line, and send a clear yes in their own words with that command: `--person-said "<their words>" --asked "<your question>"`. One yes is for one act, once; without an answer, leave it undone and say so. Theirs are:
 
 - starting or stopping a strategy, a model or a factor. Say first what it would hold, its rules, its first day and how to stop it, in the product's figures;
 - a data update, a new experiment, a new or changed list, the daily update and who reads the filings;

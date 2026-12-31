@@ -516,12 +516,14 @@ class StoreMove(OwedUpgrade):
             )
             for row in recorded["workspaces"]
         )
-        verify_upgrade_backups(
-            self.root,
-            (self.workspace,),
-            recorded,
-            machine_generation=Path(recorded["machine"]["generation"]),
-            workspace_backups=kept,
+        self._marks(
+            verify_upgrade_backups(
+                self.root,
+                (self.workspace,),
+                recorded,
+                machine_generation=Path(recorded["machine"]["generation"]),
+                workspace_backups=kept,
+            )
         )
 
     def _once(self, family: MovedFamily) -> MovedFamily:
@@ -582,7 +584,8 @@ def _stand(recorded: Mapping[str, Any]) -> bool:
             backups = WorkspaceBackups(
                 Path(row["workspace"]), workspace_id=row["workspace_id"], root=Path(row["root"])
             )
-            whole &= any(one.generation_hash == row["generation"] for one in backups.generations())
+            readable, _ = backups.generation_collection()
+            whole &= any(one.generation_hash == row["generation"] for one in readable)
     except (DataError, WorkspaceBackupError, OSError):
         return False
     return bool(whole)

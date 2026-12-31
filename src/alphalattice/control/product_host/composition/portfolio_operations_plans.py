@@ -65,6 +65,7 @@ from alphalattice.control.task_control.timing import read_stage_spans, task_timi
 from alphalattice.foundation.feature_engine.runtime.strategy_days import supports_sector_research
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
+    waits_for,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     LocalApplicationError,
@@ -668,8 +669,14 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             return None
 
     def _inputs_way(self, answer: dict[str, Any]) -> dict[str, Any]:
-        """Name the input owner's update, its retry time or its data case."""
+        """Name the input owner's update, its retry time or its data case; or the update that is
+        storing the list a plan needs, whose end a second plan would only be refused until."""
         code = str(answer.get("failure_code") or "")
+        if code == "market_data_ops.universe_manifest_publish_pending" and (
+            storing := self._settling()
+        ):
+            waits = "READ_OR_WAIT_FOR_THE_EXISTING_TASK"
+            return {**answer, "next_action": waits, **waits_for(str(storing.task_id))}
         if code != "strategy_score.workspace_inputs_not_ready":
             return answer
         state, holder = self._inputs_readiness(), self._settling()

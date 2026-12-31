@@ -8,6 +8,7 @@ from alphalattice.control.product_host.composition.plain_refusals import explain
 from alphalattice.control.product_host.maintenance.data_update import (
     DATA_UPDATE_TASK_KIND,
     WorkspaceDataUpdateCommand,
+    list_question,
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.interface.local_application.failure_codes import located_failure
@@ -160,7 +161,11 @@ def _offers(
     if automation is None or automation.index_yes() is not None:
         return planned
     later = {**asks, "later_index_changes": True}
-    return {**planned, "next_templates": {"confirm": asks, "confirm_and_later": later}}
+    return {
+        **planned,
+        "detail": list_question(cast(dict[str, Any], planned["change"]), later=True),
+        "next_templates": {"confirm": asks, "confirm_and_later": later},
+    }
 
 
 def _data_update(

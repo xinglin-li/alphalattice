@@ -34,7 +34,11 @@ from alphalattice.foundation.data_layer.history import workspace_on_log
 from alphalattice.foundation.market_data_ops.sources.membership import WITHDRAWN
 from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
-from alphalattice.interface.local_application.cli_contract import task_runs
+from alphalattice.interface.local_application.cli_contract import (
+    ANSWER_LANGUAGE,
+    envelope,
+    task_runs,
+)
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
@@ -238,6 +242,16 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
         assert plan["change"]["removals"] == [SYMBOLS[0]]
         assert plan["change"]["renamed"] == [[SYMBOLS[0], "NEW"]]
         assert plan["renamed"] == list(renames_said([(SYMBOLS[0], "NEW")]))
+        for language, moved in (
+            ("en", f"Left: {SYMBOLS[0]}. Joined: NEW. Shall I use the new list?"),
+            ("zh", f"退出\uff1a{SYMBOLS[0]}。新增\uff1aNEW。是否采用新名单\uff1f"),
+        ):
+            held = ANSWER_LANGUAGE.set(language)
+            printed = envelope(
+                operation="DATA_UPDATE_PLAN", outcome="OK", body=plan, elapsed_seconds=0
+            )
+            ANSWER_LANGUAGE.reset(held)
+            assert moved in printed["detail"] and "`confirm`" in printed["detail"]
         assert provider.calls == []
         before = len(service.session.task_control_registry.tasks())
         agent = InstalledAgent(service.operations)

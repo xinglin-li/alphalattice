@@ -51,8 +51,9 @@ Which companies were in the Nasdaq-100 on June 30, 2020?
 
 The answer comes from the holdings reports of a fund that follows the index, from June 2019 on. For several days, such as every quarter's end, ask for one file. Each row gives the company, the fund's shares and their value, and the day the report was published, about two months after the day it describes.
 
+- To test a rule, use the list at each quarter's end, the days of the reports. Who was in the index was public that day, since a change is announced before it takes effect. The fund's holdings stand in for the index's own list and can differ from it for some days around a change. The fund's shares and values came out about two months later, so a rule that uses them has to ask for what was public on the day.
 - On a day between two reports, companies that joined or left in between are not listed. The answer says how many.
-- The price per share in a report is that day's. A later split is not taken out.
+- The price per share is of the report's own day, which can be months before the day you ask for. A later split is not taken out.
 - The S&P 500 and the Dow are known from the day your workspace first saved them.
 
 ## Limits {#limits}

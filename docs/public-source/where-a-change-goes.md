@@ -1,5 +1,5 @@
 # Where a change goes
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-31 against 0.3.4 at develop `67cadf7ffa3573b6499ac9f213600e7abafdd6fe`
 
 Find what you want to add or change, open the example, copy its form and run the check. This page is for the person, or the agent, who changes AlphaLattice. To use it, read the [request index](../../.agents/skills/alphalattice-research/references/intents.md).
 

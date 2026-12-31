@@ -24,7 +24,7 @@
   </picture>
 </p>
 
-<p align="center"><strong>持仓与风险报告 · 公告原文与独立复核 · 本地研究记录</strong><br>研究数据保存在本机，持仓由软件计算。支持标普 500 和纳斯达克 100，也可按代码查询在美国上市的股票及 ETF。AlphaLattice 不下单，研究结果不构成投资建议。</p>
+<p align="center"><strong>持仓与风险报告 · 公告原文与独立复核 · 本地研究记录</strong><br>研究数据保存在本机，持仓由软件计算。支持标普 500 和纳斯达克 100，也可按代码查询美国、香港、沪深、伦敦和东京上市的股票及 ETF。AlphaLattice 不下单，研究结果不构成投资建议。</p>
 
 <p align="center"><strong>自定义因子与模型 · 异议及纠正记录 · 中英双语 · 开源</strong></p>
 
@@ -115,13 +115,13 @@ If the user asks you to install or use AlphaLattice, follow these steps in the f
 1. **Download.** You need [uv](https://docs.astral.sh/uv/getting-started/installation/). Run the command below in PowerShell or Bash. Repeat until it ends with `READY`. On macOS and Linux, use `curl` in place of `curl.exe`.
 
 ```text
-curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3.1/alphalattice-0.3.3.1-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3.1/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.3.1/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.3.1 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.3.1-py3-none-any.whl') else 'RUN IT AGAIN')"
+curl.exe -fL --retry 5 --retry-all-errors -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.4/alphalattice-0.3.4-py3-none-any.whl -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.4/alphalattice-runtime-requirements.txt -O https://github.com/xinglin-li/alphalattice/releases/download/v0.3.4/alphalattice-runtime-overrides.txt ; uvx --isolated --managed-python --python 3.14 --from alphalattice==0.3.4 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -c "import os; print('READY' if os.path.isfile('alphalattice-0.3.4-py3-none-any.whl') else 'RUN IT AGAIN')"
 ```
 
 2. **Set up only after `READY`.** Run the command below with `--host codex` or `--host claude-code` for your app. Setup preserves existing settings.
 
 ```text
-uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.3.1 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
+uvx --offline --isolated --managed-python --python 3.14 --from alphalattice==0.3.4 --with-requirements ./alphalattice-runtime-requirements.txt --overrides ./alphalattice-runtime-overrides.txt python -m alphalattice.interface.local_application.native_setup --project . configure --host codex
 ```
 
 3. **End your turn as soon as you see `LOCAL_DECLARATIONS_VALIDATED`**, regardless of any other steps offered. The guide, specialists and local server load only at session startup. Tell the user to open a new session in the same folder, trust the folder if prompted and paste their request there. Provide the request ready to paste, with their date and in their language. The report uses that language. For example, `Positions for December 22, 2026, reviewed.` or `给我 2026 年 12 月 22 日的持仓，要复核过的。`
@@ -332,11 +332,13 @@ Claude Code 和 Codex 桌面应用可在对话旁的内置浏览器中打开工�
 
 如需在 MLflow 或其他 OpenTelemetry 接收端查阅已完成研究的步骤，请在启动后台服务前设置 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`。导出字段及接收端配置见[隐私说明（英文）](docs/public-source/privacy.md#optional-trace-export)。
 
-## 0.3.3.1：现已提供
+## 0.3.4：现已提供
 
-**当前版本为 0.3.3.1。** 可用一行命令安装，在空文件夹直接发起个股公开行情查询，或让智能体查找有关产品的文档。一次请求可检验同一想法的最多 30 个版本。个股、行业、单日调整及最大回撤上限只需设定一次，之后适用于各策略的持仓调整。详见 [0.3.3.1 发行说明（英文）](docs/public-source/release-notes.md#0331)。
+**当前版本为 0.3.4。** 在新的空文件夹中提问，即可得到回答。账户对账单可以直接交给智能体，投资所得与转入的资金分开计算。
 
-自 0.2.13 或更高版本[升级（英文）](docs/public-source/upgrading.md#upgrade-to-0331)时，可继续使用既有数据与工作区。0.2.10 至 0.2.12 请[先升级到 0.2.13（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212)。若使用更早版本，请[新建文件夹（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210)，原工作区仍由原版本打开。
+在别处看到的策略，无论是文章、代码、持仓表还是收益曲线，都可以在扣除交易成本后检验。第一个策略之外，可以再启用一个；策略文件也可以指定受支持的港股名单。智能体还可以查询其他市场的报价，读取你自己的数据库，并在编写的 Python 脚本中使用完整的数据表。详见 [0.3.4 发行说明（英文）](docs/public-source/release-notes.md#034)。
+
+自 0.2.13 或更高版本[升级（英文）](docs/public-source/upgrading.md#upgrade-to-034)时，可继续使用既有数据与工作区。0.2.10 至 0.2.12 请[先升级到 0.2.13（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#upgrade-from-0212)。若使用更早版本，请[新建文件夹（英文）](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md#start-with-fresh-data-on-0210)，原工作区仍由原版本打开。
 
 ## 文档
 
@@ -358,7 +360,7 @@ Claude Code 和 Codex 桌面应用可在对话旁的内置浏览器中打开工�
 
 ## 路线图
 
-当前版本为 0.3.3.1。
+当前版本为 0.3.4。
 
 - **扩展市场覆盖。** 策略现已可持有受支持的港股名单。下一步完善港股研究的其余环节，再拓展至其他市场。
 - **提供收益归因。** 分析市场、行业和选股对收益的贡献，并识别策略何时开始偏离历史表现。
@@ -384,4 +386,4 @@ AlphaLattice 提供研究结果，不发出交易指令，亦不下单。历史�
 
 软件采用 [Apache-2.0](LICENSE) 许可。第三方材料见 [NOTICE](NOTICE)。数据和模型各自适用[独立条款（英文）](docs/public-source/third-party-and-data.md)，软件许可不授予数据使用权。
 
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-31 against 0.3.4 at develop `67cadf7ffa3573b6499ac9f213600e7abafdd6fe`

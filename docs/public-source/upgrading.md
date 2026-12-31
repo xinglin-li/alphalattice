@@ -1,9 +1,10 @@
 # Upgrading AlphaLattice
-Last checked: 2026-12-29 against 0.3.3.1 at develop `1a1e5d1908a8ce9a1dc996c268b393d81b5b76ff`
+Last checked: 2026-12-31 against 0.3.4 at develop `67cadf7ffa3573b6499ac9f213600e7abafdd6fe`
 
-## Upgrade to 0.3.3.1
+## Upgrade to 0.3.4
 
-0.3.3.1 opens the data and the workspace of 0.2.13 or any later release. Earlier
+0.3.4 opens the data and the workspace of 0.2.13 or any later release. We upgraded real
+workspaces of 0.2.15, 0.3.1 and 0.3.3.1, and every past figure we compared stayed the same. Earlier
 releases are in [Upgrading from earlier releases](https://github.com/xinglin-li/alphalattice/blob/v0.3.3/docs/public-source/upgrading.md). An existing workspace
 keeps the method it was made with, and its next daily update runs as before. The first daily update
 after an upgrade may need a one-time rebuild of derived work.
@@ -12,7 +13,7 @@ after an upgrade may need a one-time rebuild of derived work.
    the full path of your workspace and of your data folder.
 2. Stop the running AlphaLattice: press Ctrl+C in the terminal where `alphalattice serve` runs, or
    run `alphalattice --workspace "<workspace>" host stop`. Wait until it has stopped.
-3. Install 0.3.3.1 with the line for your system from the [install page](install.md#in-a-terminal).
+3. Install 0.3.4 with the line for your system from the [install page](install.md#in-a-terminal).
    It replaces the older tool. Your folders are not touched.
 4. Start your workspace again, from the folder that holds it. Keep the data folder you used before:
 
@@ -27,7 +28,8 @@ after an upgrade may need a one-time rebuild of derived work.
    and the Workbench asks you first. Its data upgrade page shows what moves, the backup it makes
    before that, and the time and the disk space it takes. Nothing changes until you press
    **Start data upgrade**. After the upgrade, an earlier release does not open this data. The backup
-   made before it stays on this computer. The workspace does nothing else until the upgrade has
+   made before it is marked to stay on this computer; where the mark fails, the upgrade's answer and
+   its page say so. The workspace does nothing else until the upgrade has
    finished.
 
 6. If your agent project was set up with `configure`, renew what it wrote there. The guides, the

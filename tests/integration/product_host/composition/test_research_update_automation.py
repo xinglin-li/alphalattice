@@ -1415,6 +1415,7 @@ READ_ONCE = {
     RUN: {"status": "ADMITTED", "task_id": str(DAY)},
 }
 NONE_RUNS = workspace(decision_updates=())
+MOVED = {"removals": ["NEB", "NTE"], "additions": []}
 """The schedule's strategy is installed, and none of the workspace's runs forward."""
 CHANGE_FIRST = {"failure_code": daily.INDEX_CHANGE_FIRST, "plan_hash": "e" * 64}
 
@@ -1697,7 +1698,7 @@ def test_one_question_takes_this_change_or_the_later_ones_too(
         data_update=SimpleNamespace(
             confirm=confirm,
             asks_index_change=lambda _: asks_index,
-            plan=lambda **_: {continuations: {"confirm": request}},
+            plan=lambda **_: {continuations: {"confirm": request}, "change": MOVED},
         ),
         dispatcher=SimpleNamespace(clock=lambda: hosts.now),
         workspace_session=SimpleNamespace(
@@ -1711,6 +1712,8 @@ def test_one_question_takes_this_change_or_the_later_ones_too(
     assert set(asks) == ({"confirm", "confirm_and_later"} if offered_both else {"confirm"})
     if offered_both:
         assert asks["confirm_and_later"] == asks["confirm"] | {"later_index_changes": True}
+        said = cast(str, offered["detail"])
+        assert all(one in said for one in (*MOVED["removals"], "none", "`confirm_and_later`"))
     answer = Request(
         operation="DATA_CHANGE_CONFIRM", update_plan_hash="f" * 64, later_index_changes=later
     )
