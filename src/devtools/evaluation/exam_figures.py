@@ -53,6 +53,22 @@ FIGURE = re.compile(
     rf"|(?P<word>[{CHINESE}二]|\b(?:{'|'.join(ENGLISH)})\b)(?P<worded>{COUNT})",
     re.I,
 )
+SAID_SO = (
+    (re.compile(r"(?<=\d)\s*(?:percentage\s+)?points?\b", re.I), " pp"),
+    (re.compile(r"\bfell\s+(?:the\s+)?least\b", re.I), "best fell"),
+    (re.compile(r"(跌|回落|回撤)[^\uff0c。,;\n]{0,4}最[少小]"), r"最好 \1"),
+)
+"""Ways to say a unit or a pick that the reader of figures does not know: a fall that is least."""
+GRADING = re.compile(r"评分要点|误差|允许|scoring|rounding|margin|\berrors?\b|allowed", re.I)
+"""A reference's words on how it is marked, which hold none of its figures."""
+ALLOWED = re.compile(r"(?:error of|允许(?:有)?)\s*(\d*\.?\d+)", re.I)
+LABEL = re.compile(r"(?m)^\W*(?:FY\s*)?(?:19|20)\d\d(?:-\d\d-\d\d)?\s*(?:[:\uff1a]|\s-\s)")
+"""A year or a day that names a reference's figure."""
+LETTER = re.compile(
+    r"(?:answer|option|choice|答案|选项?)\W{0,12}(?:is\W{0,6}|是\W{0,6})?([A-E])\b"
+    r"|^\W*([A-E])\W*$",
+    re.I | re.M,
+)
 CLAUSE = re.compile(r"[\uff0c;\uff1b。\uff01!?\uff1f]|,(?!\d)|\.(?=\s|$)")
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 Names = Mapping[str, Sequence[str]]
@@ -175,6 +191,61 @@ def said(answer: str, names: Names) -> list[Said]:
                 for (_, value, unit, fell), about in zip(figures, each, strict=True)
             )
     return found
+
+
+def first(answer: str, names: Names, unit: str, about: str | None = None) -> list[Said]:
+    """The figures in this unit that the answer gives up to the end of the first paragraph that
+    holds one: a figure told only further down may be one the answer sets aside, as another
+    tool's or another window's."""
+    for end in re.finditer(r"\n\s*\n|\Z", answer):
+        found = [one for one in said(answer[: end.start()], names) if one.unit == unit]
+        if found := [one for one in found if about is None or one.about == about]:
+            return found
+    return []
+
+
+def rounded(one: Said, name: str, value: float) -> bool:
+    """Whether a figure is the key's, rounded as it was said: 66% for 65.75%. Under ten a whole
+    number says too little to be one."""
+    near = [round(abs(value), digits) for digits in (0, 1, 2) if digits or abs(value) >= 10]
+    return one.value in near and holds(one, name, value, 0.5)
+
+
+def plainly(answer: str) -> str:
+    """The answer with those ways to say a thing put as this module reads it."""
+    for way, plain in SAID_SO:
+        answer = way.sub(plain, answer)
+    return answer
+
+
+def theirs(answer: str, key: str) -> str:
+    """Against another's reference: right where the answer holds each figure of it, to the last
+    digit it gives or as far as it allows. What is not found so may be said another way (another
+    unit, a rounder figure), so it is `unread` and never wrong."""
+    if re.fullmatch(r"[A-E]", key.strip()):
+        letters = {(a or b).upper() for a, b in LETTER.findall(answer)}
+        return "unread" if len(letters) != 1 else "right" if letters == {key.strip()} else "wrong"
+    lines = [line for line in LABEL.sub(" ", key).splitlines() if not GRADING.search(line)]
+    allowed = ALLOWED.search(key)
+    wanted = said("\n".join(lines), {})
+    if not wanted:
+        return "unread"
+    for one in wanted:
+        plain = f"{one.value:.10f}".rstrip("0").rstrip(".")
+        more = re.search(rf"{re.escape(plain)}(\d*)", "\n".join(lines))
+        digits = len(plain.partition(".")[2]) + (len(more[1]) if more and "." in plain else 0)
+        room = float(allowed[1]) if allowed else 10.0**-digits
+        held = first(answer, {}, one.unit)
+        if not any(abs(h.value - one.value) <= room + 1e-9 for h in held):
+            return "unread"
+    return "right"
+
+
+def given(whose: Sequence[Said], name: str, value: float, rule: Any) -> str:
+    """Whether one of these figures is the key's; none to be told apart is no wrong one."""
+    if any(holds(one, name, value, rule) or rounded(one, name, value) for one in whose):
+        return "right"
+    return "wrong" if whose else "unread"
 
 
 def _room(rule: Any, value: float) -> float:

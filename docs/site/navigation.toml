@@ -487,6 +487,12 @@ group = "methods"
 kind = "prose"
 
 [[pages]]
+path = "reference/data-source-details.md"
+group = "agents"
+kind = "prose"
+legacy = {en = "verification/data-source-details.md"}
+
+[[pages]]
 path = "reference/telemetry-configuration.md"
 group = "agents"
 kind = "prose"
@@ -562,6 +568,12 @@ path = "guide/handbook/telemetry.md"
 group = "agents"
 kind = "prose"
 legacy = {en = "telemetry.md"}
+
+[[pages]]
+path = "reference/telemetry.md"
+group = "agents"
+kind = "prose"
+legacy = {en = "verification/telemetry.md"}
 
 [[pages]]
 path = "guide/handbook/release-notes.md"

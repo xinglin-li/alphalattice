@@ -2024,12 +2024,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.update and not args.staged:
         parser.error("--update requires --staged")
     if args.write_data_places:
-        guide = args.root / "docs/public-source/data-and-care.md"
+        guide = args.root / "docs/public-source/design-principles.md"
         beginning = "<!-- data-places:start -->\n"
         ending = "\n<!-- data-places:end -->"
         before, marker, rest = guide.read_text("utf-8").partition(beginning)
         if not marker or ending not in rest:
-            parser.error("data-and-care.md needs its data-places markers")
+            parser.error("design-principles.md needs its data-places markers")
         content = data_places_table(read_places(args.root))
         guide.write_text(before + marker + content + ending + rest.split(ending, 1)[1], "utf-8")
         return 0

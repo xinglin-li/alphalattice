@@ -56,6 +56,8 @@
     "docs/site/prose/zh/guide/handbook/privacy.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/public-source/verification/telemetry-configuration.md": "The telemetry configuration and network permissions reference, indexed by documentation search.",
     "docs/site/prose/zh/reference/telemetry-configuration.md": "The telemetry configuration and network permissions reference, indexed by documentation search.",
+    "docs/public-source/verification/data-source-details.md": "The data source and installation reference, indexed by documentation search.",
+    "docs/site/prose/zh/reference/data-source-details.md": "The data source and installation reference, indexed by documentation search.",
     "docs/public-source/temporal-statements.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/guide/handbook/temporal-statements.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/public-source/third-party-and-data.md": "A page of the documentation, whose sections `search_docs` reads.",

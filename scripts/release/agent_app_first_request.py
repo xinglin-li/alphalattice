@@ -25,14 +25,40 @@ VERSION = "2.6.7"
 FIVE = {"look", "compare", "relate", "foretell", "search_docs"}
 QUESTION = "Reply with one short sentence."
 GUIDE = ROOT / "AGENTS.md"
+APP_PROFILES = ROOT / "src/alphalattice/control/product_host/plugins/agent_apps"
+APP_BUILDS = ROOT / "docs/site/agent-apps.json"
 WHERE_TO_ASK = "What you do not know of AlphaLattice, ask it:"
 TRACE = ROOT / "tests/_support/opencode_mcp_clock.py"
 
 
-def where_to_ask() -> str:
-    """The guide's paragraph that says where to ask, by its first words wherever it stands."""
+def guidance_paragraph() -> str:
+    """Find the complete place-to-ask paragraph wherever the guide puts it."""
     paragraphs = GUIDE.read_text(encoding="utf-8").split("\n\n")
-    return next(one for one in paragraphs if one.startswith(f"**{WHERE_TO_ASK}"))
+    (paragraph,) = [
+        " ".join(part.split()) for part in paragraphs if part.startswith(f"**{WHERE_TO_ASK}")
+    ]
+    return paragraph
+
+
+def declared_route(app: str) -> str:
+    """Read the native app or its launcher from the shipped declarations."""
+    path = APP_PROFILES / f"{app}.json"
+    if path.is_file():
+        row = json.loads(path.read_bytes())
+    else:
+        row = json.loads(APP_BUILDS.read_bytes())[app]
+    route: str = row["first_request"]["tools"]
+    return route
+
+
+def expects_product_tools(app: str, launch: str = "default", launched_app: str = "") -> bool:
+    """Decide tool presence for the route used by a particular recorded request."""
+    route = declared_route(app)
+    if route == "underlying" and launched_app:
+        route = declared_route(launched_app)
+    if route not in {"automatic", "absent", "release_boot", "explicit"}:
+        raise ValueError(f"agent_app.tools_unmeasured: {app} ({route})")
+    return route == "automatic" or route == launch
 
 
 @contextmanager
@@ -206,15 +232,22 @@ def record_opencode(
     record_property("opencode_tools_list_offset_ms", f"{offset_ms:.3f}")
     record_property("opencode_boot_discover_to_list_ms", f"{(list_at - discover_at) / 1e6:.3f}")
     assert offset_ms < 0, f"tools/list arrived {offset_ms:.3f} ms after the first agent request"
-    names = {tool["function"]["name"] for tool in agent.get("tools", [])}
-    assert {f"alphalattice_{name}" for name in FIVE} <= names
-    expected = where_to_ask()
+    names = {
+        name.removeprefix("alphalattice_")
+        for tool in agent.get("tools", [])
+        if (name := tool["function"]["name"]).startswith("alphalattice_")
+    }
+    if expects_product_tools("opencode", "release_boot"):
+        assert names >= FIVE, sorted(names)
+    else:
+        assert not names, sorted(names)
+    expected = guidance_paragraph()
     paragraphs = [
         " ".join(message["content"].split())
         for message in agent["messages"]
         if isinstance(message["content"], str)
     ]
-    assert any(" ".join(expected.split()) in paragraph for paragraph in paragraphs), (
+    assert any(expected in paragraph for paragraph in paragraphs), (
         "The full where-to-ask paragraph is missing from the first agent request."
     )
 
@@ -268,15 +301,16 @@ def offered_tools(body: dict[str, Any]) -> set[str]:
 
 def check_kit_requests(kit: Path) -> dict[str, list[str]]:
     """Verify the other native apps' first requests recorded for this kit."""
-    guide = " ".join(where_to_ask().split())
+    guide = guidance_paragraph()
     reports = {}
-    for route, mcp in (
-        ("codex", True),
-        ("orca-codex", True),
-        ("claude-code", False),
-        ("deepseek-harness", False),
-        ("deepseek-harness-mcp", True),
+    for route, app, launch, launched_app in (
+        ("codex", "codex", "default", ""),
+        ("orca-codex", "orca", "default", "codex"),
+        ("claude-code", "claude-code", "default", ""),
+        ("deepseek-harness", "deepseek-harness", "default", ""),
+        ("deepseek-harness-mcp", "deepseek-harness", "explicit", ""),
     ):
+        mcp = expects_product_tools(app, launch, launched_app)
         path = kit / "requests" / f"{route}.json"
         request = json.loads(path.read_bytes())
         messages = (request.get(field) for field in ("input", "instructions", "messages", "system"))

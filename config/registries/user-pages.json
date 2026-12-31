@@ -55,65 +55,6 @@
     "uvx --offline --isolated --managed-python --pyth #01d45a95": 1
    }
   },
-  "docs/public-source/agent-apps.md": {
-   "code": {
-    "\"follow\": \"on My Agent, run this command in the  #7a77497d": 1
-   },
-   "name": {
-    "agent_apps": 2,
-    "background_notice": 1,
-    "base_url": 1,
-    "block_until_ms": 1,
-    "cached_input_in_total": 1,
-    "continue_here": 1,
-    "default_home": 1,
-    "display_message": 1,
-    "exporter_fields": 1,
-    "first_use_launch_message": 1,
-    "first_use_message": 1,
-    "helper_sessions": 1,
-    "home_variable": 1,
-    "host_id": 1,
-    "left_out": 1,
-    "local_settings": 1,
-    "mcp_client_prefixes": 1,
-    "mcp_session_tools": 1,
-    "native_answers": 1,
-    "noninteractive_mcp_hints": 1,
-    "producer_aliases": 1,
-    "producer_id": 1,
-    "product_host": 1,
-    "question_form": 1,
-    "queue_reach": 1,
-    "role_effort": 2,
-    "role_form": 1,
-    "role_model": 2,
-    "role_suffix": 1,
-    "role_tools": 2,
-    "role_withheld": 1,
-    "session_directory": 1,
-    "session_variable": 1,
-    "skip_unobserved_goal_usage": 1,
-    "start_member": 3,
-    "streams_shell_output": 1,
-    "supports_wake": 2,
-    "terminal_command": 1,
-    "track_session_requests": 2,
-    "usage_channel": 1,
-    "usage_completion_events": 1,
-    "usage_notice_form": 1,
-    "usage_request_events": 1,
-    "wake_transport": 2,
-    "where_the_file_is_silent": 1,
-    "windows_loopback_failure": 1,
-    "windows_server_start": 1,
-    "windows_shell_precedence": 1,
-    "workspace_binding": 1
-   },
-   "wall": {
-    "It prints an address on this computer. Give the  #b55fd785": 1
-   }
-  },
   "docs/public-source/agents.md": {
    "name": {
     "serve_workspace": 1
@@ -165,92 +106,6 @@
     "topic_coverage": 1,
     "total_return": 2,
     "tried_before": 2
-   }
-  },
-  "docs/public-source/data-and-care.md": {
-   "inside": {
-    "admission": 3,
-    "digest": 6,
-    "hash": 7,
-    "lifecycle": 1,
-    "manifest": 9,
-    "receipt": 6,
-    "snapshot": 1
-   },
-   "name": {
-    "accepted_values": 1,
-    "adjusted_close": 1,
-    "alternative_evidence": 1,
-    "array_collected": 1,
-    "array_missing": 1,
-    "array_profile_mismatch": 1,
-    "array_tampered": 1,
-    "artifact_held_collected": 1,
-    "asked_prices": 1,
-    "capital_gain": 1,
-    "carried_version_conflict": 1,
-    "cash_dividend": 1,
-    "columns_left_out": 1,
-    "copy_of_an_open_workspace": 1,
-    "data_layer": 10,
-    "data_root_conflict": 1,
-    "data_root_missing": 1,
-    "feature_closure": 1,
-    "host_running": 1,
-    "kept_arrays": 1,
-    "left_out": 1,
-    "log_unavailable": 1,
-    "machine_backups": 1,
-    "missing_files": 1,
-    "not_null": 1,
-    "own_files": 1,
-    "past_members": 1,
-    "record_holds": 2,
-    "research_workspace": 4,
-    "restored_tasks_missing": 1,
-    "retrieval_models": 1,
-    "root_unpinned": 1,
-    "root_unresolvable": 1,
-    "run_sector_research_development": 1,
-    "schema_mismatch": 1,
-    "sector_map_capture_failed": 1,
-    "session_date": 1,
-    "source_freshness": 1,
-    "split_ratio": 1,
-    "strategy_tables": 1,
-    "terminal_command": 1,
-    "training_sets_proved_by_their_fit": 1,
-    "workspace_backup": 1,
-    "world_body_missing": 1
-   },
-   "wall": {
-    "A copied workspace folder still names the origin #3db1ae35": 1,
-    "A doubtful price leaves out its own company, and #44811853": 1,
-    "A model's training set is released once its fit  #6d76ba15": 1,
-    "A workspace's acquired evidence documents enter  #5e858217": 1,
-    "A workspace's market data enters the data root's #2c7cc047": 1,
-    "Execution outcomes are kept in the machine's dat #c2d73481": 1,
-    "For a prepared workspace, put recorded bars in i #b8d1dd07": 1,
-    "From 0.3.1 on, a backup also holds the installed #f5463458": 1,
-    "From 0.3.1 on, a backup also holds your own stra #47c37ee1": 1,
-    "From 0.3.3 on, a backup also holds the tables yo #ee888b2c": 1,
-    "From 0.3.4 on, factor values stand in the machin #0c896570": 1,
-    "Issue records show evidence, permitted choices a #f6fba7b1": 1,
-    "Maintenance follows exchange sessions and settle #d54effad": 1,
-    "On Windows, the default root is `%LOCALAPPDATA%/ #ceae4712": 1,
-    "Online backup copies the log, then the catalog,  #8c95cb6b": 1,
-    "Rebuildable caches live outside every workspace  #1cede0b3": 1,
-    "Research inputs, the market database and Panel f #09e2ce09": 1,
-    "Restore targets a new or empty directory and can #1a66499c": 1,
-    "Starting in AlphaLattice 0.3.1, a backup also ho #025cf172": 1,
-    "Tasks are written to the log in the workspace's  #63478365": 1,
-    "The Data page in Workbench says how many trading #582a7845": 1,
-    "The Host periodically rechecks the file digests  #ed24b5b9": 1,
-    "The Strategy Lab's numerical lanes are kept once #34466498": 1,
-    "The restore receipt identifies the generation an #51b43574": 1,
-    "To use a collected body again, produce it again  #4ddff9b1": 1,
-    "When a workspace's folder is gone, the Host reco #e8aa47fb": 1,
-    "`storage show` describes workspace storage. `tas #c3cfcbb7": 1
    }
   },
   "docs/public-source/examples/0.2.13/codex-luna/positions-2026-12-08.md": {
@@ -332,43 +187,6 @@
     "uv run python docs/public-source/verification/zi #9e36a521": 1
    }
   },
-  "docs/public-source/telemetry.md": {
-   "inside": {
-    "lifecycle": 1
-   },
-   "name": {
-    "actor_id": 1,
-    "actor_kind": 1,
-    "agent_app": 1,
-    "call_inputs": 1,
-    "call_parent": 1,
-    "call_started_us": 1,
-    "event_kind": 2,
-    "execute_tool": 1,
-    "exit_code": 1,
-    "failure_code": 2,
-    "gen_ai": 10,
-    "goal_id": 2,
-    "invoke_agent": 1,
-    "selection_id": 2,
-    "subject_id": 1,
-    "subject_kind": 1,
-    "trial_id": 2,
-    "workspace_id": 1
-   }
-  },
-  "docs/public-source/third-party-and-data.md": {
-   "inside": {
-    "admission": 1,
-    "hash": 2
-   },
-   "name": {
-    "get_info": 1
-   },
-   "wall": {
-    "A company that moves under a new parent or to an #ddeb5d2e": 1
-   }
-  },
   "docs/site/prose/en/examples/momentum-trials.md": {
    "code": {
     "Among large US companies, does buying only the p #1915b05e": 1
@@ -387,62 +205,6 @@
   "docs/site/prose/en/research/strategy.md": {
    "code": {
     "Does buying the 20 stocks that rose most over th #006ebce6": 1
-   }
-  },
-  "docs/site/prose/zh/guide/handbook/agent-apps.md": {
-   "code": {
-    "\"follow\": \"on My Agent, run this command in the  #7a77497d": 1
-   },
-   "name": {
-    "agent_apps": 2,
-    "background_notice": 1,
-    "base_url": 1,
-    "block_until_ms": 1,
-    "cached_input_in_total": 1,
-    "continue_here": 1,
-    "default_home": 1,
-    "display_message": 1,
-    "exporter_fields": 1,
-    "first_use_launch_message": 1,
-    "first_use_message": 1,
-    "helper_sessions": 1,
-    "home_variable": 1,
-    "host_id": 1,
-    "left_out": 1,
-    "local_settings": 1,
-    "mcp_client_prefixes": 1,
-    "mcp_session_tools": 1,
-    "native_answers": 1,
-    "noninteractive_mcp_hints": 1,
-    "producer_aliases": 1,
-    "producer_id": 1,
-    "product_host": 1,
-    "question_form": 1,
-    "queue_reach": 1,
-    "role_effort": 2,
-    "role_form": 1,
-    "role_model": 2,
-    "role_suffix": 1,
-    "role_tools": 2,
-    "role_withheld": 1,
-    "session_directory": 1,
-    "session_variable": 1,
-    "skip_unobserved_goal_usage": 1,
-    "start_member": 3,
-    "streams_shell_output": 1,
-    "supports_wake": 2,
-    "terminal_command": 1,
-    "track_session_requests": 2,
-    "usage_channel": 1,
-    "usage_completion_events": 1,
-    "usage_notice_form": 1,
-    "usage_request_events": 1,
-    "wake_transport": 2,
-    "where_the_file_is_silent": 1,
-    "windows_loopback_failure": 1,
-    "windows_server_start": 1,
-    "windows_shell_precedence": 1,
-    "workspace_binding": 1
    }
   },
   "docs/site/prose/zh/guide/handbook/agents.md": {
@@ -467,61 +229,6 @@
    },
    "wall": {
     "`--basis`、`--chance`、`--change`、`--changed-from` #47c3c622": 1
-   }
-  },
-  "docs/site/prose/zh/guide/handbook/data-and-care.md": {
-   "inside": {
-    "回执": 6,
-    "快照": 1
-   },
-   "name": {
-    "accepted_values": 1,
-    "adjusted_close": 1,
-    "alternative_evidence": 1,
-    "array_collected": 1,
-    "array_missing": 1,
-    "array_profile_mismatch": 1,
-    "array_tampered": 1,
-    "artifact_held_collected": 1,
-    "asked_prices": 1,
-    "capital_gain": 1,
-    "carried_version_conflict": 1,
-    "cash_dividend": 1,
-    "columns_left_out": 1,
-    "copy_of_an_open_workspace": 1,
-    "data_layer": 10,
-    "data_root_conflict": 1,
-    "data_root_missing": 1,
-    "feature_closure": 1,
-    "host_running": 1,
-    "kept_arrays": 1,
-    "left_out": 1,
-    "log_unavailable": 1,
-    "machine_backups": 1,
-    "missing_files": 1,
-    "not_null": 1,
-    "own_files": 1,
-    "past_members": 1,
-    "record_holds": 2,
-    "research_workspace": 4,
-    "restored_tasks_missing": 1,
-    "retrieval_models": 1,
-    "root_unpinned": 1,
-    "root_unresolvable": 1,
-    "run_sector_research_development": 1,
-    "schema_mismatch": 1,
-    "sector_map_capture_failed": 1,
-    "session_date": 1,
-    "source_freshness": 1,
-    "split_ratio": 1,
-    "strategy_tables": 1,
-    "terminal_command": 1,
-    "training_sets_proved_by_their_fit": 1,
-    "workspace_backup": 1,
-    "world_body_missing": 1
-   },
-   "wall": {
-    "**因子值。** 从 0.3.4 起，因子值存放在本机的数据根目录，各工作区共用一份；某个工作区 #003062e4": 1
    }
   },
   "docs/site/prose/zh/guide/handbook/extending.md": {
@@ -576,33 +283,6 @@
    "wall": {
     "`--vary` 接受文件顶部的一行，以及要在其中尝试的值。每种组合都写成 `strategie #50909164": 1,
     "它没有比较的内容，会注明：对于由备份带到本机的结论，它列出结论词本身，因为检验时尝试过多少文件在 #b9f26691": 1
-   }
-  },
-  "docs/site/prose/zh/guide/handbook/telemetry.md": {
-   "name": {
-    "actor_id": 1,
-    "actor_kind": 1,
-    "agent_app": 1,
-    "call_inputs": 1,
-    "call_parent": 1,
-    "call_started_us": 1,
-    "event_kind": 2,
-    "execute_tool": 1,
-    "exit_code": 1,
-    "failure_code": 2,
-    "gen_ai": 10,
-    "goal_id": 2,
-    "invoke_agent": 1,
-    "selection_id": 2,
-    "subject_id": 1,
-    "subject_kind": 1,
-    "trial_id": 2,
-    "workspace_id": 1
-   }
-  },
-  "docs/site/prose/zh/guide/handbook/third-party-and-data.md": {
-   "name": {
-    "get_info": 1
    }
   },
   "docs/site/prose/zh/record/lessons.md": {

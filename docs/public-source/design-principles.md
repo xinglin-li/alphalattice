@@ -224,3 +224,15 @@ A proposal changes nothing on its own. It passes the same checks as any change, 
 The maintainer's experience building AlphaLattice with agents is that how history is recorded decides how fast the system improves. Development follows the same loop: a defect that escapes review is recorded against the change that introduced it, and a review finding against the question that should have caught it. The record gives the next agent a cause to investigate and a check to improve.
 
 the maintainer
+
+## Where research data are stored
+
+<!-- data-places:start -->
+| Place | What it holds |
+|---|---|
+| Machine data root | The event log, DuckLake tables and files named by content |
+| Workspace database | Tables the workspace still writes locally |
+| Workspace folder | Local records and your strategies, models and outputs |
+| Separate folders in the data root | The libraries a source of your own installed |
+| Cache folder, outside the data root | Rebuildable caches |
+<!-- data-places:end -->

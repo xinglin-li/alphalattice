@@ -846,7 +846,7 @@ def test_a_misspelt_path_is_judged_by_its_own_project_from_wherever_it_is_asked(
 
 STEP = "agents/open-the-workspace#start-the-host-and-keep-it"
 HOW = page_sections("agents")[STEP].words
-COST = section_at("guide/handbook/third-party-and-data#cost-and-scope", "en")
+COST = section_at("reference/data-source-details#cost-and-scope", "en")
 THREE = [("command", name) for name in ("strategy judge", "data ask", "backup run")]
 
 

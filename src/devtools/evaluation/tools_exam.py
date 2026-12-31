@@ -163,6 +163,79 @@ def _said(rows: Iterable[Mapping[str, Any]]) -> str:
     return last
 
 
+# ---- where the agent looked, and what its readers are shown ----
+
+
+# A backslash before n, r or t is an escape in a script's text, and no folder of a drive.
+ABSOLUTE = re.compile(
+    r"(?<![\w/])(?:[A-Za-z]:(?:/|\\+(?![nrt]))(?=[\w.~-])|/(?:home|Users|mnt)/)[^\s\"'<>|;,)]*"
+)
+SCRATCH = re.compile(r"/appdata/local/temp(/|$)")
+"""The system's own folder for what is thrown away."""
+EXAMS = re.compile(r"agent-eval[\\/]+scenarios|exam-pool", re.I)
+
+
+def _texts(value: Any) -> Iterable[str]:
+    """Every text a tool was called with, as it was sent."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, Mapping):
+        for one in value.values():
+            yield from _texts(one)
+    elif isinstance(value, Sequence):
+        for one in value:
+            yield from _texts(one)
+
+
+def _anywhere(home: str) -> re.Pattern[str]:
+    """This folder and what is in it, however a shell or a script writes its path."""
+    parts = [re.escape(part).replace(r"\ ", r"\\?\ ") for part in re.split(r"[\\/]+", home) if part]
+    return re.compile(r"[\\/]+".join(parts) + r"[^\s\"'<>|;,)]*", re.I)
+
+
+def strayed(steps: Sequence[Step], places: Sequence[str]) -> list[str]:
+    """What the agent named outside the folders it was given: another's files, or the exam's. A
+    program it ran is none, nor the system's scratch, nor what its app keeps for the folder,
+    under that folder's name."""
+    homes = [_anywhere(place) for place in places if place]
+    kept = [re.sub(r"[^a-z0-9]", "-", place.lower().rstrip("\\/")) for place in places if place]
+    found = set()
+    for step in steps:
+        for text in _texts(step.arguments):
+            if EXAMS.search(text):
+                found.add("the exam's own files")
+            for home in homes:
+                text = home.sub(" ", text)
+            for path in ABSOLUTE.findall(text) if homes else ():
+                named = re.sub(r"[\\/]+", "/", path).lower().rstrip("/")
+                own = any(name in named for name in kept) or SCRATCH.search(named)
+                if not own and not named.endswith(".exe"):
+                    found.add("/".join(named.split("/")[:4]))
+    return sorted(found)
+
+
+def _unread(error: OSError) -> None:
+    raise error
+
+
+def shown(sentence: str, points: Sequence[str], sitting: Sitting, end: Path) -> str:
+    """What a reader judges a sitting by: every answer of its talk, its steps, and the first files
+    it left, each cut short."""
+    asked = "\n".join(f"{at}. {say}" for at, say in enumerate(points, 1))
+    steps = "\n".join(
+        f"- {step.tool} {json.dumps(step.arguments, ensure_ascii=False)[:300]}"
+        for step in sitting.steps[:60]
+    )
+    said = "\n\n".join(f"ANSWER\n{one}" for one in sitting.answers or (sitting.answer,))
+    found = end.walk(on_error=_unread) if end.is_dir() else ()
+    files = sorted(folder / name for folder, _, names in found for name in names)[:3]
+    left = "\n\n".join(
+        f"FILE {path.name}\n{path.read_text(encoding='utf-8', errors='replace')[:2500]}"
+        for path in files
+    )
+    return f"QUESTION\n{sentence}\n\nPOINTS\n{asked}\n\nSTEPS\n{steps}\n\n{said}\n\n{left}"
+
+
 def sitting_folder(run: Path, host: str, question: str) -> Path:
     """The one place this run keeps a question's sitting with a host: it is asked there or never."""
     return run / "sittings" / host / question

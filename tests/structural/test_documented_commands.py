@@ -1166,7 +1166,7 @@ def test_the_telemetry_page_says_what_its_source_says() -> None:
     one side alone is told here. Upstream's spans are no sentence of ours."""
     root = SCRIPT.parents[1]
     source = yaml.safe_load((root / "config/telemetry/signals.yaml").read_text(encoding="utf-8"))
-    page = (root / "docs/public-source/telemetry.md").read_text(encoding="utf-8")
+    page = (root / "docs/public-source/verification/telemetry.md").read_text(encoding="utf-8")
     said = re.findall(r"^\| `([^`]+)` \| [^|]+ \| (.+) \|$", page, re.MULTILINE)
 
     ours = {one["key"]: one["brief"] for one in source["attributes"]}

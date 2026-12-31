@@ -55,43 +55,52 @@
         "serve_workspace",
         "wait_task",
         "workspace_show"
-      ]
+      ],
+      "launched_app": "codex"
     }
   },
   "alternative_tools": {
-    "opencode_release_boot": [
-      "bundle_submit",
-      "committee_submit",
-      "compare",
-      "data_ask",
-      "foretell",
-      "goal_show",
-      "look",
-      "lookup",
-      "read",
-      "relate",
-      "research_update_show",
-      "run",
-      "serve_workspace",
-      "wait_task",
-      "workspace_show"
-    ],
-    "deepseek_harness_with_patch": [
-      "bundle_submit",
-      "committee_submit",
-      "compare",
-      "data_ask",
-      "foretell",
-      "goal_show",
-      "look",
-      "lookup",
-      "read",
-      "relate",
-      "research_update_show",
-      "run",
-      "serve_workspace",
-      "wait_task",
-      "workspace_show"
-    ]
+    "opencode_release_boot": {
+      "app": "opencode",
+      "launch": "release_boot",
+      "tools": [
+        "bundle_submit",
+        "committee_submit",
+        "compare",
+        "data_ask",
+        "foretell",
+        "goal_show",
+        "look",
+        "lookup",
+        "read",
+        "relate",
+        "research_update_show",
+        "run",
+        "serve_workspace",
+        "wait_task",
+        "workspace_show"
+      ]
+    },
+    "deepseek_harness_with_patch": {
+      "app": "deepseek-harness",
+      "launch": "explicit",
+      "tools": [
+        "bundle_submit",
+        "committee_submit",
+        "compare",
+        "data_ask",
+        "foretell",
+        "goal_show",
+        "look",
+        "lookup",
+        "read",
+        "relate",
+        "research_update_show",
+        "run",
+        "serve_workspace",
+        "wait_task",
+        "workspace_show"
+      ]
+    }
   }
 }

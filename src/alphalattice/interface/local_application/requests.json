@@ -5489,27 +5489,32 @@
     "Which bugs were fixed?",
     "What are the latest changes and new features?"
    ],
-   "guide/handbook/data-and-care#where-data-live": [
+   "guide/handbook/data-and-care#where-is-my-data-stored": [
     "Where are my files stored?",
     "In which folder is the data kept?",
     "Where does it save files?"
    ],
-   "guide/handbook/data-and-care#backup-and-restore": [
+   "guide/handbook/data-and-care#how-do-i-back-up-my-workspace": [
     "How do I back up my work?",
-    "How do I move to another computer?",
-    "How do I restore a backup on a new machine?",
     "What does a backup contain?",
-    "Move everything to a new laptop or PC.",
     "Is there a backup, and how do I make one?"
    ],
-   "guide/handbook/data-and-care#storage": [
+   "guide/handbook/data-and-care#how-do-i-restore-my-work": [
+    "How do I restore a backup on a new machine?"
+   ],
+   "guide/handbook/data-and-care#can-i-move-my-data-to-another-disk-or-use-two-computers": [
+    "How do I move to another computer?",
+    "Move everything to a new laptop or PC.",
+    "Can I move my data to another disk or use it from two computers?"
+   ],
+   "guide/handbook/data-and-care#what-can-i-clear-when-disk-space-is-low": [
     "How much disk space does it use?",
     "It takes too much space, how do I clean it up?",
     "What can I delete safely?",
     "My disk is nearly full.",
     "Can I clear the cache or old files?"
    ],
-   "guide/handbook/data-and-care#updates-and-data-issues": [
+   "guide/handbook/data-and-care#how-current-is-my-data": [
     "How is the data updated and checked?",
     "What happens when the data has a problem?",
     "How do I get the newest prices?"
@@ -5520,7 +5525,8 @@
     "Does anything get uploaded or sent to a server?",
     "When does nothing go out?",
     "Is it private?",
-    "Does the company behind it see my usage?"
+    "Does the company behind it see my usage?",
+    "Does AlphaLattice send activity outside my computer?"
    ],
    "guide/handbook/privacy#what-leaves-my-computer-and-when": [
     "What leaves my computer?",
@@ -5572,32 +5578,32 @@
    "reference/telemetry-configuration#separate-launch-counter": [
     "What counts as a CLI launch?"
    ],
-   "guide/handbook/third-party-and-data": [
+   "guide/handbook/third-party-and-data#where-do-the-data-come-from": [
     "Where do the data come from?",
-    "What is the licence?",
-    "Is it open source?",
-    "What are the terms of the data sources?"
+    "What are the terms of the data sources?",
+    "Where do the company filings come from?"
    ],
-   "guide/handbook/third-party-and-data#yahoo-finance": [
+   "reference/data-source-details#yahoo-finance": [
     "Where do the prices come from?",
     "May I use the prices commercially?",
     "Are the prices from Yahoo reliable?",
     "What is the source of the stock prices?"
    ],
-   "guide/handbook/third-party-and-data#sec-edgar-filings": [
-    "Where do the company filings come from?"
-   ],
-   "guide/handbook/third-party-and-data#cost-and-scope": [
+   "reference/data-source-details#cost-and-scope": [
     "Is it free?",
     "How much does it cost?",
     "Do I have to pay for a data feed or a subscription?",
     "What is the price per month?",
     "Are SEC filings free, or do I have to buy them?"
    ],
-   "guide/handbook/agent-apps": [
-    "Can I use it with another agent app?",
-    "How do I add support for my own agent app?",
+   "guide/handbook/agent-apps#can-i-use-my-agent-app": [
+    "Can I use it with another agent app?"
+   ],
+   "guide/handbook/agent-apps#what-can-the-app-see-of-my-research": [
     "What does the agent app see of my research?"
+   ],
+   "guide/handbook/plugins#add-an-agent-app": [
+    "How do I add support for my own agent app?"
    ],
    "guide/handbook/extending#a-strategy-of-your-own": [
     "How do I write a strategy of my own?"
@@ -5673,9 +5679,8 @@
     "How do I change the language of the Workbench?",
     "Why is my report in English?"
    ],
-   "guide/handbook/third-party-and-data#commercial-use": [
+   "guide/handbook/third-party-and-data#may-a-business-use-it": [
     "May my company use it commercially?",
-    "What is the license?",
     "Can I sell something built on it?"
    ],
    "guide/handbook/research-flows#can-i-change-what-an-agent-is-told": [
@@ -5705,6 +5710,29 @@
    "help/when-it-stops#permission": [
     "Where do I answer its question, on the page or here?",
     "I answered twice, which one counts?"
+   ],
+   "guide/handbook/third-party-and-data#software-license": [
+    "What is the licence?",
+    "Is it open source?",
+    "What is the license?"
+   ],
+   "reference/data-source-details#market-history": [
+    "What does the Market History license allow?"
+   ],
+   "reference/data-source-details#wikipedia-membership": [
+    "What are the terms for Wikipedia index membership?"
+   ],
+   "reference/data-source-details#federal-reserve-h10": [
+    "Which Federal Reserve exchange rates does it use?"
+   ],
+   "reference/data-source-details#hong-kong-exchanges-and-clearing": [
+    "Where do Hong Kong stock board lot sizes come from?"
+   ],
+   "record/counts#usage": [
+    "How do I see model usage for my session?"
+   ],
+   "help/when-it-stops#report": [
+    "How do I get diagnostic information when a run stops?"
    ]
   },
   "zh": {
@@ -5877,28 +5905,33 @@
     "新版本有什么变化？",
     "这一版更新了什么？"
    ],
-   "guide/handbook/data-and-care#where-data-live": [
+   "guide/handbook/data-and-care#where-is-my-data-stored": [
     "文件存在哪个文件夹？",
     "数据放在什么位置？",
     "它把文件存哪儿了？"
    ],
-   "guide/handbook/data-and-care#backup-and-restore": [
+   "guide/handbook/data-and-care#how-do-i-back-up-my-workspace": [
     "怎么备份？",
-    "换电脑了怎么搬过去？",
-    "怎么在新电脑上恢复备份？",
     "备份里有什么？",
-    "备份哪些东西？",
-    "数据怎么迁移到另一台电脑？",
+    "备份哪些东西？"
+   ],
+   "guide/handbook/data-and-care#how-do-i-restore-my-work": [
+    "怎么在新电脑上恢复备份？",
     "重装系统后怎么恢复？"
    ],
-   "guide/handbook/data-and-care#storage": [
+   "guide/handbook/data-and-care#can-i-move-my-data-to-another-disk-or-use-two-computers": [
+    "换电脑了怎么搬过去？",
+    "数据怎么迁移到另一台电脑？",
+    "数据能否移到另一块磁盘，或在两台计算机上同时使用？"
+   ],
+   "guide/handbook/data-and-care#what-can-i-clear-when-disk-space-is-low": [
     "太占地方了，怎么清理？",
     "哪些东西可以放心删？",
     "磁盘快满了。",
     "缓存能删吗，删了会怎样？",
     "要多大的硬盘？"
    ],
-   "guide/handbook/data-and-care#updates-and-data-issues": [
+   "guide/handbook/data-and-care#how-current-is-my-data": [
     "数据怎么更新和检查？",
     "数据有问题时会怎样？",
     "价格数据怎么更新到最新？"
@@ -5909,7 +5942,8 @@
     "数据会不会传到外面、上传到服务器？",
     "什么时候什么都不会发出去？",
     "隐私安全吗？",
-    "你们收集使用数据吗？"
+    "你们收集使用数据吗？",
+    "AlphaLattice 会将活动记录发送到本机之外吗？"
    ],
    "guide/handbook/privacy#what-leaves-my-computer-and-when": [
     "哪些东西会离开我的电脑？",
@@ -5961,23 +5995,19 @@
    "reference/telemetry-configuration#separate-launch-counter": [
     "命令行启动计数会记录什么？"
    ],
-   "guide/handbook/third-party-and-data": [
+   "guide/handbook/third-party-and-data#where-do-the-data-come-from": [
     "数据是从哪里来的？",
-    "用的是什么许可证？",
-    "它是开源的吗？",
-    "数据来源有哪些使用条款？"
+    "数据来源有哪些使用条款？",
+    "公司公告是从哪里来的？"
    ],
-   "guide/handbook/third-party-and-data#yahoo-finance": [
+   "reference/data-source-details#yahoo-finance": [
     "股价是从哪里来的？",
     "这些行情可以商用吗？",
     "雅虎的行情靠谱吗？",
     "行情数据来自哪里？",
     "股价数据的来源是什么？"
    ],
-   "guide/handbook/third-party-and-data#sec-edgar-filings": [
-    "公司公告是从哪里来的？"
-   ],
-   "guide/handbook/third-party-and-data#cost-and-scope": [
+   "reference/data-source-details#cost-and-scope": [
     "要钱吗？",
     "收费吗，多少钱？",
     "是免费的吗？",
@@ -5986,10 +6016,14 @@
     "要花钱吗？",
     "财报数据要花钱买吗？"
    ],
-   "guide/handbook/agent-apps": [
-    "能接到别的智能体应用里用吗？",
-    "怎么让我自己的智能体应用支持它？",
+   "guide/handbook/agent-apps#can-i-use-my-agent-app": [
+    "能接到别的智能体应用里用吗？"
+   ],
+   "guide/handbook/agent-apps#what-can-the-app-see-of-my-research": [
     "智能体应用能看到我的研究数据吗？"
+   ],
+   "guide/handbook/plugins#add-an-agent-app": [
+    "怎么让我自己的智能体应用支持它？"
    ],
    "guide/handbook/extending#a-strategy-of-your-own": [
     "怎么写自己的策略？"
@@ -6097,6 +6131,28 @@
    "help/when-it-stops#permission": [
     "在网页上回答，还是在对话里回答？",
     "两边都回答了，以哪个为准？"
+   ],
+   "guide/handbook/third-party-and-data#software-license": [
+    "用的是什么许可证？",
+    "它是开源的吗？"
+   ],
+   "reference/data-source-details#market-history": [
+    "Market History 的行情能否再分发？"
+   ],
+   "reference/data-source-details#wikipedia-membership": [
+    "维基百科指数成分股适用哪些条款？"
+   ],
+   "reference/data-source-details#federal-reserve-h10": [
+    "使用美联储的哪些汇率？"
+   ],
+   "reference/data-source-details#hong-kong-exchanges-and-clearing": [
+    "港股的每手股数从哪里取得？"
+   ],
+   "record/counts#usage": [
+    "如何查看当前会话的用量？"
+   ],
+   "help/when-it-stops#report": [
+    "运行停止后，如何取得诊断信息？"
    ]
   }
  },

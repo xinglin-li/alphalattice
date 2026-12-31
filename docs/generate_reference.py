@@ -620,7 +620,7 @@ def data_sources(language: Language) -> tuple[dict[str, str], str]:
 
 
 def agent_app_status(language: Language) -> str:
-    """Build both app tables from the build targets and dated verification declarations."""
+    """Build the developer installation table from the dated verification declarations."""
     rows = json.loads((SITE / "agent-apps.json").read_bytes())
     if language == "en":
         header = "| App | Setup host | Verified use | Date |"
@@ -653,50 +653,56 @@ def agent_app_status(language: Language) -> str:
         result = ", ".join(levels[level] for level in verified["levels"]) if verified else unchecked
         date = verified["date"] if verified else "—"
         table.append(f"| {app['title']} | {host} | {result} | {date} |")
+    return "\n".join(table)
+
+
+def agent_app_first_request(language: Language) -> str:
+    """Show what the measured apps gave the model on the first request."""
+    rows = json.loads((SITE / "agent-apps.json").read_bytes())
     profiles = ROOT / "src/alphalattice/control/product_host/plugins/agent_apps"
-    first = [
-        (app["title"], json.loads((profiles / f"{key}.json").read_bytes()))
+    apps = [
+        (app["title"], json.loads((profiles / f"{key}.json").read_bytes())["first_request"])
         for key, app in rows.items()
         if (profiles / f"{key}.json").is_file()
     ]
-    first += [(app["title"], app) for app in rows.values() if "first_request" in app]
-    return "\n".join([*table, "", agent_app_first_request(language, first)])
-
-
-def agent_app_first_request(language: Language, apps: list[tuple[str, dict[str, Any]]]) -> str:
-    """Show the recorded first-request routes, including the app launch option when needed."""
+    apps.extend(
+        (app["title"], app["first_request"]) for app in rows.values() if "first_request" in app
+    )
     if language == "en":
-        section = "### First request after setup"
-        columns = ["App", "Version", "Where to ask", "MCP tools"]
+        columns = ["App", "First request"]
+        guide_label, tools_label = "Where to ask", "MCP tools"
         routes = {
             "automatic": "In the first request",
             "absent": "Absent from the recorded request",
-            "explicit": "From the project patch",
-            "release_boot": "From the release boot",
+            "explicit": "After the optional connection",
+            "release_boot": "Available on startup",
             "project": "From the project guide",
             "underlying": "From the app Orca launches",
             "unmeasured": "Unmeasured",
         }
     else:
-        section = "### 安装后的首个请求 {#first-request-after-setup}"
-        columns = ["应用", "版本", "查询指引", "MCP 工具"]
+        columns = ["应用", "首个请求"]
+        guide_label, tools_label = "查询指引", "MCP 工具"
         routes = {
             "automatic": "随首个请求提供",
             "absent": "录制的请求未包含",
-            "explicit": "从附加的项目配置载入",
-            "release_boot": "从发布启动程序提供",
+            "explicit": "完成可选连接后可用",
+            "release_boot": "启动时可用",
             "project": "从项目指南载入",
             "underlying": "由 Orca 启动的应用提供",
             "unmeasured": "未测量",
         }
-    rendered = []
-    for title, app in apps:
-        request = app["first_request"]
-        tools = routes[request["tools"]]
-        if app.get("patch") == "cordis" and (overlay := request.get("overlay")):
-            tools += f" ({chr(96)}dsh --patch {overlay}{chr(96)})"
-        rendered.append([title, request.get("version", "—"), routes[request["guidance"]], tools])
-    return section + "\n\n" + grid(columns, rendered)
+    return grid(
+        columns,
+        [
+            [
+                f"{title}<br>{request.get('version', '—')}",
+                f"**{guide_label}** {routes[request['guidance']]}<br>"
+                f"**{tools_label}** {routes[request['tools']]}",
+            ]
+            for title, request in apps
+        ],
+    )
 
 
 def reference_pages(layout: dict[str, Any], kind: str, known: set[str]) -> dict[str, str]:
@@ -990,6 +996,10 @@ def prepare(
                 metadata, content = manuscript(page, language, routes)
             if "<!-- agent-app-status -->" in content:
                 content = content.replace("<!-- agent-app-status -->", agent_app_status(language))
+            if "<!-- agent-first-request -->" in content:
+                content = content.replace(
+                    "<!-- agent-first-request -->", agent_app_first_request(language)
+                )
             if "<!-- script-libraries -->" in content:
                 catalog = ROOT / "src/alphalattice/foundation/resources/script-libraries.json"
                 libraries = json.loads(catalog.read_bytes())

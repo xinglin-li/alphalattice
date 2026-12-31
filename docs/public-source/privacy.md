@@ -18,15 +18,17 @@ AlphaLattice sends nothing to a data source when the answer has current local da
 | --- | --- | --- | --- |
 | Questions<br>and context | App model | With each chat | App settings |
 | Public data<br>requests | [Data sources](third-party-and-data.md) | Named query<br>or consent | Network off |
-| Program files | alphalattice.dev<br>GitHub<br>PyPI<br>astral.sh (uv) | Install or upgrade | Stop the install |
-| Model files | Hugging Face | After first-use consent | Network off before download |
-| Traces<br>and metrics | Your receiver | If set up | Clear endpoints<br>and restart |
+| Program files | [Install sources](#connection-host-names) | Install or upgrade | Stop install |
+| Model files | Hugging Face | First use<br>after consent | Network off<br>before start |
+| Traces<br>and metrics | Your receiver | If set up | Clear<br>endpoints<br>and restart |
+
+<a id="connection-host-names"></a>
 
 <details>
 <summary>Host names</summary>
 
 - Data sources. Yahoo Finance uses finance.yahoo.com, query1.finance.yahoo.com, query2.finance.yahoo.com, fc.yahoo.com, guce.yahoo.com and consent.yahoo.com. Market History uses getmarkethistory.com. Wikipedia uses en.wikipedia.org. SEC EDGAR uses www.sec.gov, data.sec.gov and efts.sec.gov. Hong Kong Exchanges and Clearing uses www.hkex.com.hk. Federal Reserve H.10 exchange rates use www.federalreserve.gov.
-- Program files. The release and package addresses are github.com and pypi.org. The installer points to docs.astral.sh for uv help.
+- Program files. alphalattice.dev serves the installer. GitHub (github.com) and PyPI (pypi.org) serve the release and packages. The installer uses astral.sh to fetch uv when it is absent and points to docs.astral.sh for help.
 - Model files. Hugging Face uses huggingface.co and file delivery under hf.co.
 
 </details>

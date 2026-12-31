@@ -18,15 +18,17 @@ AlphaLattice 不向开发者发送任何内容。工作区、行情、研究记�
 | --- | --- | --- | --- |
 | 提问与所读取的资料 | 智能体应用的模型 | 对话时 | 应用设置 |
 | 公开数据请求 | [数据源](third-party-and-data.md) | 点名或授权后 | 关闭联网 |
-| 程序文件下载 | alphalattice.dev<br>GitHub<br>PyPI<br>astral.sh（uv） | 安装或升级时 | 停止安装或升级 |
+| 程序文件下载 | [安装来源](#connection-host-names) | 安装或升级时 | 停止安装或升级 |
 | 模型文件下载 | Hugging Face | 首次使用授权后 | 下载前关闭联网 |
 | 追踪数据与指标 | 配置的接收端 | 配置导出后 | 移除端点并重启 |
+
+<a id="connection-host-names"></a>
 
 <details>
 <summary>主机名称</summary>
 
 - 数据源。Yahoo Finance 使用 finance.yahoo.com、query1.finance.yahoo.com、query2.finance.yahoo.com、fc.yahoo.com、guce.yahoo.com 和 consent.yahoo.com。Market History 使用 getmarkethistory.com。维基百科使用 en.wikipedia.org。SEC EDGAR 使用 www.sec.gov、data.sec.gov 和 efts.sec.gov。香港交易所使用 www.hkex.com.hk。美联储 H.10 汇率使用 www.federalreserve.gov。
-- 程序文件。发行及软件包地址为 github.com 和 pypi.org。安装程序提供 docs.astral.sh 上的 uv 帮助。
+- 程序文件。alphalattice.dev 提供安装程序。GitHub（github.com）和 PyPI（pypi.org）提供发行文件与软件包。系统尚未安装 uv 时，安装程序从 astral.sh 获取 uv，并提供 docs.astral.sh 上的帮助。
 - 模型文件。Hugging Face 使用 huggingface.co，并通过 hf.co 域名下的主机分发文件。
 
 </details>
