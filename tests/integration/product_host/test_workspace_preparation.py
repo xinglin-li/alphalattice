@@ -1149,6 +1149,9 @@ def test_listing_activity_is_bound_bounded_and_optional(
 
         # Completed stage activity remains history, with each transition's origin and cause.
         after = app.readback()
+        assert seen[("FAIL",)]["left_out"] is None, "the list is not made yet"
+        (said,) = after["left_out"]
+        assert (said["symbols"], said["message"]) == (["FAIL"], "data.left_out.not_in_list")
         # The stage's per-chunk progress record carries its measured hydration rate.
         assert rates and rates[-1]["listings"] == 3 and rates[-1]["seconds"] >= 0
         # The preview after the stage: every loaded listing's recent moves; reading it writes

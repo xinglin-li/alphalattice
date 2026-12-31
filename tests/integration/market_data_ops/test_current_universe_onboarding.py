@@ -32,6 +32,7 @@ from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import 
 )
 from alphalattice.foundation.market_data_ops.sources.contracts import ProviderAdjustedClosePoint
 from alphalattice.foundation.market_data_ops.sources.providers import (
+    NO_SUCH,
     HydrationEvidence,
     ProviderFetchError,
 )
@@ -234,7 +235,7 @@ class FixtureProvider:
         self.daily_calls[symbol] = self.daily_calls.get(symbol, 0) + 1
         if symbol == "FAIL":
             raise ProviderFetchError(
-                "data.provider_fetch_failed", "fixture failure", retryable=False
+                "data.provider_fetch_failed", "no such symbol", retryable=False, answer=NO_SUCH
             )
         selected = tuple(session for session in self.sessions if start <= session <= end)
         if symbol == "BAD":
@@ -534,7 +535,7 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         "maximum_consecutive_gap_exceeds_20:60",
         "missing_ratio_exceeds_0.02:60/2513",
     }
-    assert announced[0].failure_code == "data.provider_fetch_failed"
+    assert announced[0].failure_code == "data.empty_payload", "the source has no such symbol"
     assert {v.run_start_state for v in announced} == {"PENDING"}
     assert resumed.research_manifest is not None
     assert tuple(item.symbol for item in resumed.research_manifest.listings) == ("AAPL", "MSFT")
@@ -569,7 +570,7 @@ def test_full_onboarding_resumes_without_refetching_and_freezes_quality_manifest
         "RAW_FAILED": 1,
     }
     failure_reasons = disclosure["failure_reason_counts"]
-    assert failure_reasons["data.provider_fetch_failed"] == 1
+    assert failure_reasons["data.empty_payload"] == 1
     assert failure_reasons["maximum_consecutive_gap_exceeds_20:60"] == 1
     assert failure_reasons["missing_ratio_exceeds_0.02:60/2513"] == 1
     # Staging ends in one step: a published unit's stage goes with its publish, and a refused
@@ -1815,7 +1816,9 @@ def test_history_download_streams_with_a_bounded_provider_width(
                     self.hydration_calls[symbol] = self.hydration_calls.get(symbol, 0) + 1
                 raise ProviderFetchError("data.rate_limited", "fixture 429", retryable=True)
             if form == "listing-failed" and symbol == symbols[0]:
-                raise ProviderFetchError("data.empty_payload", "fixture empty", retryable=False)
+                raise ProviderFetchError(
+                    "data.provider_fetch_failed", "no such", retryable=False, answer=NO_SUCH
+                )
             evidence = super().fetch_hydration(**kwargs)
             if form == "audit-limit" and symbol in symbols[:2]:
                 return replace(evidence, adjusted_closes=())

@@ -33,6 +33,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     factors_held,
     named_list,
     own_list_since,
+    require_built,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.investment.portfolio_strategy_lab.application.dated_trial import (
@@ -72,12 +73,16 @@ def entered_list(
         DataError: `strategy_judge.list_not_held`; `strategy_judge.list_too_short`, with the day;
             `strategy_judge.list_not_prepared`, with the names that lack prices or factors;
             `strategy_judge.list_without_industries`, with the first such day; or as
-            `dated_inputs`.
+            `require_built` or `dated_inputs`.
     """
     sessions = closed_sessions(first, last, known_us=now_us, of=of.venue)
     named = _read(workspace, catalog, of, sessions, now_us, lived, model=model)
     named = replace(named, ranked=named.ranked or model)
-    require_whole(named, lacking(workspace, catalog, named, now_us, lived))
+    lacks = lacking(workspace, catalog, named, now_us, lived)
+    if too_many_lacking(named, lacks):
+        # Else no other list would do either.
+        require_built(workspace, catalog, named.union, now_us=now_us, of=named.venue)
+    require_whole(named, lacks)
     many = len(named.members[sessions[0]]) >= BY_INDUSTRY_FROM and of.form is not Form.INDUSTRY
     ranks = "industry" if many else "list"
     if many:
@@ -220,7 +225,14 @@ def lacking(
         [np.isin(days, bars[one].column("session_date").to_numpy()) for one in listings]
     )
     made = factors_held(
-        workspace, catalog, listings, sessions, now_us=now_us, lived=lived, at=named.at
+        workspace,
+        catalog,
+        listings,
+        sessions,
+        now_us=now_us,
+        lived=lived,
+        at=named.at,
+        of=named.venue,
     )
     gone = on & ~(has_price & made) if unpriced is None else on & has_price & ~made
     with market.database.read_transaction(bind_relations=False) as connection:

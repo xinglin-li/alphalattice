@@ -49,6 +49,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead impo
     word,
 )
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import lead as lead_over
+from alphalattice.kernel.clock import own_day
 
 ONE_LIST: Final = "on one list only"
 """What stands beside "better" until another list agrees."""
@@ -277,7 +278,7 @@ def common(
         "files_tried": {
             "when_judged": standing.files_then,
             "now": standing.files_now,
-            "counted_since": since.date().isoformat(),
+            "counted_since": own_day(since).isoformat(),
         },
     }
     if standing.lead is not None:
@@ -646,6 +647,7 @@ def _in_words(
     ]
     if "venue" in scorecard:
         costs = scorecard["costs"]
+        sizing = costs.get("sizing")
         sentences += [
             say(
                 "native_costs",
@@ -658,6 +660,10 @@ def _in_words(
             ),
             say("native_scope"),
         ]
+        if sizing in {"whole_board_lots", "single_shares", "mixed"}:
+            sentences.append(say(f"native_last_fill_{sizing}"))
+        if sizing in {"single_shares", "mixed"}:
+            sentences += [say("native_single_share_sizing"), say("native_workbook_guide")]
     if now is not then:
         here = standing.files_now - told_tries(scorecard, standing)
         sentences.insert(

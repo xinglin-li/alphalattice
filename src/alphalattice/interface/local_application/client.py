@@ -1500,9 +1500,14 @@ def _complete_next_request(args: argparse.Namespace, template: dict[str, Any]) -
     return _chosen(_request_fields(template, fields))
 
 
-def _chosen(request: dict[str, Any]) -> dict[str, Any]:
+def _cli_choices(request: dict[str, Any]) -> list[str]:
+    """The relay binds its decision hash after the command's choices are known."""
+    return [field for field in choices(request) if field != "person_confirmation.decision_hash"]
+
+
+def _chosen(request: dict[str, Any], *, cli_binding: bool = False) -> dict[str, Any]:
     """The request, once every choice its owner left is given."""
-    left = choices(request)
+    left = _cli_choices(request) if cli_binding else choices(request)
     if left:
         raise _missing_next_choices(left)
     return request
@@ -3304,29 +3309,21 @@ def _next_commands(
     waiting = body.get("next_templates") if left else None
     if not offered and not waiting:
         return None
+    if not listed and isinstance(waiting, dict):
+        offered = {
+            **(offered if isinstance(offered, dict) else {}),
+            **{
+                name: template
+                for name, template in waiting.items()
+                if isinstance(template, dict) and template.get("operation")
+            },
+        }
     prefix = entry(workspace, options)
     found: dict[str, Any] = {}
-    change = body.get("change")
-    membership_confirmation = (
-        body.get("status") == "CONFIRMATION_REQUIRED"
-        and isinstance(change, dict)
-        and change.get("action") == "UNIVERSE"
-    )
     for name, request in offered.items() if isinstance(offered, dict) else ():
         if not isinstance(request, dict):
             continue
-        fields = choices(request)
-        if (
-            membership_confirmation
-            and request.get("operation") == "DATA_CHANGE_CONFIRM"
-            and "person_confirmation" not in request
-        ):
-            # The Host offers a complete request for its human caller. Only the
-            # CLI's relay template leaves spaces for the question and the reply.
-            fields = ["person_confirmation.question", "person_confirmation.words"]
-            request = request | {
-                "person_confirmation": {"question": "<question as asked>", "words": None}
-            }
+        fields = _cli_choices(request)
         if bool(fields) != left:
             continue
         line = command(request, prefix=prefix)
@@ -3557,10 +3554,19 @@ def _follow_receipt(
         )
 
 
-def _incident_before_run(incident: dict[str, Any], sent_at: datetime) -> bool:
-    """An incident dated before this same-Task RUN belongs to an earlier attempt."""
+def _attempt_began(body: dict[str, Any], sent_at: datetime | None) -> datetime | None:
+    """When the RUN sent then began the attempt it follows; None for a Task joined in flight,
+    which keeps the incidents of the attempt that runs."""
+    return None if body.get("status") == "REUSED_IN_FLIGHT" else sent_at
+
+
+def _incident_before_run(incident: dict[str, Any], sent_at: datetime | None) -> bool:
+    """An incident of an earlier attempt: one dated before the RUN that started or resumed this
+    Task (`sent_at`), or one that asks to recover a Task that has not stopped, so runs again."""
+    if incident.get("code") == "task_runtime.recovery_required":
+        return True
     at = incident.get("detected_at")
-    if not isinstance(at, str):
+    if sent_at is None or not isinstance(at, str):
         return False
     try:
         return datetime.fromisoformat(at) < sent_at
@@ -3710,7 +3716,7 @@ def _follow(
             return final(current, exit_event)
         incident = current.get("incident") or {}
         if incident.get("key") and incident["key"] != known:
-            if run_sent_at is not None and _incident_before_run(incident, run_sent_at):
+            if _incident_before_run(incident, run_sent_at):
                 known = incident["key"]
             else:
                 return final(current, "INCIDENT")
@@ -6998,7 +7004,7 @@ def run(
                     deadline=deadline,
                     receipt=args._follow_receipt,
                     rebind=rebind,
-                    run_sent_at=run_sent_at,
+                    run_sent_at=_attempt_began(body, run_sent_at),
                 )
                 remaining = deadline - time.monotonic()
                 if (

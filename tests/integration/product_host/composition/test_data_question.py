@@ -12,10 +12,12 @@ from pathlib import Path
 from threading import Event
 from types import MappingProxyType, SimpleNamespace
 from typing import Any, cast
+from unittest.mock import Mock
 
 import httpx
 import pytest
 
+from alphalattice.capabilities.data import calendar, market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import held_offline
 from alphalattice.control.product_host.composition import company_reports, data_question, tool_calls
@@ -47,14 +49,17 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.answers import ANSWERS
 from alphalattice.interface.local_application.cli_contract import (
+    ANSWER_LANGUAGE,
     REQUEST_PROVENANCE,
     RequestProvenance,
+    worded,
     worded_refusal,
 )
 from alphalattice.interface.local_application.message_catalog import catalog_words
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.markets import asked_market
 from alphalattice.protocols.plugin_contract.readers import NotHeld
 from tests.integration.alternative_evidence.runtime.test_company_figures import Served
 from tests.integration.market_data_ops.runtime.test_asked_names import (
@@ -116,10 +121,17 @@ def _host(workspace: Path, provider: object | None) -> SimpleNamespace:
 
 
 def _refused_by(told: dict[str, Any], check: str) -> None:
-    """A check of ours refused this company's prices twice, and the answer names it."""
+    """A check of ours refused this company's prices twice, and the answer says what it found."""
     name = f"data.sanitizer.{check}"
     assert (told["why"], told["cause"]) == ("asked_names.prices_unusable", name)
-    assert f"`{name}`" in told["detail"]
+    found = catalog_words()[f"asked_names.check.{check}"]
+    assert f"kept: {found['en']}." in told["detail"]
+    token = ANSWER_LANGUAGE.set("zh")
+    try:
+        said = worded(told["detail"])
+    finally:
+        ANSWER_LANGUAGE.reset(token)
+    assert f"未保存\uff1a{found['zh-CN']}。" in str(said)
 
 
 def _fetch(host: SimpleNamespace, *companies: str, caller: str = "HUMAN") -> dict[str, Any]:
@@ -537,6 +549,265 @@ def test_asked_quotes_follow_their_day_and_keep_their_source_basis(workspace: Pa
         ["HKD=X", "2026-08-05", 3.5, "HKD", "indicative", None],
         ["HKD=X", "2026-08-06", 3.5, "HKD", "indicative", None],
         ["HKD=X", "2026-08-07", 3.5, "HKD", "indicative", None],
+    ]
+
+
+RECORDED = {
+    # Rows that Yahoo gave on 2026-12-30: open, high, low, close, volume.
+    "0700.HK": ("HKD", "EQUITY", "Asia/Hong_Kong", "2017-08-23", (298.6814880371094,) * 4 + (0,)),
+    "VOD.L": (
+        "GBp",
+        "EQUITY",
+        "Europe/London",
+        "2024-05-01",
+        (69.31999969482422, 67.5199966430664, 67.5, 67.4800033569336, 5_709_970),
+    ),
+    "CL=F": (
+        "USD",
+        "FUTURE",
+        "America/New_York",
+        "2020-04-20",
+        (17.729999542236328, 17.850000381469727, -40.31999969482422, -37.630001068115234, 247947),
+    ),
+    "EURUSD=X": (
+        "USD",
+        "CURRENCY",
+        "Europe/London",
+        "2017-02-02",
+        (1.076843500137329, 1.0826611518859863, 1.076843500137329, 1.0767391920089722, 0),
+    ),
+}
+
+
+class Recorded(Source):
+    """Half a year of plain days, with a row that Yahoo gave of one of them."""
+
+    faulty = 1
+    """On how many days, one after another, that row stands."""
+    later: date | None = None
+    """The one day of a further ask that the row stands on."""
+    both = False
+    """Whether the share splits and pays on that day, as its adjusted closes tell."""
+    paid_on: date | None = None
+    """The day of a plain payment, for which the whole history is read again."""
+    gone = False
+    """Whether the source gives no row of that day any more."""
+
+    def fetch_hydration(
+        self, *, listing_id: str, provider_symbol: str, start: date, end: date
+    ) -> HydrationEvidence:
+        unit, kind, zone, at, given = RECORDED[provider_symbol]
+        of, day = asked_market(provider_symbol), date.fromisoformat(at)
+        assert of is not None
+        days = market_days.sessions(of, day - timedelta(days=120), day + timedelta(days=60))
+        plainly = {one for one in days.tolist() if start <= one <= end}
+        near = sorted({day, *plainly} if start <= day else plainly)
+        wrong = [one for one in near if one >= day][: self.faulty] if not self.both else []
+        wrong = [self.later] if self.later is not None else wrong
+        near = [one for one in near if one != day or not self.gone]
+        ex, close = self.paid_on or day, given[3] if given[3] > 0 else given[0]
+        plain = (close, close, close, close, 100)
+        paid = 0.5 if self.both or (self.paid_on in near) else 0.0
+        events = [("SPLIT", 5.0, None)] if self.both else []
+        events += [("CASH_DIVIDEND", None, paid)] if paid else []
+        return HydrationEvidence(
+            daily_rows=tuple(
+                dict(
+                    zip(
+                        ("open", "high", "low", "close", "volume"),
+                        given if one in wrong else plain,
+                        strict=True,
+                    ),
+                    session_date=one.isoformat(),
+                    split_ratio=5.0 if self.both and one == day else 0.0,
+                    cash_dividend=paid if one == ex else 0.0,
+                    capital_gain=0.0,
+                )
+                for one in near
+            ),
+            actions=tuple(
+                CorporateActionEvent(listing_id, self.name, ex, kind, ratio, cash)
+                for kind, ratio, cash in events
+            ),
+            adjusted_closes=tuple(
+                ProviderAdjustedClosePoint(
+                    listing_id,
+                    self.name,
+                    one,
+                    close if one >= ex else close - self.taken,
+                )
+                for one in near
+            ),
+            quote_unit=unit,
+            instrument_type=kind,
+            quote_zone=zone,
+        )
+
+    taken = 0.0
+    """What its adjusted closes take off for the payment."""
+
+
+def _asked_on(workspace: Path, symbol: str, source: Recorded) -> tuple[SimpleNamespace, Any]:
+    """A host whose clock stands thirty days after the recorded day, and what a fetch tells."""
+    host = _host(workspace, source)
+    day = date.fromisoformat(RECORDED[symbol][3])
+    host.goals.clock = lambda: (
+        datetime(day.year, day.month, day.day, 23, tzinfo=UTC) + timedelta(days=30)
+    )
+    host.execute = lambda request, caller: data_question.route(
+        WorkspaceOperationCall(host, request, caller)
+    )
+    answer = _fetch(host, symbol)
+    ANSWERS["DATA_FETCH"].model_validate(answer)
+    return host, answer["companies"][0]
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+@pytest.mark.parametrize(
+    ("symbol", "stands", "said"),
+    [
+        ("0700.HK", False, None),
+        ("VOD.L", False, "asked_names.check.invalid_ohlc"),
+        ("CL=F", False, "asked_names.check.below_nought"),
+        ("EURUSD=X", True, "asked_names.range_widened"),
+    ],
+    ids=["a closed day", "an open over its high", "below nought", "a rate past its range"],
+)
+def test_one_day_that_is_no_price_refuses_no_name(
+    workspace: Path, symbol: str, stands: bool, said: str | None
+) -> None:
+    """The day is left out and named, now and when the name is asked about again; a rate's day
+    stands, its range widened. Nothing is said of a day on which the exchange was closed."""
+    host, told = _asked_on(workspace, symbol, Recorded())
+    day = RECORDED[symbol][3]
+    assert "why" not in told and told["days_with_a_price"] > 90, told
+    sql = f"SELECT day, low, close FROM price WHERE symbol = '{symbol}' AND day = '{day}'"
+    read = PortfolioResearchOperationRequest(operation="DATA_ASK", sql=sql)
+    answer = host.execute(read, "HUMAN")
+    assert [row[0] for row in answer["rows"]] == ([day] if stands else [])
+    assert all(low <= close for _, low, close in answer["rows"])
+    notes = [one for one in answer["notes"] if one.startswith(symbol)]
+    assert notes == told.get("as_read", [])
+    if said is None:
+        assert not notes
+    elif said.startswith("asked_names.check."):
+        why = worded(said)
+        assert notes == [f"{symbol}: left out, since {why}: {day}."]
+        look = PortfolioResearchOperationRequest(operation="ANALYZE_LOOK", names=(symbol,))
+        looked = tool_calls.route(WorkspaceOperationCall(host, look, "HUMAN"))
+        assert looked["deceives"][-1] == notes[0]
+    else:
+        assert " on 1 of the " in notes[0]
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+def test_a_name_with_many_such_days_is_refused_with_what_was_found(workspace: Path) -> None:
+    """Of about a hundred days two are more than one in a hundred."""
+    source = Recorded()
+    source.faulty = 2
+    _, told = _asked_on(workspace, "VOD.L", source)
+    _refused_by(told, "invalid_ohlc")
+    assert "days_with_a_price" not in told
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+@pytest.mark.parametrize("read", ["its last days", "whole without it", "whole and mended"])
+def test_a_day_left_out_counts_until_a_price_of_it_stands(workspace: Path, read: str) -> None:
+    """One of a hundred days passes; one more in a later ask is two, and what stood stands. The
+    store takes no day in among those it has, so one its source mends stays out, and is named."""
+    source = Recorded()
+    host, told = _asked_on(workspace, "VOD.L", source)
+    assert "why" not in told
+    source.later = date(2024, 6, 3)
+    if read == "whole and mended":
+        source.later, source.faulty = None, 0
+    if read != "its last days":
+        source.paid_on, source.taken = date(2024, 6, 4), 0.5
+        source.gone = read == "whole without it"
+    now = host.goals.clock()
+    host.goals.clock = lambda: now + timedelta(days=5)
+    (again,) = _fetch(host, "VOD.L")["companies"]
+    if read == "whole and mended":
+        assert "why" not in again and again["last_day"] > told["last_day"], again
+        assert again["as_read"] == told["as_read"]
+        return
+    _refused_by(again, "invalid_ohlc")
+    assert (again["last_day"], again["as_read"]) == (told["last_day"], told["as_read"])
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+@pytest.mark.parametrize("agrees", [True, False])
+def test_a_payment_on_the_day_of_a_split_stands_where_the_source_proves_it(
+    workspace: Path, agrees: bool
+) -> None:
+    """The source's own adjusted close of that day tells that it is per new share."""
+    source = Recorded()
+    source.both, source.taken = True, 0.5 if agrees else 0.1
+    host, told = _asked_on(workspace, "VOD.L", source)
+    if not agrees:
+        _refused_by(told, "ambiguous_same_day_actions")
+        assert not data_question.as_read(host, ["VOD.L"], paid=True), "nothing proved, none said"
+        return
+    (note,) = told["as_read"]
+    assert "2024-05-01" in note and "per new share" in note
+    sql = "SELECT total_return FROM price WHERE symbol = 'VOD.L' AND day = '2024-05-01'"
+    read = PortfolioResearchOperationRequest(operation="DATA_ASK", sql=sql)
+    answer = host.execute(read, "HUMAN")
+    ((came,),) = answer["rows"]
+    close = RECORDED["VOD.L"][4][3]
+    assert came == pytest.approx(0.5 / close) and note in answer["notes"]
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+def test_a_chinese_share_over_the_new_year_leaves_every_later_name_answered(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An American name asked after it is answered, also in a place an earlier release stopped at
+    the end of Shanghai's record, and the first session of January comes in."""
+
+    class YearsEnd(Source):
+        def fetch_hydration(
+            self, *, listing_id: str, provider_symbol: str, start: date, end: date
+        ) -> HydrationEvidence:
+            asked = super().fetch_hydration(
+                listing_id=listing_id,
+                provider_symbol=provider_symbol,
+                start=date(2026, 7, 1),
+                end=date(2026, 7, 2),
+            )
+            days = ("2026-12-30", "2026-12-31", "2027-01-04")
+            told = {day for day in days if start.isoformat() <= day <= end.isoformat()}
+            (row, *_), (point, *_) = asked.daily_rows, asked.adjusted_closes
+            return replace(
+                asked,
+                daily_rows=tuple({**row, "session_date": day} for day in sorted(told)),
+                adjusted_closes=tuple(
+                    replace(point, session_date=date.fromisoformat(day)) for day in sorted(told)
+                ),
+                quote_unit="CNY" if provider_symbol == "000001.SZ" else "USD",
+            )
+
+    host = _host(workspace, YearsEnd())
+    host.goals.clock = lambda: datetime(2026, 12, 31, 1, tzinfo=UTC)
+    with monkeypatch.context() as earlier:
+        ended = Mock(side_effect=ValueError("The XSHG holidays are only recorded to the year 2026"))
+        earlier.setattr(calendar, "recorded_schedule", ended)
+        with pytest.raises(ValueError, match="only recorded to the year 2026"):
+            _fetch(host, "000001.SZ")
+    lasts = []
+    for now, names in (
+        (datetime(2026, 12, 31, 1, tzinfo=UTC), ("AAPL", "000001.SZ")),
+        (datetime(2027, 1, 5, 1, tzinfo=UTC), ("000001.SZ", "KO")),
+    ):
+        host.goals.clock = lambda now=now: now
+        for name in names:
+            (told,) = _fetch(host, name)["companies"]
+            lasts.append((name, told.get("last_day"), told.get("why")))
+    assert lasts == [
+        ("AAPL", "2026-12-30", None),
+        ("000001.SZ", "2026-12-30", None),
+        ("000001.SZ", "2027-01-04", None),
+        ("KO", "2027-01-04", None),
     ]
 
 

@@ -7,8 +7,10 @@ reads that store, and nothing here writes the lists'.
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections import Counter
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -18,7 +20,7 @@ from pathlib import Path
 from threading import Lock
 from time import monotonic, perf_counter
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
 from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.domain_contracts.waits import pause
@@ -27,6 +29,8 @@ from alphalattice.control.workspace_runtime.database import (
     WorkspaceDatabase,
 )
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.market_data_ops.publication.projection import FeatureAdmissionBlocked
+from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ASKED_FOR,
     COMPANY,
@@ -47,6 +51,8 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     CorruptedPayload,
+    bar_fault,
+    bar_values,
     sanitize_payload,
 )
 from alphalattice.foundation.market_data_ops.storage import market_snapshots
@@ -125,6 +131,35 @@ class _Refusal(NamedTuple):
     code: str
     again: bool = False
     cause: str | None = None
+
+
+FAULTY_AT_MOST: Final = 0.01
+"""The share of a name's days that may be left out one by one; of more, the name is refused."""
+_NARROW_BY: Final = 0.005
+"""How far, of its price, an indicative rate's open or close may stand outside the day's range, for
+the range to be widened to it. Of ten years of EURUSD and USDJPY one day in twenty did, by 0.01%
+of the price in the middle and 0.42% at most: the range and the closing quote are of two moments."""
+
+
+class AsRead(NamedTuple):
+    """What of a name's days here is not as its source gave it, or was read from more than one
+    figure of it."""
+
+    left_out: Mapping[date, str] = MappingProxyType({})
+    """The open days that have no price here, each with the name of the check it failed."""
+    widened: tuple[date, ...] = ()
+    """The days of an indicative rate whose range was widened to hold its own open and close."""
+    per_new_share: tuple[date, ...] = ()
+    """The days of a split whose payment is per new share, by the source's own adjusted close of
+    that day."""
+
+    def but_for(self, days: Collection[date]) -> AsRead:
+        """What is still said once other days have a price that was read anew."""
+        return AsRead(
+            {one: why for one, why in self.left_out.items() if one not in days},
+            tuple(one for one in self.widened if one not in days),
+            tuple(one for one in self.per_new_share if one not in days),
+        )
 
 
 _HELD_AS: Final = {"ETF": FUND, "EQUITY": COMPANY, None: COMPANY}
@@ -251,6 +286,36 @@ class AskedNames:
             symbol: kind if (kind := said.get(one.listing_id)) in _HELD_AS.values() else None
             for symbol, one in held.items()
         }
+
+    def as_read(self, symbols: Iterable[str]) -> dict[str, AsRead]:
+        """What is said of the days of these names, of those anything is."""
+        named = [one for one in symbols if asked_market(one) is not None]
+        if not named or (workspace := history.kept_file_workspace(self._workspace)) is None:
+            return {}
+        found: dict[str, AsRead] = {}
+        for one in named:
+            if kept := history.read_kept_file(workspace, _as_read_file(one)):
+                said = json.loads(kept)
+                found[one] = AsRead(
+                    {date.fromisoformat(day): why for day, why in said["left_out"].items()},
+                    tuple(map(date.fromisoformat, said["widened"])),
+                    tuple(map(date.fromisoformat, said["per_new_share"])),
+                )
+        return found
+
+    def _keep_as_read(self, symbol: str, said: AsRead) -> None:
+        """Keep what is said of a name's days, where that is other than what is kept."""
+        workspace = history.kept_file_workspace(self._workspace)
+        if workspace is None or said == self.as_read((symbol,)).get(symbol, AsRead()):
+            return
+        document = {
+            "left_out": {day.isoformat(): why for day, why in said.left_out.items()},
+            "widened": [day.isoformat() for day in said.widened],
+            "per_new_share": [day.isoformat() for day in said.per_new_share],
+        }
+        history.keep_workspace_files(
+            workspace, {_as_read_file(symbol): json.dumps(document, sort_keys=True).encode()}
+        )
 
     def store(self) -> MarketDataRepository | None:
         """The store of their prices; None before the first."""
@@ -582,12 +647,16 @@ class AskedNames:
         provider: str,
         observed_at: datetime,
     ) -> None:
-        """Keep one company's prices and actions with the audit of them, or nothing of it."""
+        """Keep one company's prices and actions with the audit of them and what is said of its
+        days, or nothing of it."""
         manifest = self._manifest(symbol)
         listing = manifest.listings[0].listing_id
-        of = asked_market(symbol)
+        of, found = asked_market(symbol), AsRead()
         if of is not None:
-            evidence = _market_prices(symbol, of, evidence, through)
+            store = self.store()
+            days = store.raw_bar_sessions_by_listing((listing,))[listing] if store else ()
+            before = self.as_read((symbol,)).get(symbol, AsRead())
+            evidence, found = _market_prices(symbol, of, evidence, through, days, before)
             if of.currency is None:
                 manifest = asked_name_manifest(
                     self._profile, symbol, quote_currency=evidence.quote_unit
@@ -598,13 +667,7 @@ class AskedNames:
             )
         batch = sanitize_payload(manifest, provider, {symbol: evidence.daily_rows}, (symbol,))
         days = [bar.session_date for bar in batch.bars]
-        first, last = min(days), max(days)
-        scheduled = (
-            exchange_sessions(first, last)
-            if of is None
-            else market_days.sessions(of, first, last).tolist()
-        )
-        if not {*days} <= set(scheduled):
+        if of is None and not {*days} <= {*exchange_sessions(min(days), max(days))}:
             raise ValueError(BAR_SESSION_NOT_TRADING)
         self._store.bootstrap(manifest)
         with market_snapshots.transaction(self._store.database, (listing,)) as connection:
@@ -616,7 +679,9 @@ class AskedNames:
                 _connection=connection,
             )
             if of is not None and of.day_ends == "midnight":
-                return  # The share-adjustment audit does not apply to these quote-only markets.
+                # The share-adjustment audit does not apply to these quote-only markets.
+                self._keep_as_read(symbol, found)
+                return
             audited = self._store.complete_action_audit(
                 manifest,
                 ActionAuditObservation(
@@ -627,9 +692,12 @@ class AskedNames:
                     history_start=start,
                     history_end=through,
                     observed_at=observed_at,
+                    same_day=of is not None,
                 ),
                 _connection=connection,
             )
+            if of is not None:  # said once the audit has proved it, and gone with the prices
+                self._keep_as_read(symbol, found)
         self._store.audits.seal([receipt for receipt, _counts in audited])
 
     def listing_id(self, symbol: str) -> str:
@@ -653,7 +721,9 @@ def _cause(error: ProviderFetchError | ValueError) -> str:
     without a name of its own is known by what it said."""
     if isinstance(error, ProviderFetchError):
         return str(error.code)
-    if isinstance(error, CorruptedPayload) and error.code != "CORRUPTED_PAYLOAD":
+    if isinstance(error, FeatureAdmissionBlocked) or (
+        isinstance(error, CorruptedPayload) and error.code != "CORRUPTED_PAYLOAD"
+    ):
         return error.code if "." in error.code else f"data.sanitizer.{error.code.lower()}"
     said = str(error).removeprefix("CORRUPTED_PAYLOAD: ")
     return said if _CODE.fullmatch(said) else f"data.sanitizer.corrupted_payload ({said})"
@@ -692,10 +762,56 @@ def _refusal(
     return _Refusal(NOT_IN_TIME if error.code == _TIMED_OUT else cause, True, cause)
 
 
+def _as_read_file(symbol: str) -> str:
+    return f"asked-names/as-read/{symbol}.json"
+
+
+def _fault(row: Mapping[str, Any]) -> str | None:
+    """The name of what one day's own prices fail, None where they pass."""
+    try:
+        values = bar_values(row)
+    except CorruptedPayload:
+        return "price_missing"
+    if (code := bar_fault(values)) != "INVALID_OHLC" or min(values[:4]) > 0:
+        return None if code is None else code.lower()
+    return "below_nought" if min(values[:4]) < 0 else "price_missing"
+
+
+def _of_both(actions: Iterable[CorporateActionEvent]) -> tuple[date, ...]:
+    """The days of both a split and a payment."""
+    days: dict[str, set[date]] = {"SPLIT": set(), "CASH_DIVIDEND": set()}
+    for one in actions:
+        days.setdefault(one.action_kind, set()).add(one.effective_date)
+    return tuple(sorted(days["SPLIT"] & days["CASH_DIVIDEND"]))
+
+
+def _in_its_range(row: Mapping[str, object]) -> Mapping[str, object]:
+    """An indicative rate's row, its range widened to its own open and close where they stand
+    less than `_NARROW_BY` outside it."""
+    try:
+        opened, high, low, close, _ = bar_values(row)
+    except CorruptedPayload:
+        return row
+    top, bottom = max(high, opened, close), min(low, opened, close)
+    if (top, bottom) == (high, low) or low > high or bottom <= 0:
+        return row
+    near = top / high - 1 < _NARROW_BY and 1 - bottom / low < _NARROW_BY
+    return {**row, "high": top, "low": bottom} if near else row
+
+
 def _market_prices(
-    symbol: str, of: Market, evidence: HydrationEvidence, through: date
-) -> HydrationEvidence:
-    """Admit only the declared instrument and its completed, usable source prices."""
+    symbol: str,
+    of: Market,
+    evidence: HydrationEvidence,
+    through: date,
+    held: Sequence[date],
+    before: AsRead,
+) -> tuple[HydrationEvidence, AsRead]:
+    """Admit only the declared instrument and its completed, usable source prices. A row of a day
+    its market was closed is no price, and one whose own prices cannot be is left out by its day,
+    while few of all the name's days are: those `held` before, and what was said `before` of each
+    day until a price of it stands in the store. A day with a price here is never left out: the
+    old one would stand beside prices that may since be on another basis."""
     source = of.sources["yfinance"]
     if evidence.instrument_type is None and source.instrument_type is not None:
         raise CorruptedPayload("INSTRUMENT_NOT_NAMED", symbol)
@@ -725,11 +841,42 @@ def _market_prices(
         raise CorruptedPayload("ZERO_VOLUME" if finished else "UNFINISHED_DAY", symbol)
     if of.day_ends == "midnight" and evidence.actions:
         raise CorruptedPayload("ACTIONS_OF_A_QUOTE", symbol)
-    usable = {date.fromisoformat(str(row["session_date"])) for row in rows}
+    by_day = {date.fromisoformat(str(row["session_date"])): row for row in rows}
+    if len(by_day) < len(rows):
+        raise CorruptedPayload("DUPLICATE_SESSION", symbol)
+    first = min((*held[:1], *by_day))
+    scheduled = market_days.sessions(of, first, max(by_day)).tolist()
+    # The store takes no day in among those it has: one left out there stays so, whatever comes.
+    within = {day for day in before.left_out if day < max(held, default=day)}
+    days = {day: by_day[day] for day in scheduled if day in by_day and day not in within}
+    if not days:
+        raise ValueError(BAR_SESSION_NOT_TRADING)
+    widened: tuple[date, ...] = ()
+    if source.prices == "indicative":
+        given, days = days, {day: _in_its_range(row) for day, row in days.items()}
+        widened = tuple(day for day in days if days[day] is not given[day])
+    faults = {day: why for day, row in days.items() if (why := _fault(row)) is not None}
+    still = before.but_for(days.keys() - faults.keys())
+    left_out = {**still.left_out, **faults}
+    if (
+        len(left_out) > FAULTY_AT_MOST * len(scheduled)
+        or len(faults) == len(days)
+        or not faults.keys().isdisjoint(held)
+    ):
+        ((most, _),) = Counter(left_out.values()).most_common(1)
+        raise CorruptedPayload(most.upper(), symbol)
+    usable = {day: row for day, row in days.items() if day not in faults}
+    # An action of a day that has no price here has no place among the prices.
+    if any(one.effective_date in by_day.keys() - usable.keys() for one in evidence.actions):
+        raise CorruptedPayload("ACTION_ON_A_DAY_LEFT_OUT", symbol)
     return replace(
         evidence,
-        daily_rows=rows,
+        daily_rows=tuple(usable.values()),
         adjusted_closes=tuple(
             point for point in evidence.adjusted_closes if point.session_date in usable
         ),
+    ), AsRead(
+        left_out,
+        (*still.widened, *(day for day in widened if day in usable)),
+        (*still.per_new_share, *_of_both(evidence.actions)),
     )

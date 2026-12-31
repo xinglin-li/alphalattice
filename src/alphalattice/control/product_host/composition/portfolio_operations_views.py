@@ -39,6 +39,7 @@ from alphalattice.control.task_control.registry import (
     TaskNotFoundError,
     TaskVersionStale,
 )
+from alphalattice.foundation.feature_engine.runtime.strategy_days import supports_sector_research
 from alphalattice.foundation.market_data_ops.storage.listing_markets import own_market
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
@@ -1029,7 +1030,9 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     "detail": RUN_FORWARD_WORDS[road],
                     "next_requests": {
                         "strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}
-                    },
+                    }
+                    if supports_sector_research(self.workspace_session.workspace)
+                    else {},
                 }
             ]
         if self.activations is None:

@@ -5428,7 +5428,7 @@
     "workbench.page.tries_dearer_tip": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Annual excess if trading cost two and three times as much, ± standard error", "zh-CN": "交易成本为两倍、三倍时的年化超额，± 为标准误"}},
     "workbench.page.tries_dearer_at": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["n", "value", "error"], "words": {"en": "{n}× cost {value} ± {error}", "zh-CN": "{n} 倍成本 {value} ± {error}"}},
     "workbench.page.tries_since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Out of sample", "zh-CN": "样本外"}},
-    "workbench.page.tries_since_tip": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "Sessions after {day}, since when its file has not changed; it cannot have been fitted to them", "zh-CN": "文件自 {day} 起未改动，此后的交易日，策略或模型不可能针对这些日子调整"}},
+    "workbench.page.tries_since_tip": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["day"], "words": {"en": "Its file has not changed since {day}. These are the exchange's later sessions, which it cannot have been fitted to", "zh-CN": "文件自 {day} 起未改动。这里计入的是按交易所日期其后的交易日，策略或模型不可能针对这些日子调整"}},
     "workbench.page.tries_since_days": {
       "by_id": true,
       "owner": "alphalattice.interface.local_application",
@@ -9346,13 +9346,254 @@
         "zh-CN": "Yahoo 目前返回的该公司数据不完整，这并不说明公司本身有问题。未保存任何不完整的数据；请五分钟后再问。"
       }
     },
+    "asked_names.check.action_on_a_day_left_out": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a split or a payment fell on a day without a usable price",
+        "zh-CN": "拆股或派息落在没有可用价格的日子"
+      }
+    },
+    "asked_names.check.actions_of_a_quote": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a split or a payment came for a rate, a coin or a futures chain",
+        "zh-CN": "汇率、加密货币或期货连续序列出现了拆股或派息"
+      }
+    },
+    "asked_names.check.ambiguous_same_day_actions": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a payment fell on the day of a split, and Yahoo's own figures do not tell which share it is per",
+        "zh-CN": "派息与拆股在同一天，而 Yahoo 自己的数字说明不了派息按哪种股数计"
+      }
+    },
+    "asked_names.check.bar_session_not_trading": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a price stood on a day the exchange was closed",
+        "zh-CN": "休市日出现了价格"
+      }
+    },
+    "asked_names.check.below_nought": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a price stood below nought, which is not kept here",
+        "zh-CN": "价格低于零，此处不保存这样的价格"
+      }
+    },
+    "asked_names.check.conflicting_session_rows": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "one day came twice, with different prices",
+        "zh-CN": "同一天出现了两次，且价格不同"
+      }
+    },
+    "asked_names.check.day_boundary": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "its days end at another hour than this market's",
+        "zh-CN": "其每日的结束时间与该市场不同"
+      }
+    },
+    "asked_names.check.duplicate_session": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "one day came twice",
+        "zh-CN": "同一天出现了两次"
+      }
+    },
+    "asked_names.check.instrument_not_named": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Yahoo did not say what kind of thing this is",
+        "zh-CN": "Yahoo 未说明该代码属于哪一类"
+      }
+    },
+    "asked_names.check.invalid_action": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a split or a payment was not a possible number",
+        "zh-CN": "拆股或派息的数值不合理"
+      }
+    },
+    "asked_names.check.invalid_adjusted_close_payload": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a day's adjusted close was missing or not above nought",
+        "zh-CN": "某天的复权收盘价缺失或不大于零"
+      }
+    },
+    "asked_names.check.invalid_ohlc": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a day's open or close stood outside that day's high and low",
+        "zh-CN": "某日的开盘价或收盘价未落在当日最高价与最低价之间"
+      }
+    },
+    "asked_names.check.invalid_volume": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a day's volume was not a whole number of nought or more",
+        "zh-CN": "某天的成交量不是零或正整数"
+      }
+    },
+    "asked_names.check.price_missing": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "a day's price was missing or nought",
+        "zh-CN": "某天的价格缺失或为零"
+      }
+    },
+    "asked_names.check.quote_currency_changed": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the currency of its price is another than before",
+        "zh-CN": "价格所用的货币与之前不同"
+      }
+    },
+    "asked_names.check.quote_currency_not_named": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the currency of its price was not named",
+        "zh-CN": "未说明价格所用的货币"
+      }
+    },
+    "asked_names.check.quote_unit": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "its price came in another unit than this market's",
+        "zh-CN": "价格单位与该市场不同"
+      }
+    },
+    "asked_names.check.unfinished_day": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "only the day that still runs came",
+        "zh-CN": "只返回了尚未结束的当天"
+      }
+    },
+    "asked_names.check.unnamed": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "what came does not agree with itself",
+        "zh-CN": "返回的数据前后不一致"
+      }
+    },
+    "asked_names.check.unrepaired_split_adjustment": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "two neighbouring days differ by the size of a split",
+        "zh-CN": "相邻两天的价格相差了一次拆股的幅度"
+      }
+    },
+    "asked_names.check.zero_volume": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "no day with a trade came",
+        "zh-CN": "没有任何一天有成交"
+      }
+    },
+    "asked_names.days_left_out": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["name", "why", "days"],
+      "words": {
+        "en": "{name}: left out, since {why}: {days}.",
+        "zh-CN": "{name}：以下日期未计入，因为{why}：{days}。"
+      }
+    },
+    "asked_names.paid_per_new_share": {
+      "by_id": true,
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["name", "days"],
+      "words": {
+        "en": "{name}: its payment on the day of a split ({days}) is per new share, read from Yahoo's own adjusted close of that day.",
+        "zh-CN": "{name}：拆股当天（{days}）的派息按拆股后的每股计，依据是 Yahoo 当天的复权收盘价。"
+      }
+    },
+    "asked_names.range_widened": {
+      "by_id": true,
+      "never_one": "The span held of a rate is ten years; the first count stands before `of`.",
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": ["name", "count", "held"],
+      "words": {
+        "en": "{name} is an indicative rate: its high and low were widened to hold the day's own open and close on {count} of the {held} days here.",
+        "zh-CN": "{name} 为参考汇率：在这 {held} 天中，有 {count} 天的最高价与最低价已放宽，以涵盖当日的开盘价与收盘价。"
+      }
+    },
     "asked_names.check_refused": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
       "arguments": ["subject"],
       "words": {
-        "en": "A check of ours, `{subject}`, refused what Yahoo gave of this company just now, so nothing of it was kept. It says nothing of the company; ask again in five minutes.",
-        "zh-CN": "Yahoo 刚返回的该公司数据未通过检查 `{subject}`，因此未保存任何内容。这并不说明公司本身有问题；请五分钟后再问。"
+        "en": "A check of ours refused what Yahoo gave for this name just now, so nothing of it was kept: {subject}. That says nothing of the name itself; it may be asked again in five minutes.",
+        "zh-CN": "Yahoo 刚返回的该代码数据未通过检查，因此未保存任何内容：{subject}。这并不说明该代码本身有问题；五分钟后可以再问。"
       }
     },
     "asked_names.not_in_time": {
@@ -9428,8 +9669,8 @@
       "kind": "MESSAGE",
       "arguments": ["subject"],
       "words": {
-        "en": "A check of ours, `{subject}`, refused what Yahoo gives of this company twice, so none of it was kept; it is asked for again after the next session closes.",
-        "zh-CN": "Yahoo 提供的该公司数据两次未通过同一项检查 `{subject}`，因此未保存；下一交易日收盘后会再次查询。"
+        "en": "A check of ours refused what Yahoo gives for this name twice, so none of it was kept: {subject}. It is asked for again after the next session closes.",
+        "zh-CN": "Yahoo 提供的该代码数据两次未通过同一项检查，因此未保存：{subject}。下一交易日收盘后会再次查询。"
       }
     },
     "asked_names.recent_closes_read_now": {
@@ -9441,6 +9682,32 @@
       "words": {
         "en": "Yahoo gave no prices for the moment, so the recent daily closes of {names} were read from Market History just now.",
         "zh-CN": "Yahoo 暂时未提供行情，刚刚改从 Market History 读取了 {names} 近期的每日收盘价。"
+      }
+    },
+    "asked_names.days_not_recorded": {
+      "by_id": true,
+      "never_one": "The year is a calendar year such as 2027, and no count.",
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "last",
+        "market",
+        "year"
+      ],
+      "words": {
+        "en": "The {year} trading days of {market} are not recorded yet, so what is told of them ends with {last}.",
+        "zh-CN": "{market} {year} 年的交易日尚无记录，因此相关内容截至 {last}。"
+      }
+    },
+    "data.market_days_not_recorded": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "The trading days asked about ({subject}) are not recorded yet, so nothing is told of them. The exchange announces them by year, and a newer AlphaLattice holds them once it has. Ask about an earlier day.",
+        "zh-CN": "所问的交易日（{subject}）尚无记录，因此没有相关内容。交易所按年公布交易日，公布后会收录在新版 AlphaLattice 中。请改问更早的日期。"
       }
     },
     "asked_names.reports_read_now": {
@@ -10310,6 +10577,75 @@
         "zh-CN": "因{reason}，未参与选股：{companies}。"
       }
     },
+    "data.left_out.not_in_list": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "companies",
+        "reason"
+      ],
+      "words": {
+        "en": "Not in the list because {reason}: {companies}.",
+        "zh-CN": "因{reason}，未列入名单：{companies}。"
+      }
+    },
+    "data.left_out.no_prices": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the price source gave no prices",
+        "zh-CN": "价格来源没有给出价格"
+      }
+    },
+    "data.left_out.no_answer": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the price source did not answer in time",
+        "zh-CN": "价格来源未及时答复"
+      }
+    },
+    "data.left_out.not_read": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "no usable prices could be read",
+        "zh-CN": "未能读到可用的价格"
+      }
+    },
+    "data.left_out.short": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "the price history is too short",
+        "zh-CN": "价格历史太短"
+      }
+    },
+    "data.left_out.by_update": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [
+        "companies",
+        "reason"
+      ],
+      "words": {
+        "en": "Left out by this update because {reason}: {companies}.",
+        "zh-CN": "因{reason}，本次更新后不参与选股：{companies}。"
+      }
+    },
+    "data.left_out.names_being_stored": {
+      "owner": "alphalattice.control.product_host",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This update left out one or more companies. Their names can be read once the company list is stored, in a moment.",
+        "zh-CN": "本次更新后有公司不参与选股。公司列表正在保存，稍后即可看到是哪些公司。"
+      }
+    },
     "data.left_out.prices": {
       "owner": "alphalattice.control.product_host",
       "kind": "MESSAGE",
@@ -10716,8 +11052,13 @@
     "report.strategy.list_never_known": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "On none of its days are the members its list had then known: the first known stand in, without the companies that had left by then, which flatters the past of the file and of its list alike; the lead is over the same names.", "zh-CN": "\u8bc4\u4f30\u671f\u5185\u5404\u65e5\u7684\u5f53\u65f6\u6210\u5206\u5747\u672a\u77e5\uff0c\u4ee5\u6700\u65e9\u5df2\u77e5\u7684\u6210\u5206\u4ee3\u66ff\uff0c\u4e0d\u542b\u6b64\u524d\u5df2\u8c03\u51fa\u7684\u516c\u53f8\uff0c\u8fd9\u4f1a\u4f7f\u7b56\u7565\u4e0e\u540d\u5355\u8fc7\u53bb\u7684\u6536\u76ca\u540c\u65f6\u504f\u9ad8\uff1b\u8d85\u989d\u6536\u76ca\u6309\u540c\u4e00\u6279\u80a1\u7968\u8ba1\u7b97\u3002"}},
     "report.strategy.list_known_from": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["since", "days"], "words": {"en": "The members its list had then are known from {since} on; on {days} of its days the first known stand in, without the companies that had left by then, which flatters the past of the file and of its list alike; the lead is over the same names.", "zh-CN": "\u5404\u65e5\u7684\u5f53\u65f6\u6210\u5206\u81ea {since} \u8d77\u5df2\u77e5\uff1b\u6b64\u524d\u6709 {days} \u4e2a\u4ea4\u6613\u65e5\u4ee5\u6700\u65e9\u5df2\u77e5\u7684\u6210\u5206\u4ee3\u66ff\uff0c\u4e0d\u542b\u5f53\u65f6\u5df2\u8c03\u51fa\u7684\u516c\u53f8\uff0c\u8fd9\u4f1a\u4f7f\u7b56\u7565\u4e0e\u540d\u5355\u8fc7\u53bb\u7684\u6536\u76ca\u540c\u65f6\u504f\u9ad8\uff1b\u8d85\u989d\u6536\u76ca\u6309\u540c\u4e00\u6279\u80a1\u7968\u8ba1\u7b97\u3002"}},
     "report.strategy.cost_level": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["bps", "lead", "error"], "words": {"en": "{bps} basis points a side {lead} a year, give or take {error}", "zh-CN": "\u5355\u8fb9\u4ea4\u6613\u6210\u672c\u4e3a {bps} \u4e2a\u57fa\u70b9\u65f6\uff0c\u5e74\u5316\u8d85\u989d\u6536\u76ca\u4e3a {lead}\uff0c\u8bef\u5dee\u4e3a {error}"}, "one": {"by": "bps", "en": "{bps} basis point a side {lead} a year, give or take {error}"}},
-    "report.strategy.native_costs": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["venue", "capital", "currency", "charged", "left", "index"], "words": {"en": "The {venue} paper book started with {capital} {currency} and incurred {charged} in trading charges. Whole board lots left {left} in cash at the last simulated fill. The market index shown alongside the held list is {index}.", "zh-CN": "{venue} \u7684\u6a21\u62df\u7ec4\u5408\u671f\u521d\u8d44\u91d1\u4e3a {capital} {currency}\uff0c\u7d2f\u8ba1\u4ea4\u6613\u8d39\u7528\u4e3a {charged}\u3002\u53d7\u6574\u624b\u9650\u5236\uff0c\u6700\u540e\u4e00\u6b21\u6a21\u62df\u6210\u4ea4\u540e\u6709 {left} \u7559\u4f5c\u73b0\u91d1\u3002\u540d\u5355\u7ec4\u5408\u65c1\u5217\u51fa\u7684\u5e02\u573a\u6307\u6570\u4e3a {index}\u3002"}},
-    "report.strategy.native_scope": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This replay uses the exchange's recorded open and the board lots held for each day. Before the first recorded workbook, it uses that workbook's lots. Filings and Committee review are unavailable for these listings.", "zh-CN": "\u56de\u653e\u6309\u4ea4\u6613\u6240\u8bb0\u5f55\u7684\u5f00\u76d8\u4ef7\u6210\u4ea4\uff0c\u6bcf\u5929\u4f7f\u7528\u5f53\u5929\u6709\u6548\u7684\u6bcf\u624b\u80a1\u6570\u3002\u7b2c\u4e00\u4efd\u5df2\u8bb0\u5f55\u7684\u540d\u5355\u516c\u5e03\u4ee5\u524d\uff0c\u4f7f\u7528\u8be5\u540d\u5355\u4e0a\u7684\u6570\u503c\u3002\u8fd9\u4e9b\u80a1\u7968\u5728\u6b64\u4e0d\u63d0\u4f9b\u76d1\u7ba1\u7533\u62a5\u6587\u4ef6\uff0c\u4e5f\u4e0d\u8fdb\u5165\u59d4\u5458\u4f1a\u5ba1\u9605\u3002"}},
+    "report.strategy.native_costs": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["venue", "capital", "currency", "charged", "left", "index"], "words": {"en": "The {venue} paper book started with {capital} {currency} and incurred {charged} in trading charges. It recorded {left} in cash left by order sizing. The market index shown alongside the held list is {index}.", "zh-CN": "{venue} \u7684\u6a21\u62df\u7ec4\u5408\u671f\u521d\u8d44\u91d1\u4e3a {capital} {currency}\uff0c\u7d2f\u8ba1\u4ea4\u6613\u8d39\u7528\u4e3a {charged}\u3002\u6309\u8ba2\u5355\u80a1\u6570\u8ba1\u7b97\u540e\uff0c\u8bb0\u5f55\u7684\u5269\u4f59\u73b0\u91d1\u4e3a {left}\u3002\u540d\u5355\u7ec4\u5408\u65c1\u5217\u51fa\u7684\u5e02\u573a\u6307\u6570\u4e3a {index}\u3002"}},
+    "report.strategy.native_last_fill_whole_board_lots": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The last simulated fill used whole board lots.", "zh-CN": "\u6700\u540e\u4e00\u6b21\u6a21\u62df\u6210\u4ea4\u4f7f\u7528\u4e86\u6574\u624b\u3002"}},
+    "report.strategy.native_last_fill_single_shares": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The last simulated fill used single shares.", "zh-CN": "\u6700\u540e\u4e00\u6b21\u6a21\u62df\u6210\u4ea4\u4f7f\u7528\u4e86\u5355\u80a1\u3002"}},
+    "report.strategy.native_last_fill_mixed": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The last simulated fill used both whole board lots and single shares.", "zh-CN": "\u6700\u540e\u4e00\u6b21\u6a21\u62df\u6210\u4ea4\u540c\u65f6\u4f7f\u7528\u4e86\u6574\u624b\u548c\u5355\u80a1\u3002"}},
+    "report.strategy.native_single_share_sizing": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Where the exchange's list of board lots was not provided, the book sizes orders in single shares and charges stamp duty on them.", "zh-CN": "\u672a\u63d0\u4f9b\u4ea4\u6613\u6240\u7684\u6bcf\u624b\u80a1\u6570\u65f6\uff0c\u8d26\u7c3f\u6309\u5355\u80a1\u8ba1\u7b97\u6570\u91cf\uff0c\u5e76\u5bf9\u8fd9\u4e9b\u80a1\u7968\u8ba1\u6536\u5370\u82b1\u7a0e\u3002"}},
+    "report.strategy.native_workbook_guide": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "See Hong Kong names in the Workspace extension reference for how to provide the HKEX workbook.", "zh-CN": "\u6e2f\u4ea4\u6240\u540d\u518c\u7684\u63d0\u4f9b\u65b9\u6cd5\u89c1\u300a\u5de5\u4f5c\u533a\u6269\u5c55\u53c2\u8003\u300b\u7684\u201c\u9999\u6e2f\u80a1\u7968\u201d\u4e00\u8282\u3002"}},
+    "report.strategy.native_scope": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This replay uses the exchange's recorded open. Filings and Committee review are unavailable for these listings.", "zh-CN": "\u56de\u653e\u6309\u4ea4\u6613\u6240\u8bb0\u5f55\u7684\u5f00\u76d8\u4ef7\u6210\u4ea4\u3002\u8fd9\u4e9b\u80a1\u7968\u5728\u6b64\u4e0d\u63d0\u4f9b\u76d1\u7ba1\u7533\u62a5\u6587\u4ef6\uff0c\u4e5f\u4e0d\u8fdb\u5165\u59d4\u5458\u4f1a\u5ba1\u9605\u3002"}},
     "report.strategy.cost_levels": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["first", "second"], "words": {"en": "Its lead had been, with trading at {first}, and at {second}.", "zh-CN": "{first}\uff1b{second}\u3002"}},
     "report.strategy.since_lead": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["lead", "error"], "words": {"en": "its lead over its list was {lead} in all, give or take {error}", "zh-CN": "\u7d2f\u8ba1\u8d85\u989d\u6536\u76ca\u4e3a {lead}\uff0c\u8bef\u5dee\u4e3a {error}"}},
     "report.strategy.claim": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["claimed", "earned", "listed"], "words": {"en": "Its publisher shows {claimed} a year. Judged here it earned {earned}, and holding its list {listed}.", "zh-CN": "发布者给出的年化收益为 {claimed}。在此检验，策略年化收益为 {earned}，持有其名单为 {listed}。"}},
@@ -10774,7 +11115,7 @@
     "report.strategy.average_short": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["lead", "invested"], "words": {"en": "Beside holding its own average share all the time, {invested} invested, its lead was {lead} a year, over too few days for an error.", "zh-CN": "与始终持有其平均仓位（{invested}）相比，年化超额收益为 {lead}，交易日过少，无法给出误差。"}},
     "report.strategy.average_changes": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["average", "changes"], "words": {"en": "{average} It changed what it held {changes} times.", "zh-CN": "{average}期间共调整仓位 {changes} 次。"}, "one": {"by": "changes", "en": "{average} It changed what it held once."}},
     "report.strategy.average_few": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["said"], "words": {"en": "{said} So few choices say little, however many days there are.", "zh-CN": "{said}调整次数如此之少，区间再长也难以说明问题。"}, "never_one": "The slot is the sentence before it."},
-    "report.strategy.since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["written", "sessions"], "words": {"en": "The file has stood here as it is since {written} at the latest; {sessions} sessions closed after that day, which nobody could have fitted it to", "zh-CN": "\u672c\u6587\u4ef6\u81f3\u8fdf\u5728 {written} \u5df2\u4fdd\u6301\u5f53\u524d\u7248\u672c\u3002\u6b64\u540e\u5df2\u7ed3\u675f {sessions} \u4e2a\u4ea4\u6613\u65e5\uff0c\u7f16\u5199\u65f6\u65e0\u6cd5\u9488\u5bf9\u8fd9\u4e9b\u4ea4\u6613\u65e5\u62df\u5408"}, "one": {"by": "sessions", "en": "The file has stood here as it is since {written} at the latest; {sessions} session closed after that day, which nobody could have fitted it to"}},
+    "report.strategy.since": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["written", "sessions"], "words": {"en": "The file has stood here as it is since {written} at the latest; {sessions} later exchange sessions have closed, which nobody could have fitted it to", "zh-CN": "\u672c\u6587\u4ef6\u81f3\u8fdf\u5728 {written} \u5df2\u4fdd\u6301\u5f53\u524d\u7248\u672c\u3002\u6309\u4ea4\u6613\u6240\u65e5\u671f\uff0c\u5176\u540e\u5df2\u7ed3\u675f {sessions} \u4e2a\u4ea4\u6613\u65e5\uff0c\u7f16\u5199\u65f6\u65e0\u6cd5\u9488\u5bf9\u8fd9\u4e9b\u4ea4\u6613\u65e5\u62df\u5408"}, "one": {"by": "sessions", "en": "The file has stood here as it is since {written} at the latest; {sessions} later exchange session has closed, which nobody could have fitted it to"}},
     "report.strategy.since_short": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["since", "needed"], "words": {"en": "{since}. How it did on them is said once it is judged on {needed}.", "zh-CN": "{since}\u3002\u5f85\u5728\u5176\u4e2d {needed} \u4e2a\u4ea4\u6613\u65e5\u5b8c\u6210\u68c0\u9a8c\u540e\uff0c\u518d\u62a5\u544a\u8868\u73b0\u3002"}},
     "report.strategy.since_judged": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["since", "judged", "came"], "words": {"en": "{since}: on the {judged} it was judged on {came}.", "zh-CN": "{since}\u3002\u5176\u4e2d {judged} \u4e2a\u4ea4\u6613\u65e5\u5df2\u7ecf\u68c0\u9a8c\uff0c{came}\u3002"}},
     "report.strategy.learned": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["count", "last"], "words": {"en": "It learned {count} times, the last on {last}", "zh-CN": "\u6587\u4ef6\u5171\u5b8c\u6210 {count} \u6b21\u62df\u5408\uff0c\u6700\u8fd1\u4e00\u6b21\u4e3a {last}"}, "one": {"by": "count", "en": "It learned {count} time, the last on {last}"}},

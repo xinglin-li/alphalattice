@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
@@ -536,6 +536,35 @@ def test_the_hong_kong_list_keeps_native_lots_cash_and_dividends():
     assert path.cash_left_by_lots == Decimal("997.91")
     np.testing.assert_allclose(path.net_simple_returns(5), [-2.09 / 2000, 0, 0])
     assert path.one_way_turnovers.tolist() == [0.25, 0.0, 0.0]
+    assert path.order_sizing == "whole_board_lots"
+
+    assert listed.paper is not None
+    explicit = replace(listed, paper=replace(listed.paper, lots={name: ListingLot(1, True)}))
+    absent = replace(listed, paper=replace(listed.paper, lots={}))
+    workbook, fallback = hold_the_list(explicit).held, hold_the_list(absent).held
+    assert workbook.order_sizing == "whole_board_lots"
+    assert fallback.order_sizing == "single_shares"
+    assert fallback.paper == workbook.paper
+    assert fallback.native_charges == workbook.native_charges
+    assert fallback.cash_left_by_lots == workbook.cash_left_by_lots
+    np.testing.assert_array_equal(fallback.net_native, workbook.net_native)
+
+    other, venue = "0005.HK", market("XHKG")
+    for lots, expected in (
+        ({name: ListingLot(10, True)}, "whole_board_lots"),
+        ({other: ListingLot(10, True)}, "single_shares"),
+    ):
+        fill = fill_paper_book(
+            venue,
+            days[1],
+            PaperBook.with_capital(venue, capital=Decimal("2000")),
+            equity=Decimal("2000"),
+            target={name: 0.9, other: 0.1},
+            opens={name: Decimal(100), other: Decimal(5000)},
+            lots=lots,
+        )
+        assert set(fill.book.shares) == {name}
+        assert fill.sizing == expected
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_list_and_the_daily_share_one_rule")

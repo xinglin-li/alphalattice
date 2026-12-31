@@ -1,0 +1,69 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:dfb94dab978428c357eff2a7cf36d48db88d8b9917f02e48a4ecbcfda12cac5a",
+   "successor": "blake3:f7b6147985502b5666289818ecf2dd0b5bf10fb5ea4d1057f62f022cf998ff2d",
+   "change": "A model strategy goes on when a company joins its list.",
+   "reason": "A renewal asks that the companies the last one had are all there in the same order; with an unchanged list it takes what it took."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:8e3f7a64bcc5f0aa147ff42bad422bdf932931ceaddae0e8b07a67d0727dfaf6",
+   "successor": "blake3:56c1d7290e01ded597a0fd82ca9da0d65f6ad71deab817dea2d609e030f488c0",
+   "change": "A model strategy goes on when a company joins its list.",
+   "reason": "A renewal asks that the companies the last one had are all there in the same order; with an unchanged list it takes what it took."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:cb59af397a779c371c54de0813c94d361eb07d78af28ccb01903ea242f48bb41",
+   "successor": "blake3:95461ca3a7acd276024e42d48b5037175249bddb4d68c6c7cb95ce8538bca9a6",
+   "change": "A model strategy goes on when a company joins its list.",
+   "reason": "A renewal asks that the companies the last one had are all there in the same order; with an unchanged list it takes what it took."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:5b0a00de809a4bcb512c3732aa14e2e0b39c9f54def083d369e4ee48e7e30544",
+   "successor": "blake3:a2b16b1b20eb0f93f65c98679f043b3ecb8b06a0ae990b6dce643e9d7b400243",
+   "change": "A model strategy goes on when a company joins its list.",
+   "reason": "A renewal asks that the companies the last one had are all there in the same order; with an unchanged list it takes what it took."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:8097192127a0c8d4195ba2006c9fb0bb70f0e1fa418254d83121158da47ee3c8",
+   "successor": "blake3:d4647b09ba2634008c02b6ca226db3e264ae0243ef1d61e1f8c7c4539fcc56f4",
+   "change": "A model strategy goes on when a company joins its list.",
+   "reason": "A renewal asks that the companies the last one had are all there in the same order; with an unchanged list it takes what it took."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:cf37023b76439ca4431f69eec6e2323260019e797d727dbaf4d619eb0d48ebd3",
+   "successor": "blake3:cab6caca41c1aa75f86a9a36d7c2be2169a7968cd48a6a46c42b1ac0a54cd65d",
+   "change": "A model strategy goes on when a company joins its list.",
+   "reason": "A renewal asks that the companies the last one had are all there in the same order; with an unchanged list it takes what it took."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:08e2e9fe087c73fc2d48a7e1815acacd0de2ad0e5df142cb918cd3f7f99484fc",
+   "successor": "blake3:7e86ab9c4022f55e580b6159ea01164bb3a8b756e70993c918145b82c7e83545",
+   "change": "A model strategy goes on when a company joins its list.",
+   "reason": "A renewal asks that the companies the last one had are all there in the same order; with an unchanged list it takes what it took."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:4415519666233c711bf1cc319e6ae35eba298dcac0adfd6d445f81f2e94ce425",
+   "successor": "blake3:f2ae00a388460b6d959bca0dc68d2149bb8cf751ac075a954cf7edf05fe24add",
+   "change": "A model strategy goes on when a company joins its list.",
+   "reason": "A renewal asks that the companies the last one had are all there in the same order; with an unchanged list it takes what it took."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:4415519666233c711bf1cc319e6ae35eba298dcac0adfd6d445f81f2e94ce425",
+   "successor": "blake3:f2ae00a388460b6d959bca0dc68d2149bb8cf751ac075a954cf7edf05fe24add",
+   "change": "A model strategy goes on when a company joins its list.",
+   "reason": "A renewal asks that the companies the last one had are all there in the same order; with an unchanged list it takes what it took."
+  }
+ ]
+}

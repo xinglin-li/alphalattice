@@ -2016,13 +2016,15 @@ def renew_lifecycle_admission(
         current = store.load_frozen_observation_snapshot(observations.observation_hash)
         prior = store.load_frozen_observation_snapshot(old.observation_hash)
     else:
-        # Revised inputs keep the calendar prefix, listing order and prepared vintages.
+        # Revised inputs keep the calendar prefix, the order of the listings they had and the
+        # prepared vintages. A company that joined the list stands among them, by its name.
         # Prove the packed observations by block before using the sealed axes.
         current = store.read_verified_observation_axes(observations.observation_hash)
         prior = store.read_verified_observation_axes(old.observation_hash)
         if current.formation_sessions[: len(prior.formation_sessions)] != prior.formation_sessions:
             raise AlphaLifecycleError("alpha_research.training_source_calendar_changed")
-        if current.ordered_listing_ids != prior.ordered_listing_ids:
+        had = set(prior.ordered_listing_ids)
+        if tuple(x for x in current.ordered_listing_ids if x in had) != prior.ordered_listing_ids:
             raise AlphaLifecycleError("alpha_research.training_source_renewal_binding_invalid")
     sessions, listings = current.formation_sessions, current.ordered_listing_ids
     old_sessions = prior.formation_sessions

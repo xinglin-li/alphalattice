@@ -30,6 +30,11 @@
 "count": 2,
 "description": "BM25's own smoothing of how rare a word is, the form SQLite's full text ranks by, kept positive for a word most passages hold."
 },
+"src/alphalattice/capabilities/data/calendar.py::capacity::16": {
+"class": "LIMIT",
+"count": 1,
+"description": "Twice the calendars the declared markets name."
+},
 "src/alphalattice/capabilities/knowledge/pages.py::maxsize::3": {
 "class": "LIMIT",
 "count": 1,
@@ -5370,6 +5375,11 @@
 "class": "METHOD",
 "count": 1
 },
+"src/alphalattice/foundation/market_data_ops/publication/projection.py::ADJUSTED_CLOSE_AGREES_BPS::5.0": {
+"class": "METHOD",
+"count": 1,
+"description": "Say within how many basis points a day's return agrees with the provider's own adjusted closes, by which a payment on the day of a split is proved per new share."
+},
 "src/alphalattice/foundation/market_data_ops/publication/projection.py::SHARE_SPLIT_DENOMINATOR_LIMIT::100": {
 "class": "METHOD",
 "count": 1
@@ -5402,6 +5412,16 @@
 "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::max_length::96": {
 "class": "LIMIT",
 "count": 2
+},
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::FAULTY_AT_MOST::0.01": {
+"class": "METHOD",
+"count": 1,
+"description": "At most one day in a hundred of a name may be left out for a price that cannot be; of more, the name is refused, since the answer itself is then in doubt."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::_NARROW_BY::0.005": {
+"class": "METHOD",
+"count": 1,
+"description": "Of ten years of EURUSD=X and JPY=X to 2026-12-30 the open or close stood outside the day's range by 0.01% of the price in the middle and 0.42% at most."
 },
 "src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::AT_ONCE::4": {
 "class": "EXECUTION",
@@ -5824,10 +5844,6 @@
 "count": 1
 },
 "src/alphalattice/foundation/market_data_ops/storage/duckdb.py::hours::24": {
-"class": "METHOD",
-"count": 1
-},
-"src/alphalattice/foundation/market_data_ops/storage/action_audit.py::mismatches::5.0": {
 "class": "METHOD",
 "count": 1
 },

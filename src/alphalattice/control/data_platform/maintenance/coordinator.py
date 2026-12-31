@@ -143,7 +143,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
 )
 from alphalattice.foundation.market_data_ops.storage.world import market_of
-from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.clock import own_day, utc_now
 from alphalattice.markets import MARKETS, market
 
 DataEngineerDiagnoser = Callable[
@@ -254,7 +254,7 @@ def _list_changed(
         ("Left", proposal.removals),
         ("Same company, new ticker", renames_said(proposal.renamed)),
         ("Not in the SEC's list", why.unlisted),
-        ("Seen", () if seen_at is None else (seen_at.date().isoformat(),)),
+        ("Seen", () if seen_at is None else (own_day(seen_at).isoformat(),)),
         ("Asked because", (_WHY_ASKED[why.why],) if why.why else ()),
     )
     return {

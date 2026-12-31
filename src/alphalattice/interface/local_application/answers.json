@@ -9179,7 +9179,13 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "The request that runs the plan, as `run`, with its plan hash bound; carried only by a `PLANNED` plan."
+    "meaning": "The ready request, as `run` for a planned update or `confirm` for a legacy audit, with its plan hash bound."
+   },
+   {
+    "name": "next_templates",
+    "kind": "object",
+    "required": false,
+    "meaning": "For a stock-list change, `confirm` binds its plan and leaves the question and the person's answer to supply. `confirm_and_later`, when offered, also covers later changes to that index."
    },
    {
     "name": "attributed_goal_id",
@@ -9290,6 +9296,12 @@
     "kind": "string|null",
     "required": true,
     "meaning": "Why the current inputs could not be read, as a code; none when they read."
+   },
+   {
+    "name": "left_out",
+    "kind": "array",
+    "required": false,
+    "meaning": "Present where this update left a company out: each sentence to tell the person, with the companies, why, and `done` as `LEFT_OUT_BY_UPDATE`. `next_requests.issues` reads the recorded choice."
    },
    {
     "name": "receipt",

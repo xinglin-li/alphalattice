@@ -104,6 +104,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     CorporateActionEvent,
     FailureEvidence,
     ProviderAdjustedClosePoint,
+    RawDailyBar,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
@@ -171,7 +172,9 @@ from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
 from alphalattice.foundation.market_data_ops.storage.rebase import (
     RawBarRebase,
     ex_date_deltas,
+    recognize,
     unrebased,
+    unseen_splits,
     watermark,
 )
 from alphalattice.foundation.market_data_ops.storage.universe_workspace import (
@@ -4192,6 +4195,7 @@ class MarketDataRepository(WorkspaceRepository):
         observations: Sequence[ActionAuditObservation],
         *,
         onboarding_id: str,
+        rebase_agreement: tuple[float, float] = (0.0, 0.0),
     ) -> tuple[ActionAuditReceipt, ...]:
         """Publish staged raw payloads and their audits atomically, several listings in one
         transaction, each payload's counts and each receipt the ones it gets alone
@@ -4210,7 +4214,7 @@ class MarketDataRepository(WorkspaceRepository):
         with market_snapshots.transaction(self.database, listings) as connection:
             if staged is not None:
                 with _staged_rows(connection, _FETCHED, staged) as name:
-                    self._publish_staged(connection, name, listings, actions)
+                    self._publish_staged(connection, name, observations, actions, rebase_agreement)
             receipts = tuple(
                 receipt
                 for receipt, _counts in self.complete_action_audit(
@@ -4226,11 +4230,14 @@ class MarketDataRepository(WorkspaceRepository):
         self,
         connection: duckdb.DuckDBPyConnection,
         staged: str,
-        listings: Sequence[str],
+        observations: Sequence[ActionAuditObservation],
         actions: Mapping[str, Sequence[CorporateActionEvent]],
+        rebase_agreement: tuple[float, float],
     ) -> None:
         """Publish each listing's payload with its own stage's ingestion and observation time (its
-        first session's), all in one apply."""
+        first session's), all in one apply. A split new to a kept history moves every
+        stored bar before it by its factors, with the record of it, as the daily update writes
+        one, or nothing of the listing is published."""
         found = connection.execute(
             "SELECT listing_id, arg_min(observed_at, session_date) AS observed_at,"
             f" arg_min(ingestion_id, session_date) AS ingestion_id FROM {staged}"
@@ -4247,24 +4254,58 @@ class MarketDataRepository(WorkspaceRepository):
                 strict=True,
             )
         )
+        told = {item.listing_id: item.actions for item in observations}
         writes = [
             _ValidatedWrite(ingestion_id, (), tuple(actions.get(listing, ())), listing, seen)
-            for listing in listings
+            for listing in told
             if listing in heads
             for seen, ingestion_id in (heads[listing],)
         ]
-        self._apply_validated_table(
-            connection.sql(
-                "SELECT o.item, s.listing_id, s.provider, s.session_date, s.open, s.high,"
-                f" s.low, s.close, s.volume, s.observed_at FROM {staged} AS s JOIN"
-                " (SELECT unnest($listings::VARCHAR[]) AS listing_id,"
-                " generate_subscripts($listings::VARCHAR[], 1) - 1 AS item) AS o"
-                " USING (listing_id) ORDER BY o.item, s.session_date",
-                params={"listings": [write.listing_id for write in writes]},
-            ).to_arrow_table(),
-            writes,
-            _connection=connection,
+        listings = [write.listing_id for write in writes]
+        bars = connection.sql(
+            "SELECT o.item, s.listing_id, s.provider, s.session_date, s.open, s.high,"
+            f" s.low, s.close, s.volume, s.observed_at FROM {staged} AS s JOIN"
+            " (SELECT unnest($listings::VARCHAR[]) AS listing_id,"
+            " generate_subscripts($listings::VARCHAR[], 1) - 1 AS item) AS o"
+            " USING (listing_id) ORDER BY o.item, s.session_date",
+            params={"listings": listings},
+        ).to_arrow_table()
+        held = (
+            self.actions_by_listing(listings, _connection=connection) if rebase_agreement[0] else {}
         )
+        new = {one: unseen_splits(told[one], held[one]) for one in held}
+        if split := [one for one in listings if new.get(one)]:
+            kept = connection.sql(
+                f"SELECT {_ONBOARDING_BARS} FROM raw_daily_bar_current"
+                " WHERE listing_id IN (SELECT unnest($split::VARCHAR[]))"
+                " ORDER BY listing_id, session_date",
+                params={"split": split},
+            ).to_arrow_table()
+        for listing in split:
+            item = listings.index(listing)
+            its = pc.equal(bars["item"], item)
+            with bars.filter(its).select(_RAW_BAR_COLUMNS).to_reader(_RAW_BAR_READ_ROWS) as reader:
+                read = tuple(_read_market_records(reader, lambda row: RawDailyBar(*row)))
+            stored = kept.filter(
+                pc.and_(
+                    pc.equal(kept["listing_id"], listing),
+                    pc.equal(kept["provider"], read[0].provider),
+                )
+            )
+            began = stored["session_date"][0].as_py() if stored.num_rows else date.max
+            if not (splits := [one for one in new[listing] if one.effective_date > began]):
+                continue  # the store holds no bar before it
+            found = recognize(stored, read, splits, rebase_agreement, writes[item].observed_at)
+            if found is None or not found[2]:
+                raise ValueError("a split does not account for every bar the store holds before it")
+            writes[item] = replace(writes[item], rebases=found[1])
+            own = raw_bar_columns(found[0])
+            for name in ("item", "observed_at"):
+                own = own.append_column(name, bars.filter(its)[name])
+            bars = pa.concat_tables(
+                [bars.filter(pc.invert(its)), own.select(bars.column_names).cast(bars.schema)]
+            )
+        self._apply_validated_table(bars, writes, _connection=connection)
 
     @market_update(lambda self: self)
     def apply_validated_batch(

@@ -13,6 +13,7 @@ from yfinance.scrapers.history import PriceHistory
 
 from alphalattice.foundation.market_data_ops.sources.newest_row import (
     NewestRow,
+    drop_after,
     regular_hours,
     settle,
 )
@@ -256,6 +257,31 @@ def test_an_intraday_answer_keeps_only_regular_hours():
         _at(day, hour, 30) for day in (MONDAY, TUESDAY) for hour in (9, 10)
     ]
     assert chart["indicators"]["quote"][0]["close"] == [135.0, 141.4, 135.0, 134.91]
+
+
+@pytest.mark.proves("market_data_ops.a_newest_row_is_its_sessions_own")
+def test_the_day_that_runs_is_cut_from_a_quote_that_gives_it_twice():
+    """Gold on 2026-12-30 at 20:04 in New York, as Yahoo gave it: the day's own row has no close,
+    and the quote of that minute stands beside it under the same date."""
+    closes = [3564.199951171875, None, 3521.60009765625]
+    quote = {name: [3609.2, 0.0, 0.0] for name in ("open", "high", "low")}
+    chart = {
+        "meta": {"exchangeTimezoneName": "America/New_York"},
+        "timestamp": [1798520400, 1798606800, 1798679097],
+        "indicators": {
+            "quote": [quote | {"close": [*closes], "volume": [81766, 0, 0]}],
+            "adjclose": [{"adjclose": [*closes]}],
+        },
+    }
+    drop_after({"chart": {"result": [chart]}}, date(2026, 12, 29))
+    (bars,), (adjusted,) = chart["indicators"]["quote"], chart["indicators"]["adjclose"]
+    assert chart["timestamp"] == [1798520400]
+    assert (bars["close"], bars["volume"], adjusted["adjclose"]) == (
+        [closes[0]],
+        [81766],
+        closes[:1],
+    )
+    drop_after({"chart": {"result": None}}, date(2026, 12, 29))  # the library names it itself
 
 
 @pytest.mark.proves("market_data_ops.a_newest_row_is_its_sessions_own")

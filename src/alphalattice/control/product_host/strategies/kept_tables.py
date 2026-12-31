@@ -27,7 +27,7 @@ from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.task_control import handed_positions, strategy_rule
 from alphalattice.control.task_control.authored_file import kept_beside, refusal_words
 from alphalattice.control.task_control.file_exam import write_new
-from alphalattice.control.task_control.file_list import MOST_NAMES, OWN_LIST, ticker
+from alphalattice.control.task_control.file_list import MOST_NAMES, OWN_LIST, read_list, ticker
 from alphalattice.control.task_control.strategy_file import (
     MOST_READ,
     STRATEGY,
@@ -52,6 +52,7 @@ from alphalattice.foundation.feature_engine.runtime.strategy_tables import (
     spelled,
 )
 from alphalattice.foundation.market_data_ops.storage.listing_markets import list_market
+from alphalattice.markets import Market
 from alphalattice.protocols.plugin_contract.readers import NotHeld, TableColumn
 
 LET_GO: Final = "strategy.table_let_go"
@@ -240,7 +241,8 @@ def of_a_try(workspace: Path, file: Any, contents: Mapping[str, str]) -> TableDa
         if made is None or made.body is None:
             raise _as_data(_gone(name))
         held.append(_rows(made, name, file.tables[name]))
-    return _days(log.read, ident, file, held, max(sessions_held(workspace)[1], *map(_last, held)))
+    through = sessions_held(workspace, of=_venue(file))[1]
+    return _days(log.read, ident, file, held, max(through, *map(_last, held)))
 
 
 def keep_for_good(contents: Mapping[str, str]) -> None:
@@ -295,7 +297,8 @@ def of_the_day(
         lacked = said["tables"][name]["without"]
         right = partial(_require_right, file, day, span, judged, lacked, borne)
         now.append(_made_for(operations, judged, columns, (day.isoformat(), known_us), right))
-    return TableDays(now, borne, sessions=_sessions(now, day, ident), within=file.rows_within)
+    sessions = _sessions(now, day, ident, of=_venue(file))
+    return TableDays(now, borne, sessions=sessions, within=file.rows_within)
 
 
 def _require_right(
@@ -319,7 +322,7 @@ def _require_right(
     for held, through in ((was, span[1]), (rows, day)):
         borne[name] = _borne(log.read, ident, held, lacked)
         without |= companies(borne[name], lacked)  # one may have another symbol now, or be new
-        sessions = _sessions([held], through, ident)
+        sessions = _sessions([held], through, ident, of=_venue(file))
         sides.append(TableDays([held], borne, sessions=sessions, within=file.rows_within))
     then, now = sides
     if not now.counts_on(day):
@@ -455,14 +458,23 @@ def _days(
     read: tables.Read, workspace: str, file: StrategyFile, held: Sequence[KeptRows], through: date
 ) -> TableDays:
     borne = {rows.name: _borne(read, workspace, rows) for rows in held}
-    sessions = _sessions(held, through, workspace)
+    sessions = _sessions(held, through, workspace, of=_venue(file))
     return TableDays(held, borne, sessions=sessions, within=file.rows_within)
 
 
-def _sessions(held: Sequence[KeptRows], through: date, workspace: str) -> NDArray[np.datetime64]:
-    """The sessions of a workspace's market from the first row of some tables through a day."""
+def _venue(file: StrategyFile) -> Market | None:
+    """The market of the list a file names, where that keeps a calendar of its own."""
+    named = read_list(file.universe)
+    return None if named is None else named.venue
+
+
+def _sessions(
+    held: Sequence[KeptRows], through: date, workspace: str, *, of: Market | None = None
+) -> NDArray[np.datetime64]:
+    """The sessions `of` a market, or of the workspace's own, from the first row of some tables
+    through a day."""
     first = min((rows.days.min().item() for rows in held if len(rows.days)), default=through)
-    of = list_market(workspace, OWN_LIST)
+    of = of or list_market(workspace, OWN_LIST)
     return market_days.sessions(of, min(first, through), through)
 
 

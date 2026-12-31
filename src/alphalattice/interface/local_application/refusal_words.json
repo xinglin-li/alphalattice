@@ -32,7 +32,7 @@
    "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
   },
   "asked_names.check_refused": {
-   "detail": "A check of ours, `{subject}`, refused what Yahoo gave of this company just now, so nothing of it was kept. It says nothing of the company; ask again in five minutes.",
+   "detail": "A check of ours refused what Yahoo gave for this name just now, so nothing of it was kept: {subject}. That says nothing of the name itself; it may be asked again in five minutes.",
    "next_action": "ASK_AGAIN_IN_FIVE_MINUTES"
   },
   "asked_names.not_in_time": {
@@ -52,7 +52,7 @@
   "next_action": "GIVE_THE_SYMBOL"
  },
  "asked_names.prices_unusable": {
-  "detail": "A check of ours, `{subject}`, refused what Yahoo gives of this company twice, so none of it was kept; it is asked for again after the next session closes.",
+  "detail": "A check of ours refused what Yahoo gives for this name twice, so none of it was kept: {subject}. It is asked for again after the next session closes.",
   "next_action": "ASK_AFTER_THE_NEXT_CLOSE"
  },
  "asked_names.session_reads_only": {
@@ -2087,7 +2087,8 @@
  "workspace_data_update.stale_plan": {
   "message_id": "workspace_data.moved_after_the_plan",
   "detail": "workspace_data.moved_after_the_plan",
-  "next_action": "DATA_UPDATE_PLAN"
+  "next_action": "DATA_UPDATE_PLAN",
+  "next_requests": {"plan": {"operation": "DATA_UPDATE_PLAN"}}
  },
  "workspace_data_update.transition_not_verified": {
   "detail": "The approved stock-list change could not be verified: the active membership is neither the one it approved nor one its own run recorded or the gateway's admission derives from it, or its prior Panel or approved candidate document changed. Nothing ran. The research and history already recorded stay readable; to keep updating, prepare a new workspace from the current source. Never edit a stored approval.",
@@ -2295,6 +2296,11 @@
   "message_id": "data.conflicting_session_rows",
   "detail": "data.conflicting_session_rows",
   "next_action": "DATA_UPDATE_READBACK"
+ },
+ "data.market_days_not_recorded": {
+  "message_id": "data.market_days_not_recorded",
+  "detail": "data.market_days_not_recorded",
+  "next_action": "ASK_ABOUT_AN_EARLIER_DAY"
  },
  "data.empty_payload": {
   "detail": "The provider returned no daily price history for a listing in the requested period, so no bars were admitted. Read the data update's current record for the affected listing and period. Retry the same approved update later when the source history is available.",

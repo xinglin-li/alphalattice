@@ -30,6 +30,7 @@ class AdmissionPolicy:
     no_plan_states: Collection[tuple[str, str]] = ()
     runnable_states: Collection[str] = ()
     inaccessible_confirmation: tuple[str, str] | None = None
+    personal_confirmation: tuple[str, str, str] | None = None
 
 
 def truth_problems(
@@ -114,7 +115,16 @@ def plan_admission_problem(
     )
     if confirmed is not None:
         expected = set(confirmed)
-    offers = [q for q in offered_requests(body).values() if q.get("operation") in expected]
+    if (
+        isinstance(change := body.get("change"), dict)
+        and (operation, status, change.get("action")) == policy.personal_confirmation
+    ):
+        checked = _personal_confirmation_requests(body, expected)
+        if isinstance(checked, str):
+            return f"{operation} {checked}"
+        offers = checked
+    else:
+        offers = [q for q in offered_requests(body).values() if q.get("operation") in expected]
     if not offers:
         if _has_no_new_admission(operation, body, status, policy, refused):
             return None
@@ -125,6 +135,32 @@ def plan_admission_problem(
         ):
             return problem
     return None
+
+
+def _personal_confirmation_requests(
+    body: dict[str, Any], expected: Collection[str]
+) -> list[dict[str, Any]] | str:
+    """Check the exact bound part of an offer that still needs the person's words."""
+    templates = body.get("next_templates")
+    if body.get("next_requests") or not isinstance(templates, dict) or "confirm" not in templates:
+        return "must give a confirmation template without a runnable admission"
+    offers: list[dict[str, Any]] = []
+    for name, template in templates.items():
+        if name not in {"confirm", "confirm_and_later"} or not isinstance(template, dict):
+            return "gives an invalid confirmation template"
+        request = {
+            field: value for field, value in template.items() if field != "person_confirmation"
+        }
+        if (
+            request.get("operation") not in expected
+            or request.get("update_plan_hash") != body.get("plan_hash")
+            or template.get("person_confirmation") != {"question": None, "words": None}
+            or request.get("later_index_changes")
+            is not (True if name == "confirm_and_later" else None)
+        ):
+            return "gives an unbound confirmation template"
+        offers.append(request)
+    return offers
 
 
 def _filled_admission_problem(

@@ -396,8 +396,6 @@ def market_calendar(source: DataSource) -> Any:
         return exchange_calendar(code)
     except calendars.errors.InvalidCalendarName as error:
         raise refused("task_control.source_market_unknown", code) from error
-    except ValueError:  # its own first day is after the one our calendars start on
-        return calendars.get_calendar(code)
 
 
 def run_source(

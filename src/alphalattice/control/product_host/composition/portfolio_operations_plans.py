@@ -45,6 +45,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     STRATEGY_JUDGE_TASK_KIND,
     STRATEGY_REPRODUCE_TASK_KIND,
     STRATEGY_SET_TASK_KIND,
+    WORKSPACE_DATA_UPDATE_TASK_KIND,
 )
 from alphalattice.control.product_host.composition.task_recovery import (
     TaskAttentionFact,
@@ -61,6 +62,7 @@ from alphalattice.control.task_control.registry import (
     TaskQueueFull,
 )
 from alphalattice.control.task_control.timing import read_stage_spans, task_timing
+from alphalattice.foundation.feature_engine.runtime.strategy_days import supports_sector_research
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
 )
@@ -380,6 +382,11 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             body |= self.years_behind.way_on()
         if not body.get("next_requests"):
             body.update(self._onward(record))
+        if (
+            projection.task_kind == WORKSPACE_DATA_UPDATE_TASK_KIND
+            and projection.lifecycle not in _LIVE_LIFECYCLES
+        ):
+            body |= self._left_out_by(body)
         return body
 
     def _preparation_readback(self, task_id: UUID | None) -> dict[str, Any]:
@@ -409,6 +416,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             updated["daily_health"] = daily_health_body(
                 self.workspace_session.task_control_registry, task_id
             )
+            updated |= self._left_out_by(updated)
         if updated.get("task_lifecycle") == "BLOCKED" and updated.get("task_id"):
             # A stop its plan's rerun resumes offers that rerun.
             offer = self._resume_offer(UUID(str(updated["task_id"])))
@@ -441,6 +449,17 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             else None,
             held=updated.get("inputs") is not None,
         )
+
+    def _left_out_by(self, read: dict[str, Any]) -> dict[str, Any]:
+        """The companies the update of this answer set aside, with the read that says why;
+        nothing where it set aside none."""
+        if read.get("task_id") is None:
+            return {}
+        task = self.workspace_session.task_control_registry.task(UUID(str(read["task_id"])))
+        if not (said := self.data_issues.left_out_by(task)):
+            return {}
+        issues = {"issues": {"operation": "DATA_ISSUES"}}
+        return {"left_out": said, "next_requests": {**(read.get("next_requests") or {}), **issues}}
 
     def _research_update_readback(
         self, task_id: UUID | None, *, publication_hash: str | None = None
@@ -729,6 +748,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             projection.task_kind == RESEARCH_EXPERIMENT_TASK_KIND
             and projection.lifecycle is TaskLifecycle.RUNNING
             and self.experiments.risk_returns(projection.task_id) is not None
+            and supports_sector_research(self.workspace_session.workspace)
         )
 
     def _moved_on(

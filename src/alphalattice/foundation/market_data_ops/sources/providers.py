@@ -32,6 +32,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
 from alphalattice.foundation.market_data_ops.sources.newest_row import (
     NewestRow,
     chart_session,
+    drop_after,
     regular_hours,
     settle,
 )
@@ -471,7 +472,7 @@ class YFinanceMarketDataProvider:
         provisional: list[date] | None = None,
         quotes: set[tuple[str | None, str | None, str | None]] | None = None,
         *,
-        midnight: bool = False,
+        last_quoted: date | None = None,
         absent: set[str] | None = None,
         lost: list[Exception] | None = None,
     ) -> Iterator[Any]:
@@ -480,6 +481,8 @@ class YFinanceMarketDataProvider:
         A bounded daily answer's newest row is made its session's own (`newest_row.settle`),
         and named in `provisional` when it was built from the session's regular hours. Every
         intraday answer, which only the library's repair asks for, holds regular hours alone.
+        A quote's day ends at midnight, so nothing is built for it: `last_quoted` is the last day
+        that is read of one.
         The symbol goes into `absent` where an answer says itself that nothing stands under it,
         and a request that got no answer into `lost`, since the library drops some of them.
         """
@@ -524,6 +527,8 @@ class YFinanceMarketDataProvider:
                 absent.add(symbol)
 
         def bounded(document: Any) -> None:
+            if last_quoted is not None:
+                drop_after(document, last_quoted)
             verify(document)
             if quotes is not None:
                 with suppress(KeyError, TypeError, IndexError):
@@ -538,7 +543,7 @@ class YFinanceMarketDataProvider:
                             zone if isinstance(zone, str) else None,
                         )
                     )
-            if midnight:
+            if last_quoted is not None:
                 return  # There is no regular-hours close to recover from intraday prices.
             became, session = settle(document, hours, quote)
             if became is NewestRow.PROVISIONAL and provisional is not None and session is not None:
@@ -646,7 +651,13 @@ class YFinanceMarketDataProvider:
         absent: set[str] = set()
         lost: list[Exception] = []
         with self._ticker(
-            yf, symbol, provisional, quotes, midnight=midnight, absent=absent, lost=lost
+            yf,
+            symbol,
+            provisional,
+            quotes,
+            last_quoted=end if midnight else None,
+            absent=absent,
+            lost=lost,
         ) as ticker:
             try:
                 frame = ticker.history(
@@ -754,7 +765,10 @@ class YFinanceMarketDataProvider:
                 answer=INCOMPLETE,
             )
         columns = _HistoryColumns.read(frame, (*_DAILY_COLUMNS, "Adj Close", "Repaired?"))
-        daily_rows = self._checked_daily_rows(columns, symbol=provider_symbol, start=start, end=end)
+        # A quote below nought is one its reader leaves out, with its day (`asked_names`).
+        daily_rows = self._checked_daily_rows(
+            columns, symbol=provider_symbol, start=start, end=end, judged=not midnight
+        )
         unit, instrument, zone = next(iter(quotes)) if len(quotes) == 1 else (None, None, None)
         return HydrationEvidence(
             daily_rows=daily_rows,
@@ -771,6 +785,7 @@ class YFinanceMarketDataProvider:
                 provider_symbol=provider_symbol,
                 start=start,
                 end=end,
+                judged=not midnight,
             ),
             repaired_sessions=self._repaired_sessions_from_columns(
                 columns,
@@ -826,6 +841,7 @@ class YFinanceMarketDataProvider:
         provider_symbol: str,
         start: date,
         end: date,
+        judged: bool = True,
     ) -> tuple[ProviderAdjustedClosePoint, ...]:
         points: list[ProviderAdjustedClosePoint] = []
         adjusted, _ = columns.numbers("Adj Close")
@@ -833,6 +849,8 @@ class YFinanceMarketDataProvider:
             if not start <= session_date <= end:
                 continue
             if adjusted_close is None or adjusted_close <= 0:
+                if not judged:
+                    continue
                 raise ProviderFetchError(
                     "data.invalid_adjusted_close_payload",
                     "yfinance returned an invalid adjusted close for "
@@ -882,11 +900,18 @@ class YFinanceMarketDataProvider:
         )
 
     def _checked_daily_rows(
-        self, columns: _HistoryColumns, *, symbol: str, start: date, end: date
+        self,
+        columns: _HistoryColumns,
+        *,
+        symbol: str,
+        start: date,
+        end: date,
+        judged: bool = True,
     ) -> tuple[Mapping[str, object], ...]:
-        """The window's daily rows, each value converted once, refused while a split-sized open
-        discontinuity remains: the columnar check reads the same converted columns, and only a
-        history it does not accept goes through the row check for its refusal."""
+        """The window's daily rows, each value converted once. Where they are `judged` they are
+        refused while a split-sized open discontinuity remains: the columnar check reads the same
+        converted columns, and only a history it does not accept goes through the row check for
+        its refusal."""
         dates = columns.dates
         kept = [index for index, session_date in enumerate(dates) if start <= session_date <= end]
         (
@@ -918,7 +943,7 @@ class YFinanceMarketDataProvider:
         cash = np.zeros(len(window), bool)
         for values in (dividend_array[window], gain_array[window]):
             cash |= ~np.isnan(values) & (values != 0.0)
-        if not (
+        if judged and not (
             all(dates[prior] < dates[current] for prior, current in pairwise(kept))
             and np.isfinite(window_opens).all()
             and (window_opens > 0.0).all()

@@ -10,12 +10,14 @@ from datetime import date, timedelta
 from functools import partial
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.product_host.composition import (
     agent_tables,
@@ -37,6 +39,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
 )
 from alphalattice.foundation.data_layer.log import HostLog, define_in
 from alphalattice.foundation.feature_engine.runtime import strategy_tables
+from alphalattice.markets import market
 from alphalattice.protocols.plugin_contract.readers import TableColumn
 from tests._support.history_fixtures import FILE_ENTRY
 from tests.integration.product_host.composition.test_agent_tables import DAYS
@@ -112,10 +115,15 @@ def test_the_last_row_of_a_table_that_ended_counts_until_the_file_lets_it_go(
     host: Any, prices: Prices, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The table's rows end before the days it is asked for: without `rows_within` its newest
-    stands on them, and with none allowed older than the day none does."""
+    stands on them, and with none allowed older than the day none does. Their age is counted in
+    the sessions of the market the file's list is of, to the last that market has a price on."""
     kept(host)
     workspace = host.workspace_session.workspace
-    monkeypatch.setattr(kept_tables, "sessions_held", lambda _: (DAYS[0], LAST))
+    hong_kong, later = market("XHKG"), LAST + timedelta(days=40)
+    held = {None: LAST, "XHKG": later}
+    monkeypatch.setattr(
+        kept_tables, "sessions_held", lambda _, *, of=None: (DAYS[0], held[of and of.id])
+    )
     monkeypatch.setattr(kept_tables, "ledger", lambda: opened()[::2])
     contents = checked(host, file())
     members, called = {LAST: ("a", "b")}, {"a": "KO", "b": "NVDA"}
@@ -127,6 +135,12 @@ def test_the_last_row_of_a_table_that_ended_counts_until_the_file_lets_it_go(
     ]
 
     assert shares == [1.0, 0.0]
+    abroad = replace(file(), universe="names: 0005.HK, 0700.HK")
+    counted = Mock()
+    monkeypatch.setattr(kept_tables, "TableDays", counted)
+    kept_tables.of_a_try(workspace, abroad, contents)
+    theirs = market_days.sessions(hong_kong, DAYS[0], later)
+    assert counted.call_args.kwargs["sessions"].tolist() == theirs.tolist()
 
 
 def opened() -> tuple[HostLog, Any, str]:
@@ -329,7 +343,7 @@ def test_a_file_s_row_of_a_day_between_two_owners_is_nobody_s_at_check_judge_and
     """One gives up KO on the second day, and two, NVDA until then, is first seen with it on the
     third: the second day's row of KO is not two's, which has its own as NVDA."""
     monkeypatch.setattr(kept_tables, "bearers", strategy_tables.bearers)
-    monkeypatch.setattr(kept_tables, "sessions_held", lambda _: (DAYS[0], LAST))
+    monkeypatch.setattr(kept_tables, "sessions_held", lambda _, *, of=None: (DAYS[0], LAST))
     registered(
         listed(str(DAYS[0]), one="KO", two="NVDA"),
         listed(str(DAYS[1]), one="Z", two="NVDA"),

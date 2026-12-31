@@ -644,6 +644,7 @@ def plan_admission_problem(operation, body, replans, routes):
             },
             runnable_states={"PLANNED", "CONFIRMATION_REQUIRED", "DEFINITION_PLANNED", "AVAILABLE"},
             inaccessible_confirmation=("WORKSPACE_PREPARE_PLAN", "CONFIRMATION_REQUIRED"),
+            personal_confirmation=("DATA_UPDATE_PLAN", "CONFIRMATION_REQUIRED", "UNIVERSE"),
         ),
         offered_requests=offered_requests,
         request_problem=request_problem,

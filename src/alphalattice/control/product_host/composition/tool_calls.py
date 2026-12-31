@@ -74,7 +74,9 @@ from .data_question import (
     INDEX,
     NO_LIST,
     Brought,
+    as_read,
     bring,
+    days_unknown,
     holdout_query_notice,
     is_company,
     lacking,
@@ -380,9 +382,13 @@ def _worked_out(
                     allow_missing_book=tool == "look",
                 )
             told = work.answer(**given, **readers, say=partial(_said, tool))
+            words += days_unknown(names, lambda: operations.goals.clock())
             if words and isinstance(told, Told):
                 told = replace(told, sentence=" ".join([*words, told.sentence]))
             answered = tool_answer(operation, _beside_the_lists(told, brought))
+            asked = [one.symbol or name for name, one in spellings.items()]
+            if gone := as_read(operations, asked, paid=True):
+                answered["deceives"] = [*told.deceives, *gone]
             return answered | said_once(uses), not lacked
         if operation == "ANALYZE_TABLE":
             readers["say"] = partial(_said, tool)

@@ -6,12 +6,14 @@ answers from the study's last full verification. The scrub re-hashes every saved
 evidence in the Host's worker process, so the Host's reads do not wait on it.
 
 It is a Task, the workspace's lowest priority: admitted when the Host goes idle after an
-upgrade or a week, bounded to one study between checks for waiting work, it stops as soon as
-another Task waits and the next scrub takes up the rest; a person or an agent asks for a whole
-one at once (`EXPERIMENT_VERIFY_ALL`). A study whose evidence does not verify is a finding: it
-is named in the scrub's report with its refusal, the upgrade overview lists it, and the Host
-refuses it, so its reads prove it in full and refuse by name until a full check passes again;
-an export of it refuses on its own full proof.
+upgrade or a week, it stops as soon as another Task waits and the next scrub takes up the rest.
+One the Host began by itself holds up nothing, its memory included: it ends in the middle of a
+study as soon as a request asks for work or another Task comes, since that check may hold
+gigabytes the work needs, and begins again after that Task, or once the Host is quiet. A person
+or an agent asks for a whole one at once (`EXPERIMENT_VERIFY_ALL`). A study whose evidence does
+not verify is a finding: it is named in the scrub's report with its refusal, the upgrade overview
+lists it, and the Host refuses it, so its reads prove it in full and refuse by name until a full
+check passes again; an export of it refuses on its own full proof.
 """
 
 from __future__ import annotations
@@ -19,10 +21,11 @@ from __future__ import annotations
 import json
 from collections.abc import Callable
 from datetime import datetime, timedelta
-from threading import Lock
+from threading import Event, Lock
 from typing import TYPE_CHECKING, Literal, cast
 from uuid import UUID
 
+from alphalattice.capabilities.domain_contracts.host_stop import checkpoint
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.capabilities.domain_contracts.persistence import replace_with_retry
 from alphalattice.control.product_host.composition.application_session import (
@@ -36,6 +39,7 @@ from alphalattice.control.product_host.composition.task_kinds import (
     VERIFICATION_LEDGER_DIRECTORY,
     begun_by_host,
 )
+from alphalattice.control.task_control.child import ChildInterrupted, stop_task_workers
 from alphalattice.control.task_control.contracts import (
     ResearchGoal,
     ResearchPlan,
@@ -49,8 +53,9 @@ from alphalattice.control.task_control.contracts import (
     WorkItemDefinition,
 )
 from alphalattice.control.task_control.runner import StageDisposition, StageExecutionResult
-from alphalattice.interface.local_application.dispatcher import CommandAdmission
+from alphalattice.interface.local_application.dispatcher import AskedWork, CommandAdmission
 from alphalattice.interface.local_application.failure_codes import public_failure
+from alphalattice.kernel.execution import stop_reason
 from alphalattice.kernel.identity import (
     blake3_filename,
     blake3_from_filename,
@@ -126,10 +131,14 @@ class StudyVerificationSweep:
         experiments: Callable[[], ResearchExperimentApplication],
         installed: Callable[[], str],
         clock: Callable[[], datetime],
+        asked_work: Callable[[], AskedWork] = lambda: AskedWork(False, frozenset(), 0),
     ) -> None:
-        """Bind the sweep to the session's Tasks, the studies' verifier and the installed code."""
+        """Bind the sweep to the session's Tasks, the studies' verifier, the installed code and
+        the Host's asked work, which it gives way to (`LocalBackgroundDispatcher.asked_work`)."""
         self.session, self.experiments, self.clock = session, experiments, clock
-        self.installed = installed
+        self.installed, self.asked_work = installed, asked_work
+        self.held_off: int | None = None
+        """The Tasks admitted when a request cut the last sweep: it begins again after another."""
         # Whether a sweep is due and its admission are one step: an idle hook and a start may ask
         # at once, and only one of them admits it.
         self.admission = Lock()
@@ -215,7 +224,7 @@ class StudyVerificationSweep:
     def execute_stage(
         self, *, task: TaskRecord, execution: TaskExecution, work_item: WorkItemDefinition
     ) -> StageExecutionResult:
-        """Verify each saved study in full until another Task waits; seal the report."""
+        """Verify each saved study in full until another Task comes; seal the report."""
         del execution, work_item
         started_at = self.clock()
         scope = str(task.input.payload["scope"])
@@ -230,19 +239,39 @@ class StudyVerificationSweep:
             failed = [dict(row) for row in cast(list[dict[str, str]], last["failed"])]
         done = {*verified, *(row["task_id"] for row in failed)}
         studies = [study for study in self.saved_studies() if str(study.task_id) not in done]
-        remaining = 0
-        for index, study in enumerate(studies):
-            if self.work_waits():
-                remaining = len(studies) - index
-                break
-            try:
-                self.experiments().verify_saved_study(study)
-            except (ValueError, KeyError) as error:
-                code = public_failure(error, "study_verification_sweep.study_unverified")
-                failed.append({"task_id": str(study.task_id), "failure_code": code})
-                self.experiments().refuse_verification(study.task_id, code)
-                continue
-            verified.append(str(study.task_id))
+        remaining, cut = len(studies), Event()
+        self.held_off = None
+
+        def gives_way() -> bool:
+            asked = self.asked_work()
+            if scope == "DUE" and (asked.answering or asked.tasks - {task.task_id}):
+                # Before a Task comes the Host still holds what its request read, so a sweep cut
+                # by a request alone waits for that Task's end or a quiet Host (`sweep_if_due`).
+                self.held_off = None if asked.tasks - {task.task_id} else asked.admitted
+                cut.set()  # a check only reads: any moment is a safe one to end it
+            return cut.is_set()
+
+        try:
+            while remaining and not self.work_waits() and not gives_way():
+                study = studies[-remaining]
+                try:
+                    self.experiments().verify_saved_study(study, gives_way)
+                except (ValueError, KeyError) as error:
+                    if cut.is_set():
+                        break  # a read cut short says nothing of the study
+                    code = public_failure(error, "study_verification_sweep.study_unverified")
+                    failed.append({"task_id": str(study.task_id), "failure_code": code})
+                    self.experiments().refuse_verification(study.task_id, code)
+                except ChildInterrupted:
+                    checkpoint()
+                    if not cut.is_set() or stop_reason() is not None:
+                        raise
+                    break
+                else:
+                    verified.append(str(study.task_id))
+                remaining -= 1
+        finally:
+            stop_task_workers()  # cut or kept, it would hold what the next Task needs
         report = {
             "schema_version": 1,
             "task_id": str(task.task_id),

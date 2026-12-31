@@ -55,6 +55,7 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     HydrationEvidence,
     MarketDataProvider,
     ProviderFetchError,
+    names_no_symbol,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import (
     SanitizedColumns,
@@ -586,6 +587,9 @@ class CurrentUniverseOnboarding:
     adjusted_tolerance: float = 0.0
     """The relative precision within which a dividend explains the scale of a kept history
     against the prices read after it; none is explained at zero."""
+    rebase_agreement: tuple[float, float] = (0.0, 0.0)
+    """The relative and absolute agreement within which a split explains a kept history's bars;
+    none is explained at zero."""
 
     def __post_init__(self) -> None:
         """Validate bounded work settings and derive the durable onboarding ID."""
@@ -1176,7 +1180,7 @@ class CurrentUniverseOnboarding:
                 failures.append((item, error))
             else:
                 self._record_listing_failure(
-                    item, code=error.code, observed_at=observed_at, state="RAW_FAILED"
+                    item, code=error, observed_at=observed_at, state="RAW_FAILED"
                 )
         else:
             self._record_elapsed(
@@ -1280,8 +1284,8 @@ class CurrentUniverseOnboarding:
             )
             if not batch.bars.num_rows:
                 raise ValueError("sanitized payload has no bars")
-        except ValueError:
-            code = "data.sanitizer.corrupted_payload"
+        except ValueError as error:
+            code = f"data.sanitizer.{getattr(error, 'code', 'corrupted_payload').lower()}"
         else:
             schedule = self._calendar_schedule(item.calendar_id, observed_at=observed_at)
             dates = batch.bars["session_date"]
@@ -1452,27 +1456,17 @@ class CurrentUniverseOnboarding:
                     if exc.code in DEFERRED_PROVIDER_CODES:
                         return exc
                     self._record_listing_failure(
-                        item, code=exc.code, observed_at=observed_at, state="RAW_FAILED"
+                        item, code=exc, observed_at=observed_at, state="RAW_FAILED"
                     )
                     return "FAILED"
-                batch = self._sanitize_bars(item, evidence.daily_rows, observed_at=observed_at)
-                if batch is None:
+                if (through := self._lay_down(item, evidence, observed_at=observed_at)) is None:
                     return "FAILED"
-                through_by_listing = self.store.stage_onboarding_batch(
-                    self.acquisition_manifest,
-                    ((batch, f"{self.onboarding_id}:retained-tail:{listing.listing_id}"),),
-                    onboarding_id=self.onboarding_id,
-                    observed_at=observed_at,
-                    provisional={listing.listing_id: evidence.provisional_sessions[-1]}
-                    if evidence.provisional_sessions
-                    else {},
-                )
                 self._mark_listing(
                     item,
                     state="RAW_READY",
                     observed_at=observed_at,
                     origin="RETAINED",
-                    raw_through=through_by_listing[item.listing_id],
+                    raw_through=through,
                     tail_acquired=True,
                 )
                 try:
@@ -1483,7 +1477,7 @@ class CurrentUniverseOnboarding:
                     if exc.code in DEFERRED_PROVIDER_CODES:
                         return exc
                     self._record_listing_failure(
-                        item, code=exc.code, observed_at=observed_at, state="AUDIT_FAILED"
+                        item, code=exc, observed_at=observed_at, state="AUDIT_FAILED"
                     )
                     return "FAILED"
                 if not audited:
@@ -1499,6 +1493,34 @@ class CurrentUniverseOnboarding:
             tail_acquired=tail_acquired,
         )
         return "READY"
+
+    def _lay_down(
+        self,
+        item: CurrentUniverseOnboardingListing,
+        evidence: HydrationEvidence,
+        *,
+        observed_at: datetime,
+    ) -> date | None:
+        """Keep a retained listing's read for its audit, and answer the session it reaches; None
+        where its bars are refused, which is recorded."""
+        batch = self._sanitize_bars(item, evidence.daily_rows, observed_at=observed_at)
+        if batch is None:
+            return None
+        return self.store.stage_onboarding_batch(
+            self.acquisition_manifest,
+            ((batch, f"{self.onboarding_id}:retained-tail:{item.listing_id}"),),
+            onboarding_id=self.onboarding_id,
+            observed_at=observed_at,
+            provisional={item.listing_id: evidence.provisional_sessions[-1]}
+            if evidence.provisional_sessions
+            else {},
+        )[item.listing_id]
+
+    def _laid_down(self, item: CurrentUniverseOnboardingListing) -> pa.Table:
+        """The kept bars under those read for the audit."""
+        return self.store._onboarding_bar_table(
+            self.onboarding_id, (item.listing_id,), through=self.as_of_session
+        )
 
     def _read_since(self, listing: ManifestListing, start: date) -> HydrationEvidence:
         """A listing's bars, actions and adjusted closes from `start`."""
@@ -1559,18 +1581,21 @@ class CurrentUniverseOnboarding:
         with self._hold.released():
             listing = self._listing(item.listing_id)
             existing = self.store.raw_bar_sessions(item.listing_id, through=self.as_of_session)
-            bars = self.store._onboarding_bar_table(
-                self.onboarding_id, (item.listing_id,), through=self.as_of_session
-            )
+            kept = self.store.provider_adjusted_closes(item.listing_id, through=self.as_of_session)
+            moved = False
             if evidence is None:
                 start = max(self.history_start, existing[-1] - timedelta(days=45))
                 evidence = self._actions_since(listing, start)
-                if self._moves_the_kept(listing, evidence.actions, start, existing[-1]):
-                    evidence = self._actions_since(listing, existing[0])
-            kept = self.store.provider_adjusted_closes(item.listing_id, through=self.as_of_session)
-            if (scale := self._scale(kept, evidence, bars)) is None:
-                # Its actions since do not explain the difference: all of it is read, once.
-                evidence, scale = self._actions_since(listing, existing[0]), 1.0
+                moved = self._moves_the_kept(listing, evidence.actions, start, existing[-1])
+            bars = self._laid_down(item)
+            scale = None if moved else self._scale(kept, evidence, bars)
+            if whole := scale is None:
+                evidence, scale = self._read_since(listing, existing[0]), 1.0
+        # A whole read may tell a split that the days laid down before it do not carry.
+        if whole and self._lay_down(item, evidence, observed_at=observed_at) is None:
+            return None
+        with self._hold.released():
+            bars = self._laid_down(item) if whole else bars
             since = min((one.session_date for one in evidence.adjusted_closes), default=date.max)
             actions = [a for a in self.store.actions(item.listing_id) if a.effective_date < since]
             actions += evidence.actions
@@ -1596,6 +1621,7 @@ class CurrentUniverseOnboarding:
                         ),
                     ),
                     onboarding_id=self.onboarding_id,
+                    rebase_agreement=self.rebase_agreement,
                 )[0]
         except ValueError:
             self._record_listing_failure(
@@ -1706,7 +1732,7 @@ class CurrentUniverseOnboarding:
                 if exc.code in DEFERRED_PROVIDER_CODES:
                     return exc
                 self._record_listing_failure(
-                    item, code=exc.code, observed_at=observed_at, state="RAW_FAILED"
+                    item, code=exc, observed_at=observed_at, state="RAW_FAILED"
                 )
                 return None
             return self._sanitize_bars(item, rows, observed_at=observed_at)
@@ -1904,7 +1930,7 @@ class CurrentUniverseOnboarding:
             if exc.code in DEFERRED_PROVIDER_CODES:
                 return exc
             self._record_listing_failure(
-                item, code=exc.code, observed_at=observed_at, state="AUDIT_FAILED"
+                item, code=exc, observed_at=observed_at, state="AUDIT_FAILED"
             )
             return "FAILED"
         except ValueError:
@@ -2164,7 +2190,7 @@ class CurrentUniverseOnboarding:
             return
         self._record_listing_failure(
             item,
-            code=exc.code if isinstance(exc, ProviderFetchError) else "data.action_audit_invalid",
+            code=exc if isinstance(exc, ProviderFetchError) else "data.action_audit_invalid",
             observed_at=observed_at,
             state="AUDIT_FAILED",
         )
@@ -2276,10 +2302,14 @@ class CurrentUniverseOnboarding:
         self,
         item: CurrentUniverseOnboardingListing,
         *,
-        code: str,
+        code: str | ProviderFetchError,
         observed_at: datetime,
         state: str,
     ) -> None:
+        """Record what ended a listing: the source's own word that it has no such symbol by that,
+        whatever code its reader gave it, and any other failure by its code."""
+        if isinstance(code, ProviderFetchError):
+            code = "data.empty_payload" if names_no_symbol(code) else code.code
         self.store.record_failures(
             (
                 FailureEvidence(

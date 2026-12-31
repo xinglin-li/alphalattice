@@ -335,3 +335,28 @@ def test_a_table_that_lacks_a_member_is_refused_before_any_child_is_asked(
 
     assert refused.value.code == "strategy.table_misses_members"
     assert "N00" not in refused.value.detail and children == []
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_where_it_can_be_shown_a_year")
+@pytest.mark.parametrize(
+    ("since", "asked"),
+    [
+        pytest.param(None, [date(2024, 1, 2)], id="a-list-as-it-stands"),
+        pytest.param(date(2025, 2, 1), [date(2025, 2, 3)], id="a-dated-list-seen-in-it"),
+        pytest.param(date(2026, 12, 23), [], id="a-dated-list-first-seen-today"),
+    ],
+)
+def test_the_first_day_read_from_the_factors_held_is_asked_before_the_entry(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, since: date | None, asked: list[date]
+) -> None:
+    """The days of a dated list from before the workspace saw it are made from its prices, so
+    factors not worked out yet refuse none of them."""
+    read: list[date] = []
+    monkeypatch.setattr(strategy_trial, "is_dated", lambda _: since is not None)
+    monkeypatch.setattr(strategy_trial, "own_list_since", lambda _: since)
+    monkeypatch.setattr(strategy_trial, "require_day", lambda _w, _c, day, **_: read.append(day))
+    span = strategy_trial.span_of(date(2024, 1, 1), date(2025, 12, 22))
+
+    strategy_trial.require_first_day(tmp_path, FeatureCatalog.load(), span, now_us=NOW, lived={})
+
+    assert read == asked

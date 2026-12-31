@@ -58,8 +58,10 @@ def moved_since(
     `last` at the moment: by the builds of the companies on the list then, on any of those days. A
     build no record shows done, begun by the moment, counts as published then."""
     market = MarketDataRepository(workspace)
-    sessions = closed_sessions(first, last, known_us=at_us)
-    if (named := read_list(universe)) is not None:
+    named = read_list(universe)
+    venue = None if named is None else named.venue
+    sessions = closed_sessions(first, last, known_us=at_us, of=venue)
+    if named is not None:
         listings = named_list(workspace, named, sessions, now_us=at_us, lived={}).union
     else:
         manifest = workspace_manifest(market)

@@ -12,7 +12,7 @@ import shutil
 import time
 from collections.abc import Callable, Iterator
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -59,6 +59,7 @@ from alphalattice.investment.portfolio_strategy_lab.application import strategy_
 from alphalattice.investment.portfolio_strategy_lab.application.list_book import ListBookRefused
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
 from alphalattice.kernel.clock import utc_now
+from alphalattice.markets import market
 from alphalattice.protocols.plugin_contract.readers import TableColumn
 from tests._support.judged_strategies import (
     ENTRY,
@@ -435,7 +436,8 @@ class TestOnOneHost:
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Each is measured against its own, and none leads. One whose list is not held here is
-        refused in its row, and one bar counts them all."""
+        refused in its row, and one bar counts them all. Once the market of one of them has a
+        month more of prices, the set is asked for again, though the first's has none."""
         monkeypatch.setattr(file_list, "LEAST_NAMES", 3)  # this workspace holds ten names
         monkeypatch.setattr(file_lists, "LEAST_NAMES", 3)
         few(live, "wide", count=5, body=FEW + "    # on lists\n")
@@ -458,6 +460,25 @@ class TestOnOneHost:
         assert "first" not in found["in_words"][0]
         assert "one contest" in found["notes"][0]
         assert judge(live, "wide", strategy_vary=[lists])["set"] == sent["set"]
+
+        whole, there = strategy_trial.judged_span, SimpleNamespace(venue=market("XHKG"))
+
+        def a_month_further_there(*args: Any, of: Any = None, **more: Any) -> Any:
+            span = whole(*args, **more)
+            return span if of is None else replace(span, last=span.last + timedelta(days=31))
+
+        with monkeypatch.context() as later:
+            later.setattr(strategy_trial, "judged_span", a_month_further_there)
+            assert judge(live, "wide", strategy_vary=[lists])["set"] == sent["set"]
+            later.setattr(strategy_set, "read_list", {LIST: None, "largest: 6": there}.get)
+            anew = judge(live, "wide", strategy_vary=[lists])
+        assert anew["failure_code"] == "strategy_judge.entry_needed"
+
+        # one all of whose lists are missing is looked at again: they may be here by now
+        sent = judge(live, "wide", **ENTRY, strategy_vary=["universe=industry: Nowhere"])
+        assert states(table(live, sent)) == ["refused"]
+        again = judge(live, "wide", **ENTRY, strategy_vary=["universe=industry: Nowhere"])
+        assert states(table(live, again)) == ["refused"] and again["set"] != sent["set"]
 
     @pytest.mark.proves("product_host.a_stopped_set_goes_on_where_it_stood")
     def test_a_stopped_set_whose_list_has_other_names_is_asked_for_again(

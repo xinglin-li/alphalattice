@@ -66,7 +66,7 @@ KEPT: dict[str, Any] = {
     "daily": {"sessions": [], "strategy": [], "list": []},
     "days_cut": 3,
 }
-DAY = 1_766_178_000_000_000  # 2025-12-19 21:00 UTC
+DAY = 1_766_145_600_000_000  # 2025-12-19 12:00 UTC
 
 
 LEAD = "By the average of its daily returns its lead is"
@@ -104,6 +104,56 @@ def read(
         since,
         say=say,
     )
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("locale", "fallback", "whole_lots", "single_shares", "mixed_lots"),
+    [
+        (
+            "en",
+            "sizes orders in single shares",
+            "The last simulated fill used whole board lots.",
+            "The last simulated fill used single shares.",
+            "The last simulated fill used both whole board lots and single shares.",
+        ),
+        (
+            "zh-CN",
+            "按单股计算数量",
+            "最后一次模拟成交使用了整手\u3002",
+            "最后一次模拟成交使用了单股\u3002",
+            "最后一次模拟成交同时使用了整手和单股\u3002",
+        ),
+    ],
+)
+def test_hong_kong_scorecard_names_the_sizing_used(
+    locale: str, fallback: str, whole_lots: str, single_shares: str, mixed_lots: str
+) -> None:
+    """The scorecard names the last fill's sizing while keeping the same numbers."""
+    costs = {
+        "paper_capital": 1_000_000,
+        "currency": "HKD",
+        "charges": 9.5,
+        "list_charges": 8.0,
+        "cash_left_by_lots": 7.0,
+    }
+    venue = {"venue": "XHKG", "index": "2800.HK", "annual_sessions": 246.0}
+    without = read(0.03, 1, 1, locale=locale, costs=costs | {"sizing": "single_shares"}, **venue)
+    with_lots = read(
+        0.03, 1, 1, locale=locale, costs=costs | {"sizing": "whole_board_lots"}, **venue
+    )
+    mixed = read(0.03, 1, 1, locale=locale, costs=costs | {"sizing": "mixed"}, **venue)
+    without_words = " ".join(without["in_words"])
+    with_words = " ".join(with_lots["in_words"])
+    mixed_words = " ".join(mixed["in_words"])
+    assert whole_lots in with_words and fallback not in with_words
+    assert single_shares in without_words and fallback in without_words
+    assert whole_lots not in without_words
+    assert mixed_lots in mixed_words
+    guide = "Workspace extension reference" if locale == "en" else "工作区扩展参考"
+    assert guide in without_words and "https://" not in without_words
+    for words in (without_words, with_words, mixed_words):
+        assert "1,000,000 HKD" in words and "9.50" in words and "7.00" in words
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
@@ -395,8 +445,9 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
         "Before it ran it was given a 40% chance to end ahead of its list, and it did.",
         "At its deepest it fell 31%, its list 34%. It traded 3.1 times its size a year, which cost"
         " 0.3 points.",
-        "The file has stood here as it is since 2025-12-19 at the latest; 1 session closed after"
-        " that day, which nobody could have fitted it to. How it did on them is said once it is"
+        "The file has stood here as it is since 2025-12-19 at the latest;"
+        " 1 later exchange session has"
+        " closed, which nobody could have fitted it to. How it did on them is said once it is"
         " judged on 504.",
         "The prices after 2025-12-23 were not used.",
     ]

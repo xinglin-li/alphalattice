@@ -228,9 +228,11 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
         owner.portfolio_obligations = lambda: heads
         plan = _json(service, "/api/data-update/plan", method="POST", payload={})
         assert plan["status"] == "CONFIRMATION_REQUIRED"
-        assert plan["next_requests"]["confirm"] == {
+        assert not plan.get("next_requests")
+        assert plan["next_templates"]["confirm"] == {
             "operation": "DATA_CHANGE_CONFIRM",
             "update_plan_hash": plan["plan_hash"],
+            "person_confirmation": {"question": None, "words": None},
         }
         assert plan["change"]["additions"] == ["NEW"]
         assert plan["change"]["removals"] == [SYMBOLS[0]]

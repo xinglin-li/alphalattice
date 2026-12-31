@@ -245,6 +245,16 @@ def test_every_composed_task_input_kind_reaches_recovery(plan_admission_check) -
             assert check(consent), "A run cannot replace the required human confirmation"
             confirm = {**admission, "operation": "DATA_CHANGE_CONFIRM"}
             assert check({**consent, "next_requests": {"confirm": confirm}}) is None
+            pending = {
+                "status": "CONFIRMATION_REQUIRED",
+                "change": {"action": "UNIVERSE"},
+                "plan_hash": confirm["update_plan_hash"],
+            }
+            template = {**confirm, "person_confirmation": {"question": None, "words": None}}
+            assert check({**pending, "next_templates": {"confirm": template}}) is None
+            assert check({**pending, "next_requests": {"confirm": template}})
+            wrong_plan = {**template, "update_plan_hash": fixture_digest("b")}
+            assert check({**pending, "next_templates": {"confirm": wrong_plan}})
         assert check({**body, "next_requests": {"run": {"operation": "RESULTS"}}}), declared
         assert check(
             body, {key: value for key, value in routes.items() if key != declared.admitting}
@@ -482,7 +492,7 @@ def test_every_offer_of_a_books_controls_names_an_installed_package() -> None:
 
     manifest = SimpleNamespace(strategy_installation="NON_DEFAULT_RESEARCH")
     study = {"research_controls:b": {"operation": "EXPERIMENT_CONTROLS"}}
-    prepared = {"next_requests": {**strategy_requests(manifest), **study}}
+    prepared = {"next_requests": {**strategy_requests(manifest, sector_research=True), **study}}
 
     def book(package):
         return {"operation": "CONTROLS", "strategy_package_id": package}

@@ -314,6 +314,43 @@ def test_a_step_is_one_call_in_the_place_of_its_line() -> None:
     elsewhere = turned(answer, Door(acting=here, default=Path("/other")))["next_requests"]
     assert elsewhere["next"]["mcp_tool"]["arguments"]["workspace"] == str(here)
 
+    plan = "blake3:" + "1" * 64
+    confirm = {
+        "operation": "DATA_CHANGE_CONFIRM",
+        "update_plan_hash": plan,
+        "person_confirmation": {"question": None, "words": None},
+    }
+    later = {**confirm, "later_index_changes": True}
+    raw = {"confirm": confirm, "confirm_and_later": later}
+    for templates, choices in (
+        (raw, {"person_confirmation.question", "person_confirmation.words"}),
+        (
+            {name: {"command": command(value)} for name, value in raw.items()},
+            {"person_confirmation", "person_asked"},
+        ),
+    ):
+        result = mcp_stdio._tool_result(
+            mcp_stdio._OwnerReply(
+                {
+                    "status": "CONFIRMATION_REQUIRED",
+                    "next_templates": templates,
+                    "next_requests": {"tasks": {"operation": "TASKS"}},
+                }
+            ),
+            None,
+            name="run",
+        )
+        pending = result.structured_content
+        assert pending is not None and set(pending["next_requests"]) == {"tasks"}
+        assert set(pending["next_templates"]) == {"confirm", "confirm_and_later"}
+        for name, call in pending["next_templates"].items():
+            sending, fields = _sent(call)
+            assert sending == "data-update confirm" and fields["update_plan_hash"] == plan
+            assert fields.get("later_index_changes") is (
+                True if name == "confirm_and_later" else None
+            )
+            assert set(call["to_give"]) == choices
+
 
 @pytest.mark.proves("local_application.a_next_step_is_the_call_that_takes_it")
 @pytest.mark.parametrize(

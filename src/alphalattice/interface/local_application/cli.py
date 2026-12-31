@@ -4029,10 +4029,10 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
             note_loaded(client.__name__)
 
             response = getattr(args, "routed_response", None)
-            line = (
-                client.continuation(operation, args.from_answer, fields, allowed)
-                if response is None
-                else client.continued(operation, response, fields, allowed)
+            if response is None:
+                response = client._response_document(args.from_answer)
+            line = client.continued(
+                operation, response, fields, allowed, require_choices=said is None
             )
         if said is None:
             return line
@@ -4041,26 +4041,29 @@ def _line_document(parser: _Parser, args: argparse.Namespace) -> Callable[[], di
         )
 
         note_loaded("alphalattice.interface.local_application.portfolio_research")
+        from alphalattice.interface.local_application import client  # lazy: bind the relay
+
+        note_loaded(client.__name__)
         if args.workspace is not None:
-            from alphalattice.interface.local_application.client import (  # lazy: bind the relay
-                whole_references,
-            )
+            client.whole_references(line, Path(args.workspace))
 
-            note_loaded("alphalattice.interface.local_application.client")
-            whole_references(line, Path(args.workspace))
-
-        return {
-            **line,
-            "person_confirmation": {
-                "question": asked,
-                "words": said,
-                "decision_hash": decision_hash(line),
-                **({"question_code": question_code} if question_code is not None else {}),
-                **({"question_id": question_id} if question_id is not None else {}),
-                **({"shown": shown} if shown else {}),
-                **({"nonce": repeat} if repeat else {}),
-            },
+        confirmation = {
+            "question": asked,
+            "words": said,
+            **({"question_code": question_code} if question_code is not None else {}),
+            **({"question_id": question_id} if question_id is not None else {}),
+            **({"shown": shown} if shown else {}),
+            **({"nonce": repeat} if repeat else {}),
         }
+        request = client._request_fields(line, {"person_confirmation": confirmation})
+        if args.from_answer is not None:
+            # A relay added to an offer with no confirmation may legitimately omit the question
+            # text when the person answered a known question ID.
+            offered = request if "person_confirmation" in line else line
+            client._chosen(offered, cli_binding=True)
+        return client._request_fields(
+            request, {"person_confirmation": {"decision_hash": decision_hash(request)}}
+        )
 
     return document
 

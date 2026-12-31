@@ -9,7 +9,7 @@ from datetime import date
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from functools import reduce
 from operator import mul
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import numpy as np
 import pyarrow as pa
@@ -46,14 +46,22 @@ class ListingLot(NamedTuple):
 type LotSchedule = ListingLot | tuple[HeldListingTerms, ...]
 
 
+type OrderSizing = Literal["whole_board_lots", "single_shares", "mixed"]
+
+
 def one_lot(terms: LotSchedule | None, day: date) -> ListingLot:
     """Use the recorded lot and duty, or trade single taxable shares where terms are absent."""
+    return _lot_and_source(terms, day)[0]
+
+
+def _lot_and_source(terms: LotSchedule | None, day: date) -> tuple[ListingLot, bool]:
+    """Return the terms used to size an order and whether they were recorded."""
     if isinstance(terms, ListingLot):
-        return terms
+        return terms, True
     entry = terms_on(terms, day)
     if entry is None or entry.board_lot is None:
-        return ListingLot(1, True)
-    return ListingLot(entry.board_lot, entry.stamp_duty is not False)
+        return ListingLot(1, True), False
+    return ListingLot(entry.board_lot, entry.stamp_duty is not False), True
 
 
 @dataclass(frozen=True, slots=True)
@@ -114,6 +122,7 @@ class PaperFill(NamedTuple):
     charges: Decimal
     cash_left_by_lots: Decimal
     traded: Decimal
+    sizing: OrderSizing | None
 
 
 class PaperPrices(NamedTuple):
@@ -340,7 +349,8 @@ def fill_paper_book(
     cash = book.cash + sum((amount for due, amount in book.sales_due.items() if due <= day), _ZERO)
     pending = {due: amount for due, amount in book.sales_due.items() if due > day}
     sale = charges = traded = _ZERO
-    bids: dict[str, tuple[int, Decimal, Decimal]] = {}
+    used_workbook: set[bool] = set()
+    bids: dict[str, tuple[int, Decimal, Decimal, ListingLot, bool]] = {}
     for name in sorted(shares.keys() | target.keys()):
         if name not in opens:
             continue
@@ -349,7 +359,7 @@ def fill_paper_book(
         delta = wanted - shares.get(name, 0)
         if not delta:
             continue
-        lot = one_lot(lots.get(name), day)
+        lot, recorded = _lot_and_source(lots.get(name), day)
         count = int(abs(delta) // lot.shares)
         amount = count * price * lot.shares
         if delta < 0 and count:
@@ -360,9 +370,10 @@ def fill_paper_book(
             charges += cost
             traded += amount
             shares[name] -= count * lot.shares
+            used_workbook.add(recorded)
         elif delta > 0:
             quoted = amount + fees.charge(amount, taxable=lot.stamp_duty)
-            bids[name] = (count, price * lot.shares, max(quoted, delta * price))
+            bids[name] = (count, price * lot.shares, max(quoted, delta * price), lot, recorded)
 
     if sale:
         due = (settle or _settlement_of(market, day, day))(day)
@@ -371,12 +382,11 @@ def fill_paper_book(
         else:
             pending[due] = pending.get(due, _ZERO) + sale
 
-    wished = sum((budget for _, _, budget in bids.values()), _ZERO)
+    wished = sum((budget for _, _, budget, _, _ in bids.values()), _ZERO)
     scale = min(Decimal(1), cash / wished) if wished > 0 else _ZERO
     left = _ZERO
-    for name, (count, price, budget) in bids.items():
+    for name, (count, price, budget, lot, recorded) in bids.items():
         budget = min(cash, budget * scale)
-        lot = one_lot(lots.get(name), day)
         filled = _affordable(count, price, budget, fees, lot.stamp_duty)
         amount = filled * price
         cost = fees.charge(amount, taxable=lot.stamp_duty)
@@ -385,11 +395,20 @@ def fill_paper_book(
         charges += cost
         traded += amount
         left += budget - amount - cost
+        if filled:
+            used_workbook.add(recorded)
+    sizing: OrderSizing | None = None
+    if traded:
+        if used_workbook == {True, False}:
+            sizing = "mixed"
+        else:
+            sizing = "whole_board_lots" if True in used_workbook else "single_shares"
     return PaperFill(
         PaperBook({name: qty for name, qty in shares.items() if qty}, cash, pending),
         charges,
         left,
         traded,
+        sizing,
     )
 
 
@@ -579,6 +598,7 @@ class PaperWalk:
         self.net: list[float] = []
         self.charges = _ZERO
         self.cash_left_by_lots = _ZERO
+        self.sizing: OrderSizing | None = None
 
     def before(self, day: date) -> PaperBook:
         """The retained entry with the actions between it and this open applied."""
@@ -599,6 +619,7 @@ class PaperWalk:
         self.charges += fill.charges
         if fill.traded:
             self.cash_left_by_lots = fill.cash_left_by_lots
+            self.sizing = fill.sizing
         executed, cash = market.weights(fill.book, day)
         if leaving := self.leaves.get(row):
             self.book = market.payout(fill.book, day, leaving, pays=self.pays)

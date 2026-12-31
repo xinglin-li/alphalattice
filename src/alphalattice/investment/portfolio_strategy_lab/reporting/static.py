@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.foundation.market_data_ops.storage.listing_terms import WorkbookCoverage
 from alphalattice.investment.portfolio_strategy_lab.application.contracts import (
     HELD_WEIGHT_EPSILON,
@@ -140,16 +141,10 @@ def _revision_words(current: PortfolioUpdatePublication) -> str:
 def workbook_execution_words(coverage: WorkbookCoverage) -> dict[str, str]:
     """Say how the book sizes names whose exchange terms are absent."""
     if coverage.published is None:
+        fallback = message_entries()["report.strategy.native_single_share_sizing"]["words"]
         return {
-            "en": (
-                "No HKEX workbook is held. The book sizes each name in single shares "
-                "and charges stamp duty on every name."
-            ),
-            "zh-CN": (
-                "\u672a\u63d0\u4f9b\u6e2f\u4ea4\u6240\u540d\u518c\u3002"
-                "\u8d26\u7c3f\u6309\u5355\u80a1\u8ba1\u7b97\u6570\u91cf\uff0c"
-                "\u6240\u6709\u80a1\u7968\u5747\u8ba1\u6536\u5370\u82b1\u7a0e\u3002"
-            ),
+            "en": "No HKEX workbook is held. " + fallback["en"],
+            "zh-CN": "未提供港交所名册。" + fallback["zh-CN"],
         }
     day, names = coverage.published, ", ".join(coverage.missing)
     return {

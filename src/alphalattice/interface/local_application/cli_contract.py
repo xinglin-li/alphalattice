@@ -621,6 +621,22 @@ NETWORK_ACCESS_REFUSALS: Final = frozenset(
 """Permission refusals whose way on reads the effective network decision (OP5, TE12)."""
 
 
+_CHECKED: Final = frozenset({"asked_names.check_refused", "asked_names.prices_unusable"})
+"""The refusals whose subject is the name of a check of what a price source gave."""
+_CHECK: Final = "asked_names.check."
+"""What begins the message id of what such a check found."""
+
+
+def checks_words(refusal: str, subject: str) -> str:
+    """What a refusal says for its `{subject}`: of a check of ours, by its dotted name, what it
+    found, in words; any other subject as it is."""
+    if refusal not in _CHECKED or "." not in subject:
+        return subject
+    name = subject.partition(" ")[0].rpartition(".")[2]
+    known = catalog_words()
+    return known.get(f"{_CHECK}{name}", known[f"{_CHECK}unnamed"])["en"]
+
+
 def refusal_words(
     code: str, *, workspace: Path | None = None, now: datetime | None = None, for_stop: bool = False
 ) -> dict[str, Any]:
@@ -642,7 +658,7 @@ def refusal_words(
     words: dict[str, Any] = {
         "detail": (
             found.get("stop_detail", found["detail"]) if for_stop else found["detail"]
-        ).replace("{subject}", subject),
+        ).replace("{subject}", checks_words(base, subject)),
     }
     if "next_action" in found:
         words["next_action"] = found["next_action"]
@@ -2886,8 +2902,8 @@ def _chinese(detail: str) -> str:
     table = _zh()
     if detail in table:
         return table[detail]
-    forms, legacy = _zh_templates()
-    if (sentence := _registered_chinese(detail, table, forms)) is not None:
+    forms, legacy, checks = _zh_templates()
+    if (sentence := _registered_chinese(detail, table, forms, checks)) is not None:
         return sentence
     for template, slots, words in legacy:
         found = template.fullmatch(detail)
@@ -2909,7 +2925,10 @@ class _Sentence(NamedTuple):
 
 
 def _registered_chinese(
-    detail: str, table: Mapping[str, str], forms: tuple[_Sentence, ...]
+    detail: str,
+    table: Mapping[str, str],
+    forms: tuple[_Sentence, ...],
+    checks: Mapping[str, str],
 ) -> str | None:
     words = catalog_words()
     for form in forms:
@@ -2923,7 +2942,8 @@ def _registered_chinese(
         if parts is not None:
             seen: dict[str, list[str]] = {}
             for name, value in zip(form.slots, parts, strict=True):
-                reading = table.get(value) or words.get(value, {}).get("zh-CN", value)
+                known = table.get(value) or checks.get(value)
+                reading = known or words.get(value, {}).get("zh-CN", value)
                 seen.setdefault(name, []).append(reading)
             if form.implicit_one and form.count_slot is not None:
                 seen.setdefault(form.count_slot, ["1"])
@@ -2992,15 +3012,20 @@ def _registered_sentences() -> tuple[_Sentence, ...]:
 
 @functools.cache
 def _zh_templates() -> tuple[
-    tuple[_Sentence, ...], tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...]
+    tuple[_Sentence, ...],
+    tuple[tuple[re.Pattern[str], tuple[str, ...], str], ...],
+    Mapping[str, str],
 ]:
-    """Read the catalog's filled forms and the remaining legacy subject keys once."""
+    """Read the catalog's filled forms, the remaining legacy subject keys, and what each check of
+    a price found, by its English, once."""
     legacy = tuple(
         (re.compile("(.+?)".join(map(re.escape, key.split("{subject}")))), slots, value)
         for key, value in _zh().items()
         if (slots := tuple(re.findall(r"\{subject\}", key)))
     )
-    return _registered_sentences(), legacy
+    words = catalog_words()
+    checks = {row["en"]: row["zh-CN"] for key, row in words.items() if key.startswith(_CHECK)}
+    return _registered_sentences(), legacy, checks
 
 
 def schema_request(operation: str | None = None) -> dict[str, str]:
@@ -3564,12 +3589,15 @@ def _relayed(confirmation: object) -> list[str]:
     """A person's words or their placeholder, with the question as asked and its identity."""
     given = confirmation if isinstance(confirmation, dict) else {}
     words = given.get("words")
+    question = given.get("shown") or given.get("question")
+    if "question" in given and question is None and words is None:
+        question = "<question as asked>"
     fields = (
         (
             "--person-said",
             words if isinstance(words, str) else "<person_confirmation: their words>",
         ),
-        ("--asked", given.get("shown") or given.get("question")),
+        ("--asked", question),
         ("--question-code", given.get("question_code")),
         ("--question-id", given.get("question_id")),
         ("--repeat", given.get("nonce")),

@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
 
 from alphalattice.capabilities.domain_contracts import telemetry_names as telemetry
 from alphalattice.foundation.data_layer.sql_known import STATEMENT
+from alphalattice.kernel.clock import own_day
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.log import HostLog
@@ -366,8 +367,8 @@ def data_reading(log: HostLog, workspace: str, days: tuple[date, date]) -> DataR
             continue
         statement = _old_sql(inputs)
         if kind == "recorded" or (statement is not None and could_read_days(statement, *days)):
-            at = datetime.fromtimestamp(occurred // 1_000_000, UTC).date()
-            return DataReading((at, record))
+            at = datetime.fromtimestamp(occurred // 1_000_000, UTC)
+            return DataReading((own_day(at), record))
         older += 1
     return DataReading(None, complete)
 

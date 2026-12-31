@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
-from typing import Any, Final, Protocol, cast
+from functools import partial
+from threading import Lock
+from typing import Any, Final, Protocol
 from zoneinfo import ZoneInfo
 
 import pyarrow as pa
@@ -28,6 +30,14 @@ library's own start is twenty years before today, so it moves on by a day every 
 
 class _ExchangeCalendar(Protocol):
     schedule: Any
+
+    def __init__(self, start: date | None = None, end: date | None = None) -> None: ...
+
+    @classmethod
+    def bound_max(cls) -> Any: ...
+
+    @classmethod
+    def precomputed_holidays(cls) -> Iterable[Any]: ...
 
     def sessions_in_range(self, start: date, end: date) -> Iterable[Any]: ...
 
@@ -59,12 +69,97 @@ def _python_date(value: Any) -> date:
     return result
 
 
-def exchange_calendar(calendar_id: str) -> _ExchangeCalendar:
-    """The one calendar of an exchange its readers share: the library keeps only its last build,
-    so a caller that asks it for another range makes the next reader build this one again."""
-    from exchange_calendars import get_calendar  # lazy: only needed for session-day reads
+def _announced(name: str, recorded: type[_ExchangeCalendar]) -> type[_ExchangeCalendar]:
+    """The library's calendar with the closures our markets declare laid over the years after the
+    last it records; the library's own once it records them itself."""
+    declared = {
+        row.year: [*row.days]
+        for venue in MARKETS.values()
+        if venue.calendar == name
+        for row in venue.closures
+    }
+    if not declared or (bound := recorded.bound_max()) is None or bound.year + 1 not in declared:
+        return recorded
+    days, year = [*recorded.precomputed_holidays()], bound.year + 1
+    while year in declared:
+        days += declared[year]
+        year += 1
+    laid = {
+        "bound_max": classmethod(lambda cls: bound.replace(year=year - 1)),
+        "precomputed_holidays": classmethod(lambda cls: [type(bound)(day) for day in days]),
+    }
+    return type(recorded.__name__, (recorded,), laid)
 
-    return cast(_ExchangeCalendar, get_calendar(calendar_id, start=_FIRST_DAY))
+
+CALENDARS_HELD: Final[BoundedMemo[str, _ExchangeCalendar]] = BoundedMemo(capacity=16)
+"""Each calendar this process asked for, by the code asked and by the library's own."""
+_BUILDING: Final = Lock()
+
+
+def _from_the_first_day(build: Callable[..., _ExchangeCalendar]) -> _ExchangeCalendar:
+    try:
+        return build(start=_FIRST_DAY)
+    except ValueError:  # its record begins later
+        return build()
+
+
+def exchange_calendar(calendar_id: str) -> _ExchangeCalendar:
+    """The one calendar of an exchange its readers share, built once under one lock. The library's
+    own table is never written: it is shared by every thread, and keeps only the last build. It
+    starts on the day every calendar here does, or on the library's own where its record begins
+    later."""
+    if (held := CALENDARS_HELD.get(calendar_id)) is not None:
+        return held
+    from exchange_calendars import get_calendar, resolve_alias  # lazy: only for session-day reads
+
+    with _BUILDING:
+        name = resolve_alias(calendar_id)
+        if (held := CALENDARS_HELD.get(name)) is None:
+            held = _from_the_first_day(partial(get_calendar, name))
+            if (kind := _announced(name, type(held))) is not type(held):
+                held = _from_the_first_day(kind)
+        CALENDARS_HELD[name] = CALENDARS_HELD[calendar_id] = held
+    return held
+
+
+def last_recorded_day(calendar: _ExchangeCalendar) -> date | None:
+    """The last day an exchange's closures are recorded for; None where a rule gives every year."""
+    bound = type(calendar).bound_max()
+    return None if bound is None else _python_date(bound)
+
+
+def days_not_recorded(calendar_id: str, day: date) -> DataQualityError:
+    """The refusal of a day whose year the exchange's calendar does not record yet."""
+    venue = MARKETS.get(calendar_id)
+    name = calendar_id if venue is None else venue.name["en"]
+    return DataQualityError(
+        f"The {day.year} trading days of {name} are not recorded yet",
+        code=f"data.market_days_not_recorded:{day.year}, {name}",
+    )
+
+
+def recorded_schedule(calendar_id: str, first: date, last: date) -> Any:
+    """The opens and closes of an exchange's sessions from one day through another, or through the
+    last day recorded where that is earlier. The days after it are unknown, and none is guessed.
+
+    Raises:
+        DataQualityError: `data.market_days_not_recorded`, where no day of the span is recorded.
+    """
+    held = exchange_calendar(calendar_id)
+    known = held.schedule
+    if _python_date(known.index[0]) <= first < last <= _python_date(known.index[-1]):
+        return known.loc[first.isoformat() : last.isoformat()]
+    try:
+        return type(held)(start=first, end=last).schedule
+    except ValueError:
+        recorded = last_recorded_day(held)
+        if recorded is None or last <= recorded:
+            raise
+        if first > recorded:
+            raise days_not_recorded(calendar_id, first) from None
+        start = min(first, recorded - timedelta(days=1))  # a calendar has two days at least
+        found = type(held)(start=start, end=recorded).schedule
+        return found.loc[first.isoformat() :]
 
 
 def _us_session(day: date, *, direction: str) -> date:

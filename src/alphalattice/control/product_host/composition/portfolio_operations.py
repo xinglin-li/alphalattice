@@ -163,6 +163,17 @@ def execute(
                         raise ValueError("portfolio_update.publication_not_bound_to_task")
                     chosen = operations._strategy_task(request)
                     if isinstance(chosen, dict):
+                        package = request.strategy_package_id
+                        if (
+                            chosen.get("status") == "NO_RESEARCH_UPDATE"
+                            and package in operations.workspace_manifest.running_files
+                        ):
+                            chosen["next_requests"] = {
+                                "plan": {
+                                    "operation": "RESEARCH_UPDATE_PLAN",
+                                    "strategy_package_id": package,
+                                }
+                            }
                         return chosen
                     return operations._positions(
                         operations._research_update_readback(

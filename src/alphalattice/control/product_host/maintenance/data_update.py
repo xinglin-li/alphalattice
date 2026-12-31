@@ -1720,6 +1720,13 @@ class WorkspaceDataUpdateApplication:
         formation = self.changes.formation_scope(state) if change is not None else None
         network_work = self.network_work(planned)
         native = planned.binding.market_profile_id in MARKETS
+        needs_words = confirm and change is not None and change.action == "UNIVERSE"
+        follow: dict[str, object] = {
+            "operation": "DATA_CHANGE_CONFIRM" if confirm else "DATA_UPDATE_RUN",
+            "update_plan_hash": planned.content_hash,
+        }
+        if needs_words:
+            follow["person_confirmation"] = {"question": None, "words": None}
         return {
             "status": "CONFIRMATION_REQUIRED" if confirm else "PLANNED",
             "plan_hash": planned.content_hash,
@@ -1744,11 +1751,8 @@ class WorkspaceDataUpdateApplication:
                 failed_at=state.source_check_failed_at,
             ),
             "next_action": "DATA_CHANGE_CONFIRM" if confirm else None,
-            "next_requests": {
-                "confirm" if confirm else "run": {
-                    "operation": "DATA_CHANGE_CONFIRM" if confirm else "DATA_UPDATE_RUN",
-                    "update_plan_hash": planned.content_hash,
-                }
+            "next_templates" if needs_words else "next_requests": {
+                "confirm" if confirm else "run": follow
             },
             "candidate_recheck": asdict(request.candidate_recheck)
             if request.candidate_recheck is not None

@@ -93,23 +93,23 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
 
     plan = "blake3:" + "1" * 64
     confirm = {"operation": "DATA_CHANGE_CONFIRM", "update_plan_hash": plan}
-    membership = {
-        "status": "CONFIRMATION_REQUIRED",
-        "change": {"action": "UNIVERSE"},
-        "next_requests": {"confirm": confirm},
-    }
     assert request_problem(confirm) is None
-    assert client._next_commands(membership, tmp_path) is None
-    confirmations = client._next_commands(membership, tmp_path, left=True)
-    assert confirmations is not None
-    relay = confirmations["confirm"]
-    assert relay["choose"] == ["person_confirmation.question", "person_confirmation.words"]
-    for flag, value in (
-        ("--plan", plan),
-        ("--asked", "<question as asked>"),
-        ("--person-said", "<person_confirmation: their words>"),
-    ):
-        assert join([flag, value], shell()) in relay["command"]
+    audit = {"status": "CONFIRMATION_REQUIRED", "next_requests": {"confirm": confirm}}
+    assert "confirm" in client._next_commands(audit, tmp_path)
+    membership = {**confirm, "person_confirmation": {"question": None, "words": None}}
+    for status in ("CONFIRMATION_REQUIRED", "REFUSED"):
+        offered = {"status": status, "next_requests": {"confirm": membership}}
+        assert client._next_commands(offered, tmp_path) is None
+        confirmations = client._next_commands(offered, tmp_path, left=True)
+        assert confirmations is not None
+        relay = confirmations["confirm"]
+        assert relay["choose"] == ["person_confirmation.question", "person_confirmation.words"]
+        for flag, value in (
+            ("--plan", plan),
+            ("--asked", "<question as asked>"),
+            ("--person-said", "<person_confirmation: their words>"),
+        ):
+            assert join([flag, value], shell()) in relay["command"]
 
     saved.write_text(json.dumps(answer), encoding="utf-8")
     ask = argparse.Namespace(from_response=saved, action="portfolio-draft", file=None)
@@ -380,6 +380,44 @@ def test_a_request_a_listed_item_offers_is_followed(tmp_path: Path, fake_host, c
             == 0
         ), capsys.readouterr().out
     assert fake_host.sent == [plan] * len(aliases)
+
+    from alphalattice.interface.local_application.portfolio_research import decision_hash
+
+    plan_hash = confirm["update_plan_hash"]
+    fake_host.answer = {
+        "status": "CONFIRMATION_REQUIRED",
+        "change": {"action": "UNIVERSE"},
+        "next_templates": {
+            "confirm": {
+                **membership,
+                "person_confirmation": {**membership["person_confirmation"], "decision_hash": None},
+            }
+        },
+    }
+    saved_plan = tmp_path / "plan.json"
+    assert client._next_commands(fake_host.answer, tmp_path) is None
+    templates = client._next_commands(fake_host.answer, tmp_path, left=True)
+    assert templates is not None and templates["confirm"]["choose"] == [
+        "person_confirmation.question",
+        "person_confirmation.words",
+    ]
+    cli_prefix = ["--workspace", str(tmp_path), "data-update"]
+    assert cli.main([*cli_prefix, "plan", "--output", str(saved_plan)], serve=lambda _: 99) == 0
+    capsys.readouterr()
+    fake_host.answer = {"status": "OK"}
+    question, words = "Use the proposed list?", "Yes, use that list."
+    relay = ["--asked", question, "--person-said", words]
+    for selection in (["--from", str(saved_plan)], ["--plan", plan_hash]):
+        result = cli.main([*cli_prefix, "confirm", *selection, *relay], serve=lambda _: 99)
+        assert result == 0, capsys.readouterr().out
+        assert fake_host.sent[-1] == {
+            **confirm,
+            "person_confirmation": {
+                "question": question,
+                "words": words,
+                "decision_hash": decision_hash(confirm),
+            },
+        }
 
 
 @pytest.mark.parametrize("format", ["json", "yaml"])

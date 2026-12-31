@@ -319,6 +319,7 @@ _SUMMARY_FIELDS: Final = (
     "report_page",
     "next_command",
     "next_requests",
+    "next_templates",
     "next_left",
 )
 """What a result too long to print whole keeps at its top, beside its `summary`."""

@@ -206,6 +206,20 @@ def _of(
     )
 
 
+def unseen_splits(
+    actions: Iterable[CorporateActionEvent], held: Iterable[Any]
+) -> list[CorporateActionEvent]:
+    """The splits a read tells that the store does not hold, by their day and ratio."""
+    known = {(a.effective_date, a.new_shares_per_old_share) for a in held}
+    return [
+        a
+        for a in actions
+        if a.action_kind == "SPLIT"
+        and a.new_shares_per_old_share not in (None, 1.0)
+        and (a.effective_date, a.new_shares_per_old_share) not in known
+    ]
+
+
 def recognize(
     stored: pa.Table,
     observed: Sequence[RawDailyBar],

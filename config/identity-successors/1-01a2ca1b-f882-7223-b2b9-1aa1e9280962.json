@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:f76902e63b25c356ddcc55e4c04fb5d9904c4d99759fd7e28452e576eb443979",
+   "successor": "blake3:683e2060d2e90bddc9a64757f69dfbe01d5505076e88a95cbb2074d9843927f5",
+   "change": "A strategy file refused before the first data update is judged once the update is in",
+   "reason": "The daily step reads the code that opens a kept run again: it answers the same for every run that has its days."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:6f763d6108c7dcfc623708e98cc81507807f9f3fabb2a37703ef9ec80a9d72c3",
+   "successor": "blake3:2d94f5cf6bc19a0152881b4e38e65b84d2dba1410419b177a74d6b8f060a607c",
+   "change": "A strategy file refused before the first data update is judged once the update is in",
+   "reason": "Preparing a workspace reads the module that the check before a file's entry was added to: what it prepares is the same."
+  }
+ ]
+}

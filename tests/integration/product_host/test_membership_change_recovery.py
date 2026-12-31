@@ -336,6 +336,29 @@ def test_a_working_membership_names_the_task_whose_cycle_bound_it(stopped_change
 
 
 @pytest.mark.proves("product_host.a_stopped_update_holds_the_list_until_its_panel")
+def test_an_updates_own_answer_names_the_company_it_left_out(stopped_change, tmp_path):
+    """Its readback and its Task's status say which company it left out and why, with the read of
+    the choice. Asked as the update ends, when its new list may still be on its way to the store,
+    the readback says that one was left out all the same and keeps its other facts."""
+    at_once = stopped_change.seen["readback"]
+    workspace = copy_workspace(stopped_change.workspace, tmp_path / "workspace", link_parquet=True)
+    with _host(
+        workspace, stopped_change.binding, stopped_change.provider, stopped_change.source
+    ) as live:
+        asked = {"operation": "DATA_UPDATE_READBACK", "task_id": stopped_change.task_id}
+        told = _agent(live, asked)
+        ended = _agent(live, asked | {"operation": "STATUS"})
+
+    (said,) = told["left_out"]
+    assert ended["left_out"] == [said]
+    assert (said["done"], said["symbols"]) == ("LEFT_OUT_BY_UPDATE", ["NEW"])
+    assert said["words"] == "Left out by this update because the sector is not known: NEW."
+    assert told["next_requests"]["issues"] == {"operation": "DATA_ISSUES"}
+    assert at_once["status"] == told["status"], at_once
+    assert [one["done"] for one in at_once["left_out"]] == ["LEFT_OUT_BY_UPDATE"]
+
+
+@pytest.mark.proves("product_host.a_stopped_update_holds_the_list_until_its_panel")
 @pytest.mark.parametrize("owner", ["CANCELLED", "BLOCKED", "DEFERRED", "UNPROVED", "AMBIGUOUS"])
 def test_a_cancelled_tasks_orphaned_candidate_list_returns_to_its_panels_own(
     stopped_change, tmp_path, monkeypatch, owner

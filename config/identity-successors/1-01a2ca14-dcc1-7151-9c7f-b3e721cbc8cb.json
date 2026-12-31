@@ -1,0 +1,153 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:3b681698a85facdc8b259153853112e9af672eaa4b6b40ce3a47da0855f96aa1",
+   "successor": "blake3:7ac5f8092f32d52da9d9a1155ac02bd909af59a049316a2fd80c84305754a16f",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "factor_research.review_decision_policy",
+   "predecessor": "blake3:e46fa9f1dc244054e09d435e4617533aa3856d94e29ac852b55739abf77468bc",
+   "successor": "blake3:8690cdc813805f03b1cd9aeb4090f208a9dee05b842bbb86c9408acd1c294b21",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_catalog",
+   "predecessor": "blake3:98dc1500366f7da2a548bcba2b04f7be400931f5767c8236a098f7a49ce6fe7a",
+   "successor": "blake3:11fdb0946e213a49bd547306acaf872d9985a3aaa5098053e913b23700b61188",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_RELATIVE_FACTOR_STD_Z",
+   "predecessor": "blake3:fecff19a451455bc7792e0c3be295fbbc744770c657bb8e4779268e2d368e62e",
+   "successor": "blake3:b79bb9496e4c8851a50e4f7aaf9076f60c6f525f91abe92029c9fbd0b27152b0",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.JOINT_PRIMARY_STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:2ad58db2feab842d5b38d7b7ca66920c88dd2db6666981196b38774216ca2988",
+   "successor": "blake3:4b8b29ec91fea26258b2657c1689f4fac839be24048139c1914d705ac43bd5e1",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_SECTOR_NEUTRAL_Z",
+   "predecessor": "blake3:9499526dd75a2d73a277e841b7e0821d3128d396af9648140a5552c7f7fb41c7",
+   "successor": "blake3:78e235110136e74d78c30d3ae9aae6aac4712793d052346e79b649c421c6b24c",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.ROBUST_UNIVERSE_Z",
+   "predecessor": "blake3:02ad3d852c476b4b8a7a87f88651b02107ef3a2105a5f93b1e993c4398885bc9",
+   "successor": "blake3:575545146ce6207d19bcaaccf539292d31efd079172ba85f380f76fb4d1b339d",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.STATE_INTERACTION_BLOCK",
+   "predecessor": "blake3:e16fbc01a573292f126ad74ee93abd785557f8de96dd5c5eaa32efb82614ddb8",
+   "successor": "blake3:f47b2b34df557e45530f9961487330996feb7047fdb2230c4ea94b9feadda121",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "feature_engine.preprocessing_implementation.TIME_SERIES_ABSOLUTE_STATE_ROBUST",
+   "predecessor": "blake3:b45be7d8f6e43778c434f6125c3965f42ed4e02b557db614dae1c2ed27c940b0",
+   "successor": "blake3:5cff109e65f26872f55abe7a93ebe61a78e03f177afc1026a2a32be34bcf20ab",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:c3b55ab3e6121633f529905507fc6de13294f234b67935615af135067315239e",
+   "successor": "blake3:e5fa15bf3e1599278eed16940f887e15b776372d1ca9eb0f80993acd5805d061",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:cd4e2eacb3503c824640d65efa35484a2fea0b202d53adbee9b2809577be83f9",
+   "successor": "blake3:fd48b80814ab28bfd9bc47baa3b109ceac1c92c11129d8d5cac7d88a1d949d38",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.research_feature_materialization",
+   "predecessor": "blake3:cc3cd2b42853be1a368e2b4b66253a4a1854126c88ebe1fd25e741f28fc5b800",
+   "successor": "blake3:cbcb4255949fee5178a718ea8e901aeef86dc1a0b3b174d3eaab5dbf52b573fd",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:6210b232bcde5c8a57baba928f04dda68838f3dbf7c9dc178dfe9d1bcac1dba5",
+   "successor": "blake3:684a1a3e9b90beed982e354135ae531b51e216af8041fe8fda0f52a159dcee5e",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.research_input_materializer",
+   "predecessor": "blake3:5f24f2f98258aed8664d23a426f6541ad1f5599b0e0f3fa95ff038880373630f",
+   "successor": "blake3:414007de6444a977097e743c05c416349ddf0d29aba6e4362240280ee8d3e5aa",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:f7949fa20522e7162737bb286d642d5cc968cd52ae0fd35f8e8795145393089c",
+   "successor": "blake3:f76902e63b25c356ddcc55e4c04fb5d9904c4d99759fd7e28452e576eb443979",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:b92d5a2d5b8d76974652e642daf42444e6fc644a5bb68157e07b49ccef557296",
+   "successor": "blake3:6f763d6108c7dcfc623708e98cc81507807f9f3fabb2a37703ef9ec80a9d72c3",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:904112f083e996eb60f0afd84de6acbb71cc969bba1e8810c62d243ecfd44695",
+   "successor": "blake3:b7807c0a37751a38659fb66434d84455ccb2135383917633dbac480b34f7452e",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.factor.screening-development.implementation",
+   "predecessor": "blake3:a1a9332fb8f52c9b9e498c8c3f5614a833ce9d4f419a031f451ba20820ed92e2",
+   "successor": "blake3:a7b59d8cd0bf224b28bf302e9b729bfed879db2a3516e1eecdc72de7df1f10df",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:3f2ce64c85763abf48d9226afc7d9d1f4a19eddd4e11953317f308dcd64b67e0",
+   "successor": "blake3:8cd6b908c033fd65ee4fca58df514daad68ae45c5c433c54812b8e7e75594316",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "research_experiment.risk.covariance-development.implementation",
+   "predecessor": "blake3:e70d2a5f5190774d9b71a2df102a89aa735a755a8a6cbc6e56346b8f0271c410",
+   "successor": "blake3:8d9c747be80bd68450d26d9d88f0b2e466e89af0d10982b6d5065f1576c3e578",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  },
+  {
+   "role": "sector_research.development_execution",
+   "predecessor": "blake3:abc363d001467516cad2249fdd97b37f68f802bdb8f140b96edda6b1b2548994",
+   "successor": "blake3:9b17237c450cef0874e8a4f2274f84de8e0c72539f8f12e1bc75d59f536ef5cc",
+   "change": "Each exchange's calendar is built once by its owner; its days, opens and closes are the same.",
+   "reason": "The development replay against the version before reads every value equal."
+  }
+ ]
+}

@@ -55,6 +55,7 @@ from alphalattice.interface.local_application.cli_contract import (
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
+from alphalattice.kernel.clock import own_day
 
 TEST_SOURCE = "src/alphalattice/control/observation_runtime/log_reads.py"
 NOW = datetime(2026, 8, 8, 12, tzinfo=UTC)
@@ -192,7 +193,7 @@ def _prove_holdout_question(
     assert recorded.get("record_id") == (record_id if possible else None)
     words: Any = recorded["words"]
     if possible:
-        assert recorded["day"] == asked_at.date().isoformat()
+        assert recorded["day"] == own_day(asked_at).isoformat()
         assert all(record_id in line and recorded["day"] in line for line in words.values())
         assert "could have read" in words["en"]
         assert "可能读取" in words["zh-CN"]

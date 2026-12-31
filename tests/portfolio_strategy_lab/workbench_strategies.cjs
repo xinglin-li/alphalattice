@@ -64,6 +64,7 @@ run('workbench_strategies',async()=>{
     assert.deepEqual(kept(markup),[['S&P 500'],[FILE.against]]);
     const beside=(all)=>words(all.split('class="panel-about">')[1].split('</aside>')[0]);
     for(const fact of [r.word('tries_dearer'),'+6.1%','+4.8%',r.word('tries_since'),'16','504',said(FILE.read)])assert.ok(beside(markup).includes(fact),fact+' beside its verdict: '+beside(markup));
+    assert.ok(markup.includes(r.word('tries_since_tip',{day:'2026-12-01'}).replaceAll("'",'&#39;')),'the day its file is known from stands with what the count is of');
     assert.ok(!beside(await reader({strategies:[RUNS]}).open()).includes(r.word('tries_robust')),'an installed strategy has no such verdict');
     const own=markupNodes(markup).filter(n=>n.tag==='a').map(n=>new URLSearchParams((n.attrs.href||'').slice(1))).find(to=>to.get('page')==='portfolio');assert.deepEqual([own.get('strategy'),own.get('book'),own.get('performance')],['try-9',null,null],'what it holds is asked by its own ID: it has no saved book');
     assert.deepEqual(kept(await reader({strategies:[RUNS,PASSED]}).open()),[[],[]],'where all stand beside the same, no column says it');

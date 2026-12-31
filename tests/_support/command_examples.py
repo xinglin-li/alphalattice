@@ -26,23 +26,31 @@ from alphalattice.control.product_host.composition import kept_forecasts, tool_c
 from alphalattice.control.product_host.composition.entry import main as cli
 from alphalattice.control.product_host.composition.local_web_session import LocalPortfolioWebSession
 from alphalattice.control.product_host.composition.reference_prefixes import ReferenceLedger
+from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
+from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
+from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
 from alphalattice.foundation.feature_engine.storage.repositories import FeatureStateRepository
+from alphalattice.foundation.feature_engine.storage.value_store import FeatureValueStore
 from alphalattice.foundation.market_data_ops.sources.contracts import ProviderAdjustedClosePoint
 from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
     asked_name_manifest,
 )
 from alphalattice.foundation.market_data_ops.sources.sanitization import sanitize_payload
+from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
+from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application import goal_history
 from alphalattice.interface.local_application.cli_profile import COMMAND_EXAMPLES
 from alphalattice.interface.local_application.goals import Goal, GoalDeclaration
+from alphalattice.investment.portfolio_strategy_lab.application.strategy_trial import judged_span
 from alphalattice.investment.risk_research.surfaces.decomposition import (
     INSTALLED_RISK_DECOMPOSITION_RECIPE,
     FactorIdiosyncraticRiskSurface,
 )
 from alphalattice.kernel.config import CPU_SHARE, Change, process_override
 from alphalattice.protocols.plugin_contract.readers import BookDay, DayRanks
+from tests._support.factor_writes import factor_write
 from tests.setup_support import setup_done
 from tests.workspace_maintenance.registries import market_on_log
 
@@ -178,6 +186,20 @@ def _seed_market(workspace: Path) -> UniverseManifest:
     return manifest
 
 
+def _seed_factors(workspace: Path) -> None:
+    """The factor values of the first day a file is judged on here: with none of a data update a
+    file is refused before it is entered."""
+    market = MarketDataRepository(workspace)
+    first = judged_span(workspace, now_us=world_reads.cutoff(CLOCK)).first
+    catalog = FeatureCatalog.load()
+    rows = [
+        factor_write(one.listing_id, [first], catalog.binding.catalog_hash, catalog.factor_ids)
+        for one in workspace_manifest(market).listings
+    ]
+    values = FeatureValueStore(market.database.path, FeatureCatalogLayer.over(catalog))
+    values.persist(rows, began_us=world_reads.cutoff(CLOCK))
+
+
 def _sample_book(manifest: UniverseManifest) -> BookDay:
     """Supply the two model inputs a Portfolio publication would carry."""
     listings = tuple(one.listing_id for one in manifest.listings[:2])
@@ -307,6 +329,8 @@ def _projection(answer: dict[str, Any], fields: list[str]) -> dict[str, Any]:
 
 def capture_one(workspace: Path, name: str, example: Mapping[str, Any]) -> dict[str, Any]:
     """Run one example and name it if its command or selection fails."""
+    if name == "strategy judge":  # the examples that read the workspace came before it
+        _seed_factors(workspace)
     line = example["line"]
     for file, held in example.get("files", {}).items():
         (workspace / file).write_text(json.dumps(held), encoding="utf-8")

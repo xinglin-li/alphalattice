@@ -186,11 +186,11 @@ class TrialUniverseOnboarding(CurrentUniverseOnboarding):
         self,
         listing: CurrentUniverseOnboardingListing,
         *,
-        code: str,
+        code: str | ProviderFetchError,
         observed_at: datetime,
         state: str,
     ) -> None:
-        if code == TRYOUT_FETCH_INCOMPLETE:
+        if getattr(code, "code", code) == TRYOUT_FETCH_INCOMPLETE:
             raise TrialFetchInterrupted()
         super()._record_listing_failure(listing, code=code, observed_at=observed_at, state=state)
 

@@ -528,15 +528,30 @@ def _assert_strategy_build_after_host_loss(
             assert len(reads) > 2
 
 
-@pytest.mark.parametrize("resumed", (False, True), ids=("known-in-admission", "resumed-task"))
+RUN = {"operation": "RUN", "spec": {"strategy_package_id": "fixture"}}
+UPDATE = {"operation": "RESEARCH_UPDATE_RUN", "update_plan_hash": "a" * 64}
+
+
+@pytest.mark.parametrize(
+    ("sent", "status", "old_code", "passed_over"),
+    [
+        pytest.param(None, None, None, None, id="known-in-admission"),
+        pytest.param(RUN, "JOINED", "work_stalled", True, id="resumed-task"),
+        pytest.param(RUN, "REUSED_IN_FLIGHT", "work_stalled", False, id="stalled-in-flight"),
+        pytest.param(UPDATE, "REUSED_IN_FLIGHT", "work_stalled", False, id="stalled-update"),
+        pytest.param(UPDATE, "REUSED_IN_FLIGHT", "recovery_required", True, id="recovered-update"),
+    ],
+)
 def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(
-    monkeypatch, tmp_path, capsys, resumed
+    monkeypatch, tmp_path, capsys, sent, status, old_code, passed_over
 ) -> None:
     """requirement (GY2, WK): an incident the Supervisor opens while a Task runs wakes the agent
     following it; one open when the follow began is not news."""
 
-    if resumed:
-        _a_resumed_run_waits_past_the_incident_of_its_previous_stop(tmp_path, monkeypatch, capsys)
+    if sent is not None:
+        _a_run_waits_past_the_incident_of_an_earlier_attempt_alone(
+            tmp_path, monkeypatch, capsys, sent, status, f"task_runtime.{old_code}", passed_over
+        )
         return
     task_id = str(uuid4())
     old = {"key": "a" * 64, "code": "task_runtime.work_stalled"}
@@ -555,34 +570,35 @@ def test_a_follow_wakes_on_a_new_incident_and_not_on_one_it_began_with(
     assert len(stub.sent) == 2
 
 
-def _a_resumed_run_waits_past_the_incident_of_its_previous_stop(
-    tmp_path, monkeypatch, capsys
+def _a_run_waits_past_the_incident_of_an_earlier_attempt_alone(
+    tmp_path, monkeypatch, capsys, request, status, old_code, passed_over
 ) -> None:
-    """A pre-admission incident is already known and a later incident still ends the wait."""
+    """An earlier attempt's incident is passed over and a later one still ends the wait. A Task
+    joined in flight keeps what was found of the attempt that runs, whenever it was found."""
     task = str(uuid4())
     run_at = datetime(2026, 8, 10, 9, tzinfo=UTC)
-    old = {"key": "a" * 64, "detected_at": (run_at - timedelta(seconds=2)).isoformat()}
-    new = {"key": "b" * 64, "detected_at": (run_at + timedelta(seconds=2)).isoformat()}
+    before, after = (run_at + timedelta(seconds=by) for by in (-2, 2))
+    old = {"key": "a" * 64, "code": old_code, "detected_at": before.isoformat()}
+    new = {"key": "b" * 64, "code": "task_runtime.work_stalled", "detected_at": after.isoformat()}
     running = {"status": "RUNNING", "lifecycle": "RUNNING", "task_id": task}
     host = _Admitting(
-        {**running, "status": "JOINED"},
+        {**running, "status": status},
         [{**running, "incident": old}, {**running, "incident": new}],
         tmp_path,
     )
     monkeypatch.setattr(client_module, "LocalResearchClient", lambda *_a, **_k: host)
     monkeypatch.setattr(client_module, "utc_now", lambda: run_at)
-    request = {
-        "operation": "RUN",
-        "spec": {"strategy_package_id": "fixture"},
-        "recovery_task_id": task,
-    }
+    if status == "JOINED":
+        request = {**request, "recovery_task_id": task}
     line = request_line(request, tmp_path / "resume.json")
     main(["--workspace", str(tmp_path), *line, "--wait"], serve=lambda _: pytest.fail("no serve"))
 
     final = json.loads(capsys.readouterr().out)["data"]
+    ended_on = new if passed_over else old
     assert final["wait_event"]["event"] == "INCIDENT"
-    assert final["incident"] == new
-    assert len(host.sent) == 3
+    # An update's compact answer names the event alone.
+    assert final.get("incident", ended_on) == ended_on
+    assert len(host.sent) == (3 if passed_over else 2)
 
 
 def test_a_wait_on_each_stage_returns_as_a_stage_is_verified(monkeypatch, capsys) -> None:

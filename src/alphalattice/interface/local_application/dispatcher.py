@@ -39,7 +39,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from functools import partial, wraps
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol, TypeVar, cast
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts import waits
@@ -103,6 +103,18 @@ def _admitted[Function: Callable[..., object]](method: Function) -> Function:
                 self._submitting -= 1
 
     return cast(Function, run)
+
+
+class AskedWork(NamedTuple):
+    """What is asked of the Host now, as its own work reads it."""
+
+    answering: bool
+    """Whether a request that asks for more than a read is being answered."""
+    tasks: frozenset[UUID]
+    """The Tasks whose commands are held here, running, queued or waiting for their turn, the
+    reader's own among them."""
+    admitted: int
+    """How many Tasks this dispatcher has admitted: more, once another has come."""
 
 
 CommandDisposition = Literal[
@@ -369,6 +381,8 @@ class LocalBackgroundDispatcher:
     _trim_waiting: int = field(default=0, init=False, repr=False)
     """Trims waiting for incidental reads to finish; a new incidental read waits for them."""
     _serving: int = field(default=0, init=False, repr=False)
+    _asked: int = field(default=0, init=False, repr=False)
+    """Those among `_serving` that ask for more than a read."""
     _foreground_wakes: list[Callable[[], None]] = field(
         default_factory=list, init=False, repr=False
     )
@@ -420,11 +434,13 @@ class LocalBackgroundDispatcher:
             self._release_admission(activity)
 
     @contextmanager
-    def serving_request(self, *, resume_writer: bool = True) -> Iterator[None]:
-        """Keep idle work out of the whole served request, including its response."""
+    def serving_request(self, *, resume_writer: bool = True, asked: bool = False) -> Iterator[None]:
+        """Keep idle work out of the whole served request, including its response; one that asks
+        for more than a read (`asked`) has the Host's own work give way too (`asked_work`)."""
 
         def served() -> None:
             self._serving += 1
+            self._asked += asked
 
         self._enter(served, reopen=resume_writer)
         try:
@@ -437,6 +453,7 @@ class LocalBackgroundDispatcher:
         finally:
             with self._lock:
                 self._serving -= 1
+                self._asked -= asked
                 self._wake_if_idle()
 
     def _release_admission(self, activity: bool, *, observing: bool = False) -> None:
@@ -614,6 +631,15 @@ class LocalBackgroundDispatcher:
             self._claim_workspace()
         self._hand_over(retire)
         return True
+
+    def quiet(self, seconds: float) -> bool:
+        """Whether nothing has been asked for that long, on a trimmed Host too."""
+        with self._lock:
+            return (
+                self._foreground_idle(suspended=True)
+                and not self._idle_busy()
+                and monotonic() >= self._last_needed + seconds
+            )
 
     def seconds_to_trim(self, light: float, deep: float) -> float | None:
         """Give the resident launcher its next deadline, or wait for an idle signal."""
@@ -1102,6 +1128,12 @@ class LocalBackgroundDispatcher:
         """
         with self._lock:
             return task_id in self._running or task_id in self._waiting
+
+    def asked_work(self) -> AskedWork:
+        """What the Host's own work gives way to."""
+        with self._lock:
+            tasks = frozenset((self._running.keys() - self._cancelling) | self._waiting.keys())
+            return AskedWork(self._asked > 0, tasks, self.admissions)
 
     def may_drive(self, task_id: UUID) -> bool:
         """Whether its command is held here, or may be about to be: a queued Task this dispatcher

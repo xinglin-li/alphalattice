@@ -1,0 +1,27 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:47be5dd79e96f026071cb7b0fff6505cad8ae9412d199a5091a0f597346a979e",
+   "successor": "blake3:a9ed81188aeb8e806235bf88601c95b69d1942897bef225a0b4b7be463a8ad6e",
+   "change": "A made list names each company it was asked for and does not have, with why.",
+   "reason": "What stopped a company is recorded by its check's name, and the answer of a preparation reads it. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:3dc70b1c32882f949a597b680dff64bdb21d32b2aae744a861aacd1200e89abe",
+   "successor": "blake3:9d5c1d43ee573c6bcf7e6e1c6393c8d8a5a8fc87408fecebdc5774146500ab0e",
+   "change": "A made list names each company it was asked for and does not have, with why.",
+   "reason": "What stopped a company is recorded by its check's name, and the answer of a preparation reads it. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:ec7ec3195f6b1e3206b42c8a981e6ccbe71d09840b5269cfff618e5752ebe5b8",
+   "successor": "blake3:673878b02e24529af5231d23ef25caaa88f024bb13ecc73085bd0a807ffbebe0",
+   "change": "A made list names each company it was asked for and does not have, with why.",
+   "reason": "What stopped a company is recorded by its check's name, and the answer of a preparation reads it. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  }
+ ]
+}

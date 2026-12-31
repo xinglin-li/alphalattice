@@ -216,7 +216,7 @@
     "src/alphalattice/foundation/feature_engine/publication/temporal_statement.py::type-ignore[misc]": 1,
     "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::type-ignore[misc]": 3,
     "src/alphalattice/foundation/market_data_ops/publication/session_marks.py::type-ignore[untyped-decorator]": 3,
-    "src/alphalattice/foundation/market_data_ops/runtime/universe_maintenance.py::type-ignore[attr-defined]": 2,
+    "src/alphalattice/foundation/market_data_ops/runtime/universe_maintenance.py::type-ignore[attr-defined]": 1,
     "src/alphalattice/foundation/market_data_ops/sources/manifest.py::type-ignore[misc]": 1,
     "src/alphalattice/foundation/market_data_ops/sources/universe.py::type-ignore[index]": 3,
     "src/alphalattice/foundation/market_data_ops/sources/universe.py::type-ignore[union-attr]": 3,

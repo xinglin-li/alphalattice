@@ -58,6 +58,23 @@ def chart_session(stamp: float, timezone: ZoneInfo) -> date:
     return session
 
 
+def drop_after(document: Any, last: date) -> None:
+    """Take every row of a later day than `last` out of a quote's answer, in place. The day that
+    runs comes twice there, as its own row and as the quote of this minute, and is no day yet."""
+    try:
+        chart = document["chart"]["result"][0]
+        stamps, timezone = chart["timestamp"], ZoneInfo(chart["meta"]["exchangeTimezoneName"])
+        bars = chart["indicators"]["quote"][0]
+        adjusted = [item["adjclose"] for item in chart["indicators"].get("adjclose", ())]
+        columns = (stamps, *(bars[name] for name in _FIELDS), *adjusted)
+        later = [at for at, stamp in enumerate(stamps) if chart_session(stamp, timezone) > last]
+    except (IndexError, KeyError, OSError, OverflowError, TypeError, ValueError):
+        return  # the library names a malformed answer itself, as in `settle`
+    for column in columns:
+        for at in reversed(later):
+            del column[at]
+
+
 def settle(
     document: Any,
     hours: Callable[[int, int], Any],

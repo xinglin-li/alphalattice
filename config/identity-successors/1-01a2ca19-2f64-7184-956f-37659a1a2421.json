@@ -1,0 +1,69 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:f2ae00a388460b6d959bca0dc68d2149bb8cf751ac075a954cf7edf05fe24add",
+   "successor": "blake3:08792678ac4fbe43b6cc010fdace67219335fc08389eb2f7df67345617f447cd",
+   "change": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered.",
+   "reason": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered."
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:f2ae00a388460b6d959bca0dc68d2149bb8cf751ac075a954cf7edf05fe24add",
+   "successor": "blake3:08792678ac4fbe43b6cc010fdace67219335fc08389eb2f7df67345617f447cd",
+   "change": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered.",
+   "reason": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered."
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:a2b16b1b20eb0f93f65c98679f043b3ecb8b06a0ae990b6dce643e9d7b400243",
+   "successor": "blake3:02091331364aa6f3ac9343374f3c7a562ee671edc7595ec2ab3ca5ee1df263a7",
+   "change": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered.",
+   "reason": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered."
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:d4647b09ba2634008c02b6ca226db3e264ae0243ef1d61e1f8c7c4539fcc56f4",
+   "successor": "blake3:d31721beb26219d523ba7a81ff905729ee924d58ab110260cbb53461e207589d",
+   "change": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered.",
+   "reason": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered."
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:56c1d7290e01ded597a0fd82ca9da0d65f6ad71deab817dea2d609e030f488c0",
+   "successor": "blake3:cfcf1c459e8f771b20d1b326dd6b9505e09097e0a54448f60616f6e1ab4bd95d",
+   "change": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered.",
+   "reason": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered."
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:f7b6147985502b5666289818ecf2dd0b5bf10fb5ea4d1057f62f022cf998ff2d",
+   "successor": "blake3:eab6a76b2587a332654fa92f436ee88c0d27163c3a848a6fff88c9899503888d",
+   "change": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered.",
+   "reason": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:7e86ab9c4022f55e580b6159ea01164bb3a8b756e70993c918145b82c7e83545",
+   "successor": "blake3:f9cd90f585e0f5e0accb7daf6b694bef86a31827dedac32d93a77210df1e0096",
+   "change": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered.",
+   "reason": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:cab6caca41c1aa75f86a9a36d7c2be2169a7968cd48a6a46c42b1ac0a54cd65d",
+   "successor": "blake3:2527421c0af68680e52a3a682cf464d57d980666112869979b2f0d577ca5b701",
+   "change": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered.",
+   "reason": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered."
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:95461ca3a7acd276024e42d48b5037175249bddb4d68c6c7cb95ce8538bca9a6",
+   "successor": "blake3:de991d7ec91b1178f4fe43343f19a65ab3e5d50fa735ed942954c433551c2806",
+   "change": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered.",
+   "reason": "Several questions about prices on different exchanges asked at the same moment, right after a start, are all answered."
+  }
+ ]
+}

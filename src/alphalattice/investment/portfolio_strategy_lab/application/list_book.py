@@ -77,6 +77,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.decision_updates
 )
 from alphalattice.investment.portfolio_strategy_lab.application.lot_execution import (
     LotSchedule,
+    OrderSizing,
     PaperBook,
     PaperMarket,
     PaperPrices,
@@ -451,6 +452,7 @@ class BookPath:
     paper: PaperBook | None = None
     native_charges: Decimal | None = None
     cash_left_by_lots: Decimal | None = None
+    order_sizing: OrderSizing | None = None
 
     def net_simple_returns(self, bps_per_side: Decimal | int) -> FloatArray:
         """The returns after costs, on the convention every strategy is measured by."""
@@ -728,6 +730,7 @@ def walk_with_exits(
         None if paper is None else paper.book,
         None if paper is None else paper.charges,
         None if paper is None else paper.cash_left_by_lots,
+        None if paper is None else paper.sizing,
     )
     return path, tuple(exits)
 

@@ -429,6 +429,7 @@ def journey(tmp_path_factory: pytest.TempPathFactory) -> SimpleNamespace:
                 task.task_kind for task in agent.host.session.task_control_registry.tasks()
             )
             seen.study = agent.send({"operation": "EXPERIMENT_CONTROLS"})
+            seen.prepared = agent.send({"operation": "WORKSPACE_PREPARE_READBACK"})
             agent.edits_the_file()
             deploys = {"operation": "STRATEGY_DEPLOY", "strategy_name": EXAMPLE}
             seen.changed = [agent.send(deploys)["failure_code"]]
@@ -672,6 +673,11 @@ def test_a_study_on_the_small_list_is_refused_by_name(journey: SimpleNamespace) 
     ways on are ready to run: first the same question of the whole list, as its command shows it,
     then what a study needs, then a strategy's file."""
     assert journey.study["failure_code"] == "research_authoring.list_too_small"
+    prepared_offers = journey.prepared["next_requests"].values()
+    assert not {offer["operation"] for offer in prepared_offers} & {
+        "EXPERIMENT_CONTROLS",
+        "RESEARCH_STRATEGY_CONTROLS",
+    }
     (table,) = journey.study["next_requests"].values()
     shown = runtime_json(REQUESTS_RESOURCE)["commands"]["analyze table"]["example"]["fields"]
     assert table == {"operation": "ANALYZE_TABLE", **shown}

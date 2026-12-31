@@ -33,11 +33,13 @@ class Since(NamedTuple):
     """The days nobody could have fitted a file to."""
 
     written: date
-    """The first day its bytes are known to have stood here as they are."""
+    """The first day its bytes are known to have stood here as they are, as a person is told it."""
     sessions: int
-    """How many sessions have closed after that day."""
+    """How many sessions of later exchange days have closed."""
     public: bool = False
     """Whether that day is the one its publisher made it public on."""
+    exchange_day: date | None = None
+    """The exchange's day of that moment, whose later sessions count; None where it is `written`."""
 
 
 def at_costs(scorecard: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -65,7 +67,8 @@ def judged_since(
     """How many sessions there were since a file was written, how many of them are among the `days`
     it was judged on and how many a number is `needed` of; and where those days stand."""
     first = since.written.isoformat()
-    judged = sum(day > first for day in days)
+    after = (since.exchange_day or since.written).isoformat()
+    judged = sum(day > after for day in days)
     said = {"written": first, "sessions": since.sessions, "judged": judged, "needed": needed}
     if since.public:
         said["public"] = True
@@ -88,10 +91,11 @@ def lead_since(scorecard: Mapping[str, Any], since: Since) -> dict[str, Any]:
 def since_words(said: Mapping[str, Any], came: str | None) -> str:
     """The sentence for the days since a file was written, with what it `came` to on them once
     there are enough."""
-    passed = f"{said['sessions']:,} session{'' if said['sessions'] == 1 else 's'}"
+    one = said["sessions"] == 1
+    passed = f"{said['sessions']:,} later exchange session{' has' if one else 's have'} closed"
     known = (
-        f"The file has stood here as it is since {said['written']} at the latest; {passed} closed"
-        " after that day, which nobody could have fitted it to"
+        f"The file has stood here as it is since {said['written']} at the latest; {passed},"
+        " which nobody could have fitted it to"
     )
     messages = message_entries()
     if came is None:

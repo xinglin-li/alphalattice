@@ -1447,6 +1447,20 @@ def _first(source, count):
     )
 
 
+def _joined(source):
+    """The source once a company has joined its list, and stands among the others by its name."""
+    names = source.ordered_listing_ids
+    return replace(
+        source,
+        ordered_listing_ids=(*names[:3], "listing-2-joined", *names[3:]),
+        sector_by_listing_id={**source.sector_by_listing_id, "listing-2-joined": "sector"},
+        **{
+            name: np.insert(getattr(source, name), 3, getattr(source, name)[:, 0] * 2, axis=1)
+            for name in ("open", "high", "low", "close", "volume")
+        },
+    )
+
+
 def _calls(monkeypatch, name):
     """Each call of the store's archive reader or writer `name`, by its payload's size."""
     from alphalattice.investment.alpha_research.publication import artifacts
@@ -1526,6 +1540,13 @@ def test_a_successor_proves_its_prefix_by_shared_blocks_and_decodes_only_the_res
     del encoded[:]
     assert published(changed(_first(full, 211), 5)).snapshot_hash == revised.snapshot_hash
     assert len(encoded) == len(revised.array_files)
+    # The day a company joins is written whole; the day after it links its blocks again.
+    del encoded[:]
+    came = published(_joined(_first(full, 210)), predecessor=whole.snapshot_hash)
+    assert len(encoded) == len(came.array_files)
+    del encoded[:]
+    after = published(_joined(_first(full, 211)), predecessor=came.snapshot_hash)
+    assert len(encoded) == 1 and after.array_files[:10] == came.array_files
 
 
 @pytest.mark.proves("alpha_research.task_holds_each_observation_block_once")
@@ -1717,6 +1738,15 @@ def test_a_renewal_by_one_session_loads_no_whole_history_under_either_policy(
     assert loads == []
     assert again.prepared == base.prepared
 
+    taken_in = renew_lifecycle_admission(
+        store,
+        previous=base,
+        observations=observations(_joined(grown), support),
+        through=date(2025, 7, 2),
+        source_policy=policy,
+    )
+    assert taken_in.prepared == base.prepared, "a company that joined moves no period prepared"
+
     current = store.load_frozen_observation_snapshot(revised.observation_hash)
     predecessor = store.load_frozen_observation_snapshot(old.observation_hash)
     changed_index = next(
@@ -1747,25 +1777,24 @@ def test_a_renewal_by_one_session_loads_no_whole_history_under_either_policy(
         finally:
             block.write_bytes(original)
 
-    reordered = observations(
-        replace(
+    for kept in (slice(None, None, -1), slice(1, None)):  # another order, and a company gone
+        refused = replace(
             grown,
-            ordered_listing_ids=grown.ordered_listing_ids[::-1],
+            ordered_listing_ids=grown.ordered_listing_ids[kept],
+            sector_by_listing_id={x: "sector" for x in grown.ordered_listing_ids[kept]},
             **{
-                name: getattr(grown, name)[:, ::-1]
+                name: getattr(grown, name)[:, kept]
                 for name in ("open", "high", "low", "close", "volume")
             },
-        ),
-        support,
-    )
-    with pytest.raises(ValueError, match="training_source_renewal_binding_invalid"):
-        renew_lifecycle_admission(
-            store,
-            previous=base,
-            observations=reordered,
-            through=date(2025, 7, 2),
-            source_policy=policy,
         )
+        with pytest.raises(ValueError, match="training_source_renewal_binding_invalid"):
+            renew_lifecycle_admission(
+                store,
+                previous=base,
+                observations=observations(refused, support),
+                through=date(2025, 7, 2),
+                source_policy=policy,
+            )
 
 
 def test_source_successor_keeps_old_period_and_cannot_reset_fit_permission(tmp_path, monkeypatch):

@@ -7873,6 +7873,11 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "Required installed, stored, or bound evidence state cannot satisfy _open_run; repair/setup/replan before retry. IF revision != completed.research_manifest_revision or members != qualified or (manifest is None and (not self.requested_listing_ids)) AND IF completed.lifecycle == 'COMPLETED'"
 },
+"data.market_days_not_recorded": {
+"owner": "data",
+"category": "UNAVAILABLE",
+"classification_note": "The exchange's closures of the year asked about are not recorded yet, so whether it trades on a day of it is unknown. The answer comes with a release that records the year."
+},
 "data.conflicting_session_rows": {
 "owner": "data",
 "category": "UNAVAILABLE",

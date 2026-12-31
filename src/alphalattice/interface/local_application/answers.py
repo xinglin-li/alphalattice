@@ -212,6 +212,8 @@ class TaskStatusAnswer(_Answer):
     """A succeeded strategy activation's verified result: the reviewed book and bound models,
     calibration seed and decision checkpoint, the first dated update's plan and run or hold,
     and the update, deactivation and review offers the activation supplied."""
+    left_out: list[dict[str, Any]] | None = None
+    """The companies an ended data update left out, as its readback answers with them."""
     scorecard: dict[str, Any] | None = None
     """A strategy file's scorecard once its judging has ended, as `strategy judge` answers with
     it."""
@@ -1536,7 +1538,8 @@ class StrategyJudgeAnswer(_Answer):
     costs: dict[str, Any] | None = None
     """What a trade cost, in `basis_points_a_side`. On another exchange, what that exchange charged
     its paper book in all (`charges`) and the list held beside it (`list_charges`), the money it
-    began with (`paper_capital`), what whole board lots left of it as cash and its `currency`."""
+    began with (`paper_capital`), the cash left by order sizing, the `sizing` used on its last
+    simulated fill when known, and its `currency`."""
     venue: str | None = None
     """The exchange of a list that is not a US one."""
     index: str | None = None

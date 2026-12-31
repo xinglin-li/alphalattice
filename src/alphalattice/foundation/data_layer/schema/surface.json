@@ -9,7 +9,7 @@
    "sector": "The company's sector today, or the last one held of a company that left; empty for a fund, and where none was held.",
    "day": "The trading day.",
    "open": "The first price of the day, in today's shares.",
-   "high": "The highest price of the day, in today's shares.",
+   "high": "The highest price of the day, in today's shares. Of a currency it is indicative, as `low` is.",
    "low": "The lowest price of the day, in today's shares.",
    "close": "The last price of the market day, in the given quote unit. Share prices are split-adjusted before dividends.",
    "volume": "The shares traded that day, in today's shares.",

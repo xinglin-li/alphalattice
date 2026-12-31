@@ -153,14 +153,14 @@ def _offers(
 ) -> dict[str, object]:
     """A plan's answer with the person's other yes beside the one it asks for: to this change of
     the index and to its later ones, while a daily update runs on that list with no such yes."""
-    asks = cast(dict[str, Any], planned.get("next_requests") or {}).get("confirm")
+    asks = cast(dict[str, Any], planned.get("next_templates") or {}).get("confirm")
     if asks is None:
         return planned
     automation = _daily_update_of(operations, asks["update_plan_hash"])
     if automation is None or automation.index_yes() is not None:
         return planned
     later = {**asks, "later_index_changes": True}
-    return {**planned, "next_requests": {"confirm": asks, "confirm_and_later": later}}
+    return {**planned, "next_templates": {"confirm": asks, "confirm_and_later": later}}
 
 
 def _data_update(

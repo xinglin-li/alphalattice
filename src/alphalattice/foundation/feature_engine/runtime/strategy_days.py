@@ -540,6 +540,15 @@ def _moments(
     return _moments_read(market, days, now_us=now_us, lived=lived, of=of)[1]
 
 
+def _builds(database: Any, now_us: int) -> Builds:
+    return builds(
+        database.path,
+        now_us,
+        published=published_hours(database.workspace),
+        panels=world_reads.panels(database.path).begun_hours(),
+    )
+
+
 def _moments_read(
     market: MarketDataRepository,
     days: Sequence[date],
@@ -548,12 +557,7 @@ def _moments_read(
     lived: Mapping[date, int],
     of: Market | None = None,
 ) -> tuple[Builds, dict[date, tuple[int, bool]]]:
-    made = builds(
-        market.database.path,
-        now_us,
-        published=published_hours(market.database.workspace),
-        panels=world_reads.panels(market.path).begun_hours(),
-    )
+    made = _builds(market.database, now_us)
     return made, moments(made, days, now_us=now_us, lived=lived, of=of)
 
 
@@ -691,18 +695,20 @@ def factors_held(
     now_us: int,
     lived: Mapping[date, int],
     at: ReadAt | None = None,
+    of: Market | None = None,
 ) -> NDArray[np.bool_]:
-    """On which of `sessions`, in order, each listing had `catalog`'s factors at the moment
-    `strategy_days` reads the day at. Those moments are read where they are not given `at` once
-    for a list that holds the sessions. A name whose factors are made from its own prices
-    (`without_builds`) has them on all: whoever asks knows the days it has a price on."""
+    """On which of `sessions`, in order, each listing of a list `of` a market had `catalog`'s
+    factors at the moment `strategy_days` reads the day at. Those moments are read where they are
+    not given `at` once for a list that holds the sessions. A name whose factors are made from its
+    own prices (`without_builds`) has them on all: whoever asks knows the days it has a price
+    on."""
     market = MarketDataRepository(workspace)
     held: NDArray[np.bool_] = np.ones((len(listings), len(sessions)), dtype=np.bool_)
-    apart = without_builds(workspace_manifest(market), listings)
+    apart = without_builds(workspace_manifest(market, of=of), listings)
     if not (built := [name for name in listings if name not in apart]):
         return held
     parts = FeatureStateRepository(market.database, installed_catalog=catalog)
-    at = at or read_at(workspace, sessions, now_us=now_us, lived=lived)
+    at = at or read_at(workspace, sessions, now_us=now_us, lived=lived, of=of)
     held[[name not in apart for name in listings]] = rows_held(
         parts.values,
         listings=built,
@@ -712,6 +718,45 @@ def factors_held(
         made=at.made,
     )
     return held
+
+
+def require_built(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    listings: Collection[str],
+    *,
+    now_us: int,
+    of: Market | None = None,
+) -> bool:
+    """Refuse names of a list `of` a market whose factors only a data update works out where none
+    has yet, and answer whether a day of them is quickly read: a restored workspace has its builds
+    alone.
+
+    Raises:
+        DataError: `strategy_days.factors_not_built`.
+    """
+    market = MarketDataRepository(workspace)
+    if holds_rows(FeatureStateRepository(market.database, installed_catalog=catalog).values):
+        return True
+    if without_builds(workspace_manifest(market, of=of), listings).issuperset(listings):
+        return True  # each name's are made from its own prices
+    if not _builds(market.database, now_us).began.size:
+        raise _factors_not_built()
+    return False
+
+
+def require_day(
+    workspace: Path, catalog: FeatureCatalog, day: date, *, now_us: int, lived: Mapping[date, int]
+) -> None:
+    """Refuse a day of the workspace's list that cannot be asked, before anything is entered over
+    it. Where only the builds are held a day takes a minute to work out, and is not tried.
+
+    Raises:
+        DataError: As `require_built` or `strategy_days`.
+    """
+    names = listed(workspace, (day,), now_us=now_us, lived=lived)[day]
+    if require_built(workspace, catalog, names, now_us=now_us):
+        next(strategy_days(workspace, catalog, (day,), now_us=now_us, lived=lived))
 
 
 class ListThen(NamedTuple):
@@ -790,6 +835,14 @@ def _members(
         sessions=days,
         fallback_listing_ids=tuple(item.listing_id for item in manifest.listings),
     )
+
+
+def supports_sector_research(workspace: Path) -> bool:
+    """Check the current quality-filtered list against the sector-study minimum."""
+    listed = MarketDataRepository(workspace).current_quality_filtered_research_manifest(
+        market_profile_id=LIST
+    )
+    return listed is None or not listed.has_small_sectors
 
 
 def workspace_manifest(
@@ -949,12 +1002,7 @@ def _factor_values(
     if not listings:
         return values, None
     axis = np.asarray([day for day, _ in stretch], dtype="datetime64[D]")
-    made = builds(
-        feature.database.path,
-        now_us,
-        published=published_hours(feature.database.workspace),
-        panels=world_reads.panels(feature.database.path).begun_hours(),
-    )
+    made = _builds(feature.database, now_us)
     if not held and not made.began.size:
         return values[:0], _factors_not_built()
     if held:
@@ -1128,6 +1176,8 @@ __all__ = [
     "own_list_since",
     "read_at",
     "read_day",
+    "require_built",
+    "require_day",
     "sectors_over",
     "sessions_held",
     "strategy_days",

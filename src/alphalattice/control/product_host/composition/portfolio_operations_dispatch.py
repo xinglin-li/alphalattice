@@ -100,8 +100,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     record_evidence_source_consent,
     set_workspace_network,
 )
-from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
-from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.foundation.feature_engine.runtime.strategy_days import supports_sector_research
 from alphalattice.interface.local_application.activity import (
     ACTIVITY_REFUSAL_DAYS,
     WORKSPACE_SETTINGS,
@@ -112,6 +111,7 @@ from alphalattice.interface.local_application.activity import (
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
+    command_table,
     disclosed,
     while_its_task_runs,
     worded,
@@ -276,7 +276,9 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 )
 
         def run() -> dict[str, object]:
-            if request.operation in _MEASURED_BY_SECTOR and self._list_has_small_sectors():
+            if request.operation in _MEASURED_BY_SECTOR and not supports_sector_research(
+                self.workspace_session.workspace
+            ):
                 return worded_refusal(
                     {
                         "status": "REFUSED",
@@ -288,7 +290,8 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             answer = self._execute_request(request, caller=caller, agent_execution=agent_execution)
             return named_books(answer, self._packages, request.strategy_package_id)
 
-        with self.dispatcher.serving_request():
+        asked = request.operation not in command_table()["reads"]
+        with self.dispatcher.serving_request(asked=asked):
             if request.operation in {
                 "ANALYST_READS",
                 "ANALYST_READS_SET",
@@ -307,13 +310,6 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
                 with request_deadline(answer_deadline()):
                     return self._deliver_questions(request, run(), caller)
             return self._deliver_questions(request, run(), caller)
-
-    def _list_has_small_sectors(self) -> bool:
-        """Whether the workspace's list stands with sectors no figure is measured against."""
-        listed = MarketDataRepository(
-            self.workspace_session.workspace
-        ).current_quality_filtered_research_manifest(market_profile_id=LIST)
-        return listed is not None and listed.has_small_sectors
 
     def _deliver_questions(
         self,

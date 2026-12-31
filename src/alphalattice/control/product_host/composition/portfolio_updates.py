@@ -76,6 +76,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
 from alphalattice.foundation.market_data_ops.storage.rebase import RawBarRebase
 from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
+from alphalattice.foundation.market_data_ops.storage.world_reads import stands
 from alphalattice.interface.local_application.dispatcher import CommandAdmission
 from alphalattice.interface.local_application.failure_codes import located_failure
 from alphalattice.investment.portfolio_strategy_lab.application.calibration import (
@@ -280,15 +281,17 @@ def update_refusal(
 
 
 def _listed_since(
-    first: date, today: date, market: MarketDataRepository, universe: UniverseManifest
+    first: date, market: MarketDataRepository, universe: UniverseManifest
 ) -> tuple[str, ...]:
-    """Every name on the list in a session from `first` to `today`, one that has left it again
-    included, and the list's own names now: what a file may be asked to hold in a catch-up."""
+    """Every name on the list in a session from `first` to the newest whose prices are held, one
+    that has left it again included, and the list's own names now: what a file may be asked to
+    hold in a catch-up. The clock's own day is not asked for: nobody holds its close yet."""
     now = tuple(v.listing_id for v in universe.listings)
-    if first > today:
+    held = market.manifest_raw_range(universe)
+    if held is None or first > (last := held[1]):
         return now
-    points = planned_local_qa_schedule(first, today)
-    sessions = [p.formation_session for p in points if first <= p.formation_session <= today]
+    points = planned_local_qa_schedule(first, last)
+    sessions = [p.formation_session for p in points if first <= p.formation_session <= last]
     if not sessions:
         return now
     schedule = market.membership_schedule(
@@ -525,14 +528,15 @@ class PortfolioUpdateApplication:
     def _names_since(
         self, first: date, market: MarketDataRepository, universe: UniverseManifest
     ) -> tuple[str, ...]:
-        """Every name on the list since `first` (`_listed_since`), read once while the list and
-        the journal of its changes stand: an update asks for its book at every step."""
-        today = self.clock().date()
+        """Every name on the list since `first` (`_listed_since`), read once while the list, the
+        journal of its changes and the data stand: an update asks for its book at every step."""
         changes = market.membership_events(universe.profile.market_profile_id)
-        key = (universe.revision_sha256, changes[-1:], first, today)
+        # data not published yet have no version: their newest day tells them apart
+        data = stands(market.path) or market.manifest_raw_range(universe)
+        key = (universe.revision_sha256, changes[-1:], first, data)
         names = self._listed.get(key)
         if names is None:
-            names = self._listed[key] = _listed_since(first, today, market, universe)
+            names = self._listed[key] = _listed_since(first, market, universe)
         return names
 
     def model_bindings_match(self, value: PortfolioDecisionCheckpoint) -> bool:

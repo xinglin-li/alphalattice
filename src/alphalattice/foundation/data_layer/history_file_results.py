@@ -30,6 +30,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     fail,
 )
 from alphalattice.foundation.data_layer.log import HostLog, define_in, uuid7
+from alphalattice.kernel.clock import own_day
 
 LEAD: Final = "strategy_lead"
 LEAD_ERROR: Final = "strategy_lead_error"
@@ -518,7 +519,7 @@ def year_opened(log: HostLog, trial: str) -> date | None:
     found = log.read(_YEAR, (YEAR_OPENED, trial))
     if not found:
         return None
-    return (_EPOCH + timedelta(microseconds=found[0][0])).date()
+    return own_day(_EPOCH + timedelta(microseconds=found[0][0]))
 
 
 class Seen(NamedTuple):
@@ -541,7 +542,7 @@ def year_seen(log: HostLog, trial: str) -> Seen | None:
     kin = {str(at) for (at,) in log.read(_FAMILY, (trial, json.dumps(list(openings))))}
     for at, (us, through) in openings.items():
         if at in kin:
-            opened = (_EPOCH + timedelta(microseconds=us)).date()
+            opened = own_day(_EPOCH + timedelta(microseconds=us))
             return Seen(opened, date.fromisoformat(through))
     return None
 
@@ -651,11 +652,11 @@ def judged_before(log: HostLog, workspace: str, file: str) -> bool:
     return bool(log.read(_ENDED, (METHOD, file, workspace)))
 
 
-def first_entered(log: HostLog, file: str) -> date:
-    """The day these bytes were first entered in any workspace of this log: the first at which it
+def first_entered(log: HostLog, file: str) -> datetime:
+    """The moment these bytes were first entered in any workspace of this log: the first at which it
     is proved that they were as they are."""
     ((at,),) = log.read(_WRITTEN, (METHOD, file))
-    return (_EPOCH + timedelta(microseconds=at)).date()
+    return _EPOCH + timedelta(microseconds=at)
 
 
 class JudgedTry(NamedTuple):

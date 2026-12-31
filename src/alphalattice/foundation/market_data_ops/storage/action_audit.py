@@ -20,6 +20,7 @@ import numpy as np
 import pyarrow as pa
 
 from alphalattice.foundation.market_data_ops.publication.projection import (
+    ADJUSTED_CLOSE_AGREES_BPS,
     ADJUSTED_CLOSE_DIAGNOSTIC_POLICY_HASH,
     FeatureAdmissionBlocked,
     adjusted_ratio_from_columns,
@@ -77,6 +78,9 @@ class ActionAuditObservation:
     is no evidence of the series' scale, and is replaced as a new session's is written."""
     settled_actions: Sequence[CorporateActionEvent] = ()
     """The settled session's actions as the store held them: its closes already carry them."""
+    same_day: bool = False
+    """Whether a payment on the day of a split stands where the source's own adjusted close of
+    that day proves it, as in markets where both often fall together; else it is refused."""
 
     @property
     def as_of(self) -> date:
@@ -147,11 +151,12 @@ def receipt_payload(
             adjusted.sessions,
             adjusted.closes,
             daily_price_basis=manifest.profile.daily_price_basis,
+            same_day=item.same_day,
         )
     except FeatureAdmissionBlocked as error:
         error.audit_listing_id = item.listing_id
         raise
-    mismatches = compared[difference_bps > 5.0]
+    mismatches = compared[difference_bps > ADJUSTED_CLOSE_AGREES_BPS]
     return {
         "listing_id": item.listing_id,
         "provider": item.provider,

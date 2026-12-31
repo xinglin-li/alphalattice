@@ -1758,6 +1758,7 @@ def _send_two_replans(app, plan, task, monkeypatch):
         ("feature_input_gateway", {"cycle_id": "another-cycle"}, False),
         ("workspace_readiness", {}, False),
         ("feature_input_gateway", {"receipt": None}, False),
+        ("", {"never_bound": True}, True),
     ],
     ids=[
         "completed",
@@ -1774,13 +1775,15 @@ def _send_two_replans(app, plan, task, monkeypatch):
         "another-cycle",
         "other",
         "unsealed",
+        "a-place-that-binds-no-list",
     ],
 )
 def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
     tmp_path, monkeypatch, authority, moved, followed
 ):
     """A stopped update whose first own move is recorded, as an earlier build left it, plans and
-    resumes on its data stage's last bind; any other last bind has its day planned in its place."""
+    resumes on its data stage's last bind; any other last bind has its day planned in its place.
+    One on another market's list, which no data stage binds, goes on as it was planned."""
     app, plan, updates, data, planned_on = _planned_update(tmp_path, monkeypatch)
     task = _stopped_task(decision_advancement.task_contract(plan), TaskLifecycle.RECOVERY_REQUIRED)
     updates.session.task_control_registry = SimpleNamespace(
@@ -1828,6 +1831,14 @@ def test_a_resumed_update_follows_every_bind_of_its_own_data_stage(
         app._require(app.resuming(plan.content_hash))
         return app.resumed(task.task_id)["resumed_on_own_move"]["to_checkpoint_hash"]
 
+    if moved.get("never_bound"):
+        updates.running = lambda _package, current=True: planned_on
+        app._require(app.resuming(plan.content_hash))
+        # beside a list of the workspace's own, whose last update is another's, it does the same
+        binds.append(SimpleNamespace(authority="own", cycle_id="its-own", owner_task="another"))
+        app._require(app.resuming(plan.content_hash))
+        assert app._moves(plan) == []
+        return
     first = bind("first", "candidate_preparation")
     if moved.get("held"):
         from alphalattice.control.product_host.composition import portfolio_operations

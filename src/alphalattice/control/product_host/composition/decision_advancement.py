@@ -1884,11 +1884,15 @@ class DecisionAdvancementApplication:
         return plan
 
     def _resume_checkpoint(self, plan: DecisionAdvancementPlan, task: TaskRecord) -> None:
-        """Revalidate a stopped Task's last bind and record only a new checkpoint."""
+        """Revalidate a stopped Task's last bind and record only a new checkpoint. Where no list
+        was ever bound, as for another market's alone, nothing moved what it was planned on."""
         moved = self._moves(plan)
         last = moved[-1] if moved else None
         binds = self.data._registry().working_binds()
         latest_bind = binds[-1] if binds else None
+        if latest_bind is None and last is None:
+            self._require(plan)
+            return
         if latest_bind is None or (
             last is not None
             and (latest_bind.cycle_id, latest_bind.owner_task) != (last.cycle_id, last.owner_task)

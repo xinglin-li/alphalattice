@@ -474,8 +474,8 @@ class Door(NamedTuple):
 
 def turned(answer: Mapping[str, Any], door: Door) -> dict[str, Any]:
     """The answer with each next step a call can take in `next_requests`, as that call, in place of
-    the line or the request that said it, wherever in the answer it stands; a step no call can take
-    stays as it was. The work a workspace holds open is offered beside its list."""
+    the line or request that said it. A step no call can take stays as it was. A template still
+    awaiting the person's words keeps its place. Open work is offered beside its list."""
     told = {**answer}
     if told.get("failure_code") == TERMINAL_ONLY:
         return told  # its line is the way on
@@ -526,11 +526,20 @@ def turned(answer: Mapping[str, Any], door: Door) -> dict[str, Any]:
             order = sorted(
                 ways, key=lambda name: name not in _GOES_ON
             )  # its next one keeps its name
-            kept = {
-                name: ways[name]
-                for name in order
-                if not (name == "relay" in calls or moved(name, ways[name]))
-            }
+            kept = {}
+            for name in order:
+                if name == "relay" and name in calls:
+                    continue
+                call = _offered(ways[name], door)
+                if call is None:
+                    kept[name] = ways[name]
+                elif key == "next_templates" and any(
+                    field == "person_confirmation" or field.startswith("person_confirmation.")
+                    for field in (call.get("to_give") or ())
+                ):
+                    kept[name] = call
+                else:
+                    hold(name, call)
             told[key] = kept or None
     open_work = told.get("intents")
     for intent in open_work if isinstance(open_work, list) else ():

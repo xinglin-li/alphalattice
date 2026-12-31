@@ -51,7 +51,7 @@ KEPT: dict[str, Any] = {
     "failed": {"what": "2017-01-03: it scored a number", "change": "answer with scores"},
     "daily": {"sessions": [], "ranking": [], "first_names": []},
 }
-DAY = 1_766_178_000_000_000  # 2025-12-19 21:00 UTC
+DAY = 1_766_145_600_000_000  # 2025-12-19 12:00 UTC
 
 
 def read(mean: float | None, then: int, now: int, *, sessions: int = 2247) -> dict[str, Any]:
@@ -82,8 +82,9 @@ def test_a_ranking_of_two_and_a_half_errors_is_better_first_and_luck_once_ten_we
         " before costs.",
         "Over its last 126 days the ranking was 0.011.",
         "A day was read on 430 to 492 names; 3 days were left out.",
-        "The file has stood here as it is since 2025-12-19 at the latest; 200 sessions closed after"
-        " that day, which nobody could have fitted it to. How it did on them is said once it is"
+        "The file has stood here as it is since 2025-12-19 at the latest;"
+        " 200 later exchange sessions have"
+        " closed, which nobody could have fitted it to. How it did on them is said once it is"
         " judged on 504.",
         "The prices after 2025-12-23 were not used.",
     ]

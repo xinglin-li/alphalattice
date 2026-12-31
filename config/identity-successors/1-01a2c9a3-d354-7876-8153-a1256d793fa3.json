@@ -6,8 +6,8 @@
    "role": "product_host.conditional_decision_advancement",
    "predecessor": "blake3:4fa3f09eb21fc1a39b8a55d16aadfefacf010d35844a83cc1f06eb990a84737c",
    "successor": "blake3:c61a1d5486e5fe54bc7a379727c2fb8ea0da87c7548bab59043d1cfb3cc75f77",
-   "change": "A day's risk reads the market its update sealed, and nothing beside it.",
-   "reason": "A day's risk reads the market its update sealed, and nothing beside it."
+   "change": "A lookup of a Task's receipt that nothing used is gone; no risk is read differently.",
+   "reason": "A lookup of a Task's receipt that nothing used is gone; no risk is read differently."
   }
  ]
 }

@@ -1,0 +1,41 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:ed45d85a04d4daadf73f960583a68d3212f88545c2f7f3d61f25d73c3f163428",
+   "successor": "blake3:0d5a3b28c260b549619a81774722b15de3750820451e93f41d550969cac12ba5",
+   "change": "After an index changes its members, a strategy that runs goes on through a split of a company it holds.",
+   "reason": "A company's kept prices are written across a split with the record of its factors, as the daily update writes them. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:8e7bdfc1025efb1bbea74c9464b902ab967c30629d6fc1636e648964e64a76a1",
+   "successor": "blake3:6210b232bcde5c8a57baba928f04dda68838f3dbf7c9dc178dfe9d1bcac1dba5",
+   "change": "After an index changes its members, a strategy that runs goes on through a split of a company it holds.",
+   "reason": "A company's kept prices are written across a split with the record of its factors, as the daily update writes them. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:fe70171e0eeec6b6aa812e325fbc08390fafe053fe7414d5220c7273161efbda",
+   "successor": "blake3:fe45e989090da97d7782450b8a1882bfe730863a9c50cdb74e9da32b855d98e4",
+   "change": "After an index changes its members, a strategy that runs goes on through a split of a company it holds.",
+   "reason": "A company's kept prices are written across a split with the record of its factors, as the daily update writes them. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:bf52c9ddf29fd341716e2e9e3232cf29c0d08c137842cc752d95ce41a36228a3",
+   "successor": "blake3:1249e6ca3ffaeb9a166fe335b6f58ed98df2b4b9b6442ceb26c100238e04e728",
+   "change": "After an index changes its members, a strategy that runs goes on through a split of a company it holds.",
+   "reason": "A company's kept prices are written across a split with the record of its factors, as the daily update writes them. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:338d23c23c1673123c068e1a1dc5b5854bf600ae2575ca4cc905d85b72119f9b",
+   "successor": "blake3:b92d5a2d5b8d76974652e642daf42444e6fc644a5bb68157e07b49ccef557296",
+   "change": "After an index changes its members, a strategy that runs goes on through a split of a company it holds.",
+   "reason": "A company's kept prices are written across a split with the record of its factors, as the daily update writes them. No recorded result is worked out another way: the development replay gives equal answers on both sides."
+  }
+ ]
+}

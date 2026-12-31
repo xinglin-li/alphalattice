@@ -2247,7 +2247,10 @@ def _sessions(
     )
     if first is None:  # rows of no date: their markets' sessions are world's already
         return dict.fromkeys(sorted(codes))
-    get_calendar = import_module("exchange_calendars").get_calendar  # lazy: untyped calendars
+    from alphalattice.capabilities.data.calendar import (  # lazy: the optional data extra
+        recorded_schedule,
+    )
+
     calendar_version = dict(package_versions(("exchange-calendars",)))["exchange-calendars"]
     arrow = import_module("pyarrow")  # lazy: the optional data extra
     pc = import_module("pyarrow.compute")  # lazy: the optional data extra
@@ -2267,7 +2270,7 @@ def _sessions(
             calendar_code = (
                 declared.calendar if declared is not None and declared.id == code else code
             )
-            clock = get_calendar(calendar_code, start=start, end=end).schedule
+            clock = recorded_schedule(calendar_code, start, end)
             opens, closes = clock["open"], clock["close"]
             if midnight and declaration is not None:
                 opens = clock.index.tz_localize(declaration.zone).tz_convert("UTC")

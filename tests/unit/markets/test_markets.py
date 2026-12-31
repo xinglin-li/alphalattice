@@ -52,6 +52,12 @@ SUNDAY: dict[str, Any] = {
 }
 
 
+NOTICE = {
+    **{"year": 2027, "page": "https://example.com/notice", "published": "2026-12-23"},
+    "days": ["2027-01-01"],
+}
+
+
 @pytest.mark.parametrize(
     ("change", "named"),
     [
@@ -62,10 +68,24 @@ SUNDAY: dict[str, Any] = {
         ({"annual_sessions": 0}, "annual_sessions"),
         ({"mics": ["XTAE", "XNAS"]}, "XNAS, which another file has"),
         ({"rules": {"lot": [{"value": None, "since": None, "page": "p"}]}}, "rules.lot"),
+        ({"closures": [NOTICE | {"days": ["2027-01-01", "2027-01-02"]}]}, "closures"),
+        ({"closures": [NOTICE | {"year": 2028}]}, "closures"),
         ({"colour": "blue"}, "colour"),
         ({"of_the_unnamed": True}, "One market's file, and one alone"),
     ],
-    ids=["id", "name", "zone", "reach", "year", "exchange", "rule", "unknown", "unnamed"],
+    ids=[
+        "id",
+        "name",
+        "zone",
+        "reach",
+        "year",
+        "exchange",
+        "rule",
+        "a-saturday",
+        "another-year",
+        "unknown",
+        "unnamed",
+    ],
 )
 def test_a_file_that_breaks_its_form_stops_the_start_and_is_named(
     tmp_path: Path, change: dict[str, Any], named: str

@@ -3474,6 +3474,25 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Coalesces repeated Yahoo GETs within one acquisition's Ticker by URL, frozen parameters and timeout, never keeping a body for a later acquisition."
     },
+    "src/alphalattice/capabilities/data/calendar.py::<module>.CALENDARS_HELD::exchange-calendars-held": {
+      "owner": "alphalattice.capabilities.data",
+      "defined_by": [
+        "src/alphalattice/capabilities/data/calendar.py::CALENDARS_HELD"
+      ],
+      "definition_line": 96,
+      "key": "the calendar's code, as asked and as the package names it",
+      "dependency_coverage": "Exact: the installed package's own record and the closures the installed markets' files declare",
+      "invalidation_rule": "none needed: both change with an installation, and the process with it",
+      "size_bound": "16 codes, BoundedMemo capacity 16",
+      "bound_scope": "per process",
+      "eviction": "the least lately read past 16 codes",
+      "safe_to_drop": "Yes: the same calendar is built again",
+      "location": {
+        "scope": "process",
+        "path_expression": "In-memory CALENDARS_HELD, a BoundedMemo of calendars built under one lock"
+      },
+      "description": "Holds each exchange's one calendar, with the closures its markets declare laid over the package's record; the package's own table is never written."
+    },
     "src/alphalattice/capabilities/data/calendar.py::<module>._CALENDAR_READS::request-calendar-ranges": {
       "owner": "alphalattice.capabilities.data",
       "defined_by": [

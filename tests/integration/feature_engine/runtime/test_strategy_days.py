@@ -37,7 +37,8 @@ from alphalattice.foundation.feature_engine.contracts import (
     FeatureBuildStatus,
     FeatureInvalidation,
 )
-from alphalattice.foundation.feature_engine.runtime import strategy_days
+from alphalattice.foundation.feature_engine.runtime import prices_then, strategy_days
+from alphalattice.foundation.feature_engine.runtime.file_lists import NamedList
 from alphalattice.foundation.feature_engine.runtime.past_rows import (
     Builds,
     builds,
@@ -62,6 +63,7 @@ from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRep
 from alphalattice.foundation.market_data_ops.storage.market_moments import markets_at
 from alphalattice.kernel.clock import wall_time_ns
 from alphalattice.kernel.resources import ResourceAmounts, ResourceLease, use_resource_lease
+from alphalattice.markets import Market, market
 from tests._support.factor_writes import rows_set_aside
 from tests._support.workspace_maintenance_fixtures import qualified as qualified
 from tests._support.workspace_maintenance_fixtures import qualified_seed as qualified_seed
@@ -296,6 +298,17 @@ def test_a_day_keeps_its_bytes_after_a_correction_and_a_later_day(updated: Lived
     assert known == told_then
     read_then = updated.workspace, FeatureCatalog.load(), updated.before, FORMED, FORMED
     assert moved_since(*read_then) == (True, NEXT), "a company of the list was written again"
+    asked: list[Sequence[date]] = []
+
+    def on_its_own_days(_workspace: Path, _of: object, days: Sequence[date], **_: Any) -> Any:
+        asked.append(days)
+        return NamedList({day: seen.listings for day in days}, {})
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(prices_then, "named_list", on_its_own_days)
+        span = date(2026, 6, 30), date(2026, 7, 3)
+        moved_since(*read_then[:3], *span, universe="names: 0005.HK, 0700.HK")
+    assert [day.day for day in asked[0]] == [30, 2, 3], "1 July is Hong Kong's holiday"
 
 
 @pytest.mark.proves("feature_engine.a_past_fit_is_given_what_its_day_knew")
@@ -558,15 +571,14 @@ def test_a_workspace_restored_without_its_factors_reads_the_days_it_read(updated
 
 @pytest.mark.proves("feature_engine.a_past_day_reads_as_it_was_known")
 def test_who_had_factors_on_a_day_is_told_as_the_day_is_read(updated: Lived) -> None:
-    """At the moment before the update no name had its session's factors, and all had those of the
-    day before, though one was written again since; after it each has them that the day gives
-    them to. A catalog no build was made by has none, whatever rows another has."""
+    """Before the update no name had its session's factors, and all had those of the day before;
+    after it each has them that the day gives them to. A catalog no build was made by has none.
+    A place that holds a Hong Kong list alone is asked by it, restored without its rows too."""
+    asked = updated.workspace, FeatureCatalog.load()
 
-    def held(lived: dict[date, int]) -> NDArray[np.bool_]:
+    def held(lived: dict[date, int], of: Market | None = None) -> NDArray[np.bool_]:
         return strategy_days.factors_held(
-            *(updated.workspace, FeatureCatalog.load(), listings, (FORMED, NEXT)),
-            now_us=updated.after,
-            lived=lived,
+            *(*asked, listings, (FORMED, NEXT)), now_us=updated.after, lived=lived, of=of
         )
 
     listings = updated.seen.listings
@@ -581,6 +593,18 @@ def test_who_had_factors_on_a_day_is_told_as_the_day_is_read(updated: Lived) -> 
     assert held(then).tolist() == [[True, False]] * len(listings)
     with _restored(updated.workspace):
         assert held(now).tolist() == today
+
+    venue, whole = market("XHKG"), strategy_days.workspace_manifest
+
+    def its_own_alone(store: MarketDataRepository, *, of: Market | None = None) -> Any:
+        if of is not venue:
+            raise DataError("no such list here", code="strategy_days.workspace_not_prepared")
+        return whole(store)
+
+    with pytest.MonkeyPatch.context() as patch, _restored(updated.workspace):
+        patch.setattr(strategy_days, "workspace_manifest", its_own_alone)
+        assert held(now, venue).tolist() == today
+        assert not strategy_days.require_built(*asked, listings, now_us=updated.after, of=venue)
     layer = FeatureCatalogLayer.over(extended_formula_layer(FeatureCatalog.load())[0])
     database = MarketDataRepository(updated.workspace).database
     another = rows_held(
@@ -596,22 +620,40 @@ def test_who_had_factors_on_a_day_is_told_as_the_day_is_read(updated: Lived) -> 
 
 @pytest.mark.proves("feature_engine.a_past_day_that_moved_is_refused_by_name")
 @pytest.mark.parametrize(
-    ("kept", "code"),
+    ("kept", "code", "asked_first"),
     [
-        pytest.param(lambda _: False, "strategy_days.factors_not_built", id="no-build-is-kept"),
+        pytest.param(
+            lambda _: False,
+            "strategy_days.factors_not_built",
+            "strategy_days.factors_not_built",
+            id="no-build-is-kept",
+        ),
         pytest.param(
             lambda began: began >= us(NOW),
             "feature.past_row_unavailable",
+            None,
             id="the-days-own-build-is-not",
         ),
     ],
 )
-def test_a_restored_day_whose_build_was_not_kept_is_refused(updated: Lived, kept, code) -> None:
-    """It is refused by name, whether another build's record is kept or none is."""
+def test_a_restored_day_whose_build_was_not_kept_is_refused(
+    updated: Lived, kept, code, asked_first
+) -> None:
+    """It is refused by name, whether another build's record is kept or none is. Before a try is
+    entered only the want of any build refuses it: the day is not worked out for that."""
     with _restored(updated.workspace, kept=kept), pytest.raises(DataError) as refused:
         read(updated.workspace, updated.after, FORMED, lived={FORMED: updated.before})
 
     assert refused.value.failure.code == code
+    said = None
+    with _restored(updated.workspace, kept=kept):
+        try:
+            strategy_days.require_day(
+                updated.workspace, FeatureCatalog.load(), FORMED, now_us=updated.after, lived={}
+            )
+        except DataError as error:
+            said = error.failure.code
+    assert said == asked_first
 
 
 @pytest.mark.proves("feature_engine.a_session_counts_once_it_has_closed")

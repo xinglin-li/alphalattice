@@ -313,6 +313,9 @@ def facts(judged: JudgedFile, *, bps_per_side: int) -> dict[str, Any]:
             "charges": float(judged.path.native_charges or 0),
             "list_charges": float(beside.held.native_charges or 0),
             "cash_left_by_lots": float(judged.path.cash_left_by_lots or 0),
+            **(
+                {"sizing": judged.path.order_sizing} if judged.path.order_sizing is not None else {}
+            ),
             "paper_capital": float(
                 judged.market.paper.capital or judged.market.paper.venue.paper_capital or 0
             ),

@@ -8,7 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, fields
 from datetime import date
 from fractions import Fraction
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 import numpy as np
 import pyarrow as pa
@@ -375,11 +375,24 @@ def provider_adjusted_close_column_wire(
     return ("[" + body + "]").encode("ascii")
 
 
+def _same_day(sessions: np.ndarray, split: np.ndarray, dividend: np.ndarray) -> np.ndarray:
+    """The sessions of both a split and a payment, which may be a sum of the old share or of the
+    new one."""
+    return np.asarray(sessions[(split != 1.0) & (dividend != 0.0)])
+
+
+def _ambiguous(session: Any) -> FeatureAdmissionBlocked:
+    return FeatureAdmissionBlocked(
+        "AMBIGUOUS_SAME_DAY_ACTIONS", f"split and cash dividend on {session}"
+    )
+
+
 def _action_factors(
-    ordered: np.ndarray, actions: tuple[CorporateActionEvent, ...]
+    ordered: np.ndarray, actions: tuple[CorporateActionEvent, ...], *, same_day: bool = False
 ) -> tuple[np.ndarray, np.ndarray]:
     """The split multiplier and cash dividend of each session an action names, among the
-    bars' sessions in order; every other session's are 1.0 and 0.0."""
+    bars' sessions in order; every other session's are 1.0 and 0.0. Both on one day are refused,
+    but by a caller that proves the `same_day` itself."""
     sessions, inverse = (
         np.unique(ordered, return_inverse=True)
         if actions and (ordered[1:] <= ordered[:-1]).any()
@@ -409,12 +422,8 @@ def _action_factors(
             if value is None or value < 0:
                 raise FeatureAdmissionBlocked("INVALID_CASH_DIVIDEND", str(event.effective_date))
             dividends[index] = float(dividends[index]) + value
-    ambiguous = (multipliers != 1.0) & (dividends != 0.0)
-    if ambiguous.any():
-        raise FeatureAdmissionBlocked(
-            "AMBIGUOUS_SAME_DAY_ACTIONS",
-            f"split and cash dividend on {sessions[ambiguous.argmax()]}",
-        )
+    if not same_day and len(both := _same_day(sessions, multipliers, dividends)):
+        raise _ambiguous(both[0])
     if inverse is not None:
         return multipliers[inverse], dividends[inverse]
     return multipliers, dividends
@@ -594,6 +603,9 @@ def project_research_series(
     )
 
 
+ADJUSTED_CLOSE_AGREES_BPS: Final = 5.0
+"""How far a day's return may stand from the provider's own adjusted closes and agree with them."""
+
 SHARE_SPLIT_DENOMINATOR_LIMIT: Final = 100
 """The largest denominator a share count change's ratio takes, either way round."""
 
@@ -606,9 +618,11 @@ def _return_factors(
     sessions: np.ndarray,
     ordered_actions: tuple[CorporateActionEvent, ...],
     daily_price_basis: DailyPriceBasis,
+    *,
+    same_day: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Each session's split factor, one where the prices already carry it, and its dividend."""
-    split, dividend = _action_factors(sessions, ordered_actions)
+    split, dividend = _action_factors(sessions, ordered_actions, same_day=same_day)
     if daily_price_basis not in {"unadjusted", "split_adjusted"}:
         raise ValueError(f"unsupported daily price basis: {daily_price_basis}")
     return (split if daily_price_basis == "unadjusted" else np.ones(len(sessions))), dividend
@@ -876,8 +890,11 @@ def adjusted_ratio_from_columns(
     adjusted_closes: np.ndarray,
     *,
     daily_price_basis: DailyPriceBasis = "unadjusted",
+    same_day: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Run the same diagnostic on the audit's already aligned adjusted-close columns."""
+    """Run the same diagnostic on the audit's already aligned adjusted-close columns. With
+    `same_day` a payment on the day of a split is taken for one of the new share where the
+    provider's own adjusted close of that day says so too, and refused where it does not."""
     if len(sessions) < _MIN_RATIO_SESSIONS:
         empty = np.empty(0, "datetime64[D]"), np.empty(0, "datetime64[D]")
         return (*empty, np.empty(0), np.empty(0), np.empty(0))
@@ -890,7 +907,9 @@ def adjusted_ratio_from_columns(
     ordered_actions = tuple(
         sorted(actions, key=lambda item: (item.effective_date, item.action_kind))
     )
-    split, dividend = _return_factors(sessions, ordered_actions, daily_price_basis)
+    split, dividend = _return_factors(
+        sessions, ordered_actions, daily_price_basis, same_day=same_day
+    )
     adjusted = np.full(len(sessions), np.nan)
     if len(adjusted_days):
         at = np.minimum(np.searchsorted(sessions, adjusted_days), len(sessions) - 1)
@@ -905,4 +924,9 @@ def adjusted_ratio_from_columns(
         )
     internal_gross = split[1:][pair] * closes[1:][pair] / denominator
     difference_bps = np.abs(provider_gross / internal_gross - 1.0) * 10_000.0
+    if same_day:
+        both = _same_day(sessions, *_action_factors(sessions, ordered_actions, same_day=True))
+        agreed = sessions[1:][pair][difference_bps <= ADJUSTED_CLOSE_AGREES_BPS]
+        if len(apart := both[~np.isin(both, agreed)]):
+            raise _ambiguous(apart[0])
     return sessions[:-1][pair], sessions[1:][pair], provider_gross, internal_gross, difference_bps

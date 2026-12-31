@@ -1,0 +1,20 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:a48610ec31d2e6086cbe83ae197f3e538cd5d8fd160928eec58ee5394b3ed25c",
+   "successor": "blake3:f7949fa20522e7162737bb286d642d5cc968cd52ae0fd35f8e8795145393089c",
+   "change": "A daily update interrupted by a stopped process can resume after restart.",
+   "reason": "A daily update interrupted by a stopped process can resume after restart."
+  },
+  {
+   "role": "product_host.workspace_preparation",
+   "predecessor": "blake3:c158436bfecea5bfa601a15b734359df5561211befff97a9816c65eed7857751",
+   "successor": "blake3:338d23c23c1673123c068e1a1dc5b5854bf600ae2575ca4cc905d85b72119f9b",
+   "change": "A daily update interrupted by a stopped process can resume after restart.",
+   "reason": "A daily update interrupted by a stopped process can resume after restart."
+  }
+ ]
+}

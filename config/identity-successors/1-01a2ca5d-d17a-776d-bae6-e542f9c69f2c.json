@@ -1,0 +1,13 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:3fcb3ff6f5607844cb87ff6f6cb2423d26b14af24a5812891ce96cc057fd0270",
+   "successor": "blake3:5ddd9178684d7b96339131a2e6ce1b48f95007fe37d725c578da2024f2bfec43",
+   "change": "A stopped update of a Hong Kong strategy goes on where it stood.",
+   "reason": "A stopped update reads whether any list was ever bound here before it asks what the last one moved: where one was, and in every update that was not stopped, it reads and answers as before."
+  }
+ ]
+}

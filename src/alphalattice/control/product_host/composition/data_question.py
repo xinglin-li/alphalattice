@@ -101,6 +101,7 @@ from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest,
 )
 from alphalattice.interface.local_application.questions import NETWORK_QUESTION, PRICES_QUESTION
+from alphalattice.interface.local_application.record_report import spoken
 from alphalattice.kernel.telemetry import resolved_input
 from alphalattice.markets import MARKETS, Market, asked_market, market
 from alphalattice.protocols.plugin_contract.readers import (
@@ -306,7 +307,11 @@ def _sent_for(
         for one in body.get("companies", ())
         if "symbol" in one
     }
-    unread = {symbol: each["why"] for symbol, each in brought.items() if "why" in each}
+    unread = {
+        symbol: ":".join(filter(None, (each["why"], each.get("cause"))))
+        for symbol, each in brought.items()
+        if "why" in each
+    }
     off = NOT_OPEN in unread.values() and not here.access().allowed
     if body.get("failure_code") != NOT_ALLOWED and not off:
         use = {"network_use": body["network_use"]} if "network_use" in body else {}
@@ -395,6 +400,9 @@ def read_sql(
         workspace, now = operations.workspace_session.workspace, operations.goals.clock()
         said = refusal_words(str(stopped), workspace=workspace, now=now)
         found["notes"] = [str(said["detail"]), *found["notes"]]
+    named = [one for one in symbols_named(statement) if asked_market(one) is not None]
+    ranges, paid = (one.search(statement) is not None for one in (_OF_A_RANGE, _OF_A_PAYMENT))
+    found["notes"] = [*found["notes"], *as_read(operations, named, ranges=ranges, paid=paid)]
     for symbol, why in (unread or {}).items():
         found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
     if said_apart := _said_in_its_filings(statement, unread or {}):
@@ -1173,6 +1181,8 @@ def fetch_prices(
             if own.last is not None:
                 key = "closed_at" if of.day_ends == "exchange_close" else "ended_at"
                 market_facts[key] = market_days.session_end(of, own.last).isoformat()
+                if gone := as_read(operations, [one.symbol], ranges=True, paid=True):
+                    market_facts["as_read"] = gone
         if (
             own.again
             and source is not None
@@ -1195,9 +1205,10 @@ def fetch_prices(
         used = here.access().use()
         under = "ASKED" if read and not agreed else used["under"]
         answer["network_use"] = {**used, "under": under, "words": _read_now(priced, read)}
-    spoken = [words for name, one in here.spellings.items() if (words := one.words(name))]
-    if spoken:
-        detail = " ".join([*spoken, str(answer.get("detail", ""))]).strip()
+    said = [words for name, one in here.spellings.items() if (words := one.words(name))]
+    said += days_unknown(here.markets, lambda: here.now)
+    if said:
+        detail = " ".join([*said, str(answer.get("detail", ""))]).strip()
         answer = {
             "detail": detail,
             **{key: value for key, value in answer.items() if key != "detail"},
@@ -1504,6 +1515,40 @@ def market_quote(
     )
 
 
+_OF_A_RANGE: Final = re.compile(r"\b(?:high|low)\b|\*", re.IGNORECASE)
+"""A statement that may read a day's range."""
+_OF_A_PAYMENT: Final = re.compile(r"\b(?:dividend|total_return)\b|\*", re.IGNORECASE)
+"""A statement that may read a payment."""
+_DAYS_SAID: Final = 5
+
+
+def as_read(
+    operations: QuestionHost, symbols: Iterable[str], *, ranges: bool = False, paid: bool = False
+) -> list[str]:
+    """How these names' days here are other than their source gave them, in words: the days left
+    out and why; where a day's range is read (`ranges`), how often a rate's was widened; where a
+    payment is (`paid`), which share one on the day of a split is per, and by what."""
+    apart = asked_names(operations.workspace_session.workspace)
+    said = []
+    for symbol, found in apart.as_read(symbols).items():
+        for why in dict.fromkeys(found.left_out.values()):
+            days = [day.isoformat() for day, one in found.left_out.items() if one == why]
+            more = f" (+{len(days) - _DAYS_SAID})" if len(days) > _DAYS_SAID else ""
+            slots = {
+                "name": symbol,
+                "why": worded(f"asked_names.check.{why}"),
+                "days": ", ".join(days[:_DAYS_SAID]) + more,
+            }
+            said.append(str(worded("asked_names.days_left_out", slots=slots)))
+        if ranges and found.widened and (held := apart.held((symbol,)).get(symbol)):
+            many = {"name": symbol, "count": len(found.widened), "held": held.sessions}
+            said.append(str(worded("asked_names.range_widened", slots=many)))
+        if paid and found.per_new_share:
+            of = {"name": symbol, "days": ", ".join(map(str, found.per_new_share))}
+            said.append(str(worded("asked_names.paid_per_new_share", slots=of)))
+    return said
+
+
 def lacking(name: str, why: NotHeld) -> Lack:
     """What a question lacks of a thing it names, by the refusal of it, with the nearest names that
     stand."""
@@ -1521,6 +1566,22 @@ def lacking(name: str, why: NotHeld) -> Lack:
         next_step=step,
         nearest=nearest,
     )
+
+
+def days_unknown(names: Iterable[str], clock: Callable[[], datetime]) -> list[str]:
+    """What to say of each market these names are of whose days are not recorded as far as now. The
+    clock is read where one of them is of a market a source is asked for by its own days."""
+    markets = {of.id: of for name in names if (of := asked_market(_symbol(name))) is not None}
+    if not markets:
+        return []
+    now = clock()
+    return [
+        str(worded("asked_names.days_not_recorded")).format(
+            year=year, market=of.name[spoken()], last=market_days.session_of(of, now)
+        )
+        for of in markets.values()
+        if (year := market_days.unrecorded(of, now)) is not None
+    ]
 
 
 def needed(name: str, lack: Lack, lacks: Iterable[Lack]) -> NotHeld:

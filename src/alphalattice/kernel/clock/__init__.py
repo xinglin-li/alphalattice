@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from threading import Lock
 from time import get_clock_info, monotonic, time, time_ns
 from typing import Any
@@ -19,6 +19,7 @@ __all__ = [
     "clock_metadata",
     "hold_writer_clock",
     "observation_time",
+    "own_day",
     "task_observation",
     "utc_now",
     "wall_time",
@@ -123,6 +124,12 @@ def utc_now() -> datetime:
         with _held:
             owner = _HELD[0] if _HELD else None
     return _wall() if owner is None else owner()
+
+
+def own_day(at: datetime) -> date:
+    """The day a moment fell on by this machine's own clock, as a person is told of it. What is
+    kept stays UTC, and a session is its exchange's day."""
+    return at.astimezone().date()
 
 
 def wall_time() -> float:

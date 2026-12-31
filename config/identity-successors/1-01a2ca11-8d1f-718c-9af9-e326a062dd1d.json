@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:0d5a3b28c260b549619a81774722b15de3750820451e93f41d550969cac12ba5",
+   "successor": "blake3:8e3f7a64bcc5f0aa147ff42bad422bdf932931ceaddae0e8b07a67d0727dfaf6",
+   "change": "A model strategy whose list gained or lost companies is updated again, and every company is scored by its own figures.",
+   "reason": "A model strategy whose list gained or lost companies is updated again, and every company is scored by its own figures."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:1249e6ca3ffaeb9a166fe335b6f58ed98df2b4b9b6442ceb26c100238e04e728",
+   "successor": "blake3:08e2e9fe087c73fc2d48a7e1815acacd0de2ad0e5df142cb918cd3f7f99484fc",
+   "change": "A model strategy whose list gained or lost companies is updated again, and every company is scored by its own figures.",
+   "reason": "A model strategy whose list gained or lost companies is updated again, and every company is scored by its own figures."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:fe45e989090da97d7782450b8a1882bfe730863a9c50cdb74e9da32b855d98e4",
+   "successor": "blake3:cf37023b76439ca4431f69eec6e2323260019e797d727dbaf4d619eb0d48ebd3",
+   "change": "A model strategy whose list gained or lost companies is updated again, and every company is scored by its own figures.",
+   "reason": "A model strategy whose list gained or lost companies is updated again, and every company is scored by its own figures."
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:ecdd12f49ff93be3f5e02bcb4873747fe32223015119fe54ab64357170958fcb",
+   "successor": "blake3:cd4e2eacb3503c824640d65efa35484a2fea0b202d53adbee9b2809577be83f9",
+   "change": "A model strategy whose list gained or lost companies is updated again, and every company is scored by its own figures.",
+   "reason": "A model strategy whose list gained or lost companies is updated again, and every company is scored by its own figures."
+  }
+ ]
+}

@@ -19,7 +19,7 @@ import shutil
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from threading import Barrier
@@ -27,6 +27,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import ANY, Mock
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import psutil
@@ -71,6 +72,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     file_result,
 )
 from alphalattice.foundation.data_layer.history_file_tries import counted, ledger, tries_told
+from alphalattice.foundation.feature_engine.runtime import strategy_days
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     closed_sessions,
@@ -1911,6 +1913,53 @@ class TestOnOneHost:
         assert counted(ledger()[0]).files == before + 1
         assert ": 2." in judged["detail"] and told(judged) == (10, 2, 2)
 
+    @pytest.mark.proves("composition.a_file_a_script_chose_is_judged_with_the_versions_it_beat")
+    @pytest.mark.parametrize("begun", [False, True], ids=["this-release", "an-earlier-one"])
+    def test_a_file_refused_before_a_data_update_is_judged_after_it(
+        self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch, begun: bool
+    ) -> None:
+        """Before any factor value is worked out nothing is entered and no try is counted. A try an
+        earlier release had begun by then is begun anew. Either way the same line is judged after
+        the update, on the factors of that moment, as one try."""
+        answers_here(monkeypatch, equal)
+        name = "begun-before" if begun else "asked-before"
+        written(live, name, EQUAL, above=f"# {name}\n")
+        updated_us = 0
+        read = strategy_trial.strategy_days
+
+        def by_then(*asked: Any, now_us: int, **of: Any) -> Any:
+            if now_us < updated_us:  # what the update made was not known yet
+                raise DataError("no values then", code="strategy_days.no_factor_values")
+            return read(*asked, now_us=now_us, **of)
+
+        monkeypatch.setattr(strategy_trial, "strategy_days", by_then)
+        before = counted(ledger()[0]).files
+        numbers, days = np.empty(0, np.int64), np.empty(0, "datetime64[D]")
+        none = strategy_days.Builds(numbers, numbers, days, days)
+        with monkeypatch.context() as earlier:
+            earlier.setattr(strategy_days, "holds_rows", lambda _values: False)
+            earlier.setattr(strategy_days, "builds", lambda *_a, **_of: none)
+            if begun:
+                earlier.setattr(strategy_trial, "require_first_day", lambda *_a, **_k: None)
+            answer = judge(live, name, **ENTRY)
+            if begun:
+                assert "strategy_days.factors_not_built" in stopped(finished(live, answer))
+        if not begun:
+            assert (answer["status"], answer["failure_code"]) == (
+                "REFUSED",
+                "strategy_days.factors_not_built",
+            )
+            assert "task_id" not in answer and "trial" not in answer
+        assert counted(ledger()[0]).files == before + begun
+
+        updated_us = world_reads.cutoff(utc_now())
+        judged = finished(live, judge(live, name, **ENTRY))
+
+        assert stopped(judged) is None
+        trial = judged["scorecard"]["trial"]
+        assert document(live, trial)["read_from"]["known_us"] >= updated_us
+        assert counted(ledger()[0]).files == before + 1
+
     @pytest.mark.proves("composition.a_model_is_judged_by_the_command_that_judges_a_strategy")
     def test_a_model_that_knows_what_follows_ranks_it_without_a_fault(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
@@ -2426,3 +2475,27 @@ def test_the_prices_kept_from_a_file_are_opened_once_and_its_scorecard_says_when
     )
     assert marks[0][0] == 1
     assert judge(live, "opened")["kept_shut"]["opened"] >= card["kept_shut"]["through"]
+
+
+@pytest.mark.proves("composition.a_file_is_entered_judged_and_read_back_by_one_command")
+@pytest.mark.parametrize(
+    ("zone", "entered", "told"),
+    [
+        pytest.param("America/New_York", "2026-12-30T20:00-05:00", "2026-12-30", id="evening"),
+        pytest.param("America/New_York", "2026-12-30T11:00-05:00", "2026-12-30", id="that-day"),
+        pytest.param("Asia/Shanghai", "2026-12-31T08:00+08:00", "2026-12-31", id="shanghai"),
+    ],
+)
+def test_a_files_first_day_is_the_persons_and_its_sessions_the_exchanges(
+    monkeypatch: pytest.MonkeyPatch, zone: str, entered: str, told: str
+) -> None:
+    """Asked after New York's close of 12-31: that session counts and the 30th's never does."""
+    own = strategy_judge_task
+    monkeypatch.setattr(own, "own_day", lambda at: at.astimezone(ZoneInfo(zone)).date())
+    monkeypatch.setattr(own, "ledger", lambda: (None, "workspace"))
+    monkeypatch.setattr(own, "first_entered", lambda *_: datetime.fromisoformat(entered))
+    monkeypatch.setattr(own, "utc_now", lambda: datetime.fromisoformat("2026-12-31T20:00-05:00"))
+
+    for venue in (None, "XNYS"):
+        since = own.days_since("blake3:a", venue=venue)
+        assert since == (date.fromisoformat(told), 1, False, date(2026, 12, 30))

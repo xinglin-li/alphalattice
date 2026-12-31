@@ -805,6 +805,7 @@ def test_a_stopped_day_goes_on_with_one_answer(
         return answers[-1]
 
     def killed(*args: Any, **more: Any) -> Any:
+        here.now += timedelta(minutes=5)
         if step == "advance_decision_state" or str(args[2]).startswith("asked_"):
             raise Killed
         return goes_on(*args, **more)
@@ -1207,9 +1208,9 @@ def test_a_day_stopped_before_its_seal_goes_on_under_its_own_limits(
 def test_a_name_that_came_and_went_since_the_last_daily_can_be_held(
     quick: Callable[..., Daily], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """On Friday evening Thursday is asked first, with the list of that day. A name on it then
-    that has left since is bought at Friday's open all the same. The update settles that once.
-    Which names came and went is read once, and again when the journal of them has moved."""
+    """A name on Thursday's list that has left since is bought at Friday's open, settled once. Who
+    came and went is read once for the days whose prices are held, whatever the clock says, and
+    again when the journal or the data moved."""
     here, settled, read = quick(SOURCE, left_on_friday=1), [], []
     monkeypatch.setattr(
         MarketDataRepository,
@@ -1232,6 +1233,10 @@ def test_a_name_that_came_and_went_since_the_last_daily_can_be_held(
     monkeypatch.setattr(MarketDataRepository, "membership_schedule", reading)
     with _host(here) as session:
         app = here.open(session)
+        evening, here.now = here.now, datetime(2026, 8, 3, 12, tzinfo=UTC)
+        app.updates.running(STRATEGY)
+        assert read.pop() == (THURSDAY, FRIDAY), "Monday has not closed: no list is known for it"
+        here.now = evening
         events = MarketDataRepository.membership_events
         with monkeypatch.context() as journal:
             app.updates.running(STRATEGY)

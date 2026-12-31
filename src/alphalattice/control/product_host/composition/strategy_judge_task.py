@@ -209,7 +209,7 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.under_limits impor
     limits_words,
 )
 from alphalattice.investment.risk_research.experiments.contracts import RISK_RETURN_PREPARATION_KIND
-from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.clock import own_day, utc_now
 from alphalattice.kernel.identity import (
     blake3_filename,
     canonical_json,
@@ -1035,11 +1035,18 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         return file_refused(error, shown, kind)
     except DataError as error:
         code = public_failure(error, "strategy_judge.refused")
-        if code == "strategy_judge.search_overrun_reason_required":
+        if code in _SAID_WHOLE:
             return refused(code) | {"detail": worded(code)}
         if code in operations.judge_task.waits_for_years:  # its own list reads them to be entered
             return refused(code) | operations.years_behind.way_on()
         return refused(code) | {"detail": error.failure.message}
+
+
+_SAID_WHOLE: Final = {
+    "strategy_judge.search_overrun_reason_required",
+    "strategy_days.factors_not_built",
+}
+"""The refusals whose own words say what to do next, where an error's say only what was found."""
 
 
 def claim_of(
@@ -1057,7 +1064,7 @@ def claim_of(
         log, _ = ledger()
         known = utc_now().date()
         if newest_try(log, ledger()[1], file.hash) is not None:
-            known = first_entered(log, file.hash)
+            known = first_entered(log, file.hash).date()
         if said.public > known:
             return None, refused("strategy_judge.claim_public_late")
     told = (said.public, said.first, said.last)
@@ -1327,13 +1334,16 @@ def days_since(file: str, public: str | None = None, *, venue: str | None = None
     """The sessions that have closed, by the exchange, since the day a strategy was made `public`,
     or a try of these bytes was first entered: the first record of them. A file's own date is none,
     since a copy can carry any."""
-    now = utc_now()
-    written = date.fromisoformat(public) if public else first_entered(ledger()[0], file)
-    after = written + timedelta(days=1)
-    of = None if venue is None else market(venue)
+    now, of = utc_now(), None if venue is None else market(venue)
+    if public:
+        written = its_day = date.fromisoformat(public)
+    else:
+        entered = first_entered(ledger()[0], file)
+        written, its_day = own_day(entered), entered.astimezone(market(venue).zone).date()
+    after = its_day + timedelta(days=1)
     today = now.date() if of is None else now.astimezone(of.zone).date()
     closed = closed_sessions(after, max(after, today), known_us=world_reads.cutoff(now), of=of)
-    return Since(written, len(closed), public is not None)
+    return Since(written, len(closed), public is not None, its_day)
 
 
 def _went_on(
@@ -1535,7 +1545,8 @@ def checked_entry(
     Raises:
         StrategyRefused: What it asks that no past day has, or a table that moved since.
         DataError: `strategy_judge.history_too_short`, a table it names cannot be read, or its
-            list is not held here (`entered_list`).
+            list is not held here (`entered_list`) or has no factor values yet
+            (`strategy_trial.require_first_day`).
     """
     of, model = read_list(file.universe), isinstance(file, ModelFile)
     if of is None and file.universe != LIST:
@@ -1553,22 +1564,13 @@ def checked_entry(
         entry = _entry(words, file, span, now_us, goal, entered.spec)
         return replace(entry, tables=tables, same_list=trial)
     span = _span_now(workspace, file, tables, now_us)
-    of_list = (
-        {}
-        if of is None
-        else entered_list(
-            *(
-                workspace,
-                workspace_feature_catalog(workspace, of=of.venue),
-                of,
-                span.first,
-                span.last,
-            ),
-            now_us=now_us,
-            lived=lived_days(history.read_forward_record()),
-            model=model,
-        )
-    )
+    catalog = workspace_feature_catalog(workspace, of=None if of is None else of.venue)
+    asked: dict[str, Any] = {"now_us": now_us, "lived": lived_days(history.read_forward_record())}
+    of_list = {}
+    if of is None:
+        strategy_trial.require_first_day(workspace, catalog, span, **asked)
+    else:
+        of_list = entered_list(workspace, catalog, of, span.first, span.last, **asked, model=model)
     entry = _entry(words, file, span, now_us, goal, of_list)
     return replace(entry, tables=tables, same_list=standing)
 

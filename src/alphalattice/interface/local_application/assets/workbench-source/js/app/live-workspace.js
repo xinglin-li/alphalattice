@@ -277,7 +277,7 @@ const LiveWorkspace = (() => {
     const caption=kind==='revoke-delegation' ? 'Revoking stops future delegated confirmations and continuations; recorded decisions and admitted Tasks are not undone.' : preparing ? 'Confirming admits one Task through the preparation owner. It may access the declared sources; saved research, defaults and selections stay unchanged, and nothing else starts.' : CAPTIONS[kind] || 'Only the displayed operation is sent; nothing else is planned or run.';
     openDialog(t('Workspace · explicit confirmation'),t(title),html`${kv(summary.filter(([,v])=>v!=null).map(([k,v])=>[t(k),typeof v==='string'||typeof v==='number'?String(v):v]))}<p class="caption">${t(caption)}</p>`,
       // the owner's other yes, where it offers one: to this change of the index and to its later ones
-      html`${preview.next_requests?.confirm_and_later ? action('workbench.page.index_confirm_and_later','commit','later','','button') : ''}${action('Confirm','commit','','','button primary')}`);
+      html`${preview.next_templates?.confirm_and_later ? action('workbench.page.index_confirm_and_later','commit','later','','button') : ''}${action('Confirm','commit','','','button primary')}`);
   }
   /* The preparation preview in the owner's terms: scope, reuse versus new work, what may use
    * the network, the storage estimate it does not have yet, and what stays unchanged. */
@@ -468,7 +468,10 @@ const LiveWorkspace = (() => {
   async function commit(also='') {
     const pending=S.pending;
     if(S.busy||!pending||pending.page!==here()||pending.revision!==S.revision)return;
-    if(also==='later') pending.steps[0]=requestStep(pending.preview.next_requests.confirm_and_later,'DATA_CHANGE_CONFIRM');
+    if(also==='later') {
+      const {person_confirmation,...request}=pending.preview.next_templates.confirm_and_later;
+      pending.steps[0]=requestStep(request,'DATA_CHANGE_CONFIRM');
+    }
     S.pending=null;S.busy=true;S.error='';closeDialog();render();
     try {
       let body;

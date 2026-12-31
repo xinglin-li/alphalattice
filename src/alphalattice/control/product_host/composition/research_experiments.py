@@ -4413,7 +4413,9 @@ class ResearchExperimentApplication:
         self._attempt_evidence[task.task_id] = evidence
         return evidence
 
-    def _verify_in_worker(self, task: TaskRecord) -> ResearchExecutionEvidence:
+    def _verify_in_worker(
+        self, task: TaskRecord, cancelled: Callable[[], bool] | None = None
+    ) -> ResearchExecutionEvidence:
         """A study's sealed evidence read back by its verifier in the Host's worker (W10).
 
         The readback re-hashes every sealed chunk the study wrote, seconds of Python that held
@@ -4434,20 +4436,24 @@ class ResearchExperimentApplication:
                     "actor": actor,
                     "authority": plan.authority,
                 },
+                cancelled=cancelled,
             ),
         )
         _check_evidence_window(plan, evidence)
         remember_verified_request_proofs(proofs)
         return evidence
 
-    def verify_saved_study(self, task: TaskRecord) -> None:
-        """Verify a saved study's sealed evidence in full, in the worker (the scrub, V89).
+    def verify_saved_study(
+        self, task: TaskRecord, cancelled: Callable[[], bool] | None = None
+    ) -> None:
+        """Verify a saved study's sealed evidence in full, in the worker (the scrub, V89), until
+        `cancelled` stops it.
 
         What reads keep of the study stands, its check's time moved to now, and a refusal the
         scrub left on it clears. A study that does not verify raises, and the scrub refuses it
         (``refuse_verification``).
         """
-        self._verify_in_worker(task)
+        self._verify_in_worker(task, cancelled)
         self._refused_path(task.task_id).unlink(missing_ok=True)
         now = self.clock()
         for key in ((task.task_id, True), (task.task_id, False)):
@@ -4891,7 +4897,7 @@ def verify_task_evidence(
         program_hash: Its sealed Program.
         actor: Who submitted it.
         authority: The authority the plan resolved.
-        cancelled: Unused: a verification is not cancelled midway.
+        cancelled: Unused: the worker's own signal stops the reads under it.
 
     Returns:
         The verified evidence and the identities of its completed archive proofs.

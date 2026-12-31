@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import shutil
 from collections.abc import Collection, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from math import prod
@@ -66,6 +67,7 @@ from alphalattice.control.task_control.contracts import (
     WorkItemDefinition,
 )
 from alphalattice.control.task_control.file_exam import passed, source_of
+from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.strategy_authoring import came_from, examined
 from alphalattice.control.task_control.strategy_child import MACHINES
 from alphalattice.control.task_control.strategy_file import STRATEGY, StrategyFile
@@ -93,6 +95,7 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     Considered,
     SearchEntry,
     VersionKey,
+    entry_of,
     join,
     ledger,
     still_stands,
@@ -110,6 +113,7 @@ from alphalattice.interface.local_application.strategy_set_report import came_to
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
 from alphalattice.kernel.clock import utc_now
+from alphalattice.markets import Market
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.composition.operation_route_families import (
@@ -236,7 +240,7 @@ class StrategySetCommand(StrategyJudgeCommand):
             enter_set(
                 *(log, held, set_id, named),
                 **words,
-                valid_to=max(spans, default=self._last_judged()),
+                valid_to=max(spans, default=utc_now().date().isoformat()),
                 scripts=_said_with(asked),
                 actor=(asked["by"][0], asked["by"][1]),
             )
@@ -299,14 +303,16 @@ class StrategySetCommand(StrategyJudgeCommand):
         )
         return Version(**named, entry=entry, source=source)
 
-    def _last_judged(self) -> str:
-        """The last session a file that does not learn is judged through here, as its entry says."""
-        workspace, now_us = self.session.workspace, world_reads.cutoff(utc_now())
-        try:
-            span = strategy_trial.judged_span(workspace, None, now_us=now_us)
-        except DataError:  # too few prices to judge any
-            return str(sessions_held(workspace)[1].isoformat())
-        return str(span.last.isoformat())
+    def _last_judged(self, of: Market | None, now_us: int) -> str | None:
+        """The last session a file on a list of this market that does not learn is judged through
+        here, as its entry says; None where the place has no price of that market."""
+        workspace = self.session.workspace
+        with suppress(DataError):
+            span = strategy_trial.judged_span(workspace, None, now_us=now_us, of=of)
+            return str(span.last.isoformat())
+        with suppress(DataError):  # too few prices to judge any
+            return str(sessions_held(workspace, of=of)[1].isoformat())
+        return None
 
     def _tasks(self) -> list[TaskRecord]:
         """The Tasks of sets, the last admitted first."""
@@ -750,16 +756,37 @@ def _answers_for(
     command: StrategySetCommand, stands: StandingSet, tries: Mapping[str, VersionRan]
 ) -> bool:
     """Whether a set answers for the same versions asked for now: not once it was ended, nor once
-    all of it was judged and the prices are a month further, nor while a list one of them names
-    comes to other names than were entered."""
+    all of it was judged and the prices of one version's own market are a month further than it
+    was judged to, nor while a list one of them names comes to other names than were entered. A
+    set no version of which was entered answers for a month, where the files alone are at fault."""
     if stands.ended is not None:
         return False
-    ended = all(one.ended_us is not None for one in tries.values())
-    state = "completed" if ended else "running"
-    now_us = world_reads.cutoff(utc_now())
-    return still_stands(state, stands.valid_to, command._last_judged()) and lists_stand(
-        command.session.workspace, stands.tries, now_us
-    )
+    now = utc_now()
+    if not stands.tries:
+        asked_on, today = stands.valid_to, now.date().isoformat()
+        return still_stands("completed", asked_on, today) and not any(
+            map(_may_clear, stands.versions)
+        )
+    log, _ = ledger()
+    now_us, entered = world_reads.cutoff(now), [entry_of(log, trial) for trial in stands.tries]
+    if all(one.ended_us is not None for one in tries.values()):
+        through: dict[str | None, str | None] = {}
+        for one in entered:
+            of = None if (named := read_list(one.universe)) is None else named.venue
+            market = None if of is None else of.id
+            if market not in through:
+                through[market] = command._last_judged(of, now_us)
+            # where that market has no price here now, the list itself is asked about next
+            if not still_stands("completed", one.last, through[market] or one.last):
+                return False
+    return lists_stand(command.session.workspace, stands.tries, now_us)
+
+
+def _may_clear(one: SetVersion) -> bool:
+    """Whether what a version was refused for may be otherwise by now, its file the same: a list,
+    prices or a kept table it asks for."""
+    code = "" if one.refused is None else one.refused["code"]
+    return code in _ITS_OWN or code.startswith("strategy.table_")
 
 
 def _went_on(

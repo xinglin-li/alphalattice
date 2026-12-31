@@ -127,6 +127,9 @@ AFTER: dict[str, tuple[str, ...]] = {
         "control.product_host.composition.tool_calls._FIRST",
     ),
     "a memo or cache of what its holder already read or proved": (
+        # a calendar is built from the library and this release's own files: a publish holds the
+        # store's writer as it asks, and what holds this waits for the calendars' memo alone
+        "capabilities.data.calendar._BUILDING",
         "capabilities.domain_contracts.bounded_memo.BoundedMemo._lock",
         "capabilities.domain_contracts.bounded_memo._CANONICAL_PROOF_LOCK",
         "capabilities.domain_contracts.source_identity._LISTING",

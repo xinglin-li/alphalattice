@@ -13,26 +13,41 @@ import numpy as np
 import pyarrow as pa
 from numpy.typing import NDArray
 
-from alphalattice.capabilities.data.calendar import calendar_schedule_schema, exchange_calendar
+from alphalattice.capabilities.data.calendar import (
+    calendar_schedule_schema,
+    days_not_recorded,
+    exchange_calendar,
+    last_recorded_day,
+)
 from alphalattice.markets import Market
 
 
 def _calendar(of: Market) -> Any:
-    """The market's one held calendar: from the day every calendar here starts, or from its own
-    first where the library knows it only since."""
-    try:
-        return exchange_calendar(of.calendar)
-    except ValueError:  # its record begins later; a code the library has not is refused here again
-        from exchange_calendars import get_calendar  # lazy: as there
+    """The market's one held calendar."""
+    return exchange_calendar(of.calendar)
 
-        return get_calendar(of.calendar)
+
+def _recorded(of: Market, first: date, last: date) -> date:
+    """The last day of a span the market's calendar records; refused where it records none."""
+    if (bound := last_recorded_day(_calendar(of))) is None or last <= bound:
+        return last
+    if first > bound:
+        raise days_not_recorded(of.calendar, first)
+    return bound
+
+
+def unrecorded(of: Market, moment: datetime) -> int | None:
+    """The year of a moment, where the market is, whose days its calendar does not record yet."""
+    day, bound = moment.astimezone(of.zone).date(), last_recorded_day(_calendar(of))
+    return None if bound is None or day <= bound else day.year
 
 
 def sessions(of: Market, first: date, last: date) -> NDArray[np.datetime64]:
-    """The market's sessions from one day through another; none where the second is earlier."""
+    """The market's sessions from one day through another, as far as its calendar is recorded; none
+    where the second is earlier."""
     if last < first:
         return np.empty(0, dtype="datetime64[D]")
-    found = _calendar(of).sessions_in_range(first, last)
+    found = _calendar(of).sessions_in_range(first, _recorded(of, first, last))
     return np.asarray(found, dtype="datetime64[D]")
 
 
@@ -51,11 +66,11 @@ class SessionClock(NamedTuple):
 
 
 def session_clocks(of: Market, first: date, last: date) -> tuple[SessionClock, ...]:
-    """Read the market's labels and clocks together in exchange order."""
+    """Read the market's labels and clocks together in exchange order, as far as recorded."""
     if last < first:
         return ()
     calendar = _calendar(of)
-    days = calendar.sessions_in_range(first, last)
+    days = calendar.sessions_in_range(first, _recorded(of, first, last))
     clocks = calendar.schedule.loc[days, ["open", "close"]]
     return tuple(
         map(
@@ -85,17 +100,23 @@ def market_schedule(of: Market, *, start: date, end: date, observed_at: datetime
 def session_after(of: Market, day: date, count: int = 1) -> date:
     """The market's session `count` sessions after a day, also past the end of the held calendar."""
     calendar = _calendar(of)
-    later = calendar.schedule.loc[(day + timedelta(days=1)).isoformat() :].index
+    tomorrow = (day + timedelta(days=1)).isoformat()
+    later = calendar.schedule.loc[tomorrow:].index
     if len(later) < count:  # built apart, so the held calendar stays the one its readers share
         end = day + timedelta(weeks=count + 1)
-        later = type(calendar)(start=day + timedelta(days=1), end=end).schedule.index
+        known = _recorded(of, day + timedelta(days=1), end)
+        later = type(calendar)(start=day, end=known).schedule.loc[tomorrow:].index
+        if len(later) < count:
+            raise days_not_recorded(of.calendar, end)
     found: date = later[count - 1].date()
     return found
 
 
 def session_of(of: Market, moment: datetime) -> date:
-    """The market's latest session that had begun, by its own date, at a moment."""
+    """The market's latest session that had begun, by its own date, at a moment; after the last day
+    its calendar records, the last session it does (`unrecorded` says when that is so)."""
     day = moment.astimezone(of.zone).date()
+    day = min(day, last_recorded_day(_calendar(of)) or day)
     found: date = _calendar(of).date_to_session(day, direction="previous").date()
     return found
 
@@ -164,4 +185,5 @@ __all__ = [
     "session_end",
     "session_of",
     "sessions",
+    "unrecorded",
 ]

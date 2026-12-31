@@ -661,7 +661,7 @@ class LocalPortfolioWebSession:
 
     def trim_idle(self, *, memory_pressure: bool = False) -> bool:
         """Trim stores at two idle minutes and models and workers at thirty or on pressure."""
-        if self.dispatcher is None:
+        if self.dispatcher is None or (not memory_pressure and self._sweep_first()):
             return False
         # What the tree holds once each trim has released what it releases.
         samples = MemorySamples(self.clock)
@@ -679,9 +679,24 @@ class LocalPortfolioWebSession:
         samples.keep(CpuBudgetStore(self.workspace / "runtime"))
         return light or deep
 
+    def _sweep_first(self) -> bool:
+        """Begin, on a Host quiet enough to trim or trimmed already, the check of the kept studies
+        a request cut."""
+        operations, began = self.operations, []
+        if operations is None or self.dispatcher is None or not operations.sweep_held_off():
+            return False
+        if self.dispatcher.quiet(120):  # admitted, it reads a suspended workspace open again
+            self.dispatcher.admit_idle(lambda: began.append(operations.sweep_if_due(quiet=True)))
+        return began == [True]
+
     def seconds_to_trim(self) -> float | None:
-        """Give the launcher the next trim deadline or wait for an idle signal."""
-        return None if self.dispatcher is None else self.dispatcher.seconds_to_trim(120, 1800)
+        """Give the launcher the next trim deadline, or that of a check a request cut on a Host
+        that memory pressure trimmed whole, or wait for an idle signal."""
+        if self.dispatcher is None:
+            return None
+        seconds: float | None = self.dispatcher.seconds_to_trim(120, 1800)
+        held_off = self.operations is not None and self.operations.sweep_held_off()
+        return 120.0 if seconds is None and held_off and self.dispatcher.quiet(0) else seconds
 
     def _drop_warm_work(self) -> None:
         from alphalattice.control.task_control.child import retire_idle_workers  # lazy: idle trim

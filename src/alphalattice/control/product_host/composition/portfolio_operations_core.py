@@ -1308,6 +1308,7 @@ class _PortfolioOperationsCore:
                         experiments=lambda: self.experiments,
                         installed=lambda: str(canonical_hash(self._installed_study_identities())),
                         clock=self.dispatcher.clock,
+                        asked_work=self.dispatcher.asked_work,
                     )
         return self._sweep
 

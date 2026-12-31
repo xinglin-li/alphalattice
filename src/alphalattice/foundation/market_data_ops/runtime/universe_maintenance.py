@@ -91,6 +91,7 @@ from alphalattice.foundation.market_data_ops.storage.rebase import (
     recognize,
     recorded,
     standing,
+    unseen_splits,
 )
 from alphalattice.kernel.clock import observation_time
 from alphalattice.kernel.execution import ExecutionStopped, execution_port, stop_reason
@@ -1352,14 +1353,7 @@ class CurrentUniverseMaintenance:
         written whole, from the full history: a rolling refresh that sees one writes only its
         new sessions and waits for the full audit.
         """
-        known = {(a.effective_date, a.new_shares_per_old_share) for a in before}  # type: ignore[attr-defined]
-        splits = [
-            a
-            for a in hydration.actions
-            if a.action_kind == "SPLIT"
-            and a.new_shares_per_old_share not in (None, 1.0)
-            and (a.effective_date, a.new_shares_per_old_share) not in known
-        ]
+        splits = unseen_splits(hydration.actions, before)
         found = recognize(stored, batch.bars, splits, self.rebase_agreement, observed_at)
         rebases, waits = (found[1], False) if found and found[2] else ((), found is not None)
         written = batch.bars

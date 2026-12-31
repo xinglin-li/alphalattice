@@ -8,9 +8,10 @@ with no fault code; the page, the report and the agent's answer all read it from
 
 from __future__ import annotations
 
+import json
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Mapping, Sequence
-from datetime import date
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from datetime import date, datetime
 from itertools import product
 from pathlib import Path
 from typing import Any, Final
@@ -22,7 +23,10 @@ from alphalattice.foundation.feature_engine.inputs.contracts import (
 )
 from alphalattice.foundation.feature_engine.runtime.strategy_days import workspace_manifest
 from alphalattice.foundation.feature_engine.storage.repositories import PanelStateRepository
-from alphalattice.foundation.market_data_ops.storage import coverage
+from alphalattice.foundation.market_data_ops.runtime.universe_onboarding import (
+    listing_outcome_category,
+)
+from alphalattice.foundation.market_data_ops.storage import coverage, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
@@ -43,6 +47,7 @@ _DONE: Final = {
     "SOLD": "data.left_out.sold",
     "KEPT": "data.left_out.kept",
     "LEFT_OUT": "data.left_out.not_chosen",
+    "LEFT_OUT_BY_UPDATE": "data.left_out.by_update",
 }
 """The sentence for what was done with a company, in the order they are said: what changed a holding
 first."""
@@ -120,6 +125,109 @@ def left_out(
     return _sentences(set_aside(market, panel, names, session).items(), names, sold, held)
 
 
+def not_in_the_list(
+    companies: Iterable[tuple[str, str, Sequence[str], str | None]],
+) -> list[dict[str, Any]]:
+    """The companies a list was asked for and does not have, one sentence for each reason, once
+    the list is made; each is given by its symbol, state, quality reasons and failure code."""
+    catalog, said = catalog_words(), defaultdict[str, list[str]](list)
+    for symbol, state, reasons, code in companies:
+        if (kind := listing_outcome_category(state, reasons, code)) is None:
+            continue
+        check = f"asked_names.check.{(code or '').rpartition('.')[2]}"
+        if check in catalog:
+            why = check
+        elif (code or "").startswith("data.sanitizer."):
+            why = "asked_names.check.unnamed"
+        else:
+            why = _NOT_LISTED.get(code or kind) or _NOT_LISTED.get(kind, "data.left_out.prices")
+        said[why].append(symbol)
+    return [
+        {
+            "words": catalog["data.left_out.not_in_list"]["en"].format(
+                reason=catalog[why]["en"], companies=", ".join(sorted(symbols))
+            ),
+            "message": "data.left_out.not_in_list",
+            "why": why,
+            "companies": sorted(symbols),
+            "done": "NOT_IN_LIST",
+            "symbols": sorted(symbols),
+        }
+        for why, symbols in sorted(said.items())
+    ]
+
+
+_NOT_LISTED: Final = {
+    "data.empty_payload": "data.left_out.no_prices",
+    "data.provider_timeout": "data.left_out.no_answer",
+    "ACQUISITION_FAILURE": "data.left_out.not_read",
+    "HISTORY_INELIGIBLE": "data.left_out.short",
+}
+"""Why a company is not in a list, by what its fetch ended with or else by its kind; a check of
+ours that refused what came is said by its own words."""
+
+
+def left_out_by_update(
+    market: MarketDataRepository,
+    names: Callable[[], Mapping[str, str]],
+    began: datetime,
+    ended: datetime | None,
+) -> list[dict[str, Any]]:
+    """The sentences for each company that an update set aside and that was not aside before it, in
+    the form of `left_out`, while it stays aside. The list is read only where there is one to name;
+    while an update's new list is still being stored, the one sentence says so.
+
+    Args:
+        market: The workspace's market store, whose source roster names each listing.
+        names: Reads each current member's company name, by its symbol.
+        began: When the update began.
+        ended: When it ended; None while it runs.
+    """
+    rows = world_reads.decisions(market.path).set_aside(market_profile=_PROFILE)
+    first, last = _us(began), None if ended is None else _us(ended)
+    before = {
+        one.listing_id
+        for one in rows
+        if one.created_us < first and (one.cleared_us is None or one.cleared_us >= first)
+    }
+    newly = {
+        one.listing_id: _domain(json.loads(one.reasons))
+        for one in rows
+        if one.created_us >= first
+        and (last is None or one.created_us <= last)
+        and one.cleared_us is None
+        and one.listing_id not in before
+    }
+    if not newly:
+        return []
+    try:
+        rosters = _rosters(market)
+        symbols = {**rosters.get("list", {}), **rosters.get("admitted", {})}
+        aside = {symbols[one]: why for one, why in newly.items() if one in symbols}
+        return _sentences(aside.items(), names(), (), (), otherwise="LEFT_OUT_BY_UPDATE")
+    except ValueError as error:
+        if str(error) != _BEING_STORED:
+            raise
+    return [
+        {
+            "words": catalog_words()["data.left_out.names_being_stored"]["en"],
+            "message": "data.left_out.names_being_stored",
+            "why": _BEING_STORED,
+            "companies": [],
+            "done": "LEFT_OUT_BY_UPDATE",
+            "symbols": [],
+        }
+    ]
+
+
+_BEING_STORED: Final = "market_data_ops.universe_manifest_publish_pending"
+"""What a read of the list refuses with while a new one is being stored."""
+
+
+def _us(at: datetime) -> int:
+    return round(at.timestamp() * 1_000_000)
+
+
 def set_aside(
     market: MarketDataRepository,
     panel: PanelStateRepository,
@@ -191,11 +299,14 @@ def _sentences(
     names: Mapping[str, str],
     sold: Collection[str],
     held: Collection[str],
+    *,
+    otherwise: str = "LEFT_OUT",
 ) -> list[dict[str, Any]]:
-    """One sentence for each thing done and its reason, however many companies share it."""
+    """One sentence for each thing done and its reason, however many companies share it;
+    `otherwise` is what was done with one neither sold nor held."""
     said: dict[tuple[str, str], list[str]] = defaultdict(list)
     for symbol, domain in aside:
-        done = "SOLD" if symbol in sold else "KEPT" if symbol in held else "LEFT_OUT"
+        done = "SOLD" if symbol in sold else "KEPT" if symbol in held else otherwise
         said[done, domain].append(symbol)
     catalog, sentences = catalog_words(), []
     for done, domain in product(_DONE, _WHY):

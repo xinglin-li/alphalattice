@@ -1688,12 +1688,16 @@ def test_one_question_takes_this_change_or_the_later_ones_too(
         confirmed.append((plan, caller))
         return SimpleNamespace(task_id=DAY, lifecycle="QUEUED")
 
+    continuations = "next_templates" if asks_index else "next_requests"
+    request: dict[str, object] = {"operation": "DATA_CHANGE_CONFIRM", "update_plan_hash": "f" * 64}
+    if asks_index:
+        request = {**request, "person_confirmation": {"question": None, "words": None}}
     host: Any = SimpleNamespace(
         automation=automation,
         data_update=SimpleNamespace(
             confirm=confirm,
             asks_index_change=lambda _: asks_index,
-            plan=lambda **_: {"next_requests": {"confirm": {"update_plan_hash": "f" * 64}}},
+            plan=lambda **_: {continuations: {"confirm": request}},
         ),
         dispatcher=SimpleNamespace(clock=lambda: hosts.now),
         workspace_session=SimpleNamespace(
@@ -1703,7 +1707,7 @@ def test_one_question_takes_this_change_or_the_later_ones_too(
         ),
     )
     offered = data_operations._data_update(host, Request(operation=DATA_PLAN), "HUMAN")
-    asks: Any = offered["next_requests"]
+    asks: Any = offered[continuations]
     assert set(asks) == ({"confirm", "confirm_and_later"} if offered_both else {"confirm"})
     if offered_both:
         assert asks["confirm_and_later"] == asks["confirm"] | {"later_index_changes": True}

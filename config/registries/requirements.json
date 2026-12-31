@@ -7912,7 +7912,7 @@
       "description": "If a kept history were joined to prices read after its next dividend without that dividend's share, a person whose list changed would be asked about companies whose prices are right, and a split would halve their history unseen.",
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
-      "seconds": 16,
+      "seconds": 30,
       "lower_layer": "It takes a changed list in over a real store, whose files a unit test may not write.",
       "exception": {
         "kinds": [
@@ -9623,6 +9623,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "portfolio_strategy_lab.a_moment_without_factor_values_ends_no_try": {
+      "description": "If a file sent before the first data update stayed bound to that moment, the same line would be refused for good, and an update the refusal itself asked for would cure nothing.",
+      "owner": "alphalattice.investment.portfolio_strategy_lab",
+      "layer": "unit",
+      "seconds": 1
+    },
     "portfolio_strategy_lab.a_name_nobody_traded_is_neither_bought_nor_sold": {
       "description": "An order booked in a name nobody traded that day would record a purchase or a sale that could not have happened, and refusing the day would stop every other name's.",
       "owner": "alphalattice.investment.portfolio_strategy_lab",
@@ -10052,6 +10058,13 @@
       "layer": "integration",
       "seconds": 10,
       "lower_layer": "The request, the kept search, the SEC client and the text file the agent reads meet only in the Host."
+    },
+    "product_host.a_company_missing_from_a_list_is_named_with_why": {
+      "description": "If a list were made without a company it was asked for and no answer said so, a person would test a strategy on other companies than they named.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "lower_layer": "The unit layer admits no module of the Product Host, which owns these words.",
+      "seconds": 1
     },
     "product_host.a_company_opens_on_its_own_days_in_a_book": {
       "description": "A company opened from a day of a book shows the shares its sealed updates and its replay held, beside its own prices, and another company of that day reads nothing again.",

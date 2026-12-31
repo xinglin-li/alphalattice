@@ -68,6 +68,18 @@ class Source:
 
 
 @dataclass(frozen=True, slots=True)
+class Closures:
+    """The weekdays an exchange said it is closed on in one year, for the years its calendar in the
+    exchange_calendars package does not record yet; a year the package records is the package's."""
+
+    year: int
+    page: str
+    """The exchange's own notice."""
+    published: date
+    days: tuple[date, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Market:
     """One market, as its file declares it."""
 
@@ -101,6 +113,8 @@ class Market:
     """Native money at the start of a book that buys whole lots."""
     listing_terms: str | None = None
     """The exchange workbook a native list needs at each refresh."""
+    closures: tuple[Closures, ...] = ()
+    """The years announced since the calendar's package was made, the earliest first."""
 
     def session_count(self, name: SessionCount) -> int:
         """Return a proved count or name the market and the missing convention."""
@@ -152,6 +166,15 @@ def _market(path: Path) -> tuple[Market, bool]:
             for one, rows in said["rules"].items()
         }
     )
+    said["closures"] = tuple(
+        Closures(
+            row["year"],
+            row["page"],
+            date.fromisoformat(row["published"]),
+            tuple(map(date.fromisoformat, row["days"])),
+        )
+        for row in said.get("closures", ())
+    )
     market = Market(**said)
     rules = [(one, row) for one, rows in market.rules.items() for row in rows]
     wrong = {
@@ -176,6 +199,13 @@ def _market(path: Path) -> tuple[Market, bool]:
             for source in market.sources.values()
         ),
         "reach": market.reach not in get_args(Reach.__value__),
+        "closures": any(
+            urlsplit(row.page).scheme != "https"
+            or not row.days
+            or list(row.days) != sorted({*row.days})
+            or any(day.year != row.year or day.weekday() > 4 for day in row.days)
+            for row in market.closures
+        ),
     } | {f"rules.{one}": not row.page or (row.value is None) != bool(row.why) for one, row in rules}
     for field in get_args(SessionCount.__value__):
         value = getattr(market, field)
@@ -275,6 +305,7 @@ def market(mic: str | None) -> Market:
 
 __all__: Final = [
     "MARKETS",
+    "Closures",
     "DayEnd",
     "Market",
     "PriceBasis",

@@ -27,6 +27,7 @@ from alphalattice.capabilities.domain_contracts.domain.errors import (
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash, schema_structure
 from alphalattice.capabilities.domain_contracts.identity_successors import is_current
 from alphalattice.capabilities.domain_contracts.project_layout import resolve_playpen_root
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.capabilities.domain_contracts.sealing import (
     scoped_payload_digest,
     seal_model,
@@ -120,6 +121,7 @@ from alphalattice.control.workspace_runtime.database import WorkspaceDatabase, t
 from alphalattice.control.workspace_runtime.network_access import network_access
 from alphalattice.foundation.feature_engine.inputs.gateway import FeatureInputPolicy
 from alphalattice.foundation.feature_engine.runtime.service import PREPARATION_HOST_LISTINGS
+from alphalattice.foundation.feature_engine.runtime.strategy_days import supports_sector_research
 from alphalattice.foundation.feature_engine.storage.repositories import (
     FeatureStateRepository,
     PanelStateRepository,
@@ -161,6 +163,8 @@ from alphalattice.kernel.files import read_replaced
 from alphalattice.kernel.identity import BLAKE3_PATTERN
 from alphalattice.markets import Market, holding_market
 
+from .left_out import not_in_the_list
+
 TASK_KIND = "workspace_preparation"
 STAGES = ("freeze_sources", "prepare_data", "prepare_features", "publish_inputs", "verify_inputs")
 PUBLISHING = "publishing"
@@ -182,7 +186,9 @@ ListingUnitState = Literal[
 ]
 
 
-def strategy_requests(manifest: ResearchWorkspaceManifest) -> dict[str, dict[str, str]]:
+def strategy_requests(
+    manifest: ResearchWorkspaceManifest, *, sector_research: bool
+) -> dict[str, dict[str, str]]:
     """What a prepared workspace offers of its research strategy, beside a study on its input.
 
     With no research strategy installed, `strategy controls` names the strategy's required
@@ -190,7 +196,11 @@ def strategy_requests(manifest: ResearchWorkspaceManifest) -> dict[str, dict[str
     """
     if manifest.strategy_installation == "NON_DEFAULT_RESEARCH":
         return {"strategy_book": {"operation": "CONTROLS"}}
-    return {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+    return (
+        {"strategy_controls": {"operation": "RESEARCH_STRATEGY_CONTROLS"}}
+        if sector_research
+        else {}
+    )
 
 
 class ListingActivityRow(BaseModel):  # type: ignore[misc]
@@ -704,6 +714,26 @@ class WorkspacePreparationApplication:
         left_out = issues.left_out() if inputs else None
         return left_out or None, stopped and not issues.current_decisions_ready()
 
+    def _not_in_the_list(self, task: TaskRecord) -> list[dict[str, Any]]:
+        """The companies this Task's list was asked for and does not have, once it is made."""
+        if (made := self._load(task.task_id, ONBOARDING, optional=True)) is None:
+            return []  # it took a list that stood
+        market, list_id = MarketDataRepository(self.session.workspace), str(made["onboarding_id"])
+        units = market.current_universe_onboarding_listings(list_id)
+        reasons = (
+            {
+                one.listing_id: one.reasons
+                for one in market.current_universe_quality_admissions(list_id)
+            }
+            if any(one.state == "QUALITY_INELIGIBLE" for one in units)
+            else {}
+        )
+        said: list[dict[str, Any]] = not_in_the_list(
+            (one.symbol, one.state, reasons.get(one.listing_id, ()), one.failure_code)
+            for one in units
+        )
+        return said
+
     def binding_current(self, task: TaskRecord) -> bool:
         """The preparation owner alone decides whether a sealed implementation can continue."""
 
@@ -774,13 +804,17 @@ class WorkspacePreparationApplication:
             )
         )
         left_out, truth_review_pending = self._data_issue_view(latest, successor, inputs)
-        data = (
-            self._load(latest.task_id, STAGES[1], optional=True)
-            if latest is not None and self._stored_plan(latest).venue is not None
-            else None
-        )
-        workbook_on = None if data is None else data.get("listing_workbook_reused_on")
+        data = None if latest is None else self._load(latest.task_id, STAGES[1], optional=True)
+        lacks: list[dict[str, Any]] = []
+        workbook_on = None
+        if latest is not None and data is not None:  # its list is made
+            lacks = self._not_in_the_list(latest)
+            if self._stored_plan(latest).venue is not None:
+                workbook_on = data.get("listing_workbook_reused_on")
         source_view = _preparation_source_view(local_data, self._first_use_list())
+        sector_research = bool(inputs and successor is None) and supports_sector_research(
+            self.session.workspace
+        )
         return {
             "status": latest.lifecycle.value
             if latest
@@ -823,7 +857,7 @@ class WorkspacePreparationApplication:
                     if (replan and not truth_review_pending) or (not latest and not inputs)
                     else {}
                 ),
-                **(strategy_requests(manifest) if inputs else {}),
+                **(strategy_requests(manifest, sector_research=sector_research) if inputs else {}),
                 **{
                     "research_controls:" + item["binding_hash"]: {
                         "operation": "EXPERIMENT_CONTROLS",
@@ -831,6 +865,7 @@ class WorkspacePreparationApplication:
                         "input_binding_hash": item["binding_hash"],
                     }
                     for item in inputs
+                    if sector_research
                 },
             },
             "superseded_by_task_id": str(successor.task_id) if successor else None,
@@ -854,7 +889,7 @@ class WorkspacePreparationApplication:
             "plan_hash": latest.input.payload["plan"]["plan_hash"] if latest else None,
             "failure_code": latest.failure_code if latest else None,
             "inputs": inputs,
-            "left_out": left_out,
+            "left_out": [*lacks, *(left_out or ())] or None,
             "published_binding_hash": published["binding_hash"] if published else None,
             **({"listing_workbook_reused_on": workbook_on} if workbook_on is not None else {}),
             "profile": (
@@ -1358,6 +1393,11 @@ class WorkspacePreparationApplication:
         stopped = refusal and not cast(Any, refusal["network_access"])["next_requests"]
         asked = network_question(self.session.workspace, self.clock()) if stopped else []
         workbook = None if plan.venue is None else plan.venue.listing_terms
+        lot_fallback = (
+            message_entries()["report.strategy.native_single_share_sizing"]["words"]
+            if workbook
+            else {}
+        )
         return {
             "status": "CONFIRMATION_REQUIRED",
             "confirmation_available": access_failure is None,
@@ -1410,11 +1450,11 @@ class WorkspacePreparationApplication:
                     "listing_workbook": {
                         "en": (
                             f"Optional. Open {workbook} in your browser and save the workbook "
-                            f"as {WORKBOOK_FILE} in this workspace."
+                            f"as {WORKBOOK_FILE} in this workspace. " + lot_fallback["en"]
                         ),
                         "zh-CN": (
                             f"可省略。用浏览器打开 {workbook}。"
-                            f"将下载的名册保存在工作区的 {WORKBOOK_FILE}。"
+                            f"将下载的名册保存在工作区的 {WORKBOOK_FILE}。" + lot_fallback["zh-CN"]
                         ),
                     },
                 }

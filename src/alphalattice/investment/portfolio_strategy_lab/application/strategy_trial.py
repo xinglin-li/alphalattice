@@ -64,6 +64,8 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     closed_sessions,
     listed,
     named_list,
+    own_list_since,
+    require_day,
     sectors_over,
     sessions_held,
     strategy_days,
@@ -206,6 +208,26 @@ def judged_span(
         return replace(span, first=first_post)
     first = _first_with_rows(tables, needed, held)
     return replace(span, first=max(span.first, first))
+
+
+def require_first_day(
+    workspace: Path,
+    catalog: FeatureCatalog,
+    span: JudgedSpan,
+    *,
+    now_us: int,
+    lived: Mapping[date, int],
+) -> None:
+    """Refuse a span of the workspace's own list whose first day with factors held here cannot be
+    read: a try entered over it could not begin. Those of a dated list are made from its prices up
+    to the day the workspace first saw it.
+
+    Raises:
+        DataError: As `strategy_days.require_day`.
+    """
+    first = max(span.first, own_list_since(workspace)) if is_dated(workspace) else span.first
+    if first <= span.last and (days := closed_sessions(first, span.last, known_us=now_us)):
+        require_day(workspace, catalog, days[0], now_us=now_us, lived=lived)
 
 
 def _model_judged_first(
@@ -467,7 +489,8 @@ def _on_todays_list(
 
     asked = _with_tables(ListDays(trial.universe, on.members, read), tables)
     own = make_confined_parents(folder, "todays-list/any").parent
-    run = {"file": strategy.hash, "list": sorted(names), **versions_of(catalog)}
+    run = {"file": strategy.hash, "list": sorted(names), "known_us": known_us}
+    run |= versions_of(catalog)
     apart = KeptAnswers(own / "answers.jsonl", run | _follows_tables(tables), known_us)
     try:
         with FileRun(strategy, market.formation_sessions, asked, apart, own) as file_run:
@@ -651,12 +674,23 @@ def from_kept[T](
 ) -> T:
     """What `judged` makes of the answers `folder` keeps of `run`, read at the moment its first
     start read. When that moment cannot be given back the refusal stands and the answers stay: a
-    later moment would be another result under the same try."""
-    kept = KeptAnswers(folder / "answers.jsonl", run, now_us)
+    later moment would be another result under the same try. One that had no factor values before
+    its first answer had none to give, so the run is begun anew at `now_us`."""
+    answers = folder / "answers.jsonl"
+    kept = KeptAnswers(answers, run, now_us)
     try:
         return judged(kept)
+    except DataError as error:
+        had_some = kept.days or kept.fits or kept.known_us == now_us
+        if had_some or error.failure.code not in _NO_FACTORS_THEN:
+            raise
     finally:
         kept.close()
+    answers.unlink()
+    return from_kept(folder, run, now_us, judged)
+
+
+_NO_FACTORS_THEN: Final = {"strategy_days.factors_not_built", "strategy_days.no_factor_values"}
 
 
 def later_facts(gone: GoneOn) -> dict[str, Any]:

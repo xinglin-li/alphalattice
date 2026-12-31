@@ -24,6 +24,7 @@ from alphalattice.foundation.market_data_ops.sources.price_integrity import (
 )
 
 _PRICES: Final = ("open", "high", "low", "close")
+_BAR: Final = (*_PRICES, "volume")
 _ACTION_FIELDS: Final = (
     ("split_ratio", "SPLIT"),
     ("cash_dividend", "CASH_DIVIDEND"),
@@ -89,6 +90,25 @@ def _session(value: Any) -> date:
     raise CorruptedPayload("CORRUPTED_PAYLOAD", "session_date is invalid")
 
 
+def bar_values(row: Mapping[str, Any]) -> tuple[float, float, float, float, float]:
+    """A row's open, high, low, close and volume, each a finite number."""
+    opened, high, low, close, volume = (_number(row.get(name), name) for name in _BAR)
+    return opened, high, low, close, volume
+
+
+def bar_fault(values: tuple[float, float, float, float, float]) -> str | None:
+    """The code of what no trading day's own five values can be; None where nothing is wrong."""
+    opened, high, low, close, volume = values
+    if (
+        min(opened, high, low, close) <= 0
+        or low > min(opened, close)
+        or high < max(opened, close)
+        or high < low
+    ):
+        return "INVALID_OHLC"
+    return "INVALID_VOLUME" if volume < 0 or not volume.is_integer() else None
+
+
 def sanitize_payload(
     manifest: UniverseManifest,
     provider: str,
@@ -127,20 +147,10 @@ def sanitize_payload(
             if session in seen_sessions:
                 raise CorruptedPayload("DUPLICATE_SESSION", f"{symbol} {session.isoformat()}")
             seen_sessions.add(session)
-            open_value = _number(row.get("open"), "open")
-            high = _number(row.get("high"), "high")
-            low = _number(row.get("low"), "low")
-            close = _number(row.get("close"), "close")
-            volume_value = _number(row.get("volume"), "volume")
-            if (
-                min(open_value, high, low, close) <= 0
-                or low > min(open_value, close)
-                or high < max(open_value, close)
-                or high < low
-            ):
-                raise CorruptedPayload("INVALID_OHLC", f"{symbol} {session.isoformat()}")
-            if volume_value < 0 or not volume_value.is_integer():
-                raise CorruptedPayload("INVALID_VOLUME", f"{symbol} {session.isoformat()}")
+            values = bar_values(row)
+            if (fault := bar_fault(values)) is not None:
+                raise CorruptedPayload(fault, f"{symbol} {session.isoformat()}")
+            open_value, high, low, close, volume_value = values
             bars.append(
                 RawDailyBar(
                     listing_id=listing.listing_id,
