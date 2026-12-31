@@ -42,11 +42,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.strategy_tasks import latest_by_strategy
 from alphalattice.control.product_host.composition.task_kinds import DECISION_ADVANCEMENT_SCHEMA
-from alphalattice.control.product_host.data_preparation.left_out import (
-    exclusions_in,
-    left_out,
-    left_out_by_update,
-)
+from alphalattice.control.product_host.data_preparation.left_out import exclusions_in, left_out
 from alphalattice.foundation.feature_engine.inputs.contracts import ListingQuarantine
 from alphalattice.foundation.feature_engine.inputs.gateway import (
     FeatureInputAgentCase,
@@ -593,17 +589,6 @@ class WorkspaceDataIssueApplication:
             names = company_names(self.session.workspace, None)
         on = session or self.clock().date()
         return left_out(self.market, self.panel, names, on, sold=sold, held=held)
-
-    def left_out_by(self, task: TaskRecord) -> list[dict[str, Any]]:
-        """The companies that this update set aside, in `left_out`'s form, while they stay so."""
-        if not self.market.path.is_file():
-            return []
-        from ..composition.company_name_display import company_names  # lazy: on use
-
-        live = {TaskLifecycle.QUEUED, TaskLifecycle.RUNNING}
-        ended = None if task.lifecycle in live else task.updated_at
-        names = partial(company_names, self.session.workspace, None)
-        return left_out_by_update(self.market, names, task.admitted_at, ended)
 
     def rule_decisions(
         self,

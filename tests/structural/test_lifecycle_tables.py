@@ -240,11 +240,6 @@ REGISTER: dict[tuple[str, str, str], str] = {
     ): "a busy queue puts the verification sweep and the held-state backup off, a deferral "
     "holding the running place too, which they would only queue behind",
     (
-        "control/product_host/data_preparation/remediation.py",
-        "WorkspaceDataIssueApplication.left_out_by.live",
-        "QUEUED,RUNNING",
-    ): "an update that still runs has no end yet, so what it set aside up to now counts",
-    (
         "control/product_host/composition/portfolio_operations_plans.py",
         "PortfolioOperationsPlans._research_update_readback",
         "QUEUED,RUNNING",

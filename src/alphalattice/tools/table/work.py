@@ -235,7 +235,7 @@ def answer(
             error.said |= {"step": at}
             raise
         assert tell is not None
-        answers.append((made.step["do"], tell))
+        answers.append((made.step, tell))
     kept = None
     if save_as is not None:
         lineage = {**begun.steps, "do": done}
@@ -247,7 +247,7 @@ def answer(
             always=keep_always,
             market_from_seq=host.market_from_seq,
         )
-    if save_as is None and [do for do, _ in answers] == ["curve"] and len(steps) == 1:
+    if save_as is None and [step["do"] for step, _ in answers] == ["curve"] and len(steps) == 1:
         measured = answers[0][1]()  # a curve alone: its rows are the person's own, told to nobody
         words = measured.pop("in_words")
         whole = {"in_words": words, "found": [{"do": "curve", **measured}]}
@@ -256,7 +256,10 @@ def answer(
     judged = any(step.get("do") in {"sort", "regress", "test"} for step in steps)
     first, deceives = _first(found), [*begun.notes, *_deceives(host, found, say, judged=judged)]
     # all is worked out and nothing refuses the question from here: a look counted is a look told
-    said = [{"do": do, **tell()} for do, tell in answers]
+    said, in_words = [], []
+    for step, tell in answers:
+        said.append({"do": step["do"], **tell()})
+        in_words.append(_in_words(step, said[-1], host.looks, say))
     warnings = []
     if any(
         BY_A_FILE in one.hides and one.made_by is None
@@ -273,6 +276,7 @@ def answer(
     told: dict[str, object] = _plain(
         {
             "status": "ANALYZE_TABLE",
+            "in_words": [one for one in in_words if one] or None,
             "found": said,
             "table": {
                 "name": save_as,
@@ -922,6 +926,35 @@ def _deceives(host: _Host, found: Table, say: Say, *, judged: bool) -> list[str]
     said.append(say("names_in_the_table", names=names, last=f"{last:,}", day=day))
     dated = BY_A_FILE in found.column(NAME).hides and last < len(found.names)
     return said if dated else [*said, say("not_each_days_list")]
+
+
+def _in_words(step: Mapping[str, Any], told: Mapping[str, Any], looks: int | None, say: Say) -> str:
+    """The answer of a sort, a test or a regression in one sentence; nothing where it has none."""
+    if "detail" in told:  # a look back, which says itself why it is no verdict
+        return str(told["detail"])
+    figure = {"sort": "spread", "test": "gap", "regress": "slope"}.get(step["do"], "")
+    if figure not in told:
+        return ""
+    own, asked = told[figure], step.get({"sort": "by", "test": "when"}.get(step["do"], "on"))
+    signal = asked if isinstance(asked, str) else ", ".join(asked or ())
+    if own is None:
+        if step["do"] != "sort":
+            return ""
+        return say("sort_ties" if told.get("tied") else "sort_none", signal=signal)
+    side = "higher" if own.value > 0 else "lower"
+    word = {None: "few", False: "luck", True: side}[own.stands]
+    size = abs(own.value) if own.stands else own.value
+    return say(
+        f"{step['do']}_{word}",
+        signal=signal,
+        outcome=told["outcome"],
+        spans=told.get("spans"),
+        gap=f"{100 * size:.2f}%",
+        error=f"{100 * (own.error or 0.0):.2f}%",
+        days=own.days,
+        looks=looks,
+        controls=", ".join(told.get("controls", ())),
+    )
 
 
 def _plain(value: Any) -> Any:

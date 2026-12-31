@@ -207,7 +207,7 @@ schema:
               AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = world_table_id('corporate_action') AND s.version_id = a.version_id)
             GROUP BY ALL
           ), named AS (
-            SELECT b.issuer_id, m.symbol, m.listing_id FROM issuer_binding_latest b
+            SELECT DISTINCT b.issuer_id, m.symbol, m.listing_id FROM issuer_binding_latest b
             JOIN market_share m ON b.scheme = 'listing' AND CAST(m.listing_id AS VARCHAR) = b.value
           ), later AS (
             SELECT h.version_id, n.listing_id, product(s.ratio) AS shares FROM held h JOIN named n ON n.issuer_id = h.issuer_id

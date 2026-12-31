@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Final
 import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.validation.chance import TOGETHER
 from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.composition.day_facts import book_cost, held_list_returns
 from alphalattice.control.product_host.composition.plain_refusals import refused
@@ -28,7 +29,7 @@ from alphalattice.control.product_host.verdicts.index_days import index_returns,
 from alphalattice.control.task_control.file_list import read_list
 from alphalattice.foundation.data_layer.history_file_results import file_result
 from alphalattice.foundation.data_layer.history_file_tries import ledger
-from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.cli_contract import refusal_words, worded
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application import strategy_trial
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
@@ -92,7 +93,14 @@ def route(call: WorkspaceOperationCall[_PortfolioOperationsCore]) -> dict[str, A
         for row in activations.manifest().decision_updates or ()
         if row.strategy_package_id in asked
     ]
-    return {"status": "WATCHED", "strategies": strategies}
+    return {
+        "status": "WATCHED",
+        "strategies": strategies,
+        "in_words": [
+            worded("workbench.page.watch_warning_evidence"),
+            worded("workbench.page.watch_estimate_evidence"),
+        ],
+    }
 
 
 def seal_promise(operations: _PortfolioOperationsCore, package_id: str) -> None:
@@ -136,6 +144,10 @@ def _watched(
         counted, not_counted = _forward(chains.get(book.history_hash, ()), measured)
     except _UNREADABLE as error:
         return said | _not_readable(public_failure(error, "strategy_watch.history_unreadable"))
+    told = read_watch(kept.promise, counted, course=course)
+    if told["state"] == State.BELOW:
+        told["warning"] = _warning_words(told)
+
     return (
         said
         | {
@@ -152,8 +164,24 @@ def _watched(
                 "not_counted": not_counted,
             },
         }
-        | read_watch(kept.promise, counted, course=course)
+        | told
     )
+
+
+def _warning_words(told: Mapping[str, Any]) -> dict[str, str]:
+    """The active warning's dates and what the latest complete month shows."""
+    raised, start = told["alarm"]["spoke_on"], told["below_since"]
+    warning = {
+        "raised": str(worded("workbench.page.watch_below", slots={"day": raised})),
+        "estimated_start": str(
+            worded("workbench.page.watch_estimated_start", slots={"day": start})
+        ),
+    }
+    month = told["last_month"]
+    bounds, excess = month["usual"], month["excess"]
+    if month["days"] == TOGETHER and bounds["low"] <= excess <= bounds["high"]:
+        warning["recent_range"] = str(worded("workbench.page.watch_recent_in_range"))
+    return warning
 
 
 def _not_readable(code: str) -> dict[str, Any]:

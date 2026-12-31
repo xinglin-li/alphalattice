@@ -714,3 +714,25 @@ def test_check_follows_the_dated_roster_when_a_company_left():
     assert parts["data_cases"]["examples"][0]["symbol"] == "LEFT"
     assert question["summary"] == "check_against"
     assert len(reads) == 1 and result["looks"] is None
+
+
+@pytest.mark.proves("tools.a_table_says_what_it_carries")
+def test_a_sort_without_a_spread_says_whether_ties_or_missing_returns_left_it():
+    """A flag most names carry leaves the lowest group empty; a list whose returns have come on
+    one day alone has both groups and too few days."""
+    found, daily = _list(names=60, days=30)
+    card = Column(np.empty(0), in_shares=0)
+    flag = np.ones(daily.shape)
+    flag[:, :6] = 0.0
+    one_day = np.where(np.arange(30)[:, None] == 4, daily, np.nan)
+    made = found.with_panels(
+        {
+            "flag": (flag, card),
+            "came": (one_day, replace(card, known=1, spans=1)),
+            "whole": (daily, replace(card, known=1, spans=1)),
+        }
+    )
+    tied = blocks.sort(made, ["flag"], "whole", groups=5)(1)
+    few = blocks.sort(made, ["volume"], "came", groups=5)(1)
+    assert (tied["spread"], tied["tied"], few["spread"], few["tied"]) == (None, True, None, False)
+    assert "tied" not in blocks.sort(made, ["volume"], "whole", groups=5)(1)

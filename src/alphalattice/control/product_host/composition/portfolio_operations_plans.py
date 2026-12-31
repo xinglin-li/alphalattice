@@ -97,6 +97,11 @@ _JUDGES: Final = frozenset(
 """The Tasks that judge a file on its list's earlier years."""
 
 
+def _with_issues(answer: dict[str, Any]) -> dict[str, Any]:
+    """An answer's next requests with the read of the recorded price issues."""
+    return {**(answer.get("next_requests") or {}), "issues": {"operation": "DATA_ISSUES"}}
+
+
 class PortfolioOperationsPlans(_PortfolioOperationsCore):
     """PLAN, RUN and STATUS, readbacks, positions, ways on and pending decisions."""
 
@@ -385,8 +390,10 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         if (
             projection.task_kind == WORKSPACE_DATA_UPDATE_TASK_KIND
             and projection.lifecycle not in _LIVE_LIFECYCLES
+            and self.data_update is not None
+            and (left_out := self.data_update.left_out(record))
         ):
-            body |= self._left_out_by(body)
+            body |= {"left_out": left_out, "next_requests": _with_issues(body)}
         return body
 
     def _preparation_readback(self, task_id: UUID | None) -> dict[str, Any]:
@@ -416,7 +423,8 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             updated["daily_health"] = daily_health_body(
                 self.workspace_session.task_control_registry, task_id
             )
-            updated |= self._left_out_by(updated)
+            if updated.get("left_out"):
+                updated["next_requests"] = _with_issues(updated)
         if updated.get("task_lifecycle") == "BLOCKED" and updated.get("task_id"):
             # A stop its plan's rerun resumes offers that rerun.
             offer = self._resume_offer(UUID(str(updated["task_id"])))
@@ -449,17 +457,6 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
             else None,
             held=updated.get("inputs") is not None,
         )
-
-    def _left_out_by(self, read: dict[str, Any]) -> dict[str, Any]:
-        """The companies the update of this answer set aside, with the read that says why;
-        nothing where it set aside none."""
-        if read.get("task_id") is None:
-            return {}
-        task = self.workspace_session.task_control_registry.task(UUID(str(read["task_id"])))
-        if not (said := self.data_issues.left_out_by(task)):
-            return {}
-        issues = {"issues": {"operation": "DATA_ISSUES"}}
-        return {"left_out": said, "next_requests": {**(read.get("next_requests") or {}), **issues}}
 
     def _research_update_readback(
         self, task_id: UUID | None, *, publication_hash: str | None = None

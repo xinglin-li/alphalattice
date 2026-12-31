@@ -1,5 +1,8 @@
 {
-  "known_today": {"en": "The figures use the prices and corrections available today.", "zh": "这些数据采用截至今日可用的行情及更正。"},
+  "known_today": {
+    "en": "The figures use the prices and corrections available today.",
+    "zh": "这些数据采用截至今日可用的行情及更正。"
+  },
   "through_close": {
     "en": "The last date counted was {last}.",
     "zh": "计算截至 {last}。"
@@ -211,5 +214,14 @@
   "holdings_none_held": {
     "en": "This workspace has no research positions yet.",
     "zh": "当前工作区还没有研究持仓。"
+  },
+  "today": {
+    "en": "{title} returned {came} on {day}, {times} times the usual size of its moves over the 21 sessions before; among all its days held here that is percentile {place}, a tie counted half",
+    "zh": "{title}在 {day} 的收益为 {came}，幅度是此前 21 个交易日通常波动的 {times} 倍；在本地所存的全部交易日中处于第 {place} 百分位（相同的收益按一半计）",
+    "never_one": "A ratio with one decimal, as 1.0."
+  },
+  "today_first": {
+    "en": "{today}. {said}",
+    "zh": "{today}。{said}"
   }
 }

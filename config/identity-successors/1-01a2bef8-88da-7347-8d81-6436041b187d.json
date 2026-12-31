@@ -122,20 +122,6 @@
    "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
   },
   {
-   "role": "product_host.strategy_scoring",
-   "predecessor": "blake3:5a69e7e6541033997edd23d7c72bcb1c83aaaa9f099bd974fe88c109fc380f8c",
-   "successor": "blake3:73f5685c810b9358a0a24934ade427d48a65cefb4e7b1dc3b71fd7b2c24c8e22",
-   "change": "Factor values are kept once on your computer, for all its workspaces",
-   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
-  },
-  {
-   "role": "product_host.workspace_preparation",
-   "predecessor": "blake3:3483043a3d3fd6c5b19f8f1aaf743b4237f26fc884b4486d6ede6c6c68644bac",
-   "successor": "blake3:3124584c96ded4fbff558b42c1f6f1da5649d7f2975dc6aa852feb5e57b770f3",
-   "change": "Factor values are kept once on your computer, for all its workspaces",
-   "reason": "A factor's rows stand in the lake under what they were worked out from, and a workspace's choices beside them; in the replay every company's prices, actions, factor values and row hashes, the first use and the next day are equal, and the records as many (12-28)"
-  },
-  {
    "role": "research_experiment.alpha.model-development.implementation",
    "predecessor": "blake3:3f18a68c4fa9e48443cfc4eaa8589ca9d9231af86d50d0c9a5381757cf20fdbd",
    "successor": "blake3:7df26941068bf673775df8c3dea5b5a77d5428413b568136363bb1ccfa7bf499",

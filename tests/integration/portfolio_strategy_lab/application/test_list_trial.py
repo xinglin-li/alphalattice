@@ -173,8 +173,8 @@ def test_an_industry_is_judged_on_its_own_names_and_says_first_what_flatters_it(
     assert part["judged_on"]["line"] == f"industry: {industry}"
     assert part["judged_on"]["names_a_day"] == {"fewest": many, "most": many} and many < 10
     assert {len(day.names) for day in seen} == {many} and abs(part["lead"]["yearly"]) < 0.1
-    assert part["in_words"][0].startswith("Its names were chosen today")
-    assert part["in_words"][1] == (
+    assert part["in_words"][1].startswith("Its names were chosen today")
+    assert part["in_words"][2] == (
         f"It was judged on the list industry: {industry}, {many} names a day."
     )
     assert counted(ledger()[0]).files == before + 1
@@ -379,7 +379,7 @@ def test_names_without_factors_are_counted_on_every_kind_of_list(
 
     assert {one["name"] for one in card["judged_on"]["lacking"]} == two
     assert (
-        f"On some days {', '.join(sorted(two))} had no price or no factor." in card["in_words"][0]
+        f"On some days {', '.join(sorted(two))} had no price or no factor." in card["in_words"][1]
     )
     assert answer["failure_code"] == "strategy_judge.list_not_prepared"
     assert all(name in answer["detail"] for name in three)

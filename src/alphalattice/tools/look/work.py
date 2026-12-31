@@ -371,6 +371,12 @@ def _moves(one: Course, *, bounded: bool = False) -> tuple[dict[str, Figure], li
         stands = float(percentileofscore(daily, daily[-1], "mean")) / 100.0
         found["last_day"] = Figure(float(daily[-1]), days[-2].item(), last, 1)
         found["last_day_stands"] = Figure(stands, first, last, held)
+        before = came[-1 - MONTH : -1]  # a session with no price among them leaves it untold
+        swing = float(np.std(before, ddof=1)) if len(before) == MONTH else 0.0
+        if swing > 0:
+            began = days[-1 - MONTH].item()
+            times = abs(float(daily[-1])) / swing
+            found["last_day_in_swings"] = Figure(times, began, last, MONTH)
     else:
         lacks += [Lack(one.name, name, "a price the session before", held) for name in _OF_A_DAY]
     span = max(2, count - 1) if bounded else YEAR
@@ -665,8 +671,26 @@ def _sentence(
     if base < 0:
         return say("no_price_by", day=str(asked), said=whole)
     if asked is None:
-        return say("lately", days=days, last=str(sessions[-1]), said=whole)
+        lately = say("lately", days=days, last=str(sessions[-1]), said=whole)
+        moved = [_today(one, say) for one in told if "last_day_in_swings" in one.figures]
+        if not moved:
+            return lately
+        today = reduce(lambda a, b: say("then", a=a, b=b), moved)
+        return say("today_first", today=today, said=lately)
     return say("since", day=str(sessions[base]), said=whole)
+
+
+def _today(one: Subject, say: Say) -> str:
+    """Its last session's return beside the swing it had until then and beside all its days."""
+    came, stands = one.figures["last_day"], one.figures["last_day_stands"].value
+    return say(
+        "today",
+        title=one.title,
+        came=_percent(came.value),
+        day=str(came.last),
+        times=f"{one.figures['last_day_in_swings'].value:.1f}",
+        place=f"{min(99.9, max(0.1, 100 * stands)):.1f}",
+    )
 
 
 def _deceives(

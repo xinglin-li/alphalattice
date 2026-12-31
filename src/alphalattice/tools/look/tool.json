@@ -96,6 +96,10 @@
       "unit": "fraction",
       "meaning": "The part of all its days that returned less than the last one"
     },
+    "last_day_in_swings": {
+      "unit": "ratio",
+      "meaning": "The size of its last session's return divided by the spread of its daily returns, one standard deviation, over the 21 sessions before"
+    },
     "volatility_annualized": {
       "unit": "fraction",
       "meaning": "How far its daily returns spread over the last 252 sessions, as a yearly rate"
@@ -260,6 +264,7 @@
       {
         "id": "usual-volatility",
         "of": [
+          "last_day_in_swings",
           "volatility_21_sessions",
           "usual_volatility_21_sessions",
           "volatility_21_sessions_q25",

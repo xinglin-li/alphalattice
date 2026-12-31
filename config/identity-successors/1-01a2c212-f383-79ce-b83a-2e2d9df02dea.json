@@ -4,34 +4,6 @@
  "moves": [
   {
    "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:ee0bc470b342a23bb2f2ecd7b2579367d9fb8705fa57eec4e270d6211982dd2f",
-   "successor": "blake3:e82cf8e89d47a098ffccbed69497f8f505e7ac8f26bd79e41b6c08d64864847e",
-   "change": "A question is itself the yes to the public data of the names in it, for that question alone",
-   "reason": "What may be read under whose yes, and when a stop holds; the replay of fd2f9773d against 388f859a0 is equal over 12,667 records, the first use and the next day."
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:e38a175c1549c89bfcc953aa735a7e08eb389c81ab67a6a56a0ed8156ad8fd47",
-   "successor": "blake3:bf3ff9fd94e577b8c77d35a1e7a783af4277904af7d05a12a43a2a4b7353d648",
-   "change": "A question is itself the yes to the public data of the names in it, for that question alone",
-   "reason": "What may be read under whose yes, and when a stop holds; the replay of fd2f9773d against 388f859a0 is equal over 12,667 records, the first use and the next day."
-  },
-  {
-   "role": "product_host.strategy_scoring",
-   "predecessor": "blake3:aa10a6fa254fba07c0f8fd7976913d55cc7c7526f28fae1d5cc17d6122908d12",
-   "successor": "blake3:143a867fe81453dffd7f6c7cc4a24baa630faeae3401ee0865c139f0c7d6cffb",
-   "change": "A question is itself the yes to the public data of the names in it, for that question alone",
-   "reason": "What may be read under whose yes, and when a stop holds; the replay of fd2f9773d against 388f859a0 is equal over 12,667 records, the first use and the next day."
-  },
-  {
-   "role": "product_host.workspace_preparation",
-   "predecessor": "blake3:ebb423aa389b5329b2ad7329dc333041c60d301a1270876dc2c796d91a0e3026",
-   "successor": "blake3:65676b5f612ba1821765f9c4b32a488405e154afe328a1d44689341614599e9b",
-   "change": "A question is itself the yes to the public data of the names in it, for that question alone",
-   "reason": "What may be read under whose yes, and when a stop holds; the replay of fd2f9773d against 388f859a0 is equal over 12,667 records, the first use and the next day."
-  },
-  {
-   "role": "product_host.conditional_decision_advancement",
    "predecessor": "blake3:4d5f18dab476f530ca3b68290df7d6e5b360506c04dbadb8325cacecb657f7b3",
    "successor": "blake3:e82cf8e89d47a098ffccbed69497f8f505e7ac8f26bd79e41b6c08d64864847e",
    "change": "A question is itself the yes to the public data of the names in it, for that question alone",

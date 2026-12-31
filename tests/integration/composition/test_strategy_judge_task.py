@@ -1524,7 +1524,7 @@ class TestOnOneHost:
             wrong["failed"]["what"],
             wrong["failed"]["change"],
         )
-        assert f"ID {card['trial'][-8:]}" in page and card["in_words"][2] in page
+        assert f"ID {card['trial'][-8:]}" in page and card["in_words"][1] in page
 
     @pytest.mark.proves("composition.a_research_is_read_back_whole")
     def test_two_researches_that_share_a_file_each_show_it(

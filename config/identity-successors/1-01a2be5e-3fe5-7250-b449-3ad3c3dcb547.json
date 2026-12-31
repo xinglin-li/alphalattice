@@ -66,20 +66,6 @@
    "reason": "Five market data routes are included in 0.3.4"
   },
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:f1f4bc299db58ac62676e8561165b20863fd999babea6bd9e661ee635ff79a9e",
-   "successor": "blake3:c5347b85206f997c847c002b5fd8550a0e524bd9233579b568359a971c2a79d4",
-   "change": "A name of five more kinds of market is asked about",
-   "reason": "Five market data routes are included in 0.3.4"
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:45e3dab29fbf3ddce4700d7c463150cb749e68cdcb1657605a7afe1b4d667155",
-   "successor": "blake3:8acb012d18f03a3b00f2fc84ad1e3b6ea438009acb6e70e69f5c539b963cd50f",
-   "change": "A name of five more kinds of market is asked about",
-   "reason": "Five market data routes are included in 0.3.4"
-  },
-  {
    "role": "alpha_research.campaign_decision_policy",
    "predecessor": "blake3:85eb0883036ad7dc0bf46c03f011a5bb601194d2bce31cbac898f0daa1e7672a",
    "successor": "blake3:214f7386d6d01e1182fc8692a4bde3a1c4713021f63dfaaab1dfbff6a4105305",
@@ -94,13 +80,6 @@
    "reason": "Five market data routes are included in 0.3.4"
   },
   {
-   "role": "product_host.strategy_scoring",
-   "predecessor": "blake3:abf036173c0b8b85318f660fd8e4b0303f24eb85dcb7c5a4b824c03d0eb8849b",
-   "successor": "blake3:210774798b1028f8d6ec1331c28d213fa80d3bc818b95d87592feb50163d8841",
-   "change": "A name of five more kinds of market is asked about",
-   "reason": "Five market data routes are included in 0.3.4"
-  },
-  {
    "role": "product_host.strategy_calibration",
    "predecessor": "blake3:fa31e9854607fdddb1c0629ae58e55498602d141085a3ed53ff44db81aaf95e4",
    "successor": "blake3:076fd18816b5d110fce552fc533aa091eaf9ee83c626889c52523e5c69ad6f5e",
@@ -111,13 +90,6 @@
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:4815ee96a0f858dc914b18b8aad8f7794e835cdc5ad901f42b00a1ce49a55ec1",
    "successor": "blake3:74610c063a468487fc698df423e03cf1ee52a59133dec3b5342a263b495a9e93",
-   "change": "A name of five more kinds of market is asked about",
-   "reason": "Five market data routes are included in 0.3.4"
-  },
-  {
-   "role": "product_host.workspace_preparation",
-   "predecessor": "blake3:5328707a6709262130f532bee267837b31b32b77496ca7c481bb8f7acc2a8dc7",
-   "successor": "blake3:502fc684e77e0d612d9a09686cce9c5fe23f18c6b740befbdf0ea74c4c2aa796",
    "change": "A name of five more kinds of market is asked about",
    "reason": "Five market data routes are included in 0.3.4"
   },

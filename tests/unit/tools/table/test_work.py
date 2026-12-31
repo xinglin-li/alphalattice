@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -24,7 +25,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     TablePriceInspection,
     TableRows,
 )
-from alphalattice.tools.table import blocks, later
+from alphalattice.tools.table import blocks, later, work
 from alphalattice.tools.table.work import answer
 
 TEST_SOURCE = "src/alphalattice/tools/table/work.py"
@@ -1284,3 +1285,35 @@ def test_check_leaves_price_parts_unrun_when_a_file_has_no_closes():
     assert checked["summary"] == "check_unknown"
     assert set(described["columns"]) == {"mine"}
     assert host.read == ["recorded.csv"] and host.kept == {} and host.looked == []
+
+
+@pytest.mark.proves("tools.a_question_to_a_table_is_answered_in_steps")
+@pytest.mark.parametrize(
+    ("step", "told", "says"),
+    [
+        ("sort", {"spread": (0.02, True)}, "sort_higher"),
+        ("sort", {"spread": (-0.02, True)}, "sort_lower"),
+        ("sort", {"spread": (0.02, False)}, "sort_luck"),
+        ("sort", {"spread": (0.02, None)}, "sort_few"),
+        ("sort", {"spread": None, "tied": True}, "sort_ties"),
+        ("sort", {"spread": None, "tied": False}, "sort_none"),
+        ("test", {"gap": (-0.02, True)}, "test_lower"),
+        ("regress", {"slope": (0.02, True)}, "regress_higher"),
+        ("sort", {"detail": "A look back.", "spread": (0.02, None)}, "A look back."),
+        ("describe", {"columns": {}}, ""),
+    ],
+    ids=lambda one: one if isinstance(one, str) else "-".join(one),
+)
+def test_each_step_that_judges_says_its_answer_in_a_sentence(step, told, says):
+    """Its side, luck, too few days, or a sort that ties left without a highest group."""
+    made = {
+        name: SimpleNamespace(value=one[0], stands=one[1], error=0.01, days=9)
+        if isinstance(one, tuple)
+        else one
+        for name, one in told.items()
+    }
+    asked = {"do": step, "by": "score", "when": "score > 1", "on": "score"}
+    said = work._in_words(
+        asked, {"outcome": "after_21", "spans": 21, **made}, 1, lambda key, **_slots: key
+    )
+    assert said == says

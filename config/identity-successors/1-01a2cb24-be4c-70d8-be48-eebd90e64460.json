@@ -1,0 +1,111 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "research_experiment.alpha.model-development.implementation",
+   "predecessor": "blake3:284b8befc190fc3f2bc7808b8aa21d13c117dbfe2ed546fd8881a8e4562e6e7e",
+   "successor": "blake3:13e10fa9459f8cb45f4a89c33b290dc0f2b6ee49549ad7b5393aa5539bd11a3c",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "research_experiment.alpha.model-development.lifecycle.implementation",
+   "predecessor": "blake3:284b8befc190fc3f2bc7808b8aa21d13c117dbfe2ed546fd8881a8e4562e6e7e",
+   "successor": "blake3:13e10fa9459f8cb45f4a89c33b290dc0f2b6ee49549ad7b5393aa5539bd11a3c",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "research_experiment.alpha.qualification.implementation",
+   "predecessor": "blake3:f6325451f4371a1d7782adea736e2c2e893c7444774c2cf0b9b8182896a2b706",
+   "successor": "blake3:af9aa777779b44dd45d9f0351c1a7a78c7e8ceac0a7e827bedb7ebd43ede04d6",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "research_experiment.portfolio.policy-development.implementation",
+   "predecessor": "blake3:55cdae836ec48d853bde8827130a620f57d00f74af480bac1566babd93595123",
+   "successor": "blake3:fe4c10c4def658087e6e0b085a242a150db37db00f494633cadaebd9d452ad72",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "product_host.research_feature_materialization.prepared",
+   "predecessor": "blake3:dadfa7c7c0baeacc1d764df61e3461af39a8fb9303b67b3179dbe130e6ac4538",
+   "successor": "blake3:3362984da7a29c7cdb8646ebc8225c7a654799d39d4612128187d12654b13621",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "product_host.research_strategy_preparation",
+   "predecessor": "blake3:447fb619ddf5a897631730ba5bb68f659288660512a13b7383a9553a7291f820",
+   "successor": "blake3:d639ed32168e83577bc83129c1f774ee530cfc0e91214e04bd3b3bc75abca58c",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:0d861e1b0889ff44411a6926f6ce8b8e4722005185061795c5da072b1df8d4d2",
+   "successor": "blake3:d9ab6582e2b93e1e99c3faf89eba1e49c1d60b5fbe5699fcf5da1b1f0b140e49",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "product_host.strategy_file_daily",
+   "predecessor": "blake3:088ba21b6c03b0ec0517fe6559d20a5ecb8282932af5bb57f46dd5c03a591f04",
+   "successor": "blake3:470dcdc38508cb36880134cccb6afc9df71250b2bd47de583cd521486051ad63",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "alpha_research.campaign_decision_policy",
+   "predecessor": "blake3:237c1a5c64cc274c27a38b26ae49ddb837e63b4a2b31cab735f3c8d675aa688c",
+   "successor": "blake3:f0b5d500b4d03b7235d4d174ed00493d28be3c9affc1c5bf0acc48005f62d8aa",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "alpha_research.model_lifecycle_replay",
+   "predecessor": "blake3:94f35f52075b95db0550a8a0e33d562f1fbaf0883104c3b77a9614f2d2289487",
+   "successor": "blake3:2c1300bfe62974659f45738fa234ae3e4eb55b02e2122c94bc5ccb7752faa0be",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:9817c9ad3fcca92d38f0dd63c754b0d38e46d882b38a4c38553951e4f5e6b394",
+   "successor": "blake3:800289e3ea3c2bada6311c1e9e7fd10862b52dc1bf81a7baa3beade84c8bf903",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:6e31cedfa72fcf8be47aa3cf741fa3c6e53dbdd85d0c9fcf92b6920ed5f39389",
+   "successor": "blake3:dcb79481e2fa2b596c97075d22d287613c8c647776acf0f0c4694454659fa7dc",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "product_host.portfolio_updates",
+   "predecessor": "blake3:b21c8584cbaf8937906637abfc8c16a0236dc8595dbb4abd0a8033e3d3598eac",
+   "successor": "blake3:b00612cbcf21c497391dd7ca877996915643a49ec611d259e69f0a6d78a119f2",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "product_host.research_component_training_input",
+   "predecessor": "blake3:8e784dc8c656ca4f910ddb9bb66dd176a84eb063cabf503d71dccf083600b7e1",
+   "successor": "blake3:b28eaaca0da36a2fcf8fdc69f744f6fde327900f06f995a3004e2d6f0cd0a082",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  },
+  {
+   "role": "portfolio_strategy_lab.public_path",
+   "predecessor": "blake3:5c7262f696037de4aa544040c35f31efc945c37fc84545bde73e3b640247ef05",
+   "successor": "blake3:09a2b693169c4f0701ba18906f02eef0c3caf05099a547f193693e8f39b4cff0",
+   "change": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better",
+   "reason": "The answer about a tested strategy opens with the verdict: better than holding the list beyond luck, ahead but as luck often is, or no better"
+  }
+ ]
+}

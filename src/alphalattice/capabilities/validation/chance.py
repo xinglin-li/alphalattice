@@ -62,6 +62,14 @@ def bar(files: int, sessions: int, *, together: int = TOGETHER, by_luck: float =
     return float(stdtrit(sessions / together - 1.0, (1.0 - by_luck) ** (1.0 / files)))
 
 
+def by_luck(errors: float, files: int, sessions: int, *, together: int = TOGETHER) -> float:
+    """How often the best of so many files that know nothing stands so many errors above zero over
+    `sessions`, or higher: `bar` asked the other way round."""
+    from scipy.special import stdtr  # lazy: not at the Host's start
+
+    return 1.0 - float(stdtr(sessions / together - 1.0, errors)) ** files
+
+
 def kept_together(ahead: int) -> int:
     """How many sessions stay together in the error of a model that looks so many ahead: the
     returns of two days share most of their sessions, so days nearer than that say the same thing
@@ -105,6 +113,7 @@ __all__ = [
     "SPOKEN_FROM",
     "TOGETHER",
     "bar",
+    "by_luck",
     "error_of",
     "fell",
     "in_errors",

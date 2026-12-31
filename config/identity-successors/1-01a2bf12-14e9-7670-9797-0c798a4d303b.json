@@ -3,20 +3,6 @@
  "version": 1,
  "moves": [
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:b7f9e4bde753017376da43ba1cc7339e945245e1d87b051a9482c84f8168408b",
-   "successor": "blake3:57fc175cbd13feeca2ed318875dd1bfe39ea422dff2312cb51fb0b3f689b4634",
-   "change": "A factor's values stand once on a machine, in the lake",
-   "reason": "The workspace's own six factor tables end; the replay's prices, actions and factor values are equal by digest, and kept verdicts are the same after the upgrade"
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:60c20dad8440455b0ca7da2796a7c5d8dc0814f156436626837e057e3b49327d",
-   "successor": "blake3:8626fa9e4a861488e585a9c94e904da7d8baf1b02ce3657f457018401fb57b17",
-   "change": "A factor's values stand once on a machine, in the lake",
-   "reason": "The workspace's own six factor tables end; the replay's prices, actions and factor values are equal by digest, and kept verdicts are the same after the upgrade"
-  },
-  {
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:4f90a6d6d659ac7c3fe54980b02dfabf5a941a50355936de9db3bc17455ba3d6",
    "successor": "blake3:a221cad7bdc9244355585efcc285f1f6f7ea1ecd50224977a66906cc7444748f",

@@ -264,6 +264,8 @@ def test_a_stopped_membership_change_resumes_through_the_membership_its_cycle_ma
     task_id, journal = stopped_change.task_id, stopped_change.journal
     stop = seen["stop"]
     assert stop["latest_failure_code"] == "feature.panel_coverage_not_ready", stop
+    # Its joiner has no sector. It stood on no list before, so the update did not leave it out.
+    assert "left_out" not in stop and "left_out" not in seen["readback"], stop
     # The floor is missed by the leavers' disclosed tails: AAA's rejected last row and CCC's
     # source that stopped short, which admitted nothing and no longer stops the update.
     tails = seen["readback"]["removed_member_tails"]
@@ -333,29 +335,6 @@ def test_a_working_membership_names_the_task_whose_cycle_bound_it(stopped_change
     assert own.manifest_revision == stopped_change.active
     assert own.owner_task == stopped_change.task_id
     assert [b.owner_task for b in binds[-2:]] == [stopped_change.task_id, "another-task"]
-
-
-@pytest.mark.proves("product_host.a_stopped_update_holds_the_list_until_its_panel")
-def test_an_updates_own_answer_names_the_company_it_left_out(stopped_change, tmp_path):
-    """Its readback and its Task's status say which company it left out and why, with the read of
-    the choice. Asked as the update ends, when its new list may still be on its way to the store,
-    the readback says that one was left out all the same and keeps its other facts."""
-    at_once = stopped_change.seen["readback"]
-    workspace = copy_workspace(stopped_change.workspace, tmp_path / "workspace", link_parquet=True)
-    with _host(
-        workspace, stopped_change.binding, stopped_change.provider, stopped_change.source
-    ) as live:
-        asked = {"operation": "DATA_UPDATE_READBACK", "task_id": stopped_change.task_id}
-        told = _agent(live, asked)
-        ended = _agent(live, asked | {"operation": "STATUS"})
-
-    (said,) = told["left_out"]
-    assert ended["left_out"] == [said]
-    assert (said["done"], said["symbols"]) == ("LEFT_OUT_BY_UPDATE", ["NEW"])
-    assert said["words"] == "Left out by this update because the sector is not known: NEW."
-    assert told["next_requests"]["issues"] == {"operation": "DATA_ISSUES"}
-    assert at_once["status"] == told["status"], at_once
-    assert [one["done"] for one in at_once["left_out"]] == ["LEFT_OUT_BY_UPDATE"]
 
 
 @pytest.mark.proves("product_host.a_stopped_update_holds_the_list_until_its_panel")

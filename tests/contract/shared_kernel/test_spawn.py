@@ -1706,6 +1706,19 @@ with open({report!r}, "w", encoding="utf-8") as out:
 
 
 @pytest.mark.proves("execution.a_parallel_worker_runs_below_the_foreground")
+def test_a_sandbox_that_refuses_the_lower_priority_stops_no_start(monkeypatch) -> None:
+    """A refused right is passed over; any other failure of the system call is told."""
+    refused = MagicMock(
+        side_effect=[PermissionError(1, "Operation not permitted"), OSError(22, "bad")]
+    )
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(os, "nice", refused, raising=False)
+    execution_spawn.lower_worker_priority()
+    with pytest.raises(OSError, match="bad"):
+        execution_spawn.lower_worker_priority()
+
+
+@pytest.mark.proves("execution.a_parallel_worker_runs_below_the_foreground")
 @pytest.mark.parametrize("started", ["fold worker", "detached Host"])
 def test_a_worker_and_the_host_run_below_the_persons_foreground_from_their_start(
     tmp_path, monkeypatch, started

@@ -209,11 +209,11 @@ def test_a_verdict_on_a_named_list_says_first_which_and_whom_today_chose(
 
     said = read(0.03, then=1, now=10, judged_on=listed)["in_words"]
 
-    assert said[0].startswith(first) and which in said[flattered]
-    assert said[1 + flattered].startswith("From 2017-01-03")
-    assert said[3 + flattered].startswith("Now that 10 files")
+    assert said[1].startswith(first) and which in said[1 + flattered]
+    assert said[2 + flattered].startswith("From 2017-01-03")
+    assert said[4 + flattered].startswith("Now that 10 files")
     card = {"judged_on": listed}
-    assert list_words(card) == said[: 1 + flattered]  # a model's says the same English
+    assert list_words(card) == said[1 : 2 + flattered]  # a model's says the same English
     chinese = list_words(
         card, lambda key, **by: filled(f"report.strategy.{key}", by, locale="zh-CN")
     )
@@ -435,7 +435,7 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
 
     assert (said["word"], said["word_today"]) == ("better", "cannot be told from luck")
     assert said["only"] == ONE_LIST
-    assert said["in_words"] == [
+    assert said["in_words"][1:] == [
         "From 2017-01-03 to 2025-12-19 it earned 11.2% a year after costs, and holding its list"
         " 8.2%.",
         f"{LEAD} 3.0 points a year: as the first file tried here it needed 2.5 points, so it"
@@ -459,13 +459,44 @@ def test_a_lead_of_two_errors_is_better_as_the_first_file_and_not_once_ten_were_
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
+@pytest.mark.parametrize(
+    ("lead", "tried", "kept", "verdict", "facts"),
+    [
+        pytest.param(0.03, 1, {}, "better", {}, id="better"),
+        pytest.param(0.03, 12, {}, "luck", {"times": 4}, id="ahead-as-luck-is"),
+        pytest.param(0.01, 12, {}, "luck_often", {}, id="ahead-less-than-luck-mostly-is"),
+        pytest.param(-0.01, 1, {}, "no_better", {}, id="behind"),
+        pytest.param(-0.03, 1, {}, "worse", {}, id="worse"),
+        pytest.param(0.01, 1, {"strategy": KEPT["strategy"] | {"yearly_return": 0.08}}, "no_better",
+                     {}, id="ahead-by-the-day-and-not-in-money"),
+        pytest.param(0.06, 1, {"span": KEPT["span"] | {"todays_members": True}}, "untold", {},
+                     id="todays-list"),
+    ],
+)  # fmt: skip
+def test_the_first_sentence_is_the_verdict(
+    lead: float, tried: int, kept: dict[str, Any], verdict: str, facts: dict[str, int]
+) -> None:
+    """Before any figure: the word its lead reads today, and how often luck does as well."""
+    heard: dict[str, dict[str, Any]] = {}
+
+    said = read(lead, then=1, now=tried, heard=heard, **kept)
+
+    asked = {"sessions": "2,250"} | facts
+    assert heard[f"verdict_{verdict}"] == asked
+    assert said["in_words"][0] == filled(f"report.strategy.verdict_{verdict}", asked, locale="en")
+    earned = kept.get("strategy", KEPT["strategy"])["yearly_return"]
+    assert ("part_ways" in heard) is ((earned > KEPT["held_list"]["yearly_return"]) != (lead > 0))
+
+
+@pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
 def test_the_index_stands_after_the_span_it_was_read_over() -> None:
     """The lead is over the file's own list, and a person asks after the market."""
     index = {"yearly_return": 0.136, "yearly_volatility": 0.18, "deepest_fall": -0.24}
     alone, said = read(0.03, then=1, now=10), read(0.03, then=1, now=10, sp500=index)
-    opening, *rest = alone["in_words"]
+    verdict, opening, *rest = alone["in_words"]
     assert said["sp500"] == index and "sp500" not in alone
     assert said["in_words"] == [
+        verdict,
         opening,
         "Over the same days an S&P 500 fund (SPY), dividends included, earned 13.6% a year and at"
         " its deepest fell 24%.",
@@ -497,7 +528,7 @@ def test_a_lead_shown_by_earlier_files_says_whose_it_was() -> None:
     words = "cannot be told from the files before it"
     assert (said["word"], said["word_today"], line["word"], line["word_today"]) == (words,) * 4
     assert "only" not in said
-    assert said["in_words"][1:5] == [
+    assert said["in_words"][2:6] == [
         f"{LEAD} 6.0 points a year: as file number 13 tried here it needed 4.1 points, and it"
         " has that, but it cannot be told from the files judged before it.",
         "Set against the 12 files judged before it on this list, 0.4 points of that lead are its"
@@ -647,7 +678,7 @@ def test_a_scorecard_that_names_no_members_is_never_better() -> None:
     assert (line["todays_members"], line["t"]) == (True, pytest.approx(4.0))
     assert (kept["lead"], kept["chance"]) == (known["lead"], known["chance"])
     assert "only" in known and "only" not in kept
-    assert kept["in_words"][1] == (
+    assert kept["in_words"][2] == (
         f"{LEAD} 6.0 points a year: as the first file tried here it needed 2.5 points, and it"
         f" has that. {UNTOLD_SAID} {UNTOLD_WAY}"
     )
@@ -678,7 +709,7 @@ def test_a_span_too_short_to_tell_keeps_its_measures_and_shows_no_error(
     assert (said["word"], said["lead"]) == ("the span is too short to tell", {"yearly": 0.9})
     assert said["sessions_missing"] == missing
     assert (said["days_cut"], "only" in said) == (3, False)
-    assert said["in_words"][1] == (
+    assert said["in_words"][2] == (
         f"{LEAD} 90.0 points a year: the span is {missing} sessions too short to tell what"
         " that means."
     )
@@ -699,14 +730,14 @@ def test_a_span_too_short_to_tell_keeps_its_measures_and_shows_no_error(
 )
 def test_a_lead_is_said_with_what_it_needed(lead: float, meant: str) -> None:
     """The twelfth file needs more than the first, and its place is named."""
-    assert read(lead, then=12, now=12)["in_words"][1] == f"{LEAD} {meant}."
+    assert read(lead, then=12, now=12)["in_words"][2] == f"{LEAD} {meant}."
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")
 @pytest.mark.parametrize("lead", [-0.03, 0.01], ids=["behind", "ahead"])
 def test_chinese_names_an_excess_return_with_its_sign(lead: float) -> None:
     """No sentence says that a file is ahead by a negative number."""
-    said = read(lead, then=12, now=12, locale="zh-CN")["in_words"][1]
+    said = read(lead, then=12, now=12, locale="zh-CN")["in_words"][2]
 
     assert said.startswith(f"按日均收益折算\uff0c策略的年化超额收益为 {100 * lead:.1f} 个百分点。")
 
@@ -889,7 +920,7 @@ def test_a_table_that_begins_the_span_is_said_first_and_its_missing_names_by_nam
 
     said = read(0.03, then=1, now=1, span=span, tables=tables)["in_words"]
 
-    assert said[0] == (
+    assert said[1] == (
         "From 2017-01-03, the first day the rows of the table Ranks allow, to 2025-12-19 it earned"
         " 11.2% a year after costs, and holding its list over the same days 8.2%."
     )

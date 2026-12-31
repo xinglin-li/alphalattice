@@ -66,20 +66,6 @@
    "reason": ""
   },
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:4c5b4cab48e12c58196d74eac390e94f37d207be700f2b9275d54bcc47e4dd8e",
-   "successor": "blake3:de1c0c95da3f53c93d52a315e579d70763fa9502d4313a8b02085fb4bc2420db",
-   "change": "",
-   "reason": ""
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:9a72f756323394fb5d4004722e5ea0ff033ccb621cfcab531215edbf5b2daeb6",
-   "successor": "blake3:5853152cf74bc1999e07317e32a2362dfb953414d80ab7a6dc0ba0bdf941cc33",
-   "change": "",
-   "reason": ""
-  },
-  {
    "role": "alpha_research.campaign_decision_policy",
    "predecessor": "blake3:f7efd3c2a232c1beacd44a80425b1955fa9c9c94e3df482ce6a98ff8ea7c948e",
    "successor": "blake3:85eb0883036ad7dc0bf46c03f011a5bb601194d2bce31cbac898f0daa1e7672a",
@@ -94,13 +80,6 @@
    "reason": ""
   },
   {
-   "role": "product_host.strategy_scoring",
-   "predecessor": "blake3:a41de230006e2e11feef1fd3b8e6dc662034c4103135ff42f06b4e7b2d2fd25b",
-   "successor": "blake3:bee01579b6a9a9614bc6fcc3e6b0f082644942bba43a65d08e3b92aa535c8e00",
-   "change": "",
-   "reason": ""
-  },
-  {
    "role": "product_host.strategy_calibration",
    "predecessor": "blake3:02bb0f626b0400d3349e9579a4f4f6fdb6b977119fefe2c334f98bec9285dca8",
    "successor": "blake3:913754615c43de71cfc0f8b52b5539e4b140105f49989d1fc223d325619965b8",
@@ -111,13 +90,6 @@
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:746ea28daa2eabfff72e797dd5349ae01868580162ad4b8496e1a0152c2e32f9",
    "successor": "blake3:4815ee96a0f858dc914b18b8aad8f7794e835cdc5ad901f42b00a1ce49a55ec1",
-   "change": "",
-   "reason": ""
-  },
-  {
-   "role": "product_host.workspace_preparation",
-   "predecessor": "blake3:d455e2913a9ef8c9bdf357281e9d60e82291c130189184dc22e553e743f62c15",
-   "successor": "blake3:c142c0f9937faf02f09129ea6ade52b9a63ead59db693b0effa35b3f7ba06ebb",
    "change": "",
    "reason": ""
   },

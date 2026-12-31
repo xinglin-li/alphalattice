@@ -5,6 +5,10 @@ Use each command with the `alphalattice` prefix. The
 [CLI guide](cli.md) covers common options and saved answers. Run the command
 with `--help` for argument types and limits.
 
+In an agent app, ask in your own words and the agent picks the command. In a
+terminal, start with `alphalattice workspace show`: it names the workspace you
+are in and what it holds.
+
 No command here places a trade: the positions they give are research.
 
 Example answers show selected fields from one offline workspace with synthetic inputs.
@@ -2617,9 +2621,9 @@ Shows a preparation Task or a named strategy's current state and recorded stop r
 
 ### strategy watch
 
-Says whether each strategy at work still does what its test showed, or since when it has fallen short.
+Shows how each running strategy compares with its history and when a warning was first raised.
 
-Compares settled results with each running strategy's historical range to show when a sustained shortfall began, with daily results for a named strategy.
+Compares settled results with each running strategy's history, distinguishes the first warning day from the estimated start, and lists a named strategy's daily results.
 
 - Optional `--package`.
   - `--package` — The installed strategy package, by its id.

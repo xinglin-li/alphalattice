@@ -38,7 +38,8 @@ SPLITS = {"AAPL": (date(2020, 8, 31), 4.0), "GOOG": (date(2022, 7, 18), 20.0)}
 SPLITS |= {"GOOGL": SPLITS["GOOG"], "XOM": (date(2026, 6, 1), 2.0)}
 """Apple's and Alphabet's as they were, and one Exxon never had."""
 MARKET = str(uuid.UUID(int=99))
-SINCE = date(2004, 8, 19)
+SINCE, EARLIER = date(2004, 8, 19), date(2001, 1, 2)
+"""A share's first day as a first reading gave it, and as a later one did: both rows are kept."""
 READ = datetime(2026, 12, 25, 12, tzinfo=UTC)
 
 
@@ -136,12 +137,13 @@ def test_a_table_of_figures_is_known_from_the_first_close_after_each(port: Store
 
 @pytest.mark.proves("alternative_evidence.a_question_reads_what_was_public_that_day")
 def test_a_share_figure_stands_beside_the_prices_of_today(port: StorePort) -> None:
-    """What was public before a split moves by it, and nothing public after: Apple's earnings a
-    share are a quarter of what was printed, a count of Exxon's shares is twice it, Alphabet's
-    stands. No dollar moves, and the table keeps each value as it was printed."""
+    """What was public before a split moves by it once, though the share is bound from two days, and
+    nothing public after: Apple's earnings a share are a quarter of what was printed, a count of
+    Exxon's shares twice it. No dollar moves."""
     for symbol in ("AAPL", "GOOGL", "XOM"):
-        names: dict[Name, date] = {("listing", SHARES[symbol]): SINCE}
-        (issuer,) = bind_issuers(port, [names], fetched_at=READ)
+        for since in (SINCE, EARLIER):
+            names: dict[Name, date] = {("listing", SHARES[symbol]): since}
+            (issuer,) = bind_issuers(port, [names], fetched_at=READ)
         admit_figures(port, issuer, company(symbol), fetched_at=READ)
     moved = ask(
         port,
@@ -165,9 +167,11 @@ def test_a_share_figure_stands_beside_the_prices_of_today(port: StorePort) -> No
 
 @pytest.mark.proves("alternative_evidence.a_question_reads_what_was_public_that_day")
 def test_two_shares_of_one_company_read_the_same_figures(port: StorePort) -> None:
-    """Alphabet reports once; a question of either share has all of it."""
-    names: dict[Name, date] = {("listing", SHARES[one]): SINCE for one in ("GOOG", "GOOGL")}
-    (issuer,) = bind_issuers(port, [names], fetched_at=READ)
+    """Alphabet reports once; a question of either share has all of it, each value one time, though
+    the shares were bound to it from two days."""
+    for since in (SINCE, EARLIER):
+        names: dict[Name, date] = {("listing", SHARES[one]): since for one in ("GOOG", "GOOGL")}
+        (issuer,) = bind_issuers(port, [names], fetched_at=READ)
     admit_figures(port, issuer, company("GOOGL"), fetched_at=READ)
     each = "SELECT * EXCLUDE symbol FROM figure WHERE symbol = '{}' ORDER BY ALL"
     first, second = (ask(port, each.format(one)) for one in ("GOOG", "GOOGL"))

@@ -213,7 +213,7 @@ class TaskStatusAnswer(_Answer):
     calibration seed and decision checkpoint, the first dated update's plan and run or hold,
     and the update, deactivation and review offers the activation supplied."""
     left_out: list[dict[str, Any]] | None = None
-    """The companies an ended data update left out, as its readback answers with them."""
+    """That an ended data update may have left companies out, as its readback says it."""
     scorecard: dict[str, Any] | None = None
     """A strategy file's scorecard once its judging has ended, as `strategy judge` answers with
     it."""
@@ -1209,7 +1209,11 @@ class WatchedStrategy(_Answer):
     """`USUAL`, `BELOW_ITS_HISTORY`, `TOO_FEW_DAYS` or `NOT_READABLE`. The alarm alone decides
     between the first two: a healthy strategy stands outside its usual range on some days too."""
     below_since: str | None = None
-    """The day the change began, while the state is `BELOW_ITS_HISTORY`."""
+    """The estimated day the shortfall began, while the state is `BELOW_ITS_HISTORY`."""
+    warning: dict[str, str] | None = None
+    """Words for an active warning. `raised` names the first warning day and `estimated_start`
+    names an estimate. `recent_range` appears when the last 21 counted sessions are within their
+    usual range."""
     reason: dict[str, Any] | None = None
     """Why it is `NOT_READABLE`, and what to do."""
     benchmark: str | None = None
@@ -1232,7 +1236,8 @@ class WatchedStrategy(_Answer):
     deepest fall of its history."""
     alarm: dict[str, Any] | None = None
     """The running sum of what it fell short of its history, the bar it speaks above, which one
-    healthy strategy in ten reaches within a year, and the day it spoke, null while silent."""
+    healthy strategy in ten reaches within a year in the calibration, and the actual first
+    warning day of the active spell, null while silent."""
     course: list[dict[str, Any]] | None = None
     """For the one strategy named: each counted day with its excess since it went to work, the
     usual range so far along and its fall."""
@@ -1246,6 +1251,8 @@ class StrategyWatchAnswer(_Answer):
     """`WATCHED`."""
     strategies: list[WatchedStrategy]
     """Each strategy at work; none where nothing runs."""
+    in_words: list[str] | None = None
+    """What the warning means, and the detection and date errors observed in a simulated replay."""
 
 
 class EarlierStrategySource(_Answer):

@@ -599,6 +599,8 @@ def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, gro
         ends = ((place == 0) | (place == number - 1)).sum(axis=1)
         enough = np.isfinite(daily).sum() >= 2
         told["spread"] = judged(daily, spans, names=ends) if enough else None
+    if told["spread"] is None:
+        told["tied"] = _tied(held, number, by_day=daily is not None)
     if found.shape is Shape.LIST:
         told |= _across(signals[0], came, held, spans, groups)
         ranked = (held >= 0).sum(axis=1)
@@ -606,6 +608,16 @@ def _sorted(found: Table, signals: Sequence[Panel], came: Panel, spans: int, gro
         if "sector" in found.columns:
             told["highest_group_industry"] = _industry(found, held == groups - 1)
     return Sorted(_told(told), daily, spans)
+
+
+def _tied(held: NDArray[np.int64], number: int, *, by_day: bool) -> bool:
+    """Whether equal values left an end group empty wherever rows are compared, apart from whether
+    a return has come for them."""
+    lowest, highest = held == 0, held == number - 1
+    if by_day:
+        meets = lowest.any(axis=1) & highest.any(axis=1)
+        return bool((held >= 0).any() and not meets.any())
+    return bool((held >= 0).any() and not (lowest.any() and highest.any()))
 
 
 def _group(days: Panel, rows: int) -> dict[str, float | int | None]:

@@ -9301,7 +9301,7 @@
     "name": "left_out",
     "kind": "array",
     "required": false,
-    "meaning": "Present where this update left a company out: each sentence to tell the person, with the companies, why, and `done` as `LEFT_OUT_BY_UPDATE`. `next_requests.issues` reads the recorded choice."
+    "meaning": "Present where this update began with a company that its new list, which set it aside, no longer holds: one sentence to tell the person, with `done` as `PERHAPS_LEFT_OUT`; the record does not prove which company or why, so none is named. `next_requests.issues` reads the price issues that stand now, which need not be this update's."
    },
    {
     "name": "receipt",

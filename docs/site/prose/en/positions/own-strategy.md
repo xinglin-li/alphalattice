@@ -24,11 +24,11 @@ The most recent year was left out of the test. When you start the strategy, it r
 | Status | What it means |
 | --- | --- |
 | In line with its history | Nothing says that it has changed |
-| Below its history since a day | It has fallen short by more than its usual ups and downs explain |
+| Warning first raised on a date | Sustained weakness compared with the strategy’s own history triggered a warning. The page gives the estimated start separately. |
 | Under 20 days | Too few days count to compare |
 | Results in use unavailable | Something it needs is missing, and the page names it |
 
-A day outside the usual range is no alarm by itself. The status changes nothing and stops no strategy.
+A day outside the usual range does not trigger a warning on its own. A warning can stay active when excess return over the most recent 21 counted trading sessions is within its usual range again. The status is informational and does not stop the strategy.
 
 ## Limits {#limits}
 

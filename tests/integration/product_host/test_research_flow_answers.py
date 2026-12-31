@@ -1619,7 +1619,7 @@ def test_strategy_risk_recovery_keeps_history_ranges_and_selected_input(tmp_path
     assert answer["next_requests"] == recovery["next_requests"]
 
 
-def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
+def test_the_first_intent_is_the_way_forward_and_names_it_in_words(tmp_path: Path) -> None:
     "First-use intent offers strategy preparation or the installed strategy's book."
     from alphalattice.control.product_host.composition.portfolio_research_operations import (
         PortfolioResearchOperations,
@@ -1632,8 +1632,10 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     forward = PortfolioResearchOperations._forward_intents
     shut = SimpleNamespace(first_use=lambda: None, first_use_list=lambda: None)
     nothing_runs = SimpleNamespace(running_files=())
+    session = SimpleNamespace(workspace=tmp_path, task_control_registry=SimpleNamespace(task=None))
     empty = SimpleNamespace(
         _packages={},
+        workspace_session=session,
         activations=None,
         installed=lambda: False,
         goals=shut,
@@ -1647,6 +1649,7 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     }
     installed = SimpleNamespace(
         _packages={"PKG": object()},
+        workspace_session=session,
         installed=lambda: True,
         activations=object(),
         _activation_offer=lambda _package: {"status": "INACTIVE"},
@@ -1658,8 +1661,6 @@ def test_the_first_intent_is_the_way_forward_and_names_it_in_words() -> None:
     # Under an open first use, the book is its numerical check, never a review before activation.
     declared = SimpleNamespace(target_date=date(2026, 8, 12))
     first = SimpleNamespace(declaration=declared, goal_id=uuid4())
-    tasks = SimpleNamespace(task_control_registry=SimpleNamespace(task=None))
-    empty.workspace_session = installed.workspace_session = tasks
     road = SimpleNamespace(
         first_use=lambda: first, first_use_delegation=lambda _goal: {"active": True}
     )

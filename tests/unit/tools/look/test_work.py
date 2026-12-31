@@ -471,3 +471,26 @@ def test_a_historical_look_refuses_an_invalid_end_by_name(until: str, code: str)
     with pytest.raises(NotHeld, match=code) as error:
         _look(_course(), since="2025-12-31", until=until)
     assert error.value.said["until"] == until
+
+
+@pytest.mark.proves("tools.a_look_tells_what_its_prices_came_to")
+@pytest.mark.parametrize(
+    ("today", "place"), [(0.05, "99.9"), (-0.05, "0.1")], ids=["a rise", "a fall"]
+)
+def test_a_look_opens_with_its_last_day_beside_the_swing_it_had_until_then(today, place):
+    """The day itself is no part of the swing it is set beside, a day asked from has none, and a
+    session without a price among the 21 leaves it untold."""
+    daily = np.r_[np.random.default_rng(5).normal(0, 0.01, len(DAYS) - 2), today]
+    worth = np.r_[1.0, (1 + daily).cumprod()]
+    course = _course(worth=worth[:, None], price=50.0 * worth)
+    told = _look(course)
+    times = told.subjects[0].figures["last_day_in_swings"]
+    assert times.value == pytest.approx(0.05 / np.std(daily[-22:-1], ddof=1))
+    assert (times.first, times.last, times.count) == (DAYS[-22].item(), date(2026, 12, 21), 21)
+    said = f"today_first(today(Coca-Cola, {today:+.1%}, 2026-12-21, {times.value:.1f}, {place})"
+    assert said in told.sentence
+    assert "today" not in _look(course, since="2026-01-05").sentence.replace("known_today", "")
+    worth[-12] = np.nan
+    halted = _look(_course(worth=worth[:, None], price=50.0 * worth))
+    assert "last_day_in_swings" not in halted.subjects[0].figures
+    assert "last_day" in halted.subjects[0].figures and "today_first" not in halted.sentence

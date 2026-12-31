@@ -3,13 +3,6 @@
  "version": 1,
  "moves": [
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:8d698a56fb87e099b6f3664bf864b5092654cbc20625e885c203b57243d75a78",
-   "successor": "blake3:5402f666b60cff62b81bc7692d024902216572c250b305da7721eb879c7e6506",
-   "change": "What is so of a market stands in one file of that market",
-   "reason": "no code takes New York for granted: calendar, zone, currency and year are asked of the listing's market"
-  },
-  {
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:3bae19f87d51d5ba77a7d4d3fd3e4a11f9743419a2cb6142b6ea349d3ea434bc",
    "successor": "blake3:987100dd16cceb0acd38c547d022e734fbd626e707eea634d5abcfc15023011f",

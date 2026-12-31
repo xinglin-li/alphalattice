@@ -448,5 +448,77 @@
   "curve_left_empty": {
     "en": "{said} It holds no number to compare in {columns}, so that is counted as no version.",
     "zh": "{said}{columns} 列没有可比较的数值，不计为版本。"
+  },
+  "sort_higher": {
+    "en": "The highest {signal} group returned {gap} more than the lowest over the next {spans} sessions, give or take {error}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "{signal} 最高组在之后 {spans} 个交易日比最低组多赚 {gap}（误差约 {error}），已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。",
+    "one": {
+      "by": "spans",
+      "en": "The highest {signal} group returned {gap} more than the lowest over the next session, give or take {error}: more than luck brings, every look taken so far counted ({looks})."
+    }
+  },
+  "sort_lower": {
+    "en": "The highest {signal} group returned {gap} less than the lowest over the next {spans} sessions, give or take {error}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "{signal} 最高组在之后 {spans} 个交易日比最低组少赚 {gap}（误差约 {error}），已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。",
+    "one": {
+      "by": "spans",
+      "en": "The highest {signal} group returned {gap} less than the lowest over the next session, give or take {error}: more than luck brings, every look taken so far counted ({looks})."
+    }
+  },
+  "sort_luck": {
+    "en": "Nothing shows that a high {signal} did better or worse over the next {spans} sessions: the highest group less the lowest is {gap}, give or take {error}, which luck alone brings.",
+    "zh": "看不出 {signal} 高的在之后 {spans} 个交易日更好或更差：最高组减最低组为 {gap}（误差约 {error}），仅凭运气就会出现。",
+    "one": {
+      "by": "spans",
+      "en": "Nothing shows that a high {signal} did better or worse over the next session: the highest group less the lowest is {gap}, give or take {error}, which luck alone brings."
+    }
+  },
+  "sort_few": {
+    "en": "Too few days to say whether a high {signal} did better over the next {spans} sessions: the highest group less the lowest is {gap}, on so few days ({days}).",
+    "zh": "交易日太少，无法判断 {signal} 高的是否更好：之后 {spans} 个交易日最高组减最低组为 {gap}，可比的交易日只有 {days} 个。",
+    "one": {
+      "by": "spans",
+      "en": "Too few days to say whether a high {signal} did better over the next session: the highest group less the lowest is {gap}, on so few days ({days})."
+    }
+  },
+  "test_higher": {
+    "en": "Where {signal} held, {outcome} was {gap} higher than beside it, give or take {error}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "满足 {signal} 时，{outcome} 比对照高 {gap}（误差约 {error}），已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。"
+  },
+  "test_lower": {
+    "en": "Where {signal} held, {outcome} was {gap} lower than beside it, give or take {error}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "满足 {signal} 时，{outcome} 比对照低 {gap}（误差约 {error}），已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。"
+  },
+  "test_luck": {
+    "en": "Nothing shows that {outcome} was higher or lower where {signal} held: the difference is {gap}, give or take {error}, which luck alone brings.",
+    "zh": "看不出满足 {signal} 时 {outcome} 更高或更低：相差 {gap}（误差约 {error}），仅凭运气就会出现。"
+  },
+  "test_few": {
+    "en": "Too few days to say whether {outcome} was higher where {signal} held: the difference is {gap}, on so few days ({days}).",
+    "zh": "交易日太少，无法判断满足 {signal} 时 {outcome} 是否更高：相差 {gap}，可比的交易日只有 {days} 个。"
+  },
+  "regress_higher": {
+    "en": "A higher {signal} went with a higher {outcome}, beside {controls}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "在控制 {controls} 后，{signal} 越高，{outcome} 越高；已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。"
+  },
+  "regress_lower": {
+    "en": "A higher {signal} went with a lower {outcome}, beside {controls}: more than luck brings, every look taken so far counted ({looks}).",
+    "zh": "在控制 {controls} 后，{signal} 越高，{outcome} 越低；已把目前查看过的次数（{looks}）计入，仍超出运气所能解释的范围。"
+  },
+  "regress_luck": {
+    "en": "Nothing shows that {signal} goes with a higher or lower {outcome}, beside {controls}: luck alone brings as much.",
+    "zh": "在控制 {controls} 后，看不出 {signal} 与 {outcome} 的高低有关：仅凭运气就会出现。"
+  },
+  "regress_few": {
+    "en": "Too few days to say whether {signal} goes with {outcome}, beside {controls} (days: {days}).",
+    "zh": "交易日太少，无法判断在控制 {controls} 后 {signal} 与 {outcome} 是否有关：可比的交易日只有 {days} 个。"
+  },
+  "sort_none": {
+    "en": "This sort cannot say whether a high {signal} did better: hardly any day has both a highest and a lowest group with a return over that time.",
+    "zh": "这次分组无法判断 {signal} 高的是否更好：几乎没有哪一天同时有最高组和最低组在这段时间的收益。"
+  },
+  "sort_ties": {
+    "en": "This sort cannot say whether a high {signal} did better: too many rows share one value, so a highest or a lowest group is empty on every day. Ask again with fewer `groups`, or `test` one value beside the rest.",
+    "zh": "这次分组无法判断 {signal} 高的是否更好：同值的行太多，最高组或最低组每天都是空的。请减少 `groups` 再问，或用 `test` 把某个取值与其余相比。"
   }
 }

@@ -3,20 +3,6 @@
  "version": 1,
  "moves": [
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:c5347b85206f997c847c002b5fd8550a0e524bd9233579b568359a971c2a79d4",
-   "successor": "blake3:c5bcf146c2272e4013c4778e608ce1d30e23b1a3967200a62c6644fb64d40150",
-   "change": "Each record says what happened, in the language of its reader",
-   "reason": "Nine record and answer repairs are included in 0.3.4"
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:8acb012d18f03a3b00f2fc84ad1e3b6ea438009acb6e70e69f5c539b963cd50f",
-   "successor": "blake3:862f6a29b364d96721531502913f7a509fa44d377fa0c9a79d8c2ea735b5020b",
-   "change": "Each record says what happened, in the language of its reader",
-   "reason": "Nine record and answer repairs are included in 0.3.4"
-  },
-  {
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:74610c063a468487fc698df423e03cf1ee52a59133dec3b5342a263b495a9e93",
    "successor": "blake3:d1a4758cb4598c41ab27a436ab881fb913daf01c64681571c87fe95d3ea179f8",

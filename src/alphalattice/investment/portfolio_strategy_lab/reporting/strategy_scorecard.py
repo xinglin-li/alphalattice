@@ -28,7 +28,7 @@ from alphalattice.capabilities.portfolio_backtesting.metrics import (
     evaluate_net_simple_return_path,
 )
 from alphalattice.capabilities.quant.level_paths import YEAR_OF_SESSIONS
-from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar
+from alphalattice.capabilities.validation.chance import SPOKEN_FROM, bar, by_luck
 from alphalattice.foundation.data_layer.history_file_results import StandingResult, TryResult
 from alphalattice.investment.portfolio_strategy_lab.reporting.beside_a_word import (
     Since,
@@ -616,7 +616,12 @@ def _in_words(
         if (first_table := span.get("begins_with"))
         else say("span", **dates)
     )
-    first = [*list_words(scorecard, say), opening, *index_words(scorecard, say)]
+    first = [
+        _verdict(scorecard, lead, now, standing.files_now, say),
+        *list_words(scorecard, say),
+        opening,
+        *index_words(scorecard, say),
+    ]
     sentences = [
         *first,
         say(
@@ -624,6 +629,7 @@ def _in_words(
             lead=_points(lead.yearly, say),
             meant=_meant(lead, then, standing, scorecard, say),
         ),
+        *([say("part_ways")] if _parts_ways(scorecard, lead) else []),
         *_before_words(scorecard, lead, then, standing, say),
         *_average_words(scorecard, say),
         *claim_words(scorecard, say),
@@ -671,6 +677,31 @@ def _in_words(
             say("today", number=f"{here:,}", verdict=say(f"word_{now.name.lower()}")),
         )
     return sentences
+
+
+def _verdict(
+    scorecard: Mapping[str, Any], lead: Lead, now: Word, files: int, say: Callable[..., str]
+) -> str:
+    """What came of it, in words a person repeats: as its lead reads today, before any figure."""
+    sessions = scorecard["span"]["sessions"]
+    over = {"sessions": f"{sessions:,}"}
+    if now is Word.TOO_SHORT:
+        return say("verdict_too_short", **over, needed=f"{SPOKEN_FROM:,}")
+    if now is not Word.LUCK:
+        return say(f"verdict_{now.name.lower()}", **over)
+    if lead.yearly <= 0 or _parts_ways(scorecard, lead):
+        return say("verdict_no_better", **over)
+    assert lead.error is not None  # a word was spoken
+    times = round(1 / by_luck(lead.yearly / lead.error, files, sessions))
+    if times == 1:
+        return say("verdict_luck_often", **over)
+    return say("verdict_luck", **over, times=times)
+
+
+def _parts_ways(scorecard: Mapping[str, Any], lead: Lead) -> bool:
+    """Whether a book leads by its average day and holds less money in the end, or the reverse."""
+    ran, listed = (scorecard[book]["yearly_return"] for book in ("strategy", "held_list"))
+    return bool((ran - listed) * lead.yearly < 0)
 
 
 def index_figures(daily: Mapping[str, Any], index: Mapping[str, float]) -> dict[str, Any]:

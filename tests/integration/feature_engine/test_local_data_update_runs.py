@@ -779,7 +779,8 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
         "corrected": 1,
         "reverified": 1,
     }
-    cycle = application._cycle_readback(plan, ())
+    binds = application._registry().working_binds("cycle-a")
+    cycle = application._cycle_readback(plan, (), binds)
     assert cycle["change_set"]["listings_with_corrections"] == 1
     assert cycle["change_set"]["restated_sessions"] == 1
     assert cycle["change_set"]["new_sessions"] == 2
@@ -792,7 +793,7 @@ def test_selected_update_readback_is_scoped_by_its_own_cycle_and_counts_distinct
         manifest_revision=revision_a,
         kind="EXIT",
     )
-    settled = application._cycle_readback(plan, (departure,))["change_set"]
+    settled = application._cycle_readback(plan, (departure,), binds)["change_set"]
     assert (settled["membership_additions"], settled["membership_removals"]) == (0, 1)
     # A membership revision the store no longer resolves is unavailable by name.
     request_a.membership_revision = "missing"

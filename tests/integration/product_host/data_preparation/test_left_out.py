@@ -1,7 +1,7 @@
 """What a person is told of a data fault: one sentence where it changed their result, else none."""
 
 import json
-from datetime import UTC, date, datetime, timedelta
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -10,6 +10,8 @@ import pytest
 
 from alphalattice.control.product_host.data_preparation import left_out as module
 from alphalattice.control.product_host.data_preparation.left_out import left_out, not_in_the_list
+from alphalattice.control.product_host.maintenance.data_update import WorkspaceDataUpdateApplication
+from alphalattice.control.task_control.contracts import TaskLifecycle
 
 TEST_SOURCE = "src/alphalattice/control/product_host/data_preparation/left_out.py"
 NAMES = {"PCG": "PG&E Corporation", "APA": "APA Corporation", "GL": "Globe Life"}
@@ -145,65 +147,100 @@ def test_each_company_a_list_lacks_is_named_with_what_stopped_it():
     }
 
 
+MAY_HAVE = "This update may have left out some companies. The current price issues may say more."
+
+
 @pytest.mark.proves("product_host.a_data_fault_is_said_only_where_it_changed_the_result")
-def test_an_update_names_each_company_it_set_aside_and_no_other(monkeypatch):
-    """Of a company aside before it, one it took in again and one another update set aside, it says
-    nothing; an update that set none aside reads no list. While the list is being stored it says
-    that one was left out, and any other refusal of the list stands."""
-    began, ended = (datetime(2026, 12, 30, hour, tzinfo=UTC) for hour in (20, 21))
-    before, during, after = (began + timedelta(minutes=one) for one in (-90, 30, 90))
-
-    def aside(symbol, at, *, cleared=None, reasons=PRICES):
-        us = [None if one is None else int(one.timestamp() * 1_000_000) for one in (at, cleared)]
-        return SimpleNamespace(
-            listing_id=symbol.lower(),
-            reasons=json.dumps(reasons),
-            created_us=us[0],
-            cleared_us=us[1],
-        )
-
-    rows = [
-        aside("PCG", before),
-        aside("ARES", during),
-        aside("GL", before, cleared=during, reasons=HISTORY),
-        aside("GL", during),
-        aside("APA", during, cleared=after),
-        aside("ZTS", after),
-    ]
-    decisions = SimpleNamespace(set_aside=lambda **_by: rows)
+@pytest.mark.parametrize(
+    ("binds", "began", "said"),
+    [
+        ([("L1", "mine")], ["ares", "pcg"], True),
+        ([("L0", "mine"), ("L1", "mine")], ["ares", "pcg"], True),
+        ([("L1", "mine"), ("L2", "mine")], ["ares", "pcg"], False),
+        ([("L1", "mine")], ["pcg"], False),
+        ([("L0", "mine")], ["ares", "pcg"], False),
+        ([("L1", "another")], ["ares", "pcg"], False),
+        ([("L1", None)], ["ares", "pcg"], False),
+        ([], ["ares", "pcg"], False),
+    ],
+    ids=[
+        "its-list-lacks-one-set-aside",
+        "its-last-list-does",
+        "it-took-the-company-in-again",
+        "the-company-was-no-member-before",
+        "nobody-was-set-aside",
+        "another-update-made-the-list",
+        "nobody-is-named-for-the-list",
+        "it-made-no-list",
+    ],
+)
+def test_an_update_says_only_that_it_may_have_left_companies_out(monkeypatch, binds, began, said):
+    """It says so where the list it made active lacks a company it began with, set aside by that
+    list's own admission; and names none, since the record does not prove which or why."""
+    admitted = {"L0": (["ares", "pcg"], []), "L1": (["pcg"], ["ares"]), "L2": (["ares", "pcg"], [])}
+    decisions = SimpleNamespace(
+        admissions=lambda *, manifest_revision: [
+            SimpleNamespace(
+                document=json.dumps(
+                    dict(
+                        zip(
+                            ("admitted_listing_ids", "quarantined_listing_ids"),
+                            admitted[manifest_revision],
+                            strict=True,
+                        )
+                    )
+                )
+            )
+        ]
+    )
     monkeypatch.setattr(module.world_reads, "decisions", lambda _path: decisions)
-    roster = SimpleNamespace(
-        listings=[SimpleNamespace(listing_id=s.lower(), symbol=s) for s in ("PCG", "ARES", "ZTS")]
-    )
+    held = SimpleNamespace(listings=[SimpleNamespace(listing_id=one) for one in began])
     market = SimpleNamespace(
-        path=Path(f"{uuid4()}.duckdb"),
-        readiness=SimpleNamespace(load=lambda _: SimpleNamespace(active_manifest_revision="r")),
-        load_universe_manifest_revision=lambda _: roster,
-        source_admission_manifest=lambda **_: None,
+        path=Path("market.duckdb"), load_universe_manifest_revision={"before": held}.__getitem__
     )
+    made = [SimpleNamespace(manifest_revision=one, owner_task=owner) for one, owner in binds]
 
-    def told(first, last, names=dict):
-        return module.left_out_by_update(market, names, first, last)
+    told = module.left_out_by_update(market, made, "mine", "before")
 
-    (said,) = told(began, ended, lambda: {"ARES": "Ares Management"})
-    assert (said["done"], said["symbols"]) == ("LEFT_OUT_BY_UPDATE", ["ARES"])
-    assert said["words"] == (
-        "Left out by this update because the recorded prices could not be confirmed: "
-        "Ares Management."
+    assert [(one["words"], one["companies"]) for one in told] == ([(MAY_HAVE, [])] if said else [])
+
+
+@pytest.mark.proves("product_host.a_data_fault_is_said_only_where_it_changed_the_result")
+def test_a_list_still_being_stored_does_not_refuse_an_updates_answer(monkeypatch):
+    admitted = dict(admitted_listing_ids=["pcg"], quarantined_listing_ids=["ares"])
+    one = SimpleNamespace(document=json.dumps(admitted))
+    decisions = SimpleNamespace(admissions=lambda **_by: [one])
+    monkeypatch.setattr(module.world_reads, "decisions", lambda _path: decisions)
+    code = "market_data_ops.universe_manifest_publish_pending"
+
+    def load(_revision):
+        raise ValueError(code)
+
+    market = SimpleNamespace(path=Path("market.duckdb"), load_universe_manifest_revision=load)
+    made = [SimpleNamespace(manifest_revision="L1", owner_task="mine")]
+    (told,) = module.left_out_by_update(market, made, "mine", "before")
+    assert told["words"] == MAY_HAVE
+
+    code = "another refusal"
+    with pytest.raises(ValueError, match=code):
+        module.left_out_by_update(market, made, "mine", "before")
+
+
+@pytest.mark.proves("product_host.a_data_fault_is_said_only_where_it_changed_the_result")
+def test_a_cancelled_update_has_left_nobody_out():
+    """Its list is taken back, so whoever it had set aside is in again."""
+    cancelled = SimpleNamespace(lifecycle=TaskLifecycle.CANCELLED)
+    assert WorkspaceDataUpdateApplication.left_out(SimpleNamespace(), cancelled) == []
+
+
+@pytest.mark.proves("product_host.a_data_fault_is_said_only_where_it_changed_the_result")
+@pytest.mark.parametrize("payload", [{}, {"plan": {}}], ids=["no-plan", "a-plan-unread"])
+def test_an_update_whose_plan_cannot_be_opened_still_has_a_status(payload):
+    """Its status is answered without the sentence, never refused for it."""
+    owner = object.__new__(WorkspaceDataUpdateApplication)
+    older = SimpleNamespace(
+        lifecycle=TaskLifecycle.SUCCEEDED,
+        task_kind=owner.task_kind,
+        input=SimpleNamespace(payload=payload),
     )
-    assert [one["symbols"] for one in told(began, None)] == [["ARES", "ZTS"]]
-    asked = []
-    assert told(ended + timedelta(hours=2), None, lambda: asked.append("names")) == []
-    assert asked == []
-
-    def being_stored():
-        raise ValueError("market_data_ops.universe_manifest_publish_pending")
-
-    (waits,) = told(began, ended, being_stored)
-    assert waits["message"] == "data.left_out.names_being_stored" and waits["symbols"] == []
-
-    def unreadable():
-        raise ValueError("another refusal")
-
-    with pytest.raises(ValueError, match="another refusal"):
-        told(began, ended, unreadable)
+    assert owner.left_out(older) == []

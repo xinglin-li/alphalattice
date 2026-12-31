@@ -4761,8 +4761,8 @@
   },
   "strategy watch": {
    "line": {
-    "en": "Says whether each strategy at work still does what its test showed, or since when it has fallen short.",
-    "zh": "说明每个在用策略的表现是否仍与检验时一致，或从何时开始不及预期。"
+    "en": "Shows how each running strategy compares with its history and when a warning was first raised.",
+    "zh": "比较运行中策略与其历史表现，并显示首次发出异常提示的日期。"
    },
    "en": [
     "Is my strategy still doing what its history promised?",

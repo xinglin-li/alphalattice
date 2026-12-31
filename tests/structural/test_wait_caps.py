@@ -107,6 +107,9 @@ def test_every_host_deadline_owner_has_its_wait_or_nonwait_reviewed() -> None:
             # Makes every waiter's one deadline (its --max-wait within the hour, or the hour); it
             # does not wait.
             "_deadline",
+            # Turns that deadline into the one timeout of a request that does a whole store's work
+            # (a backup, a storage clean-up), which `_exchange` spends; it does not wait.
+            "_work_wait",
             "_sleep_before_read",
             "_read_through_restarts",
             "_follow",

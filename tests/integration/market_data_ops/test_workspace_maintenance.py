@@ -47,6 +47,7 @@ from alphalattice.control.data_platform.readiness import (
     WorkspaceReadinessDecision,
     WorkspaceReadinessStatus,
 )
+from alphalattice.control.product_host.composition import portfolio_operations_plans
 from alphalattice.control.product_host.composition.portfolio_research_operations import (
     PortfolioResearchOperations,
 )
@@ -54,6 +55,7 @@ from alphalattice.control.product_host.composition.task_supervision import TaskS
 from alphalattice.control.product_host.data_preparation.application import (
     TASK_KIND as PREPARATION_TASK_KIND,
 )
+from alphalattice.control.product_host.data_preparation.left_out import left_out_by_update
 from alphalattice.control.product_host.maintenance import (
     MaintenanceBackgroundHost,
     MaintenanceWakeController,
@@ -1385,6 +1387,12 @@ def test_partial_sector_result_quarantines_missing_listing_and_activates_safe_su
     )
     assert disclosure["gateway_qualified"] is False  # Sector evidence is not raw-quality clearance.
     assert disclosure["quality_exclusion_count"] == 1
+    # The update whose step made this list active says that it may have left companies out.
+    made = SimpleNamespace(
+        manifest_revision=coordinator.manifest.revision_sha256, owner_task="the-update"
+    )
+    (told,) = left_out_by_update(market_data, [made], "the-update", manifest.revision_sha256)
+    assert told["done"] == "PERHAPS_LEFT_OUT" and told["symbols"] == []
     admission_scope = dict(
         candidate_revision=manifest.revision_sha256,
         result_revision=coordinator.manifest.revision_sha256,
@@ -3217,6 +3225,7 @@ def _follow(published: bool, chunk: bool = False, risk: bool = False) -> None:
         dispatcher=SimpleNamespace(status=status),
         preparation=SimpleNamespace(listings_loaded=lambda _task_id: loaded[-1]),
         experiments=SimpleNamespace(risk_returns=lambda _task_id: return_surface[0]),
+        workspace_session=SimpleNamespace(workspace=None),
     )
     host._strategy_returns_ready = MethodType(
         PortfolioResearchOperations._strategy_returns_ready, host
@@ -3259,6 +3268,7 @@ def _named_offer() -> None:
     host = SimpleNamespace(
         dispatcher=SimpleNamespace(status=lambda _task_id: running),
         experiments=SimpleNamespace(risk_returns=lambda _task_id: (Path("returns"), "sealed")),
+        workspace_session=SimpleNamespace(workspace=None),
     )
     host._strategy_returns_ready = MethodType(
         PortfolioResearchOperations._strategy_returns_ready, host
@@ -3409,10 +3419,14 @@ def _signal_after_timeout() -> None:
     ],
 )
 @pytest.mark.proves("execution.a_wait_ends_on_its_owners_event")
-def test_waits_end_on_their_owners_event_and_periodic_jobs_on_the_one_timer(case) -> None:
+def test_waits_end_on_their_owners_event_and_periodic_jobs_on_the_one_timer(
+    case, monkeypatch
+) -> None:
     """Each wait ends on its owner's event and each periodic job wakes at its due time once. An
     outside provider's retry keeps its named backoff: its owner's unit proof,
     tests/unit/market_data_ops/sources/test_providers.py::test_a_rate_limited_retry_waits_longer_each_time_up_to_its_cap."""
+    # How many companies a sector study needs is no part of when a wait ends.
+    monkeypatch.setattr(portfolio_operations_plans, "supports_sector_research", lambda _of: True)
     case()
 
 

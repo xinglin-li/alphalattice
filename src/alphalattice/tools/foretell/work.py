@@ -43,6 +43,16 @@ FEWEST: Final = 10
 METHOD: Final = "fading_swing_own_ends"
 """The way a range is worked out: `_range`. Another takes its place by the marks alone, so each
 range is kept with the name of the one that made it."""
+LUCK: Final = 2.0
+"""The errors past which the share of ranges that held differs from the chance aimed at."""
+RISEN: Final = 5
+"""The last sessions whose moves are set beside the swing before them."""
+GROWN: Final = 1.8
+"""How many times that swing they are from where on it is said to have risen."""
+LARGE: Final = 1.35
+"""How many times that swing the middle one of them is too, so that one jump is no rise: it leaves
+the range too wide, not too narrow. Of made-up prices whose swing never changed 1% are said to have
+risen, of those with fat tails 2%, and of those whose swing grew two and a half times 59%."""
 LATE: Final = 5
 """The sessions a thing with no close on its settling day has to find one."""
 SAID: Final = 5
@@ -287,6 +297,26 @@ def _marked(
     return told | {"state": "SETTLED", "came": round(came, 6), "held": held}
 
 
+def _off(share: float, count: int) -> bool:
+    """Whether the share of ranges that held is further from the chance aimed at than luck is."""
+    return abs(share - CHANCE) > LUCK * sqrt(CHANCE * (1.0 - CHANCE) / count)
+
+
+def _risen(one: Course) -> float | None:
+    """How many times the swing before them the returns of the last `RISEN` sessions are, where
+    that is a rise and each of these sessions has one."""
+    daily = one.daily()
+    if not np.isfinite(daily[-RISEN:]).all():
+        return None
+    came = np.log1p(daily[np.isfinite(daily)])[-USED:]
+    before, last = came[:-RISEN], came[-RISEN:]
+    start = float(np.var(before[:BEGIN], ddof=1))
+    past = np.square(before[BEGIN:])
+    swing = np.sqrt(exponential_average(past, start=start, decay=DEFAULT_EWMA_DECAY))[-1]
+    times = float(np.sqrt(np.mean(np.square(last))) / swing) if swing > 0 else 0.0
+    return times if times >= GROWN and np.median(np.abs(last)) >= LARGE * swing else None
+
+
 def _percent(value: float) -> str:
     return f"{100 * value:+.1f}%"
 
@@ -311,10 +341,18 @@ def _sentence(own: Sequence[Course], told: Sequence[Subject], say: Say) -> str:
                 "low_price": f"{figures['low_price'].value:,.2f}",
                 "high_price": f"{figures['high_price'].value:,.2f}",
             }
-        said = say("one_priced" if "low_price" in figures else "one", **words)
-        if (before := figures.get("held_before")) is not None:
-            count = before.count or 0
-            said = say("held", said=said, held=round(before.value * count), count=count)
+        key = "one_priced" if "low_price" in figures else "one"
+        before = figures.get("held_before")
+        count = 0 if before is None else before.count or 0
+        held = 0 if before is None else round(before.value * count)
+        if before is not None and _off(before.value, count):
+            said = say(f"{key}_off", **words, share=f"{before.value:.0%}", held=held, count=count)
+        else:
+            said = say(key, **words)
+            if before is not None:
+                said = say("held", said=said, held=held, count=count)
+        if (times := _risen(one)) is not None:
+            said = say("risen", said=said, times=f"{times:.1f}")
         parts.append(said)
     return say("end", said=reduce(lambda a, b: say("then", a=a, b=b), parts))
 

@@ -59,20 +59,6 @@
    "reason": "the workspace's own tables of them end; a restated name keeps the day it was known"
   },
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:d9f676a545c9f91bdf3341ac0a83761e25ed320b5d340a2da25666fb6fc62aa0",
-   "successor": "blake3:4c5b4cab48e12c58196d74eac390e94f37d207be700f2b9275d54bcc47e4dd8e",
-   "change": "A company's name and industry are read from the one shared record",
-   "reason": "the workspace's own tables of them end; a restated name keeps the day it was known"
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:7dfabe8c7a95d9f89da0dc5b76c660f7d06b0ed93d93b861794b06c7646ee6a3",
-   "successor": "blake3:9a72f756323394fb5d4004722e5ea0ff033ccb621cfcab531215edbf5b2daeb6",
-   "change": "A company's name and industry are read from the one shared record",
-   "reason": "the workspace's own tables of them end; a restated name keeps the day it was known"
-  },
-  {
    "role": "factor_research.review_decision_policy",
    "predecessor": "blake3:6e6a3cd41aa377f8faaf98a703be5a46a61e0f8717debfa154072aa3f41ef2dc",
    "successor": "blake3:36dfb4a8376718cc7face4348d8512ed107078da1de73902a22291754a82c1b5",
@@ -94,13 +80,6 @@
    "reason": "the workspace's own tables of them end; a restated name keeps the day it was known"
   },
   {
-   "role": "product_host.strategy_scoring",
-   "predecessor": "blake3:6e3e3ff2e2da4e02cf19df93a01c55efea349ae0b2c4070218199c1099e79348",
-   "successor": "blake3:a41de230006e2e11feef1fd3b8e6dc662034c4103135ff42f06b4e7b2d2fd25b",
-   "change": "A company's name and industry are read from the one shared record",
-   "reason": "the workspace's own tables of them end; a restated name keeps the day it was known"
-  },
-  {
    "role": "product_host.strategy_calibration",
    "predecessor": "blake3:3e6a8c1e629e59595c99a73d4ced6d57b45fd7e31e9bb8cfc1b7ec600a39215a",
    "successor": "blake3:02bb0f626b0400d3349e9579a4f4f6fdb6b977119fefe2c334f98bec9285dca8",
@@ -111,13 +90,6 @@
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:a5359dff482f8280ab81b3da6ec71230aa9a5ae43b201b81ad4ec19419ff5096",
    "successor": "blake3:746ea28daa2eabfff72e797dd5349ae01868580162ad4b8496e1a0152c2e32f9",
-   "change": "A company's name and industry are read from the one shared record",
-   "reason": "the workspace's own tables of them end; a restated name keeps the day it was known"
-  },
-  {
-   "role": "product_host.workspace_preparation",
-   "predecessor": "blake3:40e7b31b03dd6b3b9f033ba3c0ab02b893b6cc06272743ea6d89f40876457043",
-   "successor": "blake3:d455e2913a9ef8c9bdf357281e9d60e82291c130189184dc22e553e743f62c15",
    "change": "A company's name and industry are read from the one shared record",
    "reason": "the workspace's own tables of them end; a restated name keeps the day it was known"
   },

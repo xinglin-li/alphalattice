@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
+from html import escape
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Self, cast
@@ -1714,5 +1715,6 @@ def test_daily_publication_names_the_workbook_basis(supplied):
         assert value.workbook_coverage.published == expected.get(supplied, now)
         assert n.checkpoint.listing_labels[0] in value.workbook_coverage.missing
         notice = answer["workbook_terms_notice"]
-        assert set(notice) == {"en", "zh-CN"} and all(words in page for words in notice.values())
+        assert set(notice) == {"en", "zh-CN"}
+        assert all(escape(words) in page for words in notice.values())
         assert all(word in notice["en"] for word in ("single shares", "stamp duty"))

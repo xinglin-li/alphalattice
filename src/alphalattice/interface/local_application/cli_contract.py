@@ -2572,7 +2572,8 @@ def client_failure(
         refusal = refusal._replace(detail=str(worded("local_client.request_deadline_ambiguous")))
     if code == DELIVERY_LOST and not answered and document.get("operation") in STORE_WORK:
         read_of, words = STORE_WORK[str(document["operation"])]
-        refusal = ClientRefusal("NO_HOST", READ_WHAT_IS_DONE, str(worded(words)))
+        outcome: Outcome = "NO_ANSWER" if isinstance(cause, TimeoutError) else "NO_HOST"
+        refusal = ClientRefusal(outcome, READ_WHAT_IS_DONE, str(worded(words)))
         known["next_requests"] = {"read": {"operation": read_of}}
         known["guidance"] = "Read what is done before sending the command again."
     if member_retry:

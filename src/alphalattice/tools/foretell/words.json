@@ -32,8 +32,8 @@
     "zh": "涨跌方向不作预测。仅凭个股自身历史判断方向，日、周、月的正确率分别为 51%、50%、50%（当前名单 470 家公司、十年数据，不含已退出名单的公司）。"
   },
   "news": {
-    "en": "The range knows only its past prices. A report or another piece of news due before {settles} can carry it further.",
-    "zh": "区间只依据历史价格。{settles} 之前如有财报或其他重要消息，波动可能更大。"
+    "en": "The range knows only its past prices. A report or another piece of news due before {settles} can carry it further: on made-up prices that a report moved by 8%, ranges for the week it fell in held 30% of the time, not 80%.",
+    "zh": "区间只依据历史价格。{settles} 之前如有财报或其他重要消息，波动可能更大：在财报使股价变动约 8% 的模拟行情上，财报当周的区间只有 30% 命中，而不是 80%。"
   },
   "also": {
     "en": "{a}, {b}",
@@ -54,5 +54,18 @@
   "todays_list": {
     "en": "A Sector here is made of the companies on today's list; those that have left it are missing.",
     "zh": "行业由当前名单中的公司组成，不含已退出名单的公司。"
+  },
+  "one_off": {
+    "en": "{title}, by the close of {settles}: a return from the close of {day} between {low} and {high}, a range that has held {share} of the time and not the 80% it aims at ({held} of {count} looking back)",
+    "zh": "{title}截至 {settles} 收盘：较 {day} 收盘变动 {low} 至 {high}。这类区间的回看命中率是 {share}，不是设定的 80%（此前 {count} 段互不重叠的同长区间中落入 {held} 次）"
+  },
+  "one_priced_off": {
+    "en": "{title}, by the close of {settles}: between ${low_price} and ${high_price}, {low} to {high} from the close of {day}, a range that has held {share} of the time and not the 80% it aims at ({held} of {count} looking back)",
+    "zh": "{title}截至 {settles} 收盘：{low_price} 至 {high_price} 美元，较 {day} 收盘变动 {low} 至 {high}。这类区间的回看命中率是 {share}，不是设定的 80%（此前 {count} 段互不重叠的同长区间中落入 {held} 次）"
+  },
+  "risen": {
+    "en": "{said}. Its last 5 sessions moved {times} times as much as those before, and the range takes in such a rise slowly: on made-up prices whose moves had just grown two and a half times, such ranges held 56% of the time",
+    "zh": "{said}。最近 5 个交易日的波动是此前的 {times} 倍，而区间要过一段时间才能反映这种变化：在波动刚扩大到两倍半的模拟行情上，这类区间只有 56% 命中",
+    "never_one": "It is said from 1.8 times up."
   }
 }

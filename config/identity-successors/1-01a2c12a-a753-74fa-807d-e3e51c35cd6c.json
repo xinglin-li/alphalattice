@@ -10,23 +10,9 @@
    "reason": "The market rule selects the clearing calendar, and the American development replay was equal."
   },
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:00b4e98e4f61fafc0ef09e8374c867fe802ec3f1e353e5017b89e106ecc4b784",
-   "successor": "blake3:f6cb2bb4779793e4d20a96382e2930df39db884882a6fc1189d2a2cbad7aae6f",
-   "change": "The market declaration selects when sale proceeds settle.",
-   "reason": "The market rule selects the clearing calendar, and the American development replay was equal."
-  },
-  {
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:31c6ba00ab6f45a7a0282b6355aaab7401cb891ce54c3cf64be281cdca82c2fa",
    "successor": "blake3:63280d80db9de8179d6401cc95656c8b841a55ca53049a73443d5ecce0d5afda",
-   "change": "The market declaration selects when sale proceeds settle.",
-   "reason": "The market rule selects the clearing calendar, and the American development replay was equal."
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:cdbbdebd238714c98d042638d543cd1e43487d9d144ba8620747c9e437bafa18",
-   "successor": "blake3:d98345da85f3794e21c8799860a5e0c0102e275e9e627b4b73a505663efcd6ce",
    "change": "The market declaration selects when sale proceeds settle.",
    "reason": "The market rule selects the clearing calendar, and the American development replay was equal."
   }

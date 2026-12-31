@@ -21,11 +21,10 @@ const LiveWatch = (() => {
 
   /* ---- what is said of one ---- */
   const why = (reason) => explainCode(reason.failure_code) || t('workbench.page.read_failed_why');
-  const since = (v) => say('below', {day: v.below_since.slice(5)});
   /* Its state in a word: the one below its history alone has a colour. The state is told by the run of its days, and the range by
    * its whole excess, so the two are never said to be one. */
   const STATES = {
-    USUAL: () => Board.state('seen', say('usual')), [BELOW]: (v) => Board.state('watch', since(v)),
+    USUAL: () => Board.state('seen', say('usual')), [BELOW]: (v) => Board.state('watch', say('below', {day: v.alarm.spoke_on})),
     TOO_FEW_DAYS: (v) => Board.state('short', say('few', {needed: count(v.days.needed)})), NOT_READABLE: (v) => Board.state('lost', why(v.reason)),
   };
   const SHORT = new Set(['TOO_FEW_DAYS', 'NOT_READABLE']); // what has no days to draw against its history
@@ -90,7 +89,9 @@ const LiveWatch = (() => {
     const under = {name: say('fall_since'), unit: `${say('fall_since')} \u00b7 ${say('fall_note')}`, values: course.map((one) => one.fall), mark: {value: fall.deepest_of_history, name: say('deepest_is', {value: share(fall.deepest_of_history)})}};
     const usual = {name: say('range_word'), low: course.map((one) => one.usual.low), high: course.map((one) => one.usual.high)};
     const beside = html`<span class="plot-beside">${Chart.ground(usual.name, say('range_what'))}<span>${against(v)}</span>${rest ? html`<span>${rest}</span>` : ''}</span>`;
-    return Board.card('since', {name, ic: 'rise', tools, value: share(came.excess), note: v.below_since ? STATES[v.state](v) : say('usual_days', {n: count(days.counted)})}, Chart.lines(`watch:${x.key}`, {days: course.map((one) => one.day), lines: [{kind: 'ours', name: say('excess'), values: course.map((one) => one.excess)}], draws: 'level', words: Chart.parts, label: name, ended: false, usual, since: at >= 0 ? {at, name: say('from', {day: v.below_since.slice(5)})} : null, under, beside}));
+    const chart = Chart.lines(`watch:${x.key}`, {days: course.map((one) => one.day), lines: [{kind: 'ours', name: say('excess'), values: course.map((one) => one.excess)}], draws: 'level', words: Chart.parts, label: name, ended: false, usual, since: at >= 0 ? {at, name: say('from', {day: v.below_since.slice(5)})} : null, under, beside});
+    const warning = v.state === BELOW ? [say('estimated_start', {day: v.below_since}), v.warning?.recent_range && say('recent_in_range'), say('warning_evidence'), say('estimate_evidence')].filter(Boolean) : [];
+    return Board.card('since', {name, ic: 'rise', tools, value: share(came.excess), note: v.state === BELOW ? STATES[v.state](v) : say('usual_days', {n: count(days.counted)})}, html`${warning.map((text) => html`<p class="page-said">${text}</p>`)}${chart}`);
   }
 
   /* What stands beside that card among the facts, where no list says it: its days, unless the card does, and its last month in its range. */

@@ -24,20 +24,6 @@
    "reason": "A company's sector and name come from the shared record, and no file of a map is written any more"
   },
   {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:834a587d631087645dd6904f4b2e6fb3cc0a1349d02b8eb86cdd17a9b3ab8470",
-   "successor": "blake3:652f7b291b281fffd7b334c5c2e33f3fd182dfc9da64f2a3ad259ac2fd229e0d",
-   "change": "A sector map is worked out from what a list took",
-   "reason": "A company's sector and name come from the shared record, and no file of a map is written any more"
-  },
-  {
-   "role": "product_host.workspace_preparation",
-   "predecessor": "blake3:3124584c96ded4fbff558b42c1f6f1da5649d7f2975dc6aa852feb5e57b770f3",
-   "successor": "blake3:fdb4824688c4c263cd77019c43b21552a41a499a679d63d73a7873513dafd4c8",
-   "change": "A sector map is worked out from what a list took",
-   "reason": "A company's sector and name come from the shared record, and no file of a map is written any more"
-  },
-  {
    "role": "sector_research.development_execution",
    "predecessor": "blake3:0e143949afe8deefabaa16b2730f104cffcd30bc323ecac64082f636340df920",
    "successor": "blake3:931e1ff85ad88b72e8add9fcf75ed0ff51ab4d8e46b3ccce479c56f0b5d2d2a6",

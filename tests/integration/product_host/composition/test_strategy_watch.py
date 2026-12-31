@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition import (
     strategy_watch,
 )
 from alphalattice.control.product_host.verdicts import index_days
+from alphalattice.interface.local_application.cli_contract import ANSWER_LANGUAGE, worded
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     PortfolioDecisionCheckpoint,
 )
@@ -158,6 +159,50 @@ def test_only_the_forward_days_count_and_every_other_is_said(desk: Desk) -> None
         if day["day"] not in {day_of(at) for at in (6, 11, 12)}
     ]
     assert "course" not in desk.one() and desk.one()["state"] == "USUAL"
+
+
+@pytest.mark.proves("product_host.a_strategy_at_work_is_read_by_the_page_and_the_agent_alike")
+def test_warning_tells_its_raised_day_estimated_start_and_recent_range(desk: Desk) -> None:
+    """After a bad month the range can recover while the original warning is still active."""
+    desk.days = [
+        forward(
+            i, -0.02 if 18 <= i < 39 else 0.0005, status="NO_REVIEW" if i in {52, 57} else "FORWARD"
+        )
+        for i in range(65)
+    ]
+    during = desk.days
+    desk.days = during[:39]
+    shortfall = desk.one("trend")
+    desk.days = during
+    answer = desk.ask("trend")
+    (said,) = answer["strategies"]
+
+    assert said["state"] == shortfall["state"] == "BELOW_ITS_HISTORY"
+    raised = said["alarm"]["spoke_on"]
+    assert raised == shortfall["alarm"]["spoke_on"] and raised != said["below_since"]
+    assert shortfall["warning"].get("recent_range") is None
+    assert said["last_month"]["days"] == 21
+    assert (said["last_month"]["from"], said["days"]["last"]) == (day_of(43), day_of(65))
+    start = said["below_since"]
+    assert said["warning"] == {
+        "raised": worded("workbench.page.watch_below", slots={"day": raised}),
+        "estimated_start": worded("workbench.page.watch_estimated_start", slots={"day": start}),
+        "recent_range": worded("workbench.page.watch_recent_in_range"),
+    }
+    assert answer["in_words"] == [
+        worded("workbench.page.watch_warning_evidence"),
+        worded("workbench.page.watch_estimate_evidence"),
+    ]
+
+    token = ANSWER_LANGUAGE.set("zh")
+    try:
+        chinese = desk.one()
+        assert chinese["warning"]["raised"] == worded(
+            "workbench.page.watch_below", slots={"day": raised}
+        )
+        assert chinese["warning"]["recent_range"] == worded("workbench.page.watch_recent_in_range")
+    finally:
+        ANSWER_LANGUAGE.reset(token)
 
 
 @pytest.mark.proves("product_host.a_strategy_at_work_is_read_by_the_page_and_the_agent_alike")

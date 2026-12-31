@@ -66,20 +66,6 @@
    "reason": "an old workspace's folders move in the upgrade; no reader looks through a folder"
   },
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:5402f666b60cff62b81bc7692d024902216572c250b305da7721eb879c7e6506",
-   "successor": "blake3:d9f676a545c9f91bdf3341ac0a83761e25ed320b5d340a2da25666fb6fc62aa0",
-   "change": "What proves a Panel is one body on the record, found by its name",
-   "reason": "an old workspace's folders move in the upgrade; no reader looks through a folder"
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:3a5ff8251406dac568a7e69ef1af579ceb414214b13df03baf3e74ec4d8a4dc1",
-   "successor": "blake3:7dfabe8c7a95d9f89da0dc5b76c660f7d06b0ed93d93b861794b06c7646ee6a3",
-   "change": "What proves a Panel is one body on the record, found by its name",
-   "reason": "an old workspace's folders move in the upgrade; no reader looks through a folder"
-  },
-  {
    "role": "alpha_research.campaign_decision_policy",
    "predecessor": "blake3:ffff41ba2abc13d6fa49004c804e9e0c2305da7f87907c78ceb928a78894f1ca",
    "successor": "blake3:22c7ac7da9122584a33438c7df1dbd0ca87f6b661ae30811ec83ee243b8aa6b9",
@@ -94,13 +80,6 @@
    "reason": "an old workspace's folders move in the upgrade; no reader looks through a folder"
   },
   {
-   "role": "product_host.strategy_scoring",
-   "predecessor": "blake3:1602c11da18cbab9c63e27268ca453a208cbfdc0fa730de582583e3d1141019f",
-   "successor": "blake3:6e3e3ff2e2da4e02cf19df93a01c55efea349ae0b2c4070218199c1099e79348",
-   "change": "What proves a Panel is one body on the record, found by its name",
-   "reason": "an old workspace's folders move in the upgrade; no reader looks through a folder"
-  },
-  {
    "role": "product_host.strategy_calibration",
    "predecessor": "blake3:d4db87001af2606c6fe2ea80dd4d0ee3c171c08a0383fe90865e4ebced37c379",
    "successor": "blake3:3e6a8c1e629e59595c99a73d4ced6d57b45fd7e31e9bb8cfc1b7ec600a39215a",
@@ -111,13 +90,6 @@
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:987100dd16cceb0acd38c547d022e734fbd626e707eea634d5abcfc15023011f",
    "successor": "blake3:a5359dff482f8280ab81b3da6ec71230aa9a5ae43b201b81ad4ec19419ff5096",
-   "change": "What proves a Panel is one body on the record, found by its name",
-   "reason": "an old workspace's folders move in the upgrade; no reader looks through a folder"
-  },
-  {
-   "role": "product_host.workspace_preparation",
-   "predecessor": "blake3:e5c0905c4e6f2086d56efb3afad7142e019294aea3a436a35d6a1177ed28c77f",
-   "successor": "blake3:40e7b31b03dd6b3b9f033ba3c0ab02b893b6cc06272743ea6d89f40876457043",
    "change": "What proves a Panel is one body on the record, found by its name",
    "reason": "an old workspace's folders move in the upgrade; no reader looks through a folder"
   },

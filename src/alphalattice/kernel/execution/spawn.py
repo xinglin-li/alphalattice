@@ -383,9 +383,17 @@ class is; the processes a worker starts inherit it."""
 
 
 def lower_worker_priority() -> None:
-    """Keep a worker, or the Host, below the person's foreground processes, from its start: on
-    Windows the below-normal class, elsewhere `WORKER_NICENESS`; what it starts inherits either.
-    Linux keeps a niceness per thread, so every thread already running is lowered too."""
+    """Keep a worker, or the Host, below the person's foreground processes, from its start. An app's
+    sandbox may refuse it: it is a courtesy, so the work starts all the same, at the priority it
+    was given."""
+    with suppress(PermissionError):
+        _lower_priority()
+
+
+def _lower_priority() -> None:
+    """On Windows the below-normal class, elsewhere `WORKER_NICENESS`; what the process starts
+    inherits either. Linux keeps a niceness per thread, so every thread already running is lowered
+    too."""
     if sys.platform == "win32":
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.GetCurrentProcess.restype = wintypes.HANDLE

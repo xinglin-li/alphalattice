@@ -66,20 +66,6 @@
    "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
   },
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:c53a3b4919a383a47221d3e10d7fd310b3a8a839de38571f0219c2a7aac959ee",
-   "successor": "blake3:69a0b27a778a0a2f4eb19201434c54582909852b48ead234dc9658fc38748a40",
-   "change": "a strategy on a Hong Kong list",
-   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:652f7b291b281fffd7b334c5c2e33f3fd182dfc9da64f2a3ad259ac2fd229e0d",
-   "successor": "blake3:6001e8b1e478f67202f727f2856f9ba1c814426accd1f3160f7cb8870efc4ecd",
-   "change": "a strategy on a Hong Kong list",
-   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
-  },
-  {
    "role": "factor_research.review_decision_policy",
    "predecessor": "blake3:8ea17a9e870a38defe504be8f3799d00d143d4372661e95436e8a4254446cb1e",
    "successor": "blake3:5045d9da46998039cbdd7774e227889280badffa4875f4c46535561e85152aff",
@@ -101,13 +87,6 @@
    "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
   },
   {
-   "role": "product_host.strategy_scoring",
-   "predecessor": "blake3:73f5685c810b9358a0a24934ade427d48a65cefb4e7b1dc3b71fd7b2c24c8e22",
-   "successor": "blake3:e219a938cc1e62f3acd5d2935c5939a1980d74c89d5a6dd405f9ba0bb589a7f7",
-   "change": "a strategy on a Hong Kong list",
-   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
-  },
-  {
    "role": "product_host.strategy_calibration",
    "predecessor": "blake3:9907fcaebb7a61c6e194ae16a10dc89946808b3eb4eb2e8be261aa2a4717aa62",
    "successor": "blake3:c37b8949988fef4724dfab6db1ee76a6c022a73e5a95ee9a45fdd238b8dbf409",
@@ -118,13 +97,6 @@
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:e1420266f0475bba31d5954fdd24fe5796109dc36bfbf2d61ad4585fcd548f10",
    "successor": "blake3:bd2446bd33ab54fadf05efc67c6975d7bc484411b3aeb1fdcf31994f00f0e700",
-   "change": "a strategy on a Hong Kong list",
-   "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
-  },
-  {
-   "role": "product_host.workspace_preparation",
-   "predecessor": "blake3:fdb4824688c4c263cd77019c43b21552a41a499a679d63d73a7873513dafd4c8",
-   "successor": "blake3:075be19bf51a24ef928a94c17789f148fdd7782d26e6fff2c9c51428cdb549c0",
    "change": "a strategy on a Hong Kong list",
    "reason": "a strategy is judged and held on a Hong Kong list a person names, in its own currency, lots, costs and calendar"
   },

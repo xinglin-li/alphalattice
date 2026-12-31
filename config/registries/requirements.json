@@ -7919,7 +7919,7 @@
           "growth"
         ],
         "why": "Kept adjusted prices were joined to later ones without a scale through three releases, because no test had a dividend, a correction or a split between the two reads (issue 1230-T1-9).",
-        "decided": "2026-12-30: approved test scope of about 200 lines against 50 of source; one integration case over a table, one unit case of the rule, one of the standing question; seven of nine cases were red on 085cda958"
+        "decided": "2026-12-30: granted: about 200 lines against 50 of source; one integration case over a table, one unit case of the rule, one of the standing question; seven of nine cases were red on 085cda958"
       }
     },
     "market_data_ops.a_kept_series_is_scaled_by_the_dividends_since": {
@@ -7932,7 +7932,7 @@
           "growth"
         ],
         "why": "Kept adjusted prices were joined to later ones without a scale through three releases, because no test had a dividend, a correction or a split between the two reads (issue 1230-T1-9).",
-        "decided": "2026-12-30: approved test scope of about 200 lines against 50 of source; one integration case over a table, one unit case of the rule, one of the standing question; seven of nine cases were red on 085cda958"
+        "decided": "2026-12-30: granted: about 200 lines against 50 of source; one integration case over a table, one unit case of the rule, one of the standing question; seven of nine cases were red on 085cda958"
       }
     },
     "market_data_ops.a_late_split_through_the_wire_continues_the_issued_prefix": {
@@ -8072,7 +8072,7 @@
           "growth"
         ],
         "why": "Kept adjusted prices were joined to later ones without a scale through three releases, because no test had a dividend, a correction or a split between the two reads (issue 1230-T1-9).",
-        "decided": "2026-12-30: approved test scope of about 200 lines against 50 of source; one integration case over a table, one unit case of the rule, one of the standing question; seven of nine cases were red on 085cda958"
+        "decided": "2026-12-30: granted: about 200 lines against 50 of source; one integration case over a table, one unit case of the rule, one of the standing question; seven of nine cases were red on 085cda958"
       }
     },
     "market_data_ops.a_rate_limited_retry_backs_off": {

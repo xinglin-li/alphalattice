@@ -36,6 +36,7 @@ from alphalattice.control.data_platform.maintenance.contracts import (
     ListingMarketDataChange,
     MaintenanceStatus,
     MaintenanceTrigger,
+    WorkingManifestBind,
     WorkspaceDataChange,
     WorkspaceDataUpdateBinding,
     WorkspaceDataUpdatePlan,
@@ -80,6 +81,7 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.task_kinds import admission_waits_for
 from alphalattice.control.product_host.composition.workspace import WorkspaceRuntime
+from alphalattice.control.product_host.data_preparation.left_out import left_out_by_update
 from alphalattice.control.product_host.storage.backup import (
     defer_automatic_backup,
     settle_automatic_backup,
@@ -1952,7 +1954,8 @@ class WorkspaceDataUpdateApplication:
         if task is not None and plan is not None:
             # The selected Task's own work as its owners' read-only facts, no verdict: its cycle,
             # the runner's listing units and its Feature and market-data steps' progress.
-            result["cycle"] = self._cycle_readback(plan, membership_events)
+            binds = self._binds(plan)
+            result["cycle"] = self._cycle_readback(plan, membership_events, binds)
             result["maintenance"] = self._maintenance_readback(plan)
             # This selected update's saved formation disposition, not a later
             # Panel or today's membership. Keep it visible if Feature's coverage
@@ -1966,6 +1969,8 @@ class WorkspaceDataUpdateApplication:
                 )
             ]
             result["work_progress"] = self.telemetry.work_progress(task)
+            if left_out := self.left_out(task, binds):
+                result["left_out"] = left_out
             # What its stopped step saw beside the code, as Task Control keeps it.
             cause = next(
                 (
@@ -1978,6 +1983,33 @@ class WorkspaceDataUpdateApplication:
             if cause is not None:
                 result["failure_cause"] = cause.model_dump(mode="json")
         return result
+
+    def left_out(
+        self, task: TaskRecord, binds: Sequence[WorkingManifestBind] | None = None
+    ) -> list[dict[str, Any]]:
+        """That this update may have left companies out, in the words an answer says it with; never
+        of a cancelled one, whose list is taken back.
+
+        Args:
+            task: The update.
+            binds: The lists its own cycle made active, where the reader holds them. They are read
+                here otherwise; nothing is said of a plan that this version cannot open.
+        """
+        if task.lifecycle is TaskLifecycle.CANCELLED:
+            return []
+        if binds is None:
+            try:
+                plan = self._plan_of(task, require_current=False)
+            except (KeyError, ValueError):
+                return []
+            binds = self._binds(plan)
+        said: list[dict[str, Any]] = left_out_by_update(
+            MarketDataRepository(self.session.workspace),
+            binds,
+            str(task.task_id),
+            task.input.payload["plan"]["before"]["manifest_revision"],
+        )
+        return said
 
     def _latest_task(self) -> TaskRecord | None:
         """The newest update Task admitted here."""
@@ -2079,9 +2111,13 @@ class WorkspaceDataUpdateApplication:
         return len(restated - added)
 
     def _cycle_readback(
-        self, plan: WorkspaceDataUpdatePlan, events: tuple[MembershipEvent, ...] | None
+        self,
+        plan: WorkspaceDataUpdatePlan,
+        events: tuple[MembershipEvent, ...] | None,
+        binds: Sequence[WorkingManifestBind],
     ) -> dict[str, object] | None:
-        """The maintenance cycle admitted for this plan's request, or None before it exists."""
+        """The maintenance cycle admitted for this plan's request, or None before it exists; `binds`
+        are the lists it made active."""
         try:
             cycle = self._cycle(plan)
         except ValueError:
@@ -2093,9 +2129,7 @@ class WorkspaceDataUpdateApplication:
             # Feature qualification can journal a revision already bound for candidate
             # preparation. The journal is the acceptance authority and its revision
             # must belong to this cycle.
-            revisions = {
-                item.manifest_revision for item in self._registry().working_binds(cycle.cycle_id)
-            }
+            revisions = {item.manifest_revision for item in binds}
             revision = cycle.request.membership_revision
             if (
                 plan.change is not None
@@ -2766,6 +2800,14 @@ class WorkspaceDataUpdateApplication:
         execution = self.changes.execution(plan) if plan.change is not None else None
         request = plan.request if execution is None else execution.request
         return str(canonical_hash(["workspace-maintenance", request.request_hash]))
+
+    def _binds(self, plan: WorkspaceDataUpdatePlan) -> Sequence[WorkingManifestBind]:
+        """The lists that this plan's own cycle made active; none where nothing names its cycle."""
+        try:
+            cycle = self._cycle_id(plan)
+        except ValueError:
+            return ()
+        return cast(Sequence[WorkingManifestBind], self._registry().working_binds(cycle))
 
     def _cycle(self, plan: WorkspaceDataUpdatePlan):  # type: ignore[no-untyped-def]
         return self._registry().cycle(self._cycle_id(plan))

@@ -10,13 +10,6 @@
    "reason": "No result moves: a study that was admitted before is worked out alike, and one refused before had none. The development replay read ALL EQUAL."
   },
   {
-   "role": "product_host.conditional_decision_advancement",
-   "predecessor": "blake3:57fc175cbd13feeca2ed318875dd1bfe39ea422dff2312cb51fb0b3f689b4634",
-   "successor": "blake3:c53a3b4919a383a47221d3e10d7fd310b3a8a839de38571f0219c2a7aac959ee",
-   "change": "A list of any length may run a catalog policy: the exit rank is compared only for the tranche book, which alone has one",
-   "reason": "No result moves: a study that was admitted before is worked out alike, and one refused before had none. The development replay read ALL EQUAL."
-  },
-  {
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:a221cad7bdc9244355585efcc285f1f6f7ea1ecd50224977a66906cc7444748f",
    "successor": "blake3:e1420266f0475bba31d5954fdd24fe5796109dc36bfbf2d61ad4585fcd548f10",
@@ -27,13 +20,6 @@
    "role": "product_host.research_strategy_preparation",
    "predecessor": "blake3:de15eae31595edce926a600751654907c356e67d10c28ad8da760559fa1d99b2",
    "successor": "blake3:8377c24b767258a2991f7363f8b8405b84b8e03da3a52028d75f693c1ce2e776",
-   "change": "A list of any length may run a catalog policy: the exit rank is compared only for the tranche book, which alone has one",
-   "reason": "No result moves: a study that was admitted before is worked out alike, and one refused before had none. The development replay read ALL EQUAL."
-  },
-  {
-   "role": "product_host.strategy_file_daily",
-   "predecessor": "blake3:8626fa9e4a861488e585a9c94e904da7d8baf1b02ce3657f457018401fb57b17",
-   "successor": "blake3:834a587d631087645dd6904f4b2e6fb3cc0a1349d02b8eb86cdd17a9b3ab8470",
    "change": "A list of any length may run a catalog policy: the exit rank is compared only for the tranche book, which alone has one",
    "reason": "No result moves: a study that was admitted before is worked out alike, and one refused before had none. The development replay read ALL EQUAL."
   },

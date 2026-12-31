@@ -1041,7 +1041,7 @@ def host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     workspace.mkdir()
     monkeypatch.setattr(agent_tables, "free_floor_shortfall", lambda _root: 0)
     days = (strategies.DAYS[0], strategies.LAST)
-    monkeypatch.setattr(kept_tables, "sessions_held", lambda _: days)  # it has no prices
+    monkeypatch.setattr(kept_tables, "sessions_held", lambda _, **__: days)  # it has no prices
     with ExitStack() as stack:
         stack.enter_context(_host(workspace, tmp_path / "data"))
         yield SimpleNamespace(

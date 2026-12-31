@@ -353,10 +353,8 @@ def failure_with_hosts(
     if (
         code == DELIVERY_LOST
         and isinstance(cause, TimeoutError)
-        and (
-            (own_words := refusal.next_action in {RESEND_KEYED, READ_WHAT_IS_DONE})
-            or "next_requests" in facts
-        )
+        and refusal.next_action != READ_WHAT_IS_DONE  # its wait is spent: nothing more is asked
+        and ((keyed := refusal.next_action == RESEND_KEYED) or "next_requests" in facts)
     ):
         contact = connect_current_host(workspace, LATE_HOST_PROBE_SECONDS, mode="late")
         if contact.status == "SERVING" or contact.failure_code == CONTACT_TIMEOUT:
@@ -365,6 +363,6 @@ def failure_with_hosts(
                 if contact.status == "SERVING"
                 else "local_client.host_check_silent"
             )
-            detail = refusal.detail if own_words else str(worded(words))
+            detail = refusal.detail if keyed else str(worded(words))
             refusal = ClientRefusal("NO_ANSWER", refusal.next_action, detail)
     return refusal, facts

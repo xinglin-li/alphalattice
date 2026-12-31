@@ -138,7 +138,7 @@ run('workbench_today',async()=>{
   });
   await check('a strategy below its history is worth a look before anything else, and opens on its own page; one in line, or not read, says nothing',async()=>{
     const r=reader({work:[BELOW]}),markup=await r.open(),card=partOf(markup,'agent').replace(/^[^]*?<\/figure>/,'');
-    assert.equal(words(card),'2 worth attention Trend Rebound Below its history since 12-17 Daily update 1 on watch '+AGE);
+    assert.equal(words(card),'2 worth attention Trend Rebound Warning first raised on 2026-12-18 Daily update 1 on watch '+AGE);
     const to=new URLSearchParams(markupNodes(card).find(n=>n.tag==='a').attrs.href.slice(1));assert.deepEqual([to.get('page'),to.get('strategy')],['strategies',BOOK]);
     for(const work of [[IN_LINE],Error('fixture.unreadable: Not read.')]){const other=words(partOf(await reader({work}).open(),'agent'));assert.ok(other.includes('1 worth attention')&&!other.includes('history'),other);}
   });
