@@ -24,14 +24,14 @@ description: 用价格和成交量写一个公式，检验它能否预测之后�
 
 ## 检验和启用 {#test}
 
-1. **核对。** 用另一套计算重新算一遍，并确认拆股和分红不会改变结果。
+1. **核对。** 采用独立方法复算公式。使用拆股调整后的输入时，还会检验股份换算基准改变后因子值是否保持一致。
 2. **检验。** 看数值高的股票之后是否表现更好，见[检验因子，训练模型](../research/factors.md)。
 3. **启用。** 只有你能决定。启用后，每天更新时会计算这个因子。
 
 ## 适用范围 {#limits}
 
 - 只使用价格和成交量，不使用财务数据。
-- 直接使用股价的公式会被拒绝，因为拆股会改变股价。请改用比值或收益率。
+- 使用拆股调整后的价格时，请采用比率或收益率。如按各交易日当时的股份基准重建数据，公式可使用价格水平。
 - 检验因子需要包含标普 500 的工作区。只有纳斯达克 100 时，可以把想法[写成策略](strategy.md)检验。
 
-公式的完整写法见[编写公式因子](https://alphalattice.dev/docs/zh/guide/handbook/formula-factors.md)。需要写代码的因子，见[编写插件](https://alphalattice.dev/docs/zh/guide/handbook/plugins.md)。
+价格口径、试验比较及每日启用条件见[编写并检验公式因子](https://alphalattice.dev/docs/zh/guide/handbook/formula-factors.md)。需要写代码的因子，见[编写插件](https://alphalattice.dev/docs/zh/guide/handbook/plugins.md)。

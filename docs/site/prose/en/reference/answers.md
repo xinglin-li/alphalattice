@@ -90,4 +90,4 @@ alphalattice search docs "asked_names.source_busy"
 
 `--output` saves the whole of `data` to a file. `--view full` prints the whole answer, and `--section` reads the named parts alone.
 
-The form of a refusal over HTTP and how to follow a long Task are under [Use the CLI](https://alphalattice.dev/docs/guide/handbook/cli.md).
+For the terminal workflow, see [What should I do if a command stops?](https://alphalattice.dev/docs/guide/handbook/cli/#answers-and-refusals).

@@ -42,4 +42,4 @@ A script cannot call a command that starts a task, changes the workspace or need
 - One run can call AlphaLattice up to 1,000 times.
 - A script prints results without a verdict. For one, [test a signal](signal.md) or [test a strategy](strategy.md).
 
-The functions and their options are in [Research flows](https://alphalattice.dev/docs/guide/handbook/research-flows.md).
+For commands and options, see the [command reference](https://alphalattice.dev/docs/guide/handbook/commands/).

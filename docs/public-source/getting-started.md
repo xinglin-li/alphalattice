@@ -73,12 +73,12 @@ then works out every trading day that was missed, in order.
 
 Positions that are ready before the market opens for them are in time. Later ones are kept and marked as
 not in time, and do not count when AlphaLattice says
-[how the strategy has done since it began](cli.md#see-whether-it-still-does-as-its-history-did).
+[how the strategy has done since it began](https://alphalattice.dev/docs/positions/own-strategy/#watch).
 
 A first use holds its own committee. A later day gives the portfolio manager's view instead; ask for a
 committee on one day, or on every day, whenever you like.
 
-Ask the agent to stop the book or to run [another strategy in its place](cli.md#put-another-strategy-to-work).
+Ask the agent to stop the book or to run [another strategy in its place](https://alphalattice.dev/docs/positions/own-strategy/).
 **Daily update** in Settings turns the automatic updates off. **Stop** in the Workbench ends a goal; a
 running Task is canceled separately.
 

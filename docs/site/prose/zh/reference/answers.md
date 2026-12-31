@@ -90,4 +90,4 @@ alphalattice search docs "asked_names.source_busy"
 
 `--output` 把 `data` 的完整内容保存为文件。`--view full` 直接显示完整回答，`--section` 只读取指定部分。
 
-HTTP 接口的拒绝格式和长时间任务的跟踪方法，见[使用命令行](https://alphalattice.dev/docs/zh/guide/handbook/cli.md)。
+终端操作方式见[命令中止后如何处理](https://alphalattice.dev/docs/zh/guide/handbook/cli/#answers-and-refusals)。

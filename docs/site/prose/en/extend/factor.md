@@ -24,14 +24,14 @@ A formula looks back at most 276 trading days, about a year.
 
 ## Test it and use it {#test}
 
-1. **Check.** It is worked out a second time by other code, and splits and dividends must not change it.
+1. **Check.** A separate calculation checks the formula. For split-adjusted inputs it also checks that changes to the share basis leave the result unchanged.
 2. **Test.** Do the stocks with high values go on to do better? See [Test factors, train a model](../research/factors.md).
 3. **Use.** Only you can decide this. From then on, the daily update works the factor out as well.
 
 ## Limits {#limits}
 
 - It uses prices and volume, not company figures.
-- A formula of the share price itself is refused, since a split changes the price. Use a ratio or a return.
+- For split-adjusted prices, use a ratio or return. A formula can use a price level with inputs reconstructed on the share basis of each session.
 - Testing a factor takes a workspace with the S&P 500. With the Nasdaq-100 alone, [write the idea as a strategy](strategy.md) and test that.
 
-The whole language is under [Author a formula factor](https://alphalattice.dev/docs/guide/handbook/formula-factors.md). For a factor that needs code, see [Write a plugin](https://alphalattice.dev/docs/guide/handbook/plugins.md).
+For price conventions, trial comparisons and requirements for daily use, see [Write and test a formula factor](https://alphalattice.dev/docs/guide/handbook/formula-factors.md). For a factor that needs code, see [Write a plugin](https://alphalattice.dev/docs/guide/handbook/plugins.md).

@@ -130,146 +130,6 @@
     "admission": 1
    }
   },
-  "docs/public-source/cli.md": {
-   "code": {
-    "alphalattice research-update plan --package <pac #b07ed389": 1
-   },
-   "inside": {
-    "admission": 2,
-    "checkpoint": 12,
-    "envelope": 5,
-    "hash": 2,
-    "manifest": 1,
-    "receipt": 4,
-    "snapshot": 2
-   },
-   "name": {
-    "agent_bundle": 1,
-    "analyst_packs": 2,
-    "analyst_reads": 2,
-    "answer_settled": 1,
-    "as_of_close_at": 1,
-    "as_of_session": 1,
-    "ask_now": 3,
-    "below_since": 1,
-    "binding_changed": 1,
-    "bundle_submit": 2,
-    "caller_step_owed": 1,
-    "codex_thread_not_found": 1,
-    "codex_unreachable": 1,
-    "committee_daily": 1,
-    "committee_submit": 2,
-    "cro_bundle": 2,
-    "current_stage": 1,
-    "daily_update": 1,
-    "daily_updates": 1,
-    "data_ask": 1,
-    "data_issue_grant_hash": 1,
-    "data_layer": 1,
-    "date_readback": 1,
-    "deadline_seconds": 2,
-    "deleted_paths": 1,
-    "document_location": 1,
-    "ends_when": 1,
-    "error_info": 1,
-    "evidence_task_adapter_absent": 1,
-    "failure_code": 4,
-    "field_violations_left": 1,
-    "first_use": 1,
-    "full_answer": 2,
-    "given_by": 1,
-    "goal_show": 1,
-    "host_running": 1,
-    "if_answered_here": 1,
-    "ingress_full": 1,
-    "input_used": 1,
-    "launch_url": 1,
-    "lead_that_matters": 1,
-    "learns_without_sectors": 1,
-    "legacy_answer": 1,
-    "library_reference": 1,
-    "local_client": 3,
-    "local_web": 1,
-    "loss_one_day_in_twenty": 1,
-    "manifest_readback": 1,
-    "mcp_tool": 1,
-    "metric_units": 1,
-    "missing_workspaces": 2,
-    "native_observation": 1,
-    "network_use": 1,
-    "next_action": 4,
-    "next_command": 2,
-    "next_commands": 1,
-    "next_page": 1,
-    "next_requests": 9,
-    "next_templates": 2,
-    "omitted_left": 1,
-    "omitted_sections": 4,
-    "outcomes_unread": 1,
-    "output_file": 2,
-    "output_note": 1,
-    "person_confirmation": 3,
-    "plan_hash": 2,
-    "positions_for": 3,
-    "previous_stop": 1,
-    "prices_not_ready": 1,
-    "product_host": 1,
-    "prompt_zh": 1,
-    "question_answered": 1,
-    "question_id": 1,
-    "question_id_required": 1,
-    "question_not_issued": 1,
-    "remaining_bundles": 1,
-    "research_update": 1,
-    "research_update_show": 1,
-    "resolve_data_issue": 2,
-    "resource_uri": 2,
-    "rest_by_search": 1,
-    "rests_on": 1,
-    "result_hash": 1,
-    "rule_unreadable": 1,
-    "search_docs": 1,
-    "searched_by": 1,
-    "serve_workspace": 4,
-    "session_launches": 1,
-    "strategy_judge": 1,
-    "subject_not_activated": 1,
-    "task_id": 2,
-    "task_lifecycle": 1,
-    "to_give": 1,
-    "trade_date": 1,
-    "wait_task": 5,
-    "wake_delivery": 1,
-    "worked_out_by": 1,
-    "workspace_absent": 1,
-    "workspace_show": 1,
-    "years_behind": 1,
-    "yes_but": 1
-   },
-   "wall": {
-    "A Goal's profile reports recorded requests, Task #399d0550": 1,
-    "A research goal can declare its strategy search  #8fdab341": 1,
-    "First use convenes its own committee and does no #1b59975b": 1,
-    "For Codex on Windows, `serve_workspace` starts o #ecc3a096": 1,
-    "For live continuation, `--from answer.json` repe #7361f3dd": 1,
-    "How a number of a tool is worked out is told too #79d6ad0e": 1,
-    "Large tool replies have a summary of up to 8 KiB #a01e57a8": 1,
-    "On the yes an installed strategy starts from its #6b2f2c70": 1,
-    "Run from the project to open or resume its five- #cceb3ddf": 1,
-    "The AlphaLattice plugin starts this server throu #1b3ad8fb": 1,
-    "The first-use opening asks one question, in `ask #62f5e2b0": 1,
-    "The opening's question names no bundle count: it #3379a92e": 1,
-    "The product ships a [catalog of knowledge] . Its #e4d38b89": 1,
-    "Use . Global `--workspace`, `--view`, `--goal` a #92b6981d": 1,
-    "While one strategy runs, `strategy activate` is  #acef04e1": 1,
-    "`--output` saves the full owner answer as JSON o #42676f68": 1,
-    "`--wait` follows the named Task until completion #63402760": 1,
-    "`first-use prepare` starts on the Nasdaq-100; `- #80a40a43": 1,
-    "`strategy-book review` starts the Host's evidenc #f5edcf18": 1,
-    "lists each installed capability with its plugin, #472386a5": 1,
-    "using the full saved `plan_hash`, the question a #5a29db01": 1
-   }
-  },
   "docs/public-source/commands.md": {
    "code": {
     "\"market.price.columns.close\": \"The last price of #8bee35bf": 1,
@@ -461,23 +321,6 @@
     "`strategy new` writes a file that already works: #a116449b": 1
    }
   },
-  "docs/public-source/formula-factors.md": {
-   "inside": {
-    "admission": 5
-   },
-   "name": {
-    "adjusted_close": 2,
-    "close_pit": 1,
-    "formula_language": 1,
-    "high_pit": 1,
-    "lag_sessions": 1,
-    "low_pit": 1,
-    "open_pit": 1,
-    "sector_demean": 1,
-    "sector_return": 1,
-    "volume_pit": 1
-   }
-  },
   "docs/public-source/methods.md": {
    "code": {
     "uv --no-config --no-python-downloads pip sync -- #1fb8441e": 1,
@@ -516,57 +359,6 @@
     "When a goal is submitted or abandoned, the Host  #fc79272f": 1
    }
   },
-  "docs/public-source/research-flows.md": {
-   "code": {
-    "alphalattice analyze table \"SELECT day, symbol,  #453eca9a": 1,
-    "alphalattice data ask \"SELECT symbol, mom_252_21 #268788e6": 1
-   },
-   "inside": {
-    "admission": 1,
-    "checkpoint": 1,
-    "receipt": 1
-   },
-   "name": {
-    "analyze_look": 2,
-    "artifact_id": 1,
-    "beyond_our_factors": 1,
-    "data_ask": 1,
-    "data_take": 1,
-    "event_id": 1,
-    "filings_read_to": 1,
-    "first_actionable_session": 1,
-    "information_cutoff": 1,
-    "knowledge_ends": 1,
-    "known_since": 1,
-    "made_by": 1,
-    "moves_first": 1,
-    "next_step": 1,
-    "not_run": 1,
-    "positions_for": 1,
-    "prediction_horizon_sessions": 1,
-    "quote_scale": 1,
-    "reason_codes": 1,
-    "review_holdings": 1,
-    "review_standing": 1,
-    "risk_task_id": 1,
-    "search_docs": 1,
-    "strategy_dates": 1,
-    "total_return": 2,
-    "vector_half": 1
-   },
-   "wall": {
-    "A new research starts with what earlier ones fou #880ea4ee": 1,
-    "An open first-use goal delegates activation with #a46b51fb": 1,
-    "Read Factor coverage, evidence class and `reason #c43a7862": 1,
-    "Record an experience after reviewing an ended tr #8e9d802c": 1,
-    "Share prices are in today's shares and stand und #1fca2d40": 1,
-    "Some things are known only while the work happen #49f11a53": 1,
-    "The activation offer's `review_holdings` are the #f53f4a14": 1,
-    "When a language model supplied a score in a file #f7e83b63": 1,
-    "Your agents work from files in your project: the #ed8ef47b": 1,
-    "`--names \"NVDA, Coca-Cola\"` takes companies in p #7f221d86": 1
-   }
-  },
   "docs/public-source/telemetry.md": {
    "inside": {
     "lifecycle": 1
@@ -590,36 +382,6 @@
     "subject_kind": 1,
     "trial_id": 2,
     "workspace_id": 1
-   }
-  },
-  "docs/public-source/temporal-statements.md": {
-   "inside": {
-    "snapshot": 1
-   },
-   "name": {
-    "as_of_close_at": 1,
-    "as_of_session": 1,
-    "data_start": 1,
-    "initial_cohort_size": 1,
-    "positions_for": 1,
-    "price_basis": 1,
-    "reading_context": 1,
-    "sector_first_reclassified": 1,
-    "sector_history_treatment": 1,
-    "sector_observed_on": 1,
-    "sector_reclassification_count": 1,
-    "sector_treatment": 1,
-    "split_adjusted": 1,
-    "survivorship_bias": 2,
-    "temporal_scope": 3,
-    "trade_date": 1,
-    "universe_basis": 1,
-    "volume_pit": 1,
-    "window_end": 1,
-    "window_start": 1
-   },
-   "wall": {
-    "`price_basis: split_adjusted` uses current provi #0a6dfcf2": 1
    }
   },
   "docs/public-source/third-party-and-data.md": {
@@ -713,124 +475,6 @@
   "docs/site/prose/zh/guide/handbook/agents.md": {
    "name": {
     "serve_workspace": 1
-   }
-  },
-  "docs/site/prose/zh/guide/handbook/cli.md": {
-   "code": {
-    "alphalattice committee daily --enabled true --pe #1d705336": 1,
-    "alphalattice research-update plan --package <pac #b07ed389": 1,
-    "alphalattice search docs \"https://alphalattice.d #9c72c539": 1
-   },
-   "inside": {
-    "信封": 5,
-    "回执": 4,
-    "快照": 2,
-    "检查点": 8
-   },
-   "name": {
-    "agent_bundle": 1,
-    "analyst_packs": 2,
-    "analyst_reads": 2,
-    "answer_settled": 1,
-    "as_of_close_at": 1,
-    "as_of_session": 1,
-    "ask_now": 3,
-    "below_since": 1,
-    "binding_changed": 1,
-    "bundle_submit": 2,
-    "caller_step_owed": 1,
-    "codex_thread_not_found": 1,
-    "codex_unreachable": 1,
-    "committee_daily": 1,
-    "committee_submit": 2,
-    "cro_bundle": 2,
-    "current_stage": 1,
-    "daily_update": 1,
-    "daily_updates": 1,
-    "data_ask": 1,
-    "data_issue_grant_hash": 1,
-    "data_layer": 1,
-    "date_readback": 1,
-    "deadline_seconds": 2,
-    "deleted_paths": 1,
-    "document_location": 1,
-    "ends_when": 1,
-    "error_info": 1,
-    "evidence_task_adapter_absent": 1,
-    "failure_code": 3,
-    "field_violations_left": 1,
-    "first_since": 1,
-    "first_use": 1,
-    "full_answer": 2,
-    "given_by": 1,
-    "goal_show": 1,
-    "host_running": 1,
-    "if_answered_here": 1,
-    "ingress_full": 1,
-    "input_used": 2,
-    "launch_url": 1,
-    "lead_that_matters": 1,
-    "learns_without_sectors": 1,
-    "legacy_answer": 1,
-    "library_reference": 1,
-    "local_client": 4,
-    "local_web": 1,
-    "loss_one_day_in_twenty": 1,
-    "manifest_readback": 1,
-    "mcp_tool": 1,
-    "metric_units": 1,
-    "missing_workspaces": 2,
-    "native_observation": 1,
-    "network_use": 1,
-    "next_action": 6,
-    "next_command": 2,
-    "next_commands": 1,
-    "next_page": 1,
-    "next_requests": 10,
-    "next_templates": 2,
-    "omitted_left": 1,
-    "omitted_sections": 4,
-    "outcomes_unread": 1,
-    "output_file": 2,
-    "output_note": 1,
-    "person_confirmation": 3,
-    "plan_hash": 2,
-    "positions_for": 3,
-    "previous_stop": 1,
-    "prices_not_ready": 1,
-    "product_host": 1,
-    "prompt_zh": 1,
-    "question_answered": 1,
-    "question_id": 1,
-    "question_id_required": 1,
-    "question_not_issued": 1,
-    "remaining_bundles": 1,
-    "research_update": 1,
-    "research_update_show": 1,
-    "resolve_data_issue": 2,
-    "resource_uri": 2,
-    "rest_by_search": 1,
-    "rests_on": 1,
-    "result_hash": 1,
-    "rule_unreadable": 1,
-    "search_docs": 2,
-    "searched_by": 1,
-    "serve_workspace": 4,
-    "session_launches": 1,
-    "strategy_judge": 1,
-    "subject_not_activated": 2,
-    "task_id": 2,
-    "task_lifecycle": 1,
-    "to_give": 1,
-    "trade_date": 1,
-    "wait_task": 5,
-    "wake_delivery": 1,
-    "worked_out_by": 1,
-    "workspace_absent": 1,
-    "workspace_show": 1,
-    "workspace_unbound": 1,
-    "years_behind": 1,
-    "yes_but": 1
    }
   },
   "docs/site/prose/zh/guide/handbook/commands.md": {
@@ -961,20 +605,6 @@
     "它没有比较的内容，会注明：对于由备份带到本机的结论，它列出结论词本身，因为检验时尝试过多少文件在 #b9f26691": 1
    }
   },
-  "docs/site/prose/zh/guide/handbook/formula-factors.md": {
-   "name": {
-    "adjusted_close": 3,
-    "close_pit": 1,
-    "formula_language": 1,
-    "high_pit": 1,
-    "lag_sessions": 1,
-    "low_pit": 1,
-    "open_pit": 1,
-    "sector_demean": 1,
-    "sector_return": 1,
-    "volume_pit": 1
-   }
-  },
   "docs/site/prose/zh/guide/handbook/privacy.md": {
    "inside": {
     "快照": 2,
@@ -986,42 +616,6 @@
     "session_launches": 1,
     "session_meta": 1,
     "span_only": 1
-   }
-  },
-  "docs/site/prose/zh/guide/handbook/research-flows.md": {
-   "code": {
-    "alphalattice analyze table \"SELECT day, symbol,  #453eca9a": 1,
-    "alphalattice data ask \"SELECT symbol, mom_252_21 #268788e6": 1
-   },
-   "inside": {
-    "回执": 1,
-    "检查点": 1
-   },
-   "name": {
-    "analyze_look": 2,
-    "artifact_id": 1,
-    "beyond_our_factors": 1,
-    "data_ask": 1,
-    "data_take": 1,
-    "event_id": 1,
-    "filings_read_to": 1,
-    "first_actionable_session": 1,
-    "information_cutoff": 1,
-    "known_since": 1,
-    "moves_first": 1,
-    "next_step": 1,
-    "not_run": 1,
-    "positions_for": 1,
-    "prediction_horizon_sessions": 1,
-    "quote_scale": 1,
-    "reason_codes": 1,
-    "review_holdings": 1,
-    "review_standing": 1,
-    "risk_task_id": 1,
-    "search_docs": 1,
-    "strategy_dates": 1,
-    "total_return": 2,
-    "vector_half": 1
    }
   },
   "docs/site/prose/zh/guide/handbook/telemetry.md": {
@@ -1044,33 +638,6 @@
     "subject_kind": 1,
     "trial_id": 2,
     "workspace_id": 1
-   }
-  },
-  "docs/site/prose/zh/guide/handbook/temporal-statements.md": {
-   "inside": {
-    "快照": 1
-   },
-   "name": {
-    "as_of_close_at": 1,
-    "as_of_session": 1,
-    "data_start": 1,
-    "initial_cohort_size": 1,
-    "positions_for": 1,
-    "price_basis": 2,
-    "reading_context": 1,
-    "sector_first_reclassified": 1,
-    "sector_history_treatment": 1,
-    "sector_observed_on": 1,
-    "sector_reclassification_count": 1,
-    "sector_treatment": 1,
-    "split_adjusted": 1,
-    "survivorship_bias": 2,
-    "temporal_scope": 3,
-    "trade_date": 1,
-    "universe_basis": 1,
-    "volume_pit": 1,
-    "window_end": 1,
-    "window_start": 1
    }
   },
   "docs/site/prose/zh/guide/handbook/third-party-and-data.md": {

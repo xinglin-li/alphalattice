@@ -6540,7 +6540,7 @@
     {
      "asks": "Which companies of a list say something in their filings, or say it for the first time?",
      "route": "`alphalattice evidence search --help`; `alphalattice evidence quote --help`",
-     "note": "Turn the question into the phrases a filing would print. The search reads the SEC's own index and opens nothing; open at most 25 filings, read each one's sentence in its context, then name the sentence each company stands on, or the part of it that says so: the filing must hold it letter for letter. In a checkout, `docs/public-source/cli.md` has three questions with their files. Say with the list what `left_out` and `found_and_not_opened` name. Needs the network and the person's consent to SEC filings."
+     "note": "Turn the question into the phrases a filing would print. The search reads the SEC's own index and opens nothing; open at most 25 filings, read each one's sentence in its context, then name the sentence each company stands on, or the part of it that says so: the filing must hold it letter for letter. For worked questions, see https://alphalattice.dev/docs/ask/filings/#ways. Say with the list what `left_out` and `found_and_not_opened` name. Needs the network and the person's consent to SEC filings."
     },
     {
      "asks": "Give a specialist its material and submit its judgment.",
