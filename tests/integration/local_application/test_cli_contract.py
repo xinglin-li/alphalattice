@@ -48,6 +48,7 @@ from alphalattice.interface.local_application.cli_contract import (
     command_table,
     entry,
     envelope,
+    refusal_code,
     refusal_words,
 )
 from alphalattice.interface.local_application.cli_profile import first_line
@@ -2129,7 +2130,8 @@ def test_an_operation_only_a_person_completes_is_marked_so(
         flag_name,
     )
 
-    code, body, _ = _inprocess_cli(live.workspace, "operation", "list", capsys=capsys)
+    code = main(["schema", "show"], serve=lambda _: 99)
+    body = json.loads(capsys.readouterr().out)
     contracts = body["data"]["operation_fields"]
     assert code == 0
     assert {op for op, contract in contracts.items() if contract.get("person_only")} == PERSON_ONLY
@@ -2139,11 +2141,11 @@ def test_an_operation_only_a_person_completes_is_marked_so(
         {key: body["data"][key] for key in ("operation_schema", "operation_fields")},
     )
     sizes = {}
-    form_args = ["operation", "list", "--schema-operation"]
+    internal = client.LocalResearchClient(live.workspace)
     for operation in ("COMMITTEE_SUBMIT", "DATA_UPDATE_RUN", "EXPERIMENT_PLAN"):
-        code, focused, _ = _inprocess_cli(live.workspace, *form_args, operation, capsys=capsys)
-        data = focused["data"]
-        assert code == 0 and set(data) == {"operation_schema", "operation_fields", "read_request"}
+        focused = internal.request({"operation": "OPERATION_LIST", "schema_operation": operation})
+        data = focused
+        assert {"operation_schema", "operation_fields"} <= data.keys()
         assert data["operation_fields"] == {operation: contracts[operation]}
         schema = data["operation_schema"]
         assert set(schema["properties"]) == {"operation", *contracts[operation]["allowed"]}
@@ -2154,8 +2156,8 @@ def test_an_operation_only_a_person_completes_is_marked_so(
         assert set(refs) == set(schema["$defs"])
         sizes[operation] = len(json.dumps(focused, indent=1).encode("utf-8"))
     (tmp_path / "schema-sizes.json").write_text(json.dumps(sizes), encoding="utf-8")
-    code, unknown, _ = _inprocess_cli(live.workspace, *form_args, "COMMITTEE_SUBMT", capsys=capsys)
-    assert code == 2 and unknown["failure_code"] == "local_client.request_invalid"
+    assert main(["schema", "show", "COMMITTEE_SUBMT"], serve=lambda _: 99) == 1
+    assert json.loads(capsys.readouterr().out)["failure_code"] == "local_client.operation_unknown"
     values = {
         "network_enabled": "true",
         "evidence_documents_per_issuer": "3",
@@ -2185,11 +2187,13 @@ def test_an_operation_only_a_person_completes_is_marked_so(
             answer = client.LocalResearchClient(live.workspace).request(
                 {
                     "operation": operation,
-                    **{name: values.get(name, digest) for name in fields(operation)[0]},
+                    **{
+                        name: True if name == "input_pinned" else values.get(name, digest)
+                        for name in fields(operation)[0]
+                    },
                 }
             )
-            assert answer["status"] == "REFUSED", (operation, answer)
-            assert "human" in answer["failure_code"], (operation, answer)
+            assert "human" in (refusal_code(answer) or ""), (operation, answer)
             continue
         noun, verb = names[operation]
         shown = GRAMMAR[operation].positional
@@ -2816,9 +2820,15 @@ def test_an_offered_request_reads_its_operation_document_from_file(
     file = tmp_path / "none.yaml"
     workspace = ["--workspace", str(tmp_path)]
     if case in {"book", "experiment"}:
-        operation, field, document = {
-            "book": ("PLAN", "spec", {"strategy_package_id": "SYNTHETIC_SINGLE_BOOK", "top_k": 2}),
+        action, operation, field, document = {
+            "book": (
+                ("strategy-book", "preview"),
+                "PLAN",
+                "spec",
+                {"strategy_package_id": "SYNTHETIC_SINGLE_BOOK", "top_k": 2},
+            ),
             "experiment": (
+                ("study", "plan"),
                 "EXPERIMENT_PLAN",
                 "experiment_yaml",
                 "experiment:\n  kind: factor.screening-development\n",
@@ -2835,16 +2845,7 @@ def test_an_offered_request_reads_its_operation_document_from_file(
         seen = fake_host.sent
         assert (
             cli.main(
-                [
-                    *workspace,
-                    "request",
-                    "--from",
-                    str(saved),
-                    "--action",
-                    "preview",
-                    "--file",
-                    str(declaration),
-                ],
+                [*workspace, *action, "--from", str(saved), "--file", str(declaration)],
                 serve=lambda _: 99,
             )
             == 0
@@ -2861,14 +2862,21 @@ def test_an_offered_request_reads_its_operation_document_from_file(
         assert fake_host.sent == []
         request = tmp_path / "request.json"
         request.write_text(json.dumps({"operation": "TASKS"}), encoding="utf-8")
-        code = cli.main(
-            [*workspace, "request", "--file", str(request), "--save-declaration", str(file)],
-            serve=lambda _: 99,
+        code, retired, _ = _inprocess_cli(
+            tmp_path,
+            "request",
+            "--file",
+            str(request),
+            "--save-declaration",
+            str(file),
+            capsys=capsys,
         )
-        answer = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-        assert code == 0 and answer["outcome"] == "OK"
-        assert answer["local_failure"]["failure_code"] == "local_client.declaration_unavailable"
-        assert answer["local_failure"]["detail"] and answer["local_failure"]["next_action"]
+        assert (code, retired["status"]) == (1, "REFUSED")
+        replacement = retired["next_commands"]["replacement"]
+        assert "task list" in replacement and "--save-declaration" not in replacement
+        assert fake_host.sent == []
+        code, answer, _ = _inprocess_cli(tmp_path, "task", "list", capsys=capsys)
+        assert (code, answer["outcome"], fake_host.sent) == (0, "OK", [{"operation": "TASKS"}])
         assert not file.exists()
         return
     if case in {"study", "feature"}:
@@ -2895,20 +2903,29 @@ def test_an_offered_request_reads_its_operation_document_from_file(
         offered = {"operation": "TASKS"}
     saved.write_text(json.dumps({"next_requests": {"preview": offered}}), encoding="utf-8")
     declaration.write_text(json.dumps(document), encoding="utf-8")
-    arguments = ["request", "--from", str(saved), "--action", "preview", "--file", str(declaration)]
+    arguments = ["strategy-book", "preview", "--from", str(saved), "--file", str(declaration)]
     expected = {
         "bound_package": "local_client.bound_reference_override:spec.strategy_package_id",
         "no_document": "local_client.operation_has_no_declaration_file:TASKS",
         "twice": "local_client.field_given_twice:spec",
         "stdin": "local_client.document_multiple_stdin_sources",
     }[case]
+    if case == "no_document":
+        arguments = [
+            "request",
+            "--from",
+            str(saved),
+            "--action",
+            "preview",
+            "--file",
+            str(declaration),
+        ]
     if case == "twice":
         choices.write_text(json.dumps({"spec": {}}), encoding="utf-8")
         arguments += ["--choices", str(choices)]
     if case == "stdin":
-        arguments = ["request", "--from", "-", "--action", "preview", "--file", "-"]
-    code = cli.main([*workspace, *arguments], serve=lambda _: 99)
-    answer = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        arguments = ["strategy-book", "preview", "--from", "-", "--file", "-"]
+    code, answer, _ = _inprocess_cli(tmp_path, *arguments, capsys=capsys)
     assert (code, answer["failure_code"]) == (1, expected), answer
     assert answer["detail"] and answer["next_action"]
     assert fake_host.sent == []
@@ -3010,6 +3027,26 @@ def test_a_saved_answer_from_stdin_selects_its_read_operation(
     )
     _code, answer, _ = _inprocess_cli(tmp_path, "study", "show", "--from", "-", capsys=capsys)
     assert answer["operation"] == "EXPERIMENT_READBACK" and "usage_error" not in answer, answer
+    assert fake_host.sent == [{"operation": "EXPERIMENT_READBACK", "task_id": task}]
+
+    legacy = tmp_path / "legacy-answer.json"
+    legacy.write_text(
+        json.dumps({"next_requests": {"status": {"operation": "STATUS", "task_id": task}}}),
+        encoding="utf-8",
+    )
+    code, refusal, _ = _inprocess_cli(
+        tmp_path, "request", "--from", str(legacy), "--action", "status", capsys=capsys
+    )
+    assert (code, refusal["status"]) == (1, "REFUSED")
+    assert f"task show {task}" in refusal["next_commands"]["replacement"]
+    from alphalattice.interface.local_application.mcp_stdio import tool_request
+
+    internal = {"operation": "STORAGE_EVIDENCE_REBUILD", "evidence_index_id": "retired-index"}
+    legacy.write_text(json.dumps(internal), encoding="utf-8")
+    code, refusal, _ = _inprocess_cli(tmp_path, "request", "--file", str(legacy), capsys=capsys)
+    tool = refusal["next_requests"]["replacement"]["mcp_tool"]
+    assert (code, tool["name"]) == (1, "run")
+    assert tool_request(tool["name"], tool["arguments"]) == internal
     assert fake_host.sent == [{"operation": "EXPERIMENT_READBACK", "task_id": task}]
 
 

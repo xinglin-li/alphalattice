@@ -2,6 +2,82 @@
   "schema": "alphalattice.message-catalog",
   "version": 1,
   "entries": {
+    "local_client.request_file_or_selected_response_required": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Give the existing request file, or the saved answer and the name of its next request.",
+        "zh-CN": "请提供已有的请求文件，或提供保存的回答及其中下一步请求的名称。"
+      }
+    },
+    "local_client.request_retired": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "Use the named command or the tool call below to send this request.",
+        "zh-CN": "请用下方指明的命令或工具调用发送此请求。"
+      }
+    },
+    "local_client.report_route_not_admitted": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "The expected route accepts registered operation names only. Read schema show, or omit --expected-route to leave the report untriaged; no request values are exported.",
+        "zh-CN": "预期路径只接受已注册的操作名。运行操作列表命令 `schema show`，或省略 `--expected-route` 将报告留待分诊；不会导出请求值。"
+      }
+    },
+    "goal.first_use_after_preparation": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This workspace is prepared already, so its first use is over: ask the person in one line for each step that is theirs, and relay their yes. Open a goal of another kind for this work (`alphalattice schema show goal` prints one to edit).",
+        "zh-CN": "这个工作区已经准备好，因此它的首次使用已结束：属于用户的每个步骤，请用一句话询问用户并转达其同意。请为这项工作开启其他类型的目标（`alphalattice schema show goal` 会打印一个可编辑的目标）。"
+      }
+    },
+    "goal.first_use_already_opened": {
+      "owner": "alphalattice.control.product_host.composition",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "This workspace has had its first use, from another sentence or date: a first-use goal opens once, from the person's sentence, and the person decides each step after it; its own sentence and date continue it from any session (`alphalattice goal list` names it). Open a goal of another kind for this work (`alphalattice schema show goal` prints one to edit).",
+        "zh-CN": "这个工作区已用另一句话或日期进行过首次使用：首次使用目标只能由人的一句话开启一次，之后的每一步都由人决定；用它自己的那句话和日期可以从任何会话继续它（`alphalattice goal list` 会列出它）。请为这项工作开启其他类型的目标（`alphalattice schema show goal` 会打印一份可编辑的）。"
+      }
+    },
+    "local_client.operation_unknown": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [],
+      "words": {
+        "en": "No operation has that name; `nearest_operations` names the closest, and `schema show` lists them all.",
+        "zh-CN": "没有这个名称的操作；`nearest_operations` 列出最接近的，`schema show` 列出全部。"
+      }
+    },
+    "goal.head_recovery": {
+      "owner": "alphalattice.control.product_host.publication",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "Goal {subject}'s current revision cannot be read. Read workspace show and the kept backups; use schema show goal before deliberately authoring a new goal. No prior revision is inferred.",
+        "zh-CN": "目标 {subject} 的当前修订无法读取。请读取 `workspace show` 和保留的备份；在主动编写新目标前使用 `schema show goal`。不推断任何既有修订。"
+      }
+    },
+    "goal.artifact_recovery": {
+      "owner": "alphalattice.control.product_host.publication",
+      "kind": "MESSAGE",
+      "arguments": [
+        "subject"
+      ],
+      "words": {
+        "en": "The requested artifact {subject} is not kept in this workspace. Read workspace show to find a kept input or result. If a completed record names this missing file, restore a backup that holds it into a new folder and work there. Read workspace show and the kept backups; use schema show goal before deliberately authoring a new goal. No prior revision is inferred.",
+        "zh-CN": "此工作区没有保存所请求的制品 {subject}。请读取 `workspace show`，查找已保存的输入或结果。如果某条已完成的记录指向这个缺失的文件，请把保有它的备份恢复到一个新文件夹，并在那里工作。 请读取 `workspace show` 和保留的备份；在主动编写新目标前使用 `schema show goal`。不推断任何既有修订。"
+      }
+    },
     "workbench.app.codex": {
       "owner": "alphalattice.interface.local_application",
       "kind": "MESSAGE",
@@ -393,7 +469,7 @@
       }
     },
     "native_bridge.project_declaration_missing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No configured AlphaLattice project declares this host for this Session: neither the agent project this command runs from nor a folder above the workspace. Run this answer's `commands` in order: this host's configure of your agent project (the checkout, or the folder the installed product configured), then `serve --no-browser --detach` and `session bind` from it, each naming your workspace, which may be kept anywhere. A workspace or data folder is never the agent project.", "zh-CN": "没有已配置的 AlphaLattice 项目为此会话声明这个宿主：本命令运行所在的代理项目和工作区之上的文件夹都没有。请依次运行此回答的 `commands`：先由这个宿主配置你的代理项目（检出目录，或已安装产品所配置的文件夹），再从该项目运行 `serve --no-browser --detach` 和 `session bind`，各自指明你的工作区，工作区可以放在任何位置。工作区或数据文件夹从来不是代理项目。"}},
-    "door.operation_unknown": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "Choose a registered operation from operation list.", "zh-CN": "请从操作列表中选择已注册的操作。"}},
+    "door.operation_unknown": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "Choose a registered operation from schema show.", "zh-CN": "请从操作列表中选择已注册的操作。"}},
     "door.operation_duplicate": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "Two families registered the same operation. Repair the Host installation.", "zh-CN": "两个模块组注册了同一操作。请修复 Host 安装。"}},
     "door.operation_unregistered": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host is missing a registered operation. Repair the Host installation.", "zh-CN": "Host 缺少已注册的操作。请修复 Host 安装。"}},
     "door.operation_unrecognized": {"owner": "alphalattice.kernel.door", "kind": "MESSAGE", "arguments": [], "words": {"en": "The Host registered an operation outside the installed vocabulary. Repair the Host installation.", "zh-CN": "Host 注册了已安装操作列表之外的操作。请修复 Host 安装。"}},
@@ -1499,6 +1575,7 @@
     "strategy_judge.changed_from_unknown": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Use the earlier try ID, or a strategy file name for the bytes it holds now.", "zh-CN": "请用早先的试验编号，或者用策略文件名指向该文件当前的内容。"}},
     "strategy_judge.changed_from_self": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A strategy file cannot name itself as the source of its change.", "zh-CN": "策略文件不能把自身指定为改动的来源。"}},
     "strategy_judge.entry_needed": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A file is entered before its first day: give its idea, a label and the chance you give it.", "zh-CN": "文件要先登记再运行：请写明想法、标签，以及你估计它成功的概率。"}},
+    "strategy_judge.file_ambiguous": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Both workspace folders have this name. Give one of the full names in files.", "zh-CN": "工作区的两个目录中都有同名文件。请使用 files 中列出的一条完整路径。"}},
     "strategy_watch.label.read": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Compare a strategy at work with its history", "zh-CN": "策略跟踪"}},
     "strategy_watch.not_at_work": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No strategy of this name is at work.", "zh-CN": "这个名字的策略没有在运行。"}},
     "strategy_watch.history_missing": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The history this strategy was put to work on is no longer in the workspace.", "zh-CN": "工作区里已经没有这个策略上线前的历史。"}},
@@ -6256,8 +6333,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This Session is bound in the workspace's own folder, so name `--workspace` on each command; its Sessions row and deliveries are recorded as usual, and its usage is read unless its bind turned usage reading off.",
-        "zh-CN": "此会话绑定在工作区自己的文件夹中，请在每条命令上指定 `--workspace`；会话行和交付照常记录，用量照常读取，除非绑定时关闭了用量读取。"
+        "en": "This Session is bound in the workspace's own folder: a command finds that binding by the `--workspace` it names. Its Sessions row and deliveries are recorded as usual, and its usage is read unless its bind turned usage reading off.",
+        "zh-CN": "此会话绑定在工作区自己的文件夹中：命令通过它所指定的 `--workspace` 找到这个绑定。会话行和交付照常记录，用量照常读取，除非绑定时关闭了用量读取。"
       }
     },
     "test_size.required_selection_invalid": {
@@ -7171,7 +7248,7 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
+        "en": "This read cannot be attached for the selected stage. The offered schema read lists each stage's admitted reads under grammar.stage_reads.",
         "zh-CN": "所选阶段不允许附上此读取请求。请在提供的目标结构说明中查看 `grammar.stage_reads`，其中列出了各阶段允许的读取请求。"
       }
     },
@@ -7973,8 +8050,8 @@
       "kind": "MESSAGE",
       "arguments": [],
       "words": {
-        "en": "If you are the specialist, return the receipt to your lead. If you are leading the review, use the `review request` in `next_requests.book` to continue with this book.",
-        "zh-CN": "专门审阅人员请将回执交给负责人。若由你负责本次审阅，请执行 `next_requests.book` 中的 `review request`，继续审阅该投资组合。"
+        "en": "If you are the specialist, return the receipt to your lead. If you are leading the review, use `evidence show` to read the book's review state and its next steps.",
+        "zh-CN": "专门审阅人员请将回执交给负责人。若由你负责本次审阅，请用 `evidence show` 查看该投资组合的审阅状态及后续步骤。"
       }
     },
     "evidence_review.receipt.road_received": {

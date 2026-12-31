@@ -21,6 +21,9 @@ from alphalattice.capabilities.knowledge.known import Language
 from alphalattice.interface.local_application import tool_lines
 from alphalattice.interface.local_application.cli_contract import command_table, join, shell
 from alphalattice.interface.local_application.cli_profile import (
+    RETIRED_BUNDLE_ROLES,
+    RETIRED_COMMANDS,
+    RETIRED_SCHEMA_FIELDS,
     ROOT_COMMANDS,
     answer_excerpt,
     example_line,
@@ -319,10 +322,20 @@ def _placed(fields: Mapping[str, Any]) -> dict[str, Any]:
 def refused_form(name: str, given: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """What a call whose form is refused is told: the short card of its command with a call that
     passes, the fields at fault by name, and its own call set right where it has one reading.
-    Nothing for words that name no command."""
-    card = with_a_call(name)
+    A retired name gives its replacement's form."""
+    replacement = RETIRED_COMMANDS.get(name, name)
+    card = with_a_call(replacement)
     if card is None:
         return {}
+    if name in RETIRED_SCHEMA_FIELDS:
+        card["example"] = _example(replacement, RETIRED_SCHEMA_FIELDS[name], line=True)
+        return {"card": card}
+    if role := RETIRED_BUNDLE_ROLES.get(name):
+        fields = card["example"]["run"]["fields"]
+        fields = {**fields, "agent_role": role, "bundle_directory": f"output/review/{role.lower()}"}
+        card["example"] = _example(replacement, fields, line=True)
+        return {"card": card}
+    name = replacement
     if given is None:
         return {"card": card}
     fields = tool_lines.settled(name, given)

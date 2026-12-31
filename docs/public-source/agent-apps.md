@@ -1,4 +1,4 @@
-﻿# Use AlphaLattice in your agent app
+# Use AlphaLattice in your agent app
 
 Set up AlphaLattice in the folder where you want to work. The app you choose determines how the agent receives the project guide and connects to the tools.
 

@@ -673,7 +673,6 @@ def test_a_command_printed_for_powershell_sends_the_request_it_came_from(
     prefix = (sys.executable, str(echo), "--workspace", str(tmp_path / "workspace"))
     lines = [command(request, prefix=prefix, quoting="powershell") for request in requests]
     assert all(line is not None for line in lines)
-    assert sum(" | " in str(line) for line in lines) == 2
     script = tmp_path / "lines.ps1"
     encoding = "$true" if emit_bom else "$false"
     script.write_text(
@@ -696,11 +695,8 @@ def test_a_command_printed_for_powershell_sends_the_request_it_came_from(
     received = [json.loads(row) for row in ran.stdout.splitlines() if row.startswith("{")]
     assert len(received) == len(requests)
     for request, got in zip(requests, received, strict=True):
-        if got["stdin"].strip():
-            assert got["argv"][-3:] == ["request", "--file", "-"]
-            assert json.loads(got["stdin"]) == request
-        else:
-            assert request_of(got["argv"]) == request
+        assert not got["stdin"]
+        assert request_of(got["argv"]) == request
     # A wake's read_command is this join over its rerun: its output path keeps every backslash.
     output = str(tmp_path / "answer.wake1.json")
     considered = '["two words"]'

@@ -6615,8 +6615,18 @@ def run(
         if saved_declaration and commands and "complete" in commands:
             # The goal's completion is the declaration just saved, filled in and sent from its
             # file: never a request cut from this answer's text.
-            sent = ("request", "--file", str(saved_declaration[0].resolve()))
-            commands["complete"] = join([*entry(client.workspace, options), *sent], shell())
+            complete = offered_requests(offered).get("complete", {})
+            if complete.get("operation") == "GOAL_SUBMIT":
+                sent = (
+                    "goal",
+                    "submit",
+                    str(complete["goal_id"]),
+                    "--revision",
+                    str(complete["goal_hash"]),
+                    "--file",
+                    str(saved_declaration[0].resolve()),
+                )
+                commands["complete"] = join([*entry(client.workspace, options), *sent], shell())
         task_id = body.get("task_id")
         member_wait = _member_wait(args, document, body)
         if onward := own_wait(document, outcome, body, args):

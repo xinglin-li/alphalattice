@@ -1041,6 +1041,7 @@
     "alphalattice.interface.local_application.native_usage": "Resolve the native host profile only after the receiver admits an export.",
     "alphalattice.interface.local_application.operations": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.tool_table": "Read the tools' rows when a tool's declaration is checked against the front.",
+    "alphalattice.interface.local_application.tool_lines": "Render the replacement tool call only when the shell refuses a retired request.",
     "alphalattice.interface.local_application.plain_agents": "Read how a session starts a specialist only for an answer that hands one its bundle.",
     "alphalattice.interface.local_application.portfolio_research": "Defer this numerical or optional implementation until its owner requests it; dependencies: numpy.",
     "alphalattice.interface.local_application.questions": "Load the registered person questions for a relayed or requested decision.",

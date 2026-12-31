@@ -212,8 +212,8 @@ def _goal_item_refusal(goal_id: str, error: BaseException, *, item: str) -> dict
         else f"Goal {goal_id}'s saved session attribution cannot be read."
     )
     way_on = (
-        "Read workspace show and the kept backups; use goal schema before deliberately authoring "
-        "a new goal. No prior revision is inferred."
+        "Read workspace show and the kept backups; use schema show goal before deliberately "
+        "authoring a new goal. No prior revision is inferred."
         if head
         else "Read workspace show and the kept backups; use goal list to find other readable "
         "records. No session association is inferred."

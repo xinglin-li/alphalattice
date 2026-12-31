@@ -128,7 +128,8 @@
     "现在分析师的材料是谁在看？",
     "把我对材料阅读方式的答复给我看看。",
     "我这个答复管多少份材料？"
-   ]
+   ],
+   "step_of": "bundle prepare"
   },
   "analyze compare": {
    "line": {
@@ -731,7 +732,7 @@
     "这两个候选放一起比，不用替我选。",
     "两个 Alpha 候选并排看看。"
    ],
-   "same_as": "study compare"
+   "step_of": "study compare"
   },
   "committee ask-daily": {
    "en": [
@@ -747,7 +748,7 @@
    "tasks": [
     "ask the person whether today's committee should meet"
    ],
-   "same_as": "committee daily"
+   "step_of": "committee daily"
   },
   "committee daily": {
    "en": [
@@ -839,12 +840,12 @@
    "en": [
     "Send my view to the committee.",
     "Post this member's message to the committee's floor.",
-    "Add my opinion to the committee discussion."
+    "Give the committee my final ruling on this."
    ],
    "zh": [
     "把我的看法发给投委会。",
     "把这条意见交给投委会讨论。",
-    "我的意见加到投委会的讨论里。"
+    "把最后的裁定交给投委会。"
    ],
    "tasks": [
     "post a stance, a challenge, a reply, a ruling or the report as one member",
@@ -861,19 +862,6 @@
      }
     }
    }
-  },
-  "committee verdict": {
-   "en": [
-    "Give the committee my final ruling on this.",
-    "Close the committee with the manager's decision.",
-    "Record how the committee ends: hold, change or stop."
-   ],
-   "zh": [
-    "把最后的裁定交给投委会。",
-    "由基金经理下结论，把这次投委会结束。",
-    "记下投委会的结论：维持、调整还是停下。"
-   ],
-   "same_as": "committee submit"
   },
   "committee wait": {
    "line": {
@@ -1212,7 +1200,7 @@
     "看看最近一次数据更新。",
     "数据是最新的吗？"
    ],
-   "same_as": "data show"
+   "step_of": "data show"
   },
   "decision answer": {
    "line": {
@@ -1424,7 +1412,7 @@
     "证据包接着读一轮。",
     "再读一轮原始资料，直到够用。"
    ],
-   "same_as": "review continue"
+   "step_of": "review continue"
   },
   "evidence documents": {
    "line": {
@@ -1504,7 +1492,7 @@
     "证据包整个或其中一部分给我看。",
     "打开分析师的证据材料。"
    ],
-   "same_as": "bundle prepare"
+   "step_of": "bundle prepare"
   },
   "evidence preview": {
    "en": [
@@ -1549,18 +1537,6 @@
      }
     }
    }
-  },
-  "evidence refresh": {
-   "en": [
-    "Refresh the evidence for this book.",
-    "Update the evidence on this book from the latest filings.",
-    "Please redo the evidence check on this book."
-   ],
-   "zh": [
-    "这个组合的证据更新一下。",
-    "用最新的披露把证据刷新一遍。",
-    "这个组合的证据重新查一遍。"
-   ]
   },
   "evidence run": {
    "en": [
@@ -1663,7 +1639,7 @@
     "把分析师的发现提交上去。",
     "证据包的答复提交吧。"
    ],
-   "same_as": "bundle submit"
+   "step_of": "bundle submit"
   },
   "evidence-consent set": {
    "en": [
@@ -1732,7 +1708,7 @@
    "tasks": [
     "what is already known for this goal, in a bounded size, before the work begins"
    ],
-   "same_as": "experience recall"
+   "step_of": "experience recall"
   },
   "experience class": {
    "en": [
@@ -1745,7 +1721,7 @@
     "这一族的尝试都是怎么结束的？",
     "把这整类实验的结果念给我听。"
    ],
-   "same_as": "experience research"
+   "step_of": "experience research"
   },
   "experience list": {
    "en": [
@@ -2354,7 +2330,7 @@
     "问题里这一项还和它的来源对得上吗？",
     "问题里这条引用还有效吗？"
    ],
-   "same_as": "goal show"
+   "step_of": "goal show"
   },
   "goal revise": {
    "en": [
@@ -2368,19 +2344,6 @@
     "研究问题按新的范围改，改的原因写上。"
    ],
    "step_of": "goal submit"
-  },
-  "goal schema": {
-   "en": [
-    "What does a research question's setup need to look like?",
-    "Show me the blank form for opening a research question.",
-    "Give me the template for writing a question's plan."
-   ],
-   "zh": [
-    "研究问题的设置该怎么写？",
-    "给我看看开一个研究问题的空白表格。",
-    "写问题计划的模板给我一份。"
-   ],
-   "same_as": "schema show"
   },
   "goal show": {
    "line": {
@@ -2537,7 +2500,7 @@
     "这个事故就按系统建议的恢复一下。",
     "卡住的那个任务重新排，把事故清掉。"
    ],
-   "same_as": "recovery run"
+   "step_of": "recovery run"
   },
   "input confirm": {
    "en": [
@@ -2679,7 +2642,7 @@
     "数据修正之前，先给我看看影响。",
     "预览一下这个选项，什么都别改。"
    ],
-   "same_as": "issue confirm"
+   "step_of": "issue confirm"
   },
   "issue reopen": {
    "line": {
@@ -2777,19 +2740,6 @@
     "把模型从启用列表里拿下来。"
    ],
    "step_of": "model list"
-  },
-  "model judge": {
-   "en": [
-    "Do my model's scores say anything about what came next?",
-    "Judge my model file over the past.",
-    "How well did the scores rank the stocks?"
-   ],
-   "zh": [
-    "我的模型打的分，对后面的涨跌有用吗？",
-    "拿历史检验一下我的模型文件。",
-    "打分排的名次，准不准？"
-   ],
-   "same_as": "strategy judge"
   },
   "model list": {
    "line": {
@@ -2956,22 +2906,6 @@
    "example": {
     "fields": {}
    }
-  },
-  "operation list": {
-   "en": [
-    "List every operation and what it needs.",
-    "Show me all the operations and their required fields.",
-    "Which commands exist, and what do they take?"
-   ],
-   "zh": [
-    "把每个操作和它需要的内容列出来。",
-    "所有操作和必填项给我看一下。",
-    "一共有哪些命令，各要什么参数？"
-   ],
-   "tasks": [
-    "list every operation and command that exists"
-   ],
-   "same_as": "schema show"
   },
   "plugin library": {
    "en": [
@@ -3513,18 +3447,6 @@
    ],
    "step_of": "strategy deploy"
   },
-  "request": {
-   "en": [
-    "Send this whole request document to the workspace.",
-    "Run the next step of the answer you saved earlier.",
-    "Submit this full request so the work starts."
-   ],
-   "zh": [
-    "把这份完整的请求整个提交上去。",
-    "接着把上次保存的回答里的下一步发出去。",
-    "把这份请求提交，让工作开始跑。"
-   ]
-  },
   "research-update plan": {
    "en": [
     "Plan the research update to the latest completed session for this strategy.",
@@ -3608,7 +3530,7 @@
     "这两个策略的结果怎么比？不用选赢家，只看差别。",
     "两个结果并排放，差距给我看。"
    ],
-   "same_as": "study compare"
+   "step_of": "study compare"
   },
   "result export": {
    "en": [
@@ -3688,7 +3610,7 @@
     "风控的审查文件拿给我看。",
     "这份组合的审查资料，整套给我。"
    ],
-   "same_as": "bundle prepare"
+   "step_of": "bundle prepare"
   },
   "review finding": {
    "en": [
@@ -3701,19 +3623,7 @@
     "把审查里的某一条结论和它的出处给我。",
     "说一条风险发现，附上证据出处。"
    ],
-   "same_as": "evidence show"
-  },
-  "review request": {
-   "en": [
-    "Ask for a risk review of this portfolio.",
-    "I want the risk officer to review this book.",
-    "Request a review of my portfolio from the risk side."
-   ],
-   "zh": [
-    "让风控给这个组合做一次审查。",
-    "我要风控审一下这个组合。",
-    "帮我申请一次组合的风控审查。"
-   ]
+   "step_of": "evidence show"
   },
   "review submit": {
    "en": [
@@ -3726,7 +3636,7 @@
     "把复核意见提交，认可的风险入账。",
     "审查的答复提交上去，接受的风险公布出来。"
    ],
-   "same_as": "bundle submit"
+   "step_of": "bundle submit"
   },
   "risk-link add": {
    "en": [
@@ -3811,8 +3721,8 @@
   },
   "schema show": {
    "line": {
-    "en": "Gives the whole card of a command: every field, its meaning and the form of what it takes and answers.",
-    "zh": "给出一条命令的完整说明：每个字段的含义，以及请求和回答的格式。"
+    "en": "Shows the operation map, one command's request and answer schema, or the goal schemas with a starter declaration.",
+    "zh": "查看所有操作及其字段、单条命令的请求与回答格式，或目标格式和初始声明。"
    },
    "en": [
     "What fields does this request need, and what does its answer look like?",
@@ -3826,7 +3736,8 @@
    ],
    "tasks": [
     "which fields does a command take, with types and a template",
-    "the exact form of a request document"
+    "the exact form of a request document",
+    "list all operations with required and allowed fields, or print the goal declaration, reference, note and submission schemas and save a starter declaration"
    ],
    "example": {
     "fields": {
@@ -4032,18 +3943,6 @@
     }
    }
   },
-  "storage pin": {
-   "en": [
-    "Keep this research input from being cleared out.",
-    "Pin this data so cleanup never touches it.",
-    "Can I lock this input in so it stays on disk?"
-   ],
-   "zh": [
-    "这份研究输入别清掉，帮我留着。",
-    "把这份数据钉住，清理时不要动它。",
-    "能不能把这个输入锁住，一直留在硬盘上？"
-   ]
-  },
   "storage plan": {
    "en": [
     "Draft a list of old data I could clear, for me to check first.",
@@ -4054,18 +3953,6 @@
     "先列一份可以清掉的旧数据，我看过再说。",
     "把旧数据块和缺失的工作区清理方案排出来，删之前给我看。",
     "存储里哪些可以清？列个清单让我确认。"
-   ]
-  },
-  "storage rebuild": {
-   "en": [
-    "Rebuild the evidence index for me.",
-    "Can you rebuild the search index that was dropped?",
-    "Recreate the old evidence index from scratch."
-   ],
-   "zh": [
-    "帮我把证据索引重建一下。",
-    "之前那个检索索引能不能重新建一遍？",
-    "把旧的证据索引从头重做。"
    ]
   },
   "storage reclaim": {
@@ -4123,7 +4010,7 @@
    "tasks": [
     "turn an installed strategy on, so it runs forward by itself every day"
    ],
-   "same_as": "strategy deploy"
+   "step_of": "strategy deploy"
   },
   "strategy build": {
    "en": [
@@ -4308,23 +4195,24 @@
   },
   "strategy judge": {
    "line": {
-    "en": "Runs a strategy over the past and says whether its lead over holding the whole list is more than chance.",
-    "zh": "用历史行情回测一个策略，并判断它比持有整个股票池多出的收益是否显著。"
+    "en": "Judges a checked strategy or model file over the past and reads its scorecard.",
+    "zh": "用历史行情检验已检查的策略或模型文件，并查看成绩单。"
    },
    "en": [
     "Run my strategy over the past and show me its scorecard.",
     "Would this idea have beaten just holding the whole list?",
-    "Is my strategy file any good, or was it luck?"
+    "Judge my model file over the past."
    ],
    "zh": [
     "拿过去的数据把我的策略跑一遍，给我看成绩单。",
     "这个想法放到历史上，能跑赢整个名单吗？",
-    "我写的策略到底行不行，还是碰运气？"
+    "拿历史检验一下我的模型文件。"
    ],
    "tasks": [
     "test or backtest a strategy file over the past, with costs, against its list or benchmark",
     "is my rule better than holding the whole list, or only luck",
-    "compare several versions of a rule as one set"
+    "compare several versions of a rule as one set",
+    "read a model's scorecard to see whether its scores ranked later returns"
    ],
    "example": {
     "fields": {
@@ -4337,8 +4225,8 @@
     }
    },
    "instead": {
-    "en": "`strategy check` only tries whether the file runs.",
-    "zh": "只检查文件能否运行，用 `strategy check`。"
+    "en": "Use the bare file name if it is unique, or give a path such as models/my-model.py or strategies/my-strategy.py. Use strategy check to see whether a strategy file runs.",
+    "zh": "名称唯一时可直接给出文件名，否则请给出 models/my-model.py 或 strategies/my-strategy.py 这样的路径。要检查策略文件能否运行，请用 strategy check。"
    },
    "reference": {
     "when": {
@@ -5265,7 +5153,7 @@
   "bundle": "It carries one specialist's material; the review it belongs to is `review continue`.",
   "calibration": "It fits scores already made: `score run` makes them.",
   "candidate": "It compares two candidates of studies; two finished results are `result compare`.",
-  "committee": "It discusses positions already published; the risk officer's review is `review request`, and how much a book could lose is `portfolio risk`.",
+  "committee": "It discusses positions already published; prepare the risk officer's material with `bundle prepare`, and how much a book could lose is `portfolio risk`.",
   "cpu-budget": "It bounds computing, not disk: `storage cap`.",
   "curation": "It keeps factors a study has measured; to measure one, use `study plan`.",
   "data": "It answers one question of the prices, companies, lists and filings here. How a name you give has done is `analyze look`; whether something predicts returns is `study plan`; whether a rule would have made money is `strategy judge`; newer prices are `data-update run`.",
@@ -5275,7 +5163,7 @@
   "demo": "It opens a finished example and holds nothing of yours; your own pages are `workbench link`.",
   "direction": "It keeps the person's wishes; what research has taught is `experience recall`.",
   "event": "It notes that something happened; a conclusion is kept by `goal note`, a lesson by `experience record`.",
-  "evidence": "It reads what filings say, not how a price moved: `analyze look`. The judgment on a book is `review request`.",
+  "evidence": "It reads what filings say, not how a price moved: `analyze look`. Prepare the risk officer's material with `bundle prepare`.",
   "evidence-consent": "It bounds filings from the SEC; the network as a whole is `network set`.",
   "experience": "It tells what was learned and tried here, not what a market did: `analyze look`. One piece of work whole is `record show`.",
   "feature": "It defines and builds a formula factor. Whether a factor predicts is `trial run` or `study plan`; whether a rule makes money is `strategy judge`.",
@@ -5290,7 +5178,6 @@
   "issue": "It settles problems in the data; other questions for the person are `decision list`.",
   "model": "It holds models that score stocks. A rule that says what to hold is `strategy new`; an installed model is tested by `study plan`.",
   "network": "It opens or closes the network; how much may come from the SEC is `evidence-consent set`.",
-  "operation": "It lists every operation by name; for one that fits a wish, ask here in a sentence.",
   "plugin": "It runs and checks installed capabilities; a factor written as a formula is `feature plan`, a strategy `strategy new`.",
   "portfolio": "It reads one dated or kept book. What the strategy holds next is `research-update show`; how the strategy does over time is `strategy watch`.",
   "portfolio-update": "It updates a package's book with sizes from its scores; the running strategy's day is `research-update run`.",
@@ -5300,14 +5187,13 @@
   "recovery": "It takes up stopped Tasks; a finished piece of research goes on by `record show` and `goal open`.",
   "reflection": "It reads how a closed question ran; its lessons are `experience brief`.",
   "release": "It freezes a development result; to run a strategy, use `strategy deploy`.",
-  "request": "It sends a request you already have; to find which one you need, ask here in a sentence.",
   "research-update": "It makes and shows a strategy's positions for a date. Whether they do well is `strategy watch`; what they could lose is `portfolio risk`.",
   "result": "It reads kept strategy results and runs nothing; to test an idea, use `strategy judge`.",
   "review": "It is the risk officer's review of a book; the discussion of it is `committee open`, the reading of filings `evidence run`.",
   "risk-link": "It ties a finished Risk study to a book; what a book could lose is `portfolio risk`.",
   "road": "It walks a fixed series of steps; one of them alone has its own command.",
   "schema": "It gives a request's form; what a study may choose on your data is `study controls`.",
-  "score": "It scores an installed package's models; whether a model's scores are worth anything is `model judge` or `study plan`.",
+  "score": "It scores an installed package's models; whether a model's scores are worth anything is `strategy judge` or `study plan`.",
   "serve": "It starts the service and the Workbench; a link into one that runs is `workbench link`.",
   "script": "It runs a file of yours beside these commands; a strategy or a model you wrote is judged by `strategy judge`, and one question about prices is `data ask` or `analyze look`.",
   "session": "It ties this conversation to a workspace; the research it works on is `goal take`.",
@@ -5581,15 +5467,13 @@
    "guide/handbook/third-party-and-data#where-do-the-data-come-from": [
     "Where do the data come from?",
     "What are the terms of the data sources?",
-    "Where do the company filings come from?"
-   ],
-   "reference/data-source-details#yahoo-finance": [
+    "Where do the company filings come from?",
     "Where do the prices come from?",
     "May I use the prices commercially?",
     "Are the prices from Yahoo reliable?",
     "What is the source of the stock prices?"
    ],
-   "reference/data-source-details#cost-and-scope": [
+   "guide/handbook/third-party-and-data#cost-and-scope": [
     "Is it free?",
     "How much does it cost?",
     "Do I have to pay for a data feed or a subscription?",
@@ -5998,16 +5882,14 @@
    "guide/handbook/third-party-and-data#where-do-the-data-come-from": [
     "数据是从哪里来的？",
     "数据来源有哪些使用条款？",
-    "公司公告是从哪里来的？"
-   ],
-   "reference/data-source-details#yahoo-finance": [
+    "公司公告是从哪里来的？",
     "股价是从哪里来的？",
     "这些行情可以商用吗？",
     "雅虎的行情靠谱吗？",
     "行情数据来自哪里？",
     "股价数据的来源是什么？"
    ],
-   "reference/data-source-details#cost-and-scope": [
+   "guide/handbook/third-party-and-data#cost-and-scope": [
     "要钱吗？",
     "收费吗，多少钱？",
     "是免费的吗？",
@@ -6232,7 +6114,7 @@
     "The committee reached a split on Nvidia sizing and the chair asks for a final conclusion, but the evidence from the filings is thin, so should it refuse to decide and hand the matter back to me?",
     "For each single stock we need a verdict from the committee, and for two names the members disagree so badly that I'm not sure whether they should decline or leave the call to the person.",
     "record a verdict per holding, decline when evidence is weak",
-    "alphalattice committee verdict decline",
+    "submit a committee verdict that declines",
     "which verdict when members have reservations",
     "may the committee decline the book over one weak stock",
     "is the committee's verdict an approval"
@@ -7382,8 +7264,8 @@
     },
     {
      "asks": "Which operations does this workstation have?",
-     "note": "Read-only capability list.",
-     "family": "operation"
+     "note": "Run schema show without a name for the operation map, with a command for its contract, or with goal for the goal schemas.",
+     "family": "schema"
     },
     {
      "asks": "Which field can I fill in this request?",
@@ -7453,8 +7335,8 @@
     },
     {
      "asks": "Show disk use, limit it or clean it up.",
-     "route": "`alphalattice task show <task> --section storage`; `alphalattice storage show --help`; `alphalattice storage cap --help`; `alphalattice storage set --help`; `alphalattice storage reclaim --help`; `alphalattice storage plan --help`; `alphalattice storage confirm --help`; `alphalattice storage pin --help`; `alphalattice storage rebuild --help`",
-     "note": "Task status shows the data root's allocated bytes by category, the workspace's reclaimable bytes, the size of the workspace's whole `output/` folder (every session's together) and the Host's startup scratch cleanup. Cleanup and pinning are the person's decisions. Rebuild only an offered supported index."
+     "route": "`alphalattice task show <task> --section storage`; `alphalattice storage show --help`; `alphalattice storage cap --help`; `alphalattice storage set --help`; `alphalattice storage reclaim --help`; `alphalattice storage plan --help`; `alphalattice storage confirm --help`",
+     "note": "Task status shows the data root's allocated bytes by category, the workspace's reclaimable bytes, the size of the workspace's whole `output/` folder (every session's together) and the Host's startup scratch cleanup. Cleanup is the person's decision. Retained research inputs stay with their bindings."
     },
     {
      "asks": "Back up this workspace, or restore it elsewhere.",
@@ -7615,7 +7497,7 @@
     },
     {
      "asks": "Write a model of my own and see what its scores are worth.",
-     "route": "`alphalattice model new --help` → `alphalattice model check --help` → `alphalattice model judge --help`",
+     "route": "`alphalattice model new --help` → `alphalattice model check --help` → `alphalattice strategy judge --help`",
      "note": "One file in the workspace's models/ gives each name a number for each day, and says how many sessions ahead it looks. A check runs it on made-up days; a judgement, entered like a strategy's, answers how its scores ranked what each name then earned. It is read on today's companies on every list, so none is called better. It counts among the files tried with the strategies, so the same rule holds: never edit and judge again to look for a better word."
     },
     {
@@ -7635,8 +7517,8 @@
     },
     {
      "asks": "Prepare, read or submit Evidence for this book.",
-     "route": "`alphalattice evidence continue --help`; `alphalattice evidence documents --help`; `alphalattice evidence export --help`; `alphalattice evidence install --help`; `alphalattice evidence ledger --help`; `alphalattice evidence packet --help`; `alphalattice evidence preview --help`; `alphalattice evidence refresh --help`; `alphalattice evidence run --help`; `alphalattice evidence select --help`; `alphalattice evidence show --help`; `alphalattice evidence submit --help`",
-     "note": "Selection, extraction, packets and the ledger retain coverage and source limits; downloads require admitted network and consent."
+     "route": "`alphalattice evidence continue --help`; `alphalattice evidence documents --help`; `alphalattice evidence export --help`; `alphalattice evidence install --help`; `alphalattice evidence ledger --help`; `alphalattice evidence packet --help`; `alphalattice evidence preview --help`; `alphalattice bundle prepare --help`; `alphalattice evidence run --help`; `alphalattice evidence select --help`; `alphalattice evidence show --help`; `alphalattice evidence submit --help`",
+     "note": "Use bundle prepare for fresh Analyst material. Selection, extraction, packets and the ledger retain coverage and source limits. Downloads require admitted network and consent."
     },
     {
      "asks": "Which companies of a list say something in their filings, or say it for the first time?",
@@ -7650,8 +7532,8 @@
     },
     {
      "asks": "Request, complete or inspect the book's review.",
-     "route": "`alphalattice road run --help`; `alphalattice review continue --help`; `alphalattice review dossier --help`; `alphalattice review finding --help`; `alphalattice review request --help`; `alphalattice review submit --help`",
-     "note": "Uses the bound book or publication, Analyst findings and CRO judgment; a reviewed historical book is not prospective validation."
+     "route": "`alphalattice road run --help`; `alphalattice review continue --help`; `alphalattice review dossier --help`; `alphalattice review finding --help`; `alphalattice bundle prepare --help`; `alphalattice review submit --help`",
+     "note": "Use bundle prepare for the CRO's material on the bound book or publication. A reviewed historical book provides no prospective validation."
     },
     {
      "asks": "Discuss these positions and explain the disagreement.",

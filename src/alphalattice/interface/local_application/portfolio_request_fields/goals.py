@@ -96,7 +96,7 @@ class RequestFields(RequestFieldModel):
     goal_reference_id: str | None = Field(default=None, min_length=1, max_length=64)
     """The reference ID saved in the exact goal revision; only that reference is verified."""
     goal_declaration: dict[str, Any] | None = None
-    """The goal as written: its statement, scope and completion rule (`goal schema`)."""
+    """The goal as written: its statement, scope and completion rule (`schema show goal`)."""
     goal_reference: dict[str, Any] | None = None
     """What to attach to the goal: a Task, a study, a result or a publication, by reference."""
     goal_statement: dict[str, Any] | None = None

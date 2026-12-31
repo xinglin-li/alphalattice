@@ -239,6 +239,7 @@
  "strategy_judge.changed_from_unknown": {"detail": "Use the earlier try ID, or a strategy file name for the bytes it holds now.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
  "strategy_judge.changed_from_self": {"detail": "A strategy file cannot name itself as the source of its change.", "next_action": "NAME_AN_EARLIER_STRATEGY_TRY"},
  "strategy_judge.entry_needed": {"detail": "A file is entered before its first day: give its idea, a label and the chance you give it.", "next_action": "GIVE_IDEA_LABEL_AND_CHANCE"},
+ "strategy_judge.file_ambiguous": {"detail": "Both workspace folders have this name. Give one of the full names in files.", "next_action": "NAME_ONE_FILE"},
  "strategy_watch.not_at_work": {"detail": "No strategy of this name is at work.", "next_action": "READ_THE_STRATEGIES_AT_WORK"},
  "strategy_watch.history_missing": {"detail": "The history this strategy was put to work on is no longer in the workspace.", "next_action": "RUN_THE_STRATEGY_BOOK_AGAIN_AND_PUT_IT_TO_WORK"},
  "strategy_watch.history_too_short": {"detail": "The history before this strategy went to work is shorter than a year, too short to say what is usual for it.", "next_action": "PUT_IT_TO_WORK_FROM_A_LONGER_HISTORY"},
@@ -431,7 +432,7 @@
   "next_action": "USE_THE_SAFE_SENTENCE_OR_OMIT_IT"
  },
  "local_client.report_route_not_admitted": {
-  "detail": "The expected route accepts registered operation names only. Read operation list, or omit --expected-route to leave the report untriaged; no request values are exported.",
+  "detail": "The expected route accepts registered operation names only. Read schema show, or omit --expected-route to leave the report untriaged; no request values are exported.",
   "next_action": "USE_REGISTERED_OPERATIONS_OR_OMIT_THE_ROUTE"
  },
  "REFUSED_ALTERNATIVE_EVIDENCE_EXPIRED": {
@@ -946,7 +947,7 @@
  },
  "goal.reference_operation_not_admitted": {
   "message_id": "goal.reference_operation_not_admitted.detail",
-  "detail": "This read cannot be attached for the selected stage. The offered goal schema lists each stage's admitted reads under grammar.stage_reads.",
+  "detail": "This read cannot be attached for the selected stage. The offered schema read lists each stage's admitted reads under grammar.stage_reads.",
   "next_action": "READ_CAPABILITIES_SCHEMA"
  },
  "tryout.fetch_incomplete": {
@@ -1043,11 +1044,13 @@
   "next_action": "OPEN_A_SEPARATE_WORKSPACE"
  },
  "goal.first_use_after_preparation": {
-  "detail": "This workspace is prepared already, so its first use is over: ask the person in one line for each step that is theirs, and relay their yes. Open a goal of another kind for this work (`alphalattice goal schema` prints one to edit).",
+  "detail": "This workspace is prepared already, so its first use is over: ask the person in one line for each step that is theirs, and relay their yes. Open a goal of another kind for this work (`alphalattice schema show goal` prints one to edit).",
+  "message_id": "goal.first_use_after_preparation",
   "next_action": "OPEN_A_GOAL_OF_ANOTHER_KIND"
  },
  "goal.first_use_already_opened": {
-  "detail": "This workspace has had its first use, from another sentence or date: a first-use goal opens once, from the person's sentence, and the person decides each step after it; its own sentence and date continue it from any session (`alphalattice goal list` names it). Open a goal of another kind for this work (`alphalattice goal schema` prints one to edit).",
+  "detail": "This workspace has had its first use, from another sentence or date: a first-use goal opens once, from the person's sentence, and the person decides each step after it; its own sentence and date continue it from any session (`alphalattice goal list` names it). Open a goal of another kind for this work (`alphalattice schema show goal` prints one to edit).",
+  "message_id": "goal.first_use_already_opened",
   "next_action": "OPEN_A_GOAL_OF_ANOTHER_KIND"
  },
  "goal.first_use_is_not_revised": {
@@ -2319,10 +2322,6 @@
  "native_bridge.files_unavailable": {
   "detail": "The bridge cannot read or write the named local path category. A project binding that an agent sandbox denies is kept in the workspace's own folder instead and needs nothing more, so this is another path: for configure or doctor, the person checks the named declarations from a shell that can access that project. Do not widen the agent sandbox.",
   "next_action": "USE_THE_WORKSPACE_HOST_OR_CHECK_THE_NAMED_LOCAL_PATH"
- },
- "native_bridge.bound_in_workspace": {
-  "detail": "This Session is bound in the workspace's own folder, so name `--workspace` on each command; its Sessions row and deliveries are recorded as usual, and its usage is read unless its bind turned usage reading off.",
-  "next_action": "NAME_THE_WORKSPACE_ON_EACH_COMMAND"
  },
  "native_bridge.session_not_bound": {
   "detail": "The Host could not bind this Session for the reason `cause` names, so its research is recorded but not its Sessions row, usage reading or deliveries. Ask the person to start the Host from a shell that can write the `path` this notice names (the project's binding or the workspace's own folder), then send the request again with `--workspace`.",

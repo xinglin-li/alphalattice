@@ -401,7 +401,7 @@ def test_a_commands_whole_card_fits_its_room_as_either_door_sends_it() -> None:
         left_out = whole.keys() - card.keys()
         assert left_out <= {"instead", "next", "more", "page"}, asked
         assert card == {part: said for part, said in whole.items() if part not in left_out}
-    assert sum(told["found"][0]["commands"][0] != WHOLE[it] for it, told in NAMED.items()) == 2
+    assert sum(told["found"][0]["commands"][0] != WHOLE[it] for it, told in NAMED.items()) == 3
 
 
 @pytest.mark.proves("local_application.a_command_is_found_by_its_name")
@@ -441,7 +441,7 @@ def test_a_command_refused_leads_by_no_other_road(
     """Neither as what its family opens with nor as the command its second name stands for."""
     told = _told(asked, near, ("command", "data ask"))
     assert told["found"] and f"alphalattice {refused}" not in json.dumps(told["found"])
-    assert asked.removeprefix("do not run ") in told["more"]
+    assert refused in told["more"]
 
 
 @pytest.mark.proves("local_application.a_command_is_found_by_its_name")
@@ -512,7 +512,7 @@ def test_a_step_is_folded_into_the_command_that_does_the_whole() -> None:
     folded = {name for name in COMMANDS if search_docs.whole_of(name) != name}
     families = {name for of in targets for kind, name in of if kind == "family"}
     assert families <= {search_docs.family(name) for name in COMMANDS.keys() - folded}
-    assert len(folded) == 120 and led.isdisjoint(folded)
+    assert len(folded) == 117 and led.isdisjoint(folded)
     assert {search_docs.whole_of(name) for name in folded} <= led
 
 

@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, NamedTuple, Pro
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.domain.errors import WorkspaceSecurityError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
 from alphalattice.control.product_host.composition import strategy_documents
 from alphalattice.control.product_host.composition.data_question import names_told
@@ -840,8 +841,14 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
     if request.strategy_vary is not None or len(names) > 1:
         return operations.set_task.asked(call, names)
     workspace, name = operations.workspace_session.workspace, names[0]
+    try:
+        selected = _judgment_source(workspace, name, request.file_kind)
+    except (OSError, WorkspaceSecurityError):
+        return file_refused(StrategyRefused(STRATEGY.absent, "the file is unreadable"), name)
+    if isinstance(selected, dict):
+        return selected
+    kind, name = selected
     now_us = world_reads.cutoff(utc_now())
-    kind = judge_of({} if request.file_kind is None else {"kind": request.file_kind}).kind
     shown = kind.shown(name)
     try:
         file = checked_file(workspace, name, kind)
@@ -930,6 +937,33 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         if code in operations.judge_task.waits_for_years:  # its own list reads them to be entered
             return refused(code) | operations.years_behind.way_on()
         return refused(code) | {"detail": error.failure.message}
+
+
+def _judgment_source(
+    workspace: Path, name: str, file_kind: str | None
+) -> tuple[Kind[Any], str] | dict[str, Any]:
+    """Resolve one filename before admitting a try. Older typed requests can still bind its kind."""
+    if file_kind is not None:
+        return judge_of({"kind": file_kind}).kind, name
+    folder, _, leaf = name.replace("\\", "/").partition("/")
+    if leaf and "/" not in leaf:
+        if folder == MODEL.folder:
+            return MODEL, leaf.removesuffix(".py")
+        if folder == STRATEGY.folder:
+            return STRATEGY, leaf.removesuffix(".py")
+    if leaf:
+        return STRATEGY, name  # the existing path reader names an invalid strategy path
+
+    model, strategy = MODEL.shown(name), STRATEGY.shown(name)
+    try:
+        resolve_confined(workspace, model).stat()
+    except FileNotFoundError:
+        return STRATEGY, name
+    try:
+        resolve_confined(workspace, strategy).stat()
+    except FileNotFoundError:
+        return MODEL, name
+    return refused("strategy_judge.file_ambiguous") | {"files": [strategy, model]}
 
 
 def predecessor_of(
@@ -1148,12 +1182,13 @@ def still_asked(store: GoalStore, workspace: Path, trial: str, goal: Goal | None
     )
     end = str(workspace / "output" / goal_id / f"ending-{made}.yaml")
     show = ["--view", "summary", "goal", "show", goal_id, "--save-declaration", end]
+    submit = ["goal", "submit", goal_id, "--revision", goal.goal_hash, "--file", end]
     return {
         "next_action": "JUDGE_THE_NEXT_VERSION_OR_CLOSE",
         "detail": str(worded("strategy_judge.next_version")).format(count=made, asked=told),
         "next_commands": {
             "close": command_line([*entry(workspace), *show], shell()),
-            "send": command_line([*entry(workspace), "request", "--file", end], shell()),
+            "send": command_line([*entry(workspace), *submit], shell()),
         },
     } | search_for(store, goal, trial)
 

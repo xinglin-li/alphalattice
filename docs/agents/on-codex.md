@@ -10,8 +10,8 @@ On Windows Codex, if `serve_workspace` is absent, end your turn with one line: o
 this folder and send the request; without the plugin, trust the folder first.
 
 Codex can start and bind in an untrusted project. On Codex the first authenticated research request
-can bind in the workspace without a project declaration. If `session_binding` says
-`BOUND_IN_WORKSPACE`, keep naming `--workspace`.
+can bind in the workspace without a project declaration. The answer that bound it says so once, as
+`BOUND_IN_WORKSPACE` in `session_binding`: a command finds that binding by the `--workspace` it names.
 
 On Windows Codex, start the Host only with the alphalattice MCP tool `serve_workspace` (in code
 mode, `tools.mcp__alphalattice__serve_workspace({})`), called with the `mcp_tool` arguments a

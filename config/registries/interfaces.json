@@ -1243,9 +1243,9 @@
     "operation:CRO_REVIEW": {
       "conformance_suite": [],
       "consumers": [
-        "cli:review request"
+        "workbench:live-review"
       ],
-      "description": "Requests a CRO review of a book; the product runs no model, so use `bundle prepare`.",
+      "description": "Requests a CRO review of a book with admitted model authority.",
       "implementations": [
         "alphalattice.control.product_host.composition.review_operations:route"
       ],
@@ -1268,7 +1268,7 @@
           "required": []
         }
       },
-      "stability": "userspace"
+      "stability": "internal"
     },
     "operation:CRO_REVIEW_DOSSIER": {
       "conformance_suite": [],
@@ -2306,9 +2306,9 @@
     "operation:EVIDENCE_REFRESH": {
       "conformance_suite": [],
       "consumers": [
-        "cli:evidence refresh"
+        "workbench:live-review"
       ],
-      "description": "Requests an evidence refresh; the product runs no model, so use `bundle prepare`.",
+      "description": "Requests an evidence refresh with admitted model authority.",
       "implementations": [
         "alphalattice.control.product_host.composition.review_operations:route"
       ],
@@ -2331,7 +2331,7 @@
           "required": []
         }
       },
-      "stability": "userspace"
+      "stability": "internal"
     },
     "operation:EVIDENCE_SEARCH": {
       "conformance_suite": [],
@@ -4147,7 +4147,7 @@
     "operation:GOAL_SCHEMA": {
       "conformance_suite": [],
       "consumers": [
-        "cli:goal schema"
+        "host:/api/goals/schema"
       ],
       "description": "Prints the goal declaration, reference, note and submission schemas, with a starter declaration.",
       "implementations": [
@@ -4163,7 +4163,7 @@
           "required": []
         }
       },
-      "stability": "userspace"
+      "stability": "internal"
     },
     "operation:GOAL_SHOW": {
       "conformance_suite": [],
@@ -4467,7 +4467,8 @@
     "operation:OPERATION_LIST": {
       "conformance_suite": [],
       "consumers": [
-        "cli:operation list"
+        "client:session",
+        "client:host-readiness"
       ],
       "description": "Lists every operation with its required and allowed fields, and the request schema.",
       "implementations": [
@@ -4486,7 +4487,7 @@
           "required": []
         }
       },
-      "stability": "userspace"
+      "stability": "internal"
     },
     "operation:PENDING_DECISIONS": {
       "conformance_suite": [],
@@ -5515,7 +5516,7 @@
     "operation:STORAGE_EVIDENCE_REBUILD": {
       "conformance_suite": [],
       "consumers": [
-        "cli:storage rebuild"
+        "workbench:live-review"
       ],
       "description": "Deprecated: refuses; the retrieval store keeps no evidence index.",
       "implementations": [
@@ -5535,12 +5536,12 @@
           ]
         }
       },
-      "stability": "userspace"
+      "stability": "internal"
     },
     "operation:STORAGE_PIN": {
       "conformance_suite": [],
       "consumers": [
-        "cli:storage pin"
+        "host:/api/workspace/storage/pin"
       ],
       "description": "Refuses: a research input takes no pin and the retrieval store keeps no evidence index.",
       "implementations": [
@@ -5563,7 +5564,7 @@
           ]
         }
       },
-      "stability": "userspace"
+      "stability": "internal"
     },
     "operation:STORAGE_PLAN": {
       "conformance_suite": [],

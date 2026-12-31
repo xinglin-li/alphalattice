@@ -1691,10 +1691,7 @@ def attachment_preflight(
         **(refusal_words(result["failure_code"]) if result.get("failure_code") else {}),
         **({"commands": declaration_setup(project, result["host"])} if missing else {}),
         **(
-            {
-                "detail": "The Session binding is ready for research.",
-                "next_action": "Continue research with this Session binding.",
-            }
+            {"detail": "The Session binding is ready for research."}
             if not result.get("failure_code")
             else {}
         ),
@@ -1739,9 +1736,11 @@ _NOTICE_CODES = {
 
 
 def binding_notice(status: str, cause: str | None = None) -> dict[str, Any]:
-    """The disclosed binding: its status, its words and way on, and the cause's code."""
+    """The disclosed binding: its status, its words and the cause's code. One in the workspace's
+    own folder is a fact and orders nothing; a Session not bound is told its way out."""
     code = _NOTICE_CODES[status]
-    return {"status": status, **({"cause": cause} if cause else {}), **refusal_words(code)}
+    said = refusal_words(code) or {"detail": str(worded(code))}
+    return {"status": status, **({"cause": cause} if cause else {}), **said}
 
 
 def session_binding(

@@ -1,4 +1,4 @@
-﻿# Data and care
+# Data and care
 
 Find where your research is stored, make a backup, and see what you can safely remove.
 
@@ -17,7 +17,7 @@ The cache can be rebuilt. To find your existing backups, open **Storage**, go to
 
 In the Workbench, open **Data** to see the last trading day covered, how much of the list is covered, and which companies were left out. The daily data checks show problems in the latest update or the update you select.
 
-See [Daily update](../site/prose/en/positions/daily-update.md) to refresh the prices, and [Privacy](privacy.md#workspace-network-and-consent) for the rules on network access.
+To refresh price data to today's close, start a [daily update](../site/prose/en/positions/daily-update.md) after the data source publishes today's closing prices. [Privacy](privacy.md#workspace-network-and-consent) explains access to data sources.
 
 <a id="repair"></a>
 
@@ -75,4 +75,4 @@ Open **Storage** in the Workbench to see what your workspace and shared data occ
 1. Select **Check removable space** and review what cleanup proposes to remove.
 2. Confirm only if the proposed removal is what you want.
 
-Cleanup protects the research inputs in use and results you have chosen to keep. A workspace whose folder has gone missing has a separate deletion decision. If its disk is disconnected, reconnect it before deciding whether to remove the workspace.
+Cleanup protects the research inputs in use and results you have chosen to keep. By default, results no workspace uses and nobody has chosen to keep can be cleared after seven days. To change that window, set `ALPHALATTICE_RETENTION_DAYS` to a positive whole number before starting AlphaLattice. A workspace whose folder has gone missing has a separate deletion decision. If its disk is disconnected, reconnect it before deciding whether to remove the workspace.

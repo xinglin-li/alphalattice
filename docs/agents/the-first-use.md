@@ -126,4 +126,5 @@ with a `session_id`. Bind only if the answer reports no binding.
 
 Run `alphalattice --workspace "<workspace>" session bind` from the lead's agent session, using the
 resolved path and the installed command prefix. With a project binding, later reads and specialists
-can omit `--workspace`. With `BOUND_IN_WORKSPACE`, keep naming the workspace as directed.
+can omit `--workspace`. With `BOUND_IN_WORKSPACE`, said once in the answer that bound the session, a
+command finds the binding by the `--workspace` it names.

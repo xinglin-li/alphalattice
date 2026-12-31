@@ -1473,26 +1473,6 @@
       "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
       "description": "Caches native session usage readings for ten seconds, removing inactive bindings and clearing all readings when usage observation is switched off."
     },
-    "src/alphalattice/interface/local_application/native_setup.py::<module>._BINDING_MEMO::native-sandbox-binding-reminder-memo": {
-      "owner": "alphalattice.interface.local_application",
-      "defined_by": [
-        "src/alphalattice/interface/local_application/native_setup.py::_BINDING_MEMO"
-      ],
-      "definition_line": 1340,
-      "key": "host,session,resolved workspace",
-      "dependency_coverage": "No binding-file generation; first check retained",
-      "invalidation_rule": "none; process end",
-      "size_bound": "BoundedMemo owner capacity, default 1024 entries per logical CPU",
-      "bound_scope": "per process",
-      "eviction": "LRU at capacity; a miss rereads the binding",
-      "safe_to_drop": "Conditional: reset/recheck; notices can change",
-      "location": {
-        "scope": "process",
-        "path_expression": "In-memory _BINDING_MEMO in its module, instance, or call namespace"
-      },
-      "source_commit": "4e29de787036643360b3448d9cddba114f06d739",
-      "description": "Remembers which host session's sandbox binding was already checked in a workspace, rereading the binding after an eviction at capacity."
-    },
     "src/alphalattice/control/product_host/composition/portfolio_result_context.py::<module>._SECTOR_CACHE::portfolio-book-sector-projection-sector-cache": {
       "owner": "alphalattice.control.product_host.composition",
       "defined_by": [

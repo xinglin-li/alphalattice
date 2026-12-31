@@ -3070,17 +3070,28 @@ def test_a_read_only_readers_answer_is_checked_before_the_host_writes_it(
             kept.write_text(unsent, encoding="utf-8")  # put there while the answer is taken
         return published
 
-    assert not_filed(answer) is not None  # what its reader sent before is still there, whole
+    ended, execute_stage = threading.Event(), AlternativeEvidenceDocumentTaskAdapter.execute_stage
 
-    monkeypatch.setattr(service.review.artifacts, "publish", filed_beside)
-    kept.write_text(unsent, encoding="utf-8")  # written before it, never sent
-    for taken_first in (0, 1):
-        beside = _handed(service, folder, answer)
-        assert beside["failure_code"] == "agent_bundle.answer_file_unsent", beside
-        assert (len(filed), kept.read_text("utf-8")) == (taken_first, unsent)
-        assert _received(service, begun["road_id"]) == 0
-        kept.unlink()
-    monkeypatch.undo()
+    def at_work(adapter: Any, **stage: Any) -> Any:
+        ended.wait(60)
+        return execute_stage(adapter, **stage)
+
+    # The answer's own Task stays at work: a finished one answers for itself and files nothing.
+    monkeypatch.setattr(AlternativeEvidenceDocumentTaskAdapter, "execute_stage", at_work)
+    try:
+        assert not_filed(answer) is not None  # what its reader sent before is still there, whole
+
+        monkeypatch.setattr(service.review.artifacts, "publish", filed_beside)
+        kept.write_text(unsent, encoding="utf-8")  # written before it, never sent
+        for taken_first in (0, 1):
+            beside = _handed(service, folder, answer)
+            assert beside["failure_code"] == "agent_bundle.answer_file_unsent", beside
+            assert (len(filed), kept.read_text("utf-8")) == (taken_first, unsent)
+            assert _received(service, begun["road_id"]) == 0
+            kept.unlink()
+    finally:
+        ended.set()
+        monkeypatch.undo()
 
     taken = _handed(service, folder, answer)
     assert taken["status"] == "ACCEPTED", taken

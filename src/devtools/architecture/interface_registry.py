@@ -549,7 +549,7 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
     if language == "en":
         page.extend(_argument_line(names, said) for names, said in sorted(shared.items()))
     else:
-        page.append(words["join"].join(f"`{names[-1]}`" for names in sorted(shared)) + "\u3002")
+        page.extend(f"- `{names[-1]}`" for names in sorted(shared))
     page.extend(("", words["all"], ""))
     for group, entries in sections.items():
         if entries:

@@ -859,8 +859,12 @@ def test_what_an_agent_wrote_for_a_task_finds_its_command(
         return any(f"{name} ".startswith(f"{one} ") for one in wanted for name in names)
 
     count = dict.fromkeys(("tried", "kept"), (0, 0, 0))
+    from alphalattice.interface.local_application.cli_profile import RETIRED_COMMANDS
+
     for line in AGENTS_ASKED.read_text(encoding="utf-8").splitlines():
         half, wants, sentence = line.split("\t")
+        if sentence.removeprefix("alphalattice ") in RETIRED_COMMANDS:
+            continue  # retired exact-name probes are covered by the command refusal cases
         found = told(sentence)
         wanted = [name for one in wants.split(",") for name in (one, search_docs.whole_of(one))]
         if sentence.removeprefix("alphalattice ") in tool_lines.names():
@@ -990,15 +994,15 @@ the sections or the commands that tell it, and the sentence."""
 @pytest.mark.parametrize(
     ("store", "least"),
     [
-        pytest.param("the run's", {"words and meaning": 89, "words alone": 86}, id="as-installed"),
-        pytest.param("none", {"words alone": 86}, id="words-alone"),
+        pytest.param("the run's", {"words and meaning": 89, "words alone": 88}, id="as-installed"),
+        pytest.param("none", {"words alone": 88}, id="words-alone"),
     ],
 )
 def test_a_question_about_the_product_is_told_its_page(
     store: str, least: dict[str, int], request: pytest.FixtureRequest
 ) -> None:
     """Of ninety-six questions by a writer who saw no page, eighty-nine are told the page that
-    answers them, eighty-six where no model is installed, most of them first; so is one that only
+    answers them, eighty-eight where no model is installed, most of them first; so is one that only
     a page answers."""
     if store == "none":
         request.getfixturevalue("no_model")

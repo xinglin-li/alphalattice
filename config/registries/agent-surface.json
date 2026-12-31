@@ -68679,6 +68679,60 @@
       "replacement": "answer:STORAGE_READBACK.evidence",
       "status": "Deprecated"
     },
+    "command:committee verdict": {
+      "reason": "Submit committee verdicts with committee submit.",
+      "removed_in": "0.3.4",
+      "replacement": "command:committee submit",
+      "status": "Removed"
+    },
+    "command:evidence refresh": {
+      "reason": "Prepare fresh Analyst material with bundle prepare.",
+      "removed_in": "0.3.4",
+      "replacement": "command:bundle prepare",
+      "status": "Removed"
+    },
+    "command:goal schema": {
+      "reason": "Read goal schemas and save a starter declaration with schema show goal.",
+      "removed_in": "0.3.4",
+      "replacement": "command:schema show",
+      "status": "Removed"
+    },
+    "command:operation": {
+      "reason": "Run schema show without a name for the complete operation map.",
+      "removed_in": "0.3.4",
+      "replacement": "command:schema show",
+      "status": "Removed"
+    },
+    "command:operation list": {
+      "reason": "Run schema show without a name for the complete operation map.",
+      "removed_in": "0.3.4",
+      "replacement": "command:schema show",
+      "status": "Removed"
+    },
+    "command:request": {
+      "reason": "Use the command named by the document or the registered MCP run tool.",
+      "removed_in": "0.3.4",
+      "replacement": "tool:run",
+      "status": "Removed"
+    },
+    "command:review request": {
+      "reason": "Prepare a CRO's review material with bundle prepare.",
+      "removed_in": "0.3.4",
+      "replacement": "command:bundle prepare",
+      "status": "Removed"
+    },
+    "command:storage pin": {
+      "reason": "Use storage show to see what is retained. The binding keeps the research input.",
+      "removed_in": "0.3.4",
+      "replacement": "command:storage show",
+      "status": "Removed"
+    },
+    "command:storage rebuild": {
+      "reason": "Use storage show to read storage state. The retrieval store keeps no evidence index.",
+      "removed_in": "0.3.4",
+      "replacement": "command:storage show",
+      "status": "Removed"
+    },
     "operation:STORAGE_EVIDENCE_REBUILD": {
       "announced": "0.2.8",
       "earliest_removal": "0.3.0",

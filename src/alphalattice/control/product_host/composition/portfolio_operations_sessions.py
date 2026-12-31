@@ -56,7 +56,6 @@ from alphalattice.interface.local_application.native_bridge import (
 from alphalattice.interface.local_application.native_setup import (
     admitted_session_project,
     autobind_session,
-    remind_binding,
     unbound,
 )
 from alphalattice.interface.local_application.portfolio_research import (
@@ -109,13 +108,13 @@ class PortfolioOperationsSessions(_PortfolioOperationsCore):
         """Bind the Session a request names, once, when nothing binds it to this workspace.
 
         A Session is bound by working: its bound fact names it in Team and its Goal from the
-        first call; a Codex child binds its lead. Its answers say how (AUTOBIND).
+        first call; a Codex child binds its lead. The answer of the request that bound it says how,
+        and no later one repeats it (AUTOBIND).
         """
         if provenance is None or provenance.vendor not in HOSTS or not provenance.session:
             return
         key = (provenance.vendor, provenance.session)
         workspace = Path(self.workspace_session.workspace)
-        remind_binding(*key, workspace)
         if key in self.autobound:
             return
         self.autobound.add(key)

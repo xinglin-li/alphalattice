@@ -23,7 +23,6 @@ from collections.abc import Callable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime
-from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
@@ -1584,8 +1583,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "USE_REQUEST_FILE_FOR_OPERATIONS_OR_RESPONSE_FROM_WITH_ACTION",
-            "`request` sends a request file (`--file`) or continues a saved answer (`--from`, "
-            "with `--action` naming one of its next requests); `--action` needs `--from`.",
+            "local_client.request_file_or_selected_response_required",
         ),
     ),
     (
@@ -1708,8 +1706,7 @@ _CLIENT_REFUSALS: Final[tuple[tuple[str, ClientRefusal], ...]] = (
         ClientRefusal(
             "INVALID_INPUT",
             "READ_CAPABILITIES",
-            "No operation has that name; `nearest_operations` names the closest, and "
-            "`operation list` lists them all.",
+            "local_client.operation_unknown",
         ),
     ),
     (
@@ -2944,12 +2941,19 @@ def operation_schema(
 
 GIVEN_AGAIN: Final = frozenset({"strategy_vary"})
 """The lists whose option is given once for each of their parts, as it is written."""
-SAID_BY_ITS_WORDS: Final[Mapping[tuple[str, str], Mapping[str, str]]] = {
-    ("model", "judge"): {"file_kind": "model"}
-}
-"""The fields a command's own words say. No command has an option for such a field, and a request
-that holds it is printed as the command that says it."""
-SAID_FIELDS: Final = frozenset(name for said in SAID_BY_ITS_WORDS.values() for name in said)
+SAID_FIELDS: Final = frozenset({"file_kind"})
+"""A stored judgment may hold a kind. The command takes the file's workspace-relative name."""
+
+
+def model_judgment_fields(request: Mapping[str, Any]) -> dict[str, Any]:
+    """Express an older model judgment in the surviving command's fields."""
+    fields = {key: value for key, value in request.items() if key != "file_kind"}
+    name = fields.get("strategy_file")
+    if isinstance(name, list | tuple) and len(name) == 1:
+        name = name[0]
+    if isinstance(name, str):
+        fields["strategy_file"] = f"models/{name.removeprefix('models/').removesuffix('.py')}.py"
+    return fields
 
 
 @functools.cache
@@ -3256,6 +3260,8 @@ def command(
     *,
     prefix: tuple[str, ...] | None = None,
     quoting: str | None = None,
+    printed_options: tuple[str, ...] = (),
+    include_text: bool = False,
 ) -> str | None:
     """A next request as the command that sends it; None for an operation the CLI lacks.
 
@@ -3279,14 +3285,19 @@ def command(
     if operation in table["workspace_settings"] and "--goal" in prefix:
         start = prefix.index("--goal")
         prefix = prefix[:start] + prefix[start + 2 :]
+    chosen = quoting or shell()
+    if operation == "GOAL_SCHEMA":
+        return join([*prefix, "schema", "show", "goal", *printed_options], chosen, native=True)
+    if operation == "OPERATION_LIST" and not request.get("strategy_package_id"):
+        selected = request.get("schema_operation")
+        selector = [str(selected)] if selected else []
+        return join([*prefix, "schema", "show", *selector, *printed_options], chosen, native=True)
     names = {op: name for name, ops in table["commands"].items() for op in ops}
     if operation not in names:
         return None
     words = names[operation].split(" ")
-    for own, said in SAID_BY_ITS_WORDS.items():
-        if said.items() <= request.items():
-            words = [*own]
-            request = {name: value for name, value in request.items() if name not in said}
+    if operation == "STRATEGY_JUDGE" and request.get("file_kind") == "model":
+        request = model_judgment_fields(request)
     left = choices(request)
     # A choice inside an object is given inside that object, so its flag takes the object
     # whole, the part the owner filled shown and the fields to give named.
@@ -3294,6 +3305,7 @@ def command(
     shown = table["positional"].get(operation)
     parts = [*prefix, *words]
     last: list[str] = []
+    declaration = None
     about = request.get(shown)
     if isinstance(about, (str, list, tuple)) and shown not in left:
         # One positional may be a file's path; where several can stand, each is a name as it is.
@@ -3310,7 +3322,11 @@ def command(
             continue
         if key in table["primary"] and isinstance(value, str):
             # A declaration's text is continued from its answer (`--from`), not printed.
-            return None
+            if not include_text or declaration is not None:
+                return None
+            declaration = value
+            parts += ["--file", "-"]
+            continue
         if key == "person_confirmation":
             parts.extend(_relayed(value))
             continue
@@ -3321,8 +3337,7 @@ def command(
         for given in each:
             # A value the parser would read as an option is joined to its flag.
             parts += [f"{flag(key)}={given}"] if given.startswith("-") else [flag(key), given]
-    parts += last
-    chosen = quoting or shell()
+    parts += [*printed_options, *last]
     for name in left:
         if "." not in name:
             if name != shown:
@@ -3334,16 +3349,9 @@ def command(
         else:
             fields = ", ".join(name.split(".", 1)[1] for name in left if name.startswith(key + "."))
             parts.extend((flag(key), f"<{key}: {_json(request[key])} with {fields}>"))
-    if chosen == "powershell" and not left and any('"' in str(p) for p in parts[len(prefix) :]):
-        # PowerShell 5.1 strips argument quotes. Pipe ASCII JSON with a BOM-free encoding
-        # scoped to this invocation, leaving the caller's $OutputEncoding unchanged.
-        whole = {key: value for key, value in request.items() if value is not None}
-        piped = json.dumps(whole, ensure_ascii=True, separators=(",", ":"), sort_keys=True)
-        # A summary of piped input saves its full answer, as the parser asks (`--output`).
-        summary = ("--view", "summary") in pairwise(prefix)
-        saved = ["--output", str(cli_invocation.unused_answer())] if summary else []
-        return with_stdin([*prefix, "request", "--file", "-", *saved], piped, chosen)
-    return join(parts, chosen)
+    if declaration is not None:
+        return with_stdin(parts, declaration, chosen)
+    return join(parts, chosen, native=True)
 
 
 def with_stdin(argv: list[str], text: str, quoting: str) -> str:

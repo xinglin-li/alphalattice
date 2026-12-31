@@ -11,6 +11,7 @@ import pytest
 import yaml
 from packaging.version import Version
 
+from devtools.architecture import operation_registry
 from devtools.architecture.operation_registry import (
     agent_surface,
     correction_told,
@@ -278,8 +279,10 @@ def test_a_request_digest_transition_accepts_only_its_recorded_schema(
     ] == (expected.split("|") if expected else [])
 
 
-def test_retirement_is_announced_before_removal_and_cannot_be_erased() -> None:
-    """A deprecated interface works until its declared removal release."""
+def test_retirement_is_announced_before_removal_and_cannot_be_erased(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A retirement retains its history and a command's replacement must be usable."""
     row = {
         "status": "Deprecated",
         "reason": "Use the typed read",
@@ -301,6 +304,47 @@ def test_retirement_is_announced_before_removal_and_cannot_be_erased() -> None:
     previous = json.loads(json.dumps(frozen))
     frozen["retirements"].clear()
     assert any("retirement erased" in p for p in surface_problems(frozen, live, previous=previous))
+
+    retired = {"old": "next"}
+    monkeypatch.setattr(operation_registry, "RETIRED_COMMANDS", retired)
+    old, option, target, refusal = (
+        "command:old",
+        "option:old/--source",
+        "command:next",
+        "refusal:old",
+    )
+    entries = {key: {} for key in (old, option, target, refusal)}
+    previous = {"release": "0.3.3", "entries": entries}
+    row = dict(status="Removed", reason="Use next.", removed_in="0.3.4", replacement=target)
+    live = {target: {}, refusal: {}}
+    frozen = {**previous, "retirements": {old: row}}
+    building = Version("0.3.4")
+    assert surface_problems(frozen, live, previous=previous, unreleased=building) == []
+    for changes in (
+        {"replacement": None},
+        {"replacement": "command:unlisted"},
+        {"removed_in": "0.3.3"},
+        {"removed_in": "0.3.5"},
+    ):
+        wrong = {**frozen, "retirements": {old: {**row, **changes}}}
+        assert surface_problems(wrong, live, previous=previous, unreleased=building)
+    for key in (refusal, option):
+        wrong = {**frozen, "retirements": {key: row}}
+        problems = surface_problems(
+            wrong, {target: {}, old: {}}, previous=previous, unreleased=building
+        )
+        assert any(f" {key}: invalid retirement" in problem for problem in problems)
+    assert surface_problems(frozen, {refusal: {}}, previous=previous, unreleased=building)
+    retired["old"] = "tool:run"
+    tool_row = {**frozen, "retirements": {old: {**row, "replacement": "tool:run"}}}
+    assert surface_problems(tool_row, live, previous=previous, unreleased=building)
+    assert (
+        surface_problems(tool_row, live | {"tool:run": {}}, previous=previous, unreleased=building)
+        == []
+    )
+    retired.clear()
+    assert surface_problems(frozen, live, previous=previous, unreleased=building)
+    assert surface_problems(frozen, live, previous=frozen, unreleased=Version("0.3.6")) == []
 
 
 def test_the_frozen_surface_and_release_retirements_match_the_owners() -> None:
@@ -539,7 +583,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     text = tmp_path / "case-study" / "README.md"
     text.parent.mkdir()
     text.write_text(
-        "Run `schema show STATUS`, `study controls` and `request --from x`; not "
+        "Run `schema show STATUS` and `study controls`; not `request --from x`, "
         "`capabilities --operation STATUS`, `study frobnicate` or `study show --sectoin run`. "
         "Prose such as `uv sync --locked` or an outside tool's `uv --version` is no command.\n",
         encoding="utf-8",
@@ -554,6 +598,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     (tmp_path / "src" / "names.py").write_text('PLAN = "WORKSPACE_PREPARE_PLAN"\n', "utf-8")
     found = named_commands(tmp_path)
     assert [line.split(" names ")[1] for line in found if line.startswith("case-study")] == [
+        "`request`, a command the CLI does not have",
         "`capabilities`, a command the CLI does not have",
         "`study frobnicate`, a command the CLI does not have",
         "`study show --sectoin`, a flag the CLI does not have",
@@ -569,7 +614,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     from alphalattice.interface.local_application import operations
     from devtools.architecture import operation_registry as registry
 
-    monkeypatch.setattr(operations, "COMMANDS", {})
+    monkeypatch.setattr(operations, "COMMANDS", {("task", "list"): ("TASKS",)})
     leak = False
 
     def answer(arguments: list[str], **_: object) -> int:
@@ -591,7 +636,7 @@ def test_a_command_a_text_names_is_one_the_cli_has(
     assert registry._walk(tmp_path, client) == []
     leak = True
     assert registry._walk(tmp_path, client) == [
-        "request  (no Host): the answer carries a traceback or a path"
+        "task list (no Host): the answer carries a traceback or a path"
     ]
 
 
@@ -812,6 +857,7 @@ def test_every_documented_command_line_parses(
             "date": "2026-10-12",
             "verdict": "success",
             "hash": "1" * 64,
+            "goal-hash": "1" * 64,
             "ROLE": "ALPHA",
             "alpha-kind": "alpha.model-development",
             "feature_plan_hash": "1" * 64,

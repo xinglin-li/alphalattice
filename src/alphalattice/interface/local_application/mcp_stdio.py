@@ -78,7 +78,7 @@ from .cli_contract import (
     worded,
 )
 from .cli_invocation import command_prefix
-from .cli_profile import SENTENCE_CHARACTERS
+from .cli_profile import RETIRED_COMMANDS, SENTENCE_CHARACTERS
 from .client import (
     COMPACT_UUID_REFERENCE,
     PAGE_REFUSED,
@@ -262,6 +262,30 @@ for _tool_schema in (_WAIT_SCHEMA, _STEP_WAIT_SCHEMA, _ISSUE_SCHEMA, _CALL_SCHEM
         "maxLength": 4096,
         "description": "Only as an answer's call names it.",
     }
+_RUN_SCHEMA: dict[str, Any] = {
+    **_CALL_SCHEMA,
+    "properties": {
+        **_CALL_SCHEMA["properties"],
+        "document": {
+            "type": "object",
+            "properties": {"operation": {"enum": command_table()["internal"]}},
+            "required": ["operation"],
+            "description": "An exact document offered for an operation with no standalone command.",
+        },
+    },
+    "required": [],
+    "oneOf": [
+        {"required": ["command"], "not": {"required": ["document"]}},
+        {
+            "required": ["document"],
+            "not": {
+                "anyOf": [
+                    {"required": [name]} for name in ("command", "fields", "deadline_seconds")
+                ]
+            },
+        },
+    ],
+}
 _COMPOSED_RETRIES = frozenset({"wait_task", "resolve_data_issue"})
 _SUMMARY_BYTES = 8 * 1024
 _SUMMARY: Final = "alphalattice.mcp-result-summary.v1"
@@ -342,7 +366,7 @@ TOOLS = {
         "RUN_COMMAND",
         "Use to start, record, change or export something, by its command's words and fields. "
         "What only the person may decide needs their own words, in `person_confirmation`.",
-        _CALL_SCHEMA,
+        _RUN_SCHEMA,
     ),
     "workbench_show": (
         "WORKBENCH_SHOW",
@@ -777,6 +801,14 @@ def _command_call(
         line_of_it = [sys.executable, "-m", f"{__package__}.native_setup", step]
         return _for_a_terminal("it sets this machine up", line_of_it)
     if not known or tool_lines.unknown_fields(words, fields):
+        if words in RETIRED_COMMANDS:
+            return _OwnerReply(
+                _refusal(
+                    tool_lines.CALL_INVALID,
+                    detail=worded("local_client.call_form.detail"),
+                    **refused_form(words, given),
+                )
+            )
         if command := tool_lines.named_command(words):
             return _OwnerReply(
                 _refusal(
@@ -1623,6 +1655,8 @@ def tool_request(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     ):
         raise MCPError(types.INVALID_PARAMS, _not_taken(name, arguments))
     operation = TOOLS[name][0]
+    if name == "run" and "document" in arguments:
+        return dict(arguments["document"])
     document = {"operation": operation, **arguments}
     if operation == "ACTIVITY_LIST":
         document.setdefault("limit", 10)
@@ -1867,7 +1901,7 @@ def _server(
         if name == "workbench_show":
             shown = await grant.run(_shown_to, named, bind, served=served, control=True)
             return await result(shown)
-        if name in ("read", "run") or "step" in document:
+        if (name in ("read", "run") and "document" not in arguments) or "step" in document:
             sender = member_session(client(context), context.meta, arguments)
             thread = sender[1] if sender else None
             if "step" in document:

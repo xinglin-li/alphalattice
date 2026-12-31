@@ -4792,6 +4792,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.no_two_exam_places_share_a_file": {
+      "description": "If two examinees' places shared files, opening or dropping one would change the stamps of the code the other runs from, and its Host would stop.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The runner that furnishes a place starts the apps themselves, so its module cannot load in a unit test."
+    },
     "evaluation.one_leg_serves_every_native_gate": {
       "description": "A finished native leg runs the upgrade axis over its own recorded grades without changing its state, takes the scenario's settled date, and names a scenario person's stop.",
       "owner": "devtools.evaluation",

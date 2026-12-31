@@ -82,11 +82,11 @@
     "hash": 52,
     "lifecycle": 4,
     "manifest": 3,
-    "receipt": 20,
+    "receipt": 18,
     "snapshot": 4
    },
    "name": {
-    "evidence_report": 221,
+    "evidence_report": 213,
     "first_day": 2,
     "former_symbols": 2,
     "goal_id": 1,
@@ -95,7 +95,7 @@
     "made_by": 1,
     "next_cursor": 2,
     "next_left": 1,
-    "omitted_sections": 221,
+    "omitted_sections": 213,
     "period_end": 2,
     "public_day": 2,
     "recovery_task_id": 1,
@@ -114,7 +114,6 @@
   },
   "docs/public-source/extending.md": {
    "code": {
-    "alphalattice --workspace \"<dir>\" model judge my- #ee01376b": 1,
     "alphalattice --workspace \"<dir>\" strategy judge  #2451fcad": 1,
     "alphalattice --workspace \"<dir>\" strategy judge  #35362761": 1,
     "alphalattice --workspace \"<dir>\" strategy new be #7e97b6d5": 1
@@ -225,14 +224,10 @@
    "name": {
     "goal_id": 1,
     "tried_before": 2
-   },
-   "wall": {
-    "`--basis`、`--chance`、`--change`、`--changed-from` #47c3c622": 1
    }
   },
   "docs/site/prose/zh/guide/handbook/extending.md": {
    "code": {
-    "alphalattice --workspace \"<dir>\" model judge my- #ee01376b": 1,
     "alphalattice --workspace \"<dir>\" strategy judge  #2451fcad": 1,
     "alphalattice --workspace \"<dir>\" strategy judge  #35362761": 1,
     "alphalattice --workspace \"<dir>\" strategy new be #7e97b6d5": 1

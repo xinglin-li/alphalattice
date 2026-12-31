@@ -33,24 +33,19 @@ Example answers show selected fields from one offline workspace with synthetic i
 Each command lists the shared options it accepts.
 
 - `--basis` — The positions a book's update published them on.
-- `--chance` — The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows. (from 0 to 1)
-- `--change` — The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.
-- `--changed-from` — Use the earlier try ID, or a strategy file name for the bytes it holds now.
 - `--choices` — With --from: a YAML or JSON file of the open choices the next request leaves.
 - `--citation-entity` — The entity whose citation to open.
 - `--citation-page` — Which page of the cited source to read, from 1. (from 1 to 100000)
 - `--citation-unit` — The Evidence unit the citation belongs to.
-- `--considered` — What was considered and not run, up to five ideas, each with why; an empty list says that nothing was. A list: JSON, or @<file>.
 - `--cursor` — Where a list reads on: the `next_cursor` its previous page answered.
 - `--detail` — Which detail of the packet to read: `litigation_inventory`, `session_windows`, `topic_coverage` or `time_view`; `EVIDENCE_CRO` also takes `time_view` for the published reading.
 - `--evidence-hash` — required unless --from supplies it; The evidence the issue was shown with; an issue that moved is refused.
 - `--expected` — The Task's version as last read; a Task that moved since refuses the request.
+- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--from-workspace` — Only trials from this workspace ID.
 - `--handoff` — The research handoff a book comes from.
 - `--hypothesis` — A stated hypothesis ID to test or select in a read.
-- `--idea` — The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.
 - `--known-at` — Read the class as the history knew it at this ISO-8601 time with its offset; now when absent.
-- `--label` — A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.
 - `--lesson` — required unless --from supplies it; The earlier lesson, by its id, as an opening or a recorded review gives it.
 - `--lifecycle` — A component's model lifecycle: `LIGHT`, the default, or `FULL` by name. (one of LIGHT, FULL)
 - `--list-next` — Show the next requests as commands, each listed item's too, as the answer's data in its one envelope; compact, a page at a time (next_left names the next page's --next-from).
@@ -68,17 +63,14 @@ Each command lists the shared options it accepts.
 - `--review` — A published CRO review, by its hash.
 - `--road-id` — An approved road, as its approval answered it.
 - `--road-inputs` — The road's inputs as a JSON object, inline or `@` and a file; a name the road does not declare is refused.
-- `--search-overrun-reason` — Why this goal's search needs one more version beyond its declared limit.
 - `--session-id` — An agent session: a Task listing shows the Tasks it submitted, 50 to a page, and a goal listing the goals whose record names it.
 - `--since` — The day to count from, at its close (YYYY-MM-DD).
 - `--source` — A data source of the workspace's own, by its name: plan the deletion of every row it brought, in place of the clean-up, or confirm that plan.
 - `--through` — The last session the update observes, as YYYY-MM-DD.
-- `--tried-in-scripts` — How many versions your scripts compared before this file was chosen, 0 where they chose nothing. (from 0 to 1000000)
 - `--tryout-ranking` — The five-minute trial's exact illustrative ranking, as filled by its offered request.
 - `--unit` — One Evidence unit, by its id (u01, u02 ...).
 - `--until-offered` — A request the caller waits for its Task to offer: a waiting STATUS answers as soon as it is offered, and WAKE_REGISTER also wakes once at its first offer. (one of strategy_controls)
 - `--update-publication` — The Portfolio update's publication a book comes from.
-- `--vary` — A line at the top of the one strategy named, and the values to try in it: `names=10,20,30`.
 - `--view-entity-id` — Only this entity's Evidence.
 - `--view-topic` — Only this topic's Evidence.
 - `--wait` — Follow a Task or trial to its end.
@@ -94,12 +86,11 @@ Reads one page of the activity feed, with the state of any watched Tasks.
 
 - Optional `--after`, `--limit`, `--watch`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### activity notify
 
@@ -108,12 +99,11 @@ Asks the Host to queue one line to a Codex thread, naming the exact read, when t
 - Required `--task`, `--read`, `--thread`.
 - Optional `--until-offered`, `--wake-codex-path`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### activity recent
 
@@ -123,12 +113,11 @@ Lists the newest requests grouped by agent session and goal, each with its read.
 
 - Optional `--limit`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -142,12 +131,11 @@ Counts refusals over the last days (30 by default), most frequent first.
 
 - Optional `--days`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### activity wait
 
@@ -180,12 +168,11 @@ Answers one read-only SELECT over the views `data show` lists, at most 1,000 row
 - Required `<id>`.
   - `<id>` — One DuckDB SELECT over `price` (symbol, sector, day, open, high, low, close, volume, dividend, total_return: that day's), `company` (symbol, former_symbols, name, sector, first_day, last_day), `member` (list, symbol, since, until), `figure` (symbol, figure, value, until) and `filing` (symbol, form, public_day, title), both with period_end, `factor` (symbol, day, a column a factor) and more.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Ask prices, factor values, companies, lists and filings in one read-only SQL query, with a bounded result.
 - Other cases — `data take` for more than 1,000 rows or a file.
@@ -229,12 +216,11 @@ Brings the daily prices, splits and dividends of up to 20 companies no index lis
 
 - Required `<name>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Ask about them with `analyze look` or `data ask`.
 
@@ -252,12 +238,11 @@ Lists what a question to the data may read: the prices, companies, index lists a
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — See which market views and columns the workspace offers.
 - Next — Put a question with `data ask`.
@@ -295,12 +280,11 @@ Writes a whole table of prices, companies, lists or filings to one CSV file, or 
   - `--list` — The companies of the table by their index list as it is today: SP500, NASDAQ100, DJIA.
   - `--names` — The companies, with commas between: for a table, symbols, or names as `data show` spells them (`NVDA, Coca-Cola`); for a preparation, 30 tickers or more of one other market (`0700.HK`).
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Write a market-data query result to CSV or Parquet.
 - Other cases — `data ask` to read a few rows here.
@@ -331,12 +315,11 @@ Records the person's answer to a question an agent asked or to a pending plugin 
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `decision list` for the questions that wait.
 
@@ -356,12 +339,11 @@ Lists everything waiting on a person, each with the request that takes it.
 
 - Optional `--decision`, `--wait-seconds`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Ask the person, then `decision answer`.
 
@@ -424,12 +406,11 @@ Closes an open goal as abandoned, recording why.
 - Required `--reason`.
 - Optional `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `goal submit` for work that is done.
 
@@ -446,12 +427,11 @@ Attaches an exact read to the goal as evidence under a stage.
 - Required `--reason`, `--file`.
 - Optional `--revision`, `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### goal continue
 
@@ -460,13 +440,12 @@ Returns the draft that continues a study linked to the goal; plans and runs noth
 - Required `--revision`, `--task`.
 - Optional `--binding`, `--input`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### goal export
 
@@ -476,13 +455,12 @@ Exports a goal's verified record, with the book deliveries it names, as JSON, YA
 
 - Optional `--revision`, `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -498,12 +476,11 @@ Lists goals newest first, a page at a time, or those of one agent session.
 
 - Optional `--session-id`, `--cursor`, `--limit`, `--page-size`, `--page-token`, `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `record list` for what each came to.
 
@@ -519,12 +496,11 @@ Shows a goal's saved revision as recorded, without re-verifying its evidence.
 
 - Optional `--revision`, `<id>`, `--seen`, `--wait-seconds`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### goal note
 
@@ -536,12 +512,11 @@ Records a decision, conclusion or open hypothesis in the goal's record.
 - Optional `--revision`, `<id>`, `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -570,12 +545,11 @@ Opens a goal from its declaration and binds this agent session to it; the Host m
 - Required `--file`.
 - Optional `--reason`, `--from-step`, `<id>`, `--opening-asks`, `--sentence`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `goal take` to go on with work that is there.
 - Next — When it is answered, `goal submit`.
@@ -608,12 +582,11 @@ Reads recorded stage times and coverage for a goal.
 
 - Optional `--revision`, `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### goal reference
 
@@ -621,12 +594,11 @@ Verifies one named reference of an exact saved goal revision at its owner.
 
 - Required `--revision`, `--reference`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### goal revise
 
@@ -635,26 +607,11 @@ Revises an open goal's declaration with a reason; a changed objective marks earl
 - Required `--reason`, `--file`.
 - Optional `--revision`, `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
-
-### goal schema
-
-Prints the goal declaration, reference, note and submission schemas, with a starter declaration.
-
-This command has no command-specific arguments.
-
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
-- `--output` — Save the owner's full answer, in --format; --from reads it.
-- `--format` — How --output writes the answer: json or yaml whole, html as its report.
-- `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
-- `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### goal show
 
@@ -664,13 +621,12 @@ Shows a goal's latest or a chosen revision, re-verifying every reference at its 
 
 - Optional `--revision`, `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -687,12 +643,11 @@ Submits the completion document; the Host seals the goal complete or lists what 
 - Required `--file`.
 - Optional `--revision`, `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `goal abandon` for work that is given up.
 
@@ -725,12 +680,11 @@ Goes on with a research begun in another app or an earlier conversation: with no
 
 - Optional `--goal`, `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `goal open` for new work.
 
@@ -746,12 +700,11 @@ Reads every unfinished Task: liveness, stages, kept work, incidents and permitte
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### recovery run
 
@@ -762,12 +715,11 @@ Resumes a Task that needs recovery, or retries a blocked study whose artifact wa
 - Required `<id>`.
 - Optional `--expected`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `recovery show` first, to see whether it may go on.
 
@@ -785,12 +737,11 @@ Shows what stopped a Task, what stays verified and what recovery its owner permi
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Go on with `recovery run`.
 
@@ -806,12 +757,11 @@ Reads the recorded digest of one closed question.
 
 - Supply one set of arguments (`--goal`) or (`--road-id`) or (`--task`).
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### road cancel
 
@@ -819,12 +769,11 @@ Ends a road CANCELLED and asks its running step's Task to stop at its safe point
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### road propose
 
@@ -833,12 +782,11 @@ Shows a registered road for these inputs: its steps, their kinds and operations,
 - Required `<id>`.
 - Optional `--dir`, `--road-inputs`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### road run
 
@@ -847,12 +795,11 @@ Approves or joins a road and walks it on the Host; answers at its next checkpoin
 - Optional `--road`, `--road-checkpoint`, `--road-decision`, `--road-id`, `--road-inputs`, `--wait-seconds`, `--thread`.
 
 - `--notify` — Register the road's wake with the Host for this Codex thread (CODEX_THREAD_ID) and return at once; the Host queues one line when the road reaches its next checkpoint.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### session bind
 
@@ -880,12 +827,11 @@ Reads the bound conversations' numerical native telemetry from the catalog; noth
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### task cancel
 
@@ -896,12 +842,11 @@ Requests cancellation of a Task, optionally against the Task version you read.
 - Required `<id>`.
 - Optional `--expected`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Confirm it with `task show`.
 
@@ -919,12 +864,11 @@ Lists the workspace's Tasks with their states, or one agent session's, a page at
 
 - Optional `--session-id`, `--cursor`, `--limit`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `record list` for what finished work found.
 
@@ -943,11 +887,10 @@ Shows one Task's state, stages, timing and incident; may wait for it to move on.
 - Required `<id>`.
 - Optional `--until-offered`, `--section`, `--wait-seconds`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `activity wait` to be told when it ends.
 
@@ -1030,12 +973,11 @@ Shows the workspace's inputs, recent studies and Tasks, data state, and next ste
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Confirm the workspace and see what it holds before starting research.
 
@@ -1062,12 +1004,11 @@ Compares two saved Alpha candidates from stored evidence; names no winner, recom
 
 - Required `--left-candidate`, `--left`, `--right-candidate`, `--right`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### curation show
 
@@ -1075,12 +1016,11 @@ Shows a completed Factor study's curation choices and what a decision must name.
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### curation submit
 
@@ -1088,12 +1028,11 @@ Records a Factor study's curation decision: which factors go on, and why; no Tas
 
 - Required `--file`, `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### declaration convert
 
@@ -1101,13 +1040,12 @@ Converts a declaration between JSON and YAML; admits no plan or Task.
 
 - Required `--file`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### feature activate
 
@@ -1117,12 +1055,11 @@ Activates a reviewed formula factor into the workspace's daily feature catalog.
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### feature controls
 
@@ -1131,13 +1068,12 @@ Shows the formula language, admitted recipes and an editable feature declaration
 - Required `--binding`.
 - Optional `--plan`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### feature deactivate
 
@@ -1147,12 +1083,11 @@ Removes an activated formula factor from the workspace's daily feature catalog.
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### feature list
 
@@ -1162,12 +1097,11 @@ Lists the formula factors the workspace's plans declare, with activation and lat
 
 - Optional `--page`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -1182,13 +1116,12 @@ Plans a feature change from its declaration and saves the plan; nothing is built
 - Required `--file`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### feature review
 
@@ -1196,12 +1129,11 @@ Shows a formula factor's review packet: contract, trials, build coverage and act
 
 - Required `<id>`, `--plan`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### feature run
 
@@ -1210,12 +1142,11 @@ Builds a planned feature's raw or preprocessed values as a Task.
 - Required `--plan`.
 - Optional `--output-dir`, `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### feature show
 
@@ -1227,13 +1158,12 @@ Shows a saved feature plan: its changes, work and next requests.
 
 - Required `--plan`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### foundation draft
 
@@ -1241,13 +1171,12 @@ Drafts the Alpha declaration that builds on a sealed Foundation.
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### foundation export
 
@@ -1255,12 +1184,11 @@ Exports a sealed Foundation admission as JSON.
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### foundation list
 
@@ -1268,12 +1196,11 @@ Lists Foundation admissions with each current, historical or refused read.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### foundation preview
 
@@ -1281,12 +1208,11 @@ Previews the Foundation a curated Factor study would seal; nothing is sealed.
 
 - Required `--receipt`, `--binding`, `--input`, `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### foundation seal
 
@@ -1294,12 +1220,11 @@ Seals the Foundation admission just previewed, named by its admission hash.
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### foundation show
 
@@ -1307,12 +1232,11 @@ Shows one sealed Foundation by its admission hash, read from its recorded graph.
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### foundation summary
 
@@ -1320,12 +1244,11 @@ Reads one sealed admission's label metadata without verifying its source graph.
 
 - Required `--admission`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### handoff preview
 
@@ -1334,13 +1257,12 @@ Previews the Alpha declaration built on a curated Factor decision; nothing is pl
 - Required `--receipt`, `--task`.
 - Optional `--file`, `--binding`, `--input`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### model activate
 
@@ -1350,12 +1272,11 @@ Activates a reviewed Alpha model for this workspace's research.
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### model check
 
@@ -1382,25 +1303,11 @@ Removes an activated Alpha model from this workspace's catalog.
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
-
-### model judge
-
-Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.
-
-- `<name>` — required unless --from supplies it; The file to judge: its name in the workspace's folder of its kind, without .py.
-- `--sentence` — The person's own sentence that asked for the work, as they typed it; never your wording.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
-- `--output` — Save the owner's full answer, in --format; --from reads it.
-- `--format` — How --output writes the answer: json or yaml whole, html as its report.
-- `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--changed-from`, `--search-overrun-reason`, `--chance`, `--change`, `--considered`, `--idea`, `--label`, `--vary`, `--tried-in-scripts`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### model list
 
@@ -1410,12 +1317,11 @@ Lists installed and extension Alpha models, each with its review packet.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -1508,12 +1414,11 @@ Lists each installed capability: its plugin, effect, state and input schema.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### plugin new
 
@@ -1549,12 +1454,11 @@ Runs one installed capability with parameters its input schema admits; answers i
 - Required `<id>`.
 - Optional `--params`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### plugin verify
 
@@ -1578,12 +1482,11 @@ Compares two completed Portfolio books on the same input and support; names no w
 - Required `--left`, `--right`.
 - Optional `--session`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `analyze compare` for two stocks or strategies.
 
@@ -1600,12 +1503,11 @@ Continues a saved study by drafting, planning and running its next version in on
 - Required `<id>`.
 - Optional `--sentence`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### study controls
 
@@ -1613,13 +1515,12 @@ Shows the controls and an editable declaration for a new study on a research inp
 
 - Optional `--component`, `--kind`, `--preparation`, `--binding`, `--lifecycle`, `--input`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### study draft
 
@@ -1628,13 +1529,12 @@ Copies a completed study's declaration for editing, onto its own input or a chos
 - Required `<id>`.
 - Optional `--binding`, `--input`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### study export
 
@@ -1643,13 +1543,12 @@ Exports a verified study as JSON, YAML and HTML with an export hash.
 - Required `<id>`.
 - Optional `--session`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### study list
 
@@ -1659,12 +1558,11 @@ Lists every study Task with its kind, input and declared choices.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -1679,12 +1577,11 @@ Plans a study from its declaration and keeps the plan for an hour; nothing runs.
 - Optional `--receipt`, `--factor-study`, `--binding`, `--origin`, `--sentence`, `--recovery-task-hash`, `--recovery-task-id`, `--input`.
 - Required `--file`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### study promote
 
@@ -1692,12 +1589,11 @@ Runs an explored study's declaration on its whole universe as a Task, or reuses 
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### study run
 
@@ -1708,12 +1604,11 @@ Runs a kept plan as a Task, optionally testing a stated hypothesis.
 - Required `--plan`.
 - Optional `--hypothesis`, `--sentence`, `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `strategy judge` for a rule that says what to hold.
 - Next — Follow it with `activity wait`, then `study show`.
@@ -1737,13 +1632,12 @@ Shows a saved study verified against its sealed evidence, its standing first.
 - Required `<id>`.
 - Optional `--session`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -1757,12 +1651,11 @@ Shows a completed Alpha study's recorded model, training facts and metrics, with
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### study verify
 
@@ -1770,12 +1663,11 @@ Checks a saved study still matches the installed code and evidence; recomputes n
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -1789,12 +1681,11 @@ Verifies every saved study's sealed evidence in full, as a Task that yields to w
 
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### training plan
 
@@ -1803,12 +1694,11 @@ Plans model inputs for a component on a research input; fitting and validation f
 - Required `--component`, `--input`.
 - Optional `--binding`, `--lifecycle`, `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### training run
 
@@ -1817,12 +1707,11 @@ Prepares planned model inputs as a Task, or reuses them; no model is fit or vali
 - Required `--plan`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### training show
 
@@ -1830,12 +1719,11 @@ Shows the model-input preparation Task, sources and support; fitting and validat
 
 - Required `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### trial list
 
@@ -1843,12 +1731,11 @@ Lists feature trials with their state and current step.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### trial run
 
@@ -1856,12 +1743,11 @@ Starts or reopens a trial: builds a planned feature, screens it, reruns a finish
 
 - Required `--plan`, `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### trial show
 
@@ -1869,12 +1755,11 @@ Shows a feature trial's steps and, once complete, its comparison; changes nothin
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ## Small questions, answered in seconds
 
@@ -1889,12 +1774,11 @@ Which did better, and is the difference real?
   - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Compare returns and risk for several subjects on a shared period.
 - Other cases — `analyze look` for one name alone.
@@ -1928,12 +1812,11 @@ How far may it move next, and how sure is that?
   - `--ahead` — How far: `day` (the next session), `week` (5 sessions) or `month` (21).
   - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Measure what the workspace can support about a named subject’s forward returns.
 
@@ -1962,12 +1845,11 @@ Does the gap between two prices close again?
 
 - Required `<name>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `analyze compare` for which of the two did better.
 
@@ -1989,12 +1871,11 @@ How has it done, and how does it move?
   - `<name>` — 1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>` or `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Inspect a share’s returns and recent price movement.
 - Other cases — `analyze compare` to say which of several is better.
@@ -2032,12 +1913,11 @@ What does it move with, and has that changed?
   - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Check how daily returns have moved together.
 
@@ -2076,12 +1956,11 @@ Answers a question over one share, a few or the whole list in steps: describes a
   - `--save-as` — The name to keep the table under, for a later question to begin from.
   - `--steps` — Steps in order: transform adds columns or declares a model with made_by, describe reads columns and optional expected keys, check reads data coverage and limitations without counting a look, sort groups by a signal, regress tests a numeric signal (on) against a forward return (outcome) with one to six controls (beside), and test compares outcomes or a sort spread by regime.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Run a sequence of analysis steps on dated rows.
 - Other cases — `data ask` for a plain query; `strategy judge` for a rule to be held.
@@ -2127,13 +2006,12 @@ Drafts a Portfolio book declaration from one candidate of a completed Alpha stud
 
 - Required `--candidate`, `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### book export
 
@@ -2144,12 +2022,11 @@ Exports one delivery report binding a selected book with its comparison, Risk li
 - Optional `--commentary`, `--question`, `--left`, `--review`, `--right`, `--risk-report`.
 - Supply one set of arguments (`--task` and `--receipt` and `--session`) or (`--update` and `--update-publication` and `--basis`).
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -2169,12 +2046,11 @@ Shows how a dated book could lose, and how much: what carries its risk, what pas
   - `--beside` — The Task of another dated update, whose own whole answer stands under `beside`.
   - `<id>` — The Task, by its id.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Read a book's risk using the Task ID from a dated Portfolio update.
 - Other cases — `portfolio show` for the positions themselves.
@@ -2205,12 +2081,11 @@ Reads one exact book's saved report or latest Forward composite.
 - Required `<id>`.
 - Optional `--performance`, `--portfolio-scope`, `--session`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `portfolio risk` for what they could lose.
 
@@ -2226,12 +2101,11 @@ Freezes a saved development result, by its hash, as a candidate for finalization
 
 - Required `--result`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### release show
 
@@ -2239,12 +2113,11 @@ Shows a frozen candidate's release state and next permitted action; grants nothi
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### result compare
 
@@ -2252,12 +2125,11 @@ Compares two saved installed-strategy results: which controls differ and how met
 
 - Required `--left`, `--right`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### result export
 
@@ -2265,12 +2137,11 @@ Returns the export manifest of a saved result; recomputes nothing.
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### result list
 
@@ -2278,12 +2149,11 @@ Lists result metadata, for one Task when selected; opens no reports.
 
 - Optional `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### result show
 
@@ -2292,12 +2162,11 @@ Opens a saved result's report: window, book, controls and readouts; reruns nothi
 - Required `<id>`.
 - Optional `--session`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### risk-link add
 
@@ -2306,12 +2175,11 @@ Attaches a completed Risk study's report to a Portfolio book as evidence; weight
 - Required `--risk-study`, `--task`.
 - Optional `--scope`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### risk-link export
 
@@ -2319,12 +2187,11 @@ Exports one linked Risk report of a Portfolio book as HTML with its hash.
 
 - Required `--risk-report`, `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### risk-link list
 
@@ -2332,12 +2199,11 @@ Lists the Risk reports linked to a Portfolio book, each with its export request.
 
 - Required `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy activate
 
@@ -2347,12 +2213,11 @@ Runs eligible installed research strategies forward in Daily with the sizing of 
 - Optional `--dir`, `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy build
 
@@ -2398,12 +2263,11 @@ Shows the strategy-preparation declaration schema and the completed Alpha and Ri
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy days
 
@@ -2413,12 +2277,11 @@ Writes what a strategy's file is given on each day of a span to a folder of Parq
 
 - Required `--first-day`, `--last-day`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -2435,12 +2298,11 @@ Stops the strategy that runs, or the one named; its history stays readable; a pe
 - Optional `--person-said`, `<id>`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -2459,12 +2321,11 @@ Asks the person one question about putting a strategy to work: what starts, what
 - Optional `--dir`, `--person-said`, `--beside`, `--in-place-of`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `strategy judge` for one that is not tested yet.
 - Next — Ask the person the question it gives.
@@ -2481,16 +2342,15 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 
 - Required `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy judge
 
-Runs a strategy over the past and says whether its lead over holding the whole list is more than chance.
+Judges a checked strategy or model file over the past and reads its scorecard.
 
 Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.
 
@@ -2503,21 +2363,20 @@ Judges a checked strategy or model file, or up to thirty versions of a strategy 
   - `--chance` — The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1
   - `--change` — The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.
   - `--considered` — What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.
-  - `<name>` — The file to judge: its name in the workspace's folder of its kind, without .py.
+  - `<name>` — The file to judge: its name, or its path under the workspace's strategies/ or models/.
   - `--idea` — The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.
   - `--label` — A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.
   - `--vary` — A line at the top of the one strategy named, and the values to try in it: `names=10,20,30`.
   - `--tried-in-scripts` — How many versions your scripts compared before this file was chosen, 0 where they chose nothing. from 0 to 1000000
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.
-- Other cases — `strategy check` only tries whether the file runs.
+- Other cases — Use the bare file name if it is unique, or give a path such as models/my-model.py or strategies/my-strategy.py. Use strategy check to see whether a strategy file runs.
 
 **Example**
 
@@ -2542,12 +2401,11 @@ Shows the owner's limits on every strategy's book, with each one's last change, 
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Change one with `strategy set-limit`.
 
@@ -2599,12 +2457,11 @@ Plans a strategy preparation from promoted Alpha and Risk studies; nothing runs.
 - Required `--file`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy reproduce
 
@@ -2614,12 +2471,11 @@ Works a kept verdict out again from the prices known when it was judged and says
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -2634,12 +2490,11 @@ Prepares the planned strategy's Portfolio inputs from its Alpha and Risk studies
 - Required `--plan`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy set-limit
 
@@ -2650,12 +2505,11 @@ Proposes a limit on every strategy's book, or that a strategy buys again after a
 - Optional `--deepest-fall`, `--largest-name`, `--largest-sector`, `--open-again`, `--remove`, `--person-said`, `--traded-a-day`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `strategy limits` to see those that stand.
 
@@ -2672,12 +2526,11 @@ Shows a strategy preparation Task, what it prepared and what is still missing.
 - Required `--task`.
 
 - `--trial` — Read the fit settings for a judged strategy's trial.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy watch
 
@@ -2688,12 +2541,11 @@ Compares settled results with each running strategy's historical range to show w
 - Optional `--package`.
   - `--package` — The installed strategy package, by its id.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Read the state of strategies the workspace tracks.
 
@@ -2718,13 +2570,12 @@ Lists the controls of an installed strategy's Portfolio book, with defaults and 
 
 - Optional `--package`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy-book preview
 
@@ -2733,12 +2584,11 @@ Previews an installed strategy's book from its controls: window, reuse and work;
 - Required `--file`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### strategy-book review
 
@@ -2767,12 +2617,11 @@ Runs an installed strategy's book from its controls, or reuses an identical save
 - Required `--file`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ## Evidence and CRO
 
@@ -2784,12 +2633,11 @@ Relays the person's answer on who reads a review's Analyst bundles; it stands fo
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -2804,12 +2652,11 @@ Shows how the lead reads a review's Analyst bundles, the person's standing answe
 
 - Optional `--bundles`, `--analyst-reads-bytes`, `--dir`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### bundle prepare
 
@@ -2820,12 +2667,11 @@ Writes or continues a specialist's complete bundle in its own directory; names i
 - Required `--role`, `--dir`.
 - Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--task`, `--tryout-ranking`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Give the folder to that specialist, then `bundle submit`.
 
@@ -2844,12 +2690,11 @@ Submits an agent's answer to its bundle; the Host accepts it or names each probl
 - Required `--file`, `--dir`.
 - Optional `--key`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `review continue` to hand in every answer of a folder.
 
@@ -2876,12 +2721,11 @@ Offers the person's Daily committee question without changing the workspace sett
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### committee daily
 
@@ -2891,12 +2735,11 @@ Sets the person's relayed committee choice for later Daily dates without a floor
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -2913,12 +2756,11 @@ Opens the investment committee on a date's published positions, or reads the one
 
 - Required `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Write each member's material with `bundle prepare`, then start that member.
 
@@ -2937,12 +2779,11 @@ Shows the committee's floor: its stage, members, tension points and the messages
 - Required `--update`.
 - Optional `--key`, `--role`, `--seen`, `--wait-seconds`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `committee wait` to wait until something is for one member.
 
@@ -2960,12 +2801,11 @@ Sends one member's message to the committee's floor, checked by its rules.
 
 - Required `--key`, `--file`, `--role`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -2982,21 +2822,6 @@ alphalattice committee submit --update=01a2bfb2-020 --role=RISK \
   "text": "<what this seat has to say>"
 }
 ```
-
-### committee verdict
-
-Sends one member's message to the committee's floor, checked by its rules.
-
-- `--file` — required unless --from supplies it; One committee message, as its YAML or JSON file. (YAML or JSON; `-` reads stdin).
-- `--key` — required unless --from supplies it; That member's key, from its bundle, or from the PM's own open.
-- `--role` — required unless --from supplies it; The committee member who speaks or reads. (one of PM, ALPHA, RISK, CRO)
-- `--update` — required unless --from supplies it; The Portfolio update Task a book comes from.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
-- `--output` — Save the owner's full answer, in --format; --from reads it.
-- `--format` — How --output writes the answer: json or yaml whole, html as its report.
-- `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### committee wait
 
@@ -3027,12 +2852,11 @@ Admits one more bounded source-reading session over a prepared packet, as a Task
 - Required `--continues`, `--spans`, `--session-limit`, `--task`, `--window-limit`.
 - Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### evidence documents
 
@@ -3042,12 +2866,11 @@ Lists the workspace's retained SEC documents, newest first, a page at a time; fe
 
 - Optional `--page`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `evidence search` to find new ones at the SEC.
 
@@ -3063,12 +2886,11 @@ Exports a published CRO review with its dossier and verified evidence spans.
 
 - Optional `--citation-entity`, `--citation-page`, `--citation-unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--prior-review`, `--result`, `--review`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### evidence install
 
@@ -3078,12 +2900,11 @@ Installs an Evidence source package in the running Host as a Task: its environme
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### evidence ledger
 
@@ -3091,12 +2912,11 @@ Reads a book's issuer-topic reading ledger from its sealed packets, twenty group
 
 - Optional `--receipt`, `--study`, `--handoff`, `--page`, `--session`, `--basis`, `--result`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### evidence packet
 
@@ -3105,12 +2925,11 @@ Delivers one prepared evidence packet for an Analyst, whole, in parts or as a ch
 - Required `--task`.
 - Optional `--context`, `--budget`, `--part`, `--detail`, `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--update-publication`, `--update`, `--view-entity-id`, `--view-from`, `--days`, `--view-to`, `--view-topic`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### evidence preview
 
@@ -3118,12 +2937,11 @@ Previews a book's evidence preparation: scope, sources and prerequisites; no Tas
 
 - Optional `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--recovery-task-hash`, `--recovery-task-id`, `--result`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### evidence quote
 
@@ -3133,12 +2951,11 @@ Opens filings a search found, or places a company on its list by a sentence its 
 
 - Required `--file`, `--search`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3154,31 +2971,17 @@ alphalattice evidence quote --search=01a2bfb2-020 --file=filing-quotes.json
 }
 ```
 
-### evidence refresh
-
-Requests an evidence refresh; the product runs no model, so use `bundle prepare`.
-
-- Optional `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--update-publication`, `--update`.
-
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
-- `--output` — Save the owner's full answer, in --format; --from reads it.
-- `--format` — How --output writes the answer: json or yaml whole, html as its report.
-- `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
-
 ### evidence run
 
 Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: acquires, reads and seals sources; no findings.
 
 - Optional `--as-of`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--preparation`, `--recovery-task-hash`, `--recovery-task-id`, `--result`, `--tryout-ranking`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### evidence search
 
@@ -3188,12 +2991,11 @@ Asks the SEC's own full-text search which filings of a list of companies hold a 
 
 - Required `--file`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Open what it found with `evidence quote`.
 
@@ -3227,12 +3029,11 @@ Records which published analysis a book's review reads; refuses one that is not 
 - Required `--analysis`.
 - Optional `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### evidence show
 
@@ -3242,12 +3043,11 @@ Shows a book's Evidence and CRO state, from preparation to published review.
 
 - Optional `--citation-entity`, `--citation-page`, `--citation-unit`, `--detail`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--review`, `--update-publication`, `--update`, `--view-entity-id`, `--days`, `--view-topic`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3262,12 +3062,11 @@ Submits an Analyst's answer to a prepared packet; accepted findings publish as a
 - Required `--file`, `--context`, `--task`.
 - Optional `--unit`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--tryout-ranking`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### evidence-consent set
 
@@ -3277,12 +3076,11 @@ Sets the consent to official SEC acquisition: documents per issuer, in all, and 
 - Optional `--bytes`, `--documents`, `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3297,12 +3095,11 @@ Shows the consent to official SEC acquisition and the budget it admits.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### review continue
 
@@ -3332,12 +3129,11 @@ Delivers a book's CRO dossier and answer contract, in parts when it is large.
 
 - Optional `--budget`, `--part`, `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--dossier`, `--read-at`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### review finding
 
@@ -3346,25 +3142,11 @@ Delivers one CRO finding with its verified cited evidence.
 - Required `<id>`.
 - Optional `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--dossier`, `--review`, `--read-at`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
-
-### review request
-
-Requests a CRO review of a book; the product runs no model, so use `bundle prepare`.
-
-- Optional `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--update-publication`, `--update`.
-
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
-- `--output` — Save the owner's full answer, in --format; --from reads it.
-- `--format` — How --output writes the answer: json or yaml whole, html as its report.
-- `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### review submit
 
@@ -3373,12 +3155,11 @@ Submits a CRO's answer to its dossier; accepted risks publish as a Task.
 - Required `--file`, `--dossier`, `--policy`, `--schema-hash`.
 - Optional `--receipt`, `--study`, `--handoff`, `--session`, `--basis`, `--result`, `--read-at`, `--update-publication`, `--update`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ## Data and updates
 
@@ -3392,12 +3173,11 @@ Set --enabled with --packages to schedule updates, or --capital-usd with --packa
 - Supply one set of arguments (`--enabled` and `--packages`) or (`--package` and `--capital-usd`).
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Read it back with `automation show`.
 
@@ -3416,12 +3196,11 @@ Shows whether the daily research update is on, its packages and next due time.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3436,12 +3215,11 @@ Plans calibration of a package's Portfolio input from a published score snapshot
 - Required `--snapshot`, `--package`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### calibration run
 
@@ -3450,12 +3228,11 @@ Prepares a package's Portfolio input from a calibration plan as a Task, or reuse
 - Required `--plan`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### calibration show
 
@@ -3463,12 +3240,11 @@ Shows a calibration Task, or a strategy's latest, and the Portfolio input it pub
 
 - Optional `--package`, `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### data-update confirm
 
@@ -3478,12 +3254,11 @@ Approves a proposed data change by plan hash, admitting its Task; `run` then app
 - Optional `--later`, `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### data-update plan
 
@@ -3491,12 +3266,11 @@ Plans a data update: due source checks, Data and Feature upkeep, any membership 
 
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### data-update run
 
@@ -3505,12 +3279,11 @@ Runs a planned data update as a Task, within the workspace's network access.
 - Required `--plan`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### data-update show
 
@@ -3518,12 +3291,11 @@ Shows the workspace's data state and the latest data update Task, or the one nam
 
 - Optional `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### direction keep
 
@@ -3533,12 +3305,11 @@ Keeps the person's own words on how research should go from now on, which every 
 
 - Required `--said`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `direction list` for what stands already.
 
@@ -3556,12 +3327,11 @@ Lists what the person said of how research should go, in their own words: the di
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3577,12 +3347,11 @@ Takes back a direction of the person's, by their own words: no later research is
 
 - Required `--direction`, `--said`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3596,12 +3365,11 @@ Corrects what a recorded lesson is about, so that later work on the same finds i
 
 - Required `--about`, `--lesson`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### experience brief
 
@@ -3610,12 +3378,11 @@ Reads what to know before new work on a goal within a token budget at the chosen
 - Required `--goal`.
 - Optional `--budget`, `--known-at`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### experience class
 
@@ -3624,12 +3391,11 @@ Reads every trial of a trial's class, across goals, workspaces and agents, as kn
 - Required `--of-trial`.
 - Optional `--known-at`, `--width`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### experience list
 
@@ -3637,12 +3403,11 @@ Reads saved reviews alongside recorded trials, measures, conclusions and lessons
 
 - Optional `--hypothesis`, `--method`, `--from-workspace`, `--goal`, `--limit`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### experience recall
 
@@ -3653,12 +3418,11 @@ Recalls the experiences best by relevance to a query, recency and importance in 
 - Required `--query`.
 - Optional `--known-at`, `--limit`, `--from-workspace`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `experience research` to read one research whole.
 
@@ -3676,12 +3440,11 @@ Records a review's note on an ended trial or Task, or on a goal, with its verdic
 
 - Required `--file`, `--reviews`, `--verdict`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3711,12 +3474,11 @@ Reads a goal's research whole, as known at a time: its question, what it taught,
 
 - Optional `--known-at`, `--goal`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3732,12 +3494,11 @@ Answers one read-only SELECT, as `data ask` does, over the history's views and t
 
 - Required `--statement`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `experience recall` to ask in plain words.
 
@@ -3754,12 +3515,11 @@ Records what a later work or lesson found of an earlier lesson: that it says the
 
 - Required `--by`, `--found`, `--lesson`, `--why`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### history list
 
@@ -3767,12 +3527,11 @@ Lists past studies, installed results, updates and CRO reviews, a page at a time
 
 - Optional `--as-of`, `--cursor`, `--entry`, `--kind`, `--limit`, `--binding`, `--input`, `--package`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### input confirm
 
@@ -3782,12 +3541,11 @@ Confirms a planned research input capture, which seals a new input version as a 
 - Optional `--person-said`, `--recovery-task-hash`, `--recovery-task-id`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### input list
 
@@ -3795,12 +3553,11 @@ Lists each research input and its versions, naming any that cannot be read.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### input plan
 
@@ -3809,12 +3566,11 @@ Plans sealing a new version of a research input from the local sources; no netwo
 - Required `<id>`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### input show
 
@@ -3822,12 +3578,11 @@ Shows an input capture Task and the input version it published.
 
 - Required `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### issue confirm
 
@@ -3839,12 +3594,11 @@ Records a data issue's option; for a company the book holds, on a person's yes o
 - Optional `--grant`, `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Go on with the update that waited for it.
 
@@ -3863,12 +3617,11 @@ Grants automation the right to confirm one option for a preparation blocked on d
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### issue list
 
@@ -3878,12 +3631,11 @@ Lists data issues with evidence, options, decisions and grants by page or exact 
 
 - Optional `--case`, `--cursor`, `--limit`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Next — Settle one with `issue confirm`.
 
@@ -3899,12 +3651,11 @@ Previews one data-issue option's consequences; nothing is applied.
 
 - Required `<id>`, `--evidence-hash`, `--option-hash`, `--option`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### issue reopen
 
@@ -3916,12 +3667,11 @@ Takes back a person's decision to set a company aside for its price.
 - Optional `--data-issue-quarantine-hash`, `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3938,12 +3688,11 @@ Revokes a data-issue grant by its hash.
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -3959,12 +3708,11 @@ Plans a Portfolio update that settles observed sessions for an installed package
 - Required `--package`.
 - Optional `--through`, `--prepared-input`, `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### portfolio-update run
 
@@ -3973,12 +3721,11 @@ Runs a planned Portfolio update as a Task, or reuses the identical published one
 - Required `--plan`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### portfolio-update show
 
@@ -3986,12 +3733,11 @@ Shows a Portfolio update Task, or a strategy's latest, with the book it publishe
 
 - Optional `--package`, `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### preparation confirm
 
@@ -4001,12 +3747,11 @@ Starts a planned workspace preparation: the CLI starts one under the workspace's
 - Optional `--grant`, `--person-said`, `--recovery-task-hash`, `--recovery-task-id`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### preparation plan
 
@@ -4014,12 +3759,11 @@ Plans first-use workspace preparation, or recovery of a stopped one; acquires no
 
 - Optional `--recovery-task-hash`, `--recovery-task-id`, `--names`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### preparation preview
 
@@ -4027,12 +3771,11 @@ Shows what a running preparation has so far: its universe, then a preliminary ma
 
 - Optional `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### preparation show
 
@@ -4040,12 +3783,11 @@ Shows the latest preparation Task, or the one named, and the inputs it published
 
 - Optional `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### record judge
 
@@ -4057,12 +3799,11 @@ Records the person's word on a finished research, factor test or backtest, that 
 - Optional `--person-said`, `--replaces`, `--said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -4084,12 +3825,11 @@ Lists everything done in the workspace, the last moved first and a page at a tim
   - `--state` — Only the entries that stand so; `open` is a goal nobody closed and nothing works on. one of running, open, finished, stopped, dropped
   - `--words` — Only the entries whose id, title, question, conclusion or lesson holds each of these words.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Find saved research entries before opening a specific record.
 - Other cases — `task list` for what is running now.
@@ -4122,12 +3862,11 @@ Shows one entry whole by its id, or the id's last eight characters: what it rest
   - `--export` — Whether the entry's report is composed too, and kept as one page in the workspace's `output` folder.
   - `<id>` — An entry's id, as `record list` gives it, or the id's last eight characters.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Open one saved record by its ID.
 
@@ -4153,12 +3892,11 @@ Plans the stages a running strategy needs through the latest completed session o
 
 - Optional `--through`, `--date`, `--recovery-task-hash`, `--recovery-task-id`, `--package`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### research-update run
 
@@ -4169,12 +3907,11 @@ Runs a planned research update as one Task, or reuses the identical completed on
 - Required `--plan`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `research-update show` for the last update's result.
 - Next — Follow it with `activity wait`, then `research-update show`.
@@ -4193,12 +3930,11 @@ Shows a research update Task, or a strategy's latest, with the book it published
 
 - Optional `--package`, `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -4213,12 +3949,11 @@ Plans scoring of a package's models for a formation session; nothing is scored y
 - Required `--package`.
 - Optional `--component`, `--session`, `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### score run
 
@@ -4227,12 +3962,11 @@ Runs a planned scoring as a Task, or reuses the identical published score.
 - Required `--plan`.
 - Optional `--recovery-task-hash`, `--recovery-task-id`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### score show
 
@@ -4240,12 +3974,11 @@ Shows a scoring Task, or a strategy's latest, and the score snapshot it publishe
 
 - Optional `--package`, `--task`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ## The workspace's care
 
@@ -4255,12 +3988,11 @@ Lists the kept backup generations and the backup root; makes none.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### backup restore
 
@@ -4284,12 +4016,11 @@ Backs up what the workspace cannot rebuild, outside it, keeping the newest gener
 
 - Optional `--keep`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### cpu-budget set
 
@@ -4297,12 +4028,11 @@ Sets the CPU budget (auto or a core count) or how many Tasks may wait.
 
 - Optional `--cores`, `--running`, `--queue`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -4316,12 +4046,11 @@ Shows the CPU budget, the machine's load and how many Tasks may wait.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### host stop
 
@@ -4329,12 +4058,11 @@ Stops this workspace's Host at safe points and retains Tasks for resumption.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### incident list
 
@@ -4342,12 +4070,11 @@ Lists the supervisor's incident records, open first, with what was done about ea
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### incident remediate
 
@@ -4356,12 +4083,11 @@ Performs one remedy the Host offers for an open incident: cancel, recover or re-
 - Required `<id>`, `--remedy`, `--task`.
 - Optional `--expected`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### network set
 
@@ -4373,12 +4099,11 @@ Turns this workspace's network access on, or off by the person's own words alone
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Other cases — `network show` to see how it stands.
 - Next — To turn it off, their own words are enough. To turn it on without their yes, it is answered with the question to ask them and its id: ask it, and send the call again with their words, the question's code and its id.
@@ -4397,12 +4122,11 @@ Shows whether this workspace may reach the network and what decided it.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -4432,12 +4156,11 @@ Shows the operator storage cap, its automatic estimate and free disk.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### storage confirm
 
@@ -4447,12 +4170,11 @@ Applies a storage plan: deletes the Panel chunks, missing workspace or source's 
 - Optional `--person-said`, `--source`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -4461,46 +4183,17 @@ alphalattice storage confirm --plan=blake3:4109b7592132 '--person-said=<their wo
   '--asked=<the ask_now of that plan, word for word>'
 ```
 
-### storage pin
-
-Refuses: a research input takes no pin and the retrieval store keeps no evidence index.
-
-- Required `--binding`, `--pinned`.
-- Optional `--person-said`.
-
-- `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
-- `--output` — Save the owner's full answer, in --format; --from reads it.
-- `--format` — How --output writes the answer: json or yaml whole, html as its report.
-- `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
-
 ### storage plan
 
 Plans a storage clean-up of Panel chunks, one of each missing workspace, or a source's rows, to confirm.
 
 - Optional `--source`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
-
-### storage rebuild
-
-Deprecated: refuses; the retrieval store keeps no evidence index.
-
-- Required `--index`.
-
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
-- `--output` — Save the owner's full answer, in --format; --from reads it.
-- `--format` — How --output writes the answer: json or yaml whole, html as its report.
-- `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### storage reclaim
 
@@ -4517,12 +4210,11 @@ Sets the workspace storage cap to auto or a positive whole byte count; preserves
 
 - Required `--cap-bytes`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -4536,12 +4228,11 @@ Shows storage use, evidence bytes, pending clean-up and missing workspaces.
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### upgrade acknowledge
 
@@ -4549,12 +4240,11 @@ Records the installed identities you saw on the upgrade overview, by their set h
 
 - Required `<id>`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -4568,12 +4258,11 @@ Shows what the installed upgrade changed: saved studies, reviews and waiting Tas
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### usage-reading set
 
@@ -4583,12 +4272,11 @@ Turns reading the bound agent Sessions' usage on or off for this workspace.
 - Optional `--person-said`.
 
 - `--asked` — With --person-said: the one-line question you asked the person, as asked; with --question-code, the words you showed them, kept beside its registered words.
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--question-code`, `--question-id`, `--repeat`, `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 **Example**
 
@@ -4603,12 +4291,11 @@ Shows whether the Host may receive and read native agent telemetry, and what it 
 
 This command has no command-specific arguments.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ## The CLI itself
 
@@ -4655,25 +4342,11 @@ Records an event this client declares about its own work in the activity feed.
 
 - Required `--file`.
 
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
 - `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
-
-### operation list
-
-Lists every operation with its required and allowed fields, and the request schema.
-
-- Optional `--schema-operation`, `--package`.
-
-- `--from` — Start from a saved answer (- is stdin): a draft's plan, the answer's next request for this operation, or its Task; the fields given fill it.
-- `--output` — Save the owner's full answer, in --format; --from reads it.
-- `--format` — How --output writes the answer: json or yaml whole, html as its report.
-- `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
-- [Shared options](#shared-options) — `--choices`, `--wait`, `--list-next`, `--next-from`.
+- [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 ### problem report
 
@@ -4694,27 +4367,15 @@ alphalattice problem report --output output/report.json --sentence \
   'Report the RESEARCH_UPDATE_RUN problem to the developers.'
 ```
 
-### request
-
-Send one whole request document, or one next request of a saved answer.
-
-- `--file` — The whole request, or with --from the selected operation's declaration (- is stdin).
-- `--from` — A saved answer, or -.
-- `--action` — Which of that answer's next requests; never implicit.
-- `--output` — Save the owner's full answer, in --format; --from reads it.
-- `--format` — How --output writes the answer: json or yaml whole, html as its report.
-- `--save-declaration` — Write the answer's editable declaration to this file, to edit and plan.
-- `--max-wait` — The waiter's only timer, in seconds, at most an hour (3600); omitted, it is the hour. A wait that reaches its cap ends and the work continues.
-- [Shared options](#shared-options) — `--choices`, `--wait`.
-
 ### schema show
 
-Gives the whole card of a command: every field, its meaning and the form of what it takes and answers.
+Shows the operation map, one command's request and answer schema, or the goal schemas with a starter declaration.
 
-A command's request schema (each branch of a two-operation command), its answer's and a YAML template.
+Prints the operation map, one command's request and answer schema, or the goal schemas and starter declaration.
 
 - `--output` — Save the full answer.
-- `<command>` — A command as you run it (`study plan`) or an operation's name (`EXPERIMENT_PLAN`, as `operation list` gives it).
+- `<command>` — A command (`study plan`), an operation (`EXPERIMENT_PLAN`), or `goal`. Omit it for the map of all operations.
+- `--save-declaration` — With `goal`, write the starter declaration to this file.
 
 **Example**
 

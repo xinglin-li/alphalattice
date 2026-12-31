@@ -166,7 +166,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "CRO_REVIEW": Command(
         "review",
         "request",
-        "Requests a CRO review of a book; the product runs no model, so use `bundle prepare`.",
+        "Requests a CRO review of a book with admitted model authority.",
+        internal_consumers=("workbench:live-review",),
     ),
     "CRO_REVIEW_DOSSIER": Command(
         "review",
@@ -417,7 +418,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EVIDENCE_REFRESH": Command(
         "evidence",
         "refresh",
-        "Requests an evidence refresh; the product runs no model, so use `bundle prepare`.",
+        "Requests an evidence refresh with admitted model authority.",
+        internal_consumers=("workbench:live-review",),
     ),
     "EVIDENCE_SEARCH": Command(
         "evidence",
@@ -797,6 +799,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "schema",
         "Prints the goal declaration, reference, note and submission schemas, with a starter "
         "declaration.",
+        internal_consumers=("host:/api/goals/schema",),
         effect="reads",
     ),
     "GOAL_SHOW": Command(
@@ -887,6 +890,7 @@ GRAMMAR: Final[dict[str, Command]] = {
         "list",
         "Lists every operation with its required and allowed fields, and the request schema.",
         collection=True,
+        internal_consumers=("client:session", "client:host-readiness"),
         effect="reads",
     ),
     "PENDING_DECISIONS": Command(
@@ -1268,11 +1272,13 @@ GRAMMAR: Final[dict[str, Command]] = {
         "storage",
         "rebuild",
         "Deprecated: refuses; the retrieval store keeps no evidence index.",
+        internal_consumers=("workbench:live-review",),
     ),
     "STORAGE_PIN": Command(
         "storage",
         "pin",
         "Refuses: a research input takes no pin and the retrieval store keeps no evidence index.",
+        internal_consumers=("host:/api/workspace/storage/pin",),
     ),
     "STORAGE_PLAN": Command(
         "storage",
@@ -1952,9 +1958,7 @@ HELP_GROUPS: Final[tuple[tuple[str, tuple[tuple[str, str], ...]], ...]] = (
             ("answer", "A saved full answer read locally, without a Host or fresh verification."),
             ("problem", "A redacted local problem report, reviewed before sending."),
             ("serve", "Start the Local Web Host on this workspace."),
-            ("request", "Send one whole request, or a saved answer's next request."),
             ("schema", "A command's request schema, its answer's and a template."),
-            ("operation", "Every operation with its fields."),
             ("event", "An event this client declares about its own work."),
         ),
     ),

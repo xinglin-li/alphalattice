@@ -16,8 +16,11 @@ from pydantic import ValidationError
 from alphalattice.capabilities.domain_contracts.project_layout import runtime_json
 from alphalattice.capabilities.domain_contracts.runtime_resources import REQUESTS_RESOURCE
 from alphalattice.interface.local_application import command_cards, tool_lines
-from alphalattice.interface.local_application.cli import read_line
-from alphalattice.interface.local_application.cli_contract import command_table
+from alphalattice.interface.local_application.cli import command_parser, read_line
+from alphalattice.interface.local_application.cli_contract import (
+    agent_surface_manifest,
+    command_table,
+)
 from alphalattice.interface.local_application.command_cards import command_card
 from alphalattice.interface.local_application.portfolio_research import (
     full_request_document,
@@ -50,6 +53,7 @@ MADE = {name: command_cards.refused_form(name) for name in tool_lines.names() - 
 ANSWERED = 1_900
 """The most characters of a refusal's card, faults and call set right together."""
 full_request_document()
+agent_surface_manifest()
 """The installed declarations, read once as the module loads: no case reads a file."""
 
 
@@ -250,13 +254,74 @@ def test_a_command_with_no_example_of_its_own_is_answered_with_one_that_passes(
 
 
 @pytest.mark.proves("local_application.a_refused_form_is_answered_with_its_card")
+@pytest.mark.parametrize(
+    ("old", "replacement", "arguments", "fields"),
+    [
+        ("model judge", "strategy judge", "foresight", {"strategy_file": "models/foresight.py"}),
+        ("committee verdict", "committee submit", "--role CRO", {"committee_role": "CRO"}),
+        (
+            "evidence refresh",
+            "bundle prepare",
+            "",
+            {"agent_role": "ANALYST", "bundle_directory": None},
+        ),
+        ("review request", "bundle prepare", "", {"agent_role": "CRO", "bundle_directory": None}),
+        ("storage pin", "storage show", "", {}),
+        ("storage rebuild", "storage show", "", {}),
+        ("goal schema", "schema show", "", {"operation_name": ["goal"]}),
+        (
+            "operation list",
+            "schema show",
+            "--schema-operation STATUS",
+            {"operation_name": ["STATUS"]},
+        ),
+    ],
+    ids=[
+        "model",
+        "committee",
+        "refresh",
+        "review",
+        "pin",
+        "rebuild",
+        "goal-schema",
+        "operation-list",
+    ],
+)
+def test_a_retired_command_is_refused_with_a_callable_replacement(
+    old: str,
+    replacement: str,
+    arguments: str,
+    fields: dict[str, Any],
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """An old public name cannot parse, and the refusal's example uses the surviving form."""
+    with pytest.raises(SystemExit, match=r"^1$"):
+        command_parser().parse_args(old.split())
+    refused = json.loads(capsys.readouterr().out)
+    assert refused["status"] == "REFUSED"
+    assert refused["failure_code"] == "local_client.usage_invalid"
+    card = refused["card"]
+    assert card["command"] == replacement
+    example = card["example"]
+    call = example.get("run") or example["read"]
+    example_fields = call.get("fields", {})
+    assert not _unread(replacement, example_fields, tmp_path)
+    if "agent_role" in fields:
+        assert example_fields["agent_role"] == fields["agent_role"]
+    saved = tool_lines.as_call(f"alphalattice {old} {arguments}", tool_lines.Door())
+    assert saved == tool_lines.call_named(replacement, fields)
+
+
+@pytest.mark.proves("local_application.a_refused_form_is_answered_with_its_card")
 def test_a_call_with_one_meaning_is_read_by_it_and_one_with_two_is_not() -> None:
     """A name with its dashes, a list as one text and a file by its path are read; a yes, a plain
     question put where SQL goes and a file only the caller can read are not."""
     read = tool_lines.settled
     assert read("data fetch", {"symbols": "SPY,QQQ"}) == {"companies": ["SPY", "QQQ"]}
     assert (
-        read("strategy judge", {"strategy_file": "strategies/calm.py"})["strategy_file"] == "calm"
+        read("strategy judge", {"strategy_file": "strategies/calm.py"})["strategy_file"]
+        == "strategies/calm.py"
     )
     assert read("strategy judge", {"strategy-idea": "calm names lead"}) == {
         "strategy_idea": "calm names lead"

@@ -55,7 +55,6 @@ from alphalattice.control.product_host.composition.goal_check import (
     end_asks,
     end_owes,
     evidence_words,
-    goal_schema,
     journey_for,
     missing_items,
     offer_completion,
@@ -100,6 +99,7 @@ from alphalattice.interface.local_application.failure_codes import (
 )
 from alphalattice.interface.local_application.goals import (
     DAILY_NETWORK_ASK,
+    REFERENCE_OPERATIONS,
     Goal,
     GoalAcceptedAnswerContext,
     GoalAcceptedAnswerReceipt,
@@ -114,6 +114,7 @@ from alphalattice.interface.local_application.goals import (
     GoalSubmission,
     GoalTaskFact,
     declaration_hash,
+    goal_schema,
     is_first_use,
     one_answer_requests,
     page_answers,
@@ -162,28 +163,6 @@ TaskFacts = Callable[[UUID], tuple[Any, ...] | None]
 _RUN_BY = {**RULED_RUNS, "workspace_preparation": "WORKSPACE_PREPARE_CONFIRM"}
 """The operation that sends each run a data case can stop, by the run's Task kind."""
 
-# Only exact read selections can be evidence. Plans, lists, newest-result defaults,
-# actor requests and current activation are deliberately not evidence references.
-REFERENCE_OPERATIONS = {
-    "EXPERIMENT_CONTROLS": ("DATA_FEATURES",),
-    "DATA_UPDATE_READBACK": ("DATA_FEATURES",),
-    "EXPERIMENT_READBACK": ("FACTOR_FOUNDATION", "ALPHA", "RISK", "PORTFOLIO"),
-    "EXPERIMENT_ALPHA_COMPARE": ("ALPHA",),
-    "EXPERIMENT_CURATION": ("FACTOR_FOUNDATION",),
-    "EXPERIMENT_FOUNDATION_READBACK": ("FACTOR_FOUNDATION",),
-    "EXPERIMENT_COMPARE": ("PORTFOLIO",),
-    "EXPERIMENT_RISK_EXPORT": ("RISK",),
-    "REPORT": ("PORTFOLIO",),
-    "COMPARE": ("PORTFOLIO",),
-    "EVIDENCE_CRO_EXPORT": ("EVIDENCE_CRO",),
-    "COMMITTEE_READ": ("EVIDENCE_CRO",),
-    "RESEARCH_UPDATE_READBACK": ("PORTFOLIO",),
-    # A formula factor's trial and its review packet, each read exactly.
-    "FEATURE_TRIAL_READBACK": ("DATA_FEATURES",),
-    "FEATURE_REVIEW": ("DATA_FEATURES",),
-    # What the goal's own research tried: its judged files and its studies.
-    "EXPERIENCE_RESEARCH": ("ALPHA", "PORTFOLIO"),
-}
 COMPARISON_REFUSALS = frozenset(
     {
         "portfolio_research.comparison_completed_books_required",
@@ -204,22 +183,6 @@ CONVERSATION_SHOWN = 50
 """A shown record keeps the newest entries; the narrative used by waiters keeps them all."""
 ANSWERED = frozenset({"ACCEPTED", "DONE"})
 """An answer submission that closes its bundle: the product accepted it."""
-
-_DECLARATION_TEMPLATE: dict[str, object] = {
-    "title": "What the goal is called",
-    "objective": "What is to be achieved, in one sentence.",
-    "kind": "RESEARCH",
-    "criteria": [{"criterion_id": "done", "text": "What completes it, in one sentence."}],
-    "deliverables": [
-        {
-            "deliverable_id": "result",
-            "kind": "RESULT",
-            "description": "The exact result it delivers.",
-        }
-    ],
-}
-"""The shortest goal declaration, valid as it stands, its words for the author to replace
-; `goal schema` prints every field."""
 
 MESSAGE_EVENT = "NATIVE_COORDINATION_MESSAGE"
 _EVENT_FIELDS = (
@@ -2323,7 +2286,7 @@ class GoalApplication:
     ) -> dict[str, Any]:
         """Run one goal operation for its caller and the provenance its request carried."""
         if request.operation == "GOAL_SCHEMA":
-            return goal_schema(REFERENCE_OPERATIONS, _DECLARATION_TEMPLATE)
+            return goal_schema()
         if request.operation == "GOAL_LIST":
             return self.store.listing(
                 limit=request.history_limit or 25,

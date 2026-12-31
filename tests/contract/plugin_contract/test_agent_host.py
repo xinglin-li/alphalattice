@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 import yaml
 
+from alphalattice.capabilities.knowledge import pages
 from alphalattice.control.product_host.plugins import registry
 from alphalattice.control.product_host.plugins.registry import (
     PluginRefused,
@@ -73,6 +74,13 @@ NAMED = {name: name.lower() for name in CARD_TOOLS}
 OWN_CARDS = [name for name in IMPLEMENTATIONS if agent_host_profile(name).role_tools]
 OWN = {"role_tools": NAMED, "roles": ".my-agent/agents"}
 PAGE = Path(__file__).resolve().parents[3] / "docs/public-source/plugins.md"
+CHINESE_PAGE = PAGE.parents[1] / "site/prose/zh/guide/handbook/plugins.md"
+
+
+def _least_app_file(sections: dict[str, pages.Section]) -> str:
+    section = sections["#the-least-a-file-says"]
+    (example,) = re.findall(r"(?ms)^```json\n(.*?)\n```$", section.words)
+    return example
 
 
 @pytest.mark.proves("plugin_contract.an_agent_app_is_its_declaration")
@@ -99,15 +107,15 @@ def test_an_app_is_added_by_the_one_file_its_page_shows(
 ) -> None:
     """The least file on the page for app authors makes one more app and sets up a folder, whose
     session reads the guide, the Skill and every role there and writes no settings file."""
-    page = PAGE.read_text(encoding="utf-8").split("## Add an agent app\n", 1)[1]
-    least = page.split("```json\n")[1].split("```")[0]
-    declared = json.loads(least)
-    chinese = PAGE.parents[1] / "site/prose/zh/guide/handbook/plugins.md"
-    section = chinese.read_text(encoding="utf-8").split("{#add-an-agent-app}", 1)[1]
-    example = section.split("```json\n")[1].split("```")[0]
-    assert app_file_problems("my-agent", example.encode(), ()) == []
+    english, chinese = (
+        dict(pages.sections_of(path.read_text(encoding="utf-8"), ""))
+        for path in (PAGE, CHINESE_PAGE)
+    )
+    declared = json.loads(_least_app_file(english))
+    assert app_file_problems("my-agent", _least_app_file(chinese).encode(), ()) == []
+    fields_shown = english["#what-more-a-file-can-say"].words
     other_fields = HostProfile.model_fields.keys() - declared.keys()
-    assert {name for name in other_fields if f"`{name}`" not in page} == {"schema_version"}
+    assert {name for name in other_fields if f"`{name}`" not in fields_shown} == {"schema_version"}
     assert HostProfile.model_validate(declared).behavior == AGENT_HOSTS["agent"].behavior
     without_route = {key: value for key, value in declared.items() if key != "first_request"}
     assert app_file_problems("my-agent", json.dumps(without_route).encode(), ())[0]["field"] == (

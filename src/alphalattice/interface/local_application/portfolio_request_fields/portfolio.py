@@ -11,6 +11,9 @@ from .contracts import ProductName, RequestFieldModel
 
 type FileName = Annotated[ProductName, Field(pattern=r"^[a-z][a-z0-9_-]{0,63}$")]
 type FileNames = FileName | Annotated[tuple[FileName, ...], Field(min_length=1, max_length=30)]
+type JudgmentPath = Annotated[
+    ProductName, Field(pattern=r"^(?:strategies|models)[/\\][a-z][a-z0-9_-]{0,63}(?:\.py)?$")
+]
 
 
 class ConsideredIdea(RequestFieldModel):
@@ -87,10 +90,10 @@ class RequestFields(RequestFieldModel):
     last_day: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
     """The span's last day, as YYYY-MM-DD; for a strategy's days, at the latest a year before the
     last session held."""
-    strategy_file: FileNames | None = None
-    """The file to judge: its name in the workspace's folder of its kind, without .py. Several
-    strategies, up to thirty, are one set: each is checked first, all are held to the bar of the
-    whole set, and one table answers. Where the person asked for several versions, name them
+    strategy_file: FileNames | JudgmentPath | None = None
+    """The file to judge: its name, or its path under the workspace's strategies/ or models/.
+    Several strategies, up to thirty, are one set: each is checked first, all are held to the bar
+    of the whole set, and one table answers. Where the person asked for several versions, name them
     together, or judge each in this same turn: the answer counts them and gives the command that
     closes the question with its conclusion and its lesson."""
     strategy_vary: tuple[str, ...] | None = Field(default=None, min_length=1, max_length=8)

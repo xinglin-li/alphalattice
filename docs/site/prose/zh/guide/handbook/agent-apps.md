@@ -1,4 +1,4 @@
-﻿# 在智能体应用中使用 AlphaLattice
+# 在智能体应用中使用 AlphaLattice
 
 可在准备开展研究的文件夹中接入 AlphaLattice。不同应用读取项目指南和连接工具的方式有所不同。
 

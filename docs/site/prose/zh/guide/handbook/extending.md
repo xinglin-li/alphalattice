@@ -329,7 +329,8 @@ alphalattice --workspace "<dir>" strategy deploy my-idea
 ```powershell
 alphalattice --workspace "<dir>" model new my-model
 alphalattice --workspace "<dir>" model check my-model
-alphalattice --workspace "<dir>" model judge my-model --idea "Factors that paid lately go on paying." --label "ridge" --chance 0.3
+alphalattice --workspace "<dir>" strategy judge my-model `
+  --idea "Factors that paid lately go on paying." --label "ridge" --chance 0.3
 ```
 
 `model new` 写出的文件已经能运行：对每个季度重新学习的全部因子做岭回归。你可以按需修改：
@@ -362,9 +363,9 @@ def scores(day):
 
 `day` 与[策略](#a-strategy-of-your-own)所获得的相同，但不包括策略所持有的内容。`fit` 的学习方式与[策略的学习方式](#let-it-learn-from-past-days)相同。`ahead` 只在文件顶部写一次，对两者都适用。文件没有任何办法向前看：每次只给它一天，之后的日子一概不给。
 
-你略去的名称，或数字缺失的名称，当天没有评分。`model check` 还会针对每个因子询问一天，即没有任何名称具有该因子的那一天（例如数据源延迟时）。文件可以给部分名称评分，也可以全部不评分，但不能出错中断。`model judge` 读取 `models/` 文件夹，`strategy judge` 读取 `strategies/` 文件夹，因此策略和模型可以使用相同的名称。
+你略去的名称，或数字缺失的名称，当天没有评分。`model check` 还会针对每个因子询问一天，即没有任何名称具有该因子的那一天（例如数据源延迟时）。文件可以给部分名称评分，也可以全部不评分，但不能出错中断。`strategy judge` 在 `models/` 或 `strategies/` 中查找文件。如果两个文件夹中都有同名文件，请给出相对于工作区的路径，如 `models/my-model.py`。
 
-`model judge` 对每个过去的日子询问文件，并把评分与每个名称之后 `ahead` 个交易日内的实际收益相对照。记分卡开头使用与策略相同的结论词，其背后是一个数字：排序。
+`strategy judge` 对每个过去的日子询问文件，并把评分与每个名称之后 `ahead` 个交易日内的实际收益相对照。记分卡开头使用与策略相同的结论词，其背后是一个数字：排序。
 
 - **排序** 的取值在 -1 到 1 之间。为 0 时，评分对名称之后赚钱的先后顺序毫无说明；为 1 时则是完美的顺序。好的模型通常只有零点零几。
 - **`first_names`** 是它排在最前的 35 个名称，在扣除成本之前，比其余名称多赚的部分，即一份持仓可能承载的水平。
@@ -410,7 +411,7 @@ def scores(day):
 - `last_filings(symbol)` 给出一家公司最近的公告。
 - `session_after` 给定一天和一个数目，返回其之后那么多个交易日。`said_ranges(of)` 给出某上市股票或某行业此前已预测过的区间。
 
-**每个工具都遵守以下规则：**
+**所有工具均须遵守以下规则。**
 
 - **它从收盘算到收盘。** 若名称中含有组合或策略，则从开盘算到开盘，因为策略在开盘时交易。答案中的 `basis` 说明采用哪一种。
 - **最后一天是存储中有收盘价的最后一个交易日，** 而不是时钟上的日子。

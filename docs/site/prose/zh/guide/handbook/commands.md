@@ -30,7 +30,49 @@
 
 以下选项由多条命令共用，怎样填写可用 `--help` 查看。
 
-`--basis`、`--chance`、`--change`、`--changed-from`、`--choices`、`--citation-entity`、`--citation-page`、`--citation-unit`、`--considered`、`--cursor`、`--detail`、`--evidence-hash`、`--expected`、`--from-workspace`、`--handoff`、`--hypothesis`、`--idea`、`--known-at`、`--label`、`--lesson`、`--lifecycle`、`--list-next`、`--new-research`、`--next-from`、`--option`、`--option-hash`、`--part`、`--question-code`、`--question-id`、`--read-at`、`--recovery-task-hash`、`--recovery-task-id`、`--repeat`、`--review`、`--road-id`、`--road-inputs`、`--search-overrun-reason`、`--session-id`、`--since`、`--source`、`--through`、`--tried-in-scripts`、`--tryout-ranking`、`--unit`、`--until-offered`、`--update-publication`、`--vary`、`--view-entity-id`、`--view-topic`、`--wait`、`--wait-seconds`。
+- `--basis`
+- `--choices`
+- `--citation-entity`
+- `--citation-page`
+- `--citation-unit`
+- `--cursor`
+- `--detail`
+- `--evidence-hash`
+- `--expected`
+- `--from`
+- `--from-workspace`
+- `--handoff`
+- `--hypothesis`
+- `--known-at`
+- `--lesson`
+- `--lifecycle`
+- `--list-next`
+- `--new-research`
+- `--next-from`
+- `--option`
+- `--option-hash`
+- `--part`
+- `--question-code`
+- `--question-id`
+- `--read-at`
+- `--recovery-task-hash`
+- `--recovery-task-id`
+- `--repeat`
+- `--review`
+- `--road-id`
+- `--road-inputs`
+- `--session-id`
+- `--since`
+- `--source`
+- `--through`
+- `--tryout-ranking`
+- `--unit`
+- `--until-offered`
+- `--update-publication`
+- `--view-entity-id`
+- `--view-topic`
+- `--wait`
+- `--wait-seconds`
 
 ## 全部命令 {#all-commands}
 
@@ -411,12 +453,6 @@ alphalattice goal open '--sentence=<their words>' --file=goal-declaration.json
 
 - 必填：`--reason`、`--file`。
 - 可选：`--revision`、`<goal>`。
-
-### goal schema
-
-打印目标声明、引用、备注和提交文件的格式，并附一份初始声明模板。
-
-没有专用参数。
 
 ### goal show
 
@@ -872,12 +908,6 @@ alphalattice model check calm-ranker
 
 - 必填：`<model>`。
 - 可选：`--person-said`。
-
-### model judge
-
-对已检查的策略或模型文件做检验，或把某策略的至多 30 个版本作为一组检验。只给名称重复执行时，读取最新的检验结果；中断后，或有一个月的新数据时，会接着继续。
-
-- 接受的参数：`<name>`、`--changed-from`、`--sentence`、`--search-overrun-reason`、`--chance`、`--change`、`--considered`、`--idea`、`--label`、`--vary`、`--tried-in-scripts`、`--from`、`--choices`、`--output`、`--format`、`--wait`、`--max-wait`、`--list-next`、`--next-from`、`--section`。
 
 ### model list
 
@@ -1591,7 +1621,7 @@ alphalattice strategy deploy low-swings-30
 
 ### strategy judge
 
-用历史行情回测一个策略，并判断它比持有整个股票池多出的收益是否显著。
+用历史行情检验已检查的策略或模型文件，并查看成绩单。
 
 对已检查的策略或模型文件做检验，或把某策略的至多 30 个版本作为一组检验。不带参数地重复执行时，读取最新的检验结果；中断后会接着继续；有一个月的新数据时也会继续。
 
@@ -1600,7 +1630,7 @@ alphalattice strategy deploy low-swings-30
 - `--idea`, `--label`, `--chance`. 新评估须提供全部三项。三项均省略时可读取或继续同一文件内容的最近一次评估。
 
 - 适用情形 — 提交已检查的策略进行评估，或读取现有评估。首次返回策略评估时，tried_before 的名单范围、排序和省略数量与 strategy check 相同。若无法找到改动来源，返回结果可列出最多三个相近的试验，并给出已填好第一个试验编号的重试命令。请用早先的试验编号，或者用策略文件名指向该文件当前的内容。
-- 其他情形 — 只检查文件能否运行，用 `strategy check`。
+- 其他情形 — 名称唯一时可直接给出文件名，否则请给出 models/my-model.py 或 strategies/my-strategy.py 这样的路径。要检查策略文件能否运行，请用 strategy check。
 
 **示例**
 
@@ -1910,12 +1940,6 @@ alphalattice committee submit --update=01a2bfb2-020 --role=RISK \
 }
 ```
 
-### committee verdict
-
-把一位成员的消息发送到投委会的会议，并依其规则检查。
-
-- 接受的参数：`--file`、`--key`、`--role`、`--update`、`--from`、`--choices`、`--output`、`--format`、`--wait`、`--max-wait`、`--list-next`、`--next-from`、`--section`。
-
 ### committee wait
 
 以一位委员的身份等待，直到讨论中有内容需要该委员处理。
@@ -2007,12 +2031,6 @@ alphalattice evidence quote --search=01a2bfb2-020 --file=filing-quotes.json
   "0000320193-26-000026": null
 }
 ```
-
-### evidence refresh
-
-请求刷新证据。产品本身不运行模型，因此请改用 `bundle prepare`。
-
-- 可选：`--receipt`、`--study`、`--handoff`、`--session`、`--basis`、`--result`、`--update-publication`、`--update`。
 
 ### evidence run
 
@@ -2129,12 +2147,6 @@ alphalattice review continue --dir=output/review
 
 - 必填：`<finding>`。
 - 可选：`--receipt`、`--study`、`--handoff`、`--session`、`--basis`、`--result`、`--dossier`、`--review`、`--read-at`、`--update-publication`、`--update`。
-
-### review request
-
-请求对某个持仓做 CRO 审查。产品本身不运行模型，因此请改用 `bundle prepare`。
-
-- 可选：`--receipt`、`--study`、`--handoff`、`--session`、`--basis`、`--result`、`--update-publication`、`--update`。
 
 ### review submit
 
@@ -2785,24 +2797,11 @@ alphalattice storage confirm --plan=blake3:4109b7592132 '--person-said=<their wo
   '--asked=<the ask_now of that plan, word for word>'
 ```
 
-### storage pin
-
-拒绝此操作：研究输入不接受固定，检索存储也不保留证据索引。
-
-- 必填：`--binding`、`--pinned`。
-- 可选：`--person-said`。
-
 ### storage plan
 
 规划存储清理，清理对象为面板数据分块、每个缺失的工作区，或某来源的数据行。须经确认后方可执行。
 
 - 可选：`--source`。
-
-### storage rebuild
-
-已弃用：拒绝执行。检索存储不保留证据索引。
-
-- 必填：`--index`。
 
 ### storage reclaim
 
@@ -2906,12 +2905,6 @@ alphalattice demo
 
 - 必填：`--file`。
 
-### operation list
-
-列出每项操作及其必填和允许的字段，以及请求格式。
-
-- 可选：`--schema-operation`、`--package`。
-
 ### problem report
 
 写一份问题报告，去掉隐私内容，发送之前先交给用户查看。
@@ -2929,19 +2922,13 @@ alphalattice problem report --output output/report.json --sentence \
   'Report the RESEARCH_UPDATE_RUN problem to the developers.'
 ```
 
-### request
-
-发送一份完整的请求文件，或已保存回答中的一个后续请求。
-
-- 接受的参数：`--file`、`--from`、`--action`、`--choices`、`--output`、`--format`、`--save-declaration`、`--wait`、`--max-wait`。
-
 ### schema show
 
-给出一条命令的完整说明：每个字段的含义，以及请求和回答的格式。
+查看所有操作及其字段、单条命令的请求与回答格式，或目标格式和初始声明。
 
 显示一条命令的请求格式（一条命令含两种操作时分别列出）、回答格式和 YAML 模板。
 
-- 接受的参数：`--output`、`<command>`。
+- 接受的参数：`--output`、`<command>`、`--save-declaration`。
 
 **示例**
 

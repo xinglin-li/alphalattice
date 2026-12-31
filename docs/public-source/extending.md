@@ -287,7 +287,8 @@ A model is one Python file in the workspace's `models/` folder. It says for each
 ```powershell
 alphalattice --workspace "<dir>" model new my-model
 alphalattice --workspace "<dir>" model check my-model
-alphalattice --workspace "<dir>" model judge my-model --idea "Factors that paid lately go on paying." --label "ridge" --chance 0.3
+alphalattice --workspace "<dir>" strategy judge my-model `
+  --idea "Factors that paid lately go on paying." --label "ridge" --chance 0.3
 ```
 
 `model new` writes a file that already works, a ridge over every factor that learns again each quarter. Change it as you like:
@@ -320,9 +321,9 @@ def scores(day):
 
 `day` is what a [strategy](#a-strategy-of-your-own) is given, without what a strategy holds, and `fit` learns [as a strategy's does](#let-it-learn-from-past-days); only `ahead` stands at the top, once for both. A file has no way to look ahead: it is given one day and nothing after it.
 
-A name you leave out, or whose number is missing, has no score that day. `model check` also asks about a day for each factor on which no name has it, as when a source is late: the file may score some names or none, and must not break. `model judge` reads the `models/` folder and `strategy judge` the `strategies/` folder, so a strategy and a model may have the same name.
+A name you leave out, or whose number is missing, has no score that day. `model check` also asks about a day for each factor on which no name has it, as when a source is late: the file may score some names or none, and must not break. `strategy judge` finds the file in `models/` or `strategies/`. If both folders have that name, give the workspace-relative path, such as `models/my-model.py`.
 
-`model judge` asks the file about every past day and sets its scores against what each name then earned over the next `ahead` sessions. The scorecard opens with the same words as a strategy's, and one number stands behind them, the ranking:
+`strategy judge` asks the file about every past day and sets its scores against what each name then earned over the next `ahead` sessions. The scorecard opens with the same words as a strategy's, and one number stands behind them, the ranking:
 
 - **The ranking** runs from -1 to 1. At 0 the scores say nothing about the order in which the names went on to earn, and 1 would be a perfect order. Good models stand at a few hundredths.
 - **`first_names`** is what the 35 names it put first earned above the rest, before costs: what a book could hold.
@@ -363,7 +364,7 @@ A tool is one folder under [tools](../../src/alphalattice/tools/__init__.py), an
 - `last_filings(symbol)` gives a company's last filings.
 - `session_after`, given a day and a count, names the session so many after it; and `said_ranges(of)` gives the ranges foretold before of a listing or a Sector.
 
-**What every tool keeps to:**
+**These rules apply to every tool.**
 
 - **It counts from close to close.** With the book or a strategy among the names it counts everything from open to open, since a strategy trades at the open. The answer's `basis` says which.
 - **The last day is the last session with a stored close,** never the clock's.

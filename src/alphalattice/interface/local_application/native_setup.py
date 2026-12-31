@@ -32,7 +32,6 @@ from uuid import uuid4
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from alphalattice.capabilities.domain_contracts import project_layout, runtime_resources, spawn
-from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.environment import (
     offline,
     package_versions,
@@ -2081,8 +2080,7 @@ def bind_session(
         "workspace": folder,
         "project": str(project),
         "attachment_preflight": preflight,
-        "detail": preflight["detail"],
-        "next_action": preflight["next_action"],
+        **{key: preflight[key] for key in ("detail", "next_action") if key in preflight},
     }
 
 
@@ -2123,19 +2121,8 @@ def autobind_session(
                 raise
     root = autobind_root(workspace)
     bind_session(root, host=host, session_id=lead, workspace=workspace, roles=tuple(_roles(host)))
-    _BINDING_MEMO[(host, session_id, workspace.resolve())] = True
     BINDING_NOTICE.set(binding_notice("BOUND_IN_WORKSPACE"))
     return root, lead
-
-
-_BINDING_MEMO: BoundedMemo[tuple[str, str, Path], bool] = BoundedMemo()
-"""Checked Sessions and whether their durable workspace binding needs its notice."""
-
-
-def configure_binding_memo(*, capacity: int | None = None) -> None:
-    """Bound reminder entries; the default is machine-derived and a miss rereads bindings."""
-    global _BINDING_MEMO
-    _BINDING_MEMO = BoundedMemo(capacity=capacity)
 
 
 def _sandboxed_binding(error: OSError, project: Path) -> bool:
@@ -2171,34 +2158,6 @@ def unbound(error: Exception) -> None:
     )
     named = Path(error.filename) if isinstance(error, OSError) and error.filename else None
     BINDING_NOTICE.set({**binding_notice(status, cause), **({"path": str(named)} if named else {})})
-
-
-def remind_binding(host: str, session_id: str, workspace: Path) -> None:
-    """Repeat, on this answer, the notice of a Session bound in the workspace's own folder.
-
-    A forgotten memo entry rereads the durable binding.
-    """
-    key = (host, session_id, workspace.resolve())
-    held = _BINDING_MEMO.get(key)
-    if held is None:
-        try:
-            try:
-                project = session_project(key[2], host)
-                needs_workspace = session_binding(project, None, (host, session_id)) is None
-            except NativeBridgeError as error:
-                if str(error) not in {
-                    "native_bridge.binding_unreadable",
-                    "native_bridge.project_declaration_missing",
-                }:
-                    raise
-                needs_workspace = True
-            held = needs_workspace and bool(session_binding(None, key[2], (host, session_id)))
-        except (NativeBridgeError, OSError):
-            # Failed reads establish neither presence nor absence; retry after access recovers.
-            return
-        _BINDING_MEMO[key] = held
-    if held and BINDING_NOTICE.get() is None:
-        BINDING_NOTICE.set(binding_notice("BOUND_IN_WORKSPACE"))
 
 
 def bound_in_workspace(
@@ -2269,10 +2228,10 @@ def workspace_binding(
         return {"status": "REFUSED", "failure_code": code, **words}
     except OSError as refused:
         return files_unavailable(refused, project=project, workspace=workspace)
-    _BINDING_MEMO[(host, session.session, workspace.resolve())] = True
     notice = binding_notice("BOUND_IN_WORKSPACE")
-    words = {k: notice[k] for k in ("detail", "next_action")}
-    return {**bound, **words, "session_binding": notice}
+    # The project's own setup is not owed where the workspace holds the binding.
+    bound.pop("next_action", None)
+    return {**bound, "detail": notice["detail"], "session_binding": notice}
 
 
 def _configuration(host: str = TERMINAL_SETUP_APP, *, require_roles: bool = True) -> None:

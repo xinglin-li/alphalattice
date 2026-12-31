@@ -17,6 +17,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import Executor
 from contextlib import AbstractContextManager
 from datetime import UTC, date, datetime
 from functools import partial
@@ -477,6 +478,19 @@ def make_same(source: Path, target: Path) -> None:
             _winapi.CreateJunction(os.readlink(given).removeprefix("\\\\?\\"), str(path))
         else:
             os.symlink(os.readlink(given), path, target_is_directory=given.is_dir())
+
+
+def own_copy(source: Path, target: Path, pool: Executor) -> None:
+    """Copy a folder of many files, whole or not at all, each a file of its own. A hard link would
+    be faster, but making or removing one changes the stamp of the file it shares: a Host that runs
+    from that file takes its own code for being written, and stops."""
+    part = target.with_name(f"{target.name}-part")
+    shutil.rmtree(part, ignore_errors=True)
+    files: list[tuple[str, str]] = []
+    shutil.copytree(source, part, copy_function=lambda given, made: files.append((given, made)))
+    for _made in pool.map(shutil.copy2, *zip(*files, strict=True)):
+        pass  # each copy's own error is raised here
+    part.rename(target)
 
 
 def unlike(one: Path, other: Path, digest: Callable[[bytes], str]) -> list[str]:

@@ -251,9 +251,6 @@
   "evidence quote": [
    "EVIDENCE_QUOTE"
   ],
-  "evidence refresh": [
-   "EVIDENCE_REFRESH"
-  ],
   "evidence run": [
    "EVIDENCE_PREPARE"
   ],
@@ -381,9 +378,6 @@
   "goal revise": [
    "GOAL_REVISE"
   ],
-  "goal schema": [
-   "GOAL_SCHEMA"
-  ],
   "goal show": [
    "GOAL_SHOW"
   ],
@@ -452,9 +446,6 @@
   ],
   "network show": [
    "NETWORK_ACCESS"
-  ],
-  "operation list": [
-   "OPERATION_LIST"
   ],
   "plugin list": [
    "PLUGIN_LIST"
@@ -543,9 +534,6 @@
   "review finding": [
    "CRO_REVIEW_FINDING"
   ],
-  "review request": [
-   "CRO_REVIEW"
-  ],
   "review submit": [
    "CRO_REVIEW_SUBMIT"
   ],
@@ -585,14 +573,8 @@
   "storage confirm": [
    "STORAGE_CONFIRM"
   ],
-  "storage pin": [
-   "STORAGE_PIN"
-  ],
   "storage plan": [
    "STORAGE_PLAN"
-  ],
-  "storage rebuild": [
-   "STORAGE_EVIDENCE_REBUILD"
   ],
   "storage set": [
    "STORAGE_CAP_SET"
@@ -865,7 +847,7 @@
   "formation_session": "The session the scores are formed on, as YYYY-MM-DD.",
   "foundation_admission_hash": "The Foundation, by its admission hash.",
   "from_step": "The open next step this goal takes up, by the name `record show` gives it: the last eight characters of that work's id and the step's letter, as in 3f9a21bc-a.",
-  "goal_declaration": "The goal as written: its statement, scope and completion rule (`goal schema`).",
+  "goal_declaration": "The goal as written: its statement, scope and completion rule (`schema show goal`).",
   "goal_hash": "The goal's version as last read.",
   "goal_id": "The goal, by the id its GOAL_OPEN answered with.",
   "goal_reference": "What to attach to the goal: a Task, a study, a result or a publication, by reference.",
@@ -974,7 +956,7 @@
   "strategy_chance": "The chance, from 0 to 1, that a strategy beats holding its list after costs, or that a model's scores rank what follows.",
   "strategy_change": "The one thing changed from that try: what it is now and what it was before, in the language of the person's sentence; two versions of a research never share one.",
   "strategy_considered": "What was considered and not run, up to five ideas, each with why; an empty list says that nothing was.",
-  "strategy_file": "The file to judge: its name in the workspace's folder of its kind, without .py.",
+  "strategy_file": "The file to judge: its name, or its path under the workspace's strategies/ or models/.",
   "strategy_idea": "The idea a new file tries, in one sentence in the language of the person's own; written down before its first day.",
   "strategy_label": "A few words that name this version by what sets it apart, in the language of the person's sentence; two versions never share one.",
   "strategy_name": "The strategy to put to work, by its name.",
@@ -3660,16 +3642,8 @@
      "Start the Local Web Host on this workspace."
     ],
     [
-     "request",
-     "Send one whole request, or a saved answer's next request."
-    ],
-    [
      "schema",
      "A command's request schema, its answer's and a template."
-    ],
-    [
-     "operation",
-     "Every operation with its fields."
     ],
     [
      "event",
@@ -3695,6 +3669,12 @@
   ]
  },
  "internal": [
+  "CRO_REVIEW",
+  "EVIDENCE_REFRESH",
+  "GOAL_SCHEMA",
+  "OPERATION_LIST",
+  "STORAGE_EVIDENCE_REBUILD",
+  "STORAGE_PIN",
   "STRATEGY_ACTIVATE_RUN"
  ],
  "journey": [
@@ -3926,7 +3906,7 @@
   "CONTROLS": "Lists the controls of an installed strategy's Portfolio book, with defaults and limits.",
   "CPU_BUDGET_SET": "Sets the CPU budget (auto or a core count) or how many Tasks may wait.",
   "CPU_BUDGET_SHOW": "Shows the CPU budget, the machine's load and how many Tasks may wait.",
-  "CRO_REVIEW": "Requests a CRO review of a book; the product runs no model, so use `bundle prepare`.",
+  "CRO_REVIEW": "Requests a CRO review of a book with admitted model authority.",
   "CRO_REVIEW_DOSSIER": "Delivers a book's CRO dossier and answer contract, in parts when it is large.",
   "CRO_REVIEW_FINDING": "Delivers one CRO finding with its verified cited evidence.",
   "CRO_REVIEW_SUBMIT": "Submits a CRO's answer to its dossier; accepted risks publish as a Task.",
@@ -3962,7 +3942,7 @@
   "EVIDENCE_PREPARE": "Prepares Evidence for a book or the five-minute trial's ranked holdings as a Task: acquires, reads and seals sources; no findings.",
   "EVIDENCE_PREVIEW": "Previews a book's evidence preparation: scope, sources and prerequisites; no Task or acquisition.",
   "EVIDENCE_QUOTE": "Opens filings a search found, or places a company on its list by a sentence its filing holds letter for letter.",
-  "EVIDENCE_REFRESH": "Requests an evidence refresh; the product runs no model, so use `bundle prepare`.",
+  "EVIDENCE_REFRESH": "Requests an evidence refresh with admitted model authority.",
   "EVIDENCE_SEARCH": "Asks the SEC's own full-text search which filings of a list of companies hold a phrase, and reads when each was accepted; opens the text of none.",
   "EVIDENCE_SELECT": "Records which published analysis a book's review reads; refuses one that is not eligible.",
   "EXPERIENCE_ABOUT": "Corrects what a recorded lesson is about, so that later work on the same finds it: the list given takes the place of the one it has.",

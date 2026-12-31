@@ -19,9 +19,8 @@ answers without a Host, imports the request document and the typed answers.
 Beside the operations, the client's own commands (``CLIENT_COMMANDS``), which it answers
 itself: one operation's schema (``schema show``: its fields, their JSON schema, its answer's
 schema, each field's meaning with it, and a commented YAML template to fill) and the
-waiter (``activity wait``); ``serve``; and ``alphalattice request --file <file>``, a whole
-request document in YAML or JSON (``-`` reads stdin), or ``--from`` a saved answer and
-``--action`` one of its next requests, ``--choices`` filling what it leaves open. The
+waiter (``activity wait``) and ``serve``. A named operation can read its next request
+from a saved answer with ``--from``, and ``--choices`` fills what it leaves open. The
 workspace, the operations, the activity feed, a declared event and the CPU budget are
 operations like any other.
 
@@ -45,6 +44,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
 from functools import partial
+from itertools import pairwise
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
@@ -72,7 +72,6 @@ from alphalattice.interface.local_application.cli_contract import (
     PERSON_WORDS,
     READ_VIEW,
     REFUSAL_SAID,
-    SAID_BY_ITS_WORDS,
     SAID_FIELDS,
     SESSION_LAUNCHES,
     SURFACE_USE,
@@ -106,12 +105,13 @@ from alphalattice.interface.local_application.cli_contract import (
     with_stdin,
     worded,
 )
+from alphalattice.interface.local_application.cli_contract import command as request_command
 from alphalattice.interface.local_application.cli_invocation import cli_print as print
 from alphalattice.interface.local_application.cli_invocation import command_prefix
 from alphalattice.interface.local_application.cli_profile import (
     LOCAL_COMMANDS,
+    RETIRED_COMMANDS,
     ROOT_COMMANDS,
-    ROOT_NEEDS,
     RULE_OPTIONS,
     SENTENCE_CHARACTERS,
     STRATEGY_FILE_ARGUMENTS,
@@ -361,7 +361,10 @@ class _Parser(argparse.ArgumentParser):
         finally:
             _PARSED_CALL.reset(observation)
         name = self.prog.removeprefix("alphalattice ")
-        form = _refused_form(observed.command if observed is not None else name)
+        retired = repair.pop("retired", None)
+        if retired == "request" and line is not None:
+            self.exit(_retired_request(line[1]))
+        form = _refused_form(retired or (observed.command if observed is not None else name))
         # What the parser found, its usage and the help that answers it, in the envelope where
         # an agent reads (the review's F5); stderr keeps argparse's own lines.
         print(
@@ -493,6 +496,20 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
                 wrong = message.split("invalid choice: ", 1)[1].split(" (choose from", 1)[0]
                 wrong = wrong.strip("'\"")
                 bad = wrong
+                retired = " ".join((*parser.prog.split()[1:], wrong))
+                if parser is root:
+                    retired = next(
+                        (
+                            f"{noun} {verb}"
+                            for noun, verb in pairwise(arguments)
+                            if noun == wrong and f"{noun} {verb}" in RETIRED_COMMANDS
+                        ),
+                        retired,
+                    )
+                if replacement := RETIRED_COMMANDS.get(retired):
+                    if replacement.startswith("tool:"):
+                        return {"retired": retired}
+                    return {"retired": retired, "help": f"{root.prog} {replacement} --help"}
                 choices = next(
                     action.choices
                     for action in parser._actions
@@ -512,17 +529,7 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
             corrected[corrected.index(bad)] = nearest[0] + bad[len(wrong) :]
             repaired = command_parser(_named(corrected))
             args = repaired.parse_args(corrected)
-            if args.noun == "request":
-                from alphalattice.interface.local_application import (  # lazy: whole request
-                    client,
-                )
-
-                note_loaded(client.__name__)
-
-                args.primary_file = args.file if args.from_response is not None else None
-                args.file = args.choices if args.from_response is not None else args.file
-                request = client._next_request(args)
-            elif not hasattr(args, "operations"):
+            if not hasattr(args, "operations"):
                 raise ValueError("cli.not_an_operation_command")
             else:
                 request = _line_document(repaired, args)()
@@ -753,10 +760,16 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
     elif noun == "schema":
         child.add_argument(
             "operation_name",
-            nargs="+",
+            nargs="*",
             metavar="COMMAND",
-            help="A command as you run it (`study plan`) or an operation's name "
-            "(`EXPERIMENT_PLAN`, as `operation list` gives it).",
+            help="A command (`study plan`), an operation (`EXPERIMENT_PLAN`), or `goal`. "
+            "Omit it for the map of all operations.",
+        )
+        child.add_argument(
+            "--save-declaration",
+            dest="declaration",
+            type=Path,
+            help="With `goal`, write the starter declaration to this file.",
         )
     elif (noun, verb) == ("activity", "wait"):
         child.add_argument("--task", dest="task_id", help="The Task to wait for.")
@@ -1077,7 +1090,9 @@ def _operation_fields(
 
 
 @functools.cache
-def command_parser(named: frozenset[str] | None = None) -> _Parser:
+def command_parser(
+    named: frozenset[str] | None = None, *, retired_request: bool = False
+) -> _Parser:
     """Build the command-line parser for the selected nouns.
 
     With ``named``, only the operations named by the command line receive flags;
@@ -1103,20 +1118,13 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
     example.add_subparsers(dest="verb", metavar="show").add_parser(
         "show", help=shown, description=shown
     )
-    whole = nouns.add_parser("request", description=ROOT_COMMANDS["request"])
-    whole.add_argument(
-        "--file",
-        type=Path,
-        help="The whole request, or with --from the selected operation's declaration (- is stdin).",
-    )
-    whole.add_argument("--from", dest="from_response", type=Path, help="A saved answer, or -.")
-    whole.add_argument("--action", help="Which of that answer's next requests; never implicit.")
-    whole.add_argument(
-        "--choices",
-        type=Path,
-        help="With --from: a YAML or JSON file of the open choices the next request leaves.",
-    )
-    _answers(whole, declaration=True)
+    if retired_request:
+        whole = nouns.add_parser("request", add_help=False)
+        whole.add_argument("--file", type=Path)
+        whole.add_argument("--from", dest="from_response", type=Path)
+        whole.add_argument("--action")
+        whole.add_argument("--choices", type=Path)
+        _answers(whole, declaration=True)
     by_noun: dict[str, argparse._SubParsersAction[Any]] = {}
     by_noun["search"] = nouns.add_parser("search", description=_NOUN_WORDS).add_subparsers(
         dest="verb", required=True
@@ -1155,7 +1163,7 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
             description=f"{purpose}{_person_words(operations, table) if person else ''}",
             add_help=operations not in SCHEMA_OPERATIONS,  # its help reads its schema too
         )
-        child.set_defaults(operations=operations, **SAID_BY_ITS_WORDS.get((noun, verb), {}))
+        child.set_defaults(operations=operations)
         if positional:
             many = "array" in _types(positional)
             child.add_argument(
@@ -1375,7 +1383,7 @@ def needs() -> dict[str, list[str]]:
     nouns = {noun for noun, _verb in profile.local} | {
         name.partition(" ")[0] for name in ROOT_COMMANDS
     }
-    declared = {" ".join(words): row.needs for words, row in profile.local.items()} | ROOT_NEEDS
+    declared = {" ".join(words): row.needs for words, row in profile.local.items()}
     own = {
         (name := one.prog.removeprefix("alphalattice ")): _own_needs(one, declared.get(name, ""))
         for one in command_parsers(command_parser(frozenset(nouns)))
@@ -1521,14 +1529,6 @@ def schema(operation: str) -> dict[str, Any]:
         if invocation
         else f"# {operation}: sent by a composed client flow",
         *([f"# Its declaration is written elsewhere: {written}."] if written else []),
-        *(
-            [
-                "# Send this file with: "
-                + join(["alphalattice", "request", "--file", "<file>"], quoting)
-            ]
-            if invocation
-            else []
-        ),
         f"operation: {operation}",
     ]
     for name in sorted(allowed):
@@ -1666,9 +1666,9 @@ _WRITTEN_BY = {
         "`strategy controls` names the completed parents and the declaration's schema"
     ),
     "FEATURE_CATALOG_PLAN": "`feature controls` gives a feature declaration's controls",
-    "GOAL_OPEN": "`goal schema` gives the goal declaration's schema",
-    "GOAL_REVISE": "`goal schema` gives the goal declaration's schema",
-    "GOAL_SUBMIT": "`goal schema` gives the completion document's schema",
+    "GOAL_OPEN": "`schema show goal` gives the goal declaration's schema",
+    "GOAL_REVISE": "`schema show goal` gives the goal declaration's schema",
+    "GOAL_SUBMIT": "`schema show goal` gives the completion document's schema",
 }
 """The operations whose declaration a command writes, where the template alone holds none
 (the `EXPERIMENT_PLAN` template held only its operation, which the Host refuses)."""
@@ -2051,6 +2051,8 @@ def _offline(args: argparse.Namespace, started: float) -> int:
     known = sorted(command_table()["fields"])
     # A command's words name its operations, each a branch of its schema.
     named = " ".join(" ".join(args.operation_name).split()).removeprefix("alphalattice ")
+    if args.declaration is not None and named != "goal":
+        return _refused("local_client.declaration_unavailable", started)
     commands = command_table()["commands"]
     args.operation_name = commands[named][0] if named in commands else named
     from alphalattice.interface.local_application.command_cards import (  # lazy: a schema read
@@ -2058,7 +2060,7 @@ def _offline(args: argparse.Namespace, started: float) -> int:
     )
 
     card = command_card(named, whole=True, language=ANSWER_LANGUAGE.get())
-    if card is None and args.operation_name not in known:
+    if named and named != "goal" and card is None and args.operation_name not in known:
         # The registry's nearest names, where argparse answered only READ_HELP.
         refusal = client_refusal("local_client.operation_unknown")
         print(
@@ -2070,7 +2072,7 @@ def _offline(args: argparse.Namespace, started: float) -> int:
                     elapsed_seconds=time.perf_counter() - started,
                     status="REFUSED",
                     failure_code="local_client.operation_unknown",
-                    detail=refusal.detail,
+                    detail=worded("local_client.operation_unknown"),
                     next_action=refusal.next_action,
                     nearest_operations=difflib.get_close_matches(
                         args.operation_name, known, n=3, cutoff=0.5
@@ -2080,20 +2082,44 @@ def _offline(args: argparse.Namespace, started: float) -> int:
         )
         return EXIT_CODES[refusal.outcome]
     body = {} if card is None else {"card": card}
-    if named in commands:
+    if named == "goal":
+        from alphalattice.interface.local_application.goals import goal_schema  # lazy: Goal form
+
+        note_loaded("alphalattice.interface.local_application.goals")
+        body = goal_schema()
+    elif not named:
+        from alphalattice.interface.local_application.portfolio_research import (  # lazy: form
+            full_request_document,
+        )
+
+        note_loaded("alphalattice.interface.local_application.portfolio_research")
+        table = command_table()
+        person_only = set(table["person_only"])
+        body = {
+            "operation_fields": {
+                op: {**fields, **({"person_only": True} if op in person_only else {})}
+                for op, fields in table["fields"].items()
+            },
+            "operation_schema": full_request_document().model_json_schema(),
+        }
+    elif named in commands:
         body |= command_schema(named)
     elif card is None:
         body = schema(args.operation_name)
     saved: dict[str, Any] = {}
-    if args.output is not None:
+    if args.output is not None or args.declaration is not None:
         from alphalattice.interface.local_application import client  # lazy: write schema answer
 
         note_loaded(client.__name__)
 
         # The file is written as any answer's is, and never over one.
         try:
-            client._write_new(args.output, json.dumps(body, sort_keys=True).encode("utf-8"))
-            saved["output_file"] = str(args.output.resolve())
+            if args.output is not None:
+                client._write_new(args.output, json.dumps(body, sort_keys=True).encode("utf-8"))
+                saved["output_file"] = str(args.output.resolve())
+            if args.declaration is not None:
+                client._save_declaration(args.declaration, body)
+                saved["declaration_file"] = str(args.declaration.resolve())
         except LocalResearchClientError as error:
             code = public_failure(error, "local_client.output_write_refused")
             refusal = client_refusal(code)
@@ -2401,35 +2427,12 @@ def bundle_workspace(directory: Path | None) -> Path | None:
 
 def _routing_bundle(parser: _Parser, args: argparse.Namespace) -> Path | None:
     """Read a named request once before an inherited binding can misroute its bundle."""
-    args.routed_document = args.routed_request = args.routed_response = None
+    args.routed_document = args.routed_response = None
     submit = "AGENT_ANSWER_SUBMIT" in getattr(args, "operations", ())
     if submit and (directory := getattr(args, "bundle_directory", None)) is not None:
         return Path(directory)
     try:
-        if args.noun == "request":
-            from alphalattice.interface.local_application import client  # lazy: route request
-
-            note_loaded(client.__name__)
-
-            fields = vars(args) | {
-                "primary_file": args.file if args.from_response is not None else None,
-                "file": args.choices if args.from_response is not None else args.file,
-            }
-            continuation_args = argparse.Namespace(**fields)
-            template = client._next_request_template(continuation_args)
-            if (
-                args.from_response is not None
-                and template.get("operation") == "AGENT_ANSWER_SUBMIT"
-            ):
-                if not isinstance(template.get("bundle_directory"), str):
-                    raise client._missing_next_choices(("bundle_directory",))
-                args.routed_document = template
-                args.routed_request = partial(
-                    client._complete_next_request, continuation_args, template
-                )
-            else:
-                args.routed_document = client._complete_next_request(continuation_args, template)
-        elif submit and args.from_answer is not None:
+        if submit and args.from_answer is not None:
             from alphalattice.interface.local_application import (  # lazy: saved submit routing
                 client,
             )
@@ -2752,6 +2755,91 @@ def _form_detail(detail: str, form: Mapping[str, Any]) -> str:
     return f"{detail} {worded('local_client.call_form.detail')}"
 
 
+def _retired_request(arguments: Sequence[str]) -> int:
+    """Read a retired file call to give its replacement, without contacting a Host."""
+    from alphalattice.interface.local_application import client, tool_lines  # lazy: old file
+
+    started = time.perf_counter()
+    parser = command_parser(frozenset(), retired_request=True)
+    reading = _PARSER_LINE.set((parser, list(arguments), True))
+    document = None
+    try:
+        try:
+            args = parser.parse_args(list(arguments))
+        except ValueError:
+            args = None
+        if args is not None:
+            args.primary_file = args.file if args.from_response is not None else None
+            args.file = args.choices if args.from_response is not None else args.file
+            document = client._next_request(args)
+    except LocalResearchClientError as error:
+        return _refused(error, started)
+    finally:
+        _PARSER_LINE.reset(reading)
+    workspace = getattr(args, "workspace", None)
+    prefix = command_prefix() if workspace is None else entry(workspace, full=True)
+    line = None
+    call = None
+    if args is not None and document and isinstance(document.get("operation"), str):
+        operation = document["operation"]
+        prefix += tuple(
+            part
+            for flag, value in (
+                ("--goal", args.goal),
+                ("--view", args.view),
+                ("--lang", None if args.lang == "en" else args.lang),
+                (
+                    "--request-timeout",
+                    None
+                    if args.request_timeout == DEFAULT_HTTP_WAIT_SECONDS
+                    else args.request_timeout,
+                ),
+            )
+            if value is not None
+            for part in (flag, str(value))
+        )
+        options = tuple(
+            part
+            for flag, value in (
+                ("--output", args.output),
+                ("--format", None if args.format == "json" else args.format),
+                (
+                    "--save-declaration",
+                    args.declaration if operation in declaration_operations() else None,
+                ),
+                ("--max-wait", args.max_wait),
+            )
+            if value is not None
+            for part in (flag, str(value))
+        )
+        line = request_command(
+            document,
+            prefix=prefix,
+            printed_options=(*options, *(("--wait",) if args.wait else ())),
+            include_text=True,
+        )
+        call = tool_lines.call_of(document, tool_lines.Door(workspace, goal=args.goal))
+    if not (line or call):
+        call = tool_lines.call_named("schema show", {})
+    refusal = client_refusal("local_client.usage_invalid")
+    print(
+        answer_json(
+            envelope(
+                operation=None,
+                outcome=refusal.outcome,
+                body=None,
+                elapsed_seconds=time.perf_counter() - started,
+                status="REFUSED",
+                failure_code="local_client.usage_invalid",
+                detail=worded("local_client.request_retired"),
+                next_commands={"replacement": line} if line else None,
+                next_requests={"replacement": call} if call else None,
+            )
+        )
+    )
+    return EXIT_CODES[refusal.outcome]
+
+
 def _refused(
     error: str | LocalResearchClientError,
     started: float,
@@ -2816,6 +2904,11 @@ def _refused(
                 **recovery,
                 **holder,
                 **form,
+                **(
+                    {"document_location": location}
+                    if (location := getattr(error, "document_location", None)) is not None
+                    else {}
+                ),
                 **(
                     {"binding_context": context}
                     if context and isinstance(error, LocalResearchClientError)
@@ -3450,15 +3543,14 @@ def _command(
         return client.run(invocation, document_form=lambda _composed: _refused_form(name))
     if getattr(args, "operations", None) in SCHEMA_OPERATIONS:
         _schema_params(args)
-    whole = args.noun == "request"
     request = argparse.Namespace(
         **common,
         command="request",
-        operation=None if whole else _operation(parser, args),
-        file=(args.choices if args.from_response is not None else args.file) if whole else None,
-        primary_file=args.file if whole and args.from_response is not None else None,
-        from_response=args.from_response if whole else None,
-        action=args.action if whole else None,
+        operation=_operation(parser, args),
+        file=None,
+        primary_file=None,
+        from_response=None,
+        action=None,
         format=args.format,
         wait=args.wait,
         max_wait=args.max_wait,
@@ -3481,15 +3573,13 @@ def _command(
             or observation
         )
 
-    routed = args.routed_request or args.routed_document
+    routed = args.routed_document
     if isinstance(routed, LocalResearchClientError):
 
         def delayed() -> dict[str, Any]:
             raise args.routed_document
 
         routed = delayed
-    if whole:
-        return client.run(request, document_override=routed, before_send=before, after_send=after)
     return client.run(
         request,
         document_override=routed or _line_document(parser, args),
@@ -3517,7 +3607,7 @@ def request_of(argv: Sequence[str]) -> dict[str, Any]:
     arguments = list(argv)
     parser = command_parser(_named(arguments))
     args = parser.parse_args(arguments)
-    if args.noun in {"serve", "request"} or hasattr(args, "client_command"):
+    if args.noun == "serve" or hasattr(args, "client_command"):
         raise ValueError("cli.not_an_operation_command")
     return _line_document(parser, args)()
 
@@ -3806,12 +3896,10 @@ def command_schema(command: str) -> dict[str, Any]:
 
 
 DECLARATION_CLIENT_COMMANDS: Final = {
-    "request": "The selected operation is known only after --from or the request file is read; "
-    "an answer without a declaration refuses local_client.declaration_unavailable.",
     "model scaffold": "This client command writes its model starter declaration directly; "
     "it is not a Host operation.",
 }
-"""The two client commands outside the operation registry that accept --save-declaration."""
+"""Client commands that write an editable declaration outside the operation registry."""
 
 
 LEAD_READING_OPERATIONS: Final = frozenset({"GOAL_TAKE", "GOAL_SUBMIT", "AGENT_ANSWER_SUBMIT"})

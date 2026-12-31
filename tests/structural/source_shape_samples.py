@@ -198,9 +198,11 @@ def workbench_source_inputs():
     root = ROOT
     goal_owner = root / "src/alphalattice/control/product_host/composition/goals.py"
     goal_tree = ast.parse(goal_owner.read_text(encoding="utf-8"))
+    contract_owner = root / "src/alphalattice/interface/local_application/goals.py"
+    contract_tree = ast.parse(contract_owner.read_text(encoding="utf-8"))
     goal_reference_operations = next(
         ast.literal_eval(node.value)
-        for node in goal_tree.body
+        for node in contract_tree.body
         if isinstance(node, ast.Assign)
         and any(
             isinstance(target, ast.Name) and target.id == "REFERENCE_OPERATIONS"

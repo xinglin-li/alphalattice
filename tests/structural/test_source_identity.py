@@ -1536,7 +1536,7 @@ def test_kernel_encoding_retains_recorded_json_digests() -> None:
 _SCHEMA_DISPLAYS = frozenset(
     {
         *(
-            ("src/alphalattice/control/product_host/composition/goal_check.py", m)
+            ("src/alphalattice/interface/local_application/goals.py", m)
             for m in ("GoalDeclaration", "GoalEnding", "GoalReferenceRequest", "GoalStatement")
         ),
         (

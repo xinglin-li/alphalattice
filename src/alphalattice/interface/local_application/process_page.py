@@ -51,7 +51,6 @@ _DOES: Final[Mapping[str, str]] = {
             "calibration run",
             "input confirm",
             "evidence install",
-            "evidence refresh",
             "foundation seal",
             "incident remediate",
             "issue confirm",
@@ -72,9 +71,7 @@ _DOES: Final[Mapping[str, str]] = {
     ),
     **dict.fromkeys(("bundle submit", "evidence submit", "evidence run"), "reading"),
     "review submit": "risks",
-    **dict.fromkeys(
-        ("committee open", "committee submit", "committee wait", "committee verdict"), "meeting"
-    ),
+    **dict.fromkeys(("committee open", "committee submit", "committee wait"), "meeting"),
     **dict.fromkeys(
         (
             "road run",

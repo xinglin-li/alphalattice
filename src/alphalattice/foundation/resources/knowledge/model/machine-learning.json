@@ -46,7 +46,7 @@
   ]
  },
  "use": [
-  "model judge",
+  "strategy judge",
   "study run"
  ],
  "checked": "2026-12-25"

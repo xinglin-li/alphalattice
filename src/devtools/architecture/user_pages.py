@@ -44,6 +44,7 @@ APART: Final = 14 * 24 * 3600
 """How much later than its twin a page may have changed."""
 ASK_FIRST: Final = "Ask first whether the product is at fault and not the text"
 FAULTS: Final = {
+    "bom": "save as UTF-8 without a byte-order mark",
     "code": f"a code line is past {CODE_LINE} characters: break it, or let the agent run it",
     "name": "a name with an underscore: say what it is, as the reader would",
     "wall": "a paragraph is a wall: split it, or cut what the reader does not need",
@@ -99,6 +100,8 @@ def faults(text: str, tongue: str, words: Mapping[str, str]) -> Iterator[tuple[s
     def line(at: int) -> int:
         return text.count("\n", 0, at) + 1
 
+    if text.startswith("\ufeff"):
+        yield "bom", "U+FEFF", 1
     for fence in _FENCE.finditer(text):
         for number, code in enumerate(fence[0].split("\n")):
             if len(code) > CODE_LINE:

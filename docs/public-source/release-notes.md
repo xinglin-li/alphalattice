@@ -47,6 +47,21 @@ Latest released version: [0.3.3.1](#0331). Earlier measurements describe their o
 - A company that moved its figures to a second number at the SEC is still read under one of them. 0.3.4 mends it.
 - After a backup that failed, the next day's update takes it again first. Until it ends, a question about that update's progress can take half a minute or ask you to try again. Nothing is lost. 0.3.4 mends it.
 
+## 0.3.4 (unreleased)
+
+### Removed
+
+- Removed `command:committee verdict`. Submit committee verdicts with committee submit.
+- Removed `command:model judge`. Pass a model file to `strategy judge`.
+- Removed `command:evidence refresh`. Prepare fresh Analyst material with bundle prepare.
+- Removed `command:review request`. Prepare a CRO's review material with bundle prepare.
+- Removed `command:storage pin`. Use storage show to see what is retained. The binding keeps the research input.
+- Removed `command:storage rebuild`. Use storage show to read storage state. The retrieval store keeps no evidence index.
+- Removed `command:goal schema`. Read goal schemas and save a starter declaration with schema show goal.
+- Removed `command:operation list` and its help entry `command:operation`. Run schema show without a name for the complete operation map.
+- Removed `command:request`. Use the command named by the document or the registered MCP run tool.
+- Historical compatibility entry for 0.1.6. `refusal:native_bridge.child_not_a_specialist` was removed in 0.1.6. Usage is read independently of specialist-role verification; the separate verification fact remains.
+
 ## 0.3.3
 
 **AlphaLattice 0.3.3 tries thirty versions of an idea in one request, on the list you name, and holds every strategy's trades to limits you set once.**
@@ -922,7 +937,7 @@ launch, or set `ALPHALATTICE_HOST_RESIDENT=1` for future launches.
 ### Deprecated
 
 - `answer:STORAGE_READBACK.inputs` and `answer:STORAGE_PLAN.bindings` are always empty, and `refusal:storage.input_binding_missing` is no longer raised; a version this machine does not hold is refused as `data_layer.input_missing`. Research inputs are kept once on this machine while a study names them; storage cleanup no longer holds or releases them. Earliest removal is 0.3.0.
-- `operation:STORAGE_EVIDENCE_REBUILD` (`storage rebuild`) and `refusal:storage.evidence_generation_record_misfiled`: The Host's retrieval store keeps no per-generation evidence index, so none is rebuilt, pinned or released; the operation has always refused since. Read the evidence bytes with `operation:STORAGE_READBACK`. Earliest removal is 0.3.0.
+- `operation:STORAGE_EVIDENCE_REBUILD` and `refusal:storage.evidence_generation_record_misfiled`: The Host's retrieval store keeps no per-generation evidence index, so none is rebuilt, pinned or released; the operation has always refused since. Read the evidence bytes with `operation:STORAGE_READBACK`. Earliest removal is 0.3.0.
 - `view:full` full stdout is deprecated (`read.legacy_full_deprecated`); use `--view summary --output PATH` for bounded display and the complete saved answer. Full stdout remains available; earliest removal is 0.3.0.
 - The data layer's rollback settings are retired: each family has one reader, the first 0.2.8 start upgrades a workspace's data, and its verified backup is the way back. The opt-in derived Feature and Panel reads went with them, so Feature values and Panel chunks are read from the workspace. Earliest removal of the refusals below is 0.3.0.
 - `refusal:causal_outcomes.outcome_store_invalid` is no longer raised; use `refusal:data_layer.outcome_missing`. The execution outcome rollback setting is retired; outcomes are read from the catalog.

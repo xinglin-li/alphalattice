@@ -180,8 +180,8 @@ LOCAL_COMMANDS = (
     ),
     LocalCommand(
         ("schema", "show"),
-        "A command's request schema (each branch of a two-operation command), "
-        "its answer's and a YAML template.",
+        "Prints the operation map, one command's request and answer schema, or the goal schemas "
+        "and starter declaration.",
         offline=True,
         effect="reads",
     ),
@@ -404,23 +404,36 @@ LOCAL_COMMANDS = (
     ),
 )
 
-ALIASES = {
-    ("committee", "verdict"): ("committee", "submit"),
-    ("model", "judge"): ("strategy", "judge"),
+ALIASES: Final[dict[tuple[str, str], tuple[str, str]]] = {}
+RETIRED_MODEL_JUDGE: Final = "model judge"
+RETIRED_COMMANDS: Final = {
+    "committee verdict": "committee submit",
+    "evidence refresh": "bundle prepare",
+    "goal schema": "schema show",
+    RETIRED_MODEL_JUDGE: "strategy judge",
+    "operation": "schema show",
+    "operation list": "schema show",
+    "request": "tool:run",
+    "review request": "bundle prepare",
+    "storage pin": "storage show",
+    "storage rebuild": "storage show",
+}
+"""Public spellings refused during the 0.3.4 upgrade, until 0.3.6."""
+RETIRED_BUNDLE_ROLES: Final = {"evidence refresh": "ANALYST", "review request": "CRO"}
+RETIRED_SCHEMA_FIELDS: Final[dict[str, dict[str, Any]]] = {
+    "goal schema": {"operation_name": ["goal"]},
+    "operation": {},
+    "operation list": {},
 }
 SENTENCE_CHARACTERS: Final = 512
 """The longest sentence `search_docs` takes, as recall's own query."""
 ROOT_COMMANDS = {
     "serve": "Start the Local Web Host on this workspace.",
-    "request": "Send one whole request document, or one next request of a saved answer.",
     "demo": "Open a finished example of the Workbench: no data, no agent and nothing to answer.",
     "search docs": "Say in a sentence what you want to do or know: the section of the "
     "documentation, the commands, the way out of a refusal or the knowledge nearest to it. It "
     "needs no Host or workspace and changes nothing.",
 }
-
-ROOT_NEEDS: Final = {"request": "--file or --from --action"}
-"""What a root command asks for though its parser marks each way as optional."""
 
 
 class CliProfile(NamedTuple):

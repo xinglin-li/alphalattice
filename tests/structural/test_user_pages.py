@@ -96,6 +96,7 @@ def test_each_command_is_as_its_page_was_last_read_against() -> None:
         pytest.param("it is orchestrated\n", "en", "inside", 1, id="our-words-family"),
         pytest.param("a receipted bill\n", "en", None, 0, id="another-word"),
         pytest.param("---\ntitle: receipt\n---\nplain\n", "en", None, 0, id="the-front-matter"),
+        pytest.param("\ufeff# Heading\n", "en", "bom", 1, id="byte-order-mark"),
     ],
 )
 def test_each_fault_of_a_text_is_found_on_its_line(text, tongue, kind, line) -> None:

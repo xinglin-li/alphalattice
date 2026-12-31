@@ -26,12 +26,19 @@ from alphalattice.interface.local_application.cli_contract import (
     choices,
     command_table,
     join,
+    model_judgment_fields,
     refusal_code,
     tool_name,
     worded,
 )
 from alphalattice.interface.local_application.cli_invocation import WAIT_SECONDS as WAIT_SECONDS
-from alphalattice.interface.local_application.cli_profile import LocalCommand, registered_commands
+from alphalattice.interface.local_application.cli_profile import (
+    RETIRED_BUNDLE_ROLES,
+    RETIRED_COMMANDS,
+    RETIRED_MODEL_JUDGE,
+    LocalCommand,
+    registered_commands,
+)
 from alphalattice.interface.local_application.command_forms import WITHHELD, Field
 from alphalattice.interface.local_application.goals import whole_answers
 from alphalattice.interface.local_application.request_offers import STAND_IN, split
@@ -45,7 +52,6 @@ TERMINAL: Final[Mapping[str, str]] = {
     "serve": "it holds its terminal; `serve_workspace` starts the Host where the app has it",
     "demo": "it holds its terminal",
     "demo show": "it holds its terminal",
-    "request": "it sends a request from a file",
     "backup restore": "it runs with the Host stopped",
     "plugin library": "it installs packages",
     "problem report": "it writes its file where the line says",
@@ -110,7 +116,7 @@ FILE_PATH: Final = "file"
 """What a line calls the path it reads a document from: a call's is read where its caller opened
 the folder it stands in."""
 RELAYED: Final = frozenset({"person_confirmation", "person_said", "asked"})
-_AUTHORED: Final = re.compile(r"(?:.*[\\/])?(?:strategies|models)[\\/]([\w-]+)\.py")
+_AUTHORED: Final = re.compile(r"(?:.*[\\/])?(strategies|models)[\\/]([\w-]+)\.py")
 """A strategy's or a model's file by its path, whose name alone its command takes."""
 _SYMBOLS: Final = re.compile(r"[A-Z0-9.^=-]{1,12}(?: *, *[A-Z0-9.^=-]{1,12})+")
 _LINE_AT: Final = re.compile(r"<(?:their|your) words|person_confirmation")
@@ -222,7 +228,8 @@ def settled(name: str, given: Mapping[str, Any], roots: Collection[Path] = ()) -
         elif len(unknown) == 1 and _means(name, unknown[0], fields[unknown[0]], wanted, own):
             fields[wanted] = fields.pop(unknown[0])
     return {
-        key: _written_so(own[key], value) if key in own else value for key, value in fields.items()
+        key: _written_so(own[key], value, judgment=key == "strategy_file") if key in own else value
+        for key, value in fields.items()
     }
 
 
@@ -244,16 +251,16 @@ def _words_of(text: str) -> set[str]:
     return {word.rstrip("s") for word in re.findall(r"[a-z]+", text.lower().replace("_", " "))}
 
 
-def _written_so(field: Field, value: Any) -> Any:
+def _written_so(field: Field, value: Any, *, judgment: bool = False) -> Any:
     """A value in the writing its field takes: a file by its name, a list given as one text."""
     if isinstance(value, list):
-        return [_written_so(field, one) for one in value]
+        return [_written_so(field, one, judgment=judgment) for one in value]
     if not isinstance(value, str):
         return value
     if field.switch and value.lower() in ("true", "false"):
         return value.lower() == "true"
     if named := _AUTHORED.fullmatch(value):
-        return named[1]
+        return f"{named[1]}/{named[2]}.py" if judgment else named[2]
     if (field.many or field.repeated) and _SYMBOLS.fullmatch(value):
         return [one.strip() for one in value.split(",")]
     return value
@@ -530,7 +537,11 @@ def _within(value: Any, door: Door, above: Mapping[str, Any]) -> Any:
 def _goal_of(offer: Mapping[str, Any]) -> str | None:
     """The goal an offered call names; None where it goes to its session's own."""
     given = offer["mcp_tool"]["arguments"]
-    goal: str | None = (given.get("fields") or given.get("step") or given).get("goal")
+    goal: str | None
+    if "document" in given:
+        goal = given["document"].get("goal_id")
+    else:
+        goal = (given.get("fields") or given.get("step") or given).get("goal")
     return goal
 
 
@@ -544,7 +555,7 @@ def _same_step(call: Mapping[str, Any], said: Mapping[str, Any] | None) -> bool:
 
     def told(offer: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
         name, given = offer["mcp_tool"]["name"], offer["mcp_tool"]["arguments"]
-        if name in _ANY_COMMAND:
+        if name in _ANY_COMMAND and "command" in given:
             at = {"workspace": given["workspace"]} if "workspace" in given else {}
             name, given = tool_name(given["command"]), {**given.get("fields", {}), **at}
         if "step" in given:
@@ -738,10 +749,12 @@ def _offered(offer: Any, door: Door) -> dict[str, Any] | None:
         return as_call(offer, door)
     if not isinstance(offer, Mapping):
         return None
+    request = offer.get("request")
     if isinstance(line := offer.get("command"), str):
         call = as_call(line, door)
+        if call is None and isinstance(request, Mapping):
+            call = call_of(request, door)
     else:
-        request = offer.get("request")
         call = call_of(request if isinstance(request, Mapping) else offer, door)
     beside = {k: v for k, v in offer.items() if k in ("detail", "about", "when", "condition")}
     return None if call is None else {**beside, **call}
@@ -774,17 +787,36 @@ def as_call(line: str, door: Door) -> dict[str, Any] | None:
     if parts is None:
         with suppress(ValueError):
             parts = shlex.split(line)
-    nouns = {name.partition(" ")[0] for name in names()}
+    nouns = {name.partition(" ")[0] for name in names() | RETIRED_COMMANDS.keys()}
     start = next((i for i, part in enumerate(parts or ()) if part in nouns), None)
     if parts is None or start is None:
         return None
     before, after = parts[:start], parts[start:]
+    pair = " ".join(after[:2])
+    old = pair if pair in RETIRED_COMMANDS else after[0]
+    if replacement := RETIRED_COMMANDS.get(old):
+        if replacement.startswith("tool:"):
+            return None  # embedded legacy requests were read above; files belong to the caller
+        after = [*replacement.split(), *after[len(old.split()) :]]
+    if old == "goal schema":
+        after.insert(2, "goal")
+    elif old == "operation list":
+        after = [
+            part.removeprefix("--schema-operation=")
+            for part in after
+            if part != "--schema-operation"
+        ]
     name = next((one for one in (" ".join(after[:2]), after[0]) if one in names()), "")
     if not name or name in TERMINAL:
         return None
     fields = _read_back(name, [*_options(before), *after])
     if fields is None:
         return None
+    if old == RETIRED_MODEL_JUDGE:
+        fields = model_judgment_fields(fields)
+    if role := RETIRED_BUNDLE_ROLES.get(old):
+        fields["agent_role"] = role
+        fields.setdefault("bundle_directory", None)
     wait = wait_asked(fields)
     return _call(name, fields, door) if wait is None or wait > 0 else None
 
@@ -838,10 +870,28 @@ def call_of(request: Mapping[str, Any], door: Door) -> dict[str, Any] | None:
     if "mcp_tool" in request:
         return _placed(request, door)
     operation = request.get("operation")
+    if operation == "GOAL_SCHEMA":
+        return _call("schema show", {"operation_name": ["goal"]}, door)
+    if operation == "OPERATION_LIST":
+        if selected := request.get("schema_operation"):
+            return _call("schema show", {"operation_name": [selected]}, door)
+        if package := request.get("strategy_package_id"):
+            return _call("strategy-book controls", {"strategy_package_id": package}, door)
+        return _call("schema show", {}, door)
     named = {op: name for name, ops in command_table()["commands"].items() for op in ops}
     if operation not in named:
-        return None
+        if operation not in command_table()["internal"]:
+            return None
+        return {
+            "mcp_tool": {
+                "server": SERVER,
+                "name": "run",
+                "arguments": {"document": dict(request), **door.named(None)},
+            }
+        }
     fields = {key: value for key, value in request.items() if key != "operation"}
+    if operation == "STRATEGY_JUDGE" and fields.get("file_kind") == "model":
+        fields = model_judgment_fields(fields)
     if door.goal and "goal_id" not in fields and not named[str(operation)].startswith("goal "):
         fields["goal"] = door.goal
     for name, _, inner in (left.partition(".") for left in choices(dict(request))):

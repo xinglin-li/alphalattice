@@ -44,7 +44,11 @@ from alphalattice.interface.local_application.cli_contract import (
     command_table,
     refusal_told,
 )
-from alphalattice.interface.local_application.cli_profile import ROOT_COMMANDS, registered_commands
+from alphalattice.interface.local_application.cli_profile import (
+    RETIRED_COMMANDS,
+    ROOT_COMMANDS,
+    registered_commands,
+)
 from alphalattice.interface.local_application.command_cards import with_a_call
 from alphalattice.interface.local_application.glossary import word_asked, word_told
 from alphalattice.interface.local_application.tool_shelf import MethodUse, method_uses
@@ -524,6 +528,11 @@ def _commands_named(sentence: str, here: Iterable[str]) -> tuple[list[str], list
             held.append(one)
     refused = [_spoken(one) for one in _REFUSES.findall(sentence.lower())]
     out = {name for name in held if any(_spoken(name) in one for one in refused)}
+    out.update(
+        replacement
+        for name, replacement in RETIRED_COMMANDS.items()
+        if replacement in at and any(_spoken(name) in one for one in refused)
+    )
     wanted = [name for name in held if name not in out]
     begins = [name for name in wanted[:1] if at[name] == 0]
     return begins, wanted[len(begins) :], out

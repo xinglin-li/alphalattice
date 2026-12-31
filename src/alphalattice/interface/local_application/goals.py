@@ -1409,6 +1409,91 @@ class GoalStatement(GoalContract):
             raise ValueError("goal.hypothesis_must_be_open")
 
 
+# Only exact read selections can be evidence. Plans, lists, newest-result defaults,
+# actor requests and current activation are deliberately not evidence references.
+REFERENCE_OPERATIONS = {
+    "EXPERIMENT_CONTROLS": ("DATA_FEATURES",),
+    "DATA_UPDATE_READBACK": ("DATA_FEATURES",),
+    "EXPERIMENT_READBACK": ("FACTOR_FOUNDATION", "ALPHA", "RISK", "PORTFOLIO"),
+    "EXPERIMENT_ALPHA_COMPARE": ("ALPHA",),
+    "EXPERIMENT_CURATION": ("FACTOR_FOUNDATION",),
+    "EXPERIMENT_FOUNDATION_READBACK": ("FACTOR_FOUNDATION",),
+    "EXPERIMENT_COMPARE": ("PORTFOLIO",),
+    "EXPERIMENT_RISK_EXPORT": ("RISK",),
+    "REPORT": ("PORTFOLIO",),
+    "COMPARE": ("PORTFOLIO",),
+    "EVIDENCE_CRO_EXPORT": ("EVIDENCE_CRO",),
+    "COMMITTEE_READ": ("EVIDENCE_CRO",),
+    "RESEARCH_UPDATE_READBACK": ("PORTFOLIO",),
+    # A formula factor's trial and its review packet, each read exactly.
+    "FEATURE_TRIAL_READBACK": ("DATA_FEATURES",),
+    "FEATURE_REVIEW": ("DATA_FEATURES",),
+    # What the goal's own research tried: its judged files and its studies.
+    "EXPERIENCE_RESEARCH": ("ALPHA", "PORTFOLIO"),
+}
+
+
+_DECLARATION_TEMPLATE: dict[str, object] = {
+    "title": "What the goal is called",
+    "objective": "What is to be achieved, in one sentence.",
+    "kind": "RESEARCH",
+    "criteria": [{"criterion_id": "done", "text": "What completes it, in one sentence."}],
+    "deliverables": [
+        {
+            "deliverable_id": "result",
+            "kind": "RESULT",
+            "description": "The exact result it delivers.",
+        }
+    ],
+}
+
+
+def _submission_grammar() -> dict[str, Any]:
+    """The words a submission is checked in, short enough to show whole in a compact view.
+
+    Returns:
+        The reference id grammar, a problem's fields and each stage's admitted reads.
+    """
+    stage_reads: dict[str, list[str]] = {}
+    for operation, stages in REFERENCE_OPERATIONS.items():
+        for stage in stages:
+            stage_reads.setdefault(stage, []).append(operation)
+    (pattern,) = (m.pattern for m in GoalReferenceRequest.model_fields["reference_id"].metadata)
+    return {
+        "reference_id": f"{pattern}: an id of the goal's own, never a Task or result id; "
+        "attach a stage's read under it first, or declare it in the submission's references.",
+        "deliverable": str(worded("goal.delivery.default_slot")),
+        "problem": {
+            "problem_id": "An id in the reference_id grammar.",
+            "text": "What stayed unresolved.",
+            "task_ids": "The whole Task ids it accounts for (`goal show --view full`); a stop a "
+            "later Task continued and finished needs none.",
+        },
+        "stage_reads": stage_reads,
+    }
+
+
+def goal_schema() -> dict[str, Any]:
+    """The existing declaration and submission schema, composed beside its grammar."""
+    return {
+        "status": "AVAILABLE",
+        "detail": worded("goal.schema.language"),
+        "grammar": _submission_grammar(),
+        "schemas": {
+            "declaration": GoalDeclaration.model_json_schema(),
+            "reference": GoalReferenceRequest.model_json_schema(),
+            "statement": GoalStatement.model_json_schema(),
+            "submission": GoalEnding.model_json_schema(),
+        },
+        "reference_operations": REFERENCE_OPERATIONS,
+        "template": GoalDeclaration.model_validate(_DECLARATION_TEMPLATE).model_dump(
+            mode="json", exclude_defaults=True
+        ),
+        "claim": "Contracts and declared budgets are not permission grants; the Host "
+        "checks a submission against its own record, never the truth of its summary.",
+    }
+
+
 class GoalSession(GoalContract):
     """An agent session, as its vendor names it: provenance, never identity (ID6)."""
 

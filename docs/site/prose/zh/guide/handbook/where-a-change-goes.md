@@ -7,7 +7,7 @@
 | 要添加或修改 | 放在哪里 | 照抄 | 运行 | 什么会拒绝错误 |
 |---|---|---|---|---|
 | **一个策略** | 工作区中的 `strategies/`，一个 Python 文件 | `alphalattice strategy new my-idea` 写出一个能运行的文件 | `alphalattice strategy check my-idea`，然后 `strategy judge` | 检查在第一处错误处停止，并给出行号、日期和需要修改的内容。[更多](extending.md#a-strategy-of-your-own) |
-| **一个模型** | 工作区中的 `models/`，一个 Python 文件 | `alphalattice model new my-model` 写出一个能运行的文件 | `alphalattice model check my-model`，然后 `model judge` | 与策略的检查相同。[更多](extending.md#a-model-of-your-own) |
+| **一个模型** | 工作区中的 `models/`，一个 Python 文件 | `alphalattice model new my-model` 写出一个能运行的文件 | `alphalattice model check my-model`，然后 `strategy judge` | 与策略的检查相同。[更多](extending.md#a-model-of-your-own) |
 | **一个因子** | 声明中的一条公式，或需要代码时，工作区中的 `plugins/` | [公式因子](formula-factors.md)；`alphalattice plugin new my-factor` | 公式的试验和审核；`alphalattice plugin verify my-factor` | 公式的方案会说明它无法读取什么；验证器会指出步骤及其原因。[更多](plugins.md) |
 | **你自己的数据源**，适用于答案需要代码才能读取的提供方 | 工作区中的 `plugins/`：一份声明和一个函数 | `alphalattice plugin new my-prices --kind data` 写出一个能运行的文件 | `alphalattice plugin record my-prices`，然后 `plugin verify` | 服务（Host）掌握其地址、速率、密钥和限额；验证器会指出什么会误导读者。研究尚不读取它的任何行。[更多](plugins.md#add-a-source-of-data) |
 | **一个工具**：由一条命令回答的问题 | [`src/alphalattice/tools/<name>/`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/__init__.py)，一个文件夹 | 关于市场或持仓的问题，照抄 [`look`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/look/tool.json)；答案有其自身形式并带页面的，照抄 [`book_risk`](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/tools/book_risk/tool.json) | `python -m devtools.architecture.operation_registry --write`，然后 `python scripts/build_local_web_ui.py` | 第一条命令会指出缺少的部分、已被占用的名称或它不认识的字段。[更多](extending.md#add-a-tool) |

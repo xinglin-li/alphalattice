@@ -382,17 +382,22 @@ def test_a_revision_conflict_reads_the_goals_latest_revision_by_its_id() -> None
     assert answer["next_requests"] == {"show": {"operation": "GOAL_SHOW", "goal_id": str(goal)}}
 
 
-def test_the_goal_schema_offers_a_declaration_to_edit(goal_app):
+def test_the_goal_schema_offers_a_declaration_to_edit(goal_app, tmp_path, capsys):
     """The goal schema offers a declaration to edit."""
 
-    from alphalattice.protocols.research_authoring.selection import (
-        dump_declaration,
-        load_safe_yaml_document,
-    )
+    from alphalattice.interface.local_application.cli import main
+    from alphalattice.protocols.research_authoring.selection import load_safe_yaml_document
 
     app = goal_app[0]
-    template = app.operate(Request(operation="GOAL_SCHEMA"), "HUMAN")["template"]
-    written = dump_declaration(template)
+    target = tmp_path / "goal.yaml"
+    assert (
+        main(["schema", "show", "goal", "--save-declaration", str(target)], serve=lambda _: 99) == 0
+    )
+    answer = json.loads(capsys.readouterr().out)
+    expected = json.loads(json.dumps(app.operate(Request(operation="GOAL_SCHEMA"), "HUMAN")))
+    assert answer["data"] == expected
+    assert answer["declaration_file"] == str(target)
+    written = target.read_text(encoding="utf-8")
     declaration = GoalDeclaration.model_validate(load_safe_yaml_document(written))
     assert declaration.kind == "RESEARCH" and declaration.criteria[0].criterion_id == "done"
 

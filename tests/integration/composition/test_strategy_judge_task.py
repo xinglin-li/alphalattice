@@ -1496,7 +1496,6 @@ class TestOnOneHost:
         asked = {
             "operation": "STRATEGY_JUDGE",
             "strategy_file": "foresight",
-            "file_kind": "model",
         }
 
         status = finished(live, asking(live, goal).request(asked | ENTRY))
@@ -1533,8 +1532,7 @@ class TestOnOneHost:
     def test_only_the_kind_asked_for_is_judged_and_a_models_fault_ends_its_try(
         self, live: LocalPortfolioWebSession
     ) -> None:
-        """A name only the other kind has enters nothing, whichever is asked; of one both have, the
-        kind asked for runs. The model names a stock off the list, and its scorecard says so."""
+        """An ambiguous name enters nothing. The explicit model path judges just that file."""
         written(live, "one-strategy", EQUAL)
         written(live, "stray", EQUAL)
         written_model(live, "stray", '    return {"NOT-LISTED": 1.0}\n')
@@ -1543,12 +1541,18 @@ class TestOnOneHost:
 
         refused = [
             judge(live, name, **ENTRY, **kind)["failure_code"]
-            for name, kind in (("one-model", {}), ("one-strategy", {"file_kind": "model"}))
+            for name, kind in (
+                ("strategies/one-model.py", {}),
+                ("one-strategy", {"file_kind": "model"}),
+            )
         ]
+        ambiguous = judge(live, "stray", **ENTRY)
         entered = counted(ledger()[0]).files
-        card = finished(live, judge(live, "stray", **ENTRY, file_kind="model"))["scorecard"]
+        card = finished(live, judge(live, "models/stray.py", **ENTRY))["scorecard"]
 
         assert refused == ["strategy_check.file_absent", "model_check.file_absent"]
+        assert ambiguous["failure_code"] == "strategy_judge.file_ambiguous"
+        assert ambiguous["files"] == ["strategies/stray.py", "models/stray.py"]
         assert entered == before
         assert (card["kind"], card["word"]) == ("model", "did not run")
         assert "NOT-LISTED" in card["failed"]["what"] and card["failed"]["change"]
