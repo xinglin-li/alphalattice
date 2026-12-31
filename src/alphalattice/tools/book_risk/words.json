@@ -4,8 +4,8 @@
     "zh": "预计年化波动率"
   },
   "swing_tip": {
-    "en": "Volatility of the latest holdings' return, a year, by the day's risk model. The index's is realized over the past year.",
-    "zh": "按当日风险模型估计的当前持仓年化波动率；标普 500 为近一年实际值。"
+    "en": "Volatility of these holdings' return, a year, by the day's risk model. The index's is realized over the past year.",
+    "zh": "按当日风险模型估计的该组合年化波动率；标普 500 为近一年实际值。"
   },
   "swing_note": {
     "en": "S&P 500: {value}",
@@ -16,12 +16,16 @@
     "zh": "贝塔，对标普 500"
   },
   "beta_tip": {
-    "en": "Average move of the latest holdings for a move of one in the index, over the last 252 trading days.",
-    "zh": "近 252 个交易日，指数变动 1 时当前持仓的平均变动。"
+    "en": "Average move of these holdings for a move of one in the index, over the last 252 trading days both have a price on.",
+    "zh": "在两者都有价格的近 252 个交易日，指数变动 1 时该组合的平均变动。"
   },
   "beta_note": {
     "en": "the last 252 trading days",
     "zh": "近 252 个交易日"
+  },
+  "beta_through": {
+    "en": "the 252 days both exchanges were open (to {day})",
+    "zh": "两地均开市的 252 个交易日（至 {day}）"
   },
   "loss": {
     "en": "One-day 95% VaR",
@@ -95,6 +99,14 @@
     "en": "The risk model does not cover {names}, weight {weight}. The historical figures include them where prices are available.",
     "zh": "风险模型未覆盖 {names}，权重合计 {weight}。历史指标会纳入有价格的持仓。"
   },
+  "fitted": {
+    "en": "Companies the industries are fitted on",
+    "zh": "行业拟合所用公司数"
+  },
+  "fitted_both": {
+    "en": "The industries in the risk model are fitted on the strategy's own list and this workspace's list together (companies: {n}), both as known when the holdings were chosen.",
+    "zh": "风险模型中的行业由策略自己的名单与本工作区的名单合并拟合（共 {n} 家公司），均以选定持仓时所知为准。"
+  },
   "no_sector": {
     "en": "Sector not held",
     "zh": "无行业数据"
@@ -156,8 +168,8 @@
     "zh": "历史情景压力测试"
   },
   "falls_note": {
-    "en": "on the latest holdings under {span}",
-    "zh": "{span}情景下的当前持仓收益"
+    "en": "on these holdings under {span}",
+    "zh": "{span}情景下该组合的收益"
   },
   "falls_span": {
     "en": "{from} to {to}",
@@ -167,9 +179,13 @@
     "en": "S&P 500 {came}, {from} to {to}",
     "zh": "标普 500 {came}，{from} 至 {to}"
   },
+  "falls_alone": {
+    "en": "The holdings' exchange has not opened since",
+    "zh": "持仓所在交易所此后尚未开市"
+  },
   "falls_book": {
-    "en": "Latest holdings",
-    "zh": "当前持仓"
+    "en": "These holdings",
+    "zh": "该组合"
   },
   "falls_index": {
     "en": "S&P 500",
@@ -240,8 +256,8 @@
     "zh": "模型单日下限"
   },
   "record_said": {
-    "en": "From the strategy's backtest, each day under that day's model; not the latest holdings.",
-    "zh": "基于策略回测，逐日使用当日模型，非当前持仓。"
+    "en": "From the strategy's backtest, each day under that day's model; not these holdings.",
+    "zh": "基于策略回测，逐日使用当日模型，非该组合的持仓。"
   },
   "groups_count": {
     "en": "and {n} more · {sectors}",

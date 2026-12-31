@@ -323,17 +323,19 @@ def told(rows: Mapping[str, Any]) -> list[dict[str, Any]]:
     return found
 
 
-def standing(database: Path, listings: Sequence[str]) -> dict[str, dict[str, Any]]:
-    """The last thing said of each listing; a company nothing was said of is absent."""
+def standing(
+    database: Path, listings: Sequence[str], *, until: int = world_reads.LATEST
+) -> dict[str, dict[str, Any]]:
+    """The last thing said of each listing by a moment; a company nothing was said of is absent."""
     if not listings:
         return {}
     with _held(database, listings) as (session, held, params):
         rows = session.execute(
             "SELECT listing_id, scheme, valid_from, told_us, sector, sector_key, kind,"
-            f" source_symbol, payload_hash, evidence_hash FROM ({held})"
+            f" source_symbol, payload_hash, evidence_hash FROM ({held}) WHERE told_us <= ?"
             " QUALIFY row_number() OVER (PARTITION BY listing_id, scheme"
             " ORDER BY told_us DESC, place DESC) = 1 ORDER BY listing_id",
-            params,
+            [*params, until],
         ).fetchnumpy()
     return {str(one["listing_id"]): one for one in told(rows)}
 

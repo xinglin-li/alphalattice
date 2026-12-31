@@ -229,7 +229,9 @@ def test_a_start_cut_after_its_write_is_answered_as_done(tmp_path: Path) -> None
     assert owner.started(BOOK, taken.approved_at) is None and owner.manifest() == before
 
 
-def test_a_second_strategy_starts_only_in_the_firsts_place(tmp_path: Path) -> None:
+def test_a_second_strategy_starts_only_in_the_firsts_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Without the person's yes to a swap, no second one starts beside the one that runs."""
     owner = _owner(tmp_path, _closed(book(BOOK, "first")), book(DRAFTED, "second"))
     before = owner.manifest()
@@ -237,6 +239,10 @@ def test_a_second_strategy_starts_only_in_the_firsts_place(tmp_path: Path) -> No
     way = explain(f"strategy_activation.another_runs:{BOOK}")
     assert f"alphalattice strategy deploy {BOOK}" in way["detail"]
     assert way["next_requests"]["deploy"]["strategy_name"] == BOOK
+    monkeypatch.setenv("ALPHALATTICE_SHELL", "powershell")
+    words = explain("strategy_activation.another_runs:the person's a..b")["detail"]
+    named = words.partition("`alphalattice strategy deploy ")[2].partition("`")[0]
+    assert named in ('"the person\'s a..b"', "'the person''s a..b'")  # PowerShell reads both alike
     with pytest.raises(ValueError, match=rf"strategy_activation\.another_runs:{BOOK}"):
         owner.resume(BOOK)
     assert owner.manifest() == before

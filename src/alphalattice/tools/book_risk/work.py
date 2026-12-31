@@ -4,7 +4,7 @@ holds and the record of the study it goes on from."""
 from __future__ import annotations
 
 from bisect import bisect_right
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import date
 from itertools import pairwise
 from math import ceil, sqrt
@@ -132,6 +132,10 @@ def answer(
         "positions_for": book.entry.isoformat(),
         **_by_the_model(book, at, whole),
         **said,
+        "industries_fitted_on": {
+            "companies": len(book.listings),
+            "both_lists": book.both_lists,
+        },
         **_without_a_sector(book, held),
         "covered_weight": book.covered,
         "uncovered": [
@@ -498,7 +502,7 @@ def past_falls(
         weights: The holdings' weights, one for each of its columns; what is left of one is cash.
         names: Their names, in the same order.
     """
-    fund, own = _fund_of(prices), {}
+    fund, own, alone = _fund_of(prices), {}, []
     had = np.flatnonzero(np.isfinite(fund.worth))
     shared = np.flatnonzero(np.isfinite(prices.index))
     both = [prices.sessions[at] for at in shared]
@@ -508,15 +512,14 @@ def past_falls(
         start, end = (bisect_right(both, day) - 1 for day in (began, ended))
         if end == start:  # the holdings' exchange was closed from its high through its low
             end += 1
-        if start < 0 or end == len(both):
+        if start < 0:
+            continue
+        if end == len(both):  # nor has it opened since: the fall is the index's, beside no book
+            alone.append(_alone(fund, int(had[high]), int(had[low])))
             continue
         spans.append((int(shared[start]), int(shared[end]), "INDEX_FALL"))
         if (began, ended) != (both[start], both[end]):
-            own[spans[-1]] = {
-                "from": began.isoformat(),
-                "to": ended.isoformat(),
-                "came": float(fund.worth[had[low]] / fund.worth[had[high]] - 1.0),
-            }
+            own[spans[-1]] = _alone(fund, int(had[high]), int(had[low]))
     first = max(0, len(prices.sessions) - YEAR)
     month = [
         _held_through(prices.worth, weights, at, at + MONTH)[0]
@@ -533,6 +536,9 @@ def past_falls(
         over = _shared_ends(prices, fund, start, end)
         index = None if over is None else known / known[over[0]]
         if np.isfinite(ours):
+            path = _path(prices, index, weights, start, end)
+            if (fell := own.get((start, end, kind))) is not None:
+                path = _each_on_its_days(path, fell["path"])
             told.append(
                 {
                     "kind": kind,
@@ -541,8 +547,18 @@ def past_falls(
                     "book": ours,
                     "index": None if index is None else float(index[end] - 1.0),
                     **_over(prices, over, (start, end)),
-                    **({"index_fall": fell} if (fell := own.get((start, end, kind))) else {}),
-                    "path": _path(prices, index, weights, start, end),
+                    **(
+                        {}
+                        if fell is None
+                        else {
+                            "index_fall": {
+                                "from": fell["from"],
+                                "to": fell["to"],
+                                "came": fell["index"],
+                            }
+                        }
+                    ),
+                    "path": path,
                     "without_a_price": [
                         {"name": name, "weight": float(weight)}
                         for name, weight, has in zip(names, weights, priced, strict=True)
@@ -550,7 +566,37 @@ def past_falls(
                     ],
                 }
             )
-    return told
+    return told + alone
+
+
+def _each_on_its_days(ours: Mapping[str, Any], index: Mapping[str, Any]) -> dict[str, object]:
+    """The holdings from the first session of theirs and the index from its high, each on the
+    days of its own exchange."""
+    lines = {
+        "book": dict(zip(ours["sessions"], ours["book"], strict=True)),
+        "index": dict(zip(index["sessions"], index["index"], strict=True)),
+    }
+    days = sorted({*lines["book"], *lines["index"]})
+    return {"sessions": days, **{name: [*map(line.get, days)] for name, line in lines.items()}}
+
+
+def _alone(fund: FundDays, high: int, low: int) -> dict[str, Any]:
+    """A fall of the index on the days of its own exchange, beside no book."""
+    known = _last_known(fund.worth[:, None])[:, 0]
+    span = slice(high, low + 1)
+    return {
+        "kind": "INDEX_FALL",
+        "from": fund.sessions[high].isoformat(),
+        "to": fund.sessions[low].isoformat(),
+        "book": None,
+        "index": float(known[low] / known[high] - 1.0),
+        "path": {
+            "sessions": [day.isoformat() for day in fund.sessions[span]],
+            "book": None,
+            "index": (known[span] / known[high] - 1.0).round(5).tolist(),
+        },
+        "without_a_price": [],
+    }
 
 
 def _held_through(

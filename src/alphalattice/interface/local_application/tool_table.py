@@ -384,6 +384,16 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             ),
         },
         {
+            "name": "industries_fitted_on",
+            "kind": "object",
+            "required": False,
+            "meaning": (
+                "How many `companies` the risk model's industries are fitted on, and "
+                "`both_lists`, true where they are the strategy's own list and the "
+                "workspace's together, as known when the holdings were chosen."
+            ),
+        },
+        {
             "name": "without_a_sector",
             "kind": "object",
             "required": False,
@@ -451,9 +461,12 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "sessions both the index and the book have by its high and by its "
                 "low; `index_fall` gives the index's own days and fall where those "
                 "are others, and `index_over` the days the index is told between "
-                "where they are not `from` and `to`. `path` holds what both had come "
-                "to by each session. `without_a_price` names what was not listed yet, "
-                "with its weight; it is given what the others came to on average."
+                "where they are not `from` and `to`. A fall the holdings' exchange "
+                "has not opened since is the index's alone, its `book` null. Where "
+                "there is an `index_fall`, `path` draws each on its own exchange's "
+                "days, null on the others. `path` holds what both had come to by each "
+                "session. `without_a_price` names what was not listed yet, with its "
+                "weight; it is given what the others came to on average."
             ),
         },
         {

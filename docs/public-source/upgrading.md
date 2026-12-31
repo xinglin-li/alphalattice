@@ -22,6 +22,7 @@ after an upgrade may need a one-time rebuild of derived work.
 
     A workspace made by 0.2.10 or later remembers its data folder. For an older one, give the same
     data folder as before with `--data-root <data-folder>`.
+
 5. If your agent project was set up with `configure`, renew what it wrote there. The guides, the
    specialists' cards and, on Codex, the line that starts AlphaLattice for your agent stay with the
    version that wrote them until you do. Tell your agent:
@@ -53,6 +54,15 @@ again. Then open a new session in the same folder.
 3. Stop AlphaLattice, as in step 2 above. AlphaLattice gives its running work 30 seconds to reach a
    safe point and keeps what it has finished. Wait until its terminal has closed or the stop command
    says it has released the workspace, and only then replace the installation.
+4. Decide before you start: from 0.3.4 there is
+   [no way back to an earlier release](#return-to-an-earlier-release).
+
+## Return to an earlier release
+
+An earlier release does not open data that 0.3.4 has moved, and 0.3.4 has no command that takes it
+back. So decide before you say yes to the upgrade. Before it moves anything, the upgrade backs up the
+whole data folder, checks that backup and says where it is. No command of an earlier release puts that
+backup back.
 
 ## Continue your daily update
 
@@ -68,65 +78,6 @@ project, ask for your next daily update as usual, for example `Positions for <ne
 
 The first daily update after an upgrade may need a one-time rebuild of derived work. Let it finish;
 later updates reuse that work. Your earlier goals, reports and research stay in the workspace.
-
-## Return to an earlier release
-
-The first workspace you upgrade to 0.3.4 moves its lists, prices and records into the data folder.
-From then on earlier releases refuse that data folder.
-
-**You can return only until 0.3.4 first writes to a workspace:** a daily update, a goal, a judged
-strategy or prices it fetched. Starting it, reading its pages and asking about what is already
-there do not count. After that first write the return is refused and nothing changes: 0.3.3.1 could
-not go on from a workspace that is ahead of its data folder. So look around in 0.3.4 first, and
-decide before you ask it to work.
-
-Two things make the way back:
-
-- The upgrade writes a backup of the whole data folder before it moves anything. The plan you
-  approve names it, and later backups never replace it.
-- The upgrade removes nothing from your workspace. The old tables and files stay where the earlier
-  release left them, 0.3.4 does not read them, and a backup made by 0.3.4 leaves them out. The
-  record of the upgrade says how many rows and bytes they are: about half a gigabyte in the largest
-  workspace we measured, which was five gigabytes in all.
-
-To return, ask your agent, or run the command yourself while 0.3.4 is still installed:
-
-```text
-alphalattice --workspace "<workspace>" backup restore --data-root-backup
-```
-
-It changes nothing yet. It names the backup, says until when it holds your work, and gives the one
-question to answer. After a yes, use the same command with `--confirm`, `--person-said` and `--asked`.
-It verifies and prepares the backup while AlphaLattice is running. Then it stops AlphaLattice,
-sets the present data folder aside under a new name beside it, and puts the backup in its place.
-
-If the return fails after stopping AlphaLattice, the answer reports the restart or gives the
-command to restart it. Keep 0.3.4 installed and do not start another AlphaLattice process while the
-return is in progress. Once the command confirms that the data folder is back, install the earlier
-release and start your workspace as before.
-
-On Windows, a program that has a file of the data folder open can stop the return, and then nothing
-is changed. The answer names the programs that are using its files. Close them, then run the same
-command again.
-
-If this is cut short, by a power failure or a closed window, run the command again without
-`--confirm`. It resumes using the approval you already gave. Your data folder stays whole, in its
-place or beside it. While it is beside it, 0.3.4 refuses to start the workspace. An earlier release
-such as 0.3.3.1 can create an empty data folder in that gap. If that happens, stop the earlier
-release and run the return command with 0.3.4. The return sets the empty folder aside and puts your
-data back.
-
-Know these before you say yes:
-
-- Every workspace that uses the data folder goes back with it.
-- The folder that was set aside is not deleted, and you remove it yourself when you no longer need
-  it.
-- If the return is refused because 0.3.4 has written, go on with 0.3.4. The answer says when it
-  first wrote and where the backup from before the upgrade is kept.
-- Use this backup of the data folder, not a workspace backup. A workspace backup made during the
-  upgrade is for 0.3.4 and later.
-
-If you upgrade again later, the plan asks again and moves everything anew.
 
 ## If a command refuses
 

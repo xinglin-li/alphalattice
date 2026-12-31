@@ -24,10 +24,12 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.quant.sector_history import SectorHistory
 from alphalattice.control.product_host.composition import (
     agent_tables,
     data_question,
     decision_advancement,
+    portfolio_result_context,
     strategy_documents,
     strategy_file_daily,
     tool_calls,
@@ -108,7 +110,7 @@ from alphalattice.foundation.market_data_ops.runtime.asked_names import AskedNam
 from alphalattice.foundation.market_data_ops.sources.membership import (
     membership_events_for_transition,
 )
-from alphalattice.foundation.market_data_ops.storage import world_reads
+from alphalattice.foundation.market_data_ops.storage import company_sectors, world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.listing_ids import ASKED
 from alphalattice.investment.portfolio_strategy_lab.application import (
@@ -131,6 +133,8 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits im
 from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
     PortfolioLedgerStore,
 )
+from alphalattice.investment.risk_research import front as risk_desk
+from alphalattice.investment.risk_research.surfaces import decomposition
 from alphalattice.kernel.clock import utc_now, wall_time_ns
 from alphalattice.kernel.identity import blake3_digest, identity_blake3, tagged_blake3
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
@@ -407,6 +411,16 @@ def _risk(daily: Daily, read: dict[str, Any]) -> dict[str, Any]:
     positions = portfolio_update_positions(publication, earlier)
     manifest = read_research_workspace_manifest(daily.workspace)
     return dated_risk(daily.workspace, manifest, read, positions)
+
+
+def _fitted_over(monkeypatch: pytest.MonkeyPatch, sessions: int) -> None:
+    """The risk model is fitted on as many sessions as this workspace has prices for."""
+    installed = decomposition.INSTALLED_RISK_DECOMPOSITION_RECIPE
+    values = installed.model_dump(mode="json", exclude={"recipe_hash"}) | {
+        "factor_fit_sessions": sessions,
+    }
+    recipe = decomposition.RiskDecompositionRecipe(**values, recipe_hash=fixture_digest(values))
+    monkeypatch.setattr(decomposition, "INSTALLED_RISK_DECOMPOSITION_RECIPE", recipe)
 
 
 def _worker_died(_: object, request: Any, **_more: object) -> FeatureBuildOutcome:
@@ -1373,6 +1387,83 @@ def test_a_files_settled_days_are_read_with_no_model_behind_them(
 
 
 @pytest.mark.proves("product_host.a_file_runs_in_the_daily_with_no_model_behind_it")
+@pytest.mark.parametrize("since", ["Utilities", None], ids=("corrected", "withdrawn"))
+def test_a_books_risk_keeps_the_sectors_it_was_chosen_by(
+    quick: Callable[[bytes], Daily], monkeypatch: pytest.MonkeyPatch, since: str | None
+) -> None:
+    """A company's sector said since, or withdrawn, changes no risk of a book chosen before."""
+    _fitted_over(monkeypatch, 126)
+    here = quick(SOURCE)
+    with _host(here) as session:
+        read = _read(here.open(session))
+        risk = _risk(here, read)
+        assert not isinstance(risk, str), risk
+        held = sorted(risk.shares)
+        market = MarketDataRepository(here.workspace).path
+        before = company_sectors.standing(market, held)
+        company_sectors.tell(
+            market,
+            next(iter(before.values()))["scheme"],
+            [company_sectors.Answer(one, since, None, one, *["0" * 64] * 2) for one in held[:1]],
+            said_at=_machine() + timedelta(hours=1),
+            from_session={held[0]: THURSDAY},
+        )
+        assert company_sectors.standing(market, held)[held[0]]["sector"] == since
+        assert before[held[0]]["sector"] not in (since, None)
+
+        assert _risk(here, read) == risk
+
+
+@pytest.mark.proves("product_host.a_file_runs_in_the_daily_with_no_model_behind_it")
+def test_a_hong_kong_books_risk_is_read_on_its_own_list_and_days(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The model of a book of Hong Kong names is fitted on those names, over the sessions Hong
+    Kong was open, and never on the list of another exchange."""
+    needed = risk_desk.day_model()[1]
+    names, day, asked_us = ("one", "two"), date(2026, 7, 31), 1_785_600_000_000_000
+    line = "names: 0005.HK, 0700.HK"
+    asked = {"kind": "FileDayAnswer", "known_us": asked_us, "judged_on": {"line": line}}
+    readback = {
+        "publication": {"pending_proposal": {"input": asked | {"content_hash": "the answer"}}},
+        "listing_labels": dict.fromkeys(names, ""),
+    }
+    met: dict[str, Any] = {}
+
+    def returns(_: object, listings: Any, sessions: Any, *, known_us: int, of: Any) -> Any:
+        met.update(listings=tuple(listings), sessions=sessions, known_us=known_us, of=of.id)
+        return np.full((len(sessions), len(listings)), 0.001)
+
+    here = portfolio_result_context
+    monkeypatch.setattr(here, "sessions_held", lambda _, *, of: (date(2023, 1, 3), day))
+    monkeypatch.setattr(here, "list_then", lambda *_, **__: SimpleNamespace(names=names))
+    monkeypatch.setattr(here, "listed", Mock(side_effect=AssertionError("another list")))
+    manifest = SimpleNamespace(revision_sha256=fixture_digest("the names"))
+    monkeypatch.setattr(here, "workspace_manifest", lambda *_, of: manifest)
+    monkeypatch.setattr(here, "open_returns", returns)
+
+    def sectors(_: object, listings: Any, *, known_us: int, **__: object) -> Any:
+        met["sectors_known_us"] = known_us
+        return SimpleNamespace(sector_revision="then"), SectorHistory(
+            "then", dict.fromkeys(listings, "Banks")
+        )
+
+    monkeypatch.setattr(here, "sectors_of", sectors)
+    book = here._listed_book(
+        tmp_path,
+        readback,
+        SimpleNamespace(schedule=SimpleNamespace(formation_session=day), weights=(0.5, 0.4)),
+    )
+
+    assert not isinstance(book, dict), book
+    assert (met["listings"], met["known_us"], met["of"]) == (names, asked_us, "XHKG")
+    assert met["sectors_known_us"] == asked_us
+    assert len(met["sessions"]) == needed + 1 and met["sessions"][-1] == date(2026, 7, 30)
+    assert date(2026, 7, 1) not in met["sessions"], "Hong Kong was closed"
+    assert date(2026, 7, 3) in met["sessions"], "New York was closed"
+
+
+@pytest.mark.proves("product_host.a_file_runs_in_the_daily_with_no_model_behind_it")
 def test_a_replaced_file_settles_what_it_decided_while_the_new_one_is_asked(
     quick: Callable[[bytes], Daily], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1417,7 +1508,9 @@ def test_a_replaced_file_settles_what_it_decided_while_the_new_one_is_asked(
     assert asked == [("its-successor", day) for day in (THURSDAY, FRIDAY)]
     assert old["parent_hash"] == published["content_hash"] and old["pending_proposal"] is None
     assert formed == THURSDAY.isoformat()
-    assert {listing for listing, weight in weights if weight > 0} <= told.keys(), "as it was told"
+    assert {listing for listing, weight in weights if weight > 0} <= told[0].keys(), (
+        "as it was told"
+    )
     entered = [e["proposal_hash"] for e in old["events"] if e["phase"] == "ENTRY_SETTLED"]
     assert entered == [published["pending_proposal"]["content_hash"]]
     assert new["pending_proposal"]["schedule"]["formation_session"] == FRIDAY.isoformat()

@@ -242,6 +242,8 @@ def risk_source(
         ),
     )
     state.epoch = surface.epoch
+    published = datetime.fromisoformat(readback["publication"]["published_at"])
+    chosen_us = context.world_reads.cutoff(published)
 
     def carried(_universe: Any, listing: Any, sessions: Any, _sources: Any) -> Any:
         state.derived += 1
@@ -256,7 +258,8 @@ def risk_source(
             for d in sessions[1:]
         )
 
-    def bars(starts: Any, *, through: Any) -> Any:
+    def bars(starts: Any, *, through: Any, cutoff_us: int) -> Any:
+        assert cutoff_us == chosen_us, "as known when the book was chosen"
         state.reads += 1
         kept = {v: [d for d in days if since <= d <= through] for v, since in starts.items()}
         return {
@@ -277,7 +280,7 @@ def risk_source(
             SimpleNamespace(listing_id=v, symbol=state.symbols.get(v, v)) for v in listing_ids
         ],
         raw_bar_tables=bars,
-        actions_by_listing=lambda ids: {v: state.actions.get(v, ()) for v in ids},
+        actions_by_listing=lambda ids, *, cutoff_us: {v: state.actions.get(v, ()) for v in ids},
     )
     reader = SimpleNamespace(
         available_sessions=lambda _surface: tuple(state.sessions),

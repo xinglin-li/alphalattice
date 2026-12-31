@@ -330,6 +330,15 @@ def test_each_revision_gives_its_own_map_and_the_history_known_when_it_was_taken
     assert [of[one.listing_id] for one in maps[2].entries] == list(maps[2].entries)
     assert dict(said) == dict(after) | {"listing-new": UNCLASSIFIED}
     assert said.reclassifications == after.reclassifications
+    # and by what had been said of them by the evening before
+    evening = world_reads.cutoff(datetime(2026, 8, 4, 22, tzinfo=UTC))
+    then, told = sectors_of(
+        workspace, names, manifest_revision=manifest.revision_sha256, known_us=evening
+    )
+    named = {one.listing_id: one for one in then.entries}
+    assert [named[one.listing_id] for one in maps[1].entries] == list(maps[1].entries)
+    assert dict(told) == dict(before) | {"listing-new": UNCLASSIFIED}
+    assert told.reclassifications == ()
 
 
 @pytest.mark.usefixtures("panel_machine")

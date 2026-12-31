@@ -68,7 +68,7 @@
 
 ## 升级失败后，如何恢复先前的数据？ {#how-do-i-recover-after-an-upgrade-fails}
 
-请按[退回旧版本](upgrading.md#return-to-an-earlier-release)操作：将本机的整个数据文件夹恢复为升级前的备份，当前的数据文件夹会移到一旁。迁移单个工作区时，请使用该工作区的备份。
+请重新启动同一版本：中断的升级会从停下的位置继续，尚未移动的内容保持原样。如果再次被拒绝，请按回答给出的步骤处理。升级前对整个数据文件夹所做的备份仍[在原处](upgrading.md#return-to-an-earlier-release)。
 
 <a id="storage"></a>
 

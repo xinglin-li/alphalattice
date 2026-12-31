@@ -23,6 +23,8 @@ run('workbench_book_risk',async()=>{
   await check('it asks for the day in view once, and says what the whole book could lose before anything else',async()=>{
     const r=reader(),markup=await r.open();r.page();assert.deepEqual(r.asked,['/api/tools/book-risk?'+new URLSearchParams({task_id:RAN.selector.update_task_id,update_publication_hash:RAN.selector.update_publication_hash})]);
     assert.deepEqual(figuresOf(markup),[['swing','20.3%','swing_note',{value:'14.2%'}],['beta','0.79','beta_note'],['alike',r.say('alike_value',{n:'2'}),'alike_note',{n:'3'}]].map(([name,value,note,slots])=>[r.say(name),value,r.say(note,slots)]));
+    const fitted=async(both_lists)=>words(await reader({answer:{...ANSWER,industries_fitted_on:{companies:512,both_lists}}}).open()).includes(r.say('fitted_both',{n:'512'}));assert.deepEqual([await fitted(true),await fitted(false)],[true,false],'two lists in one fit are said');
+    const away=reader({answer:{...ANSWER,beside_index:{...ANSWER.beside_index,through:'2026-12-21'}}});assert.deepEqual(figuresOf(await away.open())[1],[away.say('beta'),'0.79',away.say('beta_through',{day:'2026-12-21'})],'the last day both had a price, where it is not the book\'s own');
     assert.ok(markup.includes(r.say('as_of',{date:'2026-12-22'})),'the day whose close the model reads through stands in the head');assert.ok(/NEW.*10\.0%/.test(words(markup)),'a holding in none of the numbers is named with its weight');
   });
   await check('two publications of the same update have their own figures',async()=>{
@@ -79,6 +81,8 @@ run('workbench_book_risk',async()=>{
     assert.equal(markupNodes(markup).filter(n=>hasClass(n,'plot-spot')&&n.attrs['data-value']).length,3);assert.ok(!markup.includes('index_prices_not_held'),'the page draws what it has and says nothing of the rest');
     const own=reader({answer:{...ANSWER,past_falls:[{...fall('INDEX_FALL','2020-02-18','2020-03-24',-0.3,-0.3,[]),index_fall:{from:'2020-02-19',to:'2020-03-23',came:-0.341}}]}}),its=card(await own.open(),'falls');
     assert.ok(its.includes(own.say('falls_own',{came:'\u221234.1%',from:'2020-02-19',to:'2020-03-23'})),'the index\'s own fall and days where the holdings\' exchange was closed: '+its);
+    const shut={...fall('INDEX_FALL','2026-12-24','2026-12-28',null,-0.12,[])},since=reader({answer:{...ANSWER,past_falls:[{...shut,path:{...shut.path,book:null}}]}}),only=card(await since.open(),'falls');
+    assert.ok(only.includes(since.say('falls_alone')),'a fall the holdings\' exchange has not opened since: '+only);
     const gone=['A','B','C','D','E'].map(name=>({name,weight:0.02})),many=reader({answer:{...ANSWER,past_falls:[fall('INDEX_FALL','2020-02-19','2020-03-23',-0.3,-0.3,gone)]}}),told=card(await many.open(),'falls');
     assert.ok(told.includes(many.say('falls_more',{names:'A 2.0%, B 2.0%, C 2.0%',n:'2',weight:'4.0%'})),told);
     for(const lang of ['en','zh']){

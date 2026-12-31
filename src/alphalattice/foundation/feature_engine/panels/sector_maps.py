@@ -109,14 +109,25 @@ def sector_history(workspace: Path, sector_revision: str) -> SectorHistory:
 
 
 def sectors_of(
-    workspace: Path, listings: Sequence[str], *, manifest_revision: str
+    workspace: Path,
+    listings: Sequence[str],
+    *,
+    manifest_revision: str,
+    known_us: int = world_reads.LATEST,
 ) -> tuple[SectorRevisionMap, SectorHistory]:
-    """The sectors of these companies and their changes, by what was last said of each, whichever
-    list took it and whether one took them all at once. The companies of which nothing is held
-    stand together under `UNCLASSIFIED`."""
-    database, latest = _database(workspace), world_reads.LATEST
-    said = company_sectors.at(database, listings, [latest])[latest]
-    standing = company_sectors.standing(database, listings)
+    """The sectors of these companies and their changes, by what had last been said of each at a
+    moment, whichever list took it and whether one took them all at once. The companies of which
+    nothing was held stand together under `UNCLASSIFIED`, one whose sector was withdrawn from the
+    session it was withdrawn on.
+
+    Raises:
+        DataError: `strategy_days.sector_not_kept` names a company of which it is known only that
+            something had been said.
+    """
+    database = _database(workspace)
+    said = company_sectors.at(database, listings, [known_us])[known_us]
+    said.history(frozenset(listings))  # refuses one whose sector then was not kept
+    standing = company_sectors.standing(database, listings, until=known_us)
     current = {one: said.current.get(one) or UNCLASSIFIED for one in sorted(listings)}
     entries = []
     for listing, sector in current.items():
@@ -125,7 +136,7 @@ def sectors_of(
             answer = ("NONE", listing, sector, None, absent, absent)
         else:
             of = standing[listing]
-            payload = of["payload_hash"]
+            payload = of["payload_hash"] or manifest_revision
             symbol, evidence = of["source_symbol"] or listing, of["evidence_hash"] or payload
             answer = (of["scheme"], symbol, sector, of["sector_key"], payload, evidence)
         names = ("provider", "provider_symbol", "sector_name", "sector_key")
@@ -147,7 +158,6 @@ def sectors_of(
             sector=one.sector or UNCLASSIFIED,
         )
         for one in said.changes
-        if current[one.listing_id] != UNCLASSIFIED
     )
     history = SectorHistory(
         current_revision=revision,

@@ -19,14 +19,15 @@ const LiveCompany = (() => {
   /* ---- how its price went beside the index, over three months, a year or all that is read ---- */
   const SPANS = {quarter: 63, year: 252, years: 755};
   const spans = (x) => { const all = Object.keys(SPANS).filter((key, i, keys) => !i || x.days.length > SPANS[keys[i - 1]] + 1); return all.length > 1 ? Board.choose(say('span'), 'company-span', all.includes(S.span) ? S.span : all.at(-1), all.map((key) => [key, say('span_' + key)])) : ''; };
-  /* Both from one close that both have, the company on every day it has a price, to its own last, and the index on those of its own
-   * exchange; over them how far it is ahead of the index to the last day both have, which is said where it is not the company's own
-   * last, or what it came to where there is no index. */
+  /* Both from one close that both have, each on every day of its own exchange to its own last; over them how far it is ahead of the
+   * index to the last day both have, said with its days and what each came to over them where one of the two goes on, or what it came to where there is no index. */
   function price(x) {
-    const own = x.days.map((_, i) => i).filter((i) => Number.isFinite(x.close[i])), shared = x.index ? own.filter((i) => Number.isFinite(x.index.close[i])) : own, index = shared.length > 1 ? x.index?.close : null, both = index ? shared : own;
-    const early = own.at(-1) - SPANS[S.span], from = both.findLast((i) => i <= early) ?? both[0], shown = own.filter((i) => i >= from), days = shown.map((i) => x.days[i]), rose = (values) => shown.map((i) => Number.isFinite(values[i]) ? values[i] / values[from] - 1 : null), ours = rose(x.close), other = index && rose(index), line = days.map((date, i) => ({date, ours: ours[i], index: other ? other[i] : 0}));
-    const end = both.at(-1), ahead = index ? say(end === own.at(-1) ? 'ahead' : 'ahead_over', {index: x.index.name, first: x.days[from], last: x.days[end]}) : say('came');
-    return html`${Board.led(toned(Chart.led(line.slice(0, shown.indexOf(end) + 1))), ahead)}${Chart.lines(`company:${x.id}:${S.span}`, {label: say('price'), monthly: x.grain === 'month', ...(index ? {line, names: [x.ticker, x.index.name]} : {days, lines: [{name: x.ticker, kind: 'ours', values: ours}]})})}`;
+    const priced = (days, close) => new Map(days.map((day, i) => [day, close[i]]).filter(([, value]) => Number.isFinite(value))), own = priced(x.days, x.close), index = priced(x.index?.days || x.days, x.index?.close || []), last = (some) => [...some.keys()].at(-1);
+    const shared = [...own.keys()].filter((day) => index.has(day)), paired = shared.length > 1, both = paired ? shared : [...own.keys()], early = [...own.keys()].at(-1 - SPANS[S.span]) || '';
+    const from = both.findLast((day) => day <= early) ?? both[0], end = both.at(-1), days = [...new Set([...own.keys(), ...(paired ? index.keys() : [])])].sort().filter((day) => day >= from), rose = (some) => (day) => some.has(day) ? some.get(day) / some.get(from) - 1 : null;
+    const told = (value) => Chart.led([{ours: value, index: 0}]);
+    const line = days.map((date) => ({date, ours: rose(own)(date), index: paired ? rose(index)(date) : 0})), ahead = !paired ? say('came') : say(end === last(own) && end === last(index) ? 'ahead' : 'ahead_over', {index: x.index.name, first: from, last: end, name: x.ticker, own: told(rose(own)(end)), its: told(rose(index)(end))});
+    return html`${Board.led(toned(Chart.led(line.slice(0, days.indexOf(end) + 1))), ahead)}${Chart.lines(`company:${x.id}:${S.span}`, {label: say('price'), monthly: x.grain === 'month', bridged: true, ...(paired ? {line, names: [x.ticker, x.index.name]} : {days, lines: [{name: x.ticker, kind: 'ours', values: line.map((one) => one.ours)}]})})}`;
   }
 
   /* ---- each time the book held it: a bar each by what it came to, and the same as rows, the newest first ---- */

@@ -15,6 +15,8 @@ import numpy as np
 import pyarrow as pa
 from numpy.typing import NDArray
 
+from alphalattice.capabilities.data import market_days
+from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_ipc_table_change_hash
 from alphalattice.capabilities.domain_contracts.bounded_memo import BoundedMemo
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
@@ -68,7 +70,10 @@ from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     sessions_held,
     workspace_manifest,
 )
-from alphalattice.foundation.market_data_ops.storage import coverage
+from alphalattice.foundation.market_data_ops.storage import coverage, world_reads
+from alphalattice.foundation.market_data_ops.storage.company_sectors import (
+    NOT_KEPT as SECTOR_NOT_KEPT,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.interface.local_application.activity import refusal_code, returned_status
 from alphalattice.interface.local_application.failure_codes import (
@@ -151,6 +156,7 @@ if TYPE_CHECKING:
         ManifestListing,
         UniverseManifest,
     )
+    from alphalattice.markets import Market
 
 
 def position_rows(
@@ -1101,6 +1107,7 @@ def book_day(operations: Any, task: UUID, publication_hash: str | None = None) -
         study_task=(body.get("realized_performance") or {}).get("source_book_task_id"),
         decided=decided,
         factors=factors_of_book(operations.research_updates, body),
+        both_lists=book.both_lists,
     )
 
 
@@ -1154,7 +1161,9 @@ def _unevaluated(reason: str, covered: float = 0.0) -> dict[str, Any]:
     return {"risk_status": "NOT_EVALUATED", "reason": reason, "covered_weight": covered}
 
 
-def _risk_session_gap(start: date, through: date) -> int:
+def _risk_session_gap(start: date, through: date, of: Market | None) -> int:
+    if of is not None:
+        return len(market_days.sessions(of, start + timedelta(days=1), through))
     return sum(
         start < point.formation_session <= through
         for point in planned_local_qa_schedule(start, through)
@@ -1196,6 +1205,8 @@ class _DatedBook:
     their sessions where nothing else names them."""
     sectors: SectorHistory
     model: Callable[[], FactorIdiosyncraticRiskSurface]
+    both_lists: bool = False
+    """Whether the list a file names and the workspace's own are both in the listings."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1244,7 +1255,10 @@ def _dated_book(
         else [session]
     )
     gap = tuple(v for v in calendar if sessions[-1] < v < session)
-    later = _later_market(workspace, surface, listings, (sessions[-1], *gap)) if gap else None
+    chosen = _last_decided(readback) or readback["publication"]
+    known_us = world_reads.cutoff(_moment(chosen["published_at"]))
+    axis = (sessions[-1], *gap)
+    later = _later_market(workspace, surface, listings, axis, known_us) if gap else None
     held = dict(zip(readback["listing_labels"], positions.weights, strict=True))
     recipe_hash, required = risk_desk.day_model()
     bound = (authority.authority_hash, recipe_hash)
@@ -1293,6 +1307,10 @@ def _dated_book(
     return _DatedSources((*follows, session, sessions[-1], gap, read), book)
 
 
+def _moment(told: str | datetime) -> datetime:
+    return told if isinstance(told, datetime) else datetime.fromisoformat(told)
+
+
 def _file_asked(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
     """What a strategy's file was asked for the day of an update; None for any other book. A file
     another strategy replaced is asked for no later day: its last update settles what the one
@@ -1317,10 +1335,11 @@ def _last_asked(readback: Mapping[str, Any]) -> Mapping[str, Any] | None:
 def _listed_book(
     workspace: Path, readback: Mapping[str, Any], positions: PortfolioUpdatePositions
 ) -> _DatedBook | dict[str, Any]:
-    """A strategy file's book: beside the returns of the workspace's own list, as they were known
-    when the file was asked, and the last Sector said of each of its companies. Those of which none
-    is held move together as one group. A name is covered once it has traded for the whole stretch
-    the model is fitted on; a younger one stands outside.
+    """A strategy file's book by what was known when the file was asked: beside the returns of the
+    list it was asked over, and of the workspace's own where both are of one market, on the
+    sessions of its own exchange, with the Sector last said of each company by then. Those of
+    which none was held move together as one group. A name is covered once it has traded for the
+    whole stretch the model is fitted on; a younger one stands outside.
 
     Raises:
         ValueError: The positions are no file's, or the prices held do not reach back as far as
@@ -1330,19 +1349,30 @@ def _listed_book(
         raise ValueError("risk_research.installed_risk_surface_absent")
     day, known_us = positions.schedule.formation_session, int(asked["known_us"])
     recipe_hash, required = risk_desk.day_model()
-    began = sessions_held(workspace)[0]
-    axis = closed_sessions(began, day - timedelta(days=1), known_us=known_us)[-required - 1 :]
+    of = list_asked(asked)
+    venue = None if of is None else of.venue
+    began, before_it = sessions_held(workspace, of=venue)[0], day - timedelta(days=1)
+    axis = closed_sessions(began, before_it, known_us=known_us, of=venue)[-required - 1 :]
     if len(axis) <= required:
         return _unevaluated("risk_research.return_surface_short_of_the_date")
     held = {k: w for k, w in zip(readback["listing_labels"], positions.weights, strict=True) if w}
-    members = listed(workspace, (day,), now_us=known_us, lived={day: known_us})[day]
+    members = () if of is None else list_then(workspace, day, now_us=known_us, of=of).names
+    if venue is None:  # a short list has too few of an industry to tell it from its companies
+        members += listed(workspace, (day,), now_us=known_us, lived={day: known_us})[day]
     axis_names = sorted({*members, *held})
-    classification, history = sectors_of(
-        workspace,
-        axis_names,
-        manifest_revision=workspace_manifest(MarketDataRepository(workspace)).revision_sha256,
-    )
-    simple = open_returns(workspace, axis_names, axis, known_us=known_us)[1:]
+    manifest = workspace_manifest(MarketDataRepository(workspace), of=venue)
+    try:
+        classification, history = sectors_of(
+            workspace,
+            axis_names,
+            manifest_revision=manifest.revision_sha256,
+            known_us=known_us,
+        )
+    except DataError as error:
+        if error.failure.code != SECTOR_NOT_KEPT:
+            raise
+        return _unevaluated(SECTOR_NOT_KEPT)
+    simple = open_returns(workspace, axis_names, axis, known_us=known_us, of=venue)[1:]
     before = required - decomposition.INSTALLED_RISK_DECOMPOSITION_RECIPE.factor_fit_sessions
     whole = np.isfinite(simple[:before]).any(axis=0) & np.isfinite(simple[-1])
     listings = tuple(name for name, traded in zip(axis_names, whole, strict=True) if traded)
@@ -1374,6 +1404,7 @@ def _listed_book(
         ),
         sectors=sectors,
         model=model,
+        both_lists=of is not None and venue is None,
     )
 
 
@@ -1441,11 +1472,12 @@ def _evaluated(
     if isinstance(risk, dict):
         return dict(risk)
     names, told = {row["listing_id"]: row for row in holdings(readback)}, risk.told
+    of = list_asked(_file_asked(readback) or {})
     return {
         "risk_status": "EVALUATED",
         "risk_as_of": told.as_of.isoformat(),
         "sessions_before_the_positions": _risk_session_gap(
-            told.as_of, positions.schedule.entry_session
+            told.as_of, positions.schedule.entry_session, None if of is None else of.venue
         ),
         "volatility_per_session": told.volatility,
         "volatility_annualized": told.annualized,
@@ -1500,17 +1532,22 @@ def _date_risk(sources: _DatedSources) -> _WorkedOut | dict[str, Any]:
 
 
 def _later_market(
-    workspace: Path, surface: CausalRiskReturnSurface, listings: tuple[str, ...], sessions: Any
+    workspace: Path,
+    surface: CausalRiskReturnSurface,
+    listings: tuple[str, ...],
+    sessions: tuple[date, ...],
+    known_us: int,
 ) -> _Later | None:
-    """The market data of `sessions`, the surface's last and those since; None when the workspace
-    holds no such universe or listing."""
+    """The market data of `sessions`, the surface's last and those since, as it was known when the
+    book was chosen; None when the workspace holds no such universe or listing."""
     market = MarketDataRepository(workspace)
     try:
         universe = market.load_universe_manifest_revision(surface.epoch.universe_manifest_revision)
         scope = market.listing_scope(universe, listing_ids=listings)
     except (ValueError, OSError, KeyError):
         return None
-    return _Later(universe, scope, sessions, listing_sources(market, scope, sessions))
+    sources = listing_sources(market, scope, sessions, known_us=known_us)
+    return _Later(universe, scope, sessions, sources)
 
 
 def _carried(

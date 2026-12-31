@@ -546,13 +546,18 @@ def _derive_risk_return_table(
 
 
 def listing_sources(
-    store: Any, listings: Sequence[Any], sessions: tuple[date, ...]
+    store: Any,
+    listings: Sequence[Any],
+    sessions: tuple[date, ...],
+    *,
+    known_us: int | None = None,
 ) -> dict[str, tuple[pa.Table, tuple[CorporateActionEvent, ...]]]:
     """Each listing's bars over `sessions` and its actions within them, from the store's bars and
-    actions of every listing read at once."""
+    actions of every listing read at once: as they stand, or as they were known at a moment."""
     ids = [listing.listing_id for listing in listings]
-    bars = store.raw_bar_tables(dict.fromkeys(ids, sessions[0]), through=sessions[-1])
-    actions = store.actions_by_listing(ids)
+    known = {} if known_us is None else {"cutoff_us": known_us}
+    bars = store.raw_bar_tables(dict.fromkeys(ids, sessions[0]), through=sessions[-1], **known)
+    actions = store.actions_by_listing(ids, **known)
     return {
         listing_id: (
             bars[listing_id],

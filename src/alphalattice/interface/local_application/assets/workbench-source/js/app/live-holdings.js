@@ -101,15 +101,15 @@ const LiveHoldings = (() => {
   /* ---- every holding of the day in one list, and the day's exits at its end ---- */
   /* A day the Host composes no value for, in that value's shape: each figure, move and count as its own read gives it. */
   function recorded() {
-    const basis = dated(), shown = current(), day = figuresOf(), companies = book()?.presentation?.companies || {};
-    const names = new Map((shown?.date === day ? shown.holdings : []).map((row) => [row.id, row.name]));
+    const basis = dated(), shown = current(), on = figuresOf(), companies = book()?.presentation?.companies || {};
+    const names = new Map((shown?.date === on ? shown.holdings : []).map((row) => [row.id, row.name]));
     const share = (part) => part == null ? null : fmt(100 * part) + '%';
     const holdings = rowsRead().map((row) => {
       const before = share(row.preceding_weight), now = share(row.current_weight);
       return {id: row.listing_id, ticker: row.ticker || row.listing_id, name: companies[row.listing_id] || row.name || names.get(row.listing_id) || '', before, now, was: 100 * (row.preceding_weight || 0), held: 100 * (row.current_weight || 0), points: 100 * (row.weight_change || 0), move: row.move, sector: row.sector || ''};
     }).sort((a, b) => b.held - a.held || b.was - a.was || a.ticker.localeCompare(b.ticker));
     const from = basis?.preceding_formation_session;
-    return {date: day, compared: holdings.some((row) => row.before !== null) ? {session: from ? day(from) : say('before')} : null, counts: basis?.counts || {}, holdings, sectors: ((ran() ? basis?.sectors : book()?.sectors)?.weights || []).map((part) => ({sector: part.sector, held: 100 * part.weight, share: share(part.weight)}))};
+    return {date: on, compared: holdings.some((row) => row.before !== null) ? {session: from ? day(from) : say('before')} : null, counts: basis?.counts || {}, holdings, sectors: ((ran() ? basis?.sectors : book()?.sectors)?.weights || []).map((part) => ({sector: part.sector, held: 100 * part.weight, share: share(part.weight)}))};
   }
   const shown = () => ran() || !app.book ? current() || (dated() ? recorded() : null) : book() ? recorded() : null;
   /* A holding by its listing where its read names one -- two may share a ticker -- else by the ticker the day's value gives. */

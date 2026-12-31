@@ -1,6 +1,5 @@
 # Getting started
 
-
 Open a new, empty folder in your agent app and [install AlphaLattice there](install.md). Then say what
 you want to know. This page goes from the first question to the first portfolio.
 
@@ -16,9 +15,16 @@ Ask about any company, fund or index by its name or symbol:
 How has Rocket Lab done this year?
 ```
 
-AlphaLattice makes the workspace, reads that company's public prices and answers. Your question is the yes
-to read them, so nothing is asked first. There is no list to choose first. An industry, a ranking or a strategy needs a list; the answer
-says so and names the first use, which can come later in the same folder.
+AlphaLattice makes the workspace, reads that company's public prices and answers. Naming the company is
+your yes to read them, so nothing is asked first. An industry, a ranking or a strategy needs a list of
+companies. The answer says so, and tells you how to get one in the same folder.
+
+With no agent, start AlphaLattice [in a terminal](install.md#in-a-terminal) with `alphalattice serve`.
+Then type the question in a second terminal, in the same folder:
+
+```text
+alphalattice analyze look RKLB
+```
 
 ## First preparation
 
@@ -91,15 +97,8 @@ Does buying last year's biggest winners beat holding the whole list? Try eight v
 Your agent writes the versions and judges each. Read a version's return together with its verdict, how many
 were tried and which days were judged ([how to read it](https://alphalattice.dev/docs/guide/strategy-lead/)).
 
-- `strategy judge` with `--vary` writes and judges a set of versions of one file. Name several files together,
-  without `--vary`, to judge files you have.
-- `universe` in each file chooses the list, from those the workspace can read.
-- `strategy new my-idea --from-table ranked --score score` starts from a saved table that already ranks the names.
-- `strategy limits` shows the limits you have set. Tell the agent what to cap; it asks for your decision
-  where one is needed.
-
-On **Evaluation** you adopt a finished result, ask for another try or drop it. See
-[a strategy of your own](extending.md#a-strategy-of-your-own).
+On the Workbench's **Evaluation** page you adopt a finished result, ask for another try or drop it. To
+write or change the files yourself, see [a strategy of your own](extending.md#a-strategy-of-your-own).
 
 ## Look before you begin
 
@@ -123,7 +122,7 @@ Read the reason, then run the command it gives.
 - After a fault in a first use, the agent follows the printed step in the same workspace. What was done stays.
 - When the price provider asks to wait, the stocks and names already fetched are kept, and the preparation
   goes on from there.
-- When the Host stopped after it took a piece of work, the answer shows how to start it again and read that Task.
+- When AlphaLattice stopped after it took a piece of work, the answer shows how to start it again and find that work.
 
 [Data and care](data-and-care.md) explains recovery.
 

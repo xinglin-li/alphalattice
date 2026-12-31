@@ -293,10 +293,16 @@ class BookDays:
         )
 
     def market(
-        self, at: int, names: Mapping[str, str], filed: str | None = None, former: str = ""
+        self,
+        at: int,
+        names: Mapping[str, str],
+        filed: str | None = None,
+        former: str = "",
+        language: Language = "en",
     ) -> Market:
         """What the prices say of one column, beside its industry and the index, and since a day a
         filing of it came in; `former` is the name it went by before."""
+        of = listing_market((self.listings[at],))
         prices, last = self.prices, self.prices.last(at)
         sector = self.sector(at)
         alike = [
@@ -326,8 +332,15 @@ class BookDays:
             through="" if last is None else self.days[last].isoformat(),
             closest=[names.get(one, one) for one in tickers],
             index=[known(value) for value in prices.index[-SPAN:]],
+            index_own=[
+                (day.isoformat(), known(value))
+                for day, value in zip(prices.index_days, prices.index_close, strict=True)
+                if self.days[-SPAN:][0] <= day <= self.days[-1]
+            ],
             after=after,
             former=former,
+            exchange="" if of.currency == "USD" else of.name["zh-CN" if language == "zh" else "en"],
+            currency=of.currency or "USD",
             index_over={
                 span: (self.days[rows[0]].isoformat(), self.days[rows[1]].isoformat())
                 for span, rows in over.items()
@@ -371,7 +384,8 @@ def read_workbench_company(
         said: dict[str, Any] = not_priced(company, language)
         return said
     names = _names(operations, days, language)
-    market = days.market(at, names, filed, _former(operations, days.tickers[days.listings[at]]))
+    former = _former(operations, days.tickers[days.listings[at]])
+    market = days.market(at, names, filed, former, language)
     page: dict[str, Any] = company_page(days.company(at, SPAN), market, language)
     return page | _reviewed(operations, shown, days.tickers[days.listings[at]], language)
 

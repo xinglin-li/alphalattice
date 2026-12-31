@@ -97,7 +97,7 @@ class Market:
             others than the company's own: the last ones both exchanges were open by then.
         volatility: How far its daily returns spread a year; None before it has a year of them.
         fall: Its deepest fall over that year.
-        traded: The money traded in it a day, in dollars.
+        traded: The money traded in it a day, in the `currency` of its exchange.
         through: The last session it has a price of.
         closest: The names of the holdings it moved closest with over a year.
         index: The index fund's close on each of the days shown.
@@ -118,6 +118,11 @@ class Market:
     former: str = ""
     """The name it went by before; empty for one that kept its name."""
     index_over: Mapping[str, tuple[str, str]] = field(default_factory=dict)
+    index_own: Sequence[tuple[str, float | None]] = ()
+    """The index fund's close on each day of its own exchange over the same time."""
+    exchange: str = ""
+    """Where it is traded, in the page's language; empty for one of the United States."""
+    currency: str = "USD"
 
 
 def company_page(one: Company, market: Market, language: Language) -> dict[str, Any]:
@@ -130,7 +135,8 @@ def company_page(one: Company, market: Market, language: Language) -> dict[str, 
 
     Returns:
         Under the status `COMPANY`: its `figures`; `filed`, what it came to since a filing's day;
-        `days` with its `close` and the `index` beside it; the `rounds`, each time the book held
+        `days` with its `close` and the `index` beside it, on `days` of its own where those are
+        others; the `rounds`, each time the book held
         it, with what they came to; `lived_said`, which of the days are the backtest's; its
         `places`, its rank by each score when it was chosen and now, with the lines that take a
         company in and let it go; `said`, why the day did what it did; `unheld`, true of one the
@@ -148,7 +154,7 @@ def company_page(one: Company, market: Market, language: Language) -> dict[str, 
         "filed": _filed(market, language),
         "days": list(one.days),
         "close": _rounded(one.close) if any(one.close) else None,
-        "index": _beside(market, language) if any(one.close) and any(market.index) else None,
+        "index": _beside(one, market, language) if any(one.close) and any(market.index) else None,
         "rounds": _rounds(one, language),
         "lived_said": _backtest(one, language) if held else "",
         "places": _places(one, language),
@@ -400,9 +406,15 @@ def _move(one: Company, at: int) -> Move:
     return moved(held=now > _HELD, carried=before > _HELD, change=1e4 * (now - before))
 
 
-def _beside(market: Market, language: Language) -> dict[str, Any]:
+def _beside(one: Company, market: Market, language: Language) -> dict[str, Any]:
+    """The index on the company's days, and on its own where its exchange was open on others."""
     name: str = worded("report.today.line_index", language)
-    return {"name": name, "close": _rounded(market.index)}
+    beside = {"name": name, "close": _rounded(market.index)}
+    days = [day for day, _ in market.index_own]
+    on_its_days = [day for day, value in zip(one.days, market.index, strict=True) if value]
+    if not days or days == on_its_days:
+        return beside
+    return beside | {"days": days, "close": _rounded([value for _, value in market.index_own])}
 
 
 def _rounds(one: Company, language: Language) -> dict[str, Any] | None:
@@ -587,16 +599,21 @@ def _facts(one: Company, market: Market, language: Language) -> list[dict[str, s
     parts = 0 if one.rule is None else one.rule["parts"]
     own = comma.join(map(str, one.parts))
     traded = None if market.traded is None else market.traded / (1e8 if language == "zh" else 1e6)
+    money = "" if traded is None else f"{traded:,.1f}"
+    currency: str = worded(f"report.currency.{market.currency.lower()}", language)
     told = {
         "ticker": one.ticker,
         "former": market.former,
+        "exchange": market.exchange,
         "sector": sector_word(market.sector, language),
         "picked": one.picked,
         "entered": one.entered,
         "parts": _word("parts.in", language, parts=own, n=parts) if own and parts > 1 else "",
         "volatility": "" if market.volatility is None else _percent(market.volatility, plus=""),
         "fall": "" if market.fall is None else _percent(-market.fall),
-        "traded": "" if traded is None else _word("traded.in", language, n=f"{traded:,.1f}"),
+        "traded": _word("traded.in", language, n=money)
+        if money and market.currency == "USD"
+        else money and _word("traded.of", language, n=money, currency=currency),
         "through": market.through,
         "closest": comma.join(market.closest),
     }

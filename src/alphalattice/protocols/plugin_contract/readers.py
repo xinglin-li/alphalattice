@@ -174,6 +174,9 @@ class BookDay:
     factors: str | None = None
     """The catalog of the factors the book was made with, by its hash; None where no record of the
     book's own holds it."""
+    both_lists: bool = False
+    """Whether the model is fitted on the list a strategy file names and the workspace's own
+    together, for a list of few companies has too few of an industry."""
 
 
 @dataclass(frozen=True, slots=True)

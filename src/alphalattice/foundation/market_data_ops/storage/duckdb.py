@@ -7377,12 +7377,14 @@ class MarketDataRepository(WorkspaceRepository):
         self,
         listing_ids: Sequence[str],
         *,
+        cutoff_us: int = world_reads.LATEST,
         _connection: duckdb.DuckDBPyConnection | None = None,
     ) -> dict[str, tuple[CorporateActionEvent, ...]]:
         """``actions`` of many listings in one read, each under its latest provider mapping.
 
         Args:
             listing_ids: Durable listing identities; each answers, empty without actions.
+            cutoff_us: The moment by which an action was known, in microseconds.
             _connection: Existing read connection for a larger transaction.
 
         Returns:
@@ -7392,7 +7394,8 @@ class MarketDataRepository(WorkspaceRepository):
             ValueError: A listing has no provider mapping, as ``actions`` refuses it.
         """
         scope = list(listing_ids)
-        with self.market_reads(_connection, listings=scope) as (connection, tables):
+        reads = self.market_reads(_connection, cutoff_us=cutoff_us, listings=scope)
+        with reads as (connection, tables):
             read = self._provider_actions(connection, scope, tables)
         return {listing_id: actions for listing_id, (_provider, actions) in read.items()}
 

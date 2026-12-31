@@ -12,8 +12,6 @@
 
 Claude Code 与 Codex 的插件通过 [uv](https://docs.astral.sh/uv/getting-started/installation/)（免费的安装工具）启动 AlphaLattice。尚未安装时，请先安装 uv，再重新打开应用。使用终端命令安装时，uv 会一并安装。
 
-缺少 uv 时，Claude Code 可能会在新会话启动时提示。如果 Codex 显示 `alphalattice: failed (0 tools)`，请在终端运行 `uv --version`，如果未安装 uv，请先安装，再重新打开 Codex。
-
 ## Claude Code {#claude-code}
 
 需要 Claude Code 2.1.275 或更高版本。依次发送以下三条消息：
@@ -67,13 +65,24 @@ macOS 与 Linux：
 curl -LsSf https://alphalattice.dev/install.sh | sh
 ```
 
-安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.3.1，全程无需确认，也无需管理员权限。首次安装约需下载 230 MB。安装完成后，在新终端中进入一个新的空文件夹，运行：
+安装程序会自动安装 [uv](https://docs.astral.sh/uv/)（如尚未安装）、Python 3.14 和 AlphaLattice 0.3.3.1，全程无需确认，也无需管理员权限。首次安装的下载量：Windows 约 270 MB，macOS 约 260 MB，Linux 约 360 MB。安装完成后：
 
-```text
-alphalattice serve
-```
+1. 打开新的终端，新建一个空文件夹并进入。
+2. 在其中启动 AlphaLattice：
 
-该命令在此文件夹中创建两个子文件夹：`alphalattice-workspace` 保存研究，`alphalattice-data` 保存数据，并在浏览器中打开工作台。它会说明所用的工作区，并给出一条可在另一个终端中运行的提问命令。在同一文件夹中提问时，无需指定工作区：命令会使用此处的工作区，并在回答中注明。在 Windows 上，这些命令可以粘贴到 PowerShell、cmd 或 Git Bash 中；如果文件夹名在其中某个终端里会被读成别的内容，回答会说明命令适用于哪个终端。
+    ```text
+    alphalattice serve
+    ```
+
+    该命令创建两个文件夹：`alphalattice-workspace` 保存研究，`alphalattice-data` 保存数据，并在浏览器中打开工作台，用于查看这些内容。请保持此终端打开。
+
+3. 在同一文件夹中打开第二个终端，提出第一个问题。`RKLB` 是 Rocket Lab 的代码，可以换成任意代码：
+
+    ```text
+    alphalattice analyze look RKLB
+    ```
+
+    该命令读取对应的公开行情。回答采用供程序读取的格式，其中 `sentence` 一项用一句话说明走势。
 
 **系统要求**
 
@@ -88,7 +97,7 @@ alphalattice serve
 | 现象 | 处理方法 |
 | --- | --- |
 | 找不到 `uv` | 重新运行安装命令。如仍找不到，请手动安装 uv，并打开新的终端 |
-| 会话中没有 AlphaLattice 工具 | 如运行 `uv --version` 提示找不到命令，请先安装 uv；然后重新打开应用，在同一文件夹中新建会话 |
+| 会话中没有 AlphaLattice 工具，或 Codex 显示 `alphalattice: failed (0 tools)` | 在终端运行 `uv --version`；如提示找不到命令，请先安装 uv。然后重新打开应用，在同一文件夹中新建会话 |
 | 组件缺失或安装中断 | 向智能体发送“检查 AlphaLattice 的安装情况”，由其查明缺失项并给出处理步骤 |
 | 该文件夹中已有 AlphaLattice 在运行 | 在对应终端中按 Ctrl+C 停止，再运行 `alphalattice serve` |
 
@@ -116,11 +125,4 @@ Windows          %LOCALAPPDATA%\AlphaLatticeCache
 macOS 与 Linux   ~/.cache/alphalattice
 ```
 
-**早期版本记录模型位置的文件夹，可能不存在**
-
-```text
-Windows          %USERPROFILE%\.alphalattice
-macOS 与 Linux   ~/.alphalattice
-```
-
-通过环境变量另行指定的数据或备份文件夹，需自行删除。
+用过早期版本的，还可删除用户主目录中的 `.alphalattice` 文件夹。通过环境变量另行指定的数据或备份文件夹，需自行删除。

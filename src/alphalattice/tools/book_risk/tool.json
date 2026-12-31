@@ -73,6 +73,10 @@
         "type": "array",
         "description": "Each Sector held: its weight and its share of the book's risk, the largest first. The shares sum to one. The holdings of which no Sector is held stand in one row whose `sector` is null."
       },
+      "industries_fitted_on": {
+        "type": "object",
+        "description": "How many `companies` the risk model's industries are fitted on, and `both_lists`, true where they are the strategy's own list and the workspace's together, as known when the holdings were chosen."
+      },
       "without_a_sector": {
         "type": "object",
         "description": "The holdings of which no Sector is held here (`names`), what that does to the figures and what brings the Sectors (`in_words`). Left out where every holding has one."
@@ -95,7 +99,7 @@
       },
       "past_falls": {
         "type": "array",
-        "description": "The whole book, its cash too, bought at the start of each bad stretch and held to its end: every fall of the index by a tenth or more since the prices begin, and the book's own worst month of the last year, each beside the index, whose own figures are null where it has no price for the stretch. A fall is told between the last sessions both the index and the book have by its high and by its low; `index_fall` gives the index's own days and fall where those are others, and `index_over` the days the index is told between where they are not `from` and `to`. `path` holds what both had come to by each session. `without_a_price` names what was not listed yet, with its weight; it is given what the others came to on average."
+        "description": "The whole book, its cash too, bought at the start of each bad stretch and held to its end: every fall of the index by a tenth or more since the prices begin, and the book's own worst month of the last year, each beside the index, whose own figures are null where it has no price for the stretch. A fall is told between the last sessions both the index and the book have by its high and by its low; `index_fall` gives the index's own days and fall where those are others, and `index_over` the days the index is told between where they are not `from` and `to`. A fall the holdings' exchange has not opened since is the index's alone, its `book` null. Where there is an `index_fall`, `path` draws each on its own exchange's days, null on the others. `path` holds what both had come to by each session. `without_a_price` names what was not listed yet, with its weight; it is given what the others came to on average."
       },
       "tilts": {
         "type": "array",
@@ -296,6 +300,7 @@
       "covered_weight",
       "uncovered",
       "without_a_sector",
+      "industries_fitted_on",
       "not_held",
       "beside",
       "warnings"

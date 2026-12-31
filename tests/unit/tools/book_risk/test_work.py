@@ -150,6 +150,8 @@ def test_a_books_risk_is_told_by_the_sectors_and_companies_that_carry_it() -> No
         ("Technology", pytest.approx(0.6), pytest.approx(b + c)),
         ("Energy", pytest.approx(0.3), pytest.approx(a)),
     ]
+    fitted = {"companies": len(book.listings), "both_lists": False}
+    assert said["industries_fitted_on"] == fitted
     assert (said["covered_weight"], said["uncovered"]) == (0.9, [{"name": "E Inc.", "weight": 0.1}])
     alone = replace(book, weights=np.array([1.0, 0.0, 0.0, 0.0]), uncovered={}, covered=1.0)
     one = answered(alone, nothing("no.prices"))
@@ -378,6 +380,22 @@ def test_a_fall_of_the_index_is_its_own_beside_a_list_of_another_exchange() -> N
     }
     assert (told["from"], told["to"]) == ("2026-03-04", "2026-03-06")
     assert told["index"] == pytest.approx(0.9 / 1.05 - 1.0)
+    assert told["path"] == {
+        "sessions": ["2026-03-04", "2026-03-05", "2026-03-06"],
+        "book": [0.0, None, 0.0],
+        "index": [None, 0.0, -0.25],
+    }, "each line on the days of its own exchange"
+
+    # its exchange has not opened since the high: the fall is told all the same, beside no book
+    shut = PriceHistory(days[:3], np.ones((3, 1)), index[:3], fund=fund)
+    (alone,) = work.past_falls(shut, np.ones(1), ["Away"])
+    assert (alone["from"], alone["to"], alone["book"]) == ("2026-03-05", "2026-03-06", None)
+    assert alone["index"] == pytest.approx(-0.25)
+    assert alone["path"] == {
+        "sessions": ["2026-03-05", "2026-03-06"],
+        "book": None,
+        "index": [0.0, -0.25],
+    }
 
 
 @pytest.mark.proves("tools.a_past_fall_is_told_with_todays_holdings")

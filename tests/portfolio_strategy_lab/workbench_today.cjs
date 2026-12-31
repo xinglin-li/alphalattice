@@ -236,8 +236,8 @@ run('workbench_today',async()=>{
   });
   await check('its price is drawn on every day it has one, from a day the index has one too, and alone where the index has none',async()=>{
     const drawn=async more=>{const r=opened({'/api/workbench/company':{...COMPANY,...more}});await r.show();return [r.part('Price'),/class="plot-line is-ours[^"]*" d="([^"]*)"/.exec(r.at())[1].split('L').length];};
-    const [waits,four]=await drawn({close:[100,102,104,103,null]});assert.ok(waits.includes('ADI +3.0%')&&waits.includes('S&P 500 0.0%'),waits);assert.equal(four,4);
-    const [gap,three]=await drawn({close:[null,102,104,103,null],index:{name:'S&P 500',close:[500,505,null,510,505]}});assert.ok(gap.includes('ADI +1.0%')&&gap.includes('S&P 500 +1.0%'),gap);assert.equal(three,3,'a day the index\'s exchange was closed on is still a day of its own');
+    const [waits,four]=await drawn({close:[100,102,104,103,null]});assert.ok(waits.includes('ADI +3.0%')&&waits.includes('S&P 500 +1.0%'),waits);assert.equal(four,4);
+    const [gap,three]=await drawn({close:[null,102,104,103,null],index:{name:'S&P 500',close:[500,505,null,510,505]}});assert.ok(gap.includes('ADI +1.0%')&&gap.includes('S&P 500 0.0%'),gap);assert.equal(three,3,'a day the index\'s exchange was closed on is still a day of its own');
     const {index,...lone}=COMPANY,[alone,five]=await drawn({...lone,index:undefined});assert.ok(alone.startsWith('+1.5% Return')&&alone.includes('ADI +1.5%')&&!alone.includes('S&P'),alone);assert.equal(five,5);
   });
   await check('a company let go says why it went, and a time whose prices are not in has its row and no bar',async()=>{
@@ -434,7 +434,9 @@ run('workbench_today',async()=>{
   });
   await check('a company\'s line runs to its own last day where the index\'s exchange was closed, and what it is ahead by says over which days',async()=>{
     const away={...COMPANY,index:{...COMPANY.index,close:[500,505,null,500,null]}},page=opened({'/api/workbench/company':away}),markup=await page.show(),shown=words(markup);
-    assert.ok(shown.includes('+3.0% '+reader().word('company_ahead_over',{index:'S&P 500',first:'2026-12-17',last:'2026-12-22'})),shown.slice(0,900));assert.ok(shown.includes('ADI +1.5%')&&shown.includes('S&P 500 0.0%'),shown.slice(0,900));
+    assert.ok(shown.includes('+3.0% '+reader().word('company_ahead_over',{index:'S&P 500',first:'2026-12-17',last:'2026-12-22',name:'ADI',own:'+3.0%',its:'0.0%'})),shown.slice(0,900));assert.ok(shown.includes('ADI +1.5%')&&shown.includes('S&P 500 0.0%'),shown.slice(0,900));
+    const further=opened({'/api/workbench/company':{...COMPANY,close:[100,102,104,103,null],index:{name:'S&P 500',days:['2026-12-17','2026-12-18','2026-12-20','2026-12-22','2026-12-23','2026-12-24'],close:[500,505,515,500,510,520]}}}),drawn=(at,kind)=>new RegExp(`class="plot-line is-${kind}[^"]*" d="([^"]*)"`).exec(at)[1].split('L').length,both=words(await further.show());
+    assert.deepEqual([drawn(further.at(),'ours'),drawn(further.at(),'index')],[4,6],'each on every day of its own exchange');assert.ok(both.includes('S&P 500 +4.0%')&&both.includes(reader().word('company_ahead_over',{index:'S&P 500',first:'2026-12-17',last:'2026-12-22',name:'ADI',own:'+3.0%',its:'0.0%'})),both.slice(0,900));
     assert.ok(words(await opened({'/api/workbench/company':COMPANY}).show()).includes(reader().word('company_ahead',{index:'S&P 500'})+' '),'the same last day needs no dates');
   });
   await check('a company the entry before could not buy has a row of its own kind with the reason, is held on neither day, and opens',async()=>{

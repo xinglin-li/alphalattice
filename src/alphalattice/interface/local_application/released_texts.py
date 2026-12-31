@@ -66,15 +66,10 @@ _THROUGH_UVX: Final = (
 
 def own_places() -> tuple[str, str, str]:
     """Where setup finds the command of the installation that runs it: in uv's folder of tools, and
-    beside its own Python; and uv's cache. A uvx run stands in that cache, wherever uv's settings
-    put it, and every uv leaves two marks at its root. An upgrade in place keeps the two; any other
-    place outside the cache is another installation, which the person may keep on purpose."""
+    beside its own Python; and uv's cache. An upgrade in place keeps the two; any other place
+    outside the cache is another installation, which the person may keep on purpose."""
     beside, values, here = own_launcher(), process_config().public, Path.cwd()
-    archive = beside.parent.parent.parent
-    marked = all((archive.parent / one).is_file() for one in ("CACHEDIR.TAG", ".gitignore"))
-    run_there = marked and re.fullmatch(r"archive-v\d+", archive.name) is not None
-    cache = archive.parent if run_there else uv_cache(values, here)
-    return str(tool_bin(values, here) / beside.name), str(beside), str(cache)
+    return str(tool_bin(values, here) / beside.name), str(beside), str(uv_cache(values, here))
 
 
 _ARCHIVE, _ENVIRONMENT = "uvsarchivefolder", "uvsenvironmentfolder"

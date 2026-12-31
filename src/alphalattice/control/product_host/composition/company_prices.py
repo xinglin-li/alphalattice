@@ -5,7 +5,7 @@ it. All of it is one read of the workspace's own prices, a column a listing."""
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Final
@@ -48,6 +48,9 @@ class ListPrices:
     closest: Mapping[int, tuple[int, ...]]
     """The holdings each one moved closest with, over the year to the session the last day was
     chosen on."""
+    index_days: tuple[date, ...] = ()
+    """Each day of the index's own exchange it has a close on, over the same time."""
+    index_close: Floats = field(default_factory=lambda: np.empty(0))
 
     def last(self, at: int) -> int | None:
         """The last row a company has a price on."""
@@ -158,8 +161,14 @@ def list_prices(
             came: Floats = worth_at_opens(own)
             _, rows, places = np.intersect1d(year, sessions, return_indices=True)
             worth[rows, at] = came[places]
-    index = close[:, -1]
-    return ListPrices(close[:, :-1], opened, index, since[:-1], traded[:-1], _closest(worth))
+    index, own_days, own_close = close[:, -1], (), np.empty(0)
+    if fund is not None and (own := found.get(fund)) is not None:
+        own_days = tuple(np.asarray(own.sessions, dtype="datetime64[D]").tolist())
+        own_close = own.total_return
+    closest = _closest(worth)
+    return ListPrices(
+        close[:, :-1], opened, index, since[:-1], traded[:-1], closest, own_days, own_close
+    )
 
 
 def _closest(worth: Floats) -> dict[int, tuple[int, ...]]:

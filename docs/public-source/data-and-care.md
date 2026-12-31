@@ -66,7 +66,7 @@ Use the workspace from one computer at a time. To continue on another computer, 
 
 ## How do I recover after an upgrade fails?
 
-Follow [Return to an earlier release](upgrading.md#return-to-an-earlier-release). It puts the computer's whole data folder back to its backup from before the upgrade, and sets the present one aside. A workspace backup is the one to use when moving an individual workspace.
+Start the same release again: an upgrade that was cut goes on from where it stopped, and what it had not moved stays as it was. If it refuses again, follow the step that the answer gives. The backup of the whole data folder from before the upgrade stays [where the upgrade put it](upgrading.md#return-to-an-earlier-release).
 
 <a id="storage"></a>
 

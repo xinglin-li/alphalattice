@@ -631,7 +631,12 @@ def explain(
             # A stop kept from before the code carried its counts keeps the registered words.
             template = catalog_words()["strategy_activation.book_too_short"]["en"]
         words = refusal_words(code)["detail"]
-        if template is not None and subject:
+        if template is not None and subject and base == "strategy_activation.another_runs":
+            line = ["alphalattice", "strategy", "deploy"]
+            words = template.replace(
+                " ".join([*line, "{subject}"]), join([*line, subject], shell())
+            )
+        elif template is not None and subject:
             for part in subject.split(":", max(0, template.count("{subject}") - 1)):
                 template = template.replace(
                     "{subject}", part.replace("..", " to ") or "its components", 1

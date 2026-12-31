@@ -15,8 +15,6 @@ The plugins of Claude Code and Codex start AlphaLattice through
 [uv](https://docs.astral.sh/uv/getting-started/installation/), a free installer. If you have none, install it
 first and open the app again. The line for a terminal brings uv by itself.
 
-Claude Code can show a missing-uv notice when you start a new session. If Codex shows `alphalattice: failed (0 tools)`, check `uv --version` in a terminal, install uv if it is missing, and reopen Codex.
-
 ## Claude Code
 
 Claude Code 2.1.275 or later. Send these three messages, one after another:
@@ -77,21 +75,27 @@ curl -LsSf https://alphalattice.dev/install.sh | sh
 
 The line installs [uv](https://docs.astral.sh/uv/) first if you have none, then AlphaLattice 0.3.3.1
 with Python 3.14. It asks nothing and needs no administrator. The first install downloads about
-230 MB of packages. It prints each step, and ends with the next command:
+270 MB on Windows, 260 MB on a Mac and 360 MB on Linux. Then:
 
-```text
-alphalattice serve
-```
+1. Open a new terminal, make a new, empty folder and go into it.
+2. Start AlphaLattice there:
 
-Open a new terminal, make a new empty folder, go into it and run that command there. It makes two
-folders beside each other: `alphalattice-workspace`, where your research goes, and
-`alphalattice-data`, its data. It opens the Workbench in your browser, says which workspace it
-serves, and prints a question to try in a second terminal. Ask your agent, or type your questions,
-in the same folder: a question that names no workspace goes to the one that stands there, and its
-answer says which.
+    ```text
+    alphalattice serve
+    ```
 
-On Windows its commands can be pasted into PowerShell, cmd or Git Bash; where a
-folder's name would be read differently in one of them, the answer says which terminal they are for.
+    It makes two folders: `alphalattice-workspace` for your research and `alphalattice-data` for its
+    data. It opens the Workbench, the page in your browser that shows both. Leave this terminal open.
+
+3. Open a second terminal in the same folder and ask your first question. `RKLB` is Rocket Lab's
+   symbol; put any other in its place:
+
+    ```text
+    alphalattice analyze look RKLB
+    ```
+
+    It reads the public prices of that name. The answer is written for programs: look for `sentence`,
+    which says in words how the price has done.
 
 **What your computer needs**
 
@@ -107,7 +111,7 @@ folder's name would be read differently in one of them, the answer says which te
 | You see | Do this |
 | --- | --- |
 | `uv` is not found | Run the line again. It installs uv first. If it still is not found, install uv and open a new terminal |
-| The session has no AlphaLattice tool | Install uv if `uv --version` is not found, then open the app again and start a new session in the same folder |
+| The session has no AlphaLattice tool, or Codex shows `alphalattice: failed (0 tools)` | Run `uv --version` in a terminal. If it is not found, install uv. Then open the app again and start a new session in the same folder |
 | Something is missing, or it stopped | Tell your agent: "check my AlphaLattice installation". It finds what is missing and tells you the next step |
 | Another AlphaLattice is already running in this folder | Stop it with Ctrl+C in its terminal, then run `alphalattice serve` again |
 
@@ -139,11 +143,5 @@ Windows          %LOCALAPPDATA%\AlphaLatticeCache
 macOS, Linux     ~/.cache/alphalattice
 ```
 
-**Where an earlier version noted the place of its model; it may be absent**
-
-```text
-Windows          %USERPROFILE%\.alphalattice
-macOS, Linux     ~/.alphalattice
-```
-
-If you set a data folder or a backup folder of your own in the environment, delete that one too.
+If you once used an earlier version, delete the folder `.alphalattice` in your home folder too. If you set a data
+folder or a backup folder of your own in the environment, delete that one as well.
