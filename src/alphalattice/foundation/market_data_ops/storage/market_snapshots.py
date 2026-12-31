@@ -379,13 +379,14 @@ def write_selection_index(
                     raise ValueError("market_data_ops.catalog_selection_unavailable")
                 connection.execute("DROP TABLE frozen_selection.universe_manifest_selection")
             live_columns = {
-                table: column
-                for table, column in (
-                    ("market_profile", "input_revision"),
-                    ("market_delta", "row_key"),
-                    (ANCHOR, INDEX_REVISION),
+                table: ", ".join(held)
+                for table, columns in (
+                    ("market_profile", ("input_revision", "told_through")),
+                    ("market_delta", ("row_key",)),
+                    (ANCHOR, (INDEX_REVISION,)),
                 )
-                if column in dict(table_columns(connection, table))
+                for has in (dict(table_columns(connection, table)),)
+                if (held := [column for column in columns if column in has])
             }
             for table in ("bar_revision", "corporate_action_revision"):
                 if "reapplied_seq" in dict(table_columns(connection, table)) and not storage.first(

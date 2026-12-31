@@ -449,6 +449,7 @@ MARKET_DELTA: Final = (
     """,
     "ALTER TABLE market_delta ADD COLUMN IF NOT EXISTS row_key VARCHAR",
     "ALTER TABLE market_profile ADD COLUMN IF NOT EXISTS input_revision VARCHAR",
+    "ALTER TABLE market_profile ADD COLUMN IF NOT EXISTS told_through BIGINT",
     "ALTER TABLE bar_revision ADD COLUMN IF NOT EXISTS reapplied_seq BIGINT",
     "ALTER TABLE corporate_action_revision ADD COLUMN IF NOT EXISTS reapplied_seq BIGINT",
 )

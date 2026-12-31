@@ -41,14 +41,14 @@ AlphaLattice 不向开发者发送任何内容。工作区、行情、研究记�
 
 <a id="native-export-and-readings"></a>
 
-## 智能体应用会看到什么？ {#what-does-my-agent-app-see}
+## 别人能看到我的持仓和研究数据吗？ {#what-does-my-agent-app-see}
 
-智能体应用可将提问及为回答而读取的资料发送给其模型。资料可能包含智能体读取的持仓，传输适用该应用的隐私条款。应用也可自行搜索网页。AlphaLattice 的联网设置控制本产品访问数据源的行为。如需控制应用发送的内容，请在该应用中设置。
+可访问工作区文件的人可以查看你的持仓。智能体应用可将你的提问、工具输出及为回答而读取的研究资料发送给其模型，其中可能包括持仓。传输适用该应用的隐私条款。应用也可自行搜索网页。AlphaLattice 的联网设置控制本产品访问数据源的行为。如需控制应用发送的内容，请在该应用中设置。
 
 <a id="what-is-kept-of-your-agents-usage"></a>
 <a id="separate-launch-counter"></a>
 
-## 本机保留哪些内容，保留多久？ {#what-stays-here-and-for-how-long}
+## 会记录我用了什么功能、问了什么问题吗？ {#what-stays-here-and-for-how-long}
 
 AlphaLattice 的原生会话用量读取从不读取或存储会话提示词或工具文本。工作区保留数值型用量、时间和归属信息。关闭读取后，此前的用量与活动记录仍可查看。具体字段及设置见[会话用量与独立启动计数器](../../reference/telemetry-configuration.md#native-export-and-readings)。
 

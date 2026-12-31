@@ -1,0 +1,34 @@
+{
+ "schema": "identity-successors",
+ "version": 1,
+ "moves": [
+  {
+   "role": "product_host.conditional_decision_advancement",
+   "predecessor": "blake3:3c3ce8f627e7e9b93ec04817fe011936ae2aafd0139e3354560bf09b1cb53998",
+   "successor": "blake3:6304962e475ae3139ba08338eca7653f68df9ee380fa9bd48931dc02a5be610a",
+   "change": "Read a correction by its moment, whichever update let it go",
+   "reason": "The clean development replay found every record and listing family equal. Only the text of the market store's source moved."
+  },
+  {
+   "role": "product_host.research_feature_source_projection",
+   "predecessor": "blake3:43546afd233cf500ef1554f4e4078a0bb3db43830d4ec4536e122e00e669dba7",
+   "successor": "blake3:158b18005edc1c6a51de26ee4ac9c699f5e3e8fcd016ac7a2b8f47bd9a8f191e",
+   "change": "Read a correction by its moment, whichever update let it go",
+   "reason": "The clean development replay found every record and listing family equal. Only the text of the market store's source moved."
+  },
+  {
+   "role": "product_host.strategy_calibration",
+   "predecessor": "blake3:5239eb12e205a86fadce99649506a238e90fd2881f037dc2a9bbba4cb55a2629",
+   "successor": "blake3:be41c22e34fbf5e0f7afb7c48634e8e15af2677dc13fad08b263884743dc55a9",
+   "change": "Read a correction by its moment, whichever update let it go",
+   "reason": "The clean development replay found every record and listing family equal. Only the text of the market store's source moved."
+  },
+  {
+   "role": "product_host.strategy_scoring",
+   "predecessor": "blake3:0e6ebbe24295b1d58d540d94fac3a4e92b6990e424e6d2a56c50d4ba46c9c21a",
+   "successor": "blake3:9c9e1328fbc7f3ffa906e10f4050b6a0b191114ab70866522af9b0252f2abeae",
+   "change": "Read a correction by its moment, whichever update let it go",
+   "reason": "The clean development replay found every record and listing family equal. Only the text of the market store's source moved."
+  }
+ ]
+}

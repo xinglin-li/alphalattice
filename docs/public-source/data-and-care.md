@@ -13,11 +13,11 @@ The cache can be rebuilt. To find your existing backups, open **Storage**, go to
 <a id="prepare"></a>
 <a id="updates-and-data-issues"></a>
 
-## How current is my data?
+## How do I refresh price data to today's close? {#how-current-is-my-data}
+
+To refresh price data to today's close, start a [daily update](../site/prose/en/positions/daily-update.md) after your source publishes closing prices. [Privacy](privacy.md#workspace-network-and-consent) explains access to data sources.
 
 In the Workbench, open **Data** to see the last trading day covered, how much of the list is covered, and which companies were left out. The daily data checks show problems in the latest update or the update you select.
-
-To refresh price data to today's close, start a [daily update](../site/prose/en/positions/daily-update.md) after the data source publishes today's closing prices. [Privacy](privacy.md#workspace-network-and-consent) explains access to data sources.
 
 <a id="repair"></a>
 

@@ -36,7 +36,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing, contextmanager, nullcontext
 from dataclasses import asdict
 from datetime import UTC, date, datetime, timedelta
-from functools import cache, partial, wraps
+from functools import partial, wraps
 from importlib import import_module
 from itertools import groupby
 from pathlib import Path
@@ -1373,12 +1373,11 @@ def _bind_log_tables(connection: Any, database: Path) -> None:
     over both the workspace's own pending writes."""
     if database.name != "market-data.duckdb":
         return
-    owner = cache(partial(_universe_home, connection))
 
     def bind() -> None:
         if not _manifest_indexed(connection):
             return
-        home = owner()
+        home = _universe_home(connection)
         if home is None:
             raise ValueError("market_data_ops.catalog_selection_unavailable")
         with _log_connection() as log:
@@ -1398,7 +1397,7 @@ def _bind_log_tables(connection: Any, database: Path) -> None:
 
     # The membership name also contains this stem, so one binding makes both relations.
     connection.bind_on_use({"universe_manifest": bind}, before_transaction=False)
-    corrections.bind(connection, database, owner)
+    corrections.bind(connection, database, _universe_home)
 
 
 bind_each_connection(_bind_log_tables)
@@ -1581,7 +1580,8 @@ def publish_pending(database: Path, workspace_id: str) -> dict[str, Any] | None:
     log has not published is published whole from the read-only connection, journal left. One
     holding bodies with no published selection (`_bodies_unselected`) is published whole from a
     writable connection, its version index installed if missing: its selection then references
-    every body and the copies leave the file, in the transaction that places them. None with no
+    every body and the copies leave the file, in the transaction that places them. Corrections
+    the log holds leave a published one here too, with nothing to publish. None with no
     Host history, no market database or nothing to publish."""
     if history.store() is None or not database.is_file():
         return None
@@ -1598,9 +1598,12 @@ def publish_pending(database: Path, workspace_id: str) -> dict[str, Any] | None:
         if not moving and not (
             held and storage.first(connection.execute(f"SELECT 1 FROM {JOURNAL} LIMIT 1"))
         ):
-            if published(workspace_id, dataset_of(database)):
+            if not published(workspace_id, dataset := dataset_of(database)):
+                return publish(database, connection, workspace_id, whole=True, emptying=False)
+            if dataset != DATASET or (
+                corrections.marked(connection) and not corrections.waiting(connection, database)
+            ):
                 return None
-            return publish(database, connection, workspace_id, whole=True, emptying=False)
     with closing(open_workspace_database(database, read_only=False)) as connection:
         if moving and not market_snapshots.enabled(connection):
             market_snapshots.install(connection)
@@ -1699,8 +1702,12 @@ def publish(
         if JOURNAL in held
         else None
     )
+    if emptying and dataset == DATASET:
+        corrections.mark(connection)
     whole = whole or not published(workspace_id, dataset)
     if through is None and not whole:
+        if emptying and dataset == DATASET:
+            corrections.let_go(port.log, connection, database, workspace_id)
         return None
     snapshots = emptying and market_snapshots.VERSIONS in held
     # A writable whole publish selects every row, so every body it references leaves the file.

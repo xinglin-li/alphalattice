@@ -41,14 +41,14 @@ Prices come from Yahoo Finance. During a Yahoo outage, only a US share's symbol 
 
 <a id="native-export-and-readings"></a>
 
-## What does my agent app see?
+## Who can see my portfolio and research data? {#what-does-my-agent-app-see}
 
-The app's model can receive your questions and any materials the agent reads to answer them, including positions if it reads them. The app's privacy terms govern that transfer. The app may also search the web on its own. AlphaLattice's workspace switch governs AlphaLattice's data access. Use the app's own controls to manage what it sends.
+Your portfolio is visible to anyone with access to the workspace files. Your agent app can send the questions you ask, tool outputs and any research data it reads, including your portfolio, to its model. The app's privacy terms govern that transfer. The app may also search the web on its own. AlphaLattice's workspace switch governs AlphaLattice's data access. Use the app's own controls to manage what it sends.
 
 <a id="what-is-kept-of-your-agents-usage"></a>
 <a id="separate-launch-counter"></a>
 
-## What stays here, and for how long?
+## Does AlphaLattice record what I ask or what I use? {#what-stays-here-and-for-how-long}
 
 AlphaLattice's native session-usage reading never reads or stores session prompts or tool text. It keeps numerical usage, times and attribution in the workspace. Earlier readings and activity records remain when you turn reading off. See [usage and the separate launch counter](verification/telemetry-configuration.md#native-export-and-readings) for the fields and controls.
 

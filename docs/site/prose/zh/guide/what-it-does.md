@@ -86,7 +86,9 @@ description: AlphaLattice 能做什么，做到什么程度。
 - 超过 20 MB 的公告不会读取，报告会写明是哪家公司。
 - 只支持中文和英文。见[使用哪种语言](#languages)。
 
-## 支持的应用和系统 {#apps}
+## Linux、Mac 和 Windows 都能用吗？ {#apps}
+
+AlphaLattice 支持 Linux、Mac 和 Windows。已测试 Linux 和 macOS 的安装及离线首次运行。Mac 需要 Apple 芯片和 macOS 14 或更新版本，Intel 芯片的 Mac 无法安装。AlphaLattice 免费，模型费用由智能体应用按你的账号收取。
 
 | 应用 | 验证程度 |
 | --- | --- |
@@ -94,8 +96,6 @@ description: AlphaLattice 能做什么，做到什么程度。
 | Orca | 用真实模型测试过一次 |
 | DeepSeek Harness、OpenCode | 用脚本代替模型测试 |
 | VS Code、Cursor | 可以配置，尚未完整测试 |
-
-支持 Windows。macOS 和 Linux 已测试安装和离线的首次运行。Mac 需要 Apple 芯片和 macOS 14 或更新版本，Intel 芯片的 Mac 无法安装。AlphaLattice 免费，模型费用由智能体应用按你的账号收取。
 
 在 DeepSeek Harness 中，设置程序无法接入 AlphaLattice 的工具，智能体通过命令完成工作。见[智能体应用](https://alphalattice.dev/docs/zh/guide/handbook/agent-apps.md#what-we-saw-in-each-app)。
 

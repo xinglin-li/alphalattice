@@ -14,11 +14,11 @@
 
 <a id="updates-and-data-issues"></a>
 
-## 数据更新到了哪一天？ {#how-current-is-my-data}
+## 怎样把行情更新到当日收盘？ {#how-current-is-my-data}
+
+如需把行情更新到当日收盘，请在数据源发布收盘价后运行[每日更新](../../positions/daily-update.md)。联网条件见[隐私](privacy.md#workspace-network-and-consent)。
 
 在工作台打开**数据**，可查看数据覆盖的最后一个交易日、名单的覆盖情况，以及哪些公司未纳入本次更新。每日数据检查会列出最近一次更新或所选更新中的问题。
-
-如需更新至当日收盘行情，请在数据源发布收盘价后运行[每日更新](../../positions/daily-update.md)。有关联网条件，请参阅[隐私](privacy.md#workspace-network-and-consent)。
 
 <a id="repair"></a>
 

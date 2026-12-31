@@ -274,6 +274,10 @@ def _attached_connection(path: Path, *, read_only: bool) -> duckdb.DuckDBPyConne
     return instance.cursor()
 
 
+type Bring = Callable[[duckdb.DuckDBPyConnection, object], object]
+"""What makes a relation what a statement's snapshot holds (`WorkspaceConnection.bring_on_use`)."""
+
+
 class WorkspaceConnection:
     """One connection handed out by this owner.
 
@@ -313,8 +317,12 @@ class WorkspaceConnection:
     __slots__ = (
         "__weakref__",
         "_at_close",
+        "_before",
+        "_brings",
+        "_brought",
         "_closed",
         "_ddl",
+        "_fresh",
         "_guarded",
         "_instance",
         "_on_use",
@@ -325,7 +333,9 @@ class WorkspaceConnection:
         "_pinned",
         "_raw",
         "_root",
+        "_short",
         "_since",
+        "_still",
         "_task_relations",
         "_task_resource",
         "_temporary",
@@ -389,6 +399,14 @@ class WorkspaceConnection:
         # What runs before the first statement that names its relation (`bind_on_use`).
         self._on_use: dict[str, tuple[Callable[[], None], bool]] = {}
         self._transaction_binds: dict[str, tuple[Callable[[], None], bool]] = {}
+        # What runs in the snapshot of each statement that uses its relation (`bring_on_use`),
+        # what each last brought, and those of them the open transaction may still undo.
+        self._brings: dict[str, Bring] = {}
+        self._before: Callable[[], None] | None = None
+        self._brought: dict[str, object] = {}
+        self._fresh: set[str] = set()
+        self._still: set[str] = set()  # those a pinned snapshot has brought, which it cannot move
+        self._short = False  # a writer's one read has a transaction of its own open (`_call`)
         if guarded:
             self._raw.execute("BEGIN TRANSACTION READ ONLY")
 
@@ -397,13 +415,20 @@ class WorkspaceConnection:
     def _end_transaction(self) -> None:
         # COMMIT ends a read-only transaction whether it is live or aborted,
         # keeps the session's registered views and temporary tables, and is
-        # refused only when no transaction is open.
+        # refused only when no transaction is open. An aborted one's undoes what was
+        # brought in it, and does not say so.
         self._raw.complete()
+        if self._fresh:
+            try:
+                self._raw.execute("SELECT 1").complete()
+            except duckdb.TransactionException:
+                self._undone()
+            self._fresh.clear()
         with suppress(duckdb.TransactionException):
             self._raw.execute("COMMIT")
 
     def _arm(self) -> None:
-        if not self._guarded or self._pinned:
+        if not (self._guarded or self._short) or self._pinned:
             return
         self._end_transaction()
         self._raw.execute("BEGIN TRANSACTION READ ONLY")
@@ -469,9 +494,60 @@ class WorkspaceConnection:
         else:
             self._on_use.clear()
             self._transaction_binds.clear()
+            self._brings.clear()
+            self._before = None
+
+    def bring_on_use(
+        self, brings: Mapping[str, Bring], *, before: Callable[[], None] | None = None
+    ) -> None:
+        """Before each statement that uses an unqualified name stem, in the snapshot that statement
+        reads, make the relation of that name what the snapshot holds. A bring is given the engine's
+        own connection and what it answered last, None at first; it answers what now stands.
+        `before` runs as each snapshot they may read is about to begin: what it reads elsewhere is
+        never later than the snapshot."""
+        self._brings.update(brings)
+        self._before = before or self._before
+
+    def _begins(self) -> None:
+        """A snapshot is about to begin on this handle, unless it has one open."""
+        if self._before is not None and not self._pinned and not self.in_transaction():
+            self._before()
+
+    def _brought_by(self, args: tuple[Any, ...], kwargs: dict[str, Any]) -> list[str]:
+        """The relations a statement uses that are to be brought to its snapshot first."""
+        texts = _texts(args, kwargs) if self._brings.keys() - self._still else []
+        return [
+            name
+            for name in self._brings
+            if name not in self._still and any(_uses_local_relation(name, text) for text in texts)
+        ]
+
+    def _bring(self, names: Iterable[str]) -> None:
+        for name in names:
+            stood = self._brought.get(name)
+            if (stands := self._brings[name](self._raw, stood)) != stood:
+                self._brought[name] = stands
+                self._fresh.add(name)
+                self._own_names.add(name)
+                self._own_answers.clear()
+            if self._pinned:
+                self._still.add(name)
+
+    def _end_short(self) -> None:
+        """End the transaction a writer's one read had to itself, before anything else runs."""
+        if self._short:
+            self._short = False
+            self._end_transaction()
+
+    def _undone(self) -> None:
+        """What the ended transaction brought may be gone, of which the engine says nothing."""
+        for name in self._fresh:
+            self._brought.pop(name, None)
+        self._fresh.clear()
 
     def _finish_binds(self) -> None:
         # A rollback can discard a relation bound after BEGIN, and a temporary object made there.
+        self._undone()
         self._own_answers.clear()
         self._on_use.update(self._transaction_binds)
         self._transaction_binds.clear()
@@ -483,18 +559,7 @@ class WorkspaceConnection:
         names: Iterable[str] = self._on_use
         texts: list[str] = []
         if not now:
-            texts = [
-                text.lower()
-                for value in (*args, *kwargs.values())
-                for text in (
-                    value
-                    if isinstance(value, str)
-                    else value.query
-                    if isinstance(value, duckdb.Statement)
-                    else "",
-                )
-                if text
-            ]
+            texts = _texts(args, kwargs)
             now = any(_BEGINS.search(text) for text in texts)
             if not now:
                 names = [
@@ -677,6 +742,7 @@ class WorkspaceConnection:
         autocommit each statement runs in a transaction of its own and two reads of the id
         differ; an open transaction answers both with its own, and an aborted one refuses them.
         """
+        self._end_short()
         if self._guarded or not self._transacted:
             return False
         self._raw.complete()
@@ -708,8 +774,10 @@ class WorkspaceConnection:
     def snapshot(self, *, bind_relations: bool = True) -> Iterator[WorkspaceConnection]:
         """Read several statements from one consistent snapshot."""
         self._check_owner()
+        self._end_short()
         if bind_relations:
             self._bind_used((), {}, now=True)
+        self._begins()
         if self._guarded:
             self._arm()
             self._pinned = True
@@ -718,6 +786,7 @@ class WorkspaceConnection:
                 yield self
             finally:
                 self._pinned = False
+                self._still.clear()
                 self._began(False)
                 self._arm()
                 self._finish_binds()
@@ -742,6 +811,8 @@ class WorkspaceConnection:
         if self._task_relations is not None:
             args = tuple(storage.raw_relation(value) for value in args)
             kwargs = {name: storage.raw_relation(value) for name, value in kwargs.items()}
+        if name not in _RESULT_METHODS:
+            self._end_short()
         self._bind_used(args, kwargs, now=name == "begin")
         attribute = getattr(self._raw, name)
         if not self._guarded and name in {"install_extension", "load_extension"}:
@@ -771,6 +842,9 @@ class WorkspaceConnection:
             named = args[0] if args else kwargs.get("view_name")
             self._own_names.add(_bare(named) if isinstance(named, str) else None)
             self._own_answers.clear()
+        used = [] if name in _RESULT_METHODS else self._brought_by(args, kwargs)
+        if used or duckdb.StatementType.TRANSACTION in kinds:
+            self._begins()
         if self._guarded:
             refused = _REFUSED_METHODS.get(name)
             if refused is not None:
@@ -779,6 +853,12 @@ class WorkspaceConnection:
                 )
             if name in _SQL_DOORS or name in _STATEMENT_DOORS:
                 self._arm()
+        reads = not self._guarded and kinds == {duckdb.StatementType.SELECT}
+        if used and reads and not self.in_transaction():
+            # What is brought and what is read are of one snapshot, as a guarded reader's are.
+            self._short = True
+            self._arm()
+        self._bring(used)
         try:
             with interruptible(self._raw.interrupt):
                 result = attribute(*args, **kwargs)
@@ -790,6 +870,7 @@ class WorkspaceConnection:
                 self._recover()
                 raise
             self._arm()
+            self._bring(used)
             with interruptible(self._raw.interrupt):
                 result = attribute(*args, **kwargs)
         except duckdb.Error:
@@ -855,6 +936,7 @@ class WorkspaceConnection:
         # A refused write or a conversion error aborts the read-only
         # transaction; on a read-only instance the next statement would
         # simply run, so the guarded handle re-arms a clean one.
+        self._end_short()
         if self._guarded and not self._pinned:
             self._arm()
 
@@ -1067,6 +1149,22 @@ class WorkspaceConnection:
 
 _BEGINS = re.compile(r"\b(?:begin|start\s+transaction)\b")
 """A statement text that opens a transaction (`bind_on_use`)."""
+
+
+def _texts(args: tuple[Any, ...], kwargs: dict[str, Any]) -> list[str]:
+    """The texts among a statement's arguments, in lower case."""
+    return [
+        text.lower()
+        for value in (*args, *kwargs.values())
+        for text in (
+            value
+            if isinstance(value, str)
+            else value.query
+            if isinstance(value, duckdb.Statement)
+            else "",
+        )
+        if text
+    ]
 
 
 def _uses_local_relation(name: str, sql: str) -> bool:

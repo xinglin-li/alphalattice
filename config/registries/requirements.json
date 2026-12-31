@@ -7503,6 +7503,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "market_data_ops.a_correction_is_read_wherever_it_stands": {
+      "description": "If a correction the log was told while someone read were missed by that reader, a decision or a backup would lack it for good.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "lower_layer": "The workspace's DuckDB transactions and the log's decide what a read between them sees, which no unit seam observes.",
+      "seconds": 30
+    },
     "market_data_ops.a_failed_company_is_tried_within_its_attempts": {
       "description": "If a company whose source failed were asked past its attempts, or twice for one wait, a source that is down would be asked for it without end.",
       "owner": "alphalattice.foundation.market_data_ops",

@@ -86,7 +86,9 @@ Each workspace belongs to one person on one computer. There is no shared account
 - A filing larger than 20 MB is not read, and the report names the company.
 - It writes in English and Chinese only. See [which language it writes in](#languages).
 
-## Apps and systems {#apps}
+## Does it work on Linux, Mac and Windows? {#apps}
+
+Yes. Installation and the first offline run have been tested on Linux and macOS. Windows is supported. A Mac needs Apple silicon and macOS 14 or later; AlphaLattice does not install on an Intel Mac. AlphaLattice is free. Your agent app charges for its model under your own account.
 
 | App | Tested |
 | --- | --- |
@@ -94,8 +96,6 @@ Each workspace belongs to one person on one computer. There is no shared account
 | Orca | Once with a real model |
 | DeepSeek Harness, OpenCode | With a script in the model's place |
 | VS Code, Cursor | Can be set up; not tested whole |
-
-Windows is supported. On macOS and Linux, installation and an offline first run are tested. A Mac needs Apple silicon and macOS 14 or later; AlphaLattice does not install on an Intel Mac. AlphaLattice is free. Your agent app charges for its model under your own account.
 
 In DeepSeek Harness your agent works by commands, since setup cannot list AlphaLattice's tools there. See [Agent apps](https://alphalattice.dev/docs/guide/handbook/agent-apps.md#what-we-saw-in-each-app).
 

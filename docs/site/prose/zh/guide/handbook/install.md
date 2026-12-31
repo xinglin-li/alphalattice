@@ -30,9 +30,9 @@ Rocket Lab 今年的表现怎么样？
 
 如第二条消息返回一条终端命令，请先在此文件夹中打开终端运行该命令，再提问。
 
-## Codex {#codex}
+## 如何在 Codex 中安装？与 Claude Code 的步骤相同吗？ {#codex}
 
-在终端中运行以下两条命令，也可由 Codex 代为运行：
+Codex 有自己的插件，安装步骤与 Claude Code 不同。请在终端运行以下两条命令，也可以让 Codex 代为运行：
 
 ```text
 codex plugin marketplace add xinglin-li/alphalattice
