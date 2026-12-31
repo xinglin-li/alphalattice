@@ -59,6 +59,22 @@ directly, so you can run it before enabling or approving the plugin. A
 `FAILED` answer gives the first failure in `failed.check`, `failed.code`,
 `failed.what` and `failed.change`. Make the change and verify again.
 
+## Tune a model on its training days
+
+`alphalattice model new NAME --like tuned-ranker` writes a ridge ranker that tunes with
+scikit-learn's `RandomizedSearchCV`. `day.folds(n)` gives row indices for expanding training and
+validation blocks of whole sessions. A label ends at the open `ahead + 1` sessions after its row.
+Its last price must precede the training or validation boundary. The starter uses three folds,
+one thread and a fixed seed.
+
+The search uses data from before the first judged session. Judged refits use the same
+`day.fixed_settings` and report when those settings were chosen. Each scheduled live fit can
+search again. The fit keeps up to 4 KB describing the settings it tried, the chosen and first
+settings' validation scores, and up to three alternatives from the starter. The judge counts one
+try for the file. Read the saved reports with `model show --trial ID` or
+`strategy show --trial ID`. If the search reaches its time or memory limit, lower `n_iter`
+(`TRIES` in the starter).
+
 ## The custom-factor slot
 
 Research refers to this factor with `formula_ref` set to

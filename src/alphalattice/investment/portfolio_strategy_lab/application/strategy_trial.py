@@ -309,6 +309,7 @@ def judge_try(
             *(workspace, catalog, strategy, days, folder, kept.known_us, lived),
             across=by_the_whole(trial),
             tables=tables,
+            held_from=days[0] if days else None,
         )
         missed = {}
         if tables is not None:
@@ -780,7 +781,12 @@ def learns_on(file: AuthoredFile, before: Learned | None = None) -> dict[str, An
     """What the fits of a file that learns follow from besides its days; nothing for another."""
     if file.learns is None:
         return {}
-    return {"runtime": runtime(), "learned": None if before is None else before.fit.document()}
+    rule = {"tuning_rule": 1} if file.learns.uses_folds else {}
+    return {
+        "runtime": runtime(),
+        "learned": None if before is None else before.fit.document(),
+        **rule,
+    }
 
 
 def learning_of(
@@ -795,10 +801,12 @@ def learning_of(
     *,
     across: bool = False,
     tables: TableDays | None = None,
+    held_from: date | None = None,
 ) -> Learning | None:
     """When a file's fits are due in a run and what they learn from; None for one that does not
     learn. A fit is due on the first of `days`, which an earlier run has made when it says so. It
-    learns from the list the file names, ranked `across` all of it or inside its industries."""
+    learns from the list the file names, ranked `across` all of it or inside its industries.
+    For a judged run, `held_from` is the first fit and the one that chooses the settings."""
     learns = file.learns
     if learns is None:
         return None
@@ -814,7 +822,7 @@ def learning_of(
         )
         return read if tables is None else ((tables.on(day), of) for day, of in read)
 
-    return Learning(due, past, before)
+    return Learning(due, past, before, held_from if learns.uses_folds else None)
 
 
 def judged_days(sessions: Sequence[date], ours: BookPath, held: BookPath) -> dict[str, list[Any]]:

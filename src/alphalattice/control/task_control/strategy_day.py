@@ -30,6 +30,41 @@ type BoolArray = npt.NDArray[np.bool_]
 
 FEWEST: Final = 5
 """The fewest names a sector has for one to be measured against it, as for every factor."""
+TUNING_BYTES: Final = 4096
+"""The most a fit's settings and validation results may take beside its model."""
+
+
+def label_end(row: int, ahead: int) -> int:
+    """The last open used in a row's return, starting at the next session's open."""
+    return row + ahead + 1
+
+
+def checked_tuning(report: Any) -> dict[str, Any]:
+    """Read the recorded search results without opening the fit's model."""
+    fields = {"tried", "chosen", "score", "first", "first_score", "nearby"}
+    if (
+        not isinstance(report, dict)
+        or report.keys() != fields
+        or type(report["tried"]) is not int
+        or report["tried"] < 1
+        or not isinstance(report["chosen"], dict)
+        or not isinstance(report["first"], dict)
+        or type(report["score"]) not in (float, int)
+        or type(report["first_score"]) not in (float, int)
+        or not isinstance(report["nearby"], list)
+        or any(
+            not isinstance(one, dict)
+            or one.keys() != {"settings", "score"}
+            or not isinstance(one["settings"], dict)
+            or type(one["score"]) not in (float, int)
+            for one in report["nearby"]
+        )
+    ):
+        raise ValueError("past_days.tuning_invalid: give settings and their validation scores")
+    encoded = json.dumps(report, allow_nan=False)
+    if len(encoded.encode()) > TUNING_BYTES:
+        raise ValueError("past_days.tuning_too_large: its report may hold at most 4 KB")
+    return report
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -253,10 +288,53 @@ class FitDay(Day):
         """Build the day, and keep where its past days are."""
         super().__init__(header, block)
         self._past = header["past"]
+        self.fixed_settings: dict[str, Any] | None = self._past.get("fixed_settings")
+        self._session_codes: npt.NDArray[Any] | None = None
+        self.tuning: dict[str, Any] | None = None
 
     def gives(self) -> str:
         """What a file finds on the day of a fit."""
-        return f"{super().gives()}, learn"
+        return f"{super().gives()}, learn, folds, report_tuning"
+
+    def folds(self, n: int = 3) -> tuple[tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]], ...]:
+        """Return expanding train and later validation indices for the rows of `learn`.
+
+        Split by whole sessions, with the file's label horizon purged before each validation
+        block. Empty sessions still count toward that gap.
+        """
+        if type(n) is not int or n < 1:
+            raise ValueError("past_days.folds_invalid: n must be a positive integer")
+        if self.fixed_settings is not None:
+            raise ValueError("past_days.tuning_invalid: use the settings chosen before judgement")
+        past = self._past
+        total, ahead, rows = len(past["sessions"]), past["ahead"], past["rows"]
+        label_span = label_end(0, ahead)
+        needed = (n + 1) * (label_span + 1)
+        if total < needed:
+            raise ValueError(
+                f"past_days.folds_too_few: folds({n}) needs {needed} sessions, has {total}"
+            )
+        width = total // (n + 1)
+        if self._session_codes is None:
+            self.learn(sessions=past["sessions_asked"])
+        codes = self._session_codes
+        assert codes is not None
+        indices = np.arange(rows, dtype=np.intp)
+        folds: list[tuple[npt.NDArray[np.intp], npt.NDArray[np.intp]]] = []
+        for start in range(total - width * n, total, width):
+            train_end, test_start, test_end = codes.searchsorted(
+                [start - label_span, start, start + width - label_span]
+            )
+            if not train_end or test_start == test_end:
+                raise ValueError(f"past_days.folds_empty: fold {len(folds) + 1} has no usable rows")
+            folds.append((indices[:train_end], indices[test_start:test_end]))
+        return tuple(folds)
+
+    def report_tuning(self, report: dict[str, Any]) -> None:
+        """Keep what this fit tried and chose beside its bytes, using only training folds."""
+        if self.fixed_settings is not None:
+            raise ValueError("past_days.tuning_invalid: this refit uses the first search's report")
+        self.tuning = checked_tuning(report)
 
     def learn(self, *, sessions: int, ahead: int | None = None) -> tuple[pd.DataFrame, pd.Series]:
         """The past days: their ranks, a row for each name on each day and a column for each
@@ -285,6 +363,7 @@ class FitDay(Day):
             codes=[days, names],
             names=["date", "name"],
         )
+        self._session_codes = index.codes[0]
         table = pd.DataFrame(ranks, index=index, columns=factors, copy=False)
         return table, pd.Series(followed, index=index, name="followed")
 

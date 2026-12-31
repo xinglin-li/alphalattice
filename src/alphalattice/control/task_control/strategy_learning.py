@@ -22,7 +22,7 @@ from typing import Any, Final, NamedTuple
 import numpy as np
 import numpy.typing as npt
 
-from alphalattice.control.task_control.strategy_day import FloatArray
+from alphalattice.control.task_control.strategy_day import FloatArray, label_end
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
 from alphalattice.kernel.identity import canonical_json, integrity_blake3, tagged_blake3
 
@@ -50,11 +50,21 @@ class Learns:
     """How many past days a fit learns from."""
     ahead: int
     """The return that followed a day runs from the next open over this many sessions."""
+    uses_folds: bool = False
+    """The file searches over forward training folds."""
+
+    def training_end(self, fit: int) -> int:
+        """The first feature session whose label would be too late for this fit.
+
+        A search uses labels ending strictly before the fit session. A fit without folds can
+        still use that morning's known open.
+        """
+        return fit + int(not self.uses_folds) - label_end(0, self.ahead)
 
     @property
     def needed(self) -> int:
         """How many sessions lie before the first day a fit can be made on."""
-        return self.sessions + self.ahead
+        return self.sessions - self.training_end(0)
 
 
 class PastBlock(NamedTuple):

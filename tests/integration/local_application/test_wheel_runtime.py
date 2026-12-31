@@ -35,7 +35,7 @@ from markdown_it import MarkdownIt
 from scripts.release import install_smoke, release_boot, wheel_build, wheel_smoke
 from scripts.release.wheel_build import resource_files, runtime_requirements
 
-from alphalattice.capabilities.domain_contracts import project_layout, spawn
+from alphalattice.capabilities.domain_contracts import project_layout, runtime_resources, spawn
 from alphalattice.capabilities.domain_contracts.waits import WaitTimeout
 from alphalattice.control.product_host import serving as web_launcher
 from alphalattice.control.product_host.composition import (
@@ -1181,7 +1181,7 @@ print(json.dumps({
         "alphalattice-mcp": "alphalattice.control.product_host.composition.mcp_entry:main",
     }
     assert project["build-system"] == {
-        "requires": ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.11"],
+        "requires": ["setuptools==84.2.1", "psutil==7.2.2", "blake3==1.0.12"],
         "build-backend": "setuptools.build_meta",
     }
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
@@ -1604,9 +1604,11 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     def unchanged(name):
         shown, original = (project / name).read_bytes(), (ROOT / name).read_bytes()
         if name.endswith(skill) and off_path != "source":
-            installed_link = f"../../../{project_catalog}".encode()
-            assert b"(" + installed_link + b")" in shown
-            shown = shown.replace(installed_link, f"../../../{catalog}".encode())
+            link = re.search(rb"\[installed script libraries\]\(([^)]+)\)", shown)
+            assert link is not None
+            target = (project / name).parent / os.fsdecode(link[1])
+            assert target.resolve() == (project / project_catalog).resolve()
+            shown = shown[: link.start(1)] + f"../../../{catalog}".encode() + shown[link.end(1) :]
         role = host == "claude-code" and name.startswith(".claude/agents/")
         if (not off_path and not role) or Path(name).suffix not in {".md", ".toml"}:
             assert shown == original
@@ -1675,19 +1677,24 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
         if name.endswith((".md", ".toml")) and ("skills" in Path(name).parts or "/agents/" in name)
     ]
     _assert_guidance_links_resolve(ROOT, guidance)
-    installed = tmp_path / "site-packages/alphalattice/_runtime"
+    installed = (
+        tmp_path / "checkout"
+        if off_path == "source"
+        else tmp_path / "site-packages/alphalattice/_runtime"
+    )
     for name in resources:
         destination = installed / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         source = Path(sys.executable) if name.startswith(".venv/") else ROOT / name
         destination.write_bytes(source.read_bytes())
-    installed_catalog = (
-        installed / catalog
-        if off_path == "source"
-        else installed.parent.parent / catalog.removeprefix("src/")
-    )
-    installed_catalog.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(ROOT / catalog, installed_catalog)
+    for name in (
+        catalog,
+        "src/alphalattice/interface/local_application/operations.json",
+        "src/alphalattice/interface/local_application/requests.json",
+    ):
+        destination = runtime_resources.resource_path(installed, name)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, destination)
     project = installed if off_path == "source" else tmp_path / "agent-project"
     if host == "codex" and off_path is False:
         existing = project / ".codex/config.toml"
@@ -1697,8 +1704,10 @@ def test_installed_configure_copies_guidance_unchanged_and_refuses_an_overwrite(
     monkeypatch.setattr(native_setup, "RESOURCE_ROOT", installed)
     monkeypatch.setattr(native_setup, "ROOT", project)
     monkeypatch.setattr(native_setup.sys, "argv", ["native", "configure", "--host", host])
-    assert native_setup.main() == 0
-    assert json.loads(capsys.readouterr().out)["status"] == "LOCAL_DECLARATIONS_VALIDATED"
+    exit_code = native_setup.main()
+    configured = capsys.readouterr().out
+    assert exit_code == 0, configured
+    assert json.loads(configured)["status"] == "LOCAL_DECLARATIONS_VALIDATED"
     unchanged("AGENTS.md")
     if off_path != "source":
         assert (project / project_catalog).read_bytes() == (ROOT / catalog).read_bytes()

@@ -848,6 +848,15 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             help="The model: its file's name in the workspace's models/, without .py"
             + (", or an installed model's id." if verb == "check" else "."),
         )
+        if verb == "new":
+            child.add_argument(
+                "--like",
+                dest="start",
+                choices=("tuned-ranker",),
+                help="Start with a ridge ranker that tunes on purged folds of its training days.",
+            )
+    elif (noun, verb) == ("model", "show"):
+        child.add_argument("--trial", required=True, help="The judged model's trial id.")
     elif noun == "plugin" and verb in {"new", "library", "record", "verify"}:
         child.add_argument(
             "plugin_name",
@@ -1130,6 +1139,10 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
                 alone = {"action": "append"}
             child.add_argument(
                 *_flags(noun, name), dest=name, help=_field_help(name, required), **alone
+            )
+        if (noun, verb) == ("strategy", "show"):
+            child.add_argument(
+                "--trial", help="Read the fit settings for a judged strategy's trial."
             )
         if operations == ("ROAD_RUN",):
             child.add_argument(
@@ -1898,12 +1911,13 @@ def _plugin(
         return _model_refused(args, operation, started, "local_client.plugin_unavailable")
     try:
         chosen: dict[str, Any] = {}
-        if verb == "new" and noun != "model":
-            chosen = (
-                {"start": args.start, "rule": rule_asked(args)}
-                if noun == "strategy"
-                else {"kind": args.kind}
-            )
+        if verb == "new":
+            if noun == "model":
+                chosen = {"start": args.start} if args.start is not None else {}
+            elif noun == "strategy":
+                chosen = {"start": args.start, "rule": rule_asked(args)}
+            else:
+                chosen = {"kind": args.kind}
         elif verb == "record":  # its addresses, before the first is asked
             chosen = {"say": partial(print, file=sys.stderr, flush=True)}  # noqa: TID251
         elif verb == "library":
@@ -3275,6 +3289,18 @@ def _command(
     from alphalattice.interface.local_application import client  # lazy: dispatch through the client
 
     note_loaded(client.__name__)
+
+    if args.noun in ("strategy", "model") and args.verb == "show" and getattr(args, "trial", None):
+        if getattr(args, "task_id", None) or getattr(args, "from_answer", None):
+            parser.error("--trial reads one judged try. Give the preparation Task separately.")
+        transport = client.LocalResearchClient(Path(args.workspace), timeout=args.request_timeout)
+        answer = transport.trial_tuning(args.trial)
+        operation = f"{args.noun.upper()}_SHOW"
+        if answer.get("status") != "TRY" or answer.get("kind") != args.noun:
+            return _model_refused(
+                args, operation, started, answer.get("failure_code", "experience.trial_unknown")
+            )
+        return _checked(args, operation, started, answer, None)
 
     if args.noun == "workbench":  # none of the three is kept: neither its answer nor a span of it
         transport = client.LocalResearchClient(Path(args.workspace), timeout=args.request_timeout)

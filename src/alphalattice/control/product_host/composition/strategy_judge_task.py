@@ -684,12 +684,7 @@ class StrategyJudgeCommand:
             scorecard["rule"] |= {"in_words": rule_said(scorecard["rule"])}
         since = days_since(scorecard["file"])
         locale = "zh-CN" if (language or spoken()) == "zh" else "en"
-
-        def say(key: str, **slots: object) -> str:
-            return filled(f"report.strategy.{key}", slots, locale=locale)
-
-        words = {"say": say} if judge.kind is STRATEGY else {}
-        read = judge.read_scorecard(scorecard, standing, shut, since, **words)
+        read = judge.read_scorecard(scorecard, standing, shut, since, say=_scorecard_words(locale))
         if judge.kind is STRATEGY and (
             warning := _cash_warning(self.session.workspace, trial, scorecard)
         ):
@@ -1479,6 +1474,15 @@ def _one_research(
     }
 
 
+def _scorecard_words(locale: str | None = None) -> Callable[..., str]:
+    selected = locale or ("zh-CN" if spoken() == "zh" else "en")
+
+    def say(key: str, **slots: object) -> str:
+        return filled(f"report.strategy.{key}", slots, locale=selected)
+
+    return say
+
+
 def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str, object]:
     """The judged file's try the query names (`trial`), opened: what stands beside its word, of a
     strategy its book and its list's on the same days, what its file says of itself beside the one
@@ -1492,6 +1496,13 @@ def read_opened_try(query: Mapping[str, list[str]], workspace: Path) -> dict[str
         if file is None or scorecard is None:
             return refused("experience.trial_unknown")
         judge = judge_of(scorecard)
+        if query.get("view") == ["tuning"]:
+            return {
+                "status": "TRY",
+                "trial": trial,
+                "kind": judge.kind.noun,
+                **strategy_scorecard.tuning_readback(scorecard, _scorecard_words()),
+            }
         beside = judge.stands_beside(scorecard, days_since(file))
     except DataError as error:
         return refused(public_failure(error, "experience.history_unavailable"))

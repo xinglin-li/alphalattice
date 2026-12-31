@@ -47,7 +47,7 @@ from alphalattice.control.task_control.plugin_guard import (
     install,
     leads_to,
 )
-from alphalattice.control.task_control.strategy_day import Day, FitDay
+from alphalattice.control.task_control.strategy_day import Day, FitDay, checked_tuning
 
 RUNTIME = ("numpy", "pandas", "scipy", "sklearn", "statsmodels")
 """The libraries a strategy may import beside Python's own."""
@@ -297,6 +297,11 @@ def serve(given: BufferedReader, say: Callable[[int, dict[str, Any]], None]) -> 
                 fit_day = FitDay(header, block)
                 started = time.perf_counter()
                 found["model"] = base64.b64encode(strategy.fit(fit_day)).decode()
+                if fit_day.tuning is not None:
+                    try:
+                        found["tuning"] = checked_tuning(fit_day.tuning)
+                    except (TypeError, ValueError, RecursionError) as error:
+                        raise StrategyRefused(FIT, str(error)) from error
             else:
                 day = Day(header, block, strategy.read_model if strategy.model else None)
                 started = time.perf_counter()

@@ -264,6 +264,8 @@ def asked_twice(
             "seconds": round(fits.fit_seconds, 1),
             "kilobytes": round(len(fits.model or b"") / 1e3, 1),
         }
+        if (tuning := getattr(fits, "fit_tuning", None)) is not None:
+            cost["fit"]["tuning"] = tuning
     if not first.memory_held:
         cost["unproved"] = {
             "memory": f"this system only watches a {file.kind.noun}'s memory, so a short rise past "
@@ -290,6 +292,10 @@ def _fitted_twice(
                 made.append(fitting)
         if made[0].model != made[1].model:
             raise StrategyRefused(REMEMBERS, "it learns something else when its fit is made again")
+        if getattr(made[0], "fit_tuning", None) != getattr(made[1], "fit_tuning", None):
+            raise StrategyRefused(
+                REMEMBERS, "it reports different settings when its fit is repeated"
+            )
     except StrategyRefused as refused:
         refused.day = day.day
         raise

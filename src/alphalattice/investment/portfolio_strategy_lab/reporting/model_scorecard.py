@@ -7,7 +7,7 @@ of neighbouring days share sessions (`kept_together`).
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 import numpy as np
@@ -43,7 +43,12 @@ LATELY: Final = 126
 
 
 def read_scorecard(
-    scorecard: Mapping[str, Any], standing: StandingResult, shut: KeptShut, since: Since
+    scorecard: Mapping[str, Any],
+    standing: StandingResult,
+    shut: KeptShut,
+    since: Since,
+    *,
+    say: Callable[..., str] | None = None,
 ) -> dict[str, Any]:
     """What a person or an agent is shown of a judged model.
 
@@ -57,7 +62,7 @@ def read_scorecard(
     now = _read(scorecard, standing.lead, standing.error, standing.files_now)
     said: dict[str, Any] = {
         "word": then["word"],
-        "in_words": _in_words(scorecard, standing, then, now),
+        "in_words": _in_words(scorecard, standing, then, now, tuning_say=say),
     }
     if then["word"] == Word.BETTER.value:
         said["only"] = ONE_LIST
@@ -219,6 +224,8 @@ def _in_words(
     standing: StandingResult,
     then: Mapping[str, Any],
     now: Mapping[str, Any],
+    *,
+    tuning_say: Callable[..., str] | None = None,
 ) -> list[str]:
     """The scorecard in a few sentences, what a person asks first said first."""
     if standing.lead is None:
@@ -269,7 +276,7 @@ def _in_words(
         ),
         f"Over its last {scorecard['lately']['sessions']} days the ranking was"
         f" {scorecard['lately']['mean']:.3f}.",
-        *learned_words(scorecard),
+        *learned_words(scorecard, tuning_say=tuning_say),
         *read_words(scorecard),
         f"A day was read on {of_names} names; {left_out or 'no'} days were left out.",
         f"The prices after {span['prices_through']} were not used.",

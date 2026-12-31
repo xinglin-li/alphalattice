@@ -167,6 +167,19 @@ SQLite 和 PostgreSQL 已用本地数据库验证。MySQL 尚未连接真实服�
 | `task_control.source_database_limit` | 缩小名称或日期范围。提示指出某一列过大时，请缩短该列中的内容或去掉该列。 |
 | `task_control.source_database_read` | 检查声明所指向的数据库和 SELECT 语句，再重试。 |
 
+## 在训练期为模型调参 {#tune-a-model-on-its-training-days}
+
+`alphalattice model new NAME --like tuned-ranker` 会写出一个岭回归排序模型，使用
+scikit-learn 的 `RandomizedSearchCV` 选参。`day.folds(n)` 按完整交易日划分行索引，
+训练期逐步扩展，验证期始终在其后。标签用到的最后一个价格是该行之后第 `ahead + 1` 个
+交易日的开盘价，必须早于训练或验证的边界。模板默认三折、单线程和固定随机种子。
+
+调参只使用首个检验日之前的数据。检验期内重新拟合时沿用 `day.fixed_settings`，并报告参数的
+选定日期。日常运行中的每次计划拟合可以重新调参。每次拟合最多保留 4 KB 调参记录，包括尝试
+次数、所选与初始参数的验证得分，以及模板列出的最多三组其他参数。每个文件计为一次尝试。
+用 `model show --trial ID` 或 `strategy show --trial ID` 查看已保存的记录。若达到耗时或内存上限，请调低 `n_iter`
+（模板中的 `TRIES`）。
+
 ## 编写因子插件 {#scaffold-and-verify}
 
 公式写不出的因子，可以用 Python 编写：

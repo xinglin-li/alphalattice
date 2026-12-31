@@ -404,6 +404,11 @@ class LocalResearchClient:
         body = self._exchange(WORKBENCH_SHOW_PATH, {})[0]
         return body if refused(body) else told_pages(body, _entry_of(self))
 
+    def trial_tuning(self, trial: str) -> dict[str, Any]:
+        """Read a judged file's kept fit reports from its existing Workbench readback."""
+        query = urlencode({"trial": trial, "view": "tuning"})
+        return self._exchange("/api/workbench/try?" + query)[0]
+
     def workbench_open(self, record: str, company: str | None = None) -> dict[str, Any]:
         """Ask the page the person touched last to show a record, and say what the page did."""
         body = self._exchange(WORKBENCH_OPEN_PATH, {"record": record, "company": company})[0]

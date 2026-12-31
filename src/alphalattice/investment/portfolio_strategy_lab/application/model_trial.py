@@ -29,6 +29,7 @@ from alphalattice.capabilities.validation.screening_statistics import spearman_r
 from alphalattice.control.task_control.file_list import read_list
 from alphalattice.control.task_control.model_authoring import model_child, scores
 from alphalattice.control.task_control.model_file import ModelFile
+from alphalattice.control.task_control.strategy_day import label_end
 from alphalattice.control.task_control.strategy_guard import ANSWER, StrategyRefused
 from alphalattice.foundation.data_layer.history_file_results import ScoresResult
 from alphalattice.foundation.data_layer.history_file_tries import RunningTry
@@ -174,7 +175,7 @@ def judge_model(
     def judged_from(kept: KeptAnswers) -> dict[str, Any]:
         known_us = kept.known_us
         sessions = closed_sessions(trial.first, trial.last, known_us=known_us)
-        days = sessions[: -model.ahead - 1]
+        days = sessions[: -label_end(0, model.ahead)]
         of = read_list(trial.universe)
         over = days if of is None else sessions  # a named list was entered over its whole span
         asked, on = days_asked(workspace, catalog, over, known_us, lived, trial)
@@ -185,6 +186,7 @@ def judge_model(
         learning = learning_of(
             *(workspace, catalog, model, days, folder, known_us, lived),
             across=by_the_whole(trial),
+            held_from=days[0] if days else None,
         )
         run = ModelRun(model, days, asked, kept, folder, child=model_child, learning=learning)
         reading = RankReading(load_alpha_metric_policy())

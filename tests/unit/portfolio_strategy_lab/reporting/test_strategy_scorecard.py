@@ -388,6 +388,38 @@ def test_a_scorecard_says_how_often_its_file_learned_and_what_failed() -> None:
         " stayed in use."
     )
     assert "learned" not in read(0.03, then=1, now=1)
+    report = {
+        "tried": 12,
+        "chosen": {"alpha": 0.1},
+        "score": -0.9,
+        "first": {"alpha": 0.01},
+        "first_score": -1.0,
+        "nearby": [],
+    }
+    fits[0]["tuning"] = report
+    fits[2]["tuning"] = report
+    fits[2]["tuned_on"] = fits[0]["due"]
+    fits.append(
+        {
+            "due": "2017-10-02",
+            "left_out": 0,
+            "failed": None,
+            "tuning": report | {"chosen": {"alpha": 0.2}},
+        }
+    )
+    tuned = read(0.03, then=1, now=1, learned=pace | {"fits": fits})
+    assert tuned["word"] == said["word"]
+    assert [row["same_as_previous"] for row in tuned["learned"]["tuning"]] == [
+        None,
+        True,
+        False,
+    ]
+    assert any("judge uses later days and counts one try" in line for line in tuned["in_words"])
+    assert len([line for line in tuned["in_words"] if "fold scores" in line]) == 2
+    assert any(
+        'On 2017-07-03 it reused {"alpha": 0.1}, chosen on 2017-01-03.' in line
+        for line in tuned["in_words"]
+    )
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_scorecard_says_what_its_lead_means_today")

@@ -242,8 +242,16 @@ class _Given(Exchange):
 
     ends, more = True, b""
 
-    def __init__(self, scratch: Path, log: list[str], replies: list[bytes], takes: float) -> None:
-        super().__init__(b"", scratch)
+    def __init__(
+        self,
+        scratch: Path,
+        log: list[str],
+        replies: list[bytes],
+        takes: float,
+        *,
+        source: bytes = b"",
+    ) -> None:
+        super().__init__(source, scratch)
         self._log, self._replies, self._takes = log, [_says(0, None), *replies], takes
 
     def _begin(self, folder: Path) -> None:
@@ -484,6 +492,28 @@ def test_a_fits_past_days_become_its_childs_own_file(log: list[str], tmp_path: P
         assert given.read_bytes() == b"rows" and given.parent.parent == tmp_path
 
     assert not list(tmp_path.iterdir()) and child.fit_seconds == 0.5
+
+
+@pytest.mark.proves("task_control.what_a_fit_returned_is_bytes_to_its_host")
+@pytest.mark.parametrize("code", ["task_control.strategy_too_slow", "task_control.strategy_memory"])
+def test_a_stopped_search_names_its_settings_budget(
+    log: list[str], tmp_path: Path, code: str
+) -> None:
+    """The parent can name the fit's budget even when the child cannot finish its report."""
+    path = tmp_path / "past.table"
+    path.write_bytes(b"rows")
+    error = {"code": "task_control.strategy_memory", "detail": "it held 2 GB", "line": None}
+    reply = json.dumps({"id": 1, "error": error}).encode() + b"\n"
+    source = b"TRIES = 12\ndef fit(day):\n    return RandomizedSearchCV(None, {}, n_iter=TRIES)\n"
+    takes = 1000 if code == "task_control.strategy_too_slow" else 0
+    with (
+        _Given(tmp_path, log, [reply], takes, source=source) as child,
+        pytest.raises(
+            StrategyRefused, match="Lower n_iter, the number of settings to try, from 12"
+        ) as stopped,
+    ):
+        child.fit(DAY, WrittenPast(path, {"rows": 1}, "blake3:a"))
+    assert stopped.value.code == code
 
 
 @pytest.mark.proves("task_control.what_a_fit_returned_is_bytes_to_its_host")

@@ -321,6 +321,12 @@ LOCAL_COMMANDS = (
         offline=True,
     ),
     LocalCommand(
+        ("model", "show"),
+        "Read the tuning settings kept for a judged model's trial.",
+        effect="reads",
+        follows=False,
+    ),
+    LocalCommand(
         ("plugin", "new"),
         "Write a plugin's manifest, entry module, sample and test into the workspace's plugins "
         "folder, a factor's or a source of data's; the author then writes only its logic.",

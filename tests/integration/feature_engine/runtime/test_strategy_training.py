@@ -7,6 +7,7 @@ the exchange's calendar and the workspace's store.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import replace
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
@@ -91,14 +92,14 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int]]:
 
 
 def learned(
-    folder: Path, *fits: int, lived: Mapping[date, int] | None = None
+    folder: Path, *fits: int, lived: Mapping[date, int] | None = None, learns: Learns = LEARNS
 ) -> list[tuple[str, int, int, dict[tuple[int, int], float], str]]:
     """Each fit's digest, its rows, those left out, what followed each session and name, and
     which versions it was read from."""
     given = strategy_training.past_days(
         folder,
         FeatureCatalog.load(),
-        LEARNS,
+        learns,
         [SESSIONS[at] for at in fits],
         folder,
         now_us=NOW,
@@ -131,6 +132,13 @@ def test_what_followed_a_day_ends_by_the_fits_own_open(
     assert followed[16, 0] == pytest.approx(1.18 * 1.19 - 1)
     assert (16, 2) not in followed and followed[15, 2] == pytest.approx(1.02**2 - 1)
     assert (rows, left_out) == (11, 1) and reads == [(7, NOW)]
+    ((_, rows, left_out, followed, _),) = learned(
+        tmp_path, 19, learns=replace(LEARNS, uses_folds=True)
+    )
+    assert sorted({at for at, _ in followed}) == [12, 13, 14, 15]
+    assert followed[15, 0] == pytest.approx(1.17 * 1.18 - 1)
+    assert followed[15, 2] == pytest.approx(1.02**2 - 1)
+    assert (rows, left_out) == (12, 0) and reads == [(7, NOW), (8, NOW)]
     assert not list(tmp_path.iterdir())
 
 

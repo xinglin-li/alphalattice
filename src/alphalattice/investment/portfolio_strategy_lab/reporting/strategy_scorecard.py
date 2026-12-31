@@ -9,6 +9,7 @@ is `model_scorecard`.
 
 from __future__ import annotations
 
+import json
 from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, date, datetime
@@ -214,12 +215,78 @@ def _learned(learned: Mapping[str, Any]) -> dict[str, Any]:
             kept = {"kept": made[-1], "days_old": age.days}
             failed.append({"due": fit["due"], **kept, **fit["failed"]})
     pace = {name: learned[name] for name in ("every", "sessions", "ahead")}
+    tuned = _tuning_rows(learned["fits"])
     return pace | {
         "times": len(made),
         "last": made[-1],
         "returns_not_known": sum(fit["left_out"] for fit in learned["fits"]),
         "failed": failed,
+        **({"tuning": tuned} if tuned else {}),
     }
+
+
+def _tuning_rows(fits: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    rows = []
+    previous = None
+    for fit in fits:
+        if (report := fit.get("tuning")) is not None:
+            chosen = report["chosen"]
+            rows.append(
+                report
+                | {
+                    "day": fit["due"],
+                    "chosen_on": fit.get("tuned_on") or fit["due"],
+                    "same_as_previous": None if previous is None else chosen == previous,
+                }
+            )
+            previous = chosen
+    return rows
+
+
+def tuning_readback(
+    scorecard: Mapping[str, Any], say: Callable[..., str] | None = None
+) -> dict[str, Any]:
+    """Show the settings of each fit's own search and how they changed across fits."""
+    learned = scorecard.get("learned")
+    rows = _tuning_rows(learned["fits"]) if learned is not None else []
+    return {"tuning": rows, "in_words": _tuning_words(rows, say)} if rows else {}
+
+
+def _tuning_english(key: str, **slots: object) -> str:
+    """Use the catalog's English form when the caller has no locale renderer."""
+    row = message_entries()[f"report.strategy.{key}"]
+    one = row.get("one")
+    form = one if one and slots.get(one["by"]) == 1 else row["words"]
+    return str(form["en"]).format(**slots)
+
+
+def _tuning_words(rows: Sequence[Mapping[str, Any]], say: Callable[..., str] | None) -> list[str]:
+    if not rows:
+        return []
+    tuning = say or _tuning_english
+    words = [tuning("tuning_scope")]
+    for row in rows:
+        settings = json.dumps(row["chosen"], ensure_ascii=False, sort_keys=True)
+        if row["chosen_on"] != row["day"]:
+            words.append(
+                tuning(
+                    "tuning_refit", day=row["day"], settings=settings, chosen_on=row["chosen_on"]
+                )
+            )
+            continue
+        change = {None: "tuning_first", True: "tuning_same", False: "tuning_changed"}
+        words.append(
+            tuning(
+                "tuning_fit",
+                day=row["day"],
+                settings=settings,
+                tried=row["tried"],
+                score=f"{row['score']:.4g}",
+                first=f"{row['first_score']:.4g}",
+                change=tuning(change[row["same_as_previous"]]),
+            )
+        )
+    return words
 
 
 def line_of(scorecard: Mapping[str, Any]) -> dict[str, Any]:
@@ -654,7 +721,12 @@ def counted_as(tried: int) -> str:
     return "the first file tried here" if tried == 1 else f"file number {tried:,} tried here"
 
 
-def learned_words(scorecard: Mapping[str, Any], say: Callable[..., str] | None = None) -> list[str]:
+def learned_words(
+    scorecard: Mapping[str, Any],
+    say: Callable[..., str] | None = None,
+    *,
+    tuning_say: Callable[..., str] | None = None,
+) -> list[str]:
     """The sentence that says how a file learned; none for one that does not."""
     if (learned := scorecard.get("learned")) is None:
         return []
@@ -665,12 +737,13 @@ def learned_words(scorecard: Mapping[str, Any], say: Callable[..., str] | None =
         return [
             say("learn_failed", learned=learned, failed=failed)
             if failed
-            else say("phrase_end", phrase=learned)
+            else say("phrase_end", phrase=learned),
+            *_tuning_words(said.get("tuning", ()), say),
         ]
     words = f"It learned {times} time{'' if times == 1 else 's'}, the last on {said['last']}"
     if failed:
         words += f"; {failed} more failed, and what it had learned before stayed in use"
-    return [f"{words}."]
+    return [f"{words}.", *_tuning_words(said.get("tuning", ()), tuning_say)]
 
 
 def read_words(scorecard: Mapping[str, Any], say: Callable[..., str] | None = None) -> list[str]:

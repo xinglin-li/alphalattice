@@ -26,7 +26,7 @@ import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.control.task_control.file_list import FileList
-from alphalattice.control.task_control.strategy_day import FloatArray
+from alphalattice.control.task_control.strategy_day import FloatArray, label_end
 from alphalattice.control.task_control.strategy_learning import (
     CodeArray,
     Learns,
@@ -128,7 +128,8 @@ def _known(
     begins = places[fits[0]] - learns.needed
     if begins < RETURNS:
         raise DataError(
-            f"{learns.sessions} sessions to learn from, and {learns.ahead} more for the return"
+            f"{learns.sessions} sessions to learn from, and {learns.needed - learns.sessions}"
+            f" more for the return"
             f" that followed, do not lie between the workspace's second year and"
             f" {fits[0].isoformat()}",
             code="strategy_days.too_little_to_learn_from",
@@ -149,7 +150,7 @@ def _known(
             columns = np.searchsorted(listings, day.listings).astype(np.int32)
             days.append(_Kept(kept.tell(), day.table.names, columns, day.revisions))
             kept.write(np.ascontiguousarray(day.table.ranks).data)
-        learned = slice(end - learns.needed, end - learns.ahead)
+        learned = slice(end - learns.needed, learns.training_end(end))
         yield (
             day,
             _table(
@@ -172,9 +173,9 @@ def returns_that_followed(returns: FloatArray, first: int, end: int, ahead: int)
         returns: Each session's return, from the open before it to its own.
     """
     grown = np.ones((end - first, returns.shape[1]))
-    later = returns[first + 2 :]
-    for step in range(ahead):  # one after another, so a longer span gives the same bytes
-        grown *= 1.0 + later[step : step + len(grown)]
+    for at in range(label_end(first, 1), label_end(first, ahead) + 1):
+        # One after another, so a longer span gives the same bytes.
+        grown *= 1.0 + returns[at : at + len(grown)]
     return grown - 1.0
 
 

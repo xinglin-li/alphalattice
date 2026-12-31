@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import numpy as np
 
@@ -80,15 +80,88 @@ def scores(day):
 '''
 """The file `model new` writes, one that passes its check as it stands."""
 
+TUNED_START: Final = '''"""Choose the ridge penalty on training folds before it is judged.
+
+`alphalattice model check` checks that repeating a fit gives the same result.
+Each fold uses labels whose last price precedes its boundary.
+Judged refits use the first search's penalty.
+A live fit can search again using its own past.
+"""
+
+import numpy as np
+import pandas as pd
+from sklearn.linear_model import Ridge
+from sklearn.model_selection import RandomizedSearchCV
+
+name = "Tuned ridge ranker"
+universe = "us-current-index-research"
+ahead = 21
+fit_every = "quarter"
+FOLDS = 3
+TRIES = 12
+SEED = 20261226
+FIRST_ALPHA = 0.01
+
+
+def fit(day):
+    x, y = day.learn(sessions=1260)
+    x = x.fillna(0.5)
+    if day.fixed_settings is not None:
+        return Ridge(alpha=day.fixed_settings["alpha"]).fit(x, y)
+    rng = np.random.default_rng(SEED)
+    alphas = [FIRST_ALPHA, *np.exp(rng.uniform(np.log(1e-5), np.log(10.0), TRIES - 1))]
+    search = RandomizedSearchCV(
+        Ridge(), {"alpha": alphas}, n_iter=TRIES, cv=day.folds(FOLDS),
+        scoring="neg_mean_squared_error", random_state=SEED, n_jobs=1, error_score="raise",
+    )
+    search.fit(x, y)
+    found = search.cv_results_
+    scores = found["mean_test_score"]
+    tried = found["params"]
+    first = next(index for index, params in enumerate(tried) if params["alpha"] == FIRST_ALPHA)
+    nearby = sorted(
+        (index for index in range(len(tried)) if index != search.best_index_),
+        key=lambda index: (found["rank_test_score"][index], index),
+    )[:3]
+    day.report_tuning(
+        dict(
+            tried=len(tried),
+            chosen=dict(alpha=float(search.best_params_["alpha"])),
+            score=float(search.best_score_),
+            first=dict(alpha=FIRST_ALPHA),
+            first_score=float(scores[first]),
+            nearby=[
+                dict(settings=dict(alpha=float(tried[index]["alpha"])), score=float(scores[index]))
+                for index in nearby
+            ],
+        )
+    )
+    return search.best_estimator_
+
+
+def scores(day):
+    x = day.ranks.reindex(columns=day.model.feature_names_in_).fillna(0.5)
+    return pd.Series(day.model.predict(x), index=x.index)
+'''
+"""A one-thread randomized search with a fixed baseline penalty among its candidate settings."""
+
 
 def model_child(source: bytes, scratch: Path) -> StrategyChild:
     """A model's own guarded child: the one every file runs in, asked for its scores."""
     return StrategyChild(source, scratch, asks=MODEL.asks)
 
 
-def new_model(workspace: Path, name: str, factors: Mapping[str, str]) -> dict[str, Any]:
+def new_model(
+    workspace: Path,
+    name: str,
+    factors: Mapping[str, str],
+    *,
+    start: Literal["tuned-ranker"] | None = None,
+) -> dict[str, Any]:
     """`model new`: write a model's file that runs as it stands (`file_exam.write_new`)."""
-    return file_exam.write_new(workspace, MODEL, name, START, factors)
+    return file_exam.write_new(
+        workspace, MODEL, name, TUNED_START if start == "tuned-ranker" else START, factors
+    )
 
 
 def check_model_file(

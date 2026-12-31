@@ -167,6 +167,7 @@ class Top(NamedTuple):
     universe: str
     said: Mapping[str, object]
     fit: ast.FunctionDef | None
+    uses_folds: bool
 
 
 def file_name(value: str) -> str:
@@ -234,7 +235,7 @@ def read_top(source: bytes, kind: Kind[Any]) -> Top:
         universe = named.line
     elif not isinstance(universe, str) or not _LIST.fullmatch(universe):
         raise wrong("universe", "a list's name", _COMMON["universe"])
-    return Top(name, universe, said, functions.get("fit"))
+    return Top(name, universe, said, functions.get("fit"), "folds" in asked_of)
 
 
 def read_learns(top: Top, kind: Kind[Any]) -> Learns | None:
@@ -283,7 +284,7 @@ def read_learns(top: Top, kind: Kind[Any]) -> Learns | None:
         what += " alone" if top_says else f" and `ahead` from 1 to {MOST_AHEAD}"
         raise StrategyRefused(INVALID, f"{what}, as in {kind.learn}", line)
     assert isinstance(every, str | int) and isinstance(sessions, int) and isinstance(ahead, int)
-    return Learns(every, sessions, ahead)
+    return Learns(every, sessions, ahead, uses_folds=top.uses_folds)
 
 
 def whole(value: object, least: int, most: int) -> TypeGuard[int]:

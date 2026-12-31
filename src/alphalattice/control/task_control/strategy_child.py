@@ -44,7 +44,7 @@ from typing import Any, Self
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.control.task_control import plugin_guard, strategy_guard
 from alphalattice.control.task_control.plugin_child import NEXT, child_command, child_environment
-from alphalattice.control.task_control.strategy_day import DayTable
+from alphalattice.control.task_control.strategy_day import TUNING_BYTES, DayTable, checked_tuning
 from alphalattice.control.task_control.strategy_guard import MODEL_BYTES, StrategyRefused
 from alphalattice.control.task_control.strategy_learning import WrittenPast
 from alphalattice.kernel.files import replace_with_retry
@@ -62,7 +62,7 @@ RUN_SECONDS = 1800.0
 """How long one child may be kept, all its days together."""
 ANSWER_BYTES = 1 << 20
 """The longest answer read: several thousand names."""
-FIT_BYTES = MODEL_BYTES * 4 // 3 + 1024
+FIT_BYTES = MODEL_BYTES * 4 // 3 + 1024 + TUNING_BYTES
 """The longest answer of a fit: what it returned, written in letters."""
 SLOW = "task_control.strategy_too_slow"
 UNANSWERED = "task_control.strategy_unanswered"
@@ -98,6 +98,8 @@ class Exchange(ABC):
         """What the file's own code took, all its days together."""
         self.fit_seconds = 0.0
         """What its fit took."""
+        self.fit_tuning: dict[str, Any] | None = None
+        """The settings and validation scores of the last fit, when it tuned."""
         self.peak_bytes = 0
         """The most memory the child held, known once it has ended."""
         self.memory_held = False
@@ -207,8 +209,19 @@ class Exchange(ABC):
         replace_with_retry(past.path, given)
         told = dict(past.header) | {"path": str(given)}
         message = day.message(self._asked + 1, None, past=told)
-        answer = self._ask(message, FIT_SECONDS, f"its fit on {day.day.isoformat()}", fit=True)
+        try:
+            answer = self._ask(message, FIT_SECONDS, f"its fit on {day.day.isoformat()}", fit=True)
+        except StrategyRefused as refused:
+            if (
+                refused.code in (SLOW, strategy_guard.MEMORY)
+                and (search := _search_limit(self._source)) is not None
+            ):
+                raise StrategyRefused(
+                    refused.code, f"{refused.detail}. {search}", refused.line
+                ) from refused
+            raise
         self.fit_seconds = answer["seconds"]
+        self.fit_tuning = answer.get("tuning")
         return base64.b64decode(answer["model"])
 
     def _ask(self, message: bytes, limit: float, what: str, *, fit: bool = False) -> dict[str, Any]:
@@ -311,6 +324,43 @@ def require_limit(system: str, held: bool, unproved: str | None) -> None:
         raise StrategyRefused(UNHELD, f"this system cannot hold it to {limit} ({why})")
 
 
+def _search_limit(source: bytes) -> str | None:
+    """Name the settings budget when a child ends before it can report its search."""
+    if b"RandomizedSearchCV" not in source:
+        return None
+    import ast  # lazy: only a refused fit with a search needs its static budget
+
+    tree = ast.parse(source)
+    constants = {
+        node.targets[0].id: node.value.value
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name)
+        and isinstance(node.value, ast.Constant)
+        and type(node.value.value) is int
+    }
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or (
+            getattr(node.func, "id", getattr(node.func, "attr", "")) != "RandomizedSearchCV"
+        ):
+            continue
+        budget = next((item.value for item in node.keywords if item.arg == "n_iter"), None)
+        tried: int | None
+        if budget is None:
+            tried = 10  # scikit-learn's default for RandomizedSearchCV
+        elif isinstance(budget, ast.Constant) and type(budget.value) is int:
+            tried = budget.value
+        else:
+            tried = constants.get(budget.id) if isinstance(budget, ast.Name) else None
+        return (
+            f"Lower n_iter, the number of settings to try, from {tried}"
+            if tried is not None
+            else "Lower n_iter, the number of settings to try"
+        )
+    return None
+
+
 def next_line(
     session: spawn.InteractiveSession, message: bytes, longest: int = ANSWER_BYTES
 ) -> bytes:
@@ -365,8 +415,12 @@ def read_answer(line: bytes, asked: int, *, fit: bool = False) -> dict[str, Any]
         if type(answer["id"]) is not int or answer["id"] != asked:
             raise ValueError("not this question's answer")
         if (error := answer.get("error")) is None:
+            result = answer["result"]
             fields = ("model", "seconds") if fit else ("seconds", "shares")
-            return _shaped(answer["result"], fields if asked else ("seconds",))
+            if fit and "tuning" in result:
+                checked_tuning(result["tuning"])
+                fields += ("tuning",)
+            return _shaped(result, fields if asked else ("seconds",))
         if error["code"] not in _REFUSES or type(error["line"]) not in (int, type(None)):
             raise ValueError("no refusal a child makes")
         refused = StrategyRefused(error["code"], str(error["detail"])[:300], error["line"])

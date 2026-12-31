@@ -1797,6 +1797,18 @@
     "帮我先搭个模型壳子，逻辑我自己补。"
    ]
   },
+  "model show": {
+   "en": [
+    "Which settings did this judged model choose in each fit?",
+    "Show the tuning results for this model trial.",
+    "Did the model pick the same settings each time it fit?"
+   ],
+   "zh": [
+    "这个已评判的模型每次拟合选了哪些参数？",
+    "显示这次模型尝试的调参结果。",
+    "模型每次拟合选的参数都一样吗？"
+   ]
+  },
   "network set": {
    "en": [
     "Turn the internet access for this workspace on.",
