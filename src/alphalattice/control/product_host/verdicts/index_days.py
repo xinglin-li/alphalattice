@@ -52,8 +52,11 @@ def prepared_index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
 def index_prices(workspace: Path) -> tuple[MarketDataRepository, str] | None:
     """The prices and the index fund's listing in them: the lists', and before any was prepared
     those that were asked for; None in a workspace without it."""
-    if (found := prepared_index(workspace)) is not None:
-        return found
+    return prepared_index(workspace) or asked_index(workspace)
+
+
+def asked_index(workspace: Path) -> tuple[MarketDataRepository, str] | None:
+    """The index fund among the names that were asked for; None before its first price."""
     asked = asked_names(workspace)
     fund, apart = asked.listing_id(INDEX), asked.store()
     return None if apart is None or not apart.raw_bar_sessions(fund) else (apart, fund)
@@ -86,8 +89,10 @@ def open_to(workspace: Path) -> date | None:
     """The last day a new figure may read a price of: a year before the last session held, by the
     lists or by the index, whichever ends first. The year after it stays closed until a strategy
     is put to work. None in a workspace without the index."""
-    held = [*index_sessions(workspace)[-1:]]
-    if held and prepared_index(workspace) is not None:
+    prepared = prepared_index(workspace)
+    index = prepared or asked_index(workspace)
+    held = [] if index is None else [*index[0].raw_bar_sessions(index[1])[-1:]]
+    if held and prepared is not None:
         held.append(sessions_held(workspace)[1])
     return open_until(min(held)) if held else None
 

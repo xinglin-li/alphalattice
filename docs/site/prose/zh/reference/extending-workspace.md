@@ -68,17 +68,31 @@ alphalattice --workspace "<dir>" strategy check my-idea
 然后修改 `positions(day)`。它每天返回一组数字，即从下一个开盘起，每个名称应持有的份额：
 
 ```python
-name = "Calm names"
+name = "Quarterly rising days"
 universe = "us-current-index-research"
-parts = 21
-largest_name = 0.06
+reads = 17
+parts = 1
+largest_name = 0.12
 
 
 def positions(day):
-    calm = day.factors["vol_63"].dropna().nsmallest(30)
-    weight = 1 / calm
-    return weight / weight.sum()
+    history = day.returns.tail(reads)
+    if len(history) < reads:
+        return day.held
+    previous, today = history.index[-2:]
+    if previous.to_period("Q") == today.to_period("Q"):
+        return day.held
+
+    complete = history.dropna(axis=1)
+    rising_days = complete.gt(0).sum().sort_index()
+    return dict.fromkeys(rising_days.nlargest(8).index, 0.10)
 ```
+
+- **何时选股。** `to_period("Q")` 在每个新季度的首个交易日收盘时选股，目标用于下一次开盘，其他日子或历史不足时用 `return day.held` 保持原有持仓。
+- **按什么排序。** `dropna(axis=1)` 略过收益记录不齐的股票，再用 `complete.gt(0).sum().sort_index()` 统计过去 17 个交易日的上涨天数，并在并列时按名称顺序取舍。
+- **怎样分配资金。** `dict.fromkeys(rising_days.nlargest(8).index, 0.10)` 最多选择八只股票，各占组合的一成，余下资金留作现金。
+- **单只最多占多少。** `largest_name = 0.12` 把单只股票的目标份额限制在组合的 12%。
+
 
 - **`day`** 给出当天的 `date`、`names`、`factors`、`ranks`、`sector`、`returns`、`scores` 和 `held`。其中 `factors`、`ranks`、`returns` 和 `scores` 是 pandas 数据框（DataFrame），`sector` 和 `held` 是按名称索引的 pandas 序列（Series）。起步的文件会说明每一项是什么，`strategy new` 会打印每个因子的公式。过去的日子没有 `scores`，所以 `strategy judge` 会在文件被录入和计数之前，拒绝要求使用它的文件。
 - **`universe`** 是文件可以持有的名称所在的名单。`us-current-index-research` 是你工作区自己的名单。若该名单是纳斯达克 100，文件就按每天指数所含的公司接受检验。文件也可以[在另一份名单上检验](#judge-it-on-another-list)。
@@ -231,7 +245,7 @@ alphalattice --workspace "<dir>" strategy days --first-day 2024-01-02 --last-day
 `strategy judge` 在过去的日子上，逐日运行一个已检查的文件，并给出一份记分卡：该文件的收益，与简单地按等份持有名单中每个名称相比，表现如何。
 
 ```powershell
-alphalattice --workspace "<dir>" strategy judge my-idea --idea "Calm names fall less, and that adds up." --label "low volatility" --chance 0.3
+alphalattice --workspace "<dir>" strategy judge my-idea --idea "Count rising sessions to rank names" --label "Quarterly rising days" --chance 0.45
 ```
 
 在第一天开始前，你要用一句话写下想法，给出一个简短的标签，以及你认为它能跑赢名单的把握。这些内容随文件一同记录，结果出来后任何人都无法更改。
@@ -296,15 +310,16 @@ alphalattice --workspace "<dir>" strategy check "/path/to/weights.csv"
 | 文字 | 写成你自己的策略文件，并列出所作的假设 |
 | 任何框架的代码 | 只作为文本阅读，重新写成你自己的策略文件，不会运行原代码 |
 | 逐日持仓 | 用 `analyze table` 的 `positions` 步骤整理，再运行 `strategy new seen --from-table Seen --weight weight` |
-| 单独一条曲线 | 用 `analyze table` 的 `curve` 步骤，与 SPY 或其他基金比较，不给出检验结论 |
+| 单独一条曲线，或自己回测所得的每日收益 | 用 `strategy check "/path/to/returns.csv"` 直接回答：能否排除随机波动 |
 
 发布者的说法通过 `strategy judge` 的 `--claim "@claim.json"` 提供：来源 `source`、公开日期 `public`、以小数表示的年化收益 `yearly`、单边基点成本 `costs`、收益所对应的起止日期 `first` 和 `last`，以及尝试过的版本数 `tried`。不知道的内容可以省略。
 
 - **先给出检验结论，标准与其他文件相同。** 计为一次尝试。
 - **然后按发布者的口径重算同一组持仓，** 每次只改一处：区间、成本、按收盘价而非次日开盘价成交，以及在使用逐日成分名单检验时改用当前名单。重算只进行一次，不改变结论。
 - **回答还会说明发布者最多尝试过多少个版本时，** 超额收益仍能通过检验。发布者给出的次数只提高对本文件的要求。
-- **曲线适用同样的标准。** 回答会说明其领先幅度经得起多少次尝试，以及曲线未显示的内容：名单、成本、成交方式以及当时已知的信息。
-- **卖空或借入资金的文件会被拒绝，并写明原因。** 可以把多头部分单独写成一个文件再检验。
+- **曲线适用同样的标准。** CSV 中须有日期，以及每日收益率（小数或百分比）或账户净值。回答首先给出相对 SPY 的超额收益，也可用 `--beside` 换成其他代码，并说明尝试过多少个版本时仍能排除随机波动；`--tries` 用于填写实际尝试的版本数。随后给出高出现金的收益，对于卖空或大部分时间空仓的规则，应以这一项为准。超额收益只算到最近一年之前，因为这一年的行情在策略投入使用前不公开；自身收益统计全部日期，没有指数行情可比较时也会给出。最后列出曲线未显示的内容：名单、成本、成交方式以及当时已知的信息。这不计为策略文件的一次尝试。
+- **一个文件可以包含多个版本。** CSV 中须有日期，每个版本各占一列，内容为每日收益率或账户净值。回答取收益与波动之比最高的一个，也可用 `--kept` 指定所选的列；每列计为一次尝试，并给出同样数量、毫无预测能力的版本中，最好的一个仅凭随机波动达到的中位水平，以及超过概率仅为二十分之一的界限。计算时假定各版本互不相关，因此版本之间相似时，标准会偏严。文件无法说明是否还尝试过其他版本，可用 `--tries` 填写总数。计算时取历次填写的最大值，再次询问时填得更少不会降低标准；此时回答会补充说明，如果该版本在其他版本运行之前就已写定，按较少的次数需要多大幅度。
+- **策略文件无法表达的规则也这样检验。** 卖空或借入资金的文件会被拒绝，并写明原因；日内交易也无法在此检验。请用自己的代码编写这类规则，再交来每日收益，或者把多头部分单独写成一个文件检验。
 
 ### 检验结论之后 {#what-comes-after-a-verdict}
 

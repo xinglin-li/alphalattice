@@ -94,6 +94,7 @@ from alphalattice.interface.local_application.cli_contract import (
     refused,
     replace_line_option,
     shell,
+    task_runs,
     task_state,
     wait_event,
     worded,
@@ -4962,6 +4963,13 @@ def review_continue(
     )
 
 
+def answered_book(body: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The read of the book an answer's review is of, by the fact it states: while that review's
+    publication runs, the answer offers no such read yet."""
+    book = body.get("review_selector")
+    return {"operation": "EVIDENCE_CRO", **book} if book else None
+
+
 def file_answers(
     chain: _Chain, folders: list[Path], answers: Mapping[Path, Mapping[str, Any]] | None
 ) -> tuple[list[dict[str, Any]], set[str], dict[str, Any]] | dict[str, Any]:
@@ -5005,7 +5013,7 @@ def file_answers(
         roles.add(str(body.get("agent_role")))
         receipts.append({"bundle_directory": str(folder), **(body.get("receipt") or {})})
         published.append(body)
-        book = book or chain.offered(body, "book")
+        book = book or answered_book(body)
     if corrections:
         return {
             "status": "REVIEW_ANSWERS_NEED_CORRECTION",
@@ -6306,17 +6314,15 @@ def offers_task_wait(
     member: bool,
 ) -> bool:
     """Whether an answer offers its Task's `activity wait`: a write still pending, or a read of
-    a Task still running, whose next move is that wait; never beside `--wait`, a decision, a
-    recovery or a deferral (`WAIT_EXITS`), nor in place of a committee member's own wait.
-    ``args`` are the command's own: the client's agent verbs have no `--wait`."""
-    state = task_state(body)
+    a Task at work (`task_runs`), whose next move is that wait; never beside `--wait`, nor in
+    place of a committee member's own wait. ``args`` are the command's own: the client's agent
+    verbs have no `--wait`."""
     return bool(
-        isinstance(body.get("task_id"), str)
-        and operation
-        and (operation not in READ_OPERATIONS or (state is not None and not member))
+        operation
+        and (operation not in READ_OPERATIONS or (task_state(body) is not None and not member))
         and not getattr(args, "wait", False)
         and outcome == "PENDING"
-        and state not in WAIT_EXITS
+        and task_runs(body)
     )
 
 

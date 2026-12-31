@@ -5,27 +5,35 @@ into the move's folder, where nobody reads it. It is proved there against the st
 digest. When every family is proved the lake and the log are asked for all of them and give them
 back; then one record in the log makes them the ones in use (`upgrade.Switch`). The families of
 the lake are taken in one catalog snapshot, and after it those that are events of the log in one
-unit; then the tables they came from are dropped. Until that record neither holds any of them.
+unit. Until that record neither holds any of them.
 From it on the run owes them all: a start that finds it without the record that they are taken
 takes them again, and what is there already is known by its keys. A stop goes on at its family.
+
+The tables they came from stay where they lie, as the earlier release left them, so a data root
+restored from before the move has its workspace whole. A record of the run in the workspace names
+them (`leave`), and nothing reads them while the data root's log has that run (`left`).
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Generator, Iterable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple, cast
+from tempfile import NamedTemporaryFile
+from typing import TYPE_CHECKING, Any, Final, NamedTuple, cast
 
 import pyarrow as pa
 from pyarrow import parquet
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.workspace_runtime.content_store import replace_shared_file
 from alphalattice.control.workspace_runtime.paths import is_link_like
 from alphalattice.foundation.data_layer.arrays import write_parquet_file
+from alphalattice.foundation.data_layer.history_runtime import log_reader
 from alphalattice.foundation.data_layer.upgrade import (
+    PROGRESS,
     Family,
     Switch,
     UpgradeEnded,
@@ -35,6 +43,12 @@ from alphalattice.kernel import storage
 
 if TYPE_CHECKING:
     from alphalattice.foundation.data_layer.store import StorePort
+
+FOLDER: Final = Path("runtime") / "store-move"
+"""Where a run's rows lie in the workspace until they are taken, by the run's id, and where its
+record of what it left stays. No backup holds it."""
+LEFT: Final = "left.json"
+"""A run's record of what it left, in its folder."""
 
 type Digest = tuple[int, str]
 """How many rows, and what they come to together in any order."""
@@ -69,7 +83,7 @@ class MovedFamily(NamedTuple):
 
     name: str
     tables: tuple[str, ...]
-    """The workspace's tables it carries over, which are dropped once the new home is in use. One
+    """The workspace's tables it carries over, which nothing reads once the new home is in use. One
     with a slash is a folder of the workspace, by its path there, and its rows are `documents`; one
     that ends in a slash goes whole, with every folder in it."""
     carry: Callable[[Moving], None]
@@ -124,6 +138,38 @@ def digest(connection: Any, rows: str) -> Digest:
     return int(count), str(total)
 
 
+def leave(folder: Path, run: str, rows: Mapping[str, int], size: int) -> None:
+    """Record in a run's folder, whole or not at all, the tables and folders it carried and left
+    where they lie, with the rows of each and the bytes they take together."""
+    said = {"run": run, "left": dict(sorted(rows.items())), "bytes": size}
+    with NamedTemporaryFile("w", encoding="utf-8", dir=folder, delete=False) as staged:
+        json.dump(said, staged, indent=1)
+    replace_shared_file(Path(staged.name), folder / LEFT)
+
+
+def left(
+    home: Path, read: Callable[[str, tuple[Any, ...]], Sequence[Any]] | None = None
+) -> frozenset[str]:
+    """The tables and folders of a workspace whose rows a move took to the data root, and which
+    stay only for the release before it. `read` asks that root's log, else the one in use: a run
+    it does not have as taken left nothing there, as where the root was restored from before the
+    move. The earlier release writes those tables again, and they are the next upgrade's to
+    carry."""
+    folder = home / FOLDER
+    found: set[str] = set()
+    for run in folder.iterdir() if folder.is_dir() else ():
+        if not (run / LEFT).is_file():
+            continue
+        if read is None:
+            with log_reader() as (_, held):
+                return left(home, held)
+        said = json.loads((run / LEFT).read_text(encoding="utf-8"))
+        taken = "SELECT 1 FROM event WHERE type = ? AND subject_id = ? AND attrs ->> '$.kind' = ?"
+        if read(taken, (PROGRESS, said["run"], "taken")):
+            found.update(said["left"])
+    return frozenset(found)
+
+
 def families(moved: Iterable[MovedFamily], moving: Moving) -> tuple[Family, ...]:
     """The moved families as the upgrade's own, on one workspace."""
 
@@ -158,10 +204,12 @@ def proved(family: MovedFamily, moving: Moving) -> Mapping[str, object] | None:
 
 
 def switch(
-    moved: Iterable[MovedFamily], moving: Moving, settle: Callable[[tuple[str, ...]], None]
+    moved: Iterable[MovedFamily],
+    moving: Moving,
+    settle: Callable[[tuple[str, ...]], Mapping[str, object]],
 ) -> Switch:
     """Take the lake's families in one snapshot and then the log's in one unit, each whole or not
-    at all; then have `settle` drop the tables they came from."""
+    at all; then have `settle` record the tables they came from, which stay."""
     kept = sorted(moved, key=lambda one: one.on_log)
 
     def lie_whole() -> dict[str, object]:
@@ -218,6 +266,8 @@ def switch(
 
 
 __all__ = [
+    "FOLDER",
+    "LEFT",
     "Digest",
     "MovedFamily",
     "Moving",
@@ -225,6 +275,8 @@ __all__ = [
     "digest",
     "documents",
     "families",
+    "leave",
+    "left",
     "proved",
     "switch",
 ]

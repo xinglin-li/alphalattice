@@ -36,8 +36,8 @@ class RequestFields(RequestFieldModel):
             "reads coverage and counts no look; sort groups by a signal; regress "
             "tests a signal (on) against a forward return (outcome) with controls "
             "(beside); test compares outcomes or a sort by regime. Positions lays "
-            "out shares held by day (of); curve sets an account's worth (of) "
-            "beside a fund."
+            "out shares held by day (of); curve sets an account's worth (of), or "
+            "the best of many, beside a fund."
         ),
         max_length=20,
     )

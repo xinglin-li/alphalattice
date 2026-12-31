@@ -29,9 +29,21 @@ STRATEGY_FILE_NAME: Final = (
 STRATEGY_FILE_ARGUMENTS: Final = {
     ("strategy", "check"): {
         "<name>": (
-            f"{STRATEGY_FILE_NAME} The full path of a file somebody handed over says what kind of "
-            "strategy it is and what to bring for it; left out, every kind's."
-        )
+            f"{STRATEGY_FILE_NAME} Or the full path of a CSV with a day and a daily return, or "
+            "what the account was worth, from code of your own: whether it is more than luck is "
+            "answered at once; with a column for each version you tried, whether the best of them "
+            "is. Of any other file somebody handed over, what kind of strategy it is and what to "
+            "bring for it; left out, every kind's."
+        ),
+        "--beside": "With a CSV of returns, the symbol it is set beside; SPY when omitted.",
+        "--tries": (
+            "With a CSV of returns, how many versions this one was chosen from, itself counted; "
+            "the most ever told of a file is what counts. One with a column for each counts them."
+        ),
+        "--kept": (
+            "With a CSV of several versions, the column of the one that was kept; the one that "
+            "earned the most for its swings when omitted."
+        ),
     },
     ("strategy", "new"): {
         "<name>": STRATEGY_FILE_NAME,
@@ -322,8 +334,8 @@ LOCAL_COMMANDS = (
     ),
     LocalCommand(
         ("backup", "restore"),
-        "Restore a backup generation of the held state onto a new "
-        "directory, from the backup root alone.",
+        "Restore a workspace's backup onto a new directory, from the backup root alone; or, to "
+        "return to an earlier release, the whole data root's from before the upgrade.",
         offline=True,
     ),
     LocalCommand(
@@ -383,8 +395,9 @@ LOCAL_COMMANDS = (
     LocalCommand(
         ("strategy", "check"),
         "Run a strategy's file on a few made-up days in its own guarded process: it passes, or "
-        "the first fault names what is wrong and what to change. Of a strategy seen elsewhere, "
-        "say what to bring: words, code, positions by day or a curve.",
+        "the first fault names what is wrong and what to change. Of a CSV of daily returns from a "
+        "backtest of your own, say whether they are more than luck; of another strategy seen "
+        "elsewhere, what to bring.",
         offline=True,
     ),
     LocalCommand(

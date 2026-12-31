@@ -226,6 +226,15 @@ def market_statements() -> Iterator[str]:
     yield from statements(schema_text("market.sql"))
 
 
+def schema_number(path: Path) -> int | None:
+    """The user version a database's header holds; None where the file has no such header."""
+    with path.open("rb") as stream:
+        header = stream.read(_SQLITE_HEADER_BYTES)  # sqlite.org/fileformat.html#user_version_number
+    if len(header) != _SQLITE_HEADER_BYTES or not header.startswith(b"SQLite format 3\0"):
+        return None
+    return int.from_bytes(header[60:64], "big", signed=True)
+
+
 def require_log_schema(
     path: Path, connection: sqlite3.Connection | None = None, *, before_writer: bool = False
 ) -> None:
@@ -238,13 +247,7 @@ def require_log_schema(
     writer must check its live SQLite version before publishing or writing on its connection.
     A header whose version is unreadable still needs a read-only check before a writable open.
     """
-    with path.open("rb") as stream:
-        header = stream.read(_SQLITE_HEADER_BYTES)  # sqlite.org/fileformat.html#user_version_number
-    found = (
-        int.from_bytes(header[60:64], "big", signed=True)
-        if len(header) == _SQLITE_HEADER_BYTES and header.startswith(b"SQLite format 3\0")
-        else None
-    )
+    found = schema_number(path)
     if before_writer and found in (UNMOVED, SCHEMA_VERSION):
         return
     if found in (None, UNMOVED, SCHEMA_VERSION):
@@ -272,8 +275,8 @@ def mark_moved(connection: sqlite3.Connection) -> None:
 
 
 def _moved_by(path: Path, found: int) -> str:
-    """The release that moved a root this one is too old for, and the backup made before it, as its
-    log tells them; nothing where it does not."""
+    """The release that moved a root this one is too old for, and the newest backup made before it
+    that an earlier release opens, as its log tells them; nothing where it does not."""
     if found < SCHEMA_VERSION:
         return ""
     try:
@@ -285,14 +288,18 @@ def _moved_by(path: Path, found: int) -> str:
                 "SELECT s.attrs ->> '$.release', b.attrs ->> '$.backups.machine.generation'"
                 " FROM event s JOIN event b ON b.subject_id = s.subject_id AND b.type = s.type"
                 " AND b.attrs ->> '$.kind' = 'started' WHERE s.type = 'upgrade.progress'"
-                " AND s.attrs ->> '$.kind' = 'switched' ORDER BY s.seq DESC, b.seq DESC LIMIT 1"
+                " AND s.attrs ->> '$.kind' = 'switched' ORDER BY s.seq DESC, b.seq DESC"
             )
-            release, backup = next(rows, (None, None))
+            # Each later workspace's move began with a backup too, of a root that had moved already.
+            for release, backup in rows:
+                with suppress(OSError, TypeError):
+                    before = schema_number(Path(backup) / "machine/log.sqlite")
+                    if before is not None and before < found:
+                        was = f"whose backup from before it is at {backup}"
+                        return f", moved by AlphaLattice {release}, {was}"
     except sqlite3.Error:
         return ""
-    if release is None or backup is None:
-        return ""
-    return f", moved by AlphaLattice {release}, whose backup from before it is at {backup}"
+    return ""
 
 
 def last_opened_folder(root: Path, workspace_id: str) -> str | None:

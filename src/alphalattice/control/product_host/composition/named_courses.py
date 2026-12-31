@@ -184,13 +184,13 @@ def _on(sessions: NDArray[np.datetime64], days: Any, values: Any) -> Floats:
 class _Names:
     """Every name the workspace can be asked about, with what stands behind it."""
 
-    def __init__(self, operations: _PortfolioOperationsCore) -> None:
-        """Read the register's companies, which every ask needs."""
+    def __init__(self, operations: _PortfolioOperationsCore, *, index_alone: bool = False) -> None:
+        """Read the register's companies, which every ask needs but one for the index alone."""
         self.operations, self.language = operations, spoken()
         self._told: dict[Language, dict[str, str]] = {}
         self.workspace = operations.workspace_session.workspace
-        self.companies = {one.symbol: one for one in register(_asked)}
-        market = market_store(MarketDataRepository(self.workspace))
+        self.companies = {} if index_alone else {one.symbol: one for one in register(_asked)}
+        market = None if index_alone else market_store(MarketDataRepository(self.workspace))
         source = (
             None if market is None else market.source_admission_manifest(market_profile_id=_PROFILE)
         )
@@ -326,8 +326,8 @@ def courses(
         NotHeld: A name nothing here has, with the nearest that stand; a share the workspace
             holds no price of, SPY among them; or `book` with no strategy at work.
     """
-    known = _Names(operations)
     named = asked = tuple(dict.fromkeys(name.strip() for name in names))
+    known = _Names(operations, index_alone=all(name.upper() == INDEX for name in named))
     if beside:
         asked = tuple(dict.fromkeys((*asked, INDEX, *known.own_sector(asked[0]))))
     runs = {name for name in asked if name.casefold() == BOOK or _is(STRATEGY, name)}
@@ -339,12 +339,13 @@ def courses(
     ran = {name: _run(known, name, read_book) for name in asked if name in runs}
     closed = [day for day in (open_to, *(one.open_to for one in ran.values())) if day is not None]
     open_to = min(closed, default=None)
-    fund = index_listing(known.workspace)
+    prepared = prepared_index(known.workspace)
+    fund = index_listing(known.workspace) if prepared is None else prepared[1]
     wanted = (*(() if fund is None else (fund,)), *(one for _, own in held.values() for one in own))
     apart = {one for name, own in held.values() if name in outside for one in own}
     asked_for = tuple(dict.fromkeys(wanted))
     fetched = apart
-    if fund is not None and prepared_index(known.workspace) is None:
+    if fund is not None and prepared is None:
         fetched = {*apart, fund}  # before a list is prepared, the index is one that was asked for
     through = date.max if open_to is None else open_to
     prices = listing_prices(known.workspace, asked_for, date.min, through, asked_for=fetched)

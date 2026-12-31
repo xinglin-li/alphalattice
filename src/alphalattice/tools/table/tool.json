@@ -21,7 +21,7 @@
           "type": "object"
         },
         "maxItems": 20,
-        "description": "Steps in order, each by its `do`: transform, describe, check, sort, regress or test; positions or curve only first. Transform adds columns or declares a model (made_by); describe reads columns; check reads coverage and counts no look; sort groups by a signal; regress tests a signal (on) against a forward return (outcome) with controls (beside); test compares outcomes or a sort by regime. Positions lays out shares held by day (of); curve sets an account's worth (of) beside a fund."
+        "description": "Steps in order, each by its `do`: transform, describe, check, sort, regress or test; positions or curve only first. Transform adds columns or declares a model (made_by); describe reads columns; check reads coverage and counts no look; sort groups by a signal; regress tests a signal (on) against a forward return (outcome) with controls (beside); test compares outcomes or a sort by regime. Positions lays out shares held by day (of); curve sets an account's worth (of), or the best of many, beside a fund."
       },
       "save_as": {
         "type": "string",
@@ -43,6 +43,10 @@
       "status": {
         "type": "string",
         "description": "`ANALYZE_TABLE`, or `REFUSED` with the code that says why and the `step` it stopped at."
+      },
+      "in_words": {
+        "type": "array",
+        "description": "Of a curve asked alone, its answer in sentences, the conclusion first: whether its lead, and what it made above cash, are more than luck would give, or would give the best of the versions tried."
       },
       "found": {
         "type": "array",
@@ -103,6 +107,7 @@
     "table_factors",
     "table_look",
     "table_rows",
+    "table_tries",
     "session_after"
   ],
   "shelf": {
@@ -194,6 +199,17 @@
         "when": {
           "en": "Where a step takes an industry or a measure out.",
           "zh": "步骤要求剔除行业或指标时。"
+        }
+      },
+      {
+        "id": "bar-for-tries",
+        "of": [
+          "in_words",
+          "found"
+        ],
+        "when": {
+          "en": "Where a curve of daily returns is held against luck.",
+          "zh": "检验每日收益曲线是否超出随机波动时。"
         }
       }
     ],

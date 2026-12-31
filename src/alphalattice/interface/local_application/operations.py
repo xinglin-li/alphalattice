@@ -1152,9 +1152,8 @@ GRAMMAR: Final[dict[str, Command]] = {
     "STRATEGY_JUDGE": Command(
         "strategy",
         "judge",
-        "Judges a checked strategy or model file, or up to thirty versions of a strategy as one "
-        "set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month "
-        "of new days.",
+        "Judges a checked file, or up to thirty versions as one set; a bare repeat reads the "
+        "latest scorecard, or goes on after a stop or with a month of new days.",
         "strategy_file",
     ),
     "STRATEGY_REPRODUCE": Command(

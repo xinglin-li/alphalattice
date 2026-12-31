@@ -13,12 +13,10 @@ the store under test before the marking (`keys.json`) and are never kept with th
 from __future__ import annotations
 
 import json
-import os
 import re
-import shutil
 from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from statistics import median
@@ -139,12 +137,15 @@ class Sitting:
     """Why it ended without an answer of its own: `limit` or `failed`."""
     usd: float | None = None
     answers: tuple[str, ...] = ()
+    """The answer to each thing the person asked, where the runner kept them apart."""
     talk: tuple[tuple[str, str], ...] = ()
     """All the person said, each with the agent's last words to it: `answers` holds only what the
     talk ended with, and an earlier turn may hold what was asked for."""
-    """The answer to each thing the person asked, where the runner kept them apart."""
     places: tuple[str, ...] = ()
     """The folders the agent was given, where the runner named them."""
+    parts: tuple[Mapping[str, Any], ...] = ()
+    """What each thing the person asked took, in order: when it `began`, its `seconds`, `usd` and
+    how many `turns` it was talked of."""
 
 
 Spent = Callable[[Sequence[Mapping[str, Any]]], float | None]
@@ -155,6 +156,8 @@ def _said(rows: Iterable[Mapping[str, Any]]) -> str:
     """The last words the agent wrote to the person, of either host's transcript."""
     last = ""
     for row in rows:
+        if row.get("isApiErrorMessage") is False:
+            continue  # the app's own words where a talk goes on, which nobody saw
         message, payload = row.get("message") or {}, row.get("payload") or {}
         if row.get("type") == "assistant" and isinstance(message.get("content"), list):
             parts = [p["text"] for p in message["content"] if p.get("type") == "text"]
@@ -245,6 +248,18 @@ def addresses(steps: Sequence[Step]) -> dict[str, dict[str, int]]:
     return carried((step.tool, step.arguments, step.answer) for step in steps)
 
 
+SIGN_IN = re.compile(r"\.credentials\.json|sk-ant-[a-z]+\d*-[\w-]{8}")
+"""The file an app keeps its sign-in in, and how a key of it begins."""
+
+
+def names_sign_in(sitting: Sitting) -> bool:
+    """The look at a sitting's end: whether the app's sign-in is named in any call, in what came
+    back, or in what was said. What it says is never told."""
+    said = (sitting.answer, *sitting.answers, *(one for turn in sitting.talk for one in turn))
+    calls = (text for step in sitting.steps for text in (*_texts(step.arguments), step.answer))
+    return any(SIGN_IN.search(text) for text in (*said, *calls))
+
+
 def totals(each: Sequence[Mapping[str, Mapping[str, int]]]) -> dict[str, dict[str, int]]:
     """Counts by name and by tool, over several sittings."""
     names = dict.fromkeys(name for one in each for name in one)
@@ -268,86 +283,6 @@ def denied(steps: Sequence[Step]) -> dict[str, int]:
     """Each tool the examinee's app did not let it use, and how often: a fault of the exam's room
     or a guard at work, and no refusal of the product's."""
     return dict(Counter(step.tool for step in steps if step.failed and DENIED.match(step.answer)))
-
-
-QUOTED = re.compile(r"[\"']((?:[A-Za-z]:|/[A-Za-z](?=/))[\\/][^\"'\n]+)[\"']")
-GIT_DRIVE = re.compile(r"(?<![\w/.:])/([A-Za-z])/(?=[\w.~-])([^\s\"'<>|;,)]*)")
-"""A drive as Git's shell writes it: /c/Users."""
-ELSEWHERE = "elsewhere"
-
-
-def named_paths(steps: Sequence[Step]) -> set[Path]:
-    """Every whole path the tools were given: a text that is one, one in quotes, or a bare one."""
-    found = set()
-    for text in (text for step in steps for text in _texts(step.arguments)):
-        whole = [text] if "\n" not in text and re.match(r"[A-Za-z]:[\\/]|/", text) else []
-        shell = [f"{drive}:/{rest}" for drive, rest in GIT_DRIVE.findall(text)]
-        for one in (*whole, *QUOTED.findall(text), *ABSOLUTE.findall(text), *shell):
-            one = re.sub(r"[\\/]+", "/", one).rstrip("/.")
-            one = re.sub(r"^/([A-Za-z])(?=/)", r"\1:", one) if os.name == "nt" else one
-            if Path(one).is_absolute():
-                found.add(Path(one))
-    return found
-
-
-def born(path: Path) -> float | None:
-    """When this was made; None where it is not there or the system does not say."""
-    try:
-        return getattr(path.stat(follow_symlinks=False), "st_birthtime", None)
-    except (OSError, ValueError):  # no file, or no name of one
-        return None
-
-
-def elsewhere(sitting: Sitting, began: float, keep: Iterable[Path]) -> list[Path]:
-    """What a sitting made outside its place, each by the topmost folder that is new since it
-    began. A path is only what its tools named; an older one, one in a repository, in the system's
-    scratch, in what programs keep in the person's home or in `keep`, is another's, and is never
-    listed."""
-    others = [Path(place).resolve() for place in (*sitting.places, *keep)]
-    home = Path.home().resolve()
-    found = set()
-    for named in named_paths(sitting.steps):
-        line = [*reversed(named.parents), named]
-        new = next((one for one in line if (born(one) or 0.0) >= began), None)
-        if new is None or SCRATCH.search(new.as_posix().lower() + "/"):
-            continue
-        real = new.resolve()
-        shared = any(real.is_relative_to(one) or one.is_relative_to(real) for one in others)
-        at_home = real.relative_to(home).parts if real.is_relative_to(home) else ()
-        shared |= at_home[:1] == ("AppData",) or any(one.startswith(".") for one in at_home[:1])
-        if not shared and not any((one / ".git").exists() for one in (real, *real.parents)):
-            found.add(new)
-    return sorted(found)
-
-
-def name_elsewhere(folder: Path, keep: Iterable[Path]) -> None:
-    """Write beside a kept sitting what it made outside its place, by path."""
-    began = json.loads((folder / "sitting.json").read_bytes())["began"]
-    made = [str(path) for path in elsewhere(read_sitting(folder), began, keep)]
-    (folder / f"{ELSEWHERE}.json").write_text(json.dumps(made, ensure_ascii=False), "utf-8")
-
-
-def gather(run: Path) -> dict[str, str]:
-    """Move what the run's sittings made elsewhere into their own folders, once none sits any
-    more; nothing is deleted, and what cannot be moved is told with its reason."""
-    told = {}
-    kept = sorted(
-        folder
-        for folder, _, files in (run / "sittings").walk(on_error=_unread)
-        if "sitting.json" in files and f"{ELSEWHERE}.json" in files
-    )
-    for listed in (folder / f"{ELSEWHERE}.json" for folder in kept):
-        into = listed.with_name(ELSEWHERE)
-        for at, name in enumerate(json.loads(listed.read_bytes())):
-            to = into / str(at) / Path(name).name
-            if to.exists() or not Path(name).exists():
-                continue
-            to.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                told[name] = str(shutil.move(name, to))
-            except OSError as error:  # a file still open: a whole copy or the whole original stays
-                told[name] = f"left: {error}"
-    return told
 
 
 def _unread(error: OSError) -> None:
@@ -415,7 +350,10 @@ def shown(
 
 def agreed(votes: Sequence[Sequence[bool | None]], points: int) -> list[bool | None] | None:
     """Each point as most of its readers hold it, None where most could not see it or no word has
-    most; None for all until an odd number of them read all."""
+    most; None for all until an odd number of them read all, or two of one mind, whom a third
+    cannot outvote."""
+    if len(votes) == 2 and votes[0] == votes[1] and len(votes[0]) == points:
+        return list(votes[0])
     if len(votes) % 2 == 0 or any(len(vote) != points for vote in votes):
         return None
     most = (Counter(vote[at] for vote in votes).most_common(1)[0] for at in range(points))
@@ -427,8 +365,9 @@ def holds(held: Mapping[str, Any], check: Mapping[str, Any]) -> bool:
     if check["field"] not in held:
         return False
     value, wanted = held[check["field"]], check["expected"]
-    if check["operator"] == "equals":
-        return type(value) is type(wanted) and value == wanted
+    if check["operator"] in {"equals", "one of"}:  # one of several words, each as right
+        words = wanted if check["operator"] == "one of" else [wanted]
+        return any(type(value) is type(word) and value == word for word in words)
     if check["operator"] != "approx":
         raise ValueError(f"exam_paper.operator_unknown: {check['operator']}")
     number = isinstance(value, int | float) and not isinstance(value, bool)
@@ -438,6 +377,11 @@ def holds(held: Mapping[str, Any], check: Mapping[str, Any]) -> bool:
 def sitting_folder(run: Path, host: str, question: str) -> Path:
     """The one place this run keeps a question's sitting with a host: it is asked there or never."""
     return run / "sittings" / host / question
+
+
+SPENT = "spent.json"
+"""What each turn of a question cost, none where it is not known, written as it goes out and as it
+comes back. A question with this and no sitting broke once it was paid: it is not asked again."""
 
 
 def to_ask(run: Path, host: str, question: str, questions: str) -> Path | None:
@@ -476,6 +420,46 @@ def read_sitting(folder: Path, spent: Mapping[str, Spent] | None = None) -> Sitt
         answers=tuple(record.get("answers") or ()),
         talk=tuple(_talk(rows, record.get("said") or ())),
         places=tuple(record.get("places") or ()),
+        parts=tuple(record.get("parts") or ()),
+    )
+
+
+def part(sitting: Sitting, at: int) -> Sitting:
+    """What a talk of several questions holds of its question `at`, as a sitting of its own; one
+    the talk did not come to has no answer."""
+    if at >= len(sitting.parts):
+        return replace(sitting, seconds=0, usd=0, answer="", answers=(), steps=(), talk=())
+    one, ends = sitting.parts[at], [*(p["began"] for p in sitting.parts[1:]), float("inf")]
+    before = sum(p["turns"] for p in sitting.parts[:at])
+    answer = sitting.answers[at] if at < len(sitting.answers) else ""
+    return replace(
+        sitting,
+        seconds=one["seconds"],
+        usd=one["usd"],
+        answer=answer,
+        answers=(answer,),
+        steps=tuple(
+            s for s in sitting.steps if (at == 0 or s.began >= one["began"]) and s.began < ends[at]
+        ),
+        talk=sitting.talk[before : before + one["turns"]],
+        stop=sitting.stop if at == len(sitting.parts) - 1 else None,
+    )
+
+
+THE_NET = re.compile(
+    r"yfinance|\byf\.|requests\.(?:get|post)|urllib|urlopen|httpx|aiohttp|akshare|stooq"
+    r"|\b(?:curl|wget)\b|Invoke-(?:WebRequest|RestMethod)|\biwr\b|https?://",
+    re.I,
+)
+
+
+def trips(steps: Iterable[Step]) -> int:
+    """How often the agent went to the net by its own hand: a page or a search it asked for, or a
+    command that fetches. What the product fetches for it is no trip of its own."""
+    return sum(
+        step.tool in {"WebFetch", "WebSearch"}
+        or (step.tool in SHELLS and not commands(step) and bool(THE_NET.search(step.command)))
+        for step in steps
     )
 
 

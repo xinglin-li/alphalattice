@@ -11,7 +11,11 @@ about how long it takes; what it cannot move it refuses there, by name, and a st
 on by itself at the next start; one that ended by name waits for an acknowledgement again, which is
 of a new plan with new backups where one it made is gone. A run stands on its own folder in
 the workspace, which no backup holds either: without it the workspace is planned anew. The store
-stays the one in use until the switch (`data_layer.store_move`).
+stays the one in use until the switch (`data_layer.store_move`), and after it nothing of it is
+removed: what the run carried stays where the earlier release left it, for that release alone.
+
+So the way back is one thing: the data root's own backup from before the first workspace moved.
+Restored to its path, the earlier release finds the root and each workspace as it left them.
 """
 
 from __future__ import annotations
@@ -19,14 +23,15 @@ from __future__ import annotations
 import json
 import shutil
 import socket
+from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, replace
 from functools import partial
 from importlib import import_module, resources
 from pathlib import Path
 from time import perf_counter
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 import duckdb
 
@@ -51,16 +56,20 @@ from alphalattice.control.workspace_runtime.named_files import holds_documents
 from alphalattice.control.workspace_runtime.storage.capacity import FREE_FLOOR_BYTES
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
 from alphalattice.foundation.data_layer import history
-from alphalattice.foundation.data_layer.backup import read_manifest
+from alphalattice.foundation.data_layer.backup import before_the_move, read_manifest
 from alphalattice.foundation.data_layer.chain import canonical, digest
 from alphalattice.foundation.data_layer.log import HostLog, uuid7
-from alphalattice.foundation.data_layer.root import local_identity
+from alphalattice.foundation.data_layer.root import UNMOVED, local_identity, schema_number
 from alphalattice.foundation.data_layer.store import StorePort
 from alphalattice.foundation.data_layer.store_move import (
+    FOLDER,
+    LEFT,
     MovedFamily,
     Moving,
     documents,
     families,
+    leave,
+    left,
     switch,
 )
 from alphalattice.foundation.data_layer.upgrade import PROGRESS, UpgradeEnded, UpgradeRunner
@@ -70,12 +79,10 @@ from alphalattice.foundation.market_data_ops.storage.world_upgrade import (
     BEFORE_THE_LAKE,
     earlier_form,
 )
+from alphalattice.interface.local_application.message_catalog import filled
 from alphalattice.kernel import storage
 
 TARGET: Final = "0.3.4"
-FOLDER: Final = Path("runtime") / "store-move"
-"""Where a run's rows lie in the workspace until they are taken, by the run's id. The run's folder
-stands from its acknowledgement until its end."""
 
 
 @dataclass(frozen=True)
@@ -159,7 +166,8 @@ class StoreMove(OwedUpgrade):
         self._rows: dict[str, int] = {}
         self._landed: int | None = None
         """The lake's commit of this run, though the run was cut before it said so."""
-        if self._id is None or not (self._market.path.is_file() or self._folders()):
+        stores = (self._market.path, self._asked.path)
+        if self._id is None or not (any(one.is_file() for one in stores) or self._folders()):
             return
         whose = self._whose()
         self._subjects = f"{whose}{_folder_of(self.root)}/"
@@ -173,6 +181,11 @@ class StoreMove(OwedUpgrade):
             if self.plan is not None:
                 copied: str | None = COPIED
                 self.failure, self.state = copied, "ENDED"
+            return
+        if runner.started is not None and not runner.switched and self._written_since(runner):
+            self.plan = self._planned(self._new_subject())
+            if self.plan is not None:
+                self.failure, self.state = WRITTEN_SINCE, "ENDED"
             return
         if runner.started is not None:
             self.plan = _planning.recorded(subject, runner.started)
@@ -191,6 +204,24 @@ class StoreMove(OwedUpgrade):
                 return
         self.failure = runner.ended or self.plan.refusal
         self.state = "RUNNING" if self.failure is None else "ENDED"
+
+    def _written_since(self, runner: UpgradeRunner) -> bool:
+        """Whether a run cut before its switch no longer rests on what stands: the earlier release
+        still opened this data root, and worked in it after the run's backup, or the workspace has
+        other tables to move. What any start writes of itself (`_OF_A_START`) is no work. A backup
+        that is gone is said by its own name later."""
+        assert runner.started is not None
+        try:
+            backed_up = read_manifest(Path(runner.started["backups"]["machine"]["generation"]))
+        except (DataError, OSError):
+            return False
+        kinds = ", ".join("?" * len(_OF_A_START))
+        since = f"SELECT 1 FROM event WHERE seq > ? AND type NOT IN ({kinds}) LIMIT 1"
+        if self.log.read(since, (backed_up["head"]["seq"], *_OF_A_START)):
+            return True
+        standing = self._tables()
+        owed = [one.name for one in ROAD.families if standing & set(one.tables)]
+        return owed != runner.started["families"]
 
     def _new_subject(self) -> str:
         return f"{self._subjects}{uuid7()}"
@@ -241,11 +272,13 @@ class StoreMove(OwedUpgrade):
         return plan if refusal else replace(plan, refusal=self._short(plan))
 
     def _tables(self) -> frozenset[str]:
-        """The tables of either store, and the folders of documents still to be moved."""
-        return _tables_of(self._market) | _tables_of(self._asked) | self._folders()
+        """The tables of either store, and the folders of documents, but for those a move into this
+        data root left where they lie."""
+        standing = _tables_of(self._market) | _tables_of(self._asked)
+        return (standing | self._folders()) - left(self.workspace, self.log.read)
 
     def _folders(self) -> frozenset[str]:
-        """The folders of documents still to be moved; one that goes whole, while it stands."""
+        """The folders of documents that stand; one that goes whole, though it is empty."""
         names = (name for one in ROAD.families for name in one.tables if "/" in name)
         return frozenset(
             name
@@ -349,23 +382,34 @@ class StoreMove(OwedUpgrade):
             "seconds": round(moved + backup, 1),
             "measured_on": ROAD.measured_on,
             "afterwards": self._afterwards(),
+            "return_command": "backup restore --data-root-backup",
             "room": self._room(self.plan, frozenset()),
         }
 
-    def _afterwards(self) -> str:
-        """Which releases open this data root once a workspace of it has moved, and the way back."""
+    def _afterwards(self) -> dict[str, str] | None:
+        """Which releases open this data root once a workspace of it has moved, what stays, and the
+        way back, in both languages. None of a store that is refused for good, which moves
+        nothing."""
         assert self.plan is not None
-        ((_, release),) = package_versions(("alphalattice",))
         machine = next((row for row in self.plan.backups if row["kind"] == "machine"), None)
-        if machine is None:  # a store that is refused for good moves nothing
-            return ""
-        kept = machine["generation"] or f"the generation written under {machine['repository']}"
-        return (
-            f"Once a workspace has moved, AlphaLattice {release} and later open this data root and"
-            f" earlier releases refuse it. To return to one, restore the backup: {kept}."
-        )
-
-    # -- the run ----------------------------------------------------------
+        if machine is None:
+            return None
+        ((_, release),) = package_versions(("alphalattice",))
+        kept = machine["generation"]
+        way = "backup" if kept else "written"
+        if schema_number(self.root / "machine/log.sqlite") != UNMOVED:
+            kept = before_the_move(Path(machine["repository"]), self.root)
+            way = "none" if kept is None else "backup"
+        slots = {"release": release, "backup": str(kept or machine["repository"])}
+        return {
+            locale: ("" if locale == "zh-CN" else " ").join(
+                (
+                    filled("upgrade.store_move.opens", slots, locale=locale),
+                    filled(f"upgrade.store_move.back_{way}", slots, locale=locale),
+                )
+            )
+            for locale in _LOCALES
+        }
 
     def admit(self, plan_hash: object) -> None:
         """Take the acknowledgement; a plan that was refused is read again first, and one that
@@ -377,8 +421,8 @@ class StoreMove(OwedUpgrade):
         self.failure = None
 
     def run(self) -> None:
-        """Back up, move every family, switch, and put the old tables away, under the workspace's
-        writer lease."""
+        """Back up, move every family, switch, and record what stays of the old store, under the
+        workspace's writer lease."""
         assert self.plan is not None and self.state == "RUNNING"
         began = perf_counter()
         plan, run_folder = self.plan, self._folder(self.plan.subject)
@@ -490,19 +534,28 @@ class StoreMove(OwedUpgrade):
         )
         self.plan = replace(self.plan, backups=backups)
 
-    def settle(self, tables: tuple[str, ...]) -> None:
-        """Drop the moved tables from the stores, which stay in use for the others, the files of
-        the folders that moved, and the run's own folder."""
-        named = tuple(name for name in tables if "/" not in name)
-        _drop(self._market, named)
-        _drop(self._asked, named)
-        whole = {name for name in tables if name.endswith("/")}
-        for name in set(tables) - set(named) - whole:
-            for path, _body in documents(self.workspace, name):
+    def settle(self, tables: tuple[str, ...]) -> dict[str, object]:
+        """Leave the moved tables and folders where they lie and record them in the run's folder,
+        which keeps nothing else; the folders of runs that never ended go."""
+        assert self.plan is not None
+        (listed, size), (asked, more) = _held(self._market, tables), _held(self._asked, tables)
+        rows, size = Counter(listed), size + more
+        rows.update(asked)  # an empty table stays too, and is named
+        for name in (one for one in tables if "/" in one):
+            bodies = [len(body) for _, body in documents(self.workspace, name)]
+            if bodies or (name.endswith("/") and (self.workspace / name).is_dir()):
+                rows[name] = len(bodies)
+                size += sum(bodies)
+        own = self._folder(self.plan.subject)
+        own.mkdir(parents=True, exist_ok=True)
+        leave(own, self.plan.subject, rows, size)
+        for path in own.iterdir():
+            if path.name != LEFT:
                 path.unlink()
-        for name in (*whole, FOLDER):
-            if (folder := self.workspace / name).is_dir():
-                shutil.rmtree(folder)
+        for run in own.parent.iterdir():
+            if not (run / LEFT).is_file():
+                shutil.rmtree(run)
+        return {"left": {"tables": len(rows), "rows": rows.total(), "bytes": size}}
 
 
 def _stand(recorded: Mapping[str, Any]) -> bool:
@@ -528,6 +581,21 @@ COPIED: Final = (
 )
 
 
+_OF_A_START: Final = (
+    "upgrade.input_facts",
+    PROGRESS,
+    "workspace.opened",
+    "workspace.status_changed",
+)
+"""What a start records before it has done any work: which workspace it opened, and what it owes."""
+_LOCALES: Final[tuple[Literal["en", "zh-CN"], ...]] = ("en", "zh-CN")
+WRITTEN_SINCE: Final = (
+    "An earlier release worked here after this upgrade made its backup and before it switched, so"
+    " that backup no longer holds all that stands. The workspace's own store holds it. Acknowledge"
+    " the plan to make a new backup and begin again."
+)
+
+
 def _folder_of(root: Path) -> str:
     """Which folder this is, and where: a digest of the computer's name, its path, and the volume
     and the number the file system gave it. A copy has another number, wherever it stands; a folder
@@ -548,15 +616,19 @@ def _gone(places: Iterable[object]) -> str:
 
 @contextmanager
 def _reading(store: MarketDataRepository) -> Iterator[Any]:
-    """A store of the workspace, read only and as it stands."""
+    """A store of the workspace, read only and as it stands; one with no table where it has none,
+    as the lists' of a workspace that only ever asked a question. That one is its own: the process's
+    in-memory instance holds what others put there."""
+    if not store.path.is_file():
+        with closing(storage.connect(storage.MEMORY)) as nothing:
+            yield nothing
+        return
     with store.database.read_transaction(bind_relations=False) as connection:
         yield connection
 
 
 def _tables_of(store: MarketDataRepository) -> frozenset[str]:
     """The names of a store's own tables; none where the workspace has no such store."""
-    if not store.path.is_file():
-        return frozenset()
     with _reading(store) as connection:
         (names,) = storage.first(
             connection.execute(
@@ -567,22 +639,29 @@ def _tables_of(store: MarketDataRepository) -> frozenset[str]:
     return frozenset(names or ())
 
 
-def _drop(store: MarketDataRepository, tables: tuple[str, ...]) -> None:
-    """Drop the tables from a store of the workspace, where it has one, and the views an earlier
-    release kept that read them."""
-    if tables and store.path.is_file():
-        with store.database.transaction() as connection:
-            (views,) = storage.first(
-                connection.execute(
-                    "SELECT list(view_name) FROM duckdb_views() WHERE NOT internal"
-                    " AND NOT temporary AND database_name = current_database()"
-                    " AND list_has_any(regexp_extract_all(sql, '\\w+'), ?)",
-                    [list(tables)],
-                )
+def _held(store: MarketDataRepository, tables: Iterable[str]) -> tuple[dict[str, int], int]:
+    """How many rows each of these tables holds in a store that has it, and the bytes they take
+    together in its file."""
+    names = sorted(_tables_of(store).intersection(tables))
+    if not names:
+        return {}, 0
+    # A name anywhere in the statement would attach the lake, so each table goes by its place.
+    counts = ", ".join(f"(SELECT count(*) FROM {pending_table(store.path, one)})" for one in names)
+    blocks = " UNION ".join(
+        "SELECT unnest([block_id] || additional_block_ids) AS one"
+        f" FROM pragma_storage_info('{name}')"
+        for name in names
+    )
+    with _reading(store) as connection:
+        rows = storage.first(connection.execute(f"SELECT {counts}"))
+        (size,) = storage.first(
+            connection.execute(
+                "SELECT count(*) FILTER (one >= 0) * (SELECT block_size"
+                " FROM pragma_database_size() WHERE database_name = current_database())"
+                f" FROM ({blocks})"
             )
-            gone = [f'VIEW IF EXISTS "{name}"' for name in views or ()]
-            gone += [f'TABLE IF EXISTS "{name}"' for name in tables]
-            connection.execute(";".join(f"DROP {one}" for one in gone))
+        )
+    return dict(zip(names, map(int, rows), strict=True)), int(size)
 
 
 def _counted(store: MarketDataRepository) -> dict[str, int] | str:

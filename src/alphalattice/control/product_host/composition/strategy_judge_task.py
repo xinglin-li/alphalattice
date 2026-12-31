@@ -38,8 +38,8 @@ from alphalattice.control.product_host.composition.research_workspace import (
 )
 from alphalattice.control.product_host.composition.strategy_documents import CATEGORY
 from alphalattice.control.product_host.composition.strategy_scorecards import (
+    beside_its_question,
     file_called,
-    going_on,
     kept_file,
     kept_line,
     rule_said,
@@ -142,7 +142,6 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     ledger,
     said_in_scripts,
     start,
-    tell_tries,
     tries_told,
     versions_held,
     versions_shown,
@@ -791,7 +790,9 @@ class StrategyJudgeCommand:
             goal = goals.attributed_goal(REQUEST_PROVENANCE.get())
             asked = still_asked(goals.store, self.session.workspace, trial, goal)
             read = self.told(trial, standing)
-            return {"scorecard": read} | going_on(self.session.workspace, trial, read, goal, asked)
+            return {"scorecard": read} | beside_its_question(
+                self.session.workspace, trial, read, goal, asked
+            )
         if projection.lifecycle is TaskLifecycle.BLOCKED and projection.latest_failure_code:
             return refused(projection.latest_failure_code)
         return {}
@@ -933,8 +934,6 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
         claim, untrue = claim_of(request, file)
         if untrue is not None:
             return untrue
-        if claim is not None:  # before the file is entered or read: its mark counts the most told
-            tell_tries(log, held, file.hash, claim.tried, actor=actor)
         of = read_list(file.universe)
         # The store may not have been told its index lists yet, or be told of newer ones only once
         # another writer is done: until then no list of it is settled.
@@ -957,6 +956,7 @@ def route(call: WorkspaceOperationCall[_Operations]) -> dict[str, Any]:
                 compared=compared,
                 file_name=file_name,
                 search=search,
+                told=None if claim is None else (file.hash, claim.tried),
             )
             went_on = _went_on(operations, file, trial, file_result(log, trial), open_goal)
             return went_on | _told_late(log, trial, file.hash, claim, went_on)
@@ -1247,7 +1247,7 @@ def _went_on(
             still_asked(operations.goals.store, workspace, trial, goal),
             command.told(trial, standing),
         )
-        return read | going_on(workspace, trial, read, goal, asked)
+        return read | beside_its_question(workspace, trial, read, goal, asked)
     return sent_to_its_task(operations.dispatcher, command, trial=trial) | search_for(
         operations.goals.store, goal, trial
     )

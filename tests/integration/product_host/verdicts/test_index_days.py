@@ -51,11 +51,13 @@ def _curve(last_year: float) -> dict[str, Any]:
 
 
 def the_closed_year_of_a_curve(_: Path, _m: Any) -> Told:
-    """Its last year alone would turn the answer, and turns nothing."""
+    """Its last year alone would turn what is told of it beside the index, and turns nothing."""
     winner, loser = (_curve(by) for by in (0.01, -0.01))
-    assert (winner["last"], winner["points_closed"]) == (str(SESSIONS[-253]), 252)
+    beside = winner["beside"]
+    assert (beside["last"], beside["points_closed"]) == (str(SESSIONS[-253]), 252)
     assert "curve_closed" in winner["in_words"]
-    return winner, loser
+    of_the_index = ("lead", "beside")
+    return tuple([one[part] for part in of_the_index] for one in (winner, loser))
 
 
 def _index(monkeypatch: Any, opens: dict[date, float]) -> list[date]:
@@ -95,9 +97,8 @@ def the_index_beside_a_judged_file(tmp_path: Path, monkeypatch: Any) -> Told:
 
 def the_day_a_new_figure_may_read_to(tmp_path: Path, monkeypatch: Any) -> Told:
     """A year before the last session the index is held for."""
-    monkeypatch.setattr(
-        index_days, "index_sessions", lambda _: (date(2020, 1, 2), date(2026, 8, 3))
-    )
+    asked = SimpleNamespace(raw_bar_sessions=lambda _: (date(2020, 1, 2), date(2026, 8, 3)))
+    monkeypatch.setattr(index_days, "asked_index", lambda _: (asked, "spy"))
     monkeypatch.setattr(index_days, "prepared_index", lambda _: None)
     until = index_days.open_to(tmp_path)
     return until is not None and until <= date(2025, 8, 4), True

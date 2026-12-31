@@ -7,6 +7,8 @@ import os
 import re
 import sys
 from pathlib import Path
+from queue import Empty, Queue
+from threading import Thread
 
 if __package__:
     from collections.abc import Callable
@@ -38,6 +40,8 @@ QUESTION = (
     "service and its running work, as well as other programs of yours."
 )
 PROBE_SECONDS = 0.012
+ANSWER_SECONDS = 0.8
+INPUT_BYTES = 131072
 _HEADER = re.compile(r"[a-zA-Z0-9_:-]{16,128}")
 _PORT = re.compile(r"http://127\.0\.0\.1:([0-9]{1,5})/?")
 
@@ -71,6 +75,7 @@ def _confirms(port: int, key: str, token: str, instance: str) -> bool:
         f"X-Alphalattice-Workspace: {key}\r\nX-Alphalattice-Instance: {instance}\r\n"
         f"X-Alphalattice-Client: {token}\r\nConnection: close\r\n\r\n"
     ).encode("ascii")
+    # This folder's record supplies every credential. A false reply can only add a confirmation.
     with socket.create_connection(("127.0.0.1", port), timeout=PROBE_SECONDS) as connection:
         connection.sendall(header + payload)
         with connection.makefile("rb") as reply:
@@ -139,17 +144,32 @@ def decision(
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", **ask}}
 
 
-def main() -> int:
-    """A hook failure leaves the app's normal permission flow in place."""
-    answer: dict[str, Any] = {}
+def _answer(reply: Queue[tuple[dict[str, Any], str | None]]) -> None:
+    """Read the hook pipe without a buffered stdin lock that could outlive the deadline."""
+    data = bytearray()
     try:
-        given = sys.stdin.read(131073)
-        if len(given) > 131072:
-            raise ValueError("hook input is too large")
-        answer = decision(json.loads(given))
+        descriptor = sys.stdin.fileno()
+        while len(data) <= INPUT_BYTES:
+            piece = os.read(descriptor, INPUT_BYTES + 1 - len(data))
+            if not piece:
+                reply.put((decision(json.loads(data)), None))
+                return
+            data.extend(piece)
+        raise ValueError("hook input is too large")
     except Exception as error:
-        diagnostic = f"alphalattice.process_ask.unavailable: {type(error).__name__}\n"
-        sys.stderr.write(diagnostic)  # noqa: TID251  # native hook diagnostic stream
+        reply.put(({}, type(error).__name__))
+
+
+def main() -> int:
+    """Bound the input read and local probe together, and leave any failure to the app."""
+    reply: Queue[tuple[dict[str, Any], str | None]] = Queue(maxsize=1)
+    Thread(target=_answer, args=(reply,), daemon=True).start()
+    try:
+        answer, error = reply.get(timeout=ANSWER_SECONDS)
+    except Empty:
+        answer, error = {}, "TimeoutError"
+    if error is not None:
+        sys.stderr.write(f"alphalattice.process_ask.unavailable: {error}\n")  # noqa: TID251
     sys.stdout.write(json.dumps(answer) + "\n")  # noqa: TID251  # native hook response
     return 0
 

@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sqlite3
+import sys
 from collections import namedtuple
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
@@ -17,7 +19,7 @@ import pyarrow as pa
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition import first_start
+from alphalattice.control.product_host.composition import entry, first_start
 from alphalattice.control.product_host.composition.first_start import FirstStart
 from alphalattice.control.product_host.composition.local_web_session import (
     LocalPortfolioWebSession,
@@ -31,18 +33,21 @@ from alphalattice.control.product_host.upgrades.store_move import StoreMove, owe
 from alphalattice.control.workspace_runtime.database import (
     ASKED_NAMES_DATABASE_FILENAME,
     WorkspaceDatabase,
+    open_workspace_database,
 )
 from alphalattice.control.workspace_runtime.writer_lease import WorkspaceWriterLease
-from alphalattice.foundation.data_layer import carried_tables, history, told_move
+from alphalattice.foundation.data_layer import backup, carried_tables, history, told_move
+from alphalattice.foundation.data_layer import store_move as data_move
 from alphalattice.foundation.data_layer import upgrade as data_upgrade
 from alphalattice.foundation.data_layer.backup import (
     backup_data_root,
     relocate_catalog,
     restore_data_root,
 )
-from alphalattice.foundation.data_layer.log import attach
+from alphalattice.foundation.data_layer.log import HostLog, attach
 from alphalattice.foundation.data_layer.project import LATER_TABLES
 from alphalattice.foundation.data_layer.root import SCHEMA_VERSION, UNMOVED, schema_text
+from alphalattice.foundation.data_layer.root_return import RootReturnError
 from alphalattice.foundation.data_layer.store import CHOICES
 from alphalattice.foundation.data_layer.upgrade import Family
 from alphalattice.foundation.feature_engine.catalog.contracts import FeatureCatalog
@@ -51,10 +56,13 @@ from alphalattice.foundation.feature_engine.storage.lake_values import BUILT
 from alphalattice.foundation.market_data_ops.storage import (
     listing_quality,
     listing_quality_move,
+    market_snapshots,
+    world,
     world_backup,
 )
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.foundation.market_data_ops.storage.world_upgrade import BEFORE_THE_LAKE
+from alphalattice.interface.local_application import cli
 from alphalattice.kernel import storage
 from tests._support.old_stores import FACTOR_DAYS, QUALITY, TOLD, old_workspace
 
@@ -108,26 +116,28 @@ def asked(store: MarketDataRepository) -> StoreMove:
     return move
 
 
-def old_table(store: MarketDataRepository) -> int | None:
-    """How many rows the list's old table holds; None once it is gone, from both stores, and the
-    view that read it with it."""
+def old_table(store: MarketDataRepository) -> int:
+    """How many rows the list's old table holds: a move leaves it, and the view that reads it, as
+    the earlier release had them, in both stores."""
     named = (
         "SELECT count(*) FROM (SELECT table_name AS name FROM duckdb_tables()"
         " UNION ALL SELECT view_name FROM duckdb_views())"
         " WHERE name IN ('data_quality', 'quality_told')"
     )
     asked = WorkspaceDatabase(store.path.parent, filename=ASKED_NAMES_DATABASE_FILENAME)
-    beside = None  # a backup gives a store without a price no file
-    if asked.path.is_file():
+    if asked.path.is_file():  # a backup gives a store without a price no file
         with asked.read_transaction(bind_relations=False) as connection:
-            beside = storage.first(connection.execute(named))[0]
+            assert storage.first(connection.execute(named))[0]
     with store.database.read_transaction(bind_relations=False) as connection:
-        if not storage.first(connection.execute(named))[0]:
-            assert not beside, "the store of the companies asked about kept its own"
-            return None
-        assert beside != 0
+        assert storage.first(connection.execute(named))[0]
         counted = connection.execute("SELECT count(*) FROM data_quality")
         return int(storage.first(counted)[0])
+
+
+def left_behind(store: MarketDataRepository) -> frozenset[str]:
+    """What the workspace's record says a move left in it, where this data root has that move."""
+    found: frozenset[str] = data_move.left(store.path.parent, history.held().read)
+    return found
 
 
 def moved(workspace_id: str) -> dict[str, str]:
@@ -210,7 +220,9 @@ def backed_up(monkeypatch: pytest.MonkeyPatch) -> Iterator[pytest.MonkeyPatch]:
     """The upgrade's own backups answered for, where a case looks at none of them. Undone, they
     are real again."""
     with monkeypatch.context() as patch:
-        kept: dict[str, Any] = {"machine": {"generation": "kept", "head": ""}, "workspaces": []}
+        # Nothing is ever written after it.
+        machine = {"generation": "kept", "head": {"seq": sys.maxsize}}
+        kept: dict[str, Any] = {"machine": machine, "workspaces": []}
         patch.setattr(WorkspaceBackups, "create", lambda *_, **__: None)
         patch.setattr(owed_upgrade, "backup_data_root", lambda root, _: root)
         patch.setattr(owed_upgrade, "verify_upgrade_backups", lambda *_, **__: kept)
@@ -240,7 +252,8 @@ def cut_in_turn(
     cuts: tuple[Any, ...],
 ) -> None:
     """The process ends at each of these steps, one start after another. Until the switch the old
-    table is whole and in use; after it the new home is, the lake's part before the log's."""
+    table is in use; after it the new home is, the lake's part before the log's. The old one is
+    whole through all of it, and is recorded as left once all is taken."""
     for place, (step, when, begins) in enumerate(cuts):
         owner, name = STEPS[step]
         with patches.context() as patch:
@@ -250,7 +263,8 @@ def cut_in_turn(
             with pytest.raises(Cut):
                 move.run()
         switched = step == "settle"
-        assert (old_table(store) is None) == (switched and when == "after"), (step, when)
+        assert old_table(store) == len(QUALITY), (step, when)
+        assert ("data_quality" in left_behind(store)) == (switched and when == "after")
         taken = switched or (step, when) == ("switch", "after")
         between = step == "told" and ("switch", "before", start) in cuts[:place]
         assert moved(workspace_id) == (WHOLE if taken or between else {}), (step, when)
@@ -263,14 +277,26 @@ def cut_in_turn(
     last = start(store)
     if last is not None:
         last.run()
-    assert old_table(store) is None and moved(workspace_id) == WHOLE and start(store) is None
+    assert moved(workspace_id) == WHOLE and start(store) is None
+    assert old_table(store) == len(QUALITY) and "data_quality" in left_behind(store)
     assert listed(workspace_id) == TOLD and factor_days(workspace_id) == FACTOR_DAYS
     taken = "SELECT attrs -> 'factor-rows' ->> 'rows_without_receipt' FROM event"
     ((alone,),) = history.held().read(f"{taken} WHERE attrs ->> 'kind' = 'taken'", ())
     assert alone == len(FeatureCatalogLayer.over(FeatureCatalog.load()).parts)
     given, new = later_tables()
     assert given == new and len(new) > len(LATER_TABLES)
-    assert not (store.path.parent / store_move.FOLDER).exists()
+    folder = store.path.parent / store_move.FOLDER
+    assert [one.name for one in folder.rglob("*") if one.is_file()] == ["left.json"]
+    ((told,),) = history.held().read(
+        "SELECT attrs -> 'left' FROM event WHERE attrs ->> 'kind' = 'completed'", ()
+    )
+    said = json.loads(next(folder.glob("*/left.json")).read_text("utf-8"))
+    assert said["left"]["data_quality"] >= len(QUALITY) and said["bytes"] > 0
+    assert json.loads(told) == {
+        "tables": len(said["left"]),
+        "rows": sum(said["left"].values()),
+        "bytes": said["bytes"],
+    }
 
 
 def test_a_move_cut_while_its_backups_are_made_goes_on_by_itself_and_is_whole(
@@ -542,11 +568,11 @@ def test_rows_the_lake_has_committed_are_not_charged_for_room_again(
         assert moved(workspace_id) == {} and old_table(store) == len(QUALITY)
 
 
-@pytest.mark.usefixtures("backed_up")
 @pytest.mark.parametrize("stands", ["beside", "in its place", "renamed", "another computer"])
 def test_a_data_root_that_is_a_copy_or_was_moved_ends_the_run_it_brings_by_name(
     old: tuple[MarketDataRepository, str],
     monkeypatch: pytest.MonkeyPatch,
+    backed_up: pytest.MonkeyPatch,
     tmp_path: Path,
     stands: str,
 ) -> None:
@@ -575,7 +601,7 @@ def test_a_data_root_that_is_a_copy_or_was_moved_ends_the_run_it_brings_by_name(
     relocate_catalog(root / "machine/catalog.sqlite", root / "data")
 
     opened = lambda _: pytest.fail("a backup the run recorded was opened")
-    monkeypatch.setattr(store_move, "read_manifest", opened)
+    backed_up.setattr(store_move, "read_manifest", opened)  # undone with the stand-in it covers
     copy = start(store)
     assert history.data_root() == root and copy is not None and copy.plan is not None
     assert copy.state == "ENDED" and copy.failure == store_move.COPIED
@@ -620,6 +646,213 @@ def test_a_data_root_a_workspace_has_moved_in_is_refused_by_the_releases_before_
     assert str(kept) in refused.value.failure.message
 
 
+def test_a_data_root_goes_back_whole_to_before_the_first_of_its_workspaces_moved(
+    old: tuple[MarketDataRepository, str], tmp_path: Path
+) -> None:
+    """A second workspace's plan names the backup from before the first one's move, since its own
+    is of a root the earlier release refuses. On the person's yes it stands in the data root's
+    place, with each workspace's old tables where they were; what stood there is set aside."""
+    store, workspace_id = old
+    folder, root = store.path.parent, history.data_root()
+    yes = {"said": "yes", "asked": "May I?"}
+
+    def back(confirm: str | None = None, named: Path | None = None, **words: Any) -> Any:
+        said = {"said": None, "asked": None} | words
+        return entry.return_root(folder, named, confirm=confirm, **said)
+
+    history.close_history()
+    with pytest.raises(RootReturnError, match="no_backup"):
+        back()
+    assert backup.before_the_move(tmp_path, tmp_path / "gone") is None
+    move = asked(store)
+    other, other_id = old_workspace(tmp_path / "other")  # made beside a Host, as the case above
+    move.run()
+    history.close_history()
+    planned = back()
+    second = asked(other)
+    told = second._afterwards()
+    assert told is not None and all(planned["backup"] in words for words in told.values())
+    second.run()
+    assert moved(other_id) == WHOLE
+    with pytest.raises(RootReturnError, match="still_running"):
+        back(planned["confirm"], **yes)
+    history.close_history()
+
+    again = back()
+    assert again["status"] == "DATA_ROOT_RETURN_PLANNED"
+    assert again["backup"] == planned["backup"] and again["entries_since"] > 0
+    assert all(str(root) in words for words in again["question"].values())
+    with pytest.raises(RootReturnError, match="person_required"):
+        back(again["confirm"], said="yes")
+    with pytest.raises(RootReturnError, match="other_backup"):
+        back("another", **yes)
+    elsewhere = tmp_path / "elsewhere"
+    restore_data_root(Path(again["backup"]), elsewhere)
+    with closing(HostLog.open(elsewhere)) as log:
+        log.record("workspace.created", ("workspace", "w"), {"folder": "w", "name": "w"})
+    with pytest.raises(RootReturnError, match="other_root"):
+        back(named=backup_data_root(elsewhere, tmp_path / "machine"))
+    assert number(root) == SCHEMA_VERSION
+
+    done = back(again["confirm"], **yes)
+
+    aside = Path(done["set_aside"])
+    assert number(root) == UNMOVED and number(aside) == SCHEMA_VERSION
+    assert json.loads((aside / "set-aside.json").read_text("utf-8"))["said"] == "yes"
+    for one, its in ((store, workspace_id), (other, other_id)):
+        assert old_table(one) == len(QUALITY)
+        waits = start(one)  # what the first run left is the earlier release's again
+        assert waits is not None and waits.state == "PENDING" and moved(its) == {}
+        assert not left_behind(one)
+        history.close_history()
+    asked(store).run()
+    assert moved(workspace_id) == WHOLE and start(store) is None
+
+
+@pytest.mark.parametrize(
+    ("raised", "next_action"),
+    [
+        (RootReturnError("data_root_return.no_backup"), "NAME_THE_BACKUP"),
+        (RuntimeError("no code of its own"), "LOOK_AT_BOTH_FOLDERS_AND_PLAN_AGAIN"),
+    ],
+    ids=["named", "unnamed"],
+)
+def test_a_data_root_that_did_not_go_back_says_why_in_its_own_words(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], raised: Exception, next_action: str
+) -> None:
+    """The person is about to give up a release: a general word would not say what stands where."""
+
+    def back(*_: object, **__: object) -> dict[str, object]:
+        raise raised
+
+    line = ["--workspace", str(tmp_path), "backup", "restore", "--data-root-backup"]
+    assert cli.main(line, serve=lambda _: 99, return_root=back) != 0
+    answer = json.loads(capsys.readouterr().out)
+    assert answer["outcome"] == "REFUSED" and answer["next_action"] == next_action
+
+
+def test_the_last_backup_from_before_the_move_outlives_every_later_one(tmp_path: Path) -> None:
+    """A release from before the move opens no other. Of two of one data root the later serves;
+    that of another data root is kept beside it."""
+    names = {"early": ("a", 1), "late": ("a", 2), "another": ("b", 2)}
+    moved = {f"since-{index}": ("a", 3 + index) for index in range(backup.GENERATIONS_KEPT + 1)}
+    for age, (name, (whose, events)) in enumerate((names | moved).items()):
+        machine = tmp_path / "generations" / name / "machine"
+        machine.mkdir(parents=True)
+        said = {
+            "of": whose,
+            "version": 4,
+            "databases": list(backup.DATABASES),
+            "files": [],
+            "let_go": [],
+        }
+        head = {"seq": 0, "head": "", "chain_version": 1}
+        (machine.parent / "manifest.json").write_text(json.dumps(said | {"head": head}), "utf-8")
+        with closing(sqlite3.connect(machine / "log.sqlite")) as log, log:
+            log.execute(f"PRAGMA user_version = {UNMOVED + (name in moved)}")
+            log.execute("CREATE TABLE event (seq INTEGER PRIMARY KEY, event_id, occurred_us)")
+            told = [(seq, f"{whose}-{seq}", seq) for seq in range(1, events + 1)]
+            log.executemany("INSERT INTO event VALUES (?, ?, ?)", told)
+        os.utime(machine.parent, (1e9 + age,) * 2)
+    (tmp_path / "files").mkdir()
+
+    backup._prune(tmp_path, backup.GENERATIONS_KEPT)
+
+    left = [path.name for path in backup.machine_generations(tmp_path)]
+    assert left == [*reversed(list(moved)[1:]), "another", "late"]
+    # The one way back is not let go because it did not read this once.
+    (tmp_path / "generations/late/manifest.json").write_text("{", "utf-8")
+    with pytest.raises(DataError, match="late"):
+        backup._prune(tmp_path, 1)
+    assert [path.name for path in backup.machine_generations(tmp_path)] == left
+
+
+@pytest.mark.usefixtures("backed_up")
+def test_a_workspace_that_only_ever_asked_a_question_is_moved_too(
+    old: tuple[MarketDataRepository, str],
+) -> None:
+    """It has no store of prices and no list, only the one of the companies it asked about; what
+    another part of the Host keeps in memory is not taken for them."""
+    store, workspace_id = old
+    store.path.unlink()
+    with storage.memory() as others:
+        others.execute(f"CREATE OR REPLACE TABLE {market_snapshots.ANCHOR} AS SELECT 1 AS one")
+        try:
+            asked(store).run()
+        finally:
+            others.execute(f"DROP TABLE {market_snapshots.ANCHOR}")
+    assert moved(workspace_id) == {"asked": "READY"} and start(store) is None
+    assert not store.path.exists()
+
+
+@pytest.mark.usefixtures("backed_up")
+def test_a_research_input_frozen_after_the_move_takes_nothing_that_was_left(
+    old: tuple[MarketDataRepository, str], tmp_path: Path
+) -> None:
+    """A file that holds the old tables answers from them, as one the earlier release froze does.
+    The input is the one a store without them gives, by the hash of what it holds."""
+    store, _ = old
+    asked(store).run()
+
+    def frozen(name: str) -> tuple[str, frozenset[str]]:
+        with store.database.connect(read_only=False) as connection:
+            *_, digest = market_snapshots.write_selection_index(
+                connection,
+                store.path,
+                tmp_path / name,
+                scratch=tmp_path,
+                archive=world.universe_archive_tables(store.path, connection),
+            )
+        with closing(open_workspace_database(tmp_path / name, read_only=True)) as made:
+            named = "SELECT table_name FROM duckdb_tables() UNION ALL "
+            named += "SELECT view_name FROM duckdb_views() WHERE NOT internal"
+            rows = made.execute(named).fetchall()
+        return digest, frozenset(one for (one,) in rows)
+
+    digest, holds = frozen("after.duckdb")
+    stays = left_behind(store)
+    tables = sorted(name for name in stays if "/" not in name)
+    assert "feature_daily_current" in tables and not holds & {*tables, "quality_told"}
+    with store.database.transaction() as connection:
+        connection.execute("DROP VIEW quality_told")
+        for name in tables:
+            connection.execute(f"DROP TABLE IF EXISTS {name}")
+    assert frozen("without.duckdb") == (digest, holds)
+
+
+def test_a_run_cut_before_its_switch_makes_its_backups_anew_where_work_was_done_since(
+    old: tuple[MarketDataRepository, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The earlier release opens the data root until the switch. A row it writes then is in no
+    backup of the run: that ends by name, and the next yes makes others, which hold it."""
+    store, workspace_id = old
+    with monkeypatch.context() as patch:
+        patch.setattr(*STEPS["carry"], cut_at(*STEPS["carry"], "after"))
+        with pytest.raises(Cut):
+            asked(store).run()
+    state, _, at = QUALITY["listing-msft"]
+    history.held().record("workspace.created", ("workspace", "w"), {"folder": "w", "name": "w"})
+    with store.database.transaction() as connection:
+        connection.execute(
+            "INSERT INTO data_quality VALUES ('listing-new', NULL, ?, 'since', ?)",
+            [state, at.replace(tzinfo=None)],
+        )
+    history.close_history()
+
+    ended = start(store)
+
+    assert ended is not None and ended.plan is not None and not ended.plan.recorded
+    assert (ended.state, ended.failure) == ("ENDED", store_move.WRITTEN_SINCE)
+    asked(store).run()
+    assert moved(workspace_id) == WHOLE | {"since": state} and start(store) is None
+    made = history.held().read(
+        "SELECT count(DISTINCT attrs ->> '$.backups.machine.generation') FROM event"
+        " WHERE attrs ->> '$.kind' = 'started'",
+        (),
+    )
+    assert [tuple(row) for row in made] == [(2,)]
+
+
 def test_a_store_of_before_the_lake_is_refused_for_good_with_the_two_ways_on(
     old: tuple[MarketDataRepository, str],
 ) -> None:
@@ -655,7 +888,7 @@ def test_a_judgement_the_data_root_holds_already_is_asked_for_before_the_switch(
     listing_quality.record(workspace_id, [kept])
     if later:
         move.run()
-        assert old_table(store) is None
+        assert start(store) is None
         assert moved(workspace_id) == {
             why: said for why, said in WHOLE.items() if why != QUALITY["listing-msft"][1]
         } | {"held here": state}
@@ -711,7 +944,7 @@ def test_a_store_with_a_row_older_than_the_upgrade_reads_stands_as_it_was(
     if not rows:
         move.admit(move.plan.plan_hash)
         move.run()
-        assert old_table(store) is None
+        assert start(store) is None
         return
     refusal = str(move.plan.refusal)
     assert str(store.path.parent) in refusal and "older than this upgrade reads" in refusal
@@ -910,7 +1143,8 @@ def test_a_backup_made_on_either_side_of_the_move_gives_every_judgement_back(
             host.first_start.admit(host.first_start.plan.plan_hash)
             host._upgrade_in_background()
             assert host.upgraded(timeout=300), host.first_start.failure
-        assert moved(workspace_id) == WHOLE and old_table(back) is None and start(back) is None
+        assert moved(workspace_id) == WHOLE and start(back) is None
+        assert ("data_quality" in store_move._tables_of(back)) == (made != "after it")
         assert listed(workspace_id) == {k: n for k, n in TOLD.items() if k not in IN_NO_BACKUP}
         # An earlier release's backup held the receipts alone: a past day is worked out from them.
         days = FACTOR_DAYS if made == "after it" else 0

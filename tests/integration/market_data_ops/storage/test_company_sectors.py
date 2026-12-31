@@ -193,6 +193,34 @@ def test_two_workspaces_of_earlier_releases_come_to_one_history(stores: dict[str
 
 
 @pytest.mark.proves("market_data_ops.each_answer_of_a_sector_is_kept")
+def test_the_tables_an_upgrade_left_answer_for_nothing(
+    stores: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """They stand for the release before it. Every question of a sector is asked of the machine."""
+    first, _ = stores.values()
+    _old_store(first, (NOW, "Technology", {}))
+    sector_tables.bring(first, "first")
+
+    def answered() -> tuple[object, ...]:
+        named = sector_readings.revisions(first)
+        return (
+            sector_readings.taken(first, [APPLE])[APPLE],
+            named,
+            sector_readings.take_of(first, named[0]),
+            sector_readings.times_told(first),
+            _said(first, NOW + timedelta(days=1)),
+        )
+
+    machine = answered()
+    _old_store(first, (NOW + timedelta(hours=1), "Energy", {}))
+    assert answered() != machine
+    monkeypatch.setattr(company_sectors, "left", lambda _: frozenset(company_sectors.OLD))
+    for kept in (sector_readings._IN_USE, company_sectors._AT_ONE):
+        kept.clear()  # an upgrade's own events end what was asked before it
+    assert answered() == machine
+
+
+@pytest.mark.proves("market_data_ops.each_answer_of_a_sector_is_kept")
 def test_a_frozen_input_reads_what_the_machine_held_then(
     stores: dict[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

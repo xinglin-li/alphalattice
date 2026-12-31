@@ -115,10 +115,11 @@ def _powershell_parse(lines: list[str]) -> list[dict[str, Any]]:
                 )
                 $elements = @()
                 if (!$errors) {
-                    $command = $ast.Find({
+                    # The program's own call stands last, in the block that scopes its binder.
+                    $command = $ast.FindAll({
                         param($node)
                         $node -is [System.Management.Automation.Language.CommandAst]
-                    }, $false)
+                    }, $true) | Select-Object -Last 1
                     if ($command) {
                         $elements = @($command.CommandElements | ForEach-Object {
                             if ($_ -is $wordAst) {
@@ -210,7 +211,7 @@ def _assert_registered_commands_parse_in_powershell(monkeypatch: pytest.MonkeyPa
         for line in schema_commands(cli.command_schema(name))
     }
     assert any(label == "refusal:goal.goal_id_required" and "<id>" in line for label, line in rows)
-    assert sum(label == "schema:GOAL_SHOW" for label, _ in rows) == 2
+    assert sum(label == "schema:GOAL_SHOW" for label, _ in rows) == 1
     ordered = sorted(rows)
     parsed = _powershell_parse([line for _, line in ordered])
     failures = {
@@ -315,6 +316,13 @@ def _assert_offered_commands_parse_as_printed(
         ]
     if quoting == "powershell":
         results = _powershell_parse([str(line) for line in lines])
+        for line, read in zip(lines, results, strict=True):
+            if str(line).startswith("& { $PSNativeCommandArgumentPassing"):
+                # Each word still wears the quotes its program's own runtime takes off.
+                read["argv"] = [
+                    word[1:-1].replace('""', '"') if word[:1] == '"' == word[-1:] else word
+                    for word in read["argv"]
+                ]
     else:
         results = []
         for line in lines:
@@ -1993,17 +2001,14 @@ def test_each_wait_takes_the_reread_its_compact_answer_offers() -> None:
     assert parse(cli.floor_numbers([*committee, "--seen=M3"])).committee_seen == 3
     for given in (["--seen", ""], ["--seen="]):  # a member that has seen no message yet
         assert parse(cli.floor_numbers([*committee, *given])).committee_seen == 0
-    # The forms agents try read as the command they mean: the PM's verdict is a submit, a model's
-    # file is judged as a strategy's is, and a research update's Task is the update the committee
-    # verbs name.
-    assert parse(["committee", "verdict", "--update", "u"]).operations == ("COMMITTEE_SUBMIT",)
-    for kind, said in (("model", "model"), ("strategy", None)):  # and keeps the kind it named
-        judged = parse([kind, "judge", "slow-ridge"])
-        assert (judged.operations, judged.strategy_file) == (("STRATEGY_JUDGE",), ["slow-ridge"])
-        assert getattr(judged, "file_kind", None) == said
-        for option in ("--kind", "--file-kind"):
-            with pytest.raises(SystemExit):
-                parse([kind, "judge", "slow-ridge", option, "model"])
+    # One command judges a file of either kind, which the file itself says, and a research update's
+    # Task is the update the committee verbs name.
+    judged = parse(["strategy", "judge", "slow-ridge"])
+    assert (judged.operations, judged.strategy_file) == (("STRATEGY_JUDGE",), ["slow-ridge"])
+    assert getattr(judged, "file_kind", None) is None
+    for option in ("--kind", "--file-kind"):
+        with pytest.raises(SystemExit):
+            parse(["strategy", "judge", "slow-ridge", option, "model"])
     assert parse(["research-update", "show", "--update", "u"]).task_id == "u"
 
 

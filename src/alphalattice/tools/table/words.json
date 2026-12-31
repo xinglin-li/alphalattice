@@ -238,64 +238,182 @@
     "zh": "知识截止后的样本尚不足以下结论。仍缺 {missing} 个可用交易日，最早可在 {retry_on} 取得对应结果。"
   },
   "curve_made_a_year": {
-    "en": "From {first} to {last} the curve made {curve} a year, and {name} made {beside}, its dividends put back in.",
-    "zh": "自 {first} 至 {last}，该曲线年化收益为 {curve}，{name} 为 {beside}（含分红再投资）。"
+    "en": "From {first} to {last} the curve made {curve} a year, and {name} made {index}, its dividends put back in. The lead counts the average day, so it is not quite the difference of the two.",
+    "zh": "自 {first} 至 {last}，该曲线年化收益为 {curve}，{name} 为 {index}（含分红再投资）。超额收益按日均计算，与两者之差略有不同。"
   },
   "curve_made_over_the_days": {
-    "en": "From {first} to {last} the curve made {curve}, and {name} made {beside}, its dividends put back in.",
-    "zh": "自 {first} 至 {last}，该曲线收益为 {curve}，{name} 为 {beside}（含分红再投资）。"
+    "en": "From {first} to {last} the curve made {curve}, and {name} made {index}, its dividends put back in.",
+    "zh": "自 {first} 至 {last}，该曲线收益为 {curve}，{name} 为 {index}（含分红再投资）。"
   },
-  "curve_led_a_year": {
-    "en": "Its lead is {lead}% a year on the average day, give or take {error}%.",
-    "zh": "按日均计算，年化超额收益为 {lead}%，误差为 {error}%。"
+  "curve_lead_luck": {
+    "en": "It led {name} by {gain} points a year, give or take {error}: that cannot be told from luck.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，无法与随机波动区分。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
   },
-  "curve_led_over_the_days": {
-    "en": "Its lead is {lead}% over these days, give or take {error}%.",
-    "zh": "区间内超额收益为 {lead}%，误差为 {error}%。"
-  },
-  "curve_borne": {
-    "en": "As the best of {borne} tries at the most it would still pass the mark for a lead above luck; only leading counts here, not trailing.",
-    "zh": "该超额收益最多在尝试 {borne} 个版本时仍能通过检验。此处只检验是否跑赢，不检验是否跑输。",
+  "curve_lead_borne": {
+    "en": "It led {name} by {gain} points a year, give or take {error}: more than luck would give, for up to {borne} tries.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，超出随机波动的范围；尝试过的版本不超过 {borne} 个时，这一结果成立。",
     "one": {
       "by": "borne",
-      "en": "It would pass the mark for a lead above luck only if no other was tried; only leading counts here, not trailing."
+      "en": "It led {name} by {gain} points a year, give or take {error}: more than luck would give, if it was the only one tried."
     }
   },
-  "curve_borne_none": {
-    "en": "It does not pass the mark for a lead above luck, even as the only one tried; only leading counts here, not trailing.",
-    "zh": "即使只尝试过这一个版本，该超额收益也未通过检验。此处只检验是否跑赢，不检验是否跑输。"
+  "curve_lead_many": {
+    "en": "It led {name} by {gain} points a year, give or take {error}: more than luck would give, even for a hundred tries.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点，超出随机波动的范围；即使尝试过一百个版本，这一结果仍然成立。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
   },
-  "curve_borne_many": {
-    "en": "It would pass the mark for a lead above luck even as the best of a hundred tries; only leading counts here, not trailing.",
-    "zh": "即使尝试过一百个以上的版本，该超额收益仍能通过检验。此处只检验是否跑赢，不检验是否跑输。"
+  "curve_lead_luck_of": {
+    "en": "It led {name} by {gain} points a year, give or take {error}. Of {tries} unlike versions that know nothing, luck alone takes the best to about {half}, and past {mark} one time in twenty: this cannot be told from luck.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一，因此无法与随机波动区分。",
+    "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
   },
-  "curve_too_short": {
-    "en": "These days are too few to tell a lead from luck: that takes {needed} sessions.",
-    "zh": "交易日过少，无法区分超额收益与随机波动，至少需要 {needed} 个交易日。",
-    "never_one": "The sessions a word takes are a fixed number, two years of them."
+  "curve_lead_more_of": {
+    "en": "It led {name} by {gain} points a year, give or take {error}. Of {tries} unlike versions that know nothing, luck alone takes the best to about {half}, and past {mark} one time in twenty: this is more than luck.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一，因此这一结果超出随机波动的范围。",
+    "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
+  },
+  "curve_lead_lost_a_year": {
+    "en": "It trailed {name} by {gain} points a year, give or take {error}: there is no lead to test.",
+    "zh": "相对 {name}，年化收益低 {gain} 个百分点，误差为 {error} 个百分点，没有可供检验的超额收益。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_lead_lost_over_the_days": {
+    "en": "It trailed {name} by {gain} points over these days, give or take {error}: there is no lead to test.",
+    "zh": "相对 {name}，区间收益低 {gain} 个百分点，误差为 {error} 个百分点，没有可供检验的超额收益。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_lead_short_a_year": {
+    "en": "It led {name} by {gain} points a year, give or take {error}: {sessions} sessions are too few to tell that from luck, which takes {needed}.",
+    "zh": "相对 {name}，年化超额收益为 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以排除随机波动，至少需要 {needed} 个交易日。",
+    "never_one": "A curve of fewer than sixty sessions is refused before any sentence."
+  },
+  "curve_lead_short_over_the_days": {
+    "en": "It led {name} by {gain} points over these days, give or take {error}: {sessions} sessions are too few to tell that from luck, which takes {needed}.",
+    "zh": "相对 {name}，区间超额收益为 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以排除随机波动，至少需要 {needed} 个交易日。",
+    "never_one": "A curve of fewer than sixty sessions is refused before any sentence."
+  },
+  "curve_own_luck": {
+    "en": "On its own it made {gain} points a year above cash, give or take {error}: that cannot be told from luck.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点，无法与随机波动区分。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_own_borne": {
+    "en": "On its own it made {gain} points a year above cash, give or take {error}: more than luck would give, for up to {borne} tries.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点，超出随机波动的范围；尝试过的版本不超过 {borne} 个时，这一结果成立。",
+    "one": {
+      "by": "borne",
+      "en": "On its own it made {gain} points a year above cash, give or take {error}: more than luck would give, if it was the only one tried."
+    }
+  },
+  "curve_own_many": {
+    "en": "On its own it made {gain} points a year above cash, give or take {error}: more than luck would give, even for a hundred tries.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点，超出随机波动的范围；即使尝试过一百个版本，这一结果仍然成立。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_own_luck_of": {
+    "en": "On its own it made {gain} points a year above cash, give or take {error}. Of {tries} unlike versions that know nothing, luck alone takes the best to about {half}, and past {mark} one time in twenty: this cannot be told from luck.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一，因此无法与随机波动区分。",
+    "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
+  },
+  "curve_own_more_of": {
+    "en": "On its own it made {gain} points a year above cash, give or take {error}. Of {tries} unlike versions that know nothing, luck alone takes the best to about {half}, and past {mark} one time in twenty: this is more than luck.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点。{tries} 个互不相关、毫无预测能力的版本中，最好的一个仅凭随机波动约可达到 {half} 个百分点，超过 {mark} 个百分点的概率为二十分之一，因此这一结果超出随机波动的范围。",
+    "never_one": "Said of two tries or more, since one try is told without what luck brings the best."
+  },
+  "curve_own_lost_a_year": {
+    "en": "On its own it lost {gain} points a year against cash, give or take {error}.",
+    "zh": "单独来看，年化收益比现金低 {gain} 个百分点，误差为 {error} 个百分点。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_own_lost_over_the_days": {
+    "en": "On its own it lost {gain} points against cash over these days, give or take {error}.",
+    "zh": "单独来看，区间收益比现金低 {gain} 个百分点，误差为 {error} 个百分点。",
+    "never_one": "A gain is told to a tenth of a point, so one is 1.0 points."
+  },
+  "curve_own_short_a_year": {
+    "en": "On its own it made {gain} points a year above cash, give or take {error}: {sessions} sessions are too few to tell that from luck, which takes {needed}.",
+    "zh": "单独来看，年化收益比现金高 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以排除随机波动，至少需要 {needed} 个交易日。",
+    "never_one": "Sixty sessions or more, since a shorter curve is refused before any sentence."
+  },
+  "curve_own_short_over_the_days": {
+    "en": "On its own it made {gain} points above cash over these days, give or take {error}: {sessions} sessions are too few to tell that from luck, which takes {needed}.",
+    "zh": "单独来看，区间收益比现金高 {gain} 个百分点，误差为 {error} 个百分点；仅有 {sessions} 个交易日，不足以排除随机波动，至少需要 {needed} 个交易日。",
+    "never_one": "Sixty sessions or more, since a shorter curve is refused before any sentence."
+  },
+  "curve_own_whose": {
+    "en": "Go by this second figure for a rule that sells short or is out of the market most days; of a rule that only holds shares it is mostly the market's own rise. Cash is counted as earning nothing.",
+    "zh": "对于卖空或大部分时间空仓的规则，应以第二项为准；对于只持有股票的规则，第二项主要来自市场本身的涨幅。现金收益按零计算。"
+  },
+  "curve_read_worth": {
+    "en": "`{column}` was read as what the account was worth.",
+    "zh": "`{column}` 按账户净值读取。"
+  },
+  "curve_read_return": {
+    "en": "`{column}` was read as what each row returned, as a share: 0.01 is 1%.",
+    "zh": "`{column}` 按每行的收益率读取，0.01 表示 1%。"
+  },
+  "curve_read_return_percent": {
+    "en": "`{column}` was read as what each row returned, in per cent: 1 is 1%.",
+    "zh": "`{column}` 按每行的收益率读取，单位为百分比，1 表示 1%。"
+  },
+  "curve_first_begins": {
+    "en": "Its rows stand further apart than days, so the return of the first is left out: nothing says where it began.",
+    "zh": "各行间隔超过一天，无法得知首行收益的起算日，因此未计入首行。"
+  },
+  "curve_days_missing": {
+    "en": "{missing} sessions between its first day and its last have no row; each was read as a day that earned nothing.",
+    "zh": "首尾两日之间有 {missing} 个交易日没有数据，按当日收益为零处理。",
+    "one": {
+      "by": "missing",
+      "en": "1 session between its first day and its last has no row; it was read as a day that earned nothing."
+    }
   },
   "curve_closed": {
-    "en": "The comparison is read to {day}, since the latest year stays closed until the strategy is put to work.",
-    "zh": "比较截至 {day}：最近一年的行情在策略投入使用前不公开。"
+    "en": "The comparison with {name} is read to {day}, since the latest year stays closed until a strategy is put to work. What it made on its own is told to {last}.",
+    "zh": "与 {name} 的比较截至 {day}：最近一年的行情在策略投入使用前不公开。其自身收益统计至 {last}。"
   },
-  "curve_hides_its_list": {
-    "en": "A curve does not show which names it chose from: picking from today's members lifts every year before today.",
-    "zh": "曲线不显示选股范围：若从当前成分股中挑选，以往各年的收益都会偏高。"
+  "curve_beside_closed": {
+    "en": "It stands beside no index: too few of its days, {first} to {last}, come before the latest year, which stays closed until a strategy is put to work. A rule that only holds shares mostly gains what the market does. Cash earns nothing here.",
+    "zh": "未与指数比较：其区间为 {first} 至 {last}，早于最近一年的天数太少，而最近一年的行情在策略投入使用前不公开。对于只持有股票的规则，其自身收益主要来自市场。现金收益按零计算。"
   },
-  "curve_hides_its_costs": {
-    "en": "It does not show whether trading was charged, nor at what price it was filled.",
-    "zh": "曲线不显示是否计入交易成本，也不显示成交价格。"
+  "curve_beside_unpriced": {
+    "en": "It stands beside no index: {name} has a price here on too few of its days, {first} to {last}. A rule that only holds shares mostly gains what the market does. Cash earns nothing here.",
+    "zh": "未与指数比较：其区间为 {first} 至 {last}，此处仅有其中少数日期的 {name} 行情。对于只持有股票的规则，其自身收益主要来自市场。现金收益按零计算。"
   },
-  "curve_hides_known_when": {
-    "en": "It does not show whether each day was decided on what was known by then.",
-    "zh": "曲线不显示每日决策是否只用到当时已知的信息。"
+  "curve_hides": {
+    "en": "A curve does not show which names it chose from (today's members lift every earlier year), its costs and fills, whether each day used only what was known by then, or how many others were tried. Its rules or positions by day can be tested here.",
+    "zh": "曲线不显示选股范围（从当前成分股中挑选会抬高以往收益）、成本与成交价格、每日决策是否只用到当时已知的信息，以及尝试过多少个版本。如能提供规则或每日持仓，可在此完整检验。"
   },
-  "curve_hides_its_tries": {
-    "en": "It does not show how many others were tried before this one was shown.",
-    "zh": "曲线不显示在展示之前尝试过多少个版本。"
+  "curve_hides_told_its_tries": {
+    "en": "A curve does not show which names it chose from (today's members lift every earlier year), its costs and fills, or whether each day used only what was known by then. Its rules or positions by day can be tested here.",
+    "zh": "曲线不显示选股范围（从当前成分股中挑选会抬高以往收益）、成本与成交价格，以及每日决策是否只用到当时已知的信息。如能提供规则或每日持仓，可在此完整检验。"
   },
-  "curve_asks": {
-    "en": "So this is no verdict. With its rules, or its positions by day, it can be tested here from start to end.",
-    "zh": "因此以上不是结论。如能提供其规则或每日持仓，即可在此完整检验。"
+  "curve_hides_more": {
+    "en": "Each of the {versions} columns counts as a try; `--tries` says if more were tried. The file does not show that, nor which names they chose from, their costs and fills, or what was known on each day.",
+    "zh": "文件中的 {versions} 列各计为一次尝试。如果还试过其他版本，请用 `--tries` 填写总数。文件无法说明这一点，也不显示选股范围（从当前成分股中挑选会抬高以往收益）、成本与成交价格，以及每日决策是否只用到当时已知的信息。",
+    "never_one": "Two versions or more, since a file with one is read as that one."
+  },
+  "curve_version_best": {
+    "en": "Of the {versions} versions in the file, `{column}` earned the most for its swings.",
+    "zh": "文件中有 {versions} 个版本，按收益与波动之比，`{column}` 最好。",
+    "never_one": "Two versions or more, since a file with one is read as that one."
+  },
+  "curve_version_kept": {
+    "en": "Of the {versions} versions in the file, `{column}` is the one kept.",
+    "zh": "文件中有 {versions} 个版本，选定的是 `{column}`。",
+    "never_one": "Two versions or more, since a file with one is read as that one."
+  },
+  "curve_told_fewer": {
+    "en": "{said} You say {told} tries now, and a count is not lowered by asking again. Chosen from those {told} tries, before the others were run, it would need {needed}; it has {gain}.",
+    "zh": "{said}现在填写的尝试次数是 {told}，但次数不会因再次询问而减少。如果它在其他版本运行之前就已从 {told} 个版本中选定，所需幅度为 {needed} 个百分点，实际为 {gain} 个百分点。",
+    "one": {
+      "by": "told",
+      "en": "{said} You say 1 try now, and a count is not lowered by asking again. Written down before the others were run, as the only try, it would need {needed}; it has {gain}."
+    }
+  },
+  "curve_of_a_version": {
+    "en": "{version} {said}",
+    "zh": "{version}{said}"
   }
 }

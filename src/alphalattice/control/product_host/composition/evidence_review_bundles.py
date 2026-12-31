@@ -603,6 +603,7 @@ class EvidenceReviewBundles:
                 return replace(
                     carried,
                     disposition="REVIEW_CARRIED_FORWARD",
+                    review_selector=chosen.request_fields(),
                     next_requests={
                         **dict(carried.next_requests or {}),
                         **(

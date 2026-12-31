@@ -6,28 +6,28 @@
    "role": "product_host.conditional_decision_advancement",
    "predecessor": "blake3:cffcef4726cf32dbce34435fbebe33fbdb7cff74a974285fee24954ff0c90c4f",
    "successor": "blake3:2dbf5c4021ef2a95c2e579f463155f052b1d68397f15da74c1eb704d110eb49a",
-   "change": "Use Hong Kong board lots and local settlement days",
+   "change": "Hong Kong money settles on its day",
    "reason": "A trade's notice speaks of the lot that stood on the day it was filled, also when the list or the workbook changed since"
   },
   {
    "role": "product_host.strategy_file_daily",
    "predecessor": "blake3:2ea587f6537512afd3877626ca2292469569ca24652500f35430508a96539136",
    "successor": "blake3:950f46f1446e1697cbea723191377fc30cd036044da32c64714fdb2efe20296b",
-   "change": "Use Hong Kong board lots and local settlement days",
+   "change": "Hong Kong money settles on its day",
    "reason": "A trade's notice speaks of the lot that stood on the day it was filled, also when the list or the workbook changed since"
   },
   {
    "role": "product_host.portfolio_updates",
    "predecessor": "blake3:71c7e4dd5384d319c6fc6451065eadf8c11b22dffc88dc9e9d66cfe2cc09ee9c",
    "successor": "blake3:bfce0982ef3d8d2c9de69a19339f2c06baecf8bf19283a7420936c85ca1062da",
-   "change": "Use Hong Kong board lots and local settlement days",
+   "change": "Hong Kong money settles on its day",
    "reason": "A trade's notice speaks of the lot that stood on the day it was filled, also when the list or the workbook changed since"
   },
   {
    "role": "portfolio_strategy_lab.public_path",
    "predecessor": "blake3:05206e7ef86d29c89ffb4a5a6620d84777cbd25a537f503acf687f20774bba8e",
    "successor": "blake3:7498efa21e52ee560128b0078a13b362643598b71c574ffff32e2c23235cdb67",
-   "change": "Use Hong Kong board lots and local settlement days",
+   "change": "Hong Kong money settles on its day",
    "reason": "A trade's notice speaks of the lot that stood on the day it was filled, also when the list or the workbook changed since"
   }
  ]

@@ -69,7 +69,7 @@ def held_by(told: dict[str, Any]) -> list[str]:
         ),
         pytest.param(
             *(-0.034, -0.005, 0.021, ("timing", -0.034)),
-            {"change": "stop", "tries": 0, "behind": 0.019},
+            {"change": "trade_less", "tries": 1, "behind": 0.019},
             id="costs-too",
         ),
     ],
@@ -77,8 +77,8 @@ def held_by(told: dict[str, Any]) -> list[str]:
 def test_money_left_out_is_its_own_cause_and_ends_nothing_by_itself(
     days: float, cash: float, costs: float, cause: tuple[str, float], change: dict[str, Any]
 ) -> None:
-    """What being out of the market cost is worked out by itself. Only a file that would trail
-    with its trading costs won back too is worth no change."""
+    """What being out of the market cost is worked out by itself. A file that would trail with its
+    trading costs won back too says how far, beside the change that wins them back."""
     average = {"lead": {"yearly": days}, "changes": 74}
     kept, _ = card(beside_its_average=average, carried_by={"cash": cash, "names": []})
     kept["strategy"] |= {"cash": 0.24, "costs_a_year": costs}
@@ -87,22 +87,23 @@ def test_money_left_out_is_its_own_cause_and_ends_nothing_by_itself(
 
     first = told["causes"][0]
     assert (first["cause"], first["points"]) == (cause[0], pytest.approx(cause[1]))
-    assert held_by(told) == [cause[0], *(["costs"] if change["change"] == "stop" else [])]
+    assert held_by(told) == [cause[0], *(["costs"] if "behind" in change else [])]
     assert told["short_by"] == pytest.approx(0.162)
-    answers = "costs" if change["change"] == "stop" else "cash"
+    answers = "costs" if "behind" in change else "cash"
     assert told["changes"] == [pytest.approx(change | {"answers": answers})]
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_verdict_names_its_causes_and_changes")
-def test_a_lead_that_costs_ate_asks_for_less_trading_first() -> None:
-    """Causes stand by their weight, and the change that asks the least work stands first."""
+def test_every_change_known_to_answer_a_cause_is_told() -> None:
+    """Causes stand by their weight and each change by the cause it answers: none is left out, or
+    put before another for the work it asks."""
     kept, lead = card(dict.fromkeys(YEARS, 0.004), **carried([0.03] * 5, -0.02))
     kept["strategy"] |= {"costs_a_year": 0.031, "traded_a_year": 15.5}
 
     told = direction(kept, Lead(lead, 0.02), Word.LUCK, 0.06, None)
 
     assert held_by(told) == ["names", "costs"]
-    assert [one["change"] for one in told["changes"]] == ["trade_less", "more_names"]
+    assert [one["change"] for one in told["changes"]] == ["more_names", "trade_less"]
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_verdict_names_its_causes_and_changes")
@@ -126,17 +127,17 @@ def test_a_lead_is_named_by_what_it_would_be_gone_without(
 
 @pytest.mark.proves("portfolio_strategy_lab.a_verdict_names_its_causes_and_changes")
 @pytest.mark.parametrize(
-    ("size", "held_back", "change"),
+    ("size", "held_back", "changes"),
     [
-        pytest.param(1.0, ("days", {"years": 17}), "watch", id="its-days-can-tell"),
-        pytest.param(0.1, ("small", {}), "stop", id="no-days-would"),
+        pytest.param(1.0, ("days", {"years": 17}), ["watch"], id="its-days-can-tell"),
+        pytest.param(0.1, ("small", {}), [], id="no-days-would"),
     ],
 )
 def test_a_steady_small_lead_needs_days_and_no_change(
-    size: float, held_back: tuple[str, dict[str, int]], change: str
+    size: float, held_back: tuple[str, dict[str, int]], changes: list[str]
 ) -> None:
-    """Nothing it rests on is missing, so it is watched, which costs no try; or left, where more
-    days than anybody waits would not tell it from luck."""
+    """Nothing it rests on is missing: its own days to come can tell it, which takes no try; or no
+    change is known, where more days than anybody waits would not tell it from luck."""
     names = carried([0.004 * size] * 5, -0.015 * size)
     kept, lead = card(dict.fromkeys(YEARS, 0.02 * size), **names)
 
@@ -144,7 +145,9 @@ def test_a_steady_small_lead_needs_days_and_no_change(
 
     [cause] = told["causes"]
     assert (cause["cause"], cause.get("facts", {})) == held_back
-    assert told["changes"] == [{"change": change, "answers": held_back[0], "tries": 0}]
+    assert told["changes"] == [
+        {"change": one, "answers": held_back[0], "tries": 0} for one in changes
+    ]
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_verdict_names_its_causes_and_changes")
@@ -155,15 +158,16 @@ def test_a_steady_small_lead_needs_days_and_no_change(
         pytest.param(Word.UNTOLD, 0.09, 0.05, ["dated_list"], id="todays-list"),
         pytest.param(Word.TOO_SHORT, 0.09, None, ["wait"], id="too-short"),
         pytest.param(Word.WORSE, -0.05, 0.05, ["another_list"], id="its-names-trail"),
-        pytest.param(Word.REPEATS, 0.09, 0.05, ["stop"], id="nothing-new"),
-        pytest.param(Word.LUCK, 0.0, 0.05, ["stop"], id="nothing-to-name"),
+        pytest.param(Word.REPEATS, 0.09, 0.05, [], id="nothing-new"),
+        pytest.param(Word.LUCK, 0.0, 0.05, [], id="nothing-to-name"),
     ],
 )
 @pytest.mark.parametrize("locale", ["en", "zh-CN"])
-def test_no_verdict_ends_without_a_next_step(
+def test_no_verdict_but_a_pass_stands_alone(
     word: Word, lead: float, needed: float | None, changes: list[str], locale: Locale
 ) -> None:
-    """Whatever the word but a pass, a change or an end follows it, and all of it is sentences."""
+    """Whatever else the word is, what was measured stands behind it in sentences: what holds it
+    back, and what is known of each change, or that none is known. Nothing says what to do."""
     kept, _ = card({year: lead for year in YEARS}, **carried([0.01] * 5, -0.02))
 
     told = direction(kept, Lead(lead, 0.02), word, needed, Lead(0.001, 0.01))
@@ -174,4 +178,7 @@ def test_no_verdict_ends_without_a_next_step(
         return filled(f"report.strategy.{key}", slots, locale=locale)
 
     said = direction_words(told, say, lambda share: f"{share:.1%}")
-    assert len(said) >= len(told["causes"]) + len(changes) and "{" not in "".join(said)
+    assert "{" not in "".join(said)
+    assert len(said) == (
+        0 if word is Word.BETTER else max(len(held_by(told)), 1) + len(changes or ".")
+    ), said

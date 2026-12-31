@@ -265,6 +265,18 @@ def _relaxed_operation(key: str, before: Any, after: Any) -> bool:
     )
 
 
+def _relaxed_option(key: str, before: Any, after: Any) -> bool:
+    """A command's option that is no longer required, all else as it was, still admits every line
+    an old caller wrote."""
+    return (
+        key.startswith("option:")
+        and isinstance(before, dict)
+        and isinstance(after, dict)
+        and before.get("required") is True
+        and after == {**before, "required": False}
+    )
+
+
 def _widened_question(key: str, before: Any, after: Any) -> bool:
     """A person's question whose answer may send more still admits every request it did."""
     return (
@@ -502,6 +514,7 @@ def surface_problems(
             _compatible(value, observed)
             or _additive_request_union(key, value, observed)
             or _relaxed_operation(key, value, observed)
+            or _relaxed_option(key, value, observed)
             or _widened_question(key, value, observed)
         ):
             out.append(f"{prefix} {key}: interface changed; restore or declare Deprecated")

@@ -110,6 +110,12 @@ def test_a_kept_table_comes_back_as_it_was_made(host, monkeypatch):
     assert agent_tables.keep_table(host, "mine", other, rows.steps, rows.through).moved is True
     assert not list((host.root / "staging").iterdir())
 
+    # What a person's own returns were said to be the best of stays with those very rows.
+    again = {name: replace(one, values=one.values.copy()) for name, one in rows.columns.items()}
+    told = [agent_tables.tries_told(host, of, n) for of, n in ((rows.columns, 6), (again, 2))]
+    assert [*told, agent_tables.tries_told(host, again, None)] == [6, 6, 6]
+    assert agent_tables.tries_told(host, {"day": rows.columns["day"]}, None) == 1
+
 
 @pytest.mark.proves("product_host.a_table_goes_through_the_host_and_comes_back")
 def test_a_whole_number_beyond_double_precision_stays_whole(host, monkeypatch):

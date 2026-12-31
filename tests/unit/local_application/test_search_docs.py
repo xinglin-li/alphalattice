@@ -260,7 +260,9 @@ def test_an_answer_keeps_its_room_in_the_form_it_is_sent() -> None:
             ["--task --receipt --session or --update --update-publication --basis"],
             id="either-of-two-groups",
         ),
-        pytest.param("backup restore", ["--dir"], id="the-clients-own-option"),
+        pytest.param(
+            "backup restore", ["--dir or --data-root-backup"], id="the-clients-own-option"
+        ),
         pytest.param("strategy new", ["<name>"], id="the-clients-own-subject"),
         pytest.param("model scaffold", ["--file or --save-declaration"], id="the-clients-own-pair"),
     ],
@@ -405,7 +407,7 @@ def test_a_commands_whole_card_fits_its_room_as_either_door_sends_it() -> None:
         left_out = whole.keys() - card.keys()
         assert left_out <= {"instead", "next", "more", "page"}, asked
         assert card == {part: said for part, said in whole.items() if part not in left_out}
-    assert sum(told["found"][0]["commands"][0] != WHOLE[it] for it, told in NAMED.items()) == 3
+    assert sum(told["found"][0]["commands"][0] != WHOLE[it] for it, told in NAMED.items()) == 2
 
 
 @pytest.mark.proves("local_application.a_command_is_found_by_its_name")

@@ -300,9 +300,11 @@ def _newest(operations: _PortfolioOperationsCore, selector: BookSelector | None)
             ]
             for package, book in running.items()
         }
-        told = next((one for one, own in accounts.items() if own), next(iter(running)))
-        updates = accounts[told]
-        listing = lost_to(listing, told, running[told].history_hash, records.checkpoint)
+        told = next((one for one, own in accounts.items() if own), None)
+        updates = [] if told is None else accounts[told]
+        asked_of = running if told is None else {told: running[told]}
+        at = {one: book.history_hash for one, book in asked_of.items()}
+        listing = lost_to(listing, at, records.checkpoint)
         theirs = {e["book"]["update_publication_hash"] for e in updates}
         reviews = [
             one for one in reviews if (one["book"] or {}).get("update_publication_hash") in theirs

@@ -5835,7 +5835,7 @@
       "consumers": [
         "cli:strategy judge"
       ],
-      "description": "Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
+      "description": "Judges a checked file, or up to thirty versions as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.",
       "implementations": [
         "alphalattice.control.product_host.composition.strategy_judge_task:route"
       ],

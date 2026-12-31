@@ -52,6 +52,41 @@ project, ask for your next daily update as usual, for example `Positions for <ne
 The first daily update after an upgrade may need a one-time rebuild of derived work. Let it finish;
 later updates reuse that work. Your earlier goals, reports and research stay in the workspace.
 
+## Return to an earlier release
+
+The first workspace you upgrade to 0.3.4 moves its lists, prices and records into the data folder.
+From then on earlier releases refuse that data folder. Two things make the way back:
+
+- The upgrade writes a backup of the whole data folder before it moves anything. The plan you
+  approve names it, and later backups never replace it.
+- The upgrade removes nothing from your workspace. The old tables and files stay where the earlier
+  release left them, 0.3.4 does not read them, and a backup made by 0.3.4 leaves them out. The
+  record of the upgrade says how many rows and bytes they are: about half a gigabyte in the largest
+  workspace we measured, which was five gigabytes in all.
+
+To return, ask your agent, or run the command yourself while 0.3.4 is still installed:
+
+```text
+alphalattice --workspace <workspace> backup restore --data-root-backup
+```
+
+It changes nothing yet. It names the backup, says until when it holds your work, and gives the one
+question to answer. After a yes, the same command with `--confirm`, `--person-said` and `--asked`
+stops AlphaLattice, sets the present data folder aside under a new name beside it, and puts the
+backup in its place. Then install the earlier release and start your workspace as before.
+
+Know these before you say yes:
+
+- Every workspace that uses the data folder goes back with it.
+- What was recorded after the upgrade stays only in the folder that was set aside. It is not
+  deleted, and you remove it yourself when you no longer need it.
+- Tasks run after the upgrade stay in the workspace's task list, though the earlier release may not
+  open their results.
+- Use this backup of the data folder, not a workspace backup. A workspace backup made during the
+  upgrade is for 0.3.4 and later.
+
+If you upgrade again later, the plan asks again and moves everything anew.
+
 ## If a command refuses
 
 Read its explanation and follow its next step. If the problem remains, write a report to a new

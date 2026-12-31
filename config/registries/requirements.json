@@ -4632,6 +4632,13 @@
       "layer": "unit",
       "seconds": 1
     },
+    "evaluation.an_examinee_takes_and_leaves_only_its_own": {
+      "description": "If a sitting were held with no wall around it, or a file taken out through a link it left, an examinee would read the keys, or we would read what is not its work.",
+      "owner": "devtools.evaluation",
+      "layer": "integration",
+      "seconds": 1,
+      "lower_layer": "The runner starts the apps themselves, so its module cannot load in a unit test."
+    },
     "evaluation.an_exams_half_is_compared_whole": {
       "description": "The marks of a few questions would stand beside another version's whole half as if they were its own.",
       "owner": "devtools.evaluation",
@@ -4867,13 +4874,6 @@
       "owner": "devtools.evaluation",
       "layer": "unit",
       "seconds": 1
-    },
-    "evaluation.no_two_exam_places_share_a_file": {
-      "description": "If two examinees' places shared files, opening or dropping one would change the stamps of the code the other runs from, and its Host would stop.",
-      "owner": "devtools.evaluation",
-      "layer": "integration",
-      "seconds": 1,
-      "lower_layer": "The runner that furnishes a place starts the apps themselves, so its module cannot load in a unit test."
     },
     "evaluation.nothing_shipped_holds_a_question_of_an_exam": {
       "description": "If what we ship held a question of an exam, the exam would measure our search against itself, and installing us would teach an agent the paper and nothing else.",

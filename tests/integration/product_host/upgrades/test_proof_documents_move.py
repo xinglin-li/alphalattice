@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -74,6 +75,12 @@ def _laid(workspace: Path, files: dict[str, bytes]) -> None:
         path.write_bytes(body)
 
 
+def _restored_with(workspace: Path, documents: dict[str, bytes]) -> None:
+    """The folder as an earlier copy of the workspace has it, which knows of no move."""
+    shutil.rmtree(workspace / store_move.FOLDER)
+    _laid(workspace, documents)
+
+
 def _there(workspace: Path) -> dict[str, bytes]:
     """The documents the folder still holds."""
     found = (path for folder in FOLDERS for path in (workspace / folder).glob("*.json"))
@@ -100,8 +107,8 @@ def _read(workspace: Path) -> dict[str, bytes | None]:
 def test_the_documents_move_whole_and_the_rest_stays(
     old: tuple[MarketDataRepository, str],
 ) -> None:
-    """Each is read by its name and by what it is about, and its file is gone; the folder's rows
-    and a frozen input's own files are not touched."""
+    """Each is read from the log by its name and by what it is about. Its file stays for the
+    release before, as the folder's rows and a frozen input's own files do."""
     workspace = old[0].path.parent
     _laid(workspace, DOCUMENTS | STAYS)
     assert all(isinstance(one, FolderFiles) for one in _stores(workspace))
@@ -111,7 +118,7 @@ def test_the_documents_move_whole_and_the_rest_stays(
 
     panel, outcomes = _stores(workspace)
     assert isinstance(panel, KeptFiles) and isinstance(outcomes, KeptFiles)
-    assert _read(workspace) == DOCUMENTS and _there(workspace) == {}
+    assert _read(workspace) == DOCUMENTS == _there(workspace)
     assert panel.about("semantic-index", PANEL) == panel.names("semantic-index")
     for category, what in (("method-seal-markers", OUTCOME), ("receipts", MARK)):
         assert outcomes.about(category, what) == outcomes.names(category) != []
@@ -161,7 +168,7 @@ def test_a_stop_between_two_of_them_leaves_the_folder_in_use(
     again = start(old[0])
     assert again is not None and again.state == "RUNNING"
     again.run()
-    assert _read(workspace) == DOCUMENTS and _there(workspace) == {}
+    assert _read(workspace) == DOCUMENTS == _there(workspace)
 
 
 def test_an_older_folder_restored_beside_the_log_adds_what_the_log_has_not(
@@ -174,9 +181,9 @@ def test_an_older_folder_restored_beside_the_log_adds_what_the_log_has_not(
     asked(old[0]).run()
 
     marker = _document(PANEL_PLACE, "preprocessing-markers", PANEL, marker_hash="second")
-    _laid(workspace, DOCUMENTS | later | dict([marker]))
+    _restored_with(workspace, DOCUMENTS | later | dict([marker]))
     asked(old[0]).run()
-    assert _read(workspace) == DOCUMENTS and _there(workspace) == {}
+    assert _read(workspace) == DOCUMENTS
     (name,) = later
     assert history.read_kept_file(old[1], name) == later[name]
 
@@ -190,11 +197,11 @@ def test_a_folder_that_says_otherwise_than_the_log_ends_the_move_by_name(
     _laid(workspace, DOCUMENTS)
     asked(old[0]).run()
     other = dict([_document(PANEL_PLACE, "manifests", PANEL, snapshot_hash="another")])
-    _laid(workspace, other)
+    _restored_with(workspace, other)
     move = asked(old[0])
     with pytest.raises(store_move.UpgradeEnded, match="another document"):
         move.run()
-    assert _read(workspace) == DOCUMENTS and _there(workspace) == other
+    assert _read(workspace) == DOCUMENTS and _there(workspace) == DOCUMENTS | other
 
 
 @pytest.mark.parametrize("what", ["a link", "a document cut short"])
@@ -250,7 +257,7 @@ def test_a_stop_past_the_lakes_commit_goes_on_whole(
     again = start(old[0])
     assert again is not None and again.state == "RUNNING"
     again.run()
-    assert _read(workspace) == DOCUMENTS and _there(workspace) == {} and start(old[0]) is None
+    assert _read(workspace) == DOCUMENTS == _there(workspace) and start(old[0]) is None
 
 
 def _measured() -> list[tuple[Any, ...]]:

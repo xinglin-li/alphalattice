@@ -66,6 +66,7 @@ from .agent_tables import (
     look_ahead,
     pair_look,
     rows_of,
+    tries_told,
 )
 from .data_question import (
     BOOK,
@@ -122,6 +123,7 @@ READERS: Final[Mapping[str, Callable[..., Any]]] = MappingProxyType(
         "table_look": look_ahead,
         "pair_look": pair_look,
         "table_rows": rows_of,
+        "table_tries": tries_told,
     }
 )
 """Every question a tool may ask of the Host, by the name its declaration gives. Each answers
@@ -133,6 +135,7 @@ WRITERS: Final[Mapping[str, str]] = MappingProxyType(
         "keep": "KEEPS_A_PREDICTION",
         "keep_table": "KEEPS_A_TABLE",
         "table_look": "KEEPS_A_TABLE",
+        "table_tries": "KEEPS_A_TABLE",
         "pair_look": "COUNTS_PAIR_LOOKS",
     }
 )

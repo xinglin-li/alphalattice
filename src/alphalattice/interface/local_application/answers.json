@@ -7895,7 +7895,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "`review` starts or resumes the road where the current publication is eligible for review. A refused preparation for a replaced day offers the road for the eligible replacement or a fresh `preview` for the named book. For an update held by an open review road, `review` can resume that road. When preparation returns packets, the answer offers `packet` or `packet_<unit>` reads."
+    "meaning": "`review` starts or resumes the road where the current publication is eligible for review. A refused preparation for a replaced day offers the road for the eligible replacement or a fresh `preview` for the named book. For an update held by an open review road, `review` can resume that road. While the preparation runs, `task` reads it; once it has ended this answer and the Task's own read offer `packet_<unit>` for each unit no analysis answers yet, and `book`, the review state of the book."
    },
    {
     "name": "review_key",
@@ -8383,7 +8383,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The requests that read the continuation's packet, each ready to send: `packet` and `packet_session_windows` (only the windows this session read)."
+    "meaning": "While the continuation runs, `task` reads it. Once it has ended, this answer and the Task's own read offer its packet, each ready to send: `packet` and `packet_session_windows` (only the windows this session read)."
    },
    {
     "name": "attributed_goal_id",
@@ -8859,7 +8859,7 @@
     "name": "next_requests",
     "kind": "object",
     "required": true,
-    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` and `book` instead. A CRO bundle on a date's positions no open review road holds is refused (`evidence_cro.review_needs_its_road`) and offers `review`, the road's start."
+    "meaning": "The request that submits the answer: `submit`, the bundle directory bound and `agent_answer` left to fill. A split Analyst unit offers `submit_part_01` and the remaining parts by number. A carried-forward review offers `task` instead, and `book` once that Task has ended. A CRO bundle on a date's positions no open review road holds is refused (`evidence_cro.review_needs_its_road`) and offers `review`, the road's start."
    },
    {
     "name": "status",
@@ -8926,6 +8926,12 @@
     "kind": "string",
     "required": false,
     "meaning": "The review Task the carry-forward admitted, by its id; on a carried-forward review only."
+   },
+   {
+    "name": "review_selector",
+    "kind": "object",
+    "required": false,
+    "meaning": "The book whose review was carried forward, by the fields that name it; on a carried-forward review only."
    },
    {
     "name": "lifecycle",
@@ -9058,10 +9064,16 @@
     "meaning": "The Task the answer started, by its id; absent when it reused an exact review."
    },
    {
+    "name": "review_selector",
+    "kind": "object",
+    "required": false,
+    "meaning": "The book the answer was for, by the fields that name it; absent on a refusal and for a trial."
+   },
+   {
     "name": "next_requests",
     "kind": "object",
     "required": false,
-    "meaning": "For the lead, each ready to send: `task` reads the Task the answer started and `book` reads the book it answered for. On that refusal to the lead: the published review's `committee`, or `committee_report` once its floor has closed. A stalled review offers `activity` and `tasks` to inspect the blocking work."
+    "meaning": "For the lead, each ready to send: `task` reads the Task the answer started, and `book` reads the book it answered for once no such Task runs. On that refusal to the lead: the published review's `committee`, or `committee_report` once its floor has closed. A stalled review offers `activity` and `tasks` to inspect the blocking work."
    },
    {
     "name": "recorded_agent",
@@ -9413,7 +9425,7 @@
     "name": "next_action",
     "kind": "string|null",
     "required": true,
-    "meaning": "Null: nothing is owed or waited for. What may follow stands in `next_requests`."
+    "meaning": "`RESUME_APPROVED_WORK` until the approved Task is sent to run: its run stands in `next_requests`. Null once it runs or has ended."
    },
    {
     "name": "attributed_goal_id",

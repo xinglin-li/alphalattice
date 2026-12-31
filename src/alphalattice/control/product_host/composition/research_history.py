@@ -195,26 +195,27 @@ def at_work(operations: Any, history: ResearchHistory) -> dict[str, RunningBook]
 
 def lost_to(
     listing: Mapping[str, Any],
-    package: str,
-    account: str,
+    accounts: Mapping[str, str],
     checkpoint: Callable[[str], RunningBook],
 ) -> dict[str, Any]:
-    """The listing as the day of one account of a strategy is chosen from it: a record that cannot
-    be read and says it is another strategy's, or another account's of this one, hides nothing.
+    """The listing as a day of these accounts is chosen from it: a record that cannot be read and
+    says it is another strategy's, or another account's of one of them, hides nothing.
 
     Args:
         listing: What `ResearchHistory.listing` answered.
-        package: The strategy.
-        account: Its account, by the history its running book goes on from (`history_hash`).
+        accounts: Each strategy's account, by the history its book goes on from
+            (`history_hash`).
         checkpoint: The reader of a bound book.
     """
 
     def its(one: Mapping[str, Any]) -> bool:
-        if one.get("strategy_package_id") not in (None, package):
+        package = one.get("strategy_package_id")
+        if package is not None and package not in accounts:
             return False
+        asked = accounts.values() if package is None else (accounts[package],)
         try:
             sealed = one.get("checkpoint_hash")
-            return sealed is None or checkpoint(sealed).history_hash == account
+            return sealed is None or checkpoint(sealed).history_hash in asked
         except (ValueError, OSError, KeyError):
             return True  # whose it is cannot be read either
 

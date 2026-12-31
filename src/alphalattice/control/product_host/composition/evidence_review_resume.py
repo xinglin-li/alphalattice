@@ -12,6 +12,8 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import UUID
 
+from pydantic import TypeAdapter
+
 from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.evidence.alternative_evidence.contracts import (
     AlternativeEvidenceMode,
@@ -23,6 +25,7 @@ from alphalattice.evidence.alternative_evidence.runtime.coverage import (
 )
 from alphalattice.evidence.alternative_evidence.runtime.reuse import analysis_records
 from alphalattice.oversight.chief_risk_officer.decision.book_evidence import (
+    BookSelector,
     PortfolioEvidenceReviewError,
 )
 
@@ -48,7 +51,6 @@ if TYPE_CHECKING:
     from alphalattice.evidence.alternative_evidence.runtime.task_adapter import (
         AlternativeEvidenceDocumentTaskAdapter,
     )
-    from alphalattice.oversight.chief_risk_officer.decision.book_evidence import BookSelector
     from alphalattice.oversight.chief_risk_officer.portfolio_evidence.contracts import (
         PortfolioIssuerScope,
     )
@@ -73,6 +75,10 @@ class _Review(Protocol):
     def packet_requests(
         self, selector: BookSelector | None, *, task_id: UUID
     ) -> dict[str, dict[str, str]]: ...
+
+    def review_offer(self, selector: BookSelector | None) -> dict[str, dict[str, Any]]: ...
+
+    def task_subject(self, task: TaskRecord) -> dict[str, object]: ...
 
     def _publication_days(self) -> RecordDays | None: ...
 
@@ -416,6 +422,26 @@ def preview_units(
             }
         )
     return units, count
+
+
+def brought(app: _Review, task: TaskRecord) -> dict[str, dict[str, Any]]:
+    """What a finished Task of the review leads to, for the one book it was asked for: a
+    preparation's packets that no analysis answers yet, the book's review state and the road that
+    reviews it. Before its end there is none of it."""
+    named = cast(dict[str, Any], app.task_subject(task).get("next_requests") or {}).get("subject")
+    if task.lifecycle is not TaskLifecycle.SUCCEEDED or named is None:
+        return {}
+    fields = {key: value for key, value in named.items() if key != "operation"}
+    book = TypeAdapter(BookSelector).validate_python(fields)
+    purpose = task.input.payload.get("purpose")
+    prepared = purpose != "SUBMITTED_ANALYSIS"
+    ways: dict[str, dict[str, Any]] = {
+        **(app.packet_requests(book, task_id=task.task_id) if prepared else {})
+    }
+    if purpose == "CONTINUE_READING":
+        # Its reader holds every earlier part already: this session's windows beside the whole.
+        ways["packet_session_windows"] = {**ways["packet"], "evidence_detail": "session_windows"}
+    return {**ways, "book": named, **app.review_offer(book)}
 
 
 def resume_offers(

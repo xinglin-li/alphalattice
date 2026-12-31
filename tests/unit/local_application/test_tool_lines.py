@@ -441,3 +441,5 @@ def test_a_long_answer_keeps_the_calls_it_goes_on_by_first() -> None:
     assert next(iter(all_fit["next_requests"])) == "way_7" and "next_left" not in all_fit
     choice = tool_lines.fitted(offered, ("way_7",), 200)
     assert list(choice["next_requests"])[:2] == ["next", "way_0"] and choice["next_left"]
+    runs = {"task_id": "a-task", "status": "RUNNING", "next_requests": {**ways, "wait": {}}}
+    assert [*tool_lines.fitted(runs, ("way_7",), 1)["next_requests"]] == ["wait"], "its Task runs"

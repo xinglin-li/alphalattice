@@ -138,11 +138,13 @@ STRATEGY: Final = Kind(
         "has",
         ANSWER: "answer with a share for each name you hold, none below zero and at most 1 "
         "together: a dict or a pandas Series",
-        SHORT: "test the long half alone: in a file of its own, answer the shares above zero, and "
-        "say in its label that it is the half; nothing here can hold a short sale yet",
+        SHORT: "no file here can hold a short sale: write the rule in your own code and test what "
+        'it returned each day with `alphalattice strategy check "<file>.csv"`; or test the long '
+        "half alone, in a file of its own that answers the shares above zero, and say in its label "
+        "that it is the half",
         BORROWED: "divide a day's shares by their sum where it is above 1, in a file of its own, "
-        "and say in its label that nothing is borrowed; nothing here can hold more than all the "
-        "money",
+        "and say in its label that nothing is borrowed; or write the rule in your own code and "
+        'test what it returned each day with `alphalattice strategy check "<file>.csv"`',
         TOO_LARGE: "name the columns it ranks or weighs by alone, or join them into one table",
         "strategy.table_unknown": "name a table this workspace keeps, or keep one with `analyze "
         "table` and `save_as`",

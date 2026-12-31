@@ -212,17 +212,18 @@ def position_rows(
             "update_publication_hash": value.review_name,
             "position_basis": positions.basis,
         }
-        body["next_requests"] = (
-            {"review": holding_road}
-            if holding_road is not None
-            else {
-                **cast(dict[str, object], body.get("next_requests") or {}),
-                **review_requests(
-                    cast(dict[str, str], body["review_selector"]),
-                    cast(str | None, body.get("strategy_package_id")),
-                ),
-            }
-        )
+        if not body.get("publication_is_previous"):  # else this Task has none to review yet
+            body["next_requests"] = (
+                {"review": holding_road}
+                if holding_road is not None
+                else {
+                    **cast(dict[str, object], body.get("next_requests") or {}),
+                    **review_requests(
+                        cast(dict[str, str], body["review_selector"]),
+                        cast(str | None, body.get("strategy_package_id")),
+                    ),
+                }
+            )
         if risk is not None:
             # Report-only date Risk.
             body["date_risk"] = risk(body, positions)

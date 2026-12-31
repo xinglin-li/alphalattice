@@ -243,6 +243,7 @@
  "strategy_new.rule_invalid": {"detail": "The rule cannot hold anything as given: `--names` is 1 to 1,000, `--keep` at least `--names`, `--largest` above 0 and at most 1, and `--cash` from 0 to below 1.", "next_action": "CORRECT_THE_RULE"},
  "strategy_new.score_needed": {"detail": "Name a kept table with `--from-table`, and one column of it: `--score` to rank by, which the rule's other options go with, or `--weight` for shares given by day, which stands alone. `--like` goes with neither.", "next_action": "NAME_THE_TABLE_AND_ITS_COLUMN"},
  "strategy_file.not_checked": {"detail": "The file has changed since its last passed check, or was never checked.", "next_action": "CHECK_THE_FILE"},
+ "strategy_check.only_of_returns": {"detail": "`--beside`, `--tries` and `--kept` go with a CSV of daily returns, or of what an account was worth. Leave them out for any other file.", "next_action": "LEAVE_THEM_OUT_OR_NAME_A_CSV_OF_RETURNS"},
  "strategy_check.file_absent": {"detail": "There is no such file in the workspace's strategies folder.", "next_action": "WRITE_IT_WITH_STRATEGY_NEW"},
  "model_check.file_absent": {"detail": "There is no such file in the workspace's models folder.", "next_action": "WRITE_IT_WITH_MODEL_NEW"},
  "task_control.strategy_memory_unheld": {"detail": "This Linux cannot hold a strategy's process to its memory, so none of the file was run and its try stays open.", "next_action": "JUDGE_AGAIN_UNDER_A_SYSTEMD_USER_SESSION"},
@@ -1349,6 +1350,7 @@
   "next_action": "CORRECT_DECLARATION_AND_REPLAN"
  },
  "research_authoring.list_too_small": {
+  "stop_detail": "This workspace's list is the Nasdaq-100. A study or a trained strategy needs five companies in each sector, and some of its sectors hold fewer. On this list, `table` ranks each name beside the whole list, and a strategy file tests a rule. A study needs the large list: a new first use with `--list large` and `--new-research`.",
   "detail": "This workspace's list is the Nasdaq-100. A study or a trained strategy compares companies inside their sectors and needs five in each; some of this list's sectors hold fewer. Two other ways answer on this list without the person's yes. `table` ranks each name beside the whole list: `by` takes any formula, and `outcome` the sessions ahead, `after_21` for about a month. A study itself needs the large list, a new first use with `--list large` and `--new-research`. The other way is a strategy file, which `new` writes, `check` checks and `strategy judge` tries: it ranks by `rise`, where last month's rise is `-day.factors[\"rev_21\"]` and `day.returns` gives others, and `parts = 21` holds for about a month.",
   "next_action": "TEST_IT_ON_THE_WHOLE_LIST"
  },
@@ -2144,6 +2146,34 @@
  "workspace_backup.pruning_failed": {
   "detail": "The backup was made and can be restored; older ones could not be removed, so they stay and take space. Close what holds a file under the backup root; the next backup removes them.",
   "next_action": "CLOSE_WHAT_HOLDS_THE_BACKUP_ROOT"
+ },
+ "data_root_return.failed": {
+  "detail": "The data root was not put back: its own record did not read, or a step of the exchange failed. Nothing was deleted. It stands in its place, or beside it under a name that ends in `-set-aside-` and the time. Look at both, then run the command without --confirm.",
+  "next_action": "LOOK_AT_BOTH_FOLDERS_AND_PLAN_AGAIN"
+ },
+ "data_root_return.held": {
+  "detail": "Another program holds a file of the data root, so it could not be set aside. It stands as it was and nothing was changed. Close what reads that folder (a virus scan, an open Explorer window), then run the same line again.",
+  "next_action": "CLOSE_WHAT_HOLDS_THE_FOLDER_AND_RUN_AGAIN"
+ },
+ "data_root_return.no_backup": {
+  "detail": "No backup of this data root from before an upgrade is on this computer, so there is none to return to. Nothing was changed. If it is kept in another folder, name that folder in --data-root-backup.",
+  "next_action": "NAME_THE_BACKUP"
+ },
+ "data_root_return.other_backup": {
+  "detail": "The yes is to another backup than the one this command would put back. Nothing was changed. Run the command without --confirm, and ask the person the question it gives.",
+  "next_action": "PLAN_AGAIN_AND_ASK_THE_PERSON"
+ },
+ "data_root_return.other_root": {
+  "detail": "That backup is of another data root: this one's record does not go on from it. Nothing was changed. Leave the folder out to take this data root's own backup.",
+  "next_action": "NAME_THIS_DATA_ROOTS_BACKUP"
+ },
+ "data_root_return.person_required": {
+  "detail": "Putting a data root back needs the person's own yes. Nothing was changed. Ask them the question the plan gives, then pass their words with --person-said and the question with --asked.",
+  "next_action": "ASK_THE_PERSON"
+ },
+ "data_root_return.still_running": {
+  "detail": "AlphaLattice still runs on this data root and did not stop when asked. Nothing was changed. Stop it with `alphalattice host stop`, or close its terminal, then run the same line again.",
+  "next_action": "STOP_ALPHALATTICE_AND_RUN_AGAIN"
  },
  "workspace_backup.restore_blocked": {
   "detail": "The workspace was restored whole beside the target, and another program held one of its files, so it could not be given its name. Nothing was left behind and the target is as it was. Close what reads that folder (a virus scan, an open Explorer window), then restore again.",
@@ -3264,24 +3294,24 @@
   "next_action": "GIVE_A_COLUMN_OF_SHARES"
  },
  "table.positions_short": {
-  "detail": "`asked` has a share below zero on `day`, and `rows` rows do: a short position, which nothing here can hold yet. Test the long half alone: keep the shares above zero, and say that it is the half.",
-  "next_action": "TEST_THE_LONG_HALF_ALONE"
+  "detail": "`asked` has a share below zero on `day`, and `rows` rows do: a short position, which no file here can hold. Give what the whole account returned each day instead: `strategy check \"<file>.csv\"` says whether it is more than luck. Or test the long half alone: keep the shares above zero, and say that it is the half.",
+  "next_action": "GIVE_ITS_DAILY_RETURNS_OR_TEST_THE_LONG_HALF"
  },
  "table.curve_not_one": {
   "detail": "`asked` has rows of `names` names, and a curve is of one account. For the shares held by day, ask for `positions`.",
   "next_action": "ASK_FOR_POSITIONS_INSTEAD"
  },
  "table.curve_not_worth": {
-  "detail": "`asked` has a value that is no worth above zero. Give what the account was worth on each day: multiply returns up from 1, and add 1 to a curve that starts at 0.",
-  "next_action": "GIVE_WHAT_THE_ACCOUNT_WAS_WORTH"
+  "detail": "`asked` has a value that is no number, a worth of zero or less, or a day that lost everything. Give each day's return, as 0.01 for 1%, or what the account was worth on each day.",
+  "next_action": "GIVE_DAILY_RETURNS_OR_THE_ACCOUNTS_WORTH"
  },
- "table.curve_closed": {
-  "detail": "Every day of this curve is after `to`. The latest year of prices stays closed until a strategy is put to work, so it is set beside nothing. Bring a curve that begins earlier, or its rules, which can be judged.",
-  "next_action": "BRING_AN_EARLIER_CURVE_OR_ITS_RULES"
+ "table.curve_unclear": {
+  "detail": "`asked` is neither what an account was worth nor what each day returned: it is a running total that begins at zero, or an amount of money. Give each day's return, as 0.01 for 1%, or add 1 to a running total of shares.",
+  "next_action": "GIVE_DAILY_RETURNS_OR_THE_ACCOUNTS_WORTH"
  },
- "table.curve_unpriced": {
-  "detail": "No price of `asked` is held here for the days of this curve. Set it beside a fund or an index this workspace holds; left out, it is SPY.",
-  "next_action": "SET_IT_BESIDE_WHAT_IS_HELD_HERE"
+ "table.curve_tries": {
+  "detail": "Say how many versions were tried as a whole number from 1, the one shown among them.",
+  "next_action": "GIVE_A_WHOLE_NUMBER_OF_TRIES"
  },
  "table.positions_empty": {
   "detail": "No row of `asked` is a share above zero, so nothing was ever held.",

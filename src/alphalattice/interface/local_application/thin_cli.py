@@ -24,7 +24,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Buffer, Callable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -1204,6 +1204,18 @@ def _retire(
         exchange.close()
 
     return deadline
+
+
+def stop_host_of(root: Path) -> None:
+    """Ask the Host that serves this data root to stop, whichever workspace of it that is, and wait
+    until it has let the root go. One that does not answer holds it still, as its lease says."""
+    contact = _root_contact(root, None, HOST_STOP_SECONDS)
+    if contact.status != "SERVING" or contact.record is None or contact.exchange is None:
+        return
+    record = contact.record
+    with suppress(OSError, ValueError, http.client.HTTPException):
+        deadline = _retire(record, contact.exchange, HOST_STOP_SECONDS)
+        _wait_for_handover(root, Path(record["workspace"]), record["instance"], deadline)
 
 
 def _wait_for_handover(

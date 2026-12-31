@@ -125,6 +125,7 @@ if TYPE_CHECKING:
         GoalSubmission,
     )
     from alphalattice.interface.local_application.person_report import Language
+    from alphalattice.interface.local_application.portfolio_research import OperationCaller
     from alphalattice.interface.local_application.process_page import ProcessPage
 
     from .operation_route_families import WorkspaceOperationCall
@@ -208,6 +209,8 @@ class _Host(Protocol):
     def set_task(self) -> _Sets: ...
     @property
     def workspace_session(self) -> Any: ...
+    def tasks(self) -> dict[str, object]: ...
+    def pending_decisions(self, *, caller: OperationCaller) -> dict[str, object]: ...
     def review_page(self, publication: str, language: Language) -> dict[str, Any]: ...
     def today(
         self,
@@ -231,6 +234,7 @@ def route(call: WorkspaceOperationCall[_Host]) -> dict[str, object]:
         words=request.record_words,
         cursor=request.history_cursor,
         limit=request.history_limit or PAGE,
+        stopped_for=call.caller if request.record_state == "stopped" else None,
     )
 
 
@@ -400,6 +404,7 @@ def listing(
     faced: bool = False,
     done_on: OwnDays | None = None,
     under: Mapping[str, int | None] | None = None,
+    stopped_for: OperationCaller | None = None,
 ) -> dict[str, object]:
     """A page of this workspace's entries, the last moved first.
 
@@ -413,6 +418,7 @@ def listing(
         faced: Whether each row is for the Workbench's page (`_faced`).
         done_on: The reader's days; where they name one, only what has something done on it.
         under: Only these works, each with the version of a member it ran under.
+        stopped_for: The caller asking for the stopped and quiet-open inventory.
 
     Returns:
         The rows, how many of each kind the workspace holds, or the day asked for, whatever else
@@ -452,7 +458,11 @@ def listing(
         counts = {name: sum(one.kind == name for one, _ in rows) for name in KINDS}
         rows = [found for found in rows if kind in (None, found[0].kind)]
     if sifted:
-        rows = [found for found in rows if _asked_for(found[1], state, words)]
+        rows = [
+            found
+            for found in rows
+            if _asked_for(found[1], state, words, include_quiet=stopped_for is not None)
+        ]
         if under is not None:
             rows = [
                 (one, row | {"versions": sorted(under[one.subject])})
@@ -460,8 +470,13 @@ def listing(
                 if one.subject in under
             ]
         total = len(rows)
-        if after is not None:
-            rows = [found for found in rows if (found[0].moved_seq, found[0].opened_seq) < after]
+    stopped = (
+        _stopped_summary(host, stopped_for, rows, page.files_now)
+        if stopped_for is not None
+        else None
+    )
+    if sifted and after is not None:
+        rows = [found for found in rows if (found[0].moved_seq, found[0].opened_seq) < after]
     shown = rows[:limit]
     return {
         "status": "RECORD",
@@ -469,6 +484,43 @@ def listing(
         "counts": counts,
         "next": _cursor(shown[-1][0]) if len(rows) > limit else None,
         "entries": _faced(shown, page) if faced else [row for _, row in shown],
+        **({"stopped_summary": stopped} if stopped is not None else {}),
+    }
+
+
+def _stopped_summary(
+    host: _Host,
+    caller: OperationCaller,
+    rows: Sequence[tuple[Entry, dict[str, Any]]],
+    files: int,
+) -> dict[str, object]:
+    """Counts from their own workspace readers, and from the matching records before pagination."""
+    tasks = host.tasks()
+    decisions = host.pending_decisions(caller=caller)
+    active = tasks.get("tasks")
+    pending = decisions.get("decisions")
+    without_verdict = {
+        attempt.trial
+        for entry, _ in rows
+        for attempt in entry.tries
+        if _try_word(attempt, files) is None
+    }
+    return {
+        "queued_tasks": (
+            sum(task.get("lifecycle") == "QUEUED" for task in active)
+            if isinstance(active, list) and not tasks.get("refusals")
+            else None
+        ),
+        "pending_decisions": (
+            len(pending) if isinstance(pending, list) and not decisions.get("refusals") else None
+        ),
+        "tries_without_verdict": len(without_verdict),
+        "reasons_unrecorded": sum(row["reason"] is None for _, row in rows),
+        "read_with": {
+            "queued_tasks": "task list",
+            "pending_decisions": "decision list",
+            "tries_without_verdict": "record show <id>",
+        },
     }
 
 
@@ -1428,9 +1480,15 @@ def _onward(entry: Entry) -> dict[str, dict[str, Any]]:
     return onward
 
 
-def _asked_for(row: Mapping[str, Any], state: str | None, words: str | None) -> bool:
+def _asked_for(
+    row: Mapping[str, Any], state: str | None, words: str | None, *, include_quiet: bool = False
+) -> bool:
     """Whether a row stands as asked for and holds every word."""
-    if state is not None and row["state"] != state:
+    if (
+        state is not None
+        and row["state"] != state
+        and not (include_quiet and state == "stopped" and row["state"] == "open")
+    ):
         return False
     said = " ".join(
         str(row[name] or "") for name in ("id", "title", "asked", "conclusion", "lesson")

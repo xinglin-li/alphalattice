@@ -66,7 +66,7 @@ Use the workspace from one computer at a time. To continue on another computer, 
 
 ## How do I recover after an upgrade fails?
 
-Follow the recovery procedure in [Upgrading](upgrading.md#upgrade-to-0331). Its pre-upgrade copy covers the computer's data folder. A workspace backup is the one to use when moving an individual workspace.
+Follow [Return to an earlier release](upgrading.md#return-to-an-earlier-release). It puts the computer's whole data folder back to its backup from before the upgrade, and sets the present one aside. A workspace backup is the one to use when moving an individual workspace.
 
 <a id="storage"></a>
 

@@ -107,14 +107,26 @@ def test_each_file_to_start_from_passes_its_check(
 @pytest.mark.proves("task_control.a_new_strategy_passes_its_check_as_it_stands")
 def test_the_guides_own_example_passes_its_check(tmp_path: Path) -> None:
     """The strategy the public guide shows runs as printed."""
-    guide = (Path(__file__).parents[3] / GUIDE).read_text(encoding="utf-8")
-    example = guide.partition("## A strategy of your own")[2].partition("```python\n")[2]
+    root = Path(__file__).parents[3]
+    chinese_guide = "docs/site/prose/zh/reference/extending-workspace.md"
+    examples = [
+        (root / path)
+        .read_text(encoding="utf-8")
+        .partition(section)[2]
+        .partition("```python\n")[2]
+        .partition("```")[0]
+        for path, section in (
+            (GUIDE, "## A strategy of your own"),
+            (chinese_guide, "## 编写策略"),
+        )
+    ]
+    assert examples[0] and examples[0] == examples[1]
     (tmp_path / "strategies").mkdir()
-    (tmp_path / "strategies" / "calm.py").write_text(example.partition("```")[0], "utf-8")
+    (tmp_path / "strategies" / "quarterly.py").write_text(examples[0], "utf-8")
 
-    answer = _check(tmp_path, "calm")
+    answer = _check(tmp_path, "quarterly")
 
-    assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", 30), answer
+    assert (answer["status"], answer["sample"]["names_held"]) == ("PASSED", 8), answer
 
 
 @pytest.mark.proves("task_control.a_part_may_be_left_alone_when_a_name_leaves_the_list")

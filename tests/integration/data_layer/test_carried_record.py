@@ -51,6 +51,7 @@ TEST_SOURCE = "src/alphalattice/foundation/data_layer/carried_record.py"
 LISTS = f"{carried_record.FOLDER.as_posix()}/{carried_record.TABLE}"
 
 
+TOLD_EVENTS = f"SELECT attrs FROM event WHERE type = '{tries.TRIES_TOLD}'"
 DRAWN = "They go on for a month."
 """The words of the conclusion a goal came to."""
 ONCE = carried_record.CARRIED.keys() - {"definition.registered", "recipe.defined"}
@@ -146,6 +147,32 @@ def test_a_log_with_tries_of_its_own_gives_the_names_its_own_ids(tmp_path: Path,
     with host(new, "w2") as log:
         own = begun(log, "judged", "w2")
         log.flush()
+    # Another workspace there was told of forty tries of the same bytes since. The backup of this
+    # one alone says so, beside nothing of who was told, and the mark stands here as it did.
+    with host(origin, "w2") as log:
+        claim = tries.Claim("a post", tried=40)
+        later = replace(ENTRY, file="blake3:judged", claim=claim)
+        tries.enter(log, "w2", later, actor=AGENT)
+        log.flush()
+        found = carried_record.read(origin, "w1")
+        assert found is not None
+    then, now = (
+        {row["event_id"]: row for _, t in one for row in said(t) if "definition" not in row["type"]}
+        for one in (months, found[1])
+    )
+    assert [row.pop("tries_told") for row in now.values() if "tries_told" in row] == [40]
+    assert now == then, "the number is all that another workspace adds"
+    alone = tmp_path / "third" / "data"
+    kept_alone = left(alone.parent / "w1", found[1])
+    with host(alone) as log:
+        for _ in range(2):  # a second open of the same backup adds nothing
+            carried_record.admit(kept_alone)
+            brought = file_result(log, judged)
+            assert brought is not None and brought.told == 40
+            left(kept_alone, found[1])
+        assert [json.loads(one[0]) for one in log.read(TOLD_EVENTS)] == [
+            {"tried": 40, "source": "backup"}
+        ]
 
     with host(new) as log:
         carried_record.admit(folder)

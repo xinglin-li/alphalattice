@@ -206,11 +206,11 @@ def test_scene_shows_the_same_context_refusals_correction_and_owner_readback(
     service.drain()
     source_id = UUID(prepared["task_id"])
     assert service.registry.task(source_id).lifecycle is TaskLifecycle.SUCCEEDED
-    # Every book is a run: the packet request is the one the reply hands
+    # Every book is a run: the packet request is the one the finished Task hands
     # out, selected by its operation as a client selects it.
     (packet_request,) = [
         value
-        for value in prepared["next_requests"].values()
+        for value in client.request(prepared["next_requests"]["task"])["next_requests"].values()
         if value.get("operation") == "EVIDENCE_PACKET"
     ]
     exported = client.request(packet_request)
@@ -820,12 +820,13 @@ def test_the_two_commands_carry_each_specialist_from_its_bundle_to_a_receipt(
         "accepted_items": len(submission["risks"]),
         "dropped_items": 1,
     }
-    # The lead goes on from this answer: its Task, and the book's Evidence and CRO.
-    assert verdict["next_requests"] == {
-        "task": {"operation": "STATUS", "task_id": verdict["task_id"]},
-        "book": {"operation": "EVIDENCE_CRO", "result_hash": selected["result_hash"]},
-    }
+    # The lead goes on from this answer: its Task, whose end leads to the book it names.
+    status = {"operation": "STATUS", "task_id": verdict["task_id"]}
+    assert verdict["next_requests"] == {"task": status}
+    assert verdict["review_selector"] == {"result_hash": selected["result_hash"]}
     service.drain()
+    ways = client.request(status)["next_requests"]
+    assert ways["book"] == {"operation": "EVIDENCE_CRO", **verdict["review_selector"]}
     review = service.review.review_publications.find_for_review_key(
         service.registry.task(UUID(verdict["task_id"])).input.input_hash
     )

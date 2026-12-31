@@ -128,13 +128,14 @@ def test_an_industry_goes_by_its_word_in_either_language(host, word):
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
-def test_the_index_and_a_companys_own_sector_come_with_it_in_one_read(host):
+def test_the_index_and_a_companys_own_sector_come_with_it_in_one_read(host, monkeypatch):
     def names(*asked):
         return [one.name for one in named_courses.courses(host, asked, beside=True)]
 
     assert names("NVDA", "META") == ["NVDA", "META", "SPY", "sector:Technology"]
-    assert names("SPY") == ["SPY"]
     assert names("sector:Technology") == ["sector:Technology", "SPY"]
+    monkeypatch.setattr(named_courses, "register", None)  # the index alone looks no company up
+    assert names("SPY") == ["SPY"]
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")

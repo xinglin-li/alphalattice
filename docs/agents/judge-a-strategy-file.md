@@ -31,6 +31,22 @@ Several values of one idea are named at once, before the first runs, never one a
 file), or `strategy judge one two three`. One Task judges them with the app closed; the same
 command gives the table so far, and `in_words` is the sentence to say.
 
+## Test what your own code returned
+
+A strategy file holds one name or many, long only, decided once a day. A rule it cannot hold (short,
+borrowed, within the day), or one you already ran in Python, is tested by its returns: save the day
+and what the account returned that day as a CSV and give its whole path,
+`alphalattice strategy check "<dir>/returns.csv"`, with `--tries` for how many versions you
+compared. The first of `in_words` says whether its lead over SPY is more than luck; the second, for
+a rule that sells short, whether its own gain is.
+
+Of several versions, keep them all in the one file, a column of daily returns for each. The answer
+takes the one named with `--kept`, or else the best of them, counts every column as a try and says
+what luck alone brings the best of so many. Never simulate that yourself. `--tries` gives the whole
+number where more were tried than the file holds. The most ever told of a file is what counts: give
+fewer, as 1 for a rule written down before its days began, and the first sentence adds what that
+one alone would need.
+
 ## Make a strategy of a table that scores each name
 
 When a table you kept scores each name a day, as `Ranks` in its column `rise`, write no code for

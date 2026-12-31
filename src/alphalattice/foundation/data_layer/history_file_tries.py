@@ -21,7 +21,7 @@ from dataclasses import InitVar, dataclass, field, replace
 from datetime import date
 from enum import StrEnum
 from types import MappingProxyType
-from typing import Any, Final, NamedTuple
+from typing import Any, Final, Literal, NamedTuple
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
@@ -179,7 +179,8 @@ SAID_IN_SCRIPTS: Final = (
 """How many versions the agents of a try `t` said their scripts compared; null where none did."""
 TRIES_TOLD: Final = "strategy_file.tries_told"
 """How many versions the maker of a file is said to have tried, where it is more than was said of
-the same bytes before."""
+the same bytes before, and where that was said: in a `claim` about a file that is judged, beside
+the `returns` of a rule by day, or in the `backup` a restore brought."""
 TOLD: Final = (
     "ifnull((SELECT max(json_extract(w.attrs, '$.tried')) FROM event w"
     f" WHERE w.type = '{TRIES_TOLD}' AND w.subject_id = {{file}}), 1)"
@@ -485,6 +486,9 @@ def enter_in(
             entry = replace(entry, search=None)
     if not of_a_set:
         _require_own_change(con, entry, recipe)
+    if entry.claim is not None:
+        told = (entry.file, entry.claim.tried)
+        tell_tries_in(log, con, workspace, *told, source="claim", actor=actor)
     stands = con.execute(_STANDING, (recipe, universe, workspace)).fetchone()
     if (
         stands is not None
@@ -510,11 +514,13 @@ def join(
     actor: tuple[str, str],
     file_name: str | None = None,
     search: SearchEntry | None = None,
+    told: tuple[str, int | None] | None = None,
 ) -> None:
     """Make a standing try one of `goal`'s, under the idea it was entered with, and keep how many
-    versions its agent said its scripts `compared`. Once both are kept, or with neither, nothing is
-    written; the entry never changes."""
-    with log.unit() as con:
+    versions its agent said its scripts `compared`, and how many the maker of its file is `told` to
+    have tried, by the file's bytes. Once all are kept, or with none, nothing is written; the entry
+    never changes."""
+    with log.unit(durable=told is not None) as con:
         require_goal(con, workspace, goal)
         idea = con.execute(_IDEA, (trial,)).fetchone()["text"]
         overrun = None
@@ -527,6 +533,8 @@ def join(
         beside = _search_words(file_name, overrun)
         _join(log, con, workspace, trial, goal, idea, actor=actor, beside=beside)
         _compared(log, con, workspace, trial, compared, actor=actor)
+        if told is not None:
+            tell_tries_in(log, con, workspace, *told, source="claim", actor=actor)
     log.flush()
 
 
@@ -992,21 +1000,29 @@ def tries_told(log: HostLog, file: str) -> int:
     return int(log.read(f"SELECT {TOLD.format(file='?')}", (file,))[0][0])
 
 
-def tell_tries(
-    log: HostLog, workspace: str, file: str, tried: int | None, *, actor: tuple[str, str]
+def tell_tries_in(
+    log: HostLog,
+    con: sqlite3.Connection,
+    workspace: str,
+    file: str,
+    tried: int | None,
+    *,
+    source: Literal["claim", "returns", "backup"],
+    actor: tuple[str, str],
 ) -> None:
     """Keep how many versions the maker of a file is said to have tried, where that is more than
-    was said of these bytes before: fewer said later takes nothing away."""
-    if tried is None:
+    was said of these bytes before: fewer said later takes nothing away. It is written in `log`'s
+    open unit `con`, with what the request that says it writes: one that is refused tells none."""
+    standing = con.execute(f"SELECT {TOLD.format(file='?')}", (file,)).fetchone()[0]
+    if tried is None or tried <= standing:
         return
-    with log.unit(durable=True) as con:
-        if tried <= tries_told(log, file):
-            return
-        text = "The maker of a strategy file is said to have tried so many versions of it."
-        spec = {"work": False, "subject": "strategy_file", "required": ["tried"], "text": "none"}
-        define_in(log, con, "event_type", TRIES_TOLD, text, spec, workspace=workspace)
-        subject = ("strategy_file", file)
-        log.record(TRIES_TOLD, subject, {"tried": tried}, workspace=workspace, actor=actor)
+    text = "The maker of a strategy file is said to have tried so many versions of it."
+    spec = {"work": False, "subject": "strategy_file", "required": ["tried", "source"]}
+    define_in(
+        log, con, "event_type", TRIES_TOLD, text, spec | {"text": "none"}, workspace=workspace
+    )
+    attrs = {"tried": tried, "source": source}
+    log.record(TRIES_TOLD, ("strategy_file", file), attrs, workspace=workspace, actor=actor)
 
 
 def said_in_scripts(log: HostLog, trial: str) -> int | None:

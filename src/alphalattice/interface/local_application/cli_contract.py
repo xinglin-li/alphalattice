@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, Literal, NamedTuple, TypedDict
 from urllib.parse import quote
 from uuid import UUID
 
@@ -1031,6 +1031,42 @@ def outcome_of(body: dict[str, Any]) -> Outcome:
     ):
         return "PENDING"
     return "OK"
+
+
+def task_runs(body: dict[str, Any]) -> bool:
+    """Whether the Task an answer speaks of is at work, so that only its end brings more: not one
+    that was approved and waits for its run."""
+    pending = outcome_of(body) == "PENDING" and task_state(body) not in WAIT_EXITS
+    unsent = body.get("next_action") == "RESUME_APPROVED_WORK"
+    return pending and not unsent and isinstance(body.get("task_id"), str)
+
+
+_ITS_OWN: Final = frozenset(
+    {"STATUS", "CANCEL", "WAKE_REGISTER", "TASK_RECOVERY", "RESEARCH_STRATEGY_CONTROLS"}
+)
+"""What reads a Task's own state, tells its end or stops it, and the strategy controls, which
+their owner offers before that end, once the returns they need stand (`awaited_request`)."""
+
+
+def while_its_task_runs(answer: dict[str, Any]) -> dict[str, Any]:
+    """An answer whose Task is at work, without the offers that need its end: what stays is the
+    Task's own (`_ITS_OWN`), its readback, and a run, which joins the work and waits for it."""
+    if not task_runs(answer):
+        return answer
+    task = answer["task_id"]
+
+    def stands(way: Any) -> bool:
+        asked = way.get("request", way) if isinstance(way, Mapping) else {}
+        operation = str(asked.get("operation"))
+        reads_it = operation.endswith("_READBACK") and asked.get("task_id") == task
+        return operation in _ITS_OWN or reads_it or operation.endswith("_RUN")
+
+    return {
+        part: {name: way for name, way in held.items() if stands(way)}
+        if part in ("next_requests", "next_templates") and isinstance(held, Mapping)
+        else held
+        for part, held in answer.items()
+    }
 
 
 class ClientRefusal(NamedTuple):
@@ -2045,7 +2081,7 @@ def client_refusal(code: str) -> ClientRefusal:
             "The Host already received this answer from another copy of the workspace. "
             "Return the first submission's receipt to your lead.",
         )
-    if code in {
+    if code.startswith("data_root_return.") or code in {
         "agent_bundle.not_prepared",
         "example.port_taken",
         "example.unreadable",
@@ -3015,6 +3051,40 @@ def declaration_operations() -> frozenset[str]:
     return frozenset(declaration_contracts())
 
 
+class OccupiedHost(TypedDict, total=False):
+    workspace: str
+    stop_command: str
+    serve_command: str
+    build_version: str
+    build_code: str
+
+
+class WorkspaceAbsence(NamedTuple):
+    """The missing workspace path and the Session context for its refusal."""
+
+    named: Path
+    bound: Path | None
+    binding_project: Path | None
+
+
+class LocalResearchClientError(ValueError):
+    """A bounded client failure, never an exception containing connection secrets."""
+
+    document_location: dict[str, int | str] | None = None
+    document_size: dict[str, int | None] | None = None
+    """Oversized document bytes (None for stdin) and limit_bytes."""
+    short_reference: dict[str, object] | None = None
+    """Ambiguous short reference: field, value and candidates."""
+    sections: list[str] | None = None
+    """The available sibling paths when a saved answer lacks the requested section."""
+    binding_context: dict[str, Any] | None = None
+    workspace_absence: WorkspaceAbsence | None = None
+    occupied_host: OccupiedHost | None = None
+    next_commands: list[str] | None = None
+    transport_request: dict[str, Any] | None = None
+    transport_timeout: float | None = None
+
+
 SQL_COMMANDS: Final = {"data ask": "DATA_ASK", "data take": "DATA_TAKE"}
 SQL_ALIASES: Final = ("experience_statement", "statement", "sentence", "query")
 
@@ -3035,8 +3105,6 @@ def reconcile_sql(
         return fields
     value = supplied[0][1]
     if any(other != value for _, other in supplied[1:]):
-        from .failure_codes import LocalResearchClientError  # lazy: this module owns its words
-
         names = ",".join(dict.fromkeys(key for key, _ in supplied))
         raise LocalResearchClientError("local_client.field_given_twice:" + names)
     return {**{key: val for key, val in fields.items() if key not in SQL_ALIASES}, "sql": value}

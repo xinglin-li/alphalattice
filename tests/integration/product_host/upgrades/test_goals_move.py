@@ -317,7 +317,7 @@ def the_road(workspace: Path) -> store_move.StoreMove | None:
 def test_the_road_moves_the_goals_of_a_workspace_that_never_took_up_data(
     served: Path, old: OldGoals
 ) -> None:
-    """It has no store of lists: its folder alone is owed, and goes whole."""
+    """It has no store of lists: its folder alone is owed, and stays as it was, read by nobody."""
     first = old.folder.head(OPEN)
     move = the_road(served)
     assert move is not None and move.plan is not None
@@ -326,7 +326,7 @@ def test_the_road_moves_the_goals_of_a_workspace_that_never_took_up_data(
     move.admit(move.plan.plan_hash)
     move.run()
 
-    assert not (served / goals_move.HOME).exists()
+    assert (served / goals_move.HOME).is_dir()
     now = GoalStore(served / "artifacts", "w").head(UUID(OPEN))
     assert first is not None and now is not None and now.goal_hash == first.goal_hash
     assert the_road(served) is None

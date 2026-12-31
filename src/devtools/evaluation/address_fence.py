@@ -27,7 +27,8 @@ from urllib.parse import unquote
 ADDRESS = re.compile(r"[\w.+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?![\w-])")
 NOBODYS = re.compile(r"(?:^|\.)(?:example\.com|invalid|test)$", re.I)
 """Domains no person has an address at."""
-MATCHER = "Bash|PowerShell|Write|Edit|NotebookEdit|WebFetch|WebSearch|mcp__.*"
+FILES = ("Read", "Grep", "Glob", "Write", "Edit", "NotebookEdit")
+MATCHER = "|".join(("Bash", "PowerShell", *FILES, "WebFetch", "WebSearch", "mcp__.*"))
 """Codex names its shell Bash here too, and both name a server's tool mcp__server__tool."""
 REFUSED = "address_fence.refused: this call holds an e-mail address; use a generic client name"
 BROKEN = "address_fence.unread, so this call was not let through"
@@ -65,10 +66,10 @@ def carried(calls: Iterable[tuple[str, Any, str]]) -> dict[str, dict[str, int]]:
     return {name: dict(count) for name, count in found.items()}
 
 
-def claude_hooks() -> dict[str, Any]:
+def claude_hooks(python: str = sys.executable, file: str = str(Path(__file__))) -> dict[str, Any]:
     """The hook as Claude Code's settings give it: started with no shell, and a call is refused
     where the hook itself fails."""
-    run = {"type": "command", "command": sys.executable, "args": ["-I", str(Path(__file__))]}
+    run = {"type": "command", "command": python, "args": ["-I", file]}
     hook = run | {"timeout": 30, "onFailure": "block"}
     return {"PreToolUse": [{"matcher": MATCHER, "hooks": [hook]}]}
 
@@ -129,15 +130,19 @@ def _denied(why: str) -> str:
 def refusal(call: Mapping[str, Any]) -> str | None:
     """Why this call may not be made, or None where it may."""
     given, tool = call["tool_input"], call.get("tool_name") or "Bash"
-    writes = tool in {"Write", "Edit", "NotebookEdit"}
-    if not writes and holds(given):  # one that is only written down is told at the end
+    if tool not in FILES and holds(given):  # one only written down is told at the end
         return REFUSED
-    if writes or (tool in {"Bash", "PowerShell"} and "command" in given):
+    if tool in FILES or (tool in {"Bash", "PowerShell"} and "command" in given):
         given = {name: "\n".join(_texts(one)) for name, one in given.items()}
-        programs, place = _beside("process_fence"), _beside("place_fence")
-        if not writes and programs["ends_others"](tool, given["command"]):
-            return str(programs["REFUSED"])
+        place = _beside("place_fence")
         folder = os.environ.get("CLAUDE_PROJECT_DIR") or call.get("cwd") or os.getcwd()
+        if place["reaches_sign_in"](given, folder):
+            return str(place["SIGN_IN"])
+        # In the account of a walled sitting this file stands alone: there the system refuses it.
+        if tool not in FILES and Path(__file__).with_name("process_fence.py").is_file():
+            programs = _beside("process_fence")
+            if programs["ends_others"](tool, given["command"]):
+                return str(programs["REFUSED"])
         if place["leaves"](tool, given, folder):
             return str(place["REFUSED"])
     return None

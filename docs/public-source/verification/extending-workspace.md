@@ -45,17 +45,31 @@ alphalattice --workspace "<dir>" strategy check my-idea
 `strategy new` writes a file that already works: it holds every name of its list, each the same. Add `--like momentum` to start from the 35 names that rose most over the year before its last month, with half the money in cash while the last month has been rougher than the year as a whole, or `--like slow-ridge` for one that [learns from past days](#let-it-learn-from-past-days). To change one of your own, give its name: `strategy new my-idea-2 --like my-idea` copies it, and the copy notes which version it came from. Then change `positions(day)`, which answers each day with a share for each name to hold from the next open:
 
 ```python
-name = "Calm names"
+name = "Quarterly rising days"
 universe = "us-current-index-research"
-parts = 21
-largest_name = 0.06
+reads = 17
+parts = 1
+largest_name = 0.12
 
 
 def positions(day):
-    calm = day.factors["vol_63"].dropna().nsmallest(30)
-    weight = 1 / calm
-    return weight / weight.sum()
+    history = day.returns.tail(reads)
+    if len(history) < reads:
+        return day.held
+    previous, today = history.index[-2:]
+    if previous.to_period("Q") == today.to_period("Q"):
+        return day.held
+
+    complete = history.dropna(axis=1)
+    rising_days = complete.gt(0).sum().sort_index()
+    return dict.fromkeys(rising_days.nlargest(8).index, 0.10)
 ```
+
+- **When to choose.** The `to_period("Q")` comparison selects at the first trading close of a new quarter, for the next open, and `return day.held` keeps the targets on the other days or when the window is short.
+- **What to rank.** After `dropna(axis=1)` skips incomplete histories, `complete.gt(0).sum().sort_index()` counts rising sessions in the 17-close window and puts names in order for ties.
+- **How to divide the money.** `dict.fromkeys(rising_days.nlargest(8).index, 0.10)` gives each of up to eight names a tenth of the book and keeps the rest in cash.
+- **How much one name can take.** `largest_name = 0.12` caps a name's target share of the whole book at 12%.
+
 
 - **`day`** gives that day's `date`, `names`, `factors`, `ranks`, `sector`, `returns`, `scores` and `held`. `factors`, `ranks`, `returns` and `scores` are pandas DataFrames; `sector` and `held` are Series by name. The file you start from says what each one is, and `strategy new` prints the formula of each factor. A past day holds no `scores` yet, so `strategy judge` refuses a file that asks for them, before it is entered or counted.
 - **`universe`** is the list whose names the file may hold. `us-current-index-research` is your workspace's own list. Where that is the Nasdaq-100, the file is judged on the companies the index held on each day. A file can also be judged on [another list](#judge-it-on-another-list).
@@ -201,7 +215,7 @@ Filings and Committee review are unavailable for these listings.
 `strategy judge` runs a checked file over the past, one day at a time, and shows one scorecard: what the file earned beside simply holding every name of its list, the same amount in each.
 
 ```powershell
-alphalattice --workspace "<dir>" strategy judge my-idea --idea "Calm names fall less, and that adds up." --label "low volatility" --chance 0.3
+alphalattice --workspace "<dir>" strategy judge my-idea --idea "Count rising sessions to rank names" --label "Quarterly rising days" --chance 0.45
 ```
 
 Before the first day you give the idea in a sentence, a short label, and the chance you think it has to beat its list. They are written down with the file, so nobody can change them once the result is known. When the run ends, the scorecard says whether the chance came true, which is when the file ends ahead of its list, whatever the word, and how far off you were: 0 is best and 1 is worst. A span too short to tell, or a file that did not run, scores nothing.
@@ -251,23 +265,24 @@ alphalattice --workspace "<dir>" strategy check "/path/to/weights.csv"
 | Words | Written as a file of your own, with what had to be assumed |
 | Code of any framework | Read as text and written over as a file of your own. It is never run |
 | Positions by day | Laid out by `analyze table` with the step `positions`, then `strategy new seen --from-table Seen --weight weight` |
-| A curve alone | Set beside SPY or another fund by `analyze table` with the step `curve`. It gets no verdict |
+| A curve alone, or what a backtest of your own returned each day | Answered at once by `strategy check "/path/to/returns.csv"`: whether it is more than luck |
 
 Give `strategy judge` what its publisher said as `--claim "@claim.json"`: the `source`, the day it was `public`, the `yearly` return as a share, its `costs` in basis points a side, the `first` and `last` day of the figure and how many versions were `tried`. Leave out what is not known.
 
 - **The verdict comes first and is the same as for any file.** It counts as one try.
 - **Then the same positions are priced again as the publisher priced them,** one difference at a time: the days, the costs, the close in place of the next open, and today's list where the file was judged on a dated one. It is worked out once and changes no verdict. A figure over days that were not all judged here is told over the days both have, with the others named and no part of the gap laid to them. Where a holding has no close that can be read, the step to the close is left out with how many there were.
 - **How many versions its publisher may have tried,** for the lead still to pass, is said too. A count that they give raises the bar of this file alone.
-- **A curve is held to the same bar.** The answer says how many tries its lead would bear and what a curve does not show: its list, its costs, its fills and what was known when.
-- **A file that sells short or borrows is refused by that name.** Test the long half in a file of its own.
+- **A curve is held to the same bar.** The CSV has a day and either each day's return, as a share or in per cent, or what the account was worth. The answer begins with its lead over SPY, or over `--beside` another symbol, and says for how many tries that would still be more than luck; `--tries` says how many there were. Beside it stands what the rule made above cash, which is the one to read for a rule that sells short or is out of the market most days. Its lead stops where the latest year begins, since those prices stay closed until a strategy is put to work; what it made on its own is told over all its days, also where no index has a price beside it. Then comes what a curve does not show: its list, its costs, its fills and what was known when. It counts as no try of a file.
+- **Many versions in one file are one question.** The CSV has a day and a column of returns, or of what the account was worth, for each version. The answer takes the one that earned the most for its swings, or the one named with `--kept`, counts every column as a try, and says how far luck alone takes the best of so many versions that know nothing: the level it passes half the time, and the one it passes one time in twenty. The mark is worked out as if no two versions were alike, so for versions that are much alike it is stricter than it need be. Whether more were tried than the file holds, nobody can read from it: `--tries` says so. The most ever told of a file is what counts, so asking again with fewer lowers nothing; the answer then adds what the version would need as one of those fewer, which is so where it was written down before the others were run.
+- **A rule no file can hold is tested this way.** A file that sells short or borrows is refused by that name, and nothing here trades within the day. Write such a rule in your own code and hand over what it returned each day, or test the long half in a file of its own.
 
 ### What comes after a verdict
 
-Every judged file that does not pass ends with how far it is from passing, the one or two causes that weigh most with their points a year, and the changes that answer them.
+Every judged file that does not pass says how far it is from passing, the one or two causes that weigh most with their points a year, and what is known of each change that answers them.
 
-- **Each change is one more try.** Your agent asks you before the next and copies the file for one change. A question has twelve tries unless you gave another number.
-- **Where no change could close the gap, the answer says so.** That is a file that would trail its list even with its costs and its idle money won back. The answer says how far behind it would still be and asks whether to leave it.
-- **Once the tries are spent, the nearest version is named.** Your agent asks whether to watch it in an account, with no real money.
+- **Each change is one more try.** The answer says how many tries the question has had, how many are left and which stands nearest to passing. A question has twelve unless you gave another number.
+- **Where winning back all of its costs and its idle money would still leave a file behind its list, the answer says by how much.**
+- **What comes next is not decided by the answer.** Whatever the verdict, the same two things can be done with the file: copy it for one change, or put it in an account with no real money, which asks you first. Your agent thinks through with you which of them, or neither, is worth it.
 
 ### Judge several versions at once
 

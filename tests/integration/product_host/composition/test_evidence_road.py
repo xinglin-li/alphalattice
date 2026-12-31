@@ -1837,8 +1837,7 @@ def test_a_first_use_filing_stops_at_a_spent_part_before_its_unit_completes(
 
         def send(self, _step: str, document: dict[str, Any]) -> dict[str, Any]:
             self.sent.append(str(document["bundle_directory"]))
-            book = {"operation": "EVIDENCE_CRO"}
-            return {"status": "ACCEPTED", "agent_role": "ANALYST", "next_requests": {"book": book}}
+            return {"status": "ACCEPTED", "agent_role": "ANALYST", "review_selector": {"r": "b"}}
 
         def followed(self, _step: str, _body: Any) -> None:
             return None
@@ -3508,7 +3507,8 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
     activate = {"operation": "ACTIVATE", "strategy_package_id": other}
     door.offer = {"activation": {"next_requests": {"activate": activate}}}
     convene = {"operation": "COMMITTEE_OPEN", "update_task_id": "u1"}
-    door.evidence = {"review": {"items": 1}, "coverage": {"issuers": 1}}
+    read_whole = {"state": "REVIEW_PUBLISHED", "review": {"items": 1}, "coverage": {"issuers": 1}}
+    door.evidence = dict(read_whole)
     # regression (a lead's Daily): the PM's view was read again from the update and the review
     held = [{"listing_id": "L9", "ticker": "L9", "ending_weight": 0.09}]
     book = {"held_count": 6, "update_subject": {"update_task_id": "u1"}, "largest_holdings": held}
@@ -3535,8 +3535,7 @@ def test_review_continue_reads_another_packages_activation_offer_after_the_road_
     assert door.sent[-1]["strategy_package_id"] == other, door.sent[-1]
     assert answer["status"] == "REVIEW_PUBLISHED", answer
     assert answer["evidence"] == {
-        "review": {"items": 1},
-        "coverage": {"issuers": 1},
+        **read_whole,
         **pm,
         "book": book,
         "risks": [risk | {"cro_inference": None}],
@@ -3775,7 +3774,7 @@ class _ScriptedHost:
                     "status": "ACCEPTED",
                     "agent_role": role,
                     "receipt": receipt,
-                    "next_requests": {"book": {"operation": "EVIDENCE_CRO", **subject}},
+                    "review_selector": subject,
                 }
             case "EVIDENCE_CRO" if request.review_publication_hash:
                 return {"status": "EVIDENCE_CRO", "state": "PUBLISHED"}
@@ -4341,7 +4340,6 @@ def test_a_dated_review_answers_from_its_cro_bundle(
     host, roads = scripted(set(), set())
     folder = host.workspace_session.workspace / "review"
     task, publication = str(uuid4()), "blake3:" + "c" * 64
-    book = {"operation": "EVIDENCE_CRO", **host.dated}
     failure = "chief_risk_officer.external_review_binding_changed"
     committee = {"operation": "COMMITTEE", **host.dated}
     prepares: list[str] = []
@@ -4382,10 +4380,8 @@ def test_a_dated_review_answers_from_its_cro_bundle(
                         "disposition": "REVIEW_CARRIED_FORWARD",
                         "task_id": task,
                         "lifecycle": "QUEUED",
-                        "next_requests": {
-                            "task": {"operation": "STATUS", "task_id": task},
-                            "book": book,
-                        },
+                        "review_selector": host.dated,
+                        "next_requests": {"task": {"operation": "STATUS", "task_id": task}},
                     }
                 if case == "coded-refusal":
                     return {"status": "REFUSED", "failure_code": failure}

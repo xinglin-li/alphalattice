@@ -1,6 +1,5 @@
 """A candidate's plugin is made of the public export by public CI's steps, with no exam in it."""
 
-import json
 import tarfile
 from types import SimpleNamespace
 
@@ -62,21 +61,3 @@ def test_an_apps_copy_holds_the_tree_bound_to_the_wheel_and_none_of_our_exams(
     held = {p.relative_to(plugin).as_posix() for p in plugin.rglob("*") if p.is_file()}
     assert held == {"skills/a.md", "config/other.yaml"}
     assert bound == [(plugin, tmp_path / "a.whl")] and not (tmp_path / "plugin.tar").exists()
-
-
-def test_what_uv_fetched_at_a_first_start_is_kept_but_for_its_environments(tmp_path, monkeypatch):
-    plugin, cache = tmp_path / "plugin", tmp_path / "first-start/uv-cache"
-    (plugin / ".claude-plugin").mkdir(parents=True)
-    (plugin / ".claude-plugin/plugin.json").write_text(json.dumps({"mcpServers": {}}))
-
-    def start(_manifest, folder, env):
-        assert folder.is_dir() and env == {"UV_CACHE_DIR": str(cache)}
-        for name in ("archive-v0/a", "environments-v2/b"):
-            (cache / name).mkdir(parents=True)
-        return {"name": "alphalattice", "version": "9"}
-
-    given = {"UV_CACHE_DIR": str(cache), "UV_OFFLINE": "1"}
-    monkeypatch.setattr(candidate, "fresh_tools", lambda _out: (given, {}))
-    monkeypatch.setattr(candidate.install_smoke, "plugin_server", start)
-    assert candidate.downloads(plugin, tmp_path)["version"] == "9"
-    assert [path.name for path in (tmp_path / "downloads").iterdir()] == ["archive-v0"]

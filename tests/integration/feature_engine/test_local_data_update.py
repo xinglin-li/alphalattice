@@ -34,6 +34,7 @@ from alphalattice.foundation.data_layer.history import workspace_on_log
 from alphalattice.foundation.market_data_ops.sources.membership import WITHDRAWN
 from alphalattice.foundation.market_data_ops.sources.providers import ProviderFetchError
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application.cli_contract import task_runs
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument as PortfolioResearchAgentRequest,
 )
@@ -260,6 +261,8 @@ def test_verified_universe_proposal_requires_human_and_binds_book_head(qualified
             payload={"update_plan_hash": plan["plan_hash"]},
         )
         assert approved == repeated and approved["lifecycle"] == "QUEUED"
+        # Nothing starts it but its own run: that is the step it owes, and no wait stands there.
+        assert approved["next_action"] == "RESUME_APPROVED_WORK" and not task_runs(approved)
         assert len(service.session.task_control_registry.tasks()) == before + 1
         assert provider.calls == []
         stored = owner.changes.content.artifact_path(

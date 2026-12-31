@@ -19,8 +19,7 @@ import subprocess
 import sys
 from collections.abc import Mapping
 from copy import deepcopy
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NamedTuple, TypedDict
+from typing import TYPE_CHECKING, Any, Final
 from uuid import UUID
 
 from alphalattice.capabilities.domain_contracts.project_layout import command_prefix
@@ -28,6 +27,15 @@ from alphalattice.interface.local_application.cli_contract import schema_request
 from alphalattice.interface.local_application.thin_cli import HostContact, host_contact_failure
 from alphalattice.kernel.identity import identity_blake3, is_blake3
 
+from .cli_contract import (
+    LocalResearchClientError as LocalResearchClientError,
+)
+from .cli_contract import (
+    OccupiedHost as OccupiedHost,
+)
+from .cli_contract import (
+    WorkspaceAbsence as WorkspaceAbsence,
+)
 from .cli_contract import (
     command_table,
     entry,
@@ -59,40 +67,6 @@ _FAILURE_CODE = re.compile(
 )
 _FIELD = re.compile(r"^[A-Za-z0-9_]{1,64}$")
 _FAILURE_FIELDS = frozenset({"failure_code", "refused", "latest_failure_code"})
-
-
-class OccupiedHost(TypedDict, total=False):
-    workspace: str
-    stop_command: str
-    serve_command: str
-    build_version: str
-    build_code: str
-
-
-class WorkspaceAbsence(NamedTuple):
-    """The missing workspace path and the Session context for its refusal."""
-
-    named: Path
-    bound: Path | None
-    binding_project: Path | None
-
-
-class LocalResearchClientError(ValueError):
-    """A bounded client failure, never an exception containing connection secrets."""
-
-    document_location: dict[str, int | str] | None = None
-    document_size: dict[str, int | None] | None = None
-    """Oversized document bytes (None for stdin) and limit_bytes."""
-    short_reference: dict[str, object] | None = None
-    """Ambiguous short reference: field, value and candidates."""
-    sections: list[str] | None = None
-    """The available sibling paths when a saved answer lacks the requested section."""
-    binding_context: dict[str, Any] | None = None
-    workspace_absence: WorkspaceAbsence | None = None
-    occupied_host: OccupiedHost | None = None
-    next_commands: list[str] | None = None
-    transport_request: dict[str, Any] | None = None
-    transport_timeout: float | None = None
 
 
 def host_contact_error(contact: HostContact) -> LocalResearchClientError:

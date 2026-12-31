@@ -381,6 +381,33 @@ def test_what_holds_one_strategy_back_stands_in_its_own_row(monkeypatch):
 
 
 @pytest.mark.proves("product_host.every_strategy_at_work_stands_on_the_first_page")
+@pytest.mark.parametrize("asked", [None, "old"], ids=["nothing-named", "by-its-name"])
+@pytest.mark.parametrize(
+    ("of", "sealed", "refused"),
+    [
+        ("old", "old", False),
+        ("gone", "gone", False),
+        ("old", "old#2", True),
+        ("old", None, True),
+        (None, None, True),
+    ],
+    ids=["its-earlier-account", "one-gone", "its-own", "whose-is-not-told", "nothing-told"],
+)
+def test_with_no_day_yet_only_a_lost_day_of_theirs_refuses(of, sealed, refused, asked, monkeypatch):
+    """Two put to work again, neither with a day: what an earlier account lost is not theirs."""
+    lost = _lost(UPDATE, WED) | {"strategy_package_id": of, "checkpoint_hash": sealed}
+    call = partial(_asked, [_by("old", MON), lost], (), (), None, monkeypatch, asked)
+    if refused:
+        with pytest.raises(ValueError, match=f"store.lost_{UPDATE}"):
+            call(at_work=("new#2", "old#2"))
+        return
+    answer = call(at_work=("new#2", "old#2"))
+    if asked is None:
+        assert answer["status"] == "NO_BOOK"
+        assert [(row["date"], row["unread"]) for row in answer["at_work"]] == [(None, None)] * 2
+
+
+@pytest.mark.proves("product_host.every_strategy_at_work_stands_on_the_first_page")
 @pytest.mark.parametrize(
     ("asked", "days", "running", "told"),
     [

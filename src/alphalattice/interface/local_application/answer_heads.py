@@ -27,7 +27,7 @@ import re
 from collections.abc import Callable, Collection, Iterator, Mapping
 from typing import Any, Final, Literal, NamedTuple
 
-from alphalattice.interface.local_application.cli_contract import outcome_of
+from alphalattice.interface.local_application.cli_contract import outcome_of, task_runs
 
 HEAD_BYTES: Final = 1_500
 """What the step and its facts print at most."""
@@ -252,11 +252,13 @@ def leaves_open(answer: Mapping[str, Any], body: Mapping[str, Any]) -> bool:
     return (answer.get("outcome") or outcome_of({**body})) in {"OK", "PENDING"}
 
 
-def _ways(answer: Mapping[str, Any], head: Head, *, choice: bool) -> list[tuple[str, str, Any]]:
+def _ways(
+    answer: Mapping[str, Any], body: Mapping[str, Any], head: Head, *, choice: bool
+) -> list[tuple[str, str, Any]]:
     """The offers of the answer, each one's key, its name and what it prints: by name where they
-    are a ``choice`` (`leaves_open`), else the one an owed step sends first. The road's run comes
-    last where it waits on a condition, or on the step a blocked Task owes first. A way back the
-    client itself gives as plain lines has no name."""
+    are a ``choice`` (`leaves_open`), else the one an owed step sends first, and before any the
+    wait of a Task that runs. The road's run comes last where it waits on a condition, or on the
+    step a blocked Task owes first. A way back the client gives as plain lines has no name."""
     if line := answer.get("next_command"):
         return [("next_command", "", line)]
     if isinstance(lines := answer.get("next_commands"), list):
@@ -269,6 +271,8 @@ def _ways(answer: Mapping[str, Any], head: Head, *, choice: bool) -> list[tuple[
     ]
     leads = () if choice else head.leads
     order = {name: at for at, name in enumerate(leads)}
+    if task_runs({**body}):
+        order["wait"] = -1
     if "run" in (answer.get("next_templates") or {}) or (
         at(answer, "data.checkpoint.lifecycle") == "BLOCKED"
     ):
@@ -460,7 +464,7 @@ def draw(
 
     asks, words = ("", []) if asked_already else asked(body, language)
     choice = leaves_open(answer, body)
-    ways = _ways(answer, head, choice=choice)
+    ways = _ways(answer, body, head, choice=choice)
     key, name, _offer = ways[0] if ways else ("", "", None)
     step, stands_for = _step_of(answer, body, ways, words)
     held = {*_STEP, *_STOP, *_OFFERS, *_FOR_THE_PERSON, "data", "error_info"}

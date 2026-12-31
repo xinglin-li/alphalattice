@@ -46,6 +46,7 @@ from alphalattice.control.data_platform.readiness import latest_settled_us_sessi
 from alphalattice.control.product_host.composition.application_session import (
     WorkspaceApplicationSession,
 )
+from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.composition.research_workspace import (
     PublishedManifestReadbackMemoryError,
     ResearchWorkspaceArtifact,
@@ -1910,12 +1911,14 @@ class StrategyActivation:
         """Stop a strategy running forward: remove its three bindings; its history stays.
 
         Args:
-            package_id: The active installed package, or None for whatever runs. One another
+            package_id: The active installed package, or None for the only one bound. One another
                 strategy replaced no longer runs, and still settles what it decided.
             reason: The person's words to keep with a completed stop.
 
         Returns:
-            What stopped and the new manifest's identity, with `detail` once nothing runs.
+            What stopped and the new manifest's identity, with `detail` once nothing runs; with
+            none named and several bound, one whose package has changed among them, a refusal that
+            names each, and nothing is stopped.
 
         Raises:
             ValueError: `strategy_activation.not_active` when nothing binds the package, or
@@ -1933,6 +1936,18 @@ class StrategyActivation:
                 if package_id is None
                 else (package_id,)
             )
+            if len(stopped) > 1:
+                return {
+                    **refused("strategy_activation.strategy_package_required"),
+                    "strategy_package_ids": list(stopped),
+                    "next_requests": {
+                        f"stop:{package}": {
+                            "operation": "STRATEGY_DEACTIVATE",
+                            "strategy_package_id": package,
+                        }
+                        for package in stopped
+                    },
+                }
             if not stopped or not all(_bound(current, name) for name in stopped):
                 raise ValueError("strategy_activation.not_active")
             self.between_updates(None)

@@ -36,7 +36,9 @@ from alphalattice.foundation.data_layer.history_file_tries import (
     SET_ENDED,
     SET_ENTERED,
     STARTS,
+    TOLD,
     TRIES_TOLD,
+    tell_tries_in,
 )
 from alphalattice.foundation.data_layer.history_forward_record import BOOK
 from alphalattice.foundation.data_layer.history_runtime import held, holding
@@ -327,6 +329,13 @@ _PLACED: Final[Mapping[str, str]] = {"experience.recorded": "note_seq", "record.
 _FILE_METHOD: Final = (
     f"(SELECT definition_id FROM definition_name WHERE family = 'method' AND name = '{METHOD}')"
 )
+_TOLD_OF_IT: Final = TOLD.format(
+    file="CASE e.type WHEN 'recipe.defined' THEN json_extract(e.attrs, '$.params.file')"
+    " ELSE e.subject_id END"
+)
+"""How many versions the maker of the file an event is about was ever said to have tried, in
+whichever workspace: the mark of the file here, so a backup of one workspace says it too, as a
+number beside its own event and with nothing of who else was told."""
 _CHOSEN: Final = f"""
 WITH tried AS (
   SELECT t.trial_id, t.selection_id, t.recipe_key FROM trial t
@@ -382,7 +391,8 @@ SELECT e.*, x.text, b.body, c.event_id AS cause, (SELECT u.name FROM definition_
       SELECT 1 FROM event restored WHERE restored.type = '{BROUGHT}'
       AND e.seq BETWEEN json_extract(restored.attrs, '$.first_seq') AND restored.seq
     ) THEN (SELECT files FROM file_counts WHERE seq = e.seq) END
-  ) END AS files_at_start
+  ) END AS files_at_start,
+  CASE WHEN e.type IN ('recipe.defined', '{TRIES_TOLD}') THEN {_TOLD_OF_IT} END AS tries_told
 FROM event e LEFT JOIN event_text x USING (seq) LEFT JOIN event c ON c.seq = e.cause_seq
 LEFT JOIN artifact_body b ON e.type = 'artifact.produced' AND b.artifact_id = e.subject_id
 WHERE {" OR ".join(f"e.type = '{kind}' AND ({which})" for kind, which in CARRIED.items())}
@@ -487,6 +497,7 @@ def read(root: Path, workspace_id: str) -> tuple[Record, list[tuple[str, pa.Tabl
     rows = [
         {one: row[one] for one in _COLUMNS}
         | ({"files_at_start": row["files_at_start"]} if row["files_at_start"] is not None else {})
+        | ({"tries_told": row["tries_told"]} if (row["tries_told"] or 1) > 1 else {})
         for row in _named(chosen)
     ]
     for row in rows:
@@ -568,6 +579,12 @@ def _left(folder: Path) -> list[dict[str, Any]]:
             or row["files_at_start"] < 1
         ):
             raise _newer("the backup has an invalid file count for a try")
+        if "tries_told" in row and (
+            row["type"] not in {"recipe.defined", TRIES_TOLD}
+            or type(row["tries_told"]) is not int
+            or row["tries_told"] < 1
+        ):
+            raise _newer("the backup has an invalid count of the tries told of a file")
     return _named(rows)
 
 
@@ -785,8 +802,14 @@ def admit(workspace: Path, beside: Sequence[Beside] = ()) -> int | None:
             written += 1
             if one.files_at_start is not None:
                 counts[row["subject_id"]] = one.files_at_start
+        own = next((row["workspace_id"] for row in rows if row["workspace_id"] is not None), None)
+        for row in (row for row in rows if own is not None and "tries_told" in row):
+            file = row["subject_id"]
+            if row["type"] != TRIES_TOLD:
+                file = json.loads(row["attrs"])["params"]["file"]
+            told = (own, file, row["tries_told"])
+            tell_tries_in(log, con, *told, source="backup", actor=("host", "host"))
         if first is not None:
-            own = next(row["workspace_id"] for row in rows if row["workspace_id"] is not None)
             define_in(log, con, "event_type", BROUGHT, *_BROUGHT_DEFINITION, workspace=own)
             attrs: dict[str, object] = {"first_seq": first}
             if counts:

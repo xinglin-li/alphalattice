@@ -11,7 +11,7 @@ from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from alphalattice.control.product_host.composition.local_web_session import (
     EvidenceReviewAuthority,
@@ -325,6 +325,14 @@ def _operation(service: _Service, document: dict[str, Any]) -> dict[str, Any]:
     return service.session.operations.execute(
         PortfolioResearchOperationRequest(**document), caller="HUMAN"
     )
+
+
+def brought(service: Any, started: dict[str, Any]) -> dict[str, Any]:
+    """What the Task an answer started offers once it has ended, by its own read."""
+
+    status = PortfolioResearchOperationRequest(operation="STATUS", task_id=UUID(started["task_id"]))
+    offers: dict[str, Any] = service.session.operations.execute(status, caller="HUMAN")
+    return offers["next_requests"]
 
 
 def _parts(service: _Service, document: dict[str, Any]) -> list[dict[str, Any]]:

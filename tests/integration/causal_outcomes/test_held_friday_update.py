@@ -161,7 +161,8 @@ def test_prior_positions_keep_the_updates_own_next_requests(
         assert shown["data"]["schedule"].items() >= days.items()
         assert shown["data"]["review_standing"]["status"] == standing["status"]
         assert shown["data"]["filings_read_to"] == answer["filings_read_to"]
-        assert {"review_standing", "next_requests.evidence_preview"} <= {*shown["omitted_sections"]}
+        assert "review_standing" in shown["omitted_sections"]
+        assert "evidence_preview" in shown["next_commands"]  # what may follow is named whole
         assert main(["--view", "full", *line], serve=lambda _: 99) == 0
         full = json.loads(capsys.readouterr().out)
         assert all(full["data"][key] == value for key, value in fake_host.answer.items())
@@ -171,6 +172,7 @@ def test_prior_positions_keep_the_updates_own_next_requests(
         read_again = {"read_request"}  # which a read that ended keeps, and a stopped one lacks
         # A refusal prints the ways back its head holds, which the other read names.
         read_again |= {f"next_requests.{way}" for way in stopped["next_commands"]}
+        read_again |= {*stopped["data"]}  # what one leaves out for its room the other may print
         assert {*shown["omitted_sections"]} - read_again <= {*stopped["omitted_sections"]}
         # regression (12-23): both hosts gave the person the JSON that holds the date's report,
         # never its page. Every form the hosts sent ends in the page, saved once.

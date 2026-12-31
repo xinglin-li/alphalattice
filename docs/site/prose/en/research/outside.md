@@ -30,7 +30,8 @@ Holding SPY all the time earned 14.4% a year on the same days, so the rule faile
 | A rule in words | A verdict |
 | Code from any tool, such as Vibe-Trading, Qlib, backtrader or Pine | A verdict. Your agent reads the code and writes the rule again; the code never runs |
 | A table of positions: day, symbol and weight | A verdict |
-| A curve of returns alone | A comparison with an index, and no verdict |
+| A curve alone, or the daily returns of a backtest in your own code | Whether it is more than luck, beside an index and beside cash |
+| The daily returns of every version you tried, a column for each | Whether the best one, or the one you kept, is more than luck brings the best of so many |
 
 Tell your agent what else you know: where it came from, the day it was made public, the yearly return, the costs, the dates and how many versions were tried. Nothing here is required.
 
@@ -38,16 +39,15 @@ Tell your agent what else you know: where it came from, the day it was made publ
 
 - **What is left.** The same verdict as for a rule of your own, and it counts as one test.
 - **Where the claimed return went.** The same trades are priced again as the publisher priced them. This is arithmetic and changes no verdict. If the claim covers days that were not tested here, you get the figures for the days both have, and no part of the gap is put down to the rest.
-- **What holds it back.** One or two causes with their size, and the changes that answer them. Where no change could make up the gap, it says so.
+- **What holds it back.** One or two causes with their size, and what is known of each change that answers them. Where winning back all its costs would still leave it behind its list, it says by how much.
 - **How many tries the lead would bear.** Its author may have tried many versions and shown the best.
 
 If you go on, each change is one more test, up to twelve. In the end a version passes, or the nearest one can be watched in an account without real money, or you keep what it taught and hold the index.
 
 ## Limits {#limits}
 
-- The last year is kept out of every test, so a recent post has no days of its own here yet. A curve is compared up to the same day.
-- Short sales and borrowed money cannot be tested. The long half can, on its own.
-- Prices are daily. A rule that trades within the day cannot be tested.
+- The last year is kept out of every test, so a recent post has no days of its own here yet. A curve is set beside the index up to the same day, and what it made on its own is told over all its days.
+- A rule that sells short, borrows or trades within the day cannot be tested from its rules. Run it in your own code and hand over what it returned each day.
 - A company picked today was picked knowing that it did well. Test the rule on [a list known day by day](lists.md).
 - A curve does not show its companies, its costs or how its trades were filled.
 

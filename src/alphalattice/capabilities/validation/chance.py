@@ -48,17 +48,18 @@ def error_of(days: FloatArray, *, together: int = TOGETHER) -> float | None:
     return float(np.sqrt(np.mean(np.square(runs)) * together / days.size))
 
 
-def bar(files: int, sessions: int, *, together: int = TOGETHER) -> float:
+def bar(files: int, sessions: int, *, together: int = TOGETHER, by_luck: float = _LUCK) -> float:
     """How many errors above zero a lead over `sessions` must stand to be called better, once
     `files` were tried (Šidák, one-sided, by Student's t of the blocks the span holds): over nine
     years 1.66 for the first, 2.61 for the tenth and 3.38 for the hundredth; over two, 1.71, 2.80
     and 3.76. By the normal curve's bar, luck alone called one of a hundred files better in 13% of
-    a thousand made-up sets of two years; by this one, in 4%."""
+    a thousand made-up sets of two years; by this one, in 4%. With `by_luck` it is where the best
+    of so many files that know nothing stands, or higher, with that chance."""
     if files < 1:
         raise ValueError("a file that was tried is one of the files tried")
     from scipy.special import stdtrit  # lazy: not at the Host's start
 
-    return float(stdtrit(sessions / together - 1.0, (1.0 - _LUCK) ** (1.0 / files)))
+    return float(stdtrit(sessions / together - 1.0, (1.0 - by_luck) ** (1.0 / files)))
 
 
 def kept_together(ahead: int) -> int:

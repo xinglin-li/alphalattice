@@ -268,11 +268,12 @@ const Settings = (() => {
     const stopped = f.refusal ? noteLine(t('upgrade.first_start.not_moving'), f.refusal, 'warning') : '';
     return html`${stopped}${upgradeGroup(t('upgrade.first_start.workspaces'), workspaces)}${upgradeGroup(t('upgrade.first_start.families'), (f.families || []).map(family))}${upgradeGroup(t('Backups'), (f.backups || []).map(backup))}`;
   }
-  /* What it takes, said before it begins: its time in whole minutes, rounded up, and the space on each drive. */
+  /* What it takes, said before it begins: its time in whole minutes, rounded up, the space on each drive, and what
+   * going back to an earlier release would be. */
   function firstStartTakes(f) {
     if (!['PENDING', 'ENDED'].includes(f.state) || !f.room) return '';
     const time = durationText(Math.max(1, Math.ceil(f.seconds / 60)) * 60000);
-    return html`${plainRow({name: t('upgrade.first_start.time'), line: t('upgrade.first_start.time_about', {time})})}${f.room.map((d) => plainRow({name: t('upgrade.first_start.room', {drive: d.drive}), line: t('upgrade.first_start.room_needed', {size: size(d.needed), free: size(d.free)})}))}`;
+    return html`${plainRow({name: t('upgrade.first_start.time'), line: t('upgrade.first_start.time_about', {time})})}${f.room.map((d) => plainRow({name: t('upgrade.first_start.room', {drive: d.drive}), line: t('upgrade.first_start.room_needed', {size: size(d.needed), free: size(d.free)})}))}${f.afterwards ? plainRow({name: t('upgrade.first_start.afterwards'), line: f.afterwards[I18N.locale]}) : ''}`;
   }
   const FIRST_START_STATES = {RUNNING: ['running', 'upgrade.first_start.running'], ENDED: ['failed', 'Stopped'], FAILED: ['failed', 'Stopped'], COMPLETED: ['verified', 'upgrade.first_start.completed']};
   function upgradePage() {

@@ -1010,6 +1010,10 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
         # A check of nothing named says what each kind of strategy needs.
         seen: dict[str, Any] = {"nargs": "?"} if verb == "check" else {}
         child.add_argument("plugin_name", metavar="NAME", help=arguments["<name>"], **seen)
+        if verb == "check":
+            child.add_argument("--beside", metavar="SYMBOL", help=arguments["--beside"])
+            child.add_argument("--tries", type=int, metavar="N", help=arguments["--tries"])
+            child.add_argument("--kept", metavar="COLUMN", help=arguments["--kept"])
         if "--like" in arguments:
             child.add_argument("--like", dest="start", metavar="FILE", help=arguments["--like"])
             for option, how in RULE_OPTIONS.items():
@@ -1038,12 +1042,29 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
             ".claude/settings.local.json. Without this flag, print both agents' settings only.",
         )
     elif (noun, verb) == ("backup", "restore"):
-        child.add_argument(
+        onto = child.add_mutually_exclusive_group(required=True)
+        onto.add_argument(
             "--dir",
             dest="restore_directory",
-            required=True,
             help="A new or empty directory the held state is restored onto.",
         )
+        onto.add_argument(
+            "--data-root-backup",
+            nargs="?",
+            const="",
+            metavar="FOLDER",
+            help="Put the whole data root back to this backup of it, to return to an earlier "
+            "release; the newest from before the upgrade when no folder is named.",
+        )
+        child.add_argument(
+            "--confirm",
+            dest="return_backup",
+            metavar="BACKUP",
+            help="With --data-root-backup, the backup the plan named. Use only with the person's "
+            "approval.",
+        )
+        child.add_argument("--person-said", help="With --confirm, the person's own approval.")
+        child.add_argument("--asked", help="With --confirm, the question as asked to the person.")
         child.add_argument(
             "--generation",
             dest="backup_generation",
@@ -1754,11 +1775,23 @@ def _restore(
     args: argparse.Namespace,
     started: float,
     restore: Callable[..., dict[str, Any]] | None,
+    return_root: Callable[..., dict[str, Any]] | None,
 ) -> int:
-    """Restore a backup generation with no Host: the workspace it names may be lost."""
+    """Restore a backup with no Host: a workspace's, which may be lost, or the data root's."""
     answer: dict[str, Any] | None = None
     code = "local_client.restore_unavailable"
-    if restore is not None:
+    if args.data_root_backup is not None and return_root is not None:
+        try:
+            answer = return_root(
+                args.workspace,
+                Path(args.data_root_backup) if args.data_root_backup else None,
+                confirm=args.return_backup,
+                said=args.person_said,
+                asked=args.asked,
+            )
+        except (RuntimeError, ValueError, OSError) as error:
+            code = public_failure(error, "data_root_return.failed")
+    elif restore is not None and args.restore_directory is not None:
         try:
             answer = restore(
                 args.workspace,
@@ -2021,11 +2054,15 @@ def _checked(
 
 
 def _plugin(
-    args: argparse.Namespace, started: float, plugin: Callable[..., dict[str, Any]] | None
+    args: argparse.Namespace,
+    started: float,
+    plugin: Callable[..., dict[str, Any]] | None,
+    common: Mapping[str, Any],
 ) -> int:
     """`plugin new`, `library`, `record` and `verify`, and `new` and `check` of a strategy or a
     model, with no Host: the workspace's own code. A check that fails is refused by its first
-    fault's code, with what is wrong and what to change."""
+    fault's code, with what is wrong and what to change. A check of returns by day is a question
+    the Host answers, sent as any other."""
     noun, verb = args.client_command
     operation = f"{noun}_{verb}".upper()
     if plugin is None:
@@ -2044,7 +2081,14 @@ def _plugin(
         elif verb == "library":
             chosen = {"confirm": args.library_plan, "said": args.person_said, "asked": args.asked}
         name = args.model_id if noun == "model" else args.plugin_name
+        if (noun, verb) == ("strategy", "check") and _is_a_table(name):
+            name = str(cli_invocation.cwd() / Path(name).expanduser())
         answer = plugin(Path(args.workspace), (noun, verb), name, **chosen)
+        question = answer.get("question")
+        options = {k: getattr(args, k, None) for k in ("beside", "tries", "kept")}
+        asked = {k: v for k, v in options.items() if v is not None}
+        if asked and question is None:
+            raise ValueError("strategy_check.only_of_returns")
     except (ValueError, OSError) as error:
         code = public_failure(error, "plugin_new.refused")
         if code.startswith("research_workspace.") and (manifest_words := refusal_words(code)):
@@ -2058,6 +2102,9 @@ def _plugin(
                 ),
             )
         return _model_refused(args, operation, started, code)
+    if question is not None:
+        question["steps"][0] |= asked
+        return _put_to_the_host(question, common, f"{noun} {verb}")
     failed = answer.get("failed") or {}
     if not failed:
         offers = _may_follow(args, noun, name, str(answer["status"]))
@@ -2071,6 +2118,31 @@ def _plugin(
         )
     words = f"{failed['what']}; {failed['change']}"
     return _checked(args, operation, started, answer, failed["code"], words)
+
+
+def _is_a_table(name: str | None) -> bool:
+    return str(name or "").lower().endswith(".csv")
+
+
+def _put_to_the_host(document: dict[str, Any], common: Mapping[str, Any], command: str) -> int:
+    """Send one question a local command came to, and print its answer as a request's own."""
+    from alphalattice.interface.local_application import client  # lazy: dispatch through the client
+
+    note_loaded(client.__name__)
+    left = ("file", "primary_file", "from_response", "action", "max_wait", "declaration")
+    request = argparse.Namespace(
+        **common,
+        **dict.fromkeys(left),
+        command="request",
+        operation=document["operation"],
+        format="json",
+        wait=False,
+        list_next=False,
+        next_from=0,
+    )
+    return client.run(
+        request, document_override=document, document_form=partial(_refused_form, command)
+    )
 
 
 def _may_follow(args: argparse.Namespace, noun: str, name: str, status: str) -> dict[str, Any]:
@@ -2288,6 +2360,7 @@ def main(
     *,
     serve: Callable[[list[str]], int],
     restore: Callable[..., dict[str, Any]] | None = None,
+    return_root: Callable[..., dict[str, Any]] | None = None,
     sandbox: Callable[..., dict[str, Any]] | None = None,
     plugin: Callable[..., dict[str, Any]] | None = None,
     bind_data_root: Callable[..., Path | None] | None = None,
@@ -2308,6 +2381,7 @@ def main(
                 argv,
                 serve=serve,
                 restore=restore,
+                return_root=return_root,
                 sandbox=sandbox,
                 plugin=plugin,
                 bind_data_root=bind_data_root,
@@ -2345,6 +2419,7 @@ def _command_line(
     *,
     serve: Callable[[list[str]], int],
     restore: Callable[..., dict[str, Any]] | None,
+    return_root: Callable[..., dict[str, Any]] | None,
     sandbox: Callable[..., dict[str, Any]] | None,
     plugin: Callable[..., dict[str, Any]] | None,
     bind_data_root: Callable[..., Path | None] | None,
@@ -2358,6 +2433,8 @@ def _command_line(
         serve: Starts the Local Web Host for ``serve``; the entry point composes it.
         restore: Restores a backup generation for ``backup restore``, with no Host;
             the entry point composes it.
+        return_root: Puts the data root back to its backup from before an upgrade, for
+            ``backup restore --data-root-backup``; the entry point composes it.
         sandbox: Tries a model on a copy for ``model sandbox``, with no Host; the entry
             point composes it.
         plugin: Writes or verifies a workspace plugin for ``plugin new`` and ``plugin
@@ -2474,7 +2551,11 @@ def _command_line(
                 args.workspace = open_tryout_workspace(cli_invocation.cwd(), named)
                 bound, chosen_by = None, "TRYOUT"
             else:
-                asks = args.noun == "analyze" or (args.noun, getattr(args, "verb", "")) in ASKS
+                asks = (
+                    args.noun == "analyze"
+                    or (args.noun, getattr(args, "verb", "")) in ASKS
+                    or (selected == ("strategy", "check") and _is_a_table(args.plugin_name))
+                )
                 opens = named is not None and asks and may_open(named)
                 args.workspace, bound, chosen_by = _workspace(
                     named,
@@ -2523,7 +2604,14 @@ def _command_line(
         chosen_token = WORKSPACE_FROM.set(chosen_by)
         try:
             return _command(
-                parser, args, started, serve=serve, restore=restore, sandbox=sandbox, plugin=plugin
+                parser,
+                args,
+                started,
+                serve=serve,
+                restore=restore,
+                return_root=return_root,
+                sandbox=sandbox,
+                plugin=plugin,
             )
         except LocalResearchClientError as error:
             workspace = Path(args.workspace) if args.workspace is not None else None
@@ -3550,6 +3638,7 @@ def _command(
     *,
     serve: Callable[[list[str]], int],
     restore: Callable[..., dict[str, Any]] | None,
+    return_root: Callable[..., dict[str, Any]] | None,
     sandbox: Callable[..., dict[str, Any]] | None,
     plugin: Callable[..., dict[str, Any]] | None = None,
 ) -> int:
@@ -3592,14 +3681,14 @@ def _command(
         "answer_bundle": getattr(args, "answer_bundle", None),
     }
     if getattr(args, "client_command", None) == ("backup", "restore"):
-        return _restore(args, started, restore)
+        return _restore(args, started, restore, return_root)
     if getattr(args, "client_command", None) == ("model", "sandbox"):
         return _sandbox(args, started, sandbox)
     if getattr(args, "client_command", None) in {
         *(("plugin", one) for one in ("new", "library", "record", "verify")),
         *(("strategy", "new"), ("strategy", "check"), ("model", "new")),
     } or _checks_its_own_model(args):
-        return _plugin(args, started, plugin)
+        return _plugin(args, started, plugin, common)
     if getattr(args, "client_command", None) == ("session", "bind"):
         return _bind(args, started)
     if getattr(args, "client_command", None) == ("script", "run"):

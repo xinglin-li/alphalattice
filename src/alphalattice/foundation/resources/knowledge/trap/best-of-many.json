@@ -50,6 +50,7 @@
  },
  "use": [
   "strategy judge",
+  "strategy check",
   "experience research"
  ],
  "checked": "2026-12-25"

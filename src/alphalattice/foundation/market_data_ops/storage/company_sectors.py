@@ -4,7 +4,8 @@ A source gives today's sector and dates no change, so each new thing it says is 
 clocks: the session it holds from and the moment it was taken into use here. A past session reads
 the first; a workspace's own earlier day reads the second (`at`). A store that was not brought over
 yet, and a research input frozen before that, answer from their own tables in the same words
-(`_held`): which of the two is read follows from the store itself, never from both.
+(`_held`): which of the two is read follows from the store itself and the upgrade's record of what
+it left there (`answers_itself`), never from both.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from alphalattice.control.workspace_runtime.database import open_workspace_datab
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.log import define_in
 from alphalattice.foundation.data_layer.store import StorePort, stage
+from alphalattice.foundation.data_layer.store_move import left
 from alphalattice.kernel import storage
 from alphalattice.markets import market
 
@@ -167,13 +169,20 @@ def held_before(connection: Any) -> str | None:
     )
 
 
+def answers_itself(database: Path, connection: Any) -> str | None:
+    """`held_before` of the store that answers for itself; None too where it was brought over and
+    the upgrade left its tables for the release before it."""
+    old = held_before(connection)
+    return None if old is None or OLD[0] in left(database.parent) else old
+
+
 @contextmanager
 def _held(database: Path, listings: Sequence[str]) -> Iterator[tuple[Any, str, list[object]]]:
     """A session and the query of every answer held of these listings, with its parameters: a
     store's own where it was not brought over, else the lake's, of a research input those the
     lake had when it was frozen."""
     with storage_of(database) as own:
-        if own is not None and (old := held_before(own)) is not None:
+        if own is not None and (old := answers_itself(database, own)) is not None:
             yield (
                 own,
                 f"SELECT * REPLACE (coalesce(valid_from, DATE '{ALWAYS}') AS valid_from)"
@@ -456,6 +465,7 @@ __all__ = [
     "SectorsAt",
     "admit",
     "answers",
+    "answers_itself",
     "at",
     "count",
     "held_before",

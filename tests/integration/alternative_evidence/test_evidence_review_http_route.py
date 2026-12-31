@@ -185,9 +185,13 @@ def test_native_analysis_cli_prepares_submits_and_reviews_without_managed_actors
         else client.request(preview["next_requests"]["prepare"])
     )
     assert prepared["disposition"] == "ADMITTED"
+    # What the preparation brings is offered once it has ended, by the Task's own read.
+    assert set(prepared["next_requests"]) == {"task"}
     service.drain()
     source_id = UUID(prepared["task_id"])
     assert service.registry.task(source_id).lifecycle is TaskLifecycle.SUCCEEDED
+    ended = client.request(prepared["next_requests"]["task"])
+    assert set(ended["next_requests"]) == {f"packet_{ONE_UNIT}", "book"}
     assert len(service.registry.tasks()) == count + 1
     # The same preparation asked for again is the completed one: no Task, no
     # canonicalization, no corpus pass, and the same packet to continue from.
@@ -197,7 +201,7 @@ def test_native_analysis_cli_prepares_submits_and_reviews_without_managed_actors
         else client.request(preview["next_requests"]["prepare"])
     )
     assert again["disposition"] == "REUSED_EXACT" and again["task_id"] == str(source_id)
-    assert _packet(again) == _packet(prepared)
+    assert _packet(again) == _packet(ended)
     assert len(service.registry.tasks()) == count + 1
     assert _builds(adapter) == 1
     # With a packet prepared and no analysis, the section names that packet
@@ -206,7 +210,7 @@ def test_native_analysis_cli_prepares_submits_and_reviews_without_managed_actors
     assert section["state"] == "ANALYST_PACKET_PREPARED"
     assert section["task_id"] == str(source_id)
     assert section["evidence_as_of"] == prepared["evidence_as_of"]
-    assert _packet(section) == _packet(prepared)
+    assert _packet(section) == _packet(ended)
     assert set(section["next_requests"]) == {f"packet_{ONE_UNIT}", "preview"}
     assert _builds(adapter) == 1
     exported = client.request(_packet(section))

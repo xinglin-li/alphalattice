@@ -112,7 +112,9 @@ def test_a_result_is_read_back_with_the_files_tried_then_and_now(log: HostLog) -
     # What its maker is said to have tried is of the bytes: read with each try of them, whichever
     # workspace has it, never fewer than was told once, and counted among no other files.
     for tried, told in ((None, 1), (1, 1), (40, 40), (12, 40)):
-        tries.tell_tries(log, "w2", "blake3:second", tried, actor=AGENT)
+        with log.unit() as con:
+            told_with = {"source": "claim", "actor": AGENT}
+            tries.tell_tries_in(log, con, "w2", "blake3:second", tried, **told_with)
         held = file_result(log, trial)
         assert held is not None and (held.told, held.files_now) == (told, 3)
     page = [one for entry in entries(log, workspace="w1").entries for one in entry.tries]

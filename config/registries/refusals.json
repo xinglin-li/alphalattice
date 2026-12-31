@@ -383,6 +383,7 @@
 "strategy_new.start_unknown": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "strategy new --like names neither a file that ships nor a strategy of this workspace that reads as one."},
 "strategy_new.outside_workspace": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "strategy new would write through a link out of the workspace; make the strategies folder a plain folder inside it."},
 "strategy_check.file_absent": {"owner": "alphalattice.control.task_control", "category": "NOT_FOUND", "classification_note": "strategy check was given a name with no file in the workspace's strategies folder."},
+"strategy_check.only_of_returns": {"owner": "alphalattice.control.task_control", "category": "INVALID_ARGUMENT", "classification_note": "--beside, --tries or --kept was given with something other than a CSV of returns or of an account's worth."},
 "strategy_check.remembers": {"owner": "alphalattice.control.task_control", "category": "FAILED_PRECONDITION", "classification_note": "A strategy answered a day differently when asked again in another order and a fresh process: it keeps something between days or draws by chance."},
 "model_new.workspace_absent": {"owner": "alphalattice.control.product_host", "category": "FAILED_PRECONDITION", "message_id": "model.workspace_absent", "classification_note": "Writing or checking a model's file needs a research workspace manifest; serve the folder before retrying."},
 "model_new.name_taken": {"owner": "alphalattice.control.product_host", "category": "ALREADY_EXISTS", "classification_note": "A model's file has an installed model's name, which would then stand for two; name the file otherwise."},
@@ -1327,15 +1328,15 @@
 "category": "FAILED_PRECONDITION",
 "classification_note": "A point of the curve is no worth above zero."
 },
-"table.curve_closed": {
-"owner": "tools.table",
-"category": "FAILED_PRECONDITION",
-"classification_note": "Every point of the curve is of the latest year of prices, which stays closed until a strategy is put to work; nothing was compared."
+"table.curve_unclear": {
+  "owner": "tools.table",
+  "category": "FAILED_PRECONDITION",
+  "classification_note": "The column is a running total from zero or an amount of money, neither an account's worth nor a day's return."
 },
-"table.curve_unpriced": {
-"owner": "tools.table",
-"category": "FAILED_PRECONDITION",
-"classification_note": "What a curve is set beside has no price here over its days."
+"table.curve_tries": {
+  "owner": "tools.table",
+  "category": "INVALID_ARGUMENT",
+  "classification_note": "The number of versions tried is no whole number from 1."
 },
 "table.positions_empty": {
 "owner": "tools.table",
@@ -20277,6 +20278,34 @@
 "owner": "workspace_backup",
 "category": "NOT_FOUND",
 "classification_note": "The source looks up or opens a specifically named resource and does not find the requested artifact, Goal, attached reference, statement, Task or backup generation."
+},
+"data_root_return.failed": {
+"owner": "data_root_return",
+"category": "FAILED_PRECONDITION"
+},
+"data_root_return.held": {
+"owner": "data_root_return",
+"category": "FAILED_PRECONDITION"
+},
+"data_root_return.no_backup": {
+"owner": "data_root_return",
+"category": "FAILED_PRECONDITION"
+},
+"data_root_return.other_backup": {
+"owner": "data_root_return",
+"category": "FAILED_PRECONDITION"
+},
+"data_root_return.other_root": {
+"owner": "data_root_return",
+"category": "FAILED_PRECONDITION"
+},
+"data_root_return.person_required": {
+"owner": "data_root_return",
+"category": "FAILED_PRECONDITION"
+},
+"data_root_return.still_running": {
+"owner": "data_root_return",
+"category": "FAILED_PRECONDITION"
 },
 "workspace_backup.generation_unreadable": {
 "owner": "workspace_backup",

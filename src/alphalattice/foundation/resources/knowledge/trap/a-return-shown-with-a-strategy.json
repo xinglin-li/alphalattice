@@ -31,8 +31,8 @@
   "zh": "展示的收益可能使用了当前成分股、未计交易成本、按决策当日收盘价成交，或事后挑选了起始日，每一项都会抬高结果。"
  },
  "instead": {
-  "en": "Write its rule as a file and judge it once with `--claim`. Read `tries_borne` for how many versions its author may have tried, and `claim.priced_again` for where the figure went.",
-  "zh": "把规则写成文件，用 `--claim` 检验一次。`tries_borne` 说明作者最多尝试过多少个版本时结论仍成立，`claim.priced_again` 说明声称收益的去向。",
+  "en": "Write its rule as a file and judge it once with `--claim`; of a rule no file holds, give its daily returns to `strategy check`. Read `tries_borne` for how many versions its author may have tried, and `claim.priced_again` for where the figure went.",
+  "zh": "把规则写成文件，用 `--claim` 检验一次；策略文件无法表达的规则，把每日收益交给 `strategy check`。`tries_borne` 说明作者最多尝试过多少个版本时结论仍成立，`claim.priced_again` 说明声称收益的去向。",
   "see": [
    "trap/best-of-many",
    "trap/after-publication"

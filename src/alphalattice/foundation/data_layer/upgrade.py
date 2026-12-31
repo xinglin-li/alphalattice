@@ -196,8 +196,9 @@ class Switch(NamedTuple):
     """Write what the families proved where it is read, all of it or none, and name the commit for
     the `taken` record. Restart-safe: a stop before that record makes the next start take it
     again."""
-    settle: Callable[[UpgradeRunner], None]
-    """Put the old home away. Restart-safe: it runs until the run is completed."""
+    settle: Callable[[UpgradeRunner], Mapping[str, object]]
+    """Say what stays of the old home, for the `completed` record. Restart-safe: it runs until the
+    run is completed."""
 
 
 @dataclass(frozen=True)
@@ -398,6 +399,7 @@ class UpgradeRunner:
                         "serve. Repair the named family before starting again.",
                         code="upgrade.refused",
                     ) from None
+        stays: Mapping[str, object] = {}
         if self._switch is not None:
             if not self._switched:
                 self._switch.ready(self)
@@ -409,7 +411,7 @@ class UpgradeRunner:
             if not self._taken:
                 self._record("taken", **self._switch.take(self))
                 self._taken = True
-            self._switch.settle(self)
+            stays = self._switch.settle(self)
         final = (
             self._settled_inputs(self.families, self.workspaces, self._verified_inputs)
             if self._settled_inputs is not None
@@ -421,7 +423,7 @@ class UpgradeRunner:
             for name, stamp in inputs.items()
         }
         timing = {"upgrade_seconds": perf_counter() - began} if began is not None else {}
-        self._record_facts("completed", settled, **timing)
+        self._record_facts("completed", settled, **timing, **stays)
         self._complete = True
         return True
 
@@ -439,6 +441,11 @@ class UpgradeRunner:
     def accepted(self) -> str | None:
         """The plan the person said yes to, where this run recorded it."""
         return self._accepted
+
+    @property
+    def switched(self) -> bool:
+        """Whether this run's new home is the one in use, which the releases before it refuse."""
+        return self._switched
 
     @property
     def taken(self) -> bool:

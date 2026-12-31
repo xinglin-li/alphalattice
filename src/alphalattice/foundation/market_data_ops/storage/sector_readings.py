@@ -208,7 +208,7 @@ _IN_USE: BoundedMemo[tuple[object, ...], dict[str, Taken]] = BoundedMemo(
 
 def _taken(database: Path, listings: Collection[str]) -> dict[str, Taken]:
     with company_sectors.storage_of(database) as own:
-        if own is not None and company_sectors.held_before(own) is not None:
+        if own is not None and company_sectors.answers_itself(database, own) is not None:
             return _of_old(own, "listing_id IN (SELECT unnest(?::VARCHAR[]))", list(listings))
     rows = _log_rows(
         "SELECT one.key, one.value, json_extract(e.attrs, '$.sector_revision'),"
@@ -228,7 +228,7 @@ def revisions(database: Path) -> list[str]:
     """Every set of sectors the workspace took, newest first; those that stand in a store that was
     not brought over."""
     with company_sectors.storage_of(database) as own:
-        if own is not None and company_sectors.held_before(own) is not None:
+        if own is not None and company_sectors.answers_itself(database, own) is not None:
             held = own.execute(
                 f"SELECT DISTINCT sector_revision AS one FROM {company_sectors.OLD[0]} ORDER BY 1"
             )
@@ -246,7 +246,7 @@ def take_of(database: Path, sector_revision: str) -> Take | None:
     """The newest time a list took one set of sectors; None where none did."""
     database = world_reads.placed(database)
     with company_sectors.storage_of(database) as own:
-        if own is not None and company_sectors.held_before(own) is not None:
+        if own is not None and company_sectors.answers_itself(database, own) is not None:
             return _take_of_old(own, sector_revision)
     rows = _log_rows(
         "SELECT e.subject_id, json_extract(e.attrs, '$.read_us'), x.text"
@@ -394,7 +394,7 @@ def times_told(database: Path) -> tuple[int, int]:
     """How often a source said something new of the companies this workspace took, and how often it
     was not the first thing."""
     with company_sectors.storage_of(database) as own:
-        if own is not None and company_sectors.held_before(own) is not None:
+        if own is not None and company_sectors.answers_itself(database, own) is not None:
             every = own.execute(
                 f"SELECT DISTINCT listing_id FROM {company_sectors.OLD[1]} ORDER BY 1"
             ).fetchnumpy()["listing_id"]

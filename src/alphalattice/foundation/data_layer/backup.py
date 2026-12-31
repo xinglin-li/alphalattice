@@ -34,6 +34,7 @@ from alphalattice.foundation.data_layer.history_runtime import host_duckdb
 from alphalattice.foundation.data_layer.log import HostLog, verify_whole
 from alphalattice.foundation.data_layer.root import (
     FOLDERS,
+    UNMOVED,
     bound_reads,
     catalog,
     catalog_matches,
@@ -44,6 +45,7 @@ from alphalattice.foundation.data_layer.root import (
     load_extensions,
     make_body_directory,
     publish_body,
+    schema_number,
     sql_path,
     sqlite_read_only_uri,
     sync_body,
@@ -70,9 +72,11 @@ from alphalattice.foundation.data_layer.root import (
     portable_body_handle as _handle,
 )
 from alphalattice.foundation.data_layer.store import StorePort
+from alphalattice.foundation.data_layer.upgrade import PROGRESS
 from alphalattice.foundation.data_layer.world_tables import WORLD
 from alphalattice.kernel import storage
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.files import ReplaceBlocked, rename_folder
 from alphalattice.kernel.identity import FileDigestTrust, is_blake3
 from alphalattice.kernel.storage import host_lease_path
 
@@ -469,11 +473,13 @@ def backup_data_root(root: Path, repository: Path) -> Path:
                     {"digest": body.digest, "use": body.use, "size": body.size_bytes}
                     for body in bodies_let_go(read)
                 ]
+                first = read("SELECT event_id FROM event ORDER BY seq LIMIT 1", ())
             manifest = dict(
                 version=MANIFEST_VERSION,
                 databases=list(DATABASES),
                 head=head,
                 created_at=utc_now().isoformat(),
+                of={"root": str(root), "began": first[0][0] if first else None},
                 copied_files=list(copied),
                 files=files,
                 let_go=let_go,
@@ -506,9 +512,63 @@ def machine_generations(repository: Path) -> list[Path]:
     return sorted(named, key=lambda path: path.stat().st_mtime, reverse=True)
 
 
+def before_the_move(repository: Path, root: Path) -> Path | None:
+    """The newest backup an upgrade of this data root began with while no workspace of it had moved
+    its own tables here, by the root's own log: the one way back to a release that refuses the root
+    since. None where none is left, as for a root that never was an earlier release's, and where the
+    root itself is gone."""
+    log = root.resolve() / "machine/log.sqlite"
+    if not log.is_file():
+        return None
+    begun = "SELECT attrs ->> '$.backups.machine.generation' AS one FROM event WHERE type = ?"
+    begun += " AND attrs ->> '$.kind' = 'started' ORDER BY seq DESC"
+    begun = f"SELECT json_group_array(one) FROM ({begun}) WHERE one IS NOT NULL"
+    with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as told:
+        ((paths,),) = told.execute(begun, (PROGRESS,))
+    named = [Path(one).name.partition(".")[0] for one in json.loads(paths)]
+    # One rewritten since goes by the next of its names (`_successor`).
+    held = {one.name.partition(".")[0]: one for one in machine_generations(repository)}
+    return next((held[one] for one in named if one in held and _unmoved(held[one])), None)
+
+
+def _unmoved(generation: Path) -> bool:
+    """Whether a generation is of a data root the releases before the move open."""
+    log = _real(generation / "machine/log.sqlite")
+    return log.is_file() and schema_number(log) == UNMOVED
+
+
+def goes_on(log: Path, generation: Path) -> bool:
+    """Whether a log goes on from the one a generation holds: that one's last event stands in it,
+    at its place. The log of a copy that parted from it before does not."""
+    last = "SELECT seq, event_id FROM event ORDER BY seq DESC LIMIT 1"
+    saved = sqlite_read_only_uri(_real(generation / "machine/log.sqlite"))
+    try:
+        with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as after:
+            after.execute("ATTACH DATABASE ? AS saved", (saved,))
+            stands = f"SELECT count(*) FROM ({last.replace('event ORDER', 'saved.event ORDER')})"
+            ((found,),) = after.execute(f"{stands} JOIN main.event USING (seq, event_id)")
+            return bool(found)
+    except (OSError, sqlite3.Error):
+        return False
+
+
+def _kept_of(named: list[Path], kept: int) -> list[Path]:
+    """The newest `kept`, and past them the last of each data root from before the move: without it
+    nothing leads back to the release before. One of these that does not read refuses by name, as a
+    kept one does, since it may be that one."""
+    held = named[:kept]
+    whose: list[Any] = []
+    for one in named:
+        if _unmoved(one) and (of := read_manifest(one).get("of")) not in whose:
+            whose.append(of)
+            held += [] if one in held else [one]
+    return held
+
+
 def keep_generations(repository: Path, kept: int = GENERATIONS_KEPT) -> list[Path]:
-    """Keep the newest `kept` generations and remove the rest, then each pooled body no kept
-    generation names; return the kept ones, newest first. Each path it opens, reads or removes is
+    """Keep the newest `kept` generations, with the last from before the move (`_kept_of`), and
+    remove the rest, then each pooled body no kept generation names; return the kept ones, newest
+    first. Each path it opens, reads or removes is
     admitted first (`_prune`). It holds the repository's lock, and a repository another Host is
     writing is left for the next one. A removal that fails is raised."""
     repository = repository.resolve()
@@ -519,29 +579,31 @@ def keep_generations(repository: Path, kept: int = GENERATIONS_KEPT) -> list[Pat
             _prune(repository, kept)
     except WorkspaceConflictError:
         pass  # another Host is writing it: its own prune follows
-    return machine_generations(repository)[:kept]
+    return _kept_of(machine_generations(repository), kept)
 
 
 def _prune(repository: Path, kept: int) -> None:
-    """Under the repository's lock: past `kept`, each generation, then each pooled file no kept
-    one names. Every path it reads or removes is admitted first, as the writer admits it (`_real`,
-    `_walk`): the generations folder before it is listed, each generation and all it holds, each
-    kept manifest and the pool. An aliased or unreadable one, or a kept manifest that cannot be
-    read, refuses by name with nothing removed; a removal that fails is raised there, keeping
-    the rest for the next one."""
+    """Under the repository's lock: each generation not kept (`_kept_of`), then each pooled file no
+    kept one names. Every path it reads or removes is admitted first, as the writer admits it
+    (`_real`, `_walk`): the generations folder before it is listed, each generation and all it
+    holds, each kept manifest and the pool. An aliased or unreadable one, or a kept manifest that
+    cannot be read, refuses by name with nothing removed; a removal that fails is raised there,
+    keeping the rest for the next one."""
     root = _real(repository)
     _real(root / "generations")
     named = [_real(path) for path in machine_generations(root)]
-    for old in named[kept:]:
+    held = _kept_of(named, kept)
+    gone = [old for old in named if old not in held]
+    for old in gone:
         list(_walk(old))
-    handles = {e["path"] for path in named[:kept] for e in read_manifest(path)["files"]}
+    handles = {e["path"] for path in held for e in read_manifest(path)["files"]}
     pool = _real(root / "files")
     unnamed = [
         path
         for path in (_walk(pool) if pool.is_dir() else ())
         if path.relative_to(pool).as_posix() not in handles
     ]
-    for old in named[kept:]:
+    for old in gone:
         shutil.rmtree(old)
     for path in unnamed:
         path.unlink()
@@ -810,12 +872,31 @@ def generation_reads(generation: Path) -> Iterator[tuple[Path, Any]]:
         yield generation.resolve().parent.parent / "files", read
 
 
-def restore_data_root(generation: Path, target: Path) -> Path:
-    """Verify a generation, restore into a fresh root and run the existing owed-event repair."""
+def last_event(log: Path) -> tuple[int, int]:
+    """A log's last event, by its place and when it happened in microseconds; zeros where it has
+    none."""
+    with closing(sqlite3.connect(sqlite_read_only_uri(_real(log)), uri=True)) as reader:
+        held = "SELECT seq, occurred_us FROM event ORDER BY seq DESC LIMIT 1"
+        return next(reader.execute(held), (0, 0))
+
+
+def restore_data_root(generation: Path, target: Path, *, aside: Path | None = None) -> Path:
+    """Verify a generation, restore into a fresh root and run the existing owed-event repair.
+
+    Args:
+        generation: The backup's folder.
+        target: Where the data root is to stand.
+        aside: The name for the one that stands there, which takes it once the restored one is
+            whole and gives it back if that cannot take its place; None where none may stand.
+
+    Raises:
+        DataError: The generation does not verify, or the target stands with no `aside`.
+        ReplaceBlocked: A program holds a file of the one that stands; it is as it was.
+    """
     import duckdb  # lazy: only restore opens the optional data extra's DuckDB reader
 
     generation, target = generation.resolve(), Path(os.path.abspath(target))
-    if os.path.lexists(target):
+    if aside is None and os.path.lexists(target):
         raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
     doors: dict[str, tuple[str, str]] = {}  # each stays at its door
     manifest = _verified_manifest(generation, doors=doors)
@@ -849,10 +930,19 @@ def restore_data_root(generation: Path, target: Path) -> Path:
             with closing(owner), closing(StorePort.open(partial, log, owner=owner)):
                 pass
         relocate_catalog(partial / "machine/catalog.sqlite", target / "data")
+        if aside is not None:
+            rename_folder(target, aside)
         if os.path.lexists(target):
             raise _refuse("restore_target_exists", f"{target} exists; restore into a fresh root")
-        os.rename(partial, target)
+        try:
+            os.rename(partial, target)
+        except OSError:
+            if aside is not None:
+                rename_folder(aside, target)
+            raise
         return target
+    except ReplaceBlocked:
+        raise
     except (OSError, sqlite3.Error, duckdb.Error) as error:
         raise _refuse(
             "backup_unreadable",

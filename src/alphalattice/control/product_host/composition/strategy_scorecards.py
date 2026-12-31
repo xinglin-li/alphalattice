@@ -40,7 +40,6 @@ from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_direction
     TRIES,
     nearest,
 )
-from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
 
 if TYPE_CHECKING:
     from alphalattice.control.product_host.publication.goals import GoalStore
@@ -110,45 +109,34 @@ def goal_search(store: GoalStore, goal: Goal) -> SearchReading | None:
     return search_reading(log, store, goal, found.tries)
 
 
-def going_on(
+def beside_its_question(
     workspace: Path, trial: str, read: Mapping[str, Any], goal: Goal | None, asked: dict[str, Any]
 ) -> dict[str, Any]:
-    """What an answer about a judged strategy adds to what its open question asks (`asked`).
+    """What an answer about a judged strategy says beside what its open question asks (`asked`).
 
-    One that passed has the command that puts it in an account. One that did not has the question
-    whether to go on, with the command that copies it for one change, or, where only days can
-    tell, that puts it in an account, or, where nothing is worth a try, that ends the question; a
-    person who declared a search has answered that already, so none is asked. Once the tries are
-    spent, the nearest of them is named, to be watched in an account. A closed question adds
-    nothing.
+    The same for every word: how many tries the question had and has left, which of them stands
+    nearest to passing, and the commands that put this file in an account and that copy it for one
+    change. None of them is weighed here. A closed question adds nothing.
     """
     if goal is None or not asked or "direction" not in read:
         return asked
     log, held = ledger()
     if search := asked.get("search"):
-        limit, left = search["versions"], max(search["versions_left"], 0)
+        limit = search["versions"]
+        had = limit - search["versions_left"] + search["over_limit"]
     else:
-        limit, left = TRIES, max(TRIES - len(versions_shown(log, str(goal.goal_id))), 0)
-    end: dict[str, Any] = {"tries": limit, "left": left}
-    commands: dict[str, str] = {}
-    if read["word_today"] == Word.BETTER:
-        commands = _account(workspace, files_of(log, held, trial)[0])
-    elif left:
-        changes = read["direction"]["changes"]
-        worth = "go_on" if any(one["tries"] for one in changes) else changes[0]["change"]
-        asks = {"stop": "strategy_judge.leave_it", "go_on": "strategy_judge.go_on"}
-        if not search:
-            slots = {"left": left, "limit": limit}
-            end["ask"] = str(worded(asks.get(worth, "strategy_judge.watch_it"), slots=slots))
-        if worth != "stop":
-            begins = _copied if worth == "go_on" else _account
-            commands = begins(workspace, files_of(log, held, trial)[0])
-    elif best := nearest(research(log, held, str(goal.goal_id)).tries):
+        limit, had = TRIES, len(versions_shown(log, str(goal.goal_id)))
+    tries: dict[str, Any] = {"limit": limit, "left": max(limit - had, 0)}
+    words = [str(worded("strategy_judge.tries_had", slots={"had": had, "limit": limit}))]
+    if best := nearest(research(log, held, str(goal.goal_id)).tries):
         slots = {"lead": f"{best.lead:.1%}", "error": f"{best.error:.1%}", "best": best.one.label}
-        spent = str(worded("strategy_judge.tries_spent", slots=slots | {"limit": limit}))
-        end |= {"nearest": best.one.trial_id, "ask": spent}
-        commands = _account(workspace, best.one.file)
-    return asked | {"go_on": end, "next_commands": commands | asked["next_commands"]}
+        words.append(str(worded("strategy_judge.nearest_try", slots=slots)))
+        tries["nearest"] = {"trial": best.one.trial_id, "lead": best.lead, "error": best.error}
+    commands = _of_this_file(workspace, files_of(log, held, trial)[0])
+    return asked | {
+        "question_tries": tries | {"in_words": words},
+        "next_commands": commands | asked["next_commands"],
+    }
 
 
 def file_called(workspace: Path, file: str | None) -> str | None:
@@ -166,18 +154,18 @@ def file_called(workspace: Path, file: str | None) -> str | None:
     return None
 
 
-def _copied(workspace: Path, file: str | None) -> dict[str, str]:
+def _of_this_file(workspace: Path, file: str | None) -> dict[str, str]:
+    """What can be done with a judged file the workspace still holds, whatever its word: put it in
+    an account, which asks the person, or copy it under a free name for one change."""
     if (stem := file_called(workspace, file)) is None:
         return {}
     root = stem.rstrip("0123456789").removesuffix("-") or stem
     names = (f"{root}-{number}" for number in count(2))
     free = next(one for one in names if not (workspace / STRATEGY.shown(one)).exists())
-    return {"change": _command(workspace, "new", free, "--like", stem)}
-
-
-def _account(workspace: Path, file: str | None) -> dict[str, str]:
-    stem = file_called(workspace, file)
-    return {} if stem is None else {"account": _command(workspace, "deploy", stem)}
+    return {
+        "account": _command(workspace, "deploy", stem),
+        "change": _command(workspace, "new", free, "--like", stem),
+    }
 
 
 def _command(workspace: Path, *words: str) -> str:

@@ -51,6 +51,7 @@ from tests.alternative_evidence_desk.review_http_support import (
     _receipt,
     _Service,
     _summary,
+    brought,
     build_authority,
     build_workspace,
     delivered_aliases,
@@ -203,7 +204,9 @@ def test_continuation_is_an_executable_product_operation_over_pending_scope(
         assert outcome["disposition"] == "ADMITTED", outcome
         continued_id = outcome["task_id"]
         assert continued_id != task_id
-        assert outcome["next_requests"]["packet"]["task_id"] == continued_id
+        assert set(outcome["next_requests"]) == {"task"}, "nothing before it has ended"
+        ways = brought(service, outcome)
+        assert ways["packet"]["task_id"] == continued_id
         continued_task = service.registry.task(UUID(continued_id))
         assert continued_task.lifecycle is TaskLifecycle.SUCCEEDED
         assert continued_task.input.payload["purpose"] == "CONTINUE_READING"
@@ -258,7 +261,7 @@ def test_continuation_is_an_executable_product_operation_over_pending_scope(
         assert second_receipt.litigation_matters.continued_from == receipt_hash
         # The session's own windows are a bounded delivery of their own: what
         # a consumer holding every earlier part has not yet received.
-        own = _parts(service, outcome["next_requests"]["packet_session_windows"])
+        own = _parts(service, ways["packet_session_windows"])
         own_handles = [h for part in own for h in part["delivery"]["delivered_span_handles"]]
         assert own_handles == m02
         assert all(part["status"] == "EVIDENCE_ANALYST_PACKET_PART" for part in own)
@@ -640,7 +643,7 @@ def test_next_actions_settle_resumable_evidence_before_cro_and_keep_budget_stops
                 window_limit=window_limit,
             )
             assert continued["disposition"] == "ADMITTED", continued
-            packet_request = continued["next_requests"]["packet"]
+            packet_request = brought(service, continued)["packet"]
             assert packet_request["task_id"] == continued["task_id"]
             assert "evidence_unit_id" not in packet_request
             parts = _parts(

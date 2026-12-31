@@ -1259,6 +1259,7 @@ _OWNED_THREAD_SITES = {
     "foundation/data_layer/spans.py": {"_unwaited"},
     "kernel/egress/gate.py": {"Gate.__enter__"},
     "interface/local_application/client.py": {"LocalResearchClient._exchange"},
+    "interface/local_application/process_ask.py": {"main"},
     "interface/local_application/web.py": {"_Server.process_request", "LocalWebService.start"},
     "devtools/testing/sizes.py": {"SessionFootprint.__init__"},
 }

@@ -403,7 +403,7 @@
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_direction.py::MOST_TOLD::2": {
 "class": "METHOD",
 "count": 1,
-"description": "The most causes and the most changes an answer names, those that weigh most."
+"description": "The most causes an answer names, those that weigh most."
 },
 "src/alphalattice/investment/portfolio_strategy_lab/reporting/strategy_lead.py::MANY::100": {
 "class": "METHOD",

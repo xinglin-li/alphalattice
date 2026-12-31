@@ -1,6 +1,6 @@
-"""What a judged strategy's word leads to: how far it is from passing, what holds it there by the
-numbers its judge kept, and the kinds of change that answer it. The writer of the file chooses;
-nothing here writes a strategy or changes a word."""
+"""What stands behind a judged strategy's word: how far it is from passing, what holds it there by
+the numbers its judge kept, and what is known of each kind of change that answers it. Whether any is
+worth a try is its reader's to think; nothing here says so, writes a strategy or changes a word."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ TRIES: Final = 12
 verdict names one after another, and few enough that the bar of the last is still in reach."""
 
 MOST_TOLD: Final = 2
-"""The most causes and the most changes an answer names, those that weigh most."""
+"""The most causes an answer names, those that weigh most."""
 
 _TAKEN: Final = 0.5
 """What took from a lead is a cause from this share of it on, whichever side of zero it stands."""
@@ -33,39 +33,25 @@ _A_LIFE: Final = 50
 _CHANGES: Final[Mapping[str, tuple[str, ...]]] = {
     "costs": ("trade_less",),
     "cash": ("stay_in",),
-    "timing": ("stop",),
-    "choice": ("another_list", "stop"),
-    "weights": ("another_list", "stop"),
+    "timing": (),
+    "choice": ("another_list",),
+    "weights": ("another_list",),
     "years": ("another_list",),
     "names": ("more_names",),
     "industry": ("industry_limit",),
     "market": ("less_risk",),
-    "earlier": ("stop",),
+    "earlier": (),
     "todays_list": ("dated_list",),
     "days": ("watch",),
-    "small": ("stop",),
+    "small": (),
     "short": ("wait",),
 }
-"""The kinds of change that answer each cause."""
-
-_CHEAPEST: Final = (
-    "wait",
-    "watch",
-    "trade_less",
-    "stay_in",
-    "industry_limit",
-    "more_names",
-    "less_risk",
-    "dated_list",
-    "another_list",
-    "stop",
-)
-"""The changes by the work each asks for, the least first; giving it up is said alone."""
+"""The kinds of change known to answer each cause; none for what no change of the file undoes."""
 
 _WON_BACK: Final = frozenset({"costs", "cash"})
 """What a change of how a file trades could win back, whatever names and days it chooses."""
 
-_FREE: Final = frozenset({"wait", "watch", "stop"})
+_FREE: Final = frozenset({"wait", "watch"})
 """What needs no try of a new file."""
 
 
@@ -81,7 +67,8 @@ class Cause(NamedTuple):
 def direction(
     scorecard: Mapping[str, Any], found: Lead, then: Word, needed: float | None, adds: Lead | None
 ) -> dict[str, Any]:
-    """How far a judged file is from passing, its causes that weigh most and what answers them.
+    """How far a judged file is from passing, its causes that weigh most and every kind of change
+    known to answer one of them.
 
     A cause is one of two kinds. What *took* from the lead is named where it took at least half as
     much as the lead is wide: trading beyond the list's, money out of the market, and the names or
@@ -123,23 +110,20 @@ def direction(
 
 
 def _changes(held: Sequence[Cause], lead: float) -> list[dict[str, Any]]:
-    """What answers the causes, the least work first. Where trading cost it, and it would trail with
-    all of that and of its idle money won back, no change of either is worth a try: that is said,
-    with how far behind it would still stand. Idle money by itself says nothing of the rule."""
+    """What answers the causes, in their order, each with the tries it takes. Where trading cost it,
+    and it would trail with all of that and of its idle money won back, how far `behind` stands
+    beside what would win them back. Idle money by itself says nothing of the rule."""
     won_back = [one for one in held if one.name in _WON_BACK]
     reached = lead - sum(one.points for one in won_back)
-    if any(one.name == "costs" for one in won_back) and reached <= 0:
-        return [{"change": "stop", "answers": won_back[0].name, "tries": 0, "behind": -reached}]
-    answers: dict[str, Cause] = {} if held else {"stop": Cause("none", 0.0)}
+    trails = any(one.name == "costs" for one in won_back) and reached <= 0
+    answers: dict[str, Cause] = {}
     for cause in held:
         for change in _CHANGES[cause.name]:
             answers.setdefault(change, cause)
-    cheapest = sorted(answers, key=_CHEAPEST.index)
-    if len(cheapest) > 1:
-        cheapest = [one for one in cheapest if one != "stop"][:MOST_TOLD]
     return [
-        {"change": one, "answers": answers[one].name, "tries": 0 if one in _FREE else 1}
-        for one in cheapest
+        {"change": change, "answers": cause.name, "tries": 0 if change in _FREE else 1}
+        | ({"behind": -reached} if trails and cause in won_back else {})
+        for change, cause in answers.items()
     ]
 
 
@@ -244,7 +228,8 @@ def direction_words(
     say: Callable[..., str],
     points: Callable[[float], str],
 ) -> list[str]:
-    """What holds a strategy back and what answers it, a sentence each."""
+    """What holds a strategy back and what is known of each change that answers it, a sentence
+    each; nothing for one that passed."""
     causes = [
         say(
             f"cause_{one['cause']}",
@@ -254,12 +239,14 @@ def direction_words(
         for one in told["causes"]
     ]
     changes = [
-        say("change_stop_behind", points=points(one["behind"]))
-        if "behind" in one
-        else say(f"change_{one['change']}", points=points(abs(_answered(told, one)["points"])))
+        say(f"change_{one['change']}", points=points(abs(_answered(told, one)["points"])))
         for one in told["changes"]
     ]
-    return [*(causes or [say("cause_none")] * bool(changes)), *changes]
+    behind = {one["behind"] for one in told["changes"] if "behind" in one}
+    changes += [say("change_still_behind", points=points(one)) for one in behind]
+    if not causes and told.get("short_by"):
+        causes = [say("cause_none")]
+    return [*causes, *(changes or [say("change_none")] * bool(causes))]
 
 
 def _answered(told: Mapping[str, Any], change: Mapping[str, Any]) -> Mapping[str, Any]:

@@ -44,11 +44,12 @@ Your agent fills in whatever you leave out. Open the file to see it, or ask your
 | What higher costs would do | Does it still lead if trading costs three times as much? |
 | Whether the verdict can be repeated | Work this verdict out again and tell me whether it is the same. |
 | Whether the rule can learn | Let the strategy retrain every quarter on what was known then. |
+| Whether a backtest you wrote yourself was luck | My own backtest's daily returns are in returns.csv. Are they more than chance? |
 | What is left of a rule somebody else published | [Hand it over with the return it claims](outside.md) |
 
 ## Limits {#limits}
 
-- It holds long positions only, without shorting or leverage.
+- It holds long positions only, without shorting or leverage, and trades once a day. Run any other rule in your own code, and [its daily returns are tested](outside.md#bring).
 - A backtest needs three years of prices, and a verdict needs four.
 - The most recent year is left out, so that repeated changes cannot be fitted to it. It is used once, when you put the strategy to work.
 - On today's list, a t value above the threshold still reads **Undetermined**. A Nasdaq-100 workspace knows the members of each day and avoids this.

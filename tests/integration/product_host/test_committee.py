@@ -90,7 +90,7 @@ from alphalattice.foundation.data_layer import private_store
 from alphalattice.foundation.feature_engine.runtime import strategy_days
 from alphalattice.foundation.market_data_ops.sources.contracts import CorporateActionEvent
 from alphalattice.foundation.market_data_ops.storage.market_moments import MarketAt
-from alphalattice.interface.local_application import cli_contract
+from alphalattice.interface.local_application import cli_contract, client
 from alphalattice.interface.local_application.activity import (
     ExternalActivityEventDocument,
     ExternalActivityReadQuery,
@@ -1816,7 +1816,7 @@ def test_the_line_a_bundle_gives_runs_from_a_fresh_shell(
     on_goal: bool,
 ) -> None:
     """The copied line names the Host, its workspace and the applicable goal on its own."""
-    from alphalattice.interface.local_application import client, native_setup, request_offers
+    from alphalattice.interface.local_application import native_setup, request_offers
     from alphalattice.interface.local_application.cli_contract import entry
 
     data_root, workspace = tmp_path / "machine data", tmp_path / "O\u2019Brien Research"
@@ -3181,6 +3181,9 @@ def _assert_update_road_answer(
     selector = readback["review_selector"]
     if operation == "readback":
         result = host._positions(app, dict(readback), "HUMAN")["next_requests"]
+        # A day still worked out shows the one before it: nothing of it is there to review yet.
+        before = {**readback, "status": "RUNNING", "publication_is_previous": True}
+        assert not host._positions(app, before, "HUMAN").get("next_requests")
         if road_state == "OPEN":
             assert result == {"review": run}
         else:  # an unheld date is reviewed only through a new road on it

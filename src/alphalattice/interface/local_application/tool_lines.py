@@ -28,6 +28,7 @@ from alphalattice.interface.local_application.cli_contract import (
     join,
     model_judgment_fields,
     refusal_code,
+    task_runs,
     tool_name,
     worded,
 )
@@ -765,13 +766,15 @@ def _offered(offer: Any, door: Door) -> dict[str, Any] | None:
 
 def fitted(answer: Mapping[str, Any], leads: tuple[str, ...], room: int) -> dict[str, Any]:
     """The answer with as many of its calls as `room` holds, and at least one; the others are
-    counted. A step it names as its own and the person's reply are held first, then those its
-    command goes on by, or, where what may follow is a choice (`leaves_open`), each by its name."""
+    counted. The wait of a Task that runs is held first, then a step it names as its own and the
+    person's reply, then those its command goes on by, or, where what may follow is a choice
+    (`leaves_open`), each by its name."""
     ways = answer.get("next_requests")
     if not isinstance(ways, Mapping):
         return {**answer}
     choice = leaves_open(answer, answer)
-    first = (*_GOES_ON, "relay_yes", "relay_no", *(() if choice else leads))
+    waits = ("wait",) if task_runs({**answer}) else ()
+    first = (*waits, *_GOES_ON, "relay_yes", "relay_no", *(() if choice else leads))
     order = {name: place for place, name in enumerate(first)}
     kept: dict[str, Any] = {}
     for name in sorted(ways, key=lambda one: (order.get(one, len(order)), one if choice else "")):

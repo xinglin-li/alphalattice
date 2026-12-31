@@ -208,8 +208,8 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
             "reads coverage and counts no look; sort groups by a signal; regress "
             "tests a signal (on) against a forward return (outcome) with controls "
             "(beside); test compares outcomes or a sort by regime. Positions lays "
-            "out shares held by day (of); curve sets an account's worth (of) "
-            "beside a fund."
+            "out shares held by day (of); curve sets an account's worth (of), or "
+            "the best of many, beside a fund."
         ),
     },
     "save_as": {
@@ -553,6 +553,16 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             ),
         },
         {
+            "name": "in_words",
+            "kind": "array",
+            "required": False,
+            "meaning": (
+                "Of a curve asked alone, its answer in sentences, the conclusion "
+                "first: whether its lead, and what it made above cash, are more than "
+                "luck would give, or would give the best of the versions tried."
+            ),
+        },
+        {
             "name": "found",
             "kind": "array",
             "required": False,
@@ -883,6 +893,7 @@ WORK: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
             "table_factors",
             "table_look",
             "table_rows",
+            "table_tries",
             "session_after",
         ),
     ),

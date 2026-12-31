@@ -69,6 +69,7 @@ from alphalattice.interface.local_application.client import (
     ReviewPreparation,
     ReviewSubject,
     _Chain,
+    answered_book,
     book_of,
     delegated_preparation,
     file_answers,
@@ -215,7 +216,7 @@ class _HostChain(_Chain):
             if task is not None
             else body.get("review_publication_hash")
         )
-        book = self.offered(body, "book") or {}
+        book = answered_book(body) or {}
         view = (
             self.send("publication_read", {**book, "review_publication_hash": published})
             if book and published

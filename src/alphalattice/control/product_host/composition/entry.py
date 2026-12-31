@@ -70,7 +70,7 @@ def restore(
     generation_hash: str | None,
     root: Path | None,
 ) -> dict[str, object]:
-    """Restore one backup generation from the backup root alone, with no Host."""
+    """Restore one workspace backup from the backup root alone, with no Host."""
     _install_storage_driver()
     from alphalattice.control.product_host.storage.backup import restore_from_root
 
@@ -78,6 +78,42 @@ def restore(
     return restore_from_root(
         workspace, target, workspace_id=workspace_id, generation_hash=generation_hash, root=root
     )
+
+
+def return_root(
+    workspace: Path, named: Path | None, *, confirm: str | None, said: str | None, asked: str | None
+) -> dict[str, object]:
+    """Put a workspace's data root back to its backup from before the upgrade, as the person says,
+    and stop the Host that serves it first."""
+    _install_storage_driver()
+    from alphalattice.control.product_host.storage.backup import (  # lazy: this command only
+        default_backup_root,
+    )
+    from alphalattice.foundation.data_layer.root_return import (  # lazy: as above
+        return_data_root,
+    )
+    from alphalattice.interface.local_application.message_catalog import filled  # lazy: as above
+    from alphalattice.interface.local_application.thin_cli import stop_host_of  # lazy: as above
+
+    _bound_module(return_data_root.__module__)
+    recorded, _identity = recorded_workspace(workspace)
+    root = Path(recorded) if recorded else data_root()
+    answer: dict[str, object] = return_data_root(
+        root,
+        default_backup_root("machine"),
+        named,
+        confirm=confirm,
+        said=said,
+        asked=asked,
+        stop=partial(stop_host_of, root),
+    )
+    if confirm is None:
+        slots = {"root": answer["data_root"], "until": answer["backup_until"]}
+        answer["question"] = {
+            "en": filled("data_root_return.question", slots, locale="en"),
+            "zh-CN": filled("data_root_return.question", slots, locale="zh-CN"),
+        }
+    return answer
 
 
 def sandbox(workspace: Path, model_id: str, *, study: Path | None, keep: bool) -> dict[str, object]:
@@ -135,7 +171,7 @@ def _own_file(
 
         _bound_module(handed_over.__name__)
         if (told := handed_over.what_to_bring(name, workspace)) is not None:
-            return _what_to_bring(told, workspace)
+            return told if "question" in told else _what_to_bring(told, workspace)
     from alphalattice.capabilities.alpha_modeling.catalog import (  # lazy: its call
         build_installed_alpha_model_catalog,
     )
@@ -537,6 +573,7 @@ def _command(
             arguments,
             serve=serve_with,
             restore=restore,
+            return_root=return_root,
             sandbox=sandbox,
             plugin=plugin,
             bind_data_root=bind_data_root,

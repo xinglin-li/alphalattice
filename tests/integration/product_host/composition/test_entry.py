@@ -34,6 +34,7 @@ from alphalattice.foundation.data_layer import history
 from alphalattice.interface.local_application import (
     call_span,
     cli,
+    client,
     example_host,
     mcp_stdio,
     retrieval_environment,
@@ -397,6 +398,39 @@ def test_a_strategy_is_written_checked_and_told_what_to_change(
     assert told["detail"].startswith(f"strategies/mine.py line {line}, asked for ")
     assert "'mom_252'; the nearest names are mom_252_21" in told["detail"]
     assert "\n" not in told["detail"]
+
+
+@pytest.mark.proves("product_host.a_new_strategy_runs_as_it_stands")
+def test_returns_by_day_are_put_to_the_host_in_the_same_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A CSV named from the folder somebody works in goes to the Host as one whole question, with
+    what it stands beside, how many were tried and which was kept; a strategy's own file takes
+    none of these."""
+    workspace, asked = tmp_path / "research", []
+    workspace.mkdir()
+    create_research_workspace_manifest(workspace, ResearchWorkspaceManifest.research_only("test"))
+    (_in(tmp_path / "work", monkeypatch) / "mine.csv").write_text("day,ret\n", encoding="utf-8")
+    monkeypatch.setattr(
+        client, "run", lambda *_, document_override, **__: asked.append(document_override) or 0
+    )
+
+    def check(*line: str) -> int:
+        named = ["--workspace", str(workspace), "strategy", "check", *line]
+        return cli.main(named, serve=lambda _: 99, plugin=entry.plugin)
+
+    assert check("mine.csv", "--beside", "QQQ", "--tries", "6", "--kept", "ret") == 0
+    step = {"do": "curve", "of": "ret", "beside": "QQQ", "tries": 6, "kept": "ret"}
+    rows = str(tmp_path / "work" / "mine.csv")
+    assert asked == [{"operation": "ANALYZE_TABLE", "rows_from": rows, "steps": [step]}]
+    for line, code in (
+        (("mine", "--tries", "6"), "strategy_check.only_of_returns"),
+        (("gone.csv",), "table.file_missing"),
+    ):
+        capsys.readouterr()
+        assert check(*line) != 0
+        assert json.loads(capsys.readouterr().out)["failure_code"] == code
+    assert len(asked) == 1
 
 
 @pytest.mark.proves("product_host.the_example_opens_before_any_folder_is_read")

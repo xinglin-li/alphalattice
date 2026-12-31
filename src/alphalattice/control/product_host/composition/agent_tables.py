@@ -27,6 +27,7 @@ from alphalattice.control.workspace_runtime.storage.capacity import free_floor_s
 from alphalattice.foundation.data_layer import (
     asking,
     history,
+    history_file_tries,
     table_rows,
     tables,
     world_tables,
@@ -294,6 +295,11 @@ def _file(source: str) -> Path:
     return path
 
 
+_UNNAMED: Final = "column0"
+"""What the reader calls a file's first column where its head is empty: a table's own days, as many
+a program writes them."""
+
+
 def _by_our_names(read: dict[str, readers.TableColumn]) -> dict[str, readers.TableColumn]:
     """A person's own columns under the names ours have, where the file has none of that name."""
     also = world_tables.SURFACE["columns_also"]
@@ -301,6 +307,8 @@ def _by_our_names(read: dict[str, readers.TableColumn]) -> dict[str, readers.Tab
     for name, one in read.items():
         ours = also.get(name.lower(), name.lower())
         named[ours if ours in {"day", "symbol"} and ours not in read else name] = one
+    if "day" not in named and _UNNAMED in named:
+        named["day"] = named.pop(_UNNAMED)
     return named
 
 
@@ -626,6 +634,23 @@ def pair_look(operations: _PortfolioOperationsCore, pair: tuple[str, str]) -> in
     """Count this pair once among the pairs this goal or session has asked about."""
     log, workspace, _ = _opened()
     return tables.pair_look(log, workspace, _looked_by(operations), pair)
+
+
+def tries_told(
+    _operations: object, columns: Mapping[str, readers.TableColumn], tried: int | None
+) -> int:
+    """Keep how many versions a person's own returns are said to be the best of, where that is more
+    than was said of the same rows before; the most ever told of them, 1 where nobody said."""
+    log, workspace, _ = _opened()
+    cells = {name: np.asarray(columns[name].values).astype(str) for name in sorted(columns)}
+    content = arrow_table_content_hash(pa.table(cells))
+    sent = REQUEST_PROVENANCE.get()
+    actor = ("agent", sent.vendor) if sent is not None and sent.vendor else ("host", "host")
+    with log.unit(durable=tried is not None) as con:
+        history_file_tries.tell_tries_in(
+            log, con, workspace, content, tried, source="returns", actor=actor
+        )
+    return history_file_tries.tries_told(log, content)
 
 
 def _looked_by(operations: _PortfolioOperationsCore) -> str:

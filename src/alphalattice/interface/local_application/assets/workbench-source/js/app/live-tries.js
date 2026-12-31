@@ -140,10 +140,10 @@ const LiveTries = (() => {
     return {kind: stateOf(x), name: nameOf(x), measures: judged(x) || ranks(x) ? measures(x, v, toned) : [], body: html`${body}${toUse(x, v)}${changed(one, x, v)}${v ? html`${byMonth(x, v)}${lastBook(x, v)}` : ''}${x.failed ? html`${Panel.section(say('go_on'), toAsk(say('ask_again', {name: nameOf(x), id: x.trial.slice(-8)})), {ic: 'play'})}${others(one)}` : ''}`, aside: about(one, x, v || (ranks(x) ? Researches.tried(x.trial).value : null))};
   }
   /* What can be done with one that does not pass, before anything else of it: how far it is from passing, what holds it there and what
-   * answers that, as its judge says them; and where a change is worth a try, what to say in the conversation to go on with it. */
+   * answers that, as its judge says them; and where a change takes a try, what to say in the conversation to go on with it. */
   function onward(x, v) {
     const told = v?.direction;
-    if (!told?.changes.length) return '';
+    if (!told?.in_words.length) return '';
     const held = Math.max(told.causes.length, 1), joined = (all) => html`<p class="page-said">${all.join(I18N.zh ? '' : ' ')}</p>`;
     const goes = told.changes.some((one) => one.tries) && toAsk(...[x.trial.slice(-8), x.trial].map((id) => say('onward_ask', {name: nameOf(x), id})));
     return Panel.section(say('go_on'), html`${told.short_by ? Board.led(say('short_by', {part: plain(told.short_by)})) : ''}${joined(told.in_words.slice(0, held))}${joined(told.in_words.slice(held))}${goes || ''}`, {ic: 'play'});

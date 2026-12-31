@@ -20,6 +20,7 @@ from alphalattice.control.product_host.composition.evidence_review_bundles impor
 from alphalattice.control.product_host.composition.evidence_review_delivery import (
     EvidenceReviewDelivery,
 )
+from alphalattice.control.product_host.composition.evidence_review_resume import brought
 from alphalattice.control.product_host.composition.evidence_tryout import TryoutSelector
 from alphalattice.control.product_host.composition.host_answer_submission import (
     submit_agent_answer,
@@ -81,6 +82,17 @@ _BOOK_REVIEW_OPERATIONS = frozenset(
         "CRO_REVIEW_SUBMIT",
     }
 )
+
+
+def _led_by(
+    operations: host.PortfolioResearchOperations, outcome: ReviewOutcome
+) -> dict[str, dict[str, Any]]:
+    """What the Task of an outcome leads to: its own read, and once it has ended what it brought."""
+    review = operations.review
+    assert review is not None and outcome.task_id is not None
+    task = review.session.task_control_registry.task(outcome.task_id)
+    read = {"operation": "STATUS", "task_id": str(outcome.task_id)}
+    return {**(outcome.next_requests or {}), "task": read, **brought(review, task)}
 
 
 def execute(
@@ -345,22 +357,7 @@ def execute(
             )
             body = _review_outcome_body(outcome)
             if outcome.task_id is not None:
-                packets = operations.review.packet_requests(selector, task_id=outcome.task_id)
-                chosen = operations.review.default_selector(selector)
-                # Nothing new: the CRO's review carries forward with its Task and book.
-                carried: dict[str, dict[str, Any]] = {
-                    "task": {"operation": "STATUS", "task_id": str(outcome.task_id)},
-                    **(
-                        {"book": {"operation": "EVIDENCE_CRO", **chosen.request_fields()}}
-                        if chosen is not None
-                        else {}
-                    ),
-                }
-                body["next_requests"] = {
-                    **(outcome.next_requests or {}),
-                    **(packets or carried),
-                    **operations.review.review_offer(chosen),
-                }
+                body["next_requests"] = _led_by(operations, outcome)
             return _of_its_day(operations, book, body)
         case "EVIDENCE_PREVIEW":
             try:
@@ -435,18 +432,7 @@ def execute(
             )
             body = _review_outcome_body(outcome)
             if outcome.task_id is not None:
-                # The continuation's packet is its own Task's; its unit rides in its input.
-                # Its consumer holds every earlier part already, so the
-                # session's own windows are offered beside the whole.
-                packets = operations.review.packet_requests(selector, task_id=outcome.task_id)
-                body["next_requests"] = {
-                    **(outcome.next_requests or {}),
-                    **packets,
-                    "packet_session_windows": {
-                        **packets["packet"],
-                        "evidence_detail": "session_windows",
-                    },
-                }
+                body["next_requests"] = _led_by(operations, outcome)
             return body
         case "EVIDENCE_ANALYSIS_SUBMIT":
             return submit_evidence_analysis(

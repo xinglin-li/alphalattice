@@ -540,6 +540,7 @@ def test_a_finished_task_names_the_workspaces_first_intent(
     open_once = iter([_FIRST_USE] if in_first_use else [])  # it closes once it was read
     operations.goals = SimpleNamespace(first_use_intent=lambda _task: next(open_once, {}))
     operations.experiments = SimpleNamespace(intents=studies)
+    operations._review = operations.review_factory = None
     kinds = {"data": DATA_UPDATE_TASK_KIND, "dated": "update"}
     task = SimpleNamespace(
         task_id=UUID(int=84),

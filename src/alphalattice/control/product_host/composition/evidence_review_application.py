@@ -570,6 +570,8 @@ class ReviewOutcome:
     """The coverage unit a submitted answer was for, when it was for one."""
     answer: dict[str, object] | None = None
     """The admitted answer's verdict, number, accepted and dropped items."""
+    review_selector: dict[str, str] | None = None
+    """The book whose review was carried forward."""
     network_access: dict[str, object] | None = None
     """The effective network owner's reading when source acquisition was refused."""
     source_network_access: dict[str, object] | None = None
@@ -660,6 +662,8 @@ def agent_answer_result(
             ),
             "message": message,
             **({"dropped": dropped} if dropped else {}),
+            # The book it answered for, a fact its Task's work changes nothing of.
+            **({"review_selector": book} if book else {}),
             "receipt": {
                 "agent_role": role,
                 "verdict": verdict,

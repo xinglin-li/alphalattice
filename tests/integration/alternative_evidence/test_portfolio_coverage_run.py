@@ -87,6 +87,7 @@ from tests.alternative_evidence_desk.review_dossiers import (
 )
 from tests.alternative_evidence_desk.review_http_support import (
     _service,
+    brought,
     build_workspace,
 )
 from tests.alternative_evidence_desk.sec_fixture_transport import unit_bounded_sec_read
@@ -338,9 +339,10 @@ def test_a_fifty_name_book_is_prepared_analysed_and_reviewed_as_one_request(
         prepared = service.post("/api/evidence/prepare", _http(preview["next_requests"]["prepare"]))
         assert prepared["disposition"] == "ADMITTED", prepared
         task_id = UUID(prepared["task_id"])
-        assert set(prepared["next_requests"]) == {f"packet_{unit}" for unit in ids}
+        assert set(prepared["next_requests"]) == {"task"}
         assert service.evidence_cro()["state"] == "EVIDENCE_REFRESH_IN_PROGRESS"
         service.drain()
+        assert set(brought(service, prepared)) == {*(f"packet_{unit}" for unit in ids), "book"}
         task = service.registry.task(task_id)
         assert task.lifecycle is TaskLifecycle.SUCCEEDED
         assert task.input.payload["purpose"] == COVERAGE_RUN_PURPOSE
@@ -1527,12 +1529,9 @@ def test_a_single_unit_book_is_a_run_of_one_unit(single_service: Any) -> None:
     )
     (unit,) = run.units
     assert unit.preparation_intent_hash == planned["preparation_intent_hash"]
-    packets = [
-        value
-        for value in prepared["next_requests"].values()
-        if value.get("operation") == "EVIDENCE_PACKET"
-    ]
-    assert packets == [prepared["next_requests"][f"packet_{unit.unit_id}"]]
+    ways = brought(service, prepared)
+    packets = [value for value in ways.values() if value.get("operation") == "EVIDENCE_PACKET"]
+    assert packets == [ways[f"packet_{unit.unit_id}"]]
     assert packets[0]["task_id"] == prepared["task_id"]
     assert packets[0]["evidence_unit_id"] == unit.unit_id
     adapter = service.review.evidence_task_adapter
@@ -1679,7 +1678,7 @@ def test_a_preparation_admitted_before_every_book_was_a_run_is_carried_into_the_
     assert _embedding_passes(service) == passes, "the single preparation was carried"
     states = adapter.unit_states(task)
     assert {value["state"] for value in states.values()} == {"PREPARED"}
-    packet = run_one(service, prepared["next_requests"][f"packet_{unit.unit_id}"])
+    packet = run_one(service, brought(service, prepared)[f"packet_{unit.unit_id}"])
     assert packet["status"] == "EVIDENCE_ANALYST_PACKET_READY"
     assert packet["prepared_task_id"] == prepared["task_id"]
     # the single Task's own packet still reads by its id

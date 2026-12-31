@@ -813,6 +813,22 @@ class RecordRow(_Answer):
     """When it ended; null while it is open."""
 
 
+class RecordStoppedSummary(_Answer):
+    """An inventory for the stopped and quiet-open record list."""
+
+    model_config = ConfigDict(extra="forbid")
+    queued_tasks: int | None
+    """Active queued Tasks in the workspace. Null when the task list is incomplete."""
+    pending_decisions: int | None
+    """Pending workspace decisions. Null when their list is incomplete."""
+    tries_without_verdict: int
+    """Distinct tries without a verdict in the matching records, before pagination."""
+    reasons_unrecorded: int
+    """Matching records for which nobody recorded a reason."""
+    read_with: dict[str, str]
+    """Commands that list the queued Tasks, decisions and individual records."""
+
+
 class RecordListAnswer(_Answer):
     """A page of everything done in the workspace, the last moved first."""
 
@@ -827,6 +843,8 @@ class RecordListAnswer(_Answer):
     """Where the next page goes on, as `--cursor`; null on the last."""
     entries: list[RecordRow]
     """The page's entries."""
+    stopped_summary: RecordStoppedSummary | None = None
+    """Workspace counts and ways to read them, supplied with `--state stopped`."""
 
 
 class RecordWord(_Answer):
@@ -1457,12 +1475,13 @@ class StrategyJudgeAnswer(_Answer):
     not as the only one, and 100 for a hundred or more."""
     direction: dict[str, Any] | None = None
     """For a strategy: how far a year its lead is `short_by` of passing, the one or two `causes`
-    that hold it there, each with its points a year and the facts it was found by, the one or two
-    `changes` that answer them, the least work first, with the tries each costs, and all of it
-    `in_words`. No verdict is moved by it."""
-    go_on: dict[str, Any] | None = None
-    """While the question is open: how many `tries` it has and has `left`, and what to `ask` the
-    person before the next, unless they declared a search; once spent, the `nearest` try."""
+    that hold it there, each with its points a year and the facts it was found by, the `changes`
+    known to answer them, with the tries each takes and how far `behind` its list it would still
+    stand with its trading and idle money won back, and all of it `in_words`. No verdict is moved
+    by it, and whether a change is worth a try is not said."""
+    question_tries: dict[str, Any] | None = None
+    """While the question is open: the `limit` of its tries, the person's own or twelve, how many
+    are `left`, the `nearest` to passing with its lead and its error, and that `in_words`."""
     beside_its_average: dict[str, Any] | None = None
     """For a file that gives every share itself, what holding its own average shares all the time
     earned, how much of the book that kept `invested`, its `lead` over that with the error, and how

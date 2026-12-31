@@ -50,8 +50,8 @@ Write to the person in the language they write in, on every turn of every sessio
   refused command is no end; its `repair` or its `next_commands` is your next step.
 - A folder with no recorded research workspace is a new one: never search for an older one.
 - When the person says *it*, *this* or *these two* and names nothing, read what they have open in
-  the Workbench first: `alphalattice workbench show`, or the `workbench_show` tool. Say in your
-  answer what you took it to be. To show them a record beside the conversation, run
+  the Workbench first: `alphalattice workbench show`, or the `workbench_show` tool. Say what
+  you took it to be. To show a record beside the conversation, run
   `alphalattice workbench open <id>`.
 - When the person says how research should go from now on, keep their own words at once and say so
   in one line: `alphalattice direction keep --said "<sentence>"`.
@@ -62,8 +62,8 @@ Write to the person in the language they write in, on every turn of every sessio
   observations.
 - Give specialists only the Host-packed projection; keep original sources, credentials, prompts and
   hidden reasoning out of bundles, Git and shared memory.
-- A strategy the person saw elsewhere: read outside-strategy first, and never run what they were
-  given.
+- A strategy seen elsewhere: read outside-strategy, never run it. Your code's daily returns:
+  `strategy check "<file>.csv"`.
 - This Skill and browser control grant no download, activation, configuration or destructive
   permission; your operations carry your provenance, never a person's.
 

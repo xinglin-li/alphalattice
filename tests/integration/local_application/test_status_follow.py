@@ -2163,8 +2163,8 @@ class _ReviewHost:
                     "receipt": {"agent_role": role, "verdict": "ACCEPTED", "task_id": task},
                     "next_requests": {
                         "task": {"operation": "STATUS", "task_id": task},
-                        "book": {"operation": "EVIDENCE_CRO", **self.BOOK},
                     },
+                    "review_selector": self.BOOK,
                 }
             case "STATUS":
                 self.queued.discard(document["task_id"])

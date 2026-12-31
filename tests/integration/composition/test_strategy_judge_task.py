@@ -69,7 +69,7 @@ from alphalattice.foundation.data_layer.history_file_results import (
     StrategySource,
     file_result,
 )
-from alphalattice.foundation.data_layer.history_file_tries import counted, ledger
+from alphalattice.foundation.data_layer.history_file_tries import counted, ledger, tries_told
 from alphalattice.foundation.feature_engine.runtime.strategy_days import (
     LIST,
     closed_sessions,
@@ -91,6 +91,7 @@ from alphalattice.investment.portfolio_strategy_lab.application.strategy_book im
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_fits import Learned
 from alphalattice.investment.portfolio_strategy_lab.application.strategy_run import FileRun
 from alphalattice.investment.portfolio_strategy_lab.reporting import strategy_scorecard
+from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_lead import Word
 from alphalattice.investment.portfolio_strategy_lab.reporting.strategy_scorecard import list_words
 from alphalattice.kernel.clock import utc_now
 from alphalattice.kernel.door import Door
@@ -689,6 +690,12 @@ class TestOnOneHost:
             assert asked["claim"] == told
         same = judge(live, "seen", strategy_claim=claim)  # a claim told again as it was
         assert not [one for one in same.get("warnings", ()) if "claim_told" in one["code"]]
+        # A request that is refused leaves no count behind, as one that enters nothing is.
+        written(live, "unentered", EQUAL, above="# never entered\n")
+        never = judge(live, "unentered", strategy_claim=claim)
+        assert never["failure_code"] == "strategy_judge.entry_needed", never
+        unentered = read_strategy((folder / "strategies" / "unentered.py").read_bytes())
+        assert tries_told(log, unentered.hash) == 1
         for untrue, code in (
             ({"first": "2024-06-03"}, "strategy_judge.claim_days_turned"),
             ({"public": "2999-01-01"}, "strategy_judge.claim_public_late"),
@@ -1175,10 +1182,13 @@ class TestOnOneHost:
             assert "the person's to ask" in read["detail"], "a list that cannot tell opens no other"
             assert not read.get("next_action"), "another version, or the end, is the agent's choice"
             assert f"goal show {goal} --save-declaration" in read["next_commands"]["close"]
-            assert (read["go_on"]["tries"], read["go_on"]["left"]) == (12, 12 - count)
+            tries = read["question_tries"]
+            assert (tries["limit"], tries["left"]) == (12, 12 - count)
+            assert f": {count} of 12." in tries["in_words"][0]
             [answer] = read["scorecard"]["direction"]["changes"]
-            assert answer["change"] == "wait" and read["go_on"]["ask"], "a no never ends an answer"
-            assert next(iter(read["next_commands"])) == "account", "it asks for days, not a change"
+            assert (answer["change"], answer["tries"]) == ("wait", 0)
+            assert {"account", "change"} < read["next_commands"].keys(), "neither is chosen for it"
+            assert "?" not in read["detail"].replace(QUESTION, ""), "nothing is asked for the agent"
         assert copy["not_given"] == ["--considered"], "its change was from the file it came from"
         assert "warnings" not in first["scorecard"]
         card = second["scorecard"]
@@ -1218,12 +1228,12 @@ class TestOnOneHost:
         assert not ended.get("detail") and not ended.get("next_commands")
 
     @pytest.mark.proves("composition.a_judged_version_says_what_its_question_still_asks")
-    def test_one_who_knows_only_the_answers_goes_from_a_no_to_an_end(
+    def test_a_judged_file_says_what_can_be_done_with_it_and_never_which(
         self, live: LocalPortfolioWebSession, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Every step is the answer's first command, sent as it stands: a copy for one change
-        while tries are left, then the act that puts the nearest in an account. The days here are
-        too few for a verdict to name a cause, so it is given one that a change answers."""
+        """Whatever its word, its causes and its tries left, the same two commands stand beside
+        each other, each sent as it stands: a copy for one change, and the act that asks for an
+        account. A spent limit is a figure, and the nearest try is named."""
         answers_here(monkeypatch, equal)
         costly = {"cause": "costs", "points": -0.03, "facts": {"traded": 12.0}}
         answer = {"change": "trade_less", "answers": "costs", "tries": 1}
@@ -1239,21 +1249,36 @@ class TestOnOneHost:
             finished(live, agent.request(asked | ENTRY | more))
             return agent.request(asked)
 
-        def follows(read: dict[str, Any]) -> dict[str, Any]:
-            command = shlex.split(next(iter(read["next_commands"].values())))
+        def follows(read: dict[str, Any], name: str) -> dict[str, Any]:
+            command = shlex.split(read["next_commands"][name])
             return _cli(live, "--goal", goal, *command[command.index("strategy") :])[1]
 
         first = judged("follow")
-        assert first["go_on"]["left"] == 1 and first["go_on"]["ask"]
-        assert follows(first)["data"]["status"] == "WRITTEN"
+        assert first["question_tries"]["left"] == 1
+        assert follows(first, "change")["data"]["status"] == "WRITTEN"
         copied = (workspace / "strategies/follow-2.py").read_bytes()
         keep(workspace / STRATEGY.checked, read_strategy(copied))
         last = judged("follow-2", strategy_change="Nothing yet.", strategy_label="the second")
 
-        assert last["go_on"]["left"] == 0
-        assert last["go_on"]["nearest"] in {first["trial"], last["trial"]}
+        assert last["question_tries"]["left"] == 0
+        assert last["question_tries"]["nearest"]["trial"] in {first["trial"], last["trial"]}
+        assert last["next_commands"].keys() == first["next_commands"].keys()
         # The prices here end before today, so the account asks for a newer day before the person.
-        assert follows(last)["failure_code"] == "strategy_deploy.prices_behind"
+        assert follows(last, "account")["failure_code"] == "strategy_deploy.prices_behind"
+        held = live.operations.goals.store.head(UUID(goal))
+        said = [
+            strategy_scorecards.beside_its_question(
+                workspace,
+                last["trial"],
+                {"word_today": word.value, "direction": told},
+                held,
+                {"next_commands": {}},
+            )
+            for word in Word
+            for told in (found, {"short_by": 0.0, "causes": [], "changes": []})
+        ]
+        assert all(one == said[0] for one in said)
+        assert said[0]["next_commands"].keys() == {"account", "change"}
 
     @pytest.mark.proves("composition.a_judged_version_says_what_its_question_still_asks")
     def test_a_question_asked_in_one_command_ends_with_what_it_taught(
@@ -1760,7 +1785,7 @@ class TestOnOneHost:
 
         def told(read: dict[str, Any]) -> tuple[int, int, int]:
             found = research(live, f"goal_id={goal}")
-            return read["go_on"]["left"], found["tried"], len(found["tries"])
+            return read["question_tries"]["left"], found["tried"], len(found["tries"])
 
         for name in ("shown", "early"):
             written(live, name, EQUAL, above=f"# {name}\n")

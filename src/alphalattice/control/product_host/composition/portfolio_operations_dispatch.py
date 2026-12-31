@@ -113,6 +113,7 @@ from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
     RequestProvenance,
     disclosed,
+    while_its_task_runs,
     worded,
     worded_refusal,
 )
@@ -204,7 +205,7 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
             }
         if refusal_code(answer) == GateBusy.code:
             return self._writer_busy(request, answer)
-        return answer
+        return while_its_task_runs(answer)
 
     def _writer_busy(
         self, request: PortfolioResearchOperationRequest, answer: dict[str, object]

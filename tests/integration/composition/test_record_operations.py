@@ -1127,6 +1127,45 @@ def test_pages_hold_each_work_once(worked: Bench, asked: dict[str, str]) -> None
 
 
 @pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
+def test_the_stopped_list_counts_the_work_waiting_in_its_own_workspace(
+    bench: Bench, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stuck = bench.goal("Stuck")
+    bench.task("research_experiment", "BLOCKED", "task_control.stage_raised", goal_id=stuck)
+    quiet = bench.goal("Quiet")
+    later = standing.wall_time_ns() + 24 * 60 * 60 * 1_000_000_000
+    monkeypatch.setattr(standing, "wall_time_ns", lambda: later)
+    attempt = replace(FILE_ENTRY, file="blake3:waiting", label="waiting", goal=quiet)
+    tries.enter(bench.log, bench.workspace, attempt, actor=AGENT)
+    decisions = [{"waits_on": "PERSON"}]
+    bench.host.tasks = lambda: {"tasks": [{"lifecycle": "QUEUED"}, {"lifecycle": "RUNNING"}]}
+    bench.host.pending_decisions = lambda *, caller: {"decisions": decisions}
+
+    first: Any = record.listing(bench.host, state="stopped", limit=1, stopped_for="INSTALLED_AGENT")
+    next_page: Any = record.listing(
+        bench.host, state="stopped", limit=1, cursor=first["next"], stopped_for="INSTALLED_AGENT"
+    )
+
+    assert {row["id"] for row in first["entries"] + next_page["entries"]} == {
+        quiet,
+        stuck,
+    }
+    assert first["total"] == 2 and first["stopped_summary"] == next_page["stopped_summary"]
+    assert first["stopped_summary"] == {
+        "queued_tasks": 1,
+        "pending_decisions": 1,
+        "tries_without_verdict": 1,
+        "reasons_unrecorded": 1,
+        "read_with": {
+            "queued_tasks": "task list",
+            "pending_decisions": "decision list",
+            "tries_without_verdict": "record show <id>",
+        },
+    }
+    assert "stopped_summary" not in record.listing(bench.host, state="open")
+
+
+@pytest.mark.proves("composition.every_finished_work_stands_in_one_list")
 def test_a_goals_words_and_its_end_reach_the_list_as_they_are_saved(
     bench: Bench, tmp_path: Path
 ) -> None:

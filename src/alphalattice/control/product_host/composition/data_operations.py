@@ -9,6 +9,7 @@ from alphalattice.control.product_host.maintenance.data_update import (
     DATA_UPDATE_TASK_KIND,
     WorkspaceDataUpdateCommand,
 )
+from alphalattice.control.task_control.contracts import TaskLifecycle
 from alphalattice.interface.local_application.failure_codes import located_failure
 
 if TYPE_CHECKING:
@@ -126,7 +127,10 @@ def _data_confirm(
         "status": "APPROVED",
         "task_id": str(admitted.task_id),
         "lifecycle": admitted.lifecycle,
-        "next_action": None,
+        # The yes admits the Task and starts nothing: until its run is sent, no wait ends.
+        "next_action": "RESUME_APPROVED_WORK"
+        if resume or admitted.lifecycle == TaskLifecycle.QUEUED.value
+        else None,
         "next_requests": resume
         or {"run": {"operation": "DATA_UPDATE_RUN", "update_plan_hash": request.update_plan_hash}},
     }

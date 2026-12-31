@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from difflib import get_close_matches
 from functools import partial
-from typing import Any, Final
+from typing import Any, Final, cast
 
 import numpy as np
 
@@ -34,7 +34,7 @@ from .frame import BY_A_FILE, DAY, NAME, OF_A_FILE, Shape, Table, table
 
 TAKES: Final[Mapping[str, tuple[str, ...]]] = {
     "positions": ("of",),
-    "curve": ("of", "beside"),
+    "curve": ("of", "kept", "beside", "tries"),
     "transform": ("known", "made_by", "join", "new", "left", "groups", "after", "less"),
     "describe": ("columns", "expected", "outcome"),
     "check": ("columns", "expected"),
@@ -103,6 +103,11 @@ class _Host:
     overlapping: bool = False
     market_advanced: bool = False
     market_from_seq: int | None = None
+    tries: Callable[[Mapping[str, TableColumn], int | None], int] | None = None
+    handed_over: Mapping[str, TableColumn] = field(default_factory=dict)
+    """The columns a curve is read from, as they were handed over."""
+    curve_read: dict[str, Any] = field(default_factory=dict)
+    """How the column of a curve handed over was read."""
     compared: dict[str, None] = field(default_factory=dict)
     """Each signal whose names were ranked beside the whole list of their day."""
     ahead: dict[str, int] = field(default_factory=dict)
@@ -149,6 +154,7 @@ def answer(
     keep_always: bool = False,
     table_cases: Callable[..., Sequence[TableDataCase]] | None = None,
     courses: Callable[..., tuple[Course, ...]] | None = None,
+    table_tries: Callable[[Mapping[str, TableColumn], int | None], int] | None = None,
 ) -> dict[str, object]:
     """What each step says, and the table they leave.
 
@@ -161,6 +167,8 @@ def answer(
         table_factors: The Host's reader of where each name stood on each factor.
         table_cases: The Host's read of open cases and dated exclusions in a table's scope.
         courses: The Host's reader of what a dollar in a fund or a share came to.
+        table_tries: Keeps how many versions these rows are said to be the best of, and says the
+            most that was ever told of them.
         keep_table: Keeps a table's rows under a name.
         say: The answer's warning and check words in the request language.
         session_after: Dates the next review using the exchange's sessions.
@@ -183,6 +191,7 @@ def answer(
         say=say,
         session_after=session_after,
         courses=courses or _no_course,
+        tries=table_tries,
         share_coverage=any(step.get("do") == "check" for step in steps),
     )
     begun = table_rows(rows_from)
@@ -233,6 +242,11 @@ def answer(
             always=keep_always,
             market_from_seq=host.market_from_seq,
         )
+    if save_as is None and [do for do, _ in answers] == ["curve"] and len(steps) == 1:
+        measured = answers[0][1]()  # a curve alone: its rows are the person's own, told to nobody
+        words = measured.pop("in_words")
+        whole = {"in_words": words, "found": [{"do": "curve", **measured}]}
+        return cast(dict[str, object], _plain({"status": "ANALYZE_TABLE", **whole}))
     card = _card(found, count_outcomes=not check_only)
     first, deceives = _first(found), [*begun.notes, *_deceives(host, found, say)]
     # all is worked out and nothing refuses the question from here: a look counted is a look told
@@ -293,7 +307,12 @@ def _whole(
         ):
             host.market_from_seq = source_seq
         columns = begun.columns
-        if steps and (first := _FIRST.get(str(steps[0].get("do")))) is not None:
+        if steps and (first := _FIRST.get(do := str(steps[0].get("do")))) is not None:
+            if do == "curve":
+                named, kept = _listed(steps[0], "of"), steps[0].get("kept")
+                kept = None if kept is None else _asked(steps[0], "kept")
+                host.handed_over = columns
+                columns, host.curve_read = curve.handed_over(columns, named, kept)
             columns = first(columns, begun.sessions)
         return table(columns, begun.sessions), False
     first = host.rows(str(begun.steps["from"]), exact=begun.steps.get("exact", False))
@@ -324,7 +343,11 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         return _Done(laid, step, lambda: told)
     if step["do"] == "curve":
         index = str(step.get("beside") or market_of(None).reference).upper()
-        told = curve.beside(found, _asked(step, "of"), index, host.courses, host.say)
+        how = {"read": host.curve_read, "tries": step.get("tries")}
+        if host.tries is not None:
+            how["counted"] = partial(host.tries, host.handed_over)
+        column = host.curve_read.get("column") or _asked(step, "of")
+        told = curve.beside(found, column, index, host.courses, host.say, **how)
         return _Done(found, step, lambda: told)
     if step["do"] == "describe":
         if "expected" in step:

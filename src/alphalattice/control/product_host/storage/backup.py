@@ -124,6 +124,7 @@ from alphalattice.foundation.data_layer.governance import REMOVED_GRACE as REMOV
 from alphalattice.foundation.data_layer.governance import kept_bytes
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.root import link_body, sql_path, sync_body
+from alphalattice.foundation.data_layer.store_move import left
 from alphalattice.foundation.feature_engine.runtime.strategy_days import LIST
 from alphalattice.foundation.feature_engine.storage import carried_values
 from alphalattice.foundation.market_data_ops.storage import market_snapshots, world_backup
@@ -1193,7 +1194,9 @@ class WorkspaceBackups:
     ) -> _Captured:
         """Enumerate the same held set for publication and first-upgrade verification;
         `read_file` is told whether a file is one this capture exported into its staging.
-        `stored` holds the carried files already read, which are not carried again."""
+        `stored` holds the carried files already read, which are not carried again. What the move
+        to the data root left for the release before it is not of the held set: the data root has
+        those rows, and restored they would be asked to move once more."""
         entries: list[BackupEntry] = []
         absent: list[str] = []
         monthly_tables: dict[str, int] = {}
@@ -1229,6 +1232,8 @@ class WorkspaceBackups:
                 entries.append(BackupEntry(kind="FILE", path=name, digest=digest, size=size))
             carried.clear()
 
+        stays = left(self.workspace)
+        whole = tuple(name for name in stays if name.endswith("/"))
         ask()  # as it begins, so who gives way by turns knows how long its first file took
         with staging_directory(self.root, ".export-") as staging_name:
             staging = Path(staging_name)
@@ -1279,6 +1284,8 @@ class WorkspaceBackups:
                                     )
                     for table in tables:
                         ask()
+                        if store in PRICED and table in stays:
+                            continue
                         if table not in present:
                             if table not in MOVED_TABLES:
                                 absent.append(f"{store}/{table}")
@@ -1367,7 +1374,7 @@ class WorkspaceBackups:
             if (outward := way_out(path)) is not None:
                 absent.append(outward.relative_to(self.workspace).as_posix())
                 return
-            if relative in held or not path.is_file():
+            if relative in held or relative.startswith(whole) or not path.is_file():
                 return
             named = named or named_as.get(relative)
             if named is not None and place_of(self.workspace, relative) is None:

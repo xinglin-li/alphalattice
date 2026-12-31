@@ -1,14 +1,11 @@
 """The plugin of a commit that is not released yet, made as the release makes its own.
 
-    python -m scripts.release.candidate_plugin --commit C --out FOLDER [--downloads]
+    python -m scripts.release.candidate_plugin --commit C --out FOLDER
 
 FOLDER is new and gets three things: `tree`, the public export of the commit, built by the three
 steps of public CI's wheel job; `release`, the wheel with its runtime files and declarations; and
 `plugin`, what a person's app would hold of that tree, bound to that wheel. Nothing of the private
 tree is in it, and none of the tests, whose figures an examinee could read.
-
-`--downloads` starts the plugin once as an app does and keeps what uv fetched in `downloads`:
-every examinee's place starts from it (EXAM_UV_SEED), so that none fetches the product anew.
 """
 
 from __future__ import annotations
@@ -25,8 +22,6 @@ from scripts.release import install_smoke, public_manifest, public_snapshot
 
 from alphalattice.capabilities.domain_contracts import spawn
 from alphalattice.kernel.config import maintainer_entry
-from devtools.evaluation.real_use import as_a_person
-from devtools.testing.isolation import fresh_tools
 
 ROOT = Path(__file__).resolve().parents[2]
 WHEEL_STEPS = (
@@ -38,8 +33,6 @@ WHEEL_STEPS = (
 STEP_SECONDS = 1800
 LEFT_OUT = ("tests",)
 """What the public tree holds and an examinee's copy may not."""
-MACHINES = ("environments-v2",)
-"""What uv's cache holds of one place alone: an environment is made anew where it is used."""
 
 
 def public_tree(commit: str, out: Path) -> str:
@@ -90,27 +83,11 @@ def plugin_folder(tree: Path, wheel: Path, plugin: Path) -> None:
     install_smoke.pin_plugin(plugin, wheel)
 
 
-def downloads(plugin: Path, out: Path) -> dict[str, str]:
-    """What uv fetches at the plugin's first start, kept; the server's own name and version."""
-    first = out / "first-start"
-    env = as_a_person(fresh_tools(first)[0])
-    folder = first / "folder"
-    folder.mkdir(parents=True)
-    manifest = json.loads((plugin / ".claude-plugin/plugin.json").read_bytes())
-    server = install_smoke.plugin_server(manifest, folder, env)
-    kept = Path(env["UV_CACHE_DIR"])
-    for name in MACHINES:
-        shutil.rmtree(kept / name, ignore_errors=True)
-    kept.rename(out / "downloads")
-    return server
-
-
 @maintainer_entry
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.partition("\n")[0] if __doc__ else None)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--out", type=Path, required=True, help="a new folder, its path short")
-    parser.add_argument("--downloads", action="store_true", help="fill an examinee's first cache")
     args = parser.parse_args()
     out = args.out.resolve()
     if out.exists():
@@ -124,8 +101,6 @@ def main() -> None:
         plugin_folder(out / "tree", kept, out / "plugin")
         told |= {"wheel": str(kept), "sha256": install_smoke.sha256(kept.read_bytes())}
         told |= {"plugin": str(out / "plugin")}
-        if args.downloads:
-            told |= {"server": downloads(out / "plugin", out), "downloads": str(out / "downloads")}
     except (ValueError, subprocess.SubprocessError) as error:
         raise SystemExit(str(error)) from error
     (out / "candidate.json").write_text(json.dumps(told, indent=1) + "\n", encoding="utf-8")

@@ -6,7 +6,8 @@ description: Your rules for choosing and trading in one file, tested first and r
 # Add a strategy
 
 ```text
-Write a strategy: each week buy the 30 calmest stocks, the calmer the larger, none above 6%.
+At each new quarter, rank stocks by how often they rose over 17 sessions.
+Allocate a tenth to each of the top eight.
 ```
 
 Your agent writes the file and tries it. Open it yourself, or have it explained line by line.
@@ -15,10 +16,10 @@ Your agent writes the file and tries it. Open it yourself, or have it explained 
 
 | Part | For example |
 | --- | --- |
-| Name | Calm names |
+| Name | Quarterly rising days |
 | Universe | The workspace's own list, or another |
-| Rebalancing | Weekly |
-| Most in one stock | 6% |
+| Rebalancing | First trading session of each quarter |
+| Most in one stock | 12% |
 | Each day's decision | How much of each stock to hold, the rest in cash |
 
 On each day a strategy sees that day's factors, the sectors, past returns and what it holds. It sees nothing that came later.
@@ -28,7 +29,7 @@ On each day a strategy sees that day's factors, the sectors, past returns and wh
 | Start from | Say |
 | --- | --- |
 | A momentum strategy that works | Start from the momentum strategy and change it. |
-| A strategy of your own | Copy "Calm names" and change only the number of stocks. |
+| A strategy of your own | Copy "Quarterly rising days" and change only the length of the ranking window. |
 | One that learns from the past | Write a strategy that learns again each quarter. |
 | A score you have worked out | Make a strategy of the score in that table. |
 | Positions you have for each day | Make a strategy of the positions in this file. |
@@ -39,7 +40,7 @@ On each day a strategy sees that day's factors, the sectors, past returns and wh
 
 ## Limits {#limits}
 
-- Long positions only, and never more than 100% in all.
+- Long positions only, and never more than 100% in all. A rule that sells short, borrows or trades within the day goes in your own code, and [its daily returns are tested](../research/outside.md#bring).
 - A company that has left the list can be kept or sold, not bought.
 - A stock with no price that day cannot be traded.
 - A strategy cannot use the network or read other files. It has 10 seconds and 2 GB of memory for a day.

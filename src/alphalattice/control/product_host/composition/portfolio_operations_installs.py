@@ -313,19 +313,6 @@ class PortfolioOperationsInstalls(_PortfolioOperationsCore):
                 dict[str, object], refused("strategy_activation.research_strategy_required")
             )
         if request.operation == "STRATEGY_DEACTIVATE":
-            running = self.activations.running()
-            if request.strategy_package_id is None and len(running) > 1:
-                return {
-                    **refused("strategy_activation.strategy_package_required"),
-                    "strategy_package_ids": list(running),
-                    "next_requests": {
-                        f"stop:{package}": {
-                            "operation": "STRATEGY_DEACTIVATE",
-                            "strategy_package_id": package,
-                        }
-                        for package in running
-                    },
-                }
             try:
                 return self.activations.deactivate(
                     request.strategy_package_id, reason=request.change_reason

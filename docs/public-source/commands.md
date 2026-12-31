@@ -2235,16 +2235,19 @@ Run the research strategy's required Alpha and Risk studies on the workspace's o
 
 ### strategy check
 
-Tries a strategy file on a few made-up days and says whether it runs or what to mend; with nothing named, says how to bring one seen elsewhere.
+Says at once whether the daily returns of a backtest you wrote yourself, or of the best of many versions, are more than luck; or tries a strategy file on a few made-up days and says what to mend.
 
-Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change. Of a strategy seen elsewhere, say what to bring: words, code, positions by day or a curve.
+Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change. Of a CSV of daily returns from a backtest of your own, say whether they are more than luck; of another strategy seen elsewhere, what to bring.
 
 - `--output` — Save the full answer.
-- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py. The full path of a file somebody handed over says what kind of strategy it is and what to bring for it; left out, every kind's.
+- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py. Or the full path of a CSV with a day and a daily return, or what the account was worth, from code of your own: whether it is more than luck is answered at once; with a column for each version you tried, whether the best of them is. Of any other file somebody handed over, what kind of strategy it is and what to bring for it; left out, every kind's.
+- `--beside` — With a CSV of returns, the symbol it is set beside; SPY when omitted.
+- `--tries` — With a CSV of returns, how many versions this one was chosen from, itself counted; the most ever told of a file is what counts. One with a column for each counts them.
+- `--kept` — With a CSV of several versions, the column of the one that was kept; the one that earned the most for its swings when omitted.
 
-- Use it — Check that a strategy file can load and run on a small guarded sample. On success, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
-- Other cases — `strategy judge` to learn whether it is any good.
-- Next — Judge it with `strategy judge`.
+- Use it — Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many tries they would still be more than luck. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
+- Other cases — `strategy judge` for a rule written as a strategy file: it is tested whole, with costs and what was known each day.
+- Next — A file that passes is judged with `strategy judge`; returns are answered at once.
 
 **Example**
 
@@ -2357,7 +2360,7 @@ Installs a prepared strategy as non-default research in this workspace; the runn
 
 Judges a checked strategy or model file over the past and reads its scorecard.
 
-Judges a checked strategy or model file, or up to thirty versions of a strategy as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.
+Judges a checked file, or up to thirty versions as one set; a bare repeat reads the latest scorecard, or goes on after a stop or with a month of new days.
 
 - Required `<name>`.
 - Optional `--changed-from`, `--sentence`, `--search-overrun-reason`, `--change`, `--claim`, `--considered`, `--vary`, `--tried-in-scripts`.
@@ -2367,7 +2370,7 @@ Judges a checked strategy or model file, or up to thirty versions of a strategy 
   - `--search-overrun-reason` — Why this search goes beyond the number of versions it declared.
   - `--chance` — The chance that a strategy beats holding its list after costs, or that a model's scores rank what follows. from 0 to 1
   - `--change` — The one thing changed from that try, what it is now and was before, in the language the person asked in; no two versions share one.
-  - `--claim` — What its publisher said of a strategy seen elsewhere: `source`, `public` (the day), `yearly` as a share, `costs` in basis points a side, `first`, `last`, `tried` versions.
+  - `--claim` — What the publisher of a strategy said: `source`, `public` (the day), `yearly` as a share, `costs` in basis points a side, `first`, `last`, `tried` versions.
   - `--considered` — Up to five ideas considered and not run, each with why; an empty list for none.
   - `<name>` — The file to judge: its name, or its path under the workspace's strategies/ or models/.
   - `--idea` — The idea a new file tries, in one sentence in the language the person asked in; kept before its first day.
@@ -2382,7 +2385,7 @@ Judges a checked strategy or model file, or up to thirty versions of a strategy 
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
 - Use it — Enter a checked strategy for judgement or read its existing judgement. The first strategy reply gives tried_before with the same list scope, order and omitted count as strategy check. An unresolved predecessor can include up to three nearby tries and a command to retry using the first ID.
-- Other cases — Use the bare file name if it is unique, or give a path such as models/my-model.py or strategies/my-strategy.py. Use strategy check to see whether a strategy file runs.
+- Other cases — A rule no file can hold (short, borrowed, stops or adds by its entry price, within the day), or one run in your own code: test its daily returns with `strategy check "<file>.csv"`.
 
 **Example**
 
@@ -2423,7 +2426,7 @@ alphalattice strategy limits
 
 ### strategy new
 
-Writes a new strategy file that already runs, to be changed into the rule that is wanted.
+Writes a new strategy file that already runs, for one stock or a whole list, to be changed into the rule that is wanted.
 
 Write a strategy's file that runs as it stands into the workspace's strategies folder; the author then writes what it holds each day.
 
@@ -2440,6 +2443,7 @@ Write a strategy's file that runs as it stands into the workspace's strategies f
 - `--cash` — With --from-table, the share of the money kept in cash; 0 when omitted.
 
 - Use it — Create a strategy file to edit, from a working starter or from a kept table's column.
+- Other cases — A rule no file can hold (short, borrowed, stops or adds by its entry price, within the day) is written in your own code; `strategy check "<file>.csv"` tests its daily returns.
 - Next — Change its rule, then `strategy check`.
 
 **Example**
@@ -3824,12 +3828,12 @@ Lists everything done in the workspace, the last moved first and a page at a tim
 
 - Use it — Find saved research entries before opening a specific record.
 - Other cases — `task list` for what is running now.
-- Next — Read one with `record show`.
+- Next — Read stopped and quiet open work with `record list --state stopped`. Use `record show <id>` for the reason and the tries on each row. The list counts queued tasks and pending decisions with the ways to list them.
 
 **Example**
 
 ```sh
-alphalattice record list
+alphalattice record list --state stopped
 ```
 
 **Answer excerpt**
@@ -3987,10 +3991,14 @@ This command has no command-specific arguments.
 
 ### backup restore
 
-Restore a backup generation of the held state onto a new directory, from the backup root alone.
+Restore a workspace's backup onto a new directory, from the backup root alone; or, to return to an earlier release, the whole data root's from before the upgrade.
 
 - `--output` — Save the full answer.
 - `--dir` — A new or empty directory the held state is restored onto.
+- `--data-root-backup` — Put the whole data root back to this backup of it, to return to an earlier release; the newest from before the upgrade when no folder is named.
+- `--confirm` — With --data-root-backup, the backup the plan named. Use only with the person's approval.
+- `--person-said` — With --confirm, the person's own approval.
+- `--asked` — With --confirm, the question as asked to the person.
 - `--generation` — The generation to restore, by its hash; the newest when omitted.
 - `--workspace-id` — The workspace's identity, when its manifest cannot be read.
 - `--root` — The backup root, when not ALPHALATTICE_BACKUP_ROOT or the default.

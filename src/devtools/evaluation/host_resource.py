@@ -93,16 +93,30 @@ def recorded_hosts(
     return hosts
 
 
+def listeners(processes) -> list[Any]:
+    """Every listening TCP socket with its owner. A Mac tells the whole list to root alone, so there
+    an account reads its own processes one by one, and a leg's Host is always its account's."""
+    try:
+        found = processes.net_connections(kind="tcp")
+    except processes.AccessDenied:
+        if sys.platform != "darwin":
+            raise
+        found = []
+        for process in processes.process_iter():
+            with suppress(processes.AccessDenied, processes.NoSuchProcess):
+                rows = process.net_connections(kind="tcp")
+                found += [SimpleNamespace(**row._asdict(), pid=process.pid) for row in rows]
+    return [c for c in found if c.status == processes.CONN_LISTEN and c.laddr]
+
+
 def listener_bindings(
     endpoints: dict[int, str], pids: set[int] | None = None, *, processes
 ) -> list[dict[str, Any]]:
     return [
         dict(pid=c.pid, port=c.laddr.port, instance=endpoints[c.laddr.port])
-        for c in processes.net_connections(kind="tcp")
+        for c in listeners(processes)
         if c.pid is not None
         and (pids is None or c.pid in pids)
-        and c.status == processes.CONN_LISTEN
-        and c.laddr
         and c.laddr.ip == "127.0.0.1"
         and c.laddr.port in endpoints
     ]
@@ -1034,11 +1048,7 @@ def settle(rows, reported, processes, now, errors: list[str]) -> None:
     pid and creation time and its port, each reported (row, process) by its process; an earlier
     stop's row never decides. A reason goes once its row proves stopped."""
     try:
-        listening = {
-            c.laddr.port
-            for c in processes.net_connections(kind="tcp")
-            if c.status == processes.CONN_LISTEN and c.laddr
-        }
+        listening = {c.laddr.port for c in listeners(processes)}
     except (OSError, processes.Error) as error:
         errors.append(f"listener inventory after the stops: {type(error).__name__}: {error}")
         return
@@ -1070,10 +1080,7 @@ def pinned_alive(pid: int | None, birth: float | None, processes) -> bool:
 def _listener_stopped(row, process, port, processes) -> None:
     process_gone = not process.is_running()
     try:
-        port_closed = not any(
-            c.status == processes.CONN_LISTEN and c.laddr and c.laddr.port == port
-            for c in processes.net_connections(kind="tcp")
-        )
+        port_closed = all(c.laddr.port != port for c in listeners(processes))
     except (OSError, processes.Error) as error:
         port_closed = False
         row["reason"] = f"port {port}: {type(error).__name__}"

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.control.product_host.composition.evidence_review_resume import brought
 from alphalattice.control.product_host.composition.local_web_query import TodayUnreadable
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
@@ -493,7 +494,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             whole = listing
 
             def lost(package: str, of: str) -> dict[str, Any]:
-                return lost_to(whole, package, of, history.checkpoint)
+                return lost_to(whole, {package: of}, history.checkpoint)
 
             def unreadable(package: str) -> str | None:
                 """The code of a record that may hold a later day of this strategy than it shows."""
@@ -521,10 +522,13 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             choice = dated
             if unnamed and (leading is not None or day is None):
                 choice = theirs
+                if leading is None and running_books:  # none at work has a day yet
+                    now_run = {name: one.history_hash for name, one in running_books.items()}
+                    listing = lost_to(whole, now_run, history.checkpoint)
             elif at_book is not None and update is None:  # a day of its earlier account by its date
                 own = own_days[at_book]
                 if day is None or any(e["positions_session"] == day for e in own):
-                    choice = own
+                    choice, listing = own, lost(at_book, running_books[at_book].history_hash)
             books = [
                 e
                 for e in choice
@@ -917,8 +921,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
 
     def _onward(self, task: TaskRecord) -> dict[str, object]:
         """A finished Task's way on, from the first of the workspace's intents that continues it:
-        the open first use for a Task it holds, a strategy's next update for an update that
-        served it. Nothing for any other Task."""
+        the open first use for a Task it holds, what a Task of the review brought, a strategy's
+        next update for an update that served it. Nothing for any other Task."""
         from ..maintenance.data_update import DATA_UPDATE_TASK_KIND  # lazy: a finished Task's read
 
         if task.lifecycle is not TaskLifecycle.SUCCEEDED:
@@ -927,7 +931,8 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             return {"next_command": first["next_command"]}
         dated = task.input.input_schema_id == DECISION_ADVANCEMENT_SCHEMA
         if not dated and task.task_kind != DATA_UPDATE_TASK_KIND:
-            return {}
+            ways = {} if self.review is None else brought(self.review, task)
+            return {"next_requests": ways} if ways else {}
         for intent in self._forward_intents():
             requests = cast(dict[str, object], intent["next_requests"])
             if "update" in requests and (

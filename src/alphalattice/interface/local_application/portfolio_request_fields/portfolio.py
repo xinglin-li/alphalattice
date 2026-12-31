@@ -149,9 +149,9 @@ class RequestFields(RequestFieldModel):
     strategy_considered: tuple[ConsideredIdea, ...] | None = Field(default=None, max_length=5)
     """Up to five ideas considered and not run, each with why; an empty list for none."""
     strategy_claim: StrategyClaim | None = None
-    """What its publisher said of a strategy seen elsewhere: `source`, `public` (the day), `yearly`
-    as a share, `costs` in basis points a side, `first`, `last`, `tried` versions. What was not said
-    is left out. The scorecard then shows where the figure went."""
+    """What the publisher of a strategy said: `source`, `public` (the day), `yearly` as a share,
+    `costs` in basis points a side, `first`, `last`, `tried` versions. What was not said is left
+    out. The scorecard then shows where the figure went."""
     tried_in_scripts: int | None = Field(default=None, strict=True, ge=0, le=1_000_000)
     """How many versions your scripts compared to choose this file, 0 for none. Needed
     once a script of the research has read prices; it joins the files tried."""
