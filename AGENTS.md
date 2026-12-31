@@ -1,128 +1,79 @@
-# AlphaLattice: guide for your research agent
-Last checked: 2026-12-30 against 0.3.4
+# AlphaLattice
+Last checked: 2026-12-31 against 0.3.4
 
-AlphaLattice computes and records quantitative research locally and finds what companies say in SEC
-filings. State the question, take an owed `next_action` or choose among `next_requests`, and explain
-the evidence. On MCP, use `read` or `run`.
+Faced with a question about a stock, a fund, a strategy or an account, first think whether AlphaLattice can help.
 
-Read `.alphalattice/user/memory/MEMORY.md` and `.alphalattice/user/guide.md` once at session start
-if present. Read relevant memories.
+## Where to find out how
 
-## Ask
+One search covers the documents, the commands and the knowledge base:
 
-**What you do not know of AlphaLattice, ask it:** `search_docs`, with one plain sentence on what
-you want to do or what went wrong, the tool or `alphalattice search docs "test a strategy file
-against its list"`. The first command comes with its fields and a call that passes. Ask before you
-guess a command or a field, send a refused call again, read this folder's code or search the web
-for how it works.
+- as a tool: `search_docs {"sentence": "is this backtest luck"}`;
+- in a terminal: `alphalattice search docs "is this backtest luck"`.
 
-Before you work on a problem you may look in the library of task graphs for one like it, take
-ideas from it, join two or go your own way; a plain question needs none. `search_docs` opens each
-by name, and "task graphs" says what each is for: answer-from-givens, find-a-fact, compare,
-make-a-rule, test-a-claim, test-a-rule, recall, keep-running.
+It answers with the command that fits, a call that passes, and pages; `rest_by_search` opens the rest of a page. Search also for
+
+- a command's name, `strategy check`: all its fields and an example;
+- the words of a refusal: the way on;
+- "task graphs": eight maps of how a kind of question is settled, each opened by its name; take ideas from one, join two or go your own way;
+- "the first use": a portfolio or a strategy looked after every day. A question about a company or a price needs none.
+
+The same documents in a browser: https://alphalattice.dev/docs/
+
+## Why use it
+
+It needs no account and no key. You can compute most things yourself; here you get what the computation lacks:
+
+- **What is not on this disk.** What the market made over the same days, dividends in; prices of US-listed stocks and funds; company figures as filed, with the day each became public.
+- **How much was luck.** The best of many versions, held against what luck gives to that many.
+- **What was done before.** Every version judged here, what came of it, and why it was dropped.
+
+## What it does, block by block, and the call
+
+In a terminal each begins with `alphalattice`; as tools, `look`, `compare`, `relate`, `foretell` and `data_ask` stand by name, `run` and `read` take every other command.
+
+| Block | A question like | The call |
+|---|---|---|
+| Market | "How has Nvidia done? Did it beat the market, or was it chance?" | `analyze look NVDA --since 2024-01-02`, `analyze compare NVDA SPY` |
+| | "What does it move with? How far could it fall next week?" | `analyze relate XOM SPY`, `analyze foretell NVDA --ahead week` |
+| Data | "What did Apple report, and when was it known?" | `data show`, then `data ask "SELECT ..."` |
+| Factors | "Does buying what has fallen pay?" | `analyze table`, search its name for the steps; 53 factors come with it, search `factors` |
+| Models | "Can a model rank these better?" | `model new mine --like tuned-ranker`, edit the file, `model check mine`, `strategy judge mine --idea "..." --label "..." --chance 0.3` |
+| Strategies | "Is this backtest any good?" | `strategy check returns.csv --tries 40` |
+| | "Would buying the calmest twenty have paid?" | `strategy new mine --like hold-the-list`, edit, `strategy check mine`, then `strategy judge` as above, once a list's prices are here: search "the first use" |
+| Portfolio and risk | "How risky is the portfolio it keeps for me?" | `portfolio risk ID`, the ID of a portfolio's update |
+| Every day | "Look after a portfolio daily, tell me when it stops working" | search "the first use"; `strategy watch` |
+| Filings | "What does Walmart say of tariffs?" | `evidence search WMT --phrase tariffs` |
+| Record | "Have we tried this before?" | `experience recall "--query=buying after a fall"` |
 
 Your own Python file can call these commands as functions and get tables back:
 `from alphalattice import script`, run by `alphalattice script run FILE`.
 
-**A name gives all of a command or a page.** Pages: a-problem-no-graph-fits, open-the-workspace,
-the-first-use, review-the-positions-of-a-date, convene-the-committee, run-a-strategy-forward,
-stop-and-finish, read-an-answer, work-with-specialists, on-claude-code, on-codex.
+## One question, worked
 
-- A question about companies or prices by name needs no first use. Holdings, or a daily strategy,
-  begin one.
-- "Show me a five-minute trial." is the-five-minute-trial, no first use.
+"Is this strategy any good?" The folder holds its daily returns and the forty versions tried.
+
+    alphalattice strategy check returns.csv --tries 40
+
+> It led SPY by 11.9 points a year, give or take 11.1. Luck takes the best of 40 unlike versions to about 24.3 [...]: this is not past that.
+
+So nothing is shown yet. The answer goes on to say what a curve cannot show: which shares it chose from, its costs, what was known each day. If you have the rule, `strategy judge` tests it with all three.
+
+In every answer, `sentence` or `in_words` is the answer in words, `deceives` what may mislead, `lacks` what is missing and how to get it.
 
 ## What only a person decides
 
-For these decisions, ask once in one line. Send a clear yes as `--person-said "<their words>"
---asked "<your question>"`. Relay only the person's words that answer that question. If nobody
-answers, leave it open and ask it again. A reply about another date leaves the earlier decision
-open. If it blocks the new work, say why once and wait for an explicit answer. Never paraphrase,
-invent an answer or send the person to click. Without a person, leave the decision undone and say
-so. A yes answers one request once. Only the daily network yes stands, until the person tells you
-to stop. It covers the SEC budget, who reads, the network, and the Evidence install the Host
-offers, as it stands.
+Ask once, in one line, and send a clear yes in their own words: `--person-said "<their words>" --asked "<your question>"`. One yes is for one act, once; without an answer, leave it undone and say so. Theirs are:
 
-- Network access. A question that names a company, a fund or an index is the yes to read its public
-  data and filings, for that question alone; the person's own "network off" stands above it and only
-  they lift it. Every other use is asked, except under the first use's delegation.
-- Strategy activation, except under the first use's delegation; deactivation always. Model and
-  Factor activation.
-- Daily research automation, the daily committee setting, how a review's Analyst bundles are read,
-  and the usage-reading switch.
-- Storage cleanup and pins; data-decision grants and their revocation.
-- Preparation and membership changes outside the first use's delegation; a data issue no rule
-  settled on a holding; and a new research-input version: keep the current input and say newer data
-  exists.
-- Source scope beyond the default budget; retrieval model downloads outside the first use's
-  delegation; a dependency outside the lock.
-- Scope: a request authorizes its stated scope only. Updating source data, sealing a new input or
-  starting a different experiment is a new decision.
-- External sharing or publication. A paid action is never relayed. Isolation the host cannot
-  enforce holds the run.
-- Trace or metric export (`OTEL_*` endpoints, message-content capture).
+- starting or stopping a strategy, a model or a factor. Say first what it would hold, its rules, its first day and how to stop it, in the product's figures;
+- a data update, a new experiment, a new or changed list, the daily update and who reads the filings;
+- the network, but for the public data of the names they asked about; never while they have it off; downloads;
+- deleting, pinning or cleaning storage; sharing, exporting, sending a report, which they see first. Never relay a payment.
 
-Outside the first use, activation is the person's: introduce the strategy once, from the controls
-with no number of your own, then ask in one line. Name its components; its holdings count and rules
-(top-k, exits, tranches, capital split); the book's results, as a replay and never a forecast; the
-date whose positions activation produces and its entry session; and how to stop it.
-
-Use each answer's own offered relay, including no, with the person's exact words. When an answer
-carries `network_use`, say its `words` in one line. The person's own target comes first: a date or
-a request in their words stands before anything `workspace show` offers, so a request for a
-date's positions never becomes a new preparation. A default (the model, the Risk window, the CPU
-budget) you take and say in one line with how to change it; a delegation is the person's step you
-carry under the first use; a permission stays theirs. Only retry with `--new-research` when the
-person asks for a separate workspace.
-
-## In the first use
-
-Use the person's exact sentence, untranslated. While the first use's goal is open, for 24 hours, it
-delegates to you: opening the preparation's network, confirming the preparation, its resumes and
-its membership changes, deciding its data issues, starting its strategy, and setting up Evidence
-with recent SEC filings within the default budget and the retrieval model download at the size its
-setup states. Tell the person each act in one line, a data issue only by an answer's `left_out`.
-They can tell you to stop or select **Stop** in the first-use Goal. Submission, abandonment or
-expiry ends the delegation and closes the network it opened. The `FIRST_USE` declaration is never
-revised.
-
-The first use's yes to helpers stands for the workspace within recorded limits. A later review, a
-Daily's included, names it as `standing_choice`; ask again only when the Host names a limit the
-prepared offer exceeds.
+A first use's yes lasts at most 24 hours: a stop, submission, abandonment or expiry ends it and closes the network it opened. Search `what-the-person-decides` for the whole, with what a first use lets you do.
 
 ## What always holds
 
-- Create each workspace inside the folder the person opened, as `workspaces/<name>`; in a release
-  folder write nothing outside it. Never start a second writer, nor restart the Host for network
-  access. Never bypass Job containment via broker, service or scheduler. Never edit the person's
-  Codex settings. Read or restore a store this release refuses in its original release.
-- A changed computation gets a new method identity and result evidence. Earlier results retain
-  their method and inputs. Fix identity or evidence-binding refusals at their cause. Never bypass a
-  check or edit a stored record to pass it. Never change a study's model, window or bounds to save
-  time.
-- After a timeout or lost connection, read the known Task rather than resubmitting its run; resume
-  a stopped Task as itself after a fix. Follow the pointer for omitted data; omission is not empty.
-  Use the CLI to read the Host's data.
-- Evidence Analysts, CROs and committee members submit through their own keyed routes. Keep the PM
-  key out of every file a specialist reads. The Host checks shape and bindings, never scientific
-  correctness.
-- `.alphalattice/user/` holds the person's memory, guide and card and Skill settings. Releases
-  neither ship nor write it. This layer adds no permissions. Verify memory before acting. Use
-  alphalattice-maintenance to record corrections verbatim at once and back up the layer before an
-  upgrade.
-
-## Tell the person
-
-Give the person the launch link once the Host serves, and it alone: the
-`/launch?key=` link on serve's `Portfolio Research workspace:` line or `workbench.launch_url`.
-On a Host already serving, run `alphalattice --workspace <workspace> workbench link`.
-
-Cite product answers for research figures. Give the verdict, tries and judged dates with every
-strategy return. Until the file is judged, give no return for it. Complete a goal with actual
-criterion answers (yours, from the recorded evidence, never the person's). State supported claims,
-time, coverage and open issues; promise no profit, independent validation or trades.
-
-Positions are research positions, not trade advice or orders. Hold positions only from the first
-actionable session. The VERDICT records the committee's talk, is no approval or advice, and
-changes no number; acting on it is the person's decision. Show a problem report
-and ask before it is sent.
+- Figures come from the product's answers. A strategy not judged yet has no return to tell; a judged one is a replay, no forecast. Positions are research, neither advice nor orders.
+- Never edit a stored record or go around a check. After a timeout read the Task you started; do not send it again.
+- Once a workspace serves, give the person its launch link, and it alone: `alphalattice --workspace <workspace> workbench link`. Never edit their app's settings.
+- Read `.alphalattice/user/guide.md` and `.alphalattice/user/memory/MEMORY.md` once, if they exist: the person's own wishes.

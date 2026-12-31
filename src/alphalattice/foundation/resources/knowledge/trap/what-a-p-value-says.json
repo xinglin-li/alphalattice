@@ -84,8 +84,8 @@
   ]
  },
  "enough": {
-  "en": "A p-value below 5% for the test stated beforehand, or below the level corrected for all tests made, is evidence for the effect, and is told as such with the effect's size and its 95% interval. How much it is worth depends on how likely such ideas are to hold: if one in ten does and the test finds 80% of those, 36% of the passes at 5% are false; if every second does, 6%.",
-  "zh": "事先确定的检验 p 值低于 5%，或低于按全部检验校正后的水平，就是支持该效应的证据，应如实说明，并给出效应大小和 95% 区间。它有多可信，还取决于这类想法成立的比例：若十个中有一个成立、检验能查出其中 80%，则 5% 水平下通过的结果有 36% 是假的；若一半成立，只有 6%。"
+  "en": "A p-value below 5%, for the one test stated beforehand or after correction for every test made, is evidence against no effect. Tell it with the size of the effect and its range: ±1.96 standard errors where the test was fixed beforehand, and the wider bar for N tests where it was picked from N. A p-value above that is undecided, and no evidence that there is no effect. How often a pass is false depends on how likely such ideas are to hold: if one idea in ten holds and the test finds 80% of those, 36% of the passes at 5% are false; if every second does, 6%.",
+  "zh": "事先确定的单个检验 p 值低于 5%，或对全部检验校正后仍低于 5%，就是反对“没有效应”的证据。应同时给出效应大小及其范围：检验事先确定时为 ±1.96 个标准误；从 N 个检验中挑出时，要用 N 次检验的更宽界限。p 值高于该水平属尚无定论，并不能证明没有效应。通过的结果中有多少是假的，取决于这类想法成立的比例：若十个中有一个成立、检验能查出其中 80%，则 5% 水平下通过的结果有 36% 是假的；若一半成立，则为 6%。"
  },
  "measured": {
   "en": "Of 400,000 simulated ideas one in ten was real, and a real one was found half of the time. Of all with a p below 0.05, 47% had nothing behind them; of those between 0.03 and 0.05, 68%.",

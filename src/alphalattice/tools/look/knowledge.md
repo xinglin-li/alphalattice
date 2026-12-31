@@ -11,13 +11,19 @@ How has it done, and how does it move?
 It answers:
 
 - If I had put $10,000 in Microsoft three months ago, what is it worth?
+- Here is my account's statement: how has it done, with my deposits left out?
 - Is Nvidia more volatile than usual?
 - What would $25,000 put in the Utilities sector at the close on 2024-04-01 have been worth at the close on 2024-09-30?
 - Is a day like today's rare for this share?
+- Show gold and crude oil side by side.
+- How much has my own portfolio made this year?
 - 三个月前买一万美元微软，现在值多少？
+- 这是我的账户对账单，扣除存款后收益怎么样？
 - 英伟达最近的波动比平时大吗？
 - 若于 2024 年 4 月 1 日收盘时在公用事业行业组合投入 25,000 美元，至 9 月 30 日收盘的价值是多少，其间最大回撤是多少？
 - 今天的涨幅对它来说罕见吗？
+- 把黄金和原油放在一起看看走势。
+- 我自己的组合今年赚了多少？
 <!-- /use -->
 
 ## What its answer means
@@ -35,6 +41,8 @@ The volatility is the spread of daily returns over the last 252 sessions, as a y
 `mean_of_worst_months` is the mean of the worst twentieth of its whole months, so it says what a bad month has cost, where `worst_month` says what the worst one did.
 
 A Sector is a dollar put in equal parts in its companies at the start of each span and left. A strategy's days are after its costs, and the answer says what they are: `strategy:<name>` reads its newest backtest, or the days a file in `strategies/` was judged on, `book` the one at work, and the two may have been run at different costs.
+
+**A file of your own** stands where a name does: `prices.csv`, or `prices.csv:close` for one column and `prices.csv:NVDA` for one symbol, a CSV or a Parquet with a column of days. 自己的 CSV 或 Parquet 文件可直接写在名称的位置。 Its close, what an account was worth or what each row returned is read, and `own_file` says which column, in what unit, how far apart its rows stand and what was left out. Rows a week or a month apart give the return, the falls and the months; what is reckoned from day to day is under `lacks`.
 
 ## When it deceives
 

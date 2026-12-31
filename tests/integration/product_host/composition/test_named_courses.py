@@ -9,13 +9,18 @@ import numpy as np
 import pytest
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.control.product_host.composition import company_days, named_courses
+from alphalattice.control.product_host.composition import (
+    agent_tables,
+    company_days,
+    named_courses,
+    tool_calls,
+)
 from alphalattice.control.product_host.composition.strategy_activation import StrategyActivation
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
     ADVANCEMENT_TASK_KIND,
 )
-from alphalattice.protocols.plugin_contract.readers import NotHeld
+from alphalattice.protocols.plugin_contract.readers import NotHeld, TableColumn, TableRows
 
 TEST_SOURCE = "src/alphalattice/control/product_host/composition/named_courses.py"
 DAYS = np.array([date(2026, 12, day) for day in (16, 17, 18, 21)], dtype="datetime64[D]")
@@ -533,3 +538,50 @@ def test_a_stopped_strategy_has_no_performance_for_book(host, monkeypatch):
         named_courses.courses(
             host, ["book"], read_book=lambda: named_courses.SelectedBook(delivered, False, None)
         )
+
+
+def _file(monkeypatch, days, closes):
+    """The reader of a person's files, over one file of closes; and how often it was opened."""
+    opened = []
+
+    def rows(_operations, path):
+        opened.append(path)
+        columns = {
+            "day": TableColumn(np.array(days, dtype="datetime64[D]"), None),
+            "close": TableColumn(np.array(closes, float), None),
+            "nav": TableColumn(np.array(closes[::-1], float), None),
+        }
+        return TableRows(columns, DAYS, {}, None)
+
+    monkeypatch.setattr(tool_calls, "rows_of", rows)
+    return tool_calls._file_reader(None), opened
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_a_file_stands_beside_a_name_and_neither_is_taken_for_the_other(host, monkeypatch):
+    read, opened = _file(monkeypatch, DAYS, [50, 55, 55, 60])
+    own, nvda = named_courses.courses(host, ["mine.csv:close", "NVDA"], read_file=read)
+    assert [(one.name, one.kind) for one in (own, nvda)] == [
+        ("mine.csv:close", "FILE"),
+        ("NVDA", "SHARE"),
+    ]
+    assert _worth(own) == pytest.approx([1.0, 1.1, 1.1, 1.2])
+    assert own.index / own.index[0] == pytest.approx([1.0, 1.0, 1.1, 1.21])
+    assert own.own["read_as"] == "PRICE"
+    with pytest.raises(NotHeld, match=r"analysis\.file_form"):
+        named_courses.courses(host, ["mine.xlsx"], read_file=read)
+    named_courses.courses(host, ["mine.csv:close", "mine.csv:nav"], read_file=read)
+    counted = agent_tables._counted_as("a-folder/mine.csv:nav")
+    assert "mine" not in counted and "nav" not in counted and counted.startswith("file:")
+    assert agent_tables._counted_as("NVDA") == "NVDA"
+    assert len(opened) == 1, "every column a question asks is of one edition of the file"
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_a_file_alone_needs_no_price_and_no_register(host, monkeypatch):
+    read, _opened = _file(monkeypatch, DAYS, [50, 55, 55, 60])
+    monkeypatch.setattr(named_courses, "prepared_index", lambda _workspace: None)
+    monkeypatch.setattr(named_courses, "index_listing", lambda _workspace: None)
+    monkeypatch.setattr(named_courses, "history", None)
+    (own,) = named_courses.courses(host, ["mine.csv:close"], read_file=read)
+    assert _worth(own) == pytest.approx([1.0, 1.1, 1.1, 1.2])

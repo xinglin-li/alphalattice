@@ -88,8 +88,8 @@
   ]
  },
  "enough": {
-  "en": "It is settled where, on each past day, the rule could choose only from the members of that day, those since removed, bought or bankrupt among them, with their returns up to the last session. Then nothing is left to subtract. With today's list alone the lead is an upper bound: a lead over that same list held equally keeps part of its worth, since both sides share the bias, while a lead over an index does not.",
-  "zh": "若过去每一天只能从当日成分股中选择，且包括后来被剔除、收购或破产的公司，并计入其直至最后交易日的收益，这个问题就已解决，无需再打折扣。只有今天的名单时，超额收益只是上限：相对等权持有同一名单的超额收益仍有一定参考价值，因为两边有同样的偏差；相对指数的则没有。"
+  "en": "It is settled where, on each past day, the rule could choose only from the members of that day, those since removed, bought or bankrupt among them, with their returns up to the last one, the return at delisting included; where that one is missing, say what was assumed for it. With today's list alone a lead is undecided: the missing companies are missing from the rule and from its benchmark, by amounts that differ and in a direction not known. The rule has then to be judged on the list as it was.",
+  "zh": "若过去每一天只能从当日成分股中选择，其中包括后来被剔除、收购或破产的公司，并计入直至最后一笔的收益（含退市收益），这个问题就已解决；退市收益缺失时，须说明采用了什么假设。只有今天的名单时，超额收益属尚无定论：缺失的公司同时影响规则和基准，影响大小不同，方向也无法确定。此时应改用逐日成分股重新检验。"
  },
  "measured": {
   "en": "The 472 companies of an S&P 500 list of December 2026 that have ten years of prices, held at equal weights and evened out each quarter, made 16.5% a year over those ten years. RSP, a fund that holds the members of each day at equal weights, made 11.3%. The 5.2 points a year between them come with no choice made. They show the size to expect and do not measure the list alone: the fund also has costs, and each company here had to have ten years of prices.",

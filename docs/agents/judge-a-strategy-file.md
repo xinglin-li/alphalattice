@@ -35,19 +35,31 @@ command gives the table so far, and `in_words` is the sentence to say.
 ## Test what your own code returned
 
 A strategy file holds one name or many, long only, decided once a day. A rule it cannot hold (short,
-borrowed, within the day), or one you already ran in Python, is tested by its returns: save the day
-and what the account returned that day as a CSV and give its whole path,
+borrowed, within the day), or one you already ran in Python, is tested by its returns: save each day,
+week or month and what the account returned in it as a CSV and give its whole path,
 `alphalattice strategy check "<dir>/returns.csv"`, with `--tries` for how many versions you
-compared. The first of `in_words` says how its lead over SPY stands to what luck gives; the second, for
-a rule that sells short, how its own gain does. Neither is a verdict: the comparison holds only for
-versions fixed before any was tested.
+compared. The first of `in_words` says real or luck: beside the column named with `--pool`, or else
+beside cash and SPY, how often luck alone does as well, how much of the record was judged and what a
+record alone can never show. Where it depends on what the money would otherwise be held in, say so.
+Those after it say what it made by itself, with its error, and how each lead was worked out. None is a verdict:
+the comparison holds only for versions fixed before any was tested. Where the numbers could be shares
+or per cent the file is refused with both readings, and `--as share` or `--as percent` settles it.
 
-Of several versions, keep them all in the one file, a column of daily returns for each. The answer
-takes the one named with `--kept`, or else the best of them, counts every column that holds numbers
-as a try and says what luck alone brings the best of so many. Never simulate that yourself.
+What the file cannot say, the answer names, with how to settle it: `--tries` for versions tried
+elsewhere, `--cash PERCENT` for what cash paid a year. It judges the whole file, the days its rule
+was chosen on included. A file is not judged where a column tells of money paid in or taken out, nor
+a worth that leaps as neither its other days nor the index do: the answer names the column or the
+days, and asks for the return by day without those payments. Where the first
+words doubt so high a return, move every decision one day later, run it again and hand over what is
+left.
+
+Of several versions, keep them all in the one file, a column of returns for each. The answer takes the
+one named with `--kept`, or else the best of them, counts every column that holds a worth or a return
+as a try, names each it did not read with why, and says what luck alone brings the best of so many.
+Never simulate that yourself.
 `--tries` gives the whole number where more were tried than the file holds. The most ever told of a
-file is what counts: give fewer, as 1 for a rule written down before its days began, and the first
-sentence adds what that one alone would need.
+file is what counts: give fewer, as 1 for a rule written down before its days began, and the answer
+adds what that one alone would need.
 
 ## Make a strategy of a table that scores each name
 

@@ -21,7 +21,7 @@
           "type": "object"
         },
         "maxItems": 20,
-        "description": "Steps in order, each by its `do`: transform, describe, check, sort, regress or test; positions or curve only first. Transform adds columns or declares a model (made_by); describe reads columns; check reads coverage and counts no look; sort groups by a signal; regress tests a signal (on) against a forward return (outcome) with controls (beside); test compares outcomes or a sort by regime. Positions lays out shares held by day (of); curve sets an account's worth (of), or the best of many, beside a fund."
+        "description": "Steps in order, each by its `do`: transform, describe, check, sort, regress or test; positions or curve only first. Transform adds columns or declares a model (made_by); describe reads columns; check reads coverage and counts no look; sort groups by a signal; regress tests a signal (on) against a forward return (outcome) with controls (beside); test compares outcomes or a sort by regime. Positions lays out shares held by day (of); curve sets an account (of), or the best of many, beside cash (or its rate a year), a fund and a pool column, as share, percent or worth."
       },
       "save_as": {
         "type": "string",
@@ -46,7 +46,7 @@
       },
       "in_words": {
         "type": "array",
-        "description": "The answer in sentences, first of all: one for each `sort`, `test` and `regress`, in their order, saying what came after and whether luck alone brings it. Of a curve asked alone, the lead first: how far its lead, and what it made above cash, stand from what luck gives the best of so many versions, all fixed before any was tested. That is no verdict."
+        "description": "The answer in sentences, first of all: one for each `sort`, `test` and `regress`, in their order, saying what came after and whether luck alone brings it. Of a curve asked alone, first real or luck, with how often luck alone does as well and what a record can never show; then what it made by itself with its error, and how its lead over cash, over the fund and over its pool stands to luck, for versions all fixed before any was tested. It is no judge's verdict."
       },
       "found": {
         "type": "array",
@@ -92,14 +92,16 @@
         "Which stocks fell out of this comparison, and which industry fills the highest score group?",
         "Which of these five banks tends to move first?",
         "Do the shares my own list rates highest earn more afterwards?",
-        "My spreadsheet scores stocks: do high scores pay later?"
+        "My spreadsheet scores stocks: do high scores pay later?",
+        "Which shares dropped the most in one month, and how did they do in the month after?"
       ],
       "zh": [
         "做一个因子：现价高出两年内最低收盘价多少，得分高的股票后来收益更高吗？",
         "比较时哪些股票缺失了？得分最高的一组主要来自哪个行业？",
         "这五家银行里，哪一家的走势通常领先？",
         "我自己打的分，分数高的股票之后收益更高吗？",
-        "我的表格给股票打了分，高分的后来涨得多吗？"
+        "我的表格给股票打了分，高分的后来涨得多吗？",
+        "一个月里跌得最多的股票，接下来一个月表现如何？"
       ]
     }
   },

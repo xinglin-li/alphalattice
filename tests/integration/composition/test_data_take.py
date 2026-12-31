@@ -8,14 +8,15 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 import threading
 import time
-from collections.abc import Iterator
-from datetime import UTC, datetime
+from collections.abc import Iterable, Iterator
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, Final, cast
 
 import duckdb
 import pandas as pd
@@ -72,6 +73,314 @@ def _take(host: Any, **given: str) -> dict[str, Any]:
     request = SimpleNamespace(**(blank | given))
     call = SimpleNamespace(request=request, operations=host, caller="HUMAN")
     return data_take.route(cast(Any, call))
+
+
+@pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")
+def test_a_new_workspace_asks_the_index_filings(tmp_path: Path) -> None:
+    """An empty Host's real reader must see the shared filing before any workspace list exists."""
+    data = tmp_path / "data"
+    create_data_root(data)
+    workspace = tmp_path / "empty"
+    workspace.mkdir()
+    host = SimpleNamespace(
+        review=None,
+        goals=SimpleNamespace(clock=lambda: datetime(2026, 12, 31, 12, tzinfo=UTC)),
+        workspace_session=SimpleNamespace(workspace=workspace),
+        execute=lambda *_a, **_k: pytest.fail("membership reads no prices"),
+    )
+    questions = sql_read.SURFACE["market"]["member"]["asks"]
+    statement = questions[0][1]
+    known_then, changed, left_since = (
+        next(sql for asked, sql in questions if asked.startswith(began))
+        for began in (
+            "Which Nasdaq-100 holdings were publicly",
+            "Who joined",
+            "Which companies have left",
+        )
+    )
+
+    def ask(sql: str) -> dict[str, Any]:
+        request = SimpleNamespace(operation="DATA_ASK", sql=sql)
+        return data_question.read_sql(cast(Any, request), host, caller="HUMAN")
+
+    history.open_history("first", "Fresh", workspace, data)
+    try:
+        observed = ask(statement)
+        assert len(observed["rows"]) == 102
+        assert any(symbol == "AAPL" and "Apple" in name for symbol, name in observed["rows"])
+        assert all(day in observed["notes"][0] for day in ("2020-12-31", "2021-03-31"))
+        assert all(part in observed["notes"][1] for part in ("2021-03-15", "2021-02-26"))
+        assert ask(statement + ", name")["rows"] == observed["rows"]
+        counted = statement.replace("symbol, name", "count(*)").removesuffix(" ORDER BY symbol")
+        assert ask(counted)["rows"] == [[102]]
+        filed = ask(
+            statement.replace(
+                "symbol, name", "filed_on, filed_shares, filed_value_usd, filed_usd_per_share"
+            ).replace("ORDER BY", "AND symbol = 'AAPL' ORDER BY")
+        )
+        [[filed_on, shares, worth, per_share]] = filed["rows"]
+        assert filed_on == "2020-12-31"
+        assert Decimal(per_share) == (Decimal(worth) / Decimal(shares)).quantize(
+            Decimal("0.00000001")
+        )
+        assert all("No company here" not in note for note in filed["notes"])
+        known = ask(known_then)
+        assert known["rows"] == observed["rows"]
+        assert "2020-12-31" in known["notes"][0] and "2021-03-31" not in known["notes"][0]
+
+        changes = ask(changed)
+        assert {row[3] for row in changes["rows"]} == {"joined", "left"}
+        unavailable = ask(left_since)
+        assert unavailable["failure_code"] == "experience.no_member_history"
+        said = unavailable["statement_error"]
+        assert "S&P 500" in said and "2019-01-01" in said
+        assert not unavailable.get("rows")
+    finally:
+        history.close_history()
+
+    another = tmp_path / "second"
+    another.mkdir()
+    host.workspace_session.workspace = another
+    history.open_history("second", "Fresh", another, data)
+    try:
+        assert ask(statement)["rows"] == observed["rows"]
+        log = history.opened_log()
+        assert log is not None
+        [[versions]] = log[0].read(
+            "SELECT count(*) FROM definition WHERE name = 'filing-source/NASDAQ-100'"
+        )
+        assert versions == 31  # the stable name and its 30 shipped schedules
+    finally:
+        history.close_history()
+
+
+QUARTERS: Final = [
+    date(year, month, last)
+    for year in range(2020, 2026)
+    for month, last in ((3, 31), (6, 30), (9, 30), (12, 31))
+][:23]
+"""Every quarter's end from 2020 to September 2025."""
+FILED: Final = (
+    "SELECT day, symbol, name, filed_shares, filed_value_usd, filed_usd_per_share, filed_on,"
+    " public_on FROM member WHERE list = 'NASDAQ100' AND day {} ORDER BY day, symbol, name"
+)
+
+
+def _in(days: Iterable[date]) -> str:
+    return "IN (" + ", ".join(f"DATE '{day}'" for day in days) + ")"
+
+
+@pytest.fixture(scope="class")
+def dated(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Any]:
+    """An open Host with an empty workspace and no price, so whatever is read is the filings'."""
+    data = tmp_path_factory.mktemp("data") / "root"
+    create_data_root(data)
+    workspace = tmp_path_factory.mktemp("work")
+    host = SimpleNamespace(
+        review=None,
+        goals=SimpleNamespace(clock=lambda: datetime(2026, 12, 31, 12, tzinfo=UTC)),
+        workspace_session=SimpleNamespace(workspace=workspace),
+        execute=lambda *_a, **_k: pytest.fail("membership reads no prices"),
+    )
+
+    def ask(sql: str) -> dict[str, Any]:
+        request = SimpleNamespace(operation="DATA_ASK", sql=sql)
+        return data_question.read_sql(cast(Any, request), host, caller="HUMAN")
+
+    history.open_history("dated", "Fresh", workspace, data)
+    try:
+        yield SimpleNamespace(ask=ask, take=lambda sql: _take(host, sql=sql))
+    finally:
+        history.close_history()
+
+
+def _written(taken: dict[str, Any]) -> list[list[str]]:
+    assert "file" in taken, taken
+    with open(taken["file"], encoding="utf-8", newline="") as file:
+        return list(csv.reader(file))
+
+
+@pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")
+class TestTheListOfPastDays:
+    def test_one_file_of_many_days_holds_what_each_day_says(self, dated: Any) -> None:
+        """The first question asked here is the file's, so the take lays the filings itself."""
+        taken = dated.take(FILED.format(_in(QUARTERS)))
+        columns, *rows = _written(taken)
+        assert taken["rows"] == len(rows) and (taken["first_day"], taken["last_day"]) == (
+            "2020-03-31",
+            "2025-09-30",
+        )
+        single = [dated.ask(FILED.format(f"= DATE '{day}'")) for day in QUARTERS]
+        assert columns == single[0]["columns"]
+        assert all(taken["columns"].values())
+        plain = [
+            ["" if one is None else str(one) for one in row]
+            for each in single
+            for row in each["rows"]
+        ]
+        assert rows == plain
+        assert {row[7] for row in rows if row[0] == "2020-06-30"} == {"2020-08-26"}
+
+    def test_every_question_the_register_puts_to_a_past_list_is_answered(self, dated: Any) -> None:
+        asks = sql_read.SURFACE["market"]["member"]["asks"]
+        past = [sql for _, sql in asks if " day " in sql]
+        assert len(past) == 6
+        for sql in past:
+            assert dated.ask(sql)["rows"], sql
+
+    @pytest.mark.parametrize(
+        ("further", "kept"),
+        [
+            ("symbol IN ('AAPL', 'MSFT')", lambda row: row[1] in {"AAPL", "MSFT"}),
+            (
+                "name LIKE 'A%' AND NOT symbol = 'AAPL'",
+                lambda row: row[2][0] == "A" and row[1] != "AAPL",
+            ),
+            (
+                "(symbol = 'AAPL' OR filed_usd_per_share > 1000)",
+                lambda row: row[1] == "AAPL" or Decimal(row[5]) > 1000,
+            ),
+        ],
+        ids=["some-symbols", "a-part-of-a-name", "one-or-the-other"],
+    )
+    def test_a_day_takes_any_further_condition(self, dated: Any, further: str, kept: Any) -> None:
+        whole = dated.ask(FILED.format("= DATE '2020-06-30'"))["rows"]
+        asked = dated.ask(FILED.format(f"= '2020-06-30' AND {further}"))
+        assert asked["rows"] == [row for row in whole if kept(row)] != []
+        assert not any("No company here" in note for note in asked["notes"])
+
+    def test_several_days_are_counted_and_set_side_by_side(self, dated: Any) -> None:
+        counted = dated.ask(
+            "SELECT day, count(*) AS n FROM member WHERE list = 'NASDAQ100'"
+            f" AND day {_in(QUARTERS[:3])} GROUP BY day ORDER BY day"
+        )
+        assert [row[1] for row in counted["rows"]] == [103, 103, 103]
+        left = dated.ask(
+            "WITH early AS (SELECT symbol FROM member WHERE list = 'NASDAQ100'"
+            " AND day = '2020-06-30')"
+            " SELECT symbol FROM early EXCEPT SELECT symbol FROM member"
+            " WHERE list = 'NASDAQ100' AND day = '2025-06-30' ORDER BY symbol"
+        )
+        symbols = {
+            day: {row[1] for row in dated.ask(FILED.format(f"= DATE '{day}'"))["rows"]}
+            for day in ("2020-06-30", "2025-06-30")
+        }
+        assert {row[0] for row in left["rows"]} == symbols["2020-06-30"] - symbols["2025-06-30"]
+
+    @pytest.mark.parametrize("door", ["ask", "take"])
+    def test_a_filed_price_says_that_a_split_is_still_in_it(self, dated: Any, door: str) -> None:
+        """Apple's shares were split four for one between these two days."""
+        days = _in([date(2020, 6, 30), date(2020, 9, 30)])
+        asked = f"SELECT day, {{}} FROM member WHERE list = 'NASDAQ100' AND day {days}"
+        asked += " AND symbol = 'AAPL' ORDER BY day"
+        before, after = dated.ask(asked.format("filed_usd_per_share"))["rows"]
+        assert Decimal(before[1]) > 3 * Decimal(after[1])
+        told = getattr(dated, door)
+        assert any("split" in note for note in told(asked.format("filed_usd_per_share"))["notes"])
+        assert not any("split" in note for note in told(asked.format("name"))["notes"])
+
+    def test_what_is_not_known_of_a_day_is_said_and_not_filled(self, dated: Any) -> None:
+        """A day between two filings, one before the first of them and one after the last."""
+        days = [date(2019, 1, 31), date(2020, 5, 15), date(2026, 12, 15)]
+        taken = dated.take(FILED.format(_in(days)))
+        rows = _written(taken)[1:]
+        assert {row[0]: row[6] for row in rows} == {
+            "2020-05-15": "2020-03-31",
+            "2026-12-15": "2026-09-30",
+        }
+        between = dated.ask(FILED.format("= DATE '2020-05-15'"))["rows"]
+        assert len([row for row in rows if row[0] == "2020-05-15"]) == len(between) < 103
+        said = " ".join(taken["notes"])
+        assert all(day in said for day in ("2019-01-31", "2020-05-15 (", "2026-12-15"))
+        alone = dated.ask(FILED.format("= DATE '2019-01-31'"))
+        assert alone["failure_code"] == "experience.no_member_history"
+        assert "2019-06-30" in alone["statement_error"]
+
+    @pytest.mark.parametrize(
+        ("statement", "days"),
+        [
+            (
+                "SELECT m.symbol, p.close FROM member m JOIN price p ON p.symbol = m.symbol AND"
+                " p.day = m.day WHERE m.list = 'NASDAQ100' AND m.day = DATE '2021-03-31'",
+                ["2021-03-31"],
+            ),
+            (
+                "SELECT count(filed_shares) FROM member JOIN company USING (symbol)"
+                " WHERE list = 'NASDAQ100' AND day = DATE '2020-06-30'",
+                ["2020-06-30"],
+            ),
+            (
+                "SELECT symbol FROM member WHERE list = 'NASDAQ100'"
+                " AND day BETWEEN DATE '2020-05-01' AND DATE '2020-12-31'",
+                ["2020-06-30", "2020-09-30", "2020-12-31"],
+            ),
+            (
+                "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND since <= DATE '2021-03-31'"
+                " AND (until IS NULL OR until > DATE '2021-03-31')",
+                ["2021-03-31"],
+            ),
+            (
+                "SELECT m.symbol FROM member m JOIN company c USING (symbol)"
+                """ WHERE m.list = 'X"; data stop; "' AND m.day = DATE '2021-03-31'""",
+                ["2021-03-31"],
+            ),
+        ],
+        ids=[
+            "beside-prices",
+            "bare-beside-companies",
+            "a-span-of-days",
+            "by-since-and-until",
+            "a-list-that-ends-the-line",
+        ],
+    )
+    @pytest.mark.parametrize("door", ["ask", "take"])
+    def test_a_form_it_cannot_read_names_the_line_that_gives_the_list(
+        self, dated: Any, door: str, statement: str, days: list[str]
+    ) -> None:
+        refused = getattr(dated, door)(statement)
+        assert refused["failure_code"] == "experience.sql_refused"
+        [line] = re.findall(r'`alphalattice data take "(.+?)"`', refused["statement_error"])
+        rows = _written(dated.take(line))
+        assert sorted({row[0] for row in rows[1:]}) == days
+
+
+@pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "SELECT symbol, close FROM price JOIN member USING (symbol)"
+        " WHERE list = 'SP500' AND day = {}",
+        "SELECT symbol, name FROM company JOIN member USING (symbol) WHERE list = 'SP500'",
+        "WITH moved AS (SELECT symbol, close AS change FROM price WHERE day = {})"
+        " SELECT symbol, change FROM moved JOIN member USING (symbol) WHERE list = 'SP500'",
+    ],
+    ids=["the-prices-of-a-day", "the-names-of-companies", "a-column-of-its-own"],
+)
+def test_the_list_of_today_stands_beside_other_views_as_it_did(host: Any, statement: str) -> None:
+    """What a past day's list has beside it takes no bare name from the view it is joined to."""
+    last = "(SELECT max(day) FROM price)"
+    found = data_question.read_sql(
+        cast(Any, SimpleNamespace(operation="DATA_ASK", sql=statement.format(last))),
+        host,
+        caller="HUMAN",
+    )
+    assert "failure_code" not in found, found
+    assert found["rows"]
+
+
+@pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")
+def test_todays_list_asked_with_names_is_told_the_question_that_gives_them(host: Any) -> None:
+    def ask(sql: str) -> dict[str, Any]:
+        request = cast(Any, SimpleNamespace(operation="DATA_ASK", sql=sql))
+        return data_question.read_sql(request, host, caller="HUMAN")
+
+    refused = ask("SELECT symbol, name FROM member WHERE list = 'SP500' AND until IS NULL")
+    [line] = re.findall(r'`alphalattice data ask "(.+?)"`', refused["statement_error"])
+    assert ask(line)["rows"]
+    today = ask("SELECT DISTINCT max(since) AS last FROM member WHERE list = 'SP500'")["rows"][0][0]
+    dated = ask(f"SELECT * FROM member WHERE list = 'SP500' AND day = '{today}'")
+    held = {row[dated["columns"].index("symbol")] for row in dated["rows"]}
+    assert held == {row[0] for row in ask(line)["rows"]}
 
 
 @pytest.mark.proves("composition.every_door_asks_the_factors_of_its_own_workspace")

@@ -78,6 +78,8 @@ class Library(DomainModel):
     """What the graphs are and how one is opened, in one line beside their names."""
     none_fits: str
     offer: str
+    offer_short: str
+    """The offer in the agent guide, which has a line for it."""
     own_code: str
     order: tuple[str, ...]
 

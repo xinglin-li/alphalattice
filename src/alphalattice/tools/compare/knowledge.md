@@ -11,12 +11,14 @@ Which did better, and is the difference real?
 It answers:
 
 - Did my strategy really do better than the S&P 500?
+- Here is my broker's statement, did I beat the market?
 - Which swings more, Nvidia or Tesla?
 - From 2024-04-01 through 2024-09-30, which gained more in its local currency, Vodafone in London or Verizon in New York? Does converting both returns to US dollars reverse the order?
 - Between two funds, which returned more over the same period?
 - Which ETF did better in those years?
 - Of these funds, which is the better one?
 - 我的策略真的比标普 500 好吗？
+- 这是我的对账单，扣掉入金和出金，我的收益率跑赢大盘了吗？
 - 英伟达和特斯拉，谁的波动更大？
 - 2024 年 4 月 1 日至 9 月 30 日，伦敦上市的沃达丰和纽约上市的威瑞森，按各自本币计算哪只涨得更多？都换算成美元后，收益排名是否改变？
 - 两只基金在同一段时间里，哪只收益更高？
@@ -39,6 +41,8 @@ The word says whether luck alone could have made the lead. It is `better` or `wo
 `more_years` is how long it would take to tell the two apart if the lead and the swings stay as they are. An error halves when the years are four times as many, so a small lead takes decades. Of 470 large companies over ten years, 94 pairs in 100 are not told apart, and that is a finding, not a failure.
 
 Two yearly returns with nothing behind them, such as "A made 18% and B 15%", cannot be compared. Ask how long both ran, and on which days.
+
+**A file of your own** stands where a name does: `prices.csv`, or `prices.csv:close` for one column and `prices.csv:NVDA` for one symbol, a CSV or a Parquet with a column of days. 自己的 CSV 或 Parquet 文件可直接写在名称的位置。 Its close, what an account was worth or what each row returned is read, and `own_file` says which column, in what unit, how far apart its rows stand and what was left out. Beside a record with a row a week or a month, everything is told over its rows: the name's own weeks or months stand beside it, and a fall between two rows is not seen.
 
 ## When it deceives
 

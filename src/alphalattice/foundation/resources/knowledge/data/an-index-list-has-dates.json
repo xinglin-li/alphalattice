@@ -8,12 +8,34 @@
    "index members",
    "constituents",
    "S&P 500 list",
-   "holdings report"
+   "holdings report",
+   "historical constituents",
+   "past index members",
+   "point-in-time membership"
   ],
   "zh": [
    "指数成分",
    "成分股变动",
-   "基金持仓"
+   "基金持仓",
+   "历史成分股",
+   "往年名单"
+  ]
+ },
+ "asks": {
+  "en": [
+   "Which companies were in the Nasdaq-100 on a past day?",
+   "Who was in the index in June 2020?",
+   "I need the list as it stood at each quarter's end.",
+   "Give me the members of the index on a date years ago.",
+   "Which stocks made up the index back then?",
+   "Take the index's companies at each quarter's end and buy the ones that rose most."
+  ],
+  "zh": [
+   "纳斯达克 100 在过去某一天有哪些公司？",
+   "2020 年 6 月的指数成分股是哪些？",
+   "我要每个季度末当时的成分股名单。",
+   "几年前某天指数里有哪些股票？",
+   "按每季度末的指数名单选涨得最多的公司。"
   ]
  },
  "claim": {
@@ -47,8 +69,15 @@
   "zh": "某指数基金 1993 至 2026 年的公告中，132 个季度末仅有 110 个可得持仓名单。",
   "when": "2026-12-23"
  },
+ "call": {
+  "command": "data take",
+  "fields": {
+   "sql": "SELECT day, symbol, name, filed_shares, filed_value_usd, filed_usd_per_share, filed_on, public_on FROM member WHERE list = 'NASDAQ100' AND day IN ('2020-06-30', '2020-09-30', '2020-12-31') ORDER BY day, symbol"
+  }
+ },
  "use": [
+  "data take",
   "data ask"
  ],
- "checked": "2026-12-25"
+ "checked": "2026-12-31"
 }

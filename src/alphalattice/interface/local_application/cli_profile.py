@@ -33,13 +33,27 @@ STRATEGY_FILE_ARGUMENTS: Final = {
             "needs no workspace named."
         ),
         "<name>": (
-            f"{STRATEGY_FILE_NAME} Or the full path of a CSV with a day and a daily return, or "
-            "what the account was worth, from code of your own: how it stands to what luck gives "
-            "is answered at once; with a column for each version you tried, how the best of them "
-            "does. Of any other file somebody handed over, what kind of strategy it is and what to "
+            f"{STRATEGY_FILE_NAME} Or the full path of a CSV with a day and what each day, week or "
+            "month returned, or what the account was worth, from code of your own: what it made, "
+            "and how that stands to cash, to an index and to luck, is answered at once; with a "
+            "column for each version you tried, how the best of them does. Of any other file "
+            "somebody handed over, what kind of strategy it is and what to "
             "bring for it; left out, every kind's."
         ),
         "--beside": "With a CSV of returns, the symbol it is set beside; SPY when omitted.",
+        "--pool": (
+            "With a CSV of returns, the column of what it chose from or would be held instead of: "
+            "it is set beside that column too, which counts as no version."
+        ),
+        "--cash": (
+            "With a CSV of returns, what cash paid, in per cent a year, as 4. Left out, it is what "
+            "a fund of Treasury bills paid on the same days."
+        ),
+        "--as": (
+            "With a CSV of returns, what its columns hold: share, where a gain of 1.2 per cent is "
+            "0.012; percent, where it is 1.2; or worth. Needed only where the numbers could be "
+            "either; the answer says how they were read."
+        ),
         "--tries": (
             "With a CSV of returns, how many versions this one was chosen from, itself counted; "
             "the most ever told of a file is what counts. One with a column for each counts them."

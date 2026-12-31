@@ -33,6 +33,7 @@
     "docs/agents/stop-and-finish.md": "An agent's page, whose sections `search_docs` reads.",
     "docs/agents/the-first-use.md": "An agent's page, whose sections `search_docs` reads.",
     "docs/agents/the-five-minute-trial.md": "An agent's page, whose sections `search_docs` reads.",
+    "docs/agents/what-the-person-decides.md": "An agent's page, whose sections `search_docs` reads.",
     "docs/agents/work-with-specialists.md": "An agent's page, whose sections `search_docs` reads.",
     "docs/site/navigation.toml": "The documentation's map, by which `search_docs` gives a section's address.",
     "docs/site/prose/en/index.md": "A page of the documentation, whose sections `search_docs` reads.",

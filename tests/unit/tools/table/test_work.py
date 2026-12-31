@@ -527,7 +527,7 @@ def test_a_table_whose_rows_are_gone_is_made_again_by_its_own_steps():
 def test_a_curve_alone_tells_what_is_said_of_its_source(monkeypatch):
     host = Host(1)
     host.notes[PRICE] = ("GONE: It is offline.",)
-    monkeypatch.setattr(work.curve, "handed_over", lambda columns, *_: (columns, {}))
+    monkeypatch.setattr(work.curve, "handed_over", lambda columns, *_, **__: (columns, {}))
     monkeypatch.setattr(work.curve, "beside", lambda *_, **__: lambda: {"in_words": ["led"]})
     told = host.ask(PRICE, {"do": "curve", "of": "steady"})
     assert (told["in_words"], told["deceives"]) == (["led"], ["GONE: It is offline."])

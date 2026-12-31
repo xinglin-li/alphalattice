@@ -25,6 +25,7 @@ from alphalattice.interface.local_application.host_lookup import (
 )
 from alphalattice.interface.local_application.mcp_stdio import TOOLS, tool_request
 from alphalattice.interface.local_application.tool_forms import FormRefused
+from alphalattice.kernel.config.agent_hosts import PROJECT_DECLARATION_NAME
 from tests._support.identity_fixtures import fixture_digest
 
 TEST_SOURCE = "src/alphalattice/interface/local_application/mcp_stdio.py"
@@ -482,6 +483,13 @@ def test_a_question_goes_to_the_one_workspace_that_stands_and_chooses_among_none
     (kept / "workspaces" / "my-research").mkdir(parents=True)
     (kept / "workspaces" / "my-research" / "thesis.docx").touch()
     assert question_workspace(kept) is None
+    declared = tmp_path / "declared"
+    configuration = declared / ".codex"
+    configuration.mkdir(parents=True)
+    (configuration / PROJECT_DECLARATION_NAME).write_text("{}", encoding="utf-8")
+    child = declared / "child"
+    child.mkdir()
+    assert question_workspace(child) is None
 
 
 SEARCHES = (

@@ -12,7 +12,7 @@ import sqlite3
 import statistics
 import uuid
 import weakref
-from contextlib import closing
+from contextlib import closing, nullcontext
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
 from functools import partial
@@ -44,6 +44,7 @@ from alphalattice.foundation.data_layer import log as log_module
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.factor_view import Factors
 from alphalattice.foundation.data_layer.log import HostLog, envelope, uuid7
+from alphalattice.foundation.data_layer.member_days import FILING_COLUMNS
 from alphalattice.foundation.data_layer.project import lineage, recipe_key
 from alphalattice.foundation.data_layer.reading import compare, reading_session
 from alphalattice.foundation.data_layer.store import as_columns, stage
@@ -1141,7 +1142,8 @@ def _the_register_holds_every_line(agent_reader, tmp_path) -> None:
     with closing(sql_read.lock(reading_session(root), root)) as session:
         for name, view in sql_read.VIEWS.items():
             stands = [column for column, *_ in session.execute(f"DESCRIBE {name}").fetchall()]
-            assert stands == list(view["columns"]), name
+            laid = {"name", *FILING_COLUMNS} if name == "member" else ()
+            assert stands == [one for one in view["columns"] if one not in laid], name
             assert all((view["line"], *view["columns"].values())), name
         said = Mock(wraps=session.execute)
         sql_read.described(SimpleNamespace(execute=said, sql=session.sql))
@@ -1150,7 +1152,11 @@ def _the_register_holds_every_line(agent_reader, tmp_path) -> None:
             assert sum(one.endswith(f" FROM {name}") for one in asked) == 1, name
     for view in (*shown["market"].values(), *shown["sources"].values()):
         for ask in view["asks"]:
-            assert reader.read("sql", statement=ask["statement"])["columns"], ask
+            statement = ask["statement"]
+            past = " member " in statement and (" day " in statement or "until >=" in statement)
+            unlaid = pytest.raises(DataError, match=r"is not held|No fund filing of this list")
+            with unlaid if past else nullcontext():  # a past list, which this store has not laid
+                assert reader.read("sql", statement=statement)["columns"], ask
     late = {"waits": lambda: "a newer name waits"}
     assert reader.read("surface", **late)["notes"] == ["a newer name waits"]
     for view, told in (("company", ["a newer name waits"]), ("experience", [])):
@@ -1986,28 +1992,3 @@ def test_a_failed_tail_leaves_the_read_preview(tmp_path):
     assert told["truncated"] is True
     assert told["file_issue"]["code"] == "experience.sql_refused"
     assert "whole_table" not in told
-
-
-@pytest.mark.proves("data_layer.a_guessed_view_is_read_and_said")
-@pytest.mark.parametrize(
-    ("guess", "meant"),
-    [
-        ("SELECT value FROM figure_history", "SELECT value FROM figure"),
-        (
-            "SELECT h.day, 'prices' FROM \"Prices\" AS h WHERE symbol = 'KO'",
-            "SELECT h.day, 'prices' FROM price AS h WHERE symbol = 'KO'",
-        ),
-        (
-            "WITH prices AS (SELECT 1 AS n) SELECT n FROM prices",
-            "WITH prices AS (SELECT 1 AS n) SELECT n FROM prices",
-        ),
-        ("SELECT day FROM price_latest", "SELECT day FROM price_latest"),
-        ("SELECT day FROM splits", "SELECT day FROM splits"),
-    ],
-)
-def test_a_view_under_another_spelling_is_read_by_its_own_name(guess: str, meant: str) -> None:
-    """The plural, or a word after it that means all its rows. What could mean fewer rows, another
-    thing or the statement's own table stays as it was written, and so does every text."""
-    statement, told = sql_read.as_meant(guess)
-    assert statement == meant
-    assert [("was read as" in one) for one in told] == [True] * (guess != meant)

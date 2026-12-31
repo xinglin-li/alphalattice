@@ -44,11 +44,11 @@
    "next_action": "CHECK_THE_NETWORK_AND_ASK_AGAIN"
  },
  "asked_names.no_prices": {
-  "detail": "Yahoo has no daily prices under this symbol. Check it; the same symbol is asked for again only after the next session closes.",
+  "detail": "Yahoo has no daily prices under this symbol. Check it: a fund or company that was renamed has them under its new symbol, and a delisted one may have none. The same symbol is asked for again only after the next session closes.",
   "next_action": "CHECK_THE_SYMBOL"
  },
  "asked_names.no_such_company": {
-  "detail": "No company here goes by this name, now or before: names are known here once the workspace has the SEC's file of companies. Give its symbol, which always finds it.",
+  "detail": "No company here goes by this name, now or before: names are known here once the workspace has the SEC's file of companies. Give its symbol. A fund or company that was renamed or delisted may not be found by its old one.",
   "next_action": "GIVE_THE_SYMBOL"
  },
  "asked_names.prices_unusable": {
@@ -195,6 +195,7 @@
  "experience.sql_names_a_path": {"detail": "The answer held a path of this machine, which is never given.", "next_action": "SELECT_THE_HISTORY_NOT_THE_MACHINE"},
  "experience.sql_off_the_surface": {"detail": "The statement reads something `data show` does not list.", "next_action": "SELECT_FROM_A_LISTED_VIEW"},
  "experience.no_market": {"detail": "The market has nothing to read yet.", "next_action": "PREPARE_THE_DATA"},
+ "experience.no_member_history": {"detail": "The index membership history does not cover this question."},
  "experience.no_factor_values": {"detail": "The workspace has no factor values to read yet.", "next_action": "PREPARE_THE_DATA"},
  "experience.sql_names_no_workspace": {"detail": "The question reads a workspace's factors and names no workspace.", "next_action": "ASK_IN_A_WORKSPACE"},
  "experience.sql_refused": {"detail": "The statement was not answered.", "next_action": "CORRECT_THE_STATEMENT"},
@@ -244,7 +245,7 @@
  "strategy_new.score_needed": {"detail": "Name a kept table with `--from-table`, and one column of it: `--score` to rank by, which the rule's other options go with, or `--weight` for shares given by day, which stands alone. `--like` goes with neither.", "next_action": "NAME_THE_TABLE_AND_ITS_COLUMN"},
  "strategy_file.not_checked": {"detail": "The file has changed since its last passed check, or was never checked.", "next_action": "CHECK_THE_FILE"},
  "strategy_check.one_file": {"detail": "The strategy was named twice, by its place and by `--file`, and the two differ. Give one of them.", "next_action": "NAME_ONE_FILE"},
- "strategy_check.only_of_returns": {"detail": "`--beside`, `--tries` and `--kept` go with a CSV of daily returns, or of what an account was worth. Leave them out for any other file.", "next_action": "LEAVE_THEM_OUT_OR_NAME_A_CSV_OF_RETURNS"},
+ "strategy_check.only_of_returns": {"detail": "`--beside`, `--pool`, `--cash`, `--as`, `--tries` and `--kept` go with a CSV of returns, or of what an account was worth. Leave them out for any other file.", "next_action": "LEAVE_THEM_OUT_OR_NAME_A_CSV_OF_RETURNS"},
  "strategy_check.file_absent": {"detail": "There is no such file in the workspace's strategies folder.", "next_action": "WRITE_IT_WITH_STRATEGY_NEW"},
  "model_check.file_absent": {"detail": "There is no such file in the workspace's models folder.", "next_action": "WRITE_IT_WITH_MODEL_NEW"},
  "task_control.strategy_memory_unheld": {"detail": "This Linux cannot hold a strategy's process to its memory, so none of the file was run and its try stays open.", "next_action": "JUDGE_AGAIN_UNDER_A_SYSTEMD_USER_SESSION"},
@@ -349,7 +350,7 @@
  "strategy_days.day_invalid": {"detail": "A day of the span is not a date.", "next_action": "GIVE_DAYS_AS_YYYY_MM_DD"},
  "data_take.asked_two_ways": {"detail": "The table is asked in one way.", "next_action": "ASK_BY_ONE_SELECT_OR_BY_NAMES_OR_BY_A_LIST"},
  "data_take.history_view": {"detail": "Only the market's data is taken to a file.", "next_action": "ASK_IT_WITH_DATA_ASK"},
- "data_take.name_unknown": {"detail": "A company asked for is not here by this name. Give its symbol, which always finds it: names are known here once the workspace has the SEC's file of companies.", "next_action": "ASK_AGAIN_WITH_A_NEAREST_NAME"},
+ "data_take.name_unknown": {"detail": "A company asked for is not here by this name. Give its symbol: names are known here once the workspace has the SEC's file of companies. One that was renamed or delisted may not be found by its old symbol.", "next_action": "ASK_AGAIN_WITH_A_NEAREST_NAME"},
  "data_take.list_unknown": {"detail": "The index list asked for is not here.", "next_action": "ASK_AGAIN_WITH_A_LIST_THAT_STANDS"},
  "data_take.field_unknown": {"detail": "A field asked for is not here.", "next_action": "ASK_AGAIN_WITH_A_FIELD_THAT_STANDS"},
  "data_take.field_is_a_factor": {"detail": "A field asked for is a factor.", "next_action": "WRITE_THE_FACTORS_WITH_STRATEGY_DAYS"},
@@ -3311,8 +3312,36 @@
   "next_action": "GIVE_DAILY_RETURNS_OR_THE_ACCOUNTS_WORTH"
  },
  "table.curve_unclear": {
-  "detail": "`asked` is neither what an account was worth nor what each day returned: it is a running total that begins at zero, or an amount of money. Give each day's return, as 0.01 for 1%, or add 1 to a running total of shares.",
+  "detail": "`asked` is neither what an account was worth nor what each row returned: each row goes on from the last, as in a running total from zero, or it is an amount of money. Give each row's return, as 0.01 for 1%, or add 1 to a running total of shares. Where it holds returns all the same, say so with `--as share` or `--as percent`.",
   "next_action": "GIVE_DAILY_RETURNS_OR_THE_ACCOUNTS_WORTH"
+ },
+ "table.before_calendar": {
+  "detail": "`asked` is older than `first`, the first day the exchange's sessions are known here, so its rows have no place among them. Give the rows from `first` on.",
+  "next_action": "GIVE_THE_ROWS_FROM_THAT_DAY"
+ },
+ "table.curve_two_readings": {
+  "detail": "The numbers of `asked` could be read in two ways: `as_shares`, 0.012 for 1.2%; `in_per_cent`, 1.2 for 1.2%; or `as_worth`, what the account was worth. Each of the two says what the account would have made and swung in a year. Which one it is, you say: `--as share`, `--as percent` or `--as worth` with `strategy check`, `as` in a table's step.",
+  "next_action": "SAY_HOW_TO_READ_IT"
+ },
+ "table.curve_units_differ": {
+  "detail": "The numbers of `asked` fit returns in per cent alone, 1.2 for 1.2%, and those of `other` shares alone, 0.012 for 1.2%. Where the whole file is in one unit, say which: `--as share` or `--as percent` with `strategy check`, `as` in a table's step. Else write % in the name of each column that is in per cent, or give all in one unit.",
+  "next_action": "SAY_HOW_TO_READ_IT"
+ },
+ "table.curve_own_pool": {
+  "detail": "`asked` is both the account and what it would stand beside. Name another column with `--pool`, or leave it out: the account is then set beside cash and an index.",
+  "next_action": "NAME_ANOTHER_POOL"
+ },
+ "table.curve_cash_rate": {
+  "detail": "What cash paid is told in per cent a year, as 4 for 4%; `asked` is no such number.",
+  "next_action": "GIVE_A_RATE_IN_PER_CENT"
+ },
+ "table.curve_payments": {
+  "detail": "`asked` tells of money paid in or taken out, which may count as gain or loss in this file. This check takes a CSV of the account's return by day with those payments left out, as 0.01 for 1%, and without that column. A statement of what the account was worth can be set beside the market as it is: `analyze compare statement.csv SPY` leaves the payments aside.",
+  "next_action": "GIVE_RETURNS_ADJUSTED_FOR_PAYMENTS"
+ },
+ "table.curve_said": {
+  "detail": "`as` is one of three words: `share` for returns such as 0.012 for 1.2%, `percent` for 1.2 for 1.2%, `worth` for what the account was worth.",
+  "next_action": "SAY_HOW_TO_READ_IT"
  },
  "table.curve_tries": {
   "detail": "Say how many versions were tried as a whole number from 1, the one shown among them.",
@@ -3358,12 +3387,76 @@
   "detail": "Comparison is unavailable for the quote-only market in the answer. Use analyze look with a single symbol.",
   "next_action": "LOOK_AT_ONE_QUOTE"
  },
+ "analysis.file_form": {
+  "detail": "`asked` ends as a file of a kind that is not read; `takes` lists the endings that are. In place of a name a file stands by its path, as `prices.csv`.",
+  "next_action": "GIVE_A_CSV_OR_PARQUET"
+ },
+ "analysis.file_without_days": {
+  "detail": "`asked` has no column of days named `day` or `date`; `columns` lists those it has. Each row needs its day as YYYY-MM-DD.",
+  "next_action": "NAME_THE_DAYS_DAY"
+ },
+ "analysis.file_of_payments": {
+  "detail": "`asked` lists what was paid, by its column `columns`, and not what an account was worth or returned. A column that does hold an account's worth is told by its word: `statement.csv:balance:worth`.",
+  "next_action": "NAME_ONE_OF_ITS_COLUMNS"
+ },
+ "analysis.file_of_several": {
+  "detail": "`asked` holds several columns that each could be the one meant, in `columns`. One stands behind a colon: `prices.csv:close`.",
+  "next_action": "NAME_ONE_OF_ITS_COLUMNS"
+ },
+ "analysis.file_without_a_course": {
+  "detail": "No column of `asked` is a close, what an account was worth or what each row returned; `columns` lists those it has. One can be named behind a colon: `prices.csv:close`.",
+  "next_action": "NAME_ONE_OF_ITS_COLUMNS"
+ },
+ "analysis.file_of_symbols": {
+  "detail": "`asked` has rows of several symbols, in `symbols`. One stands behind a colon: `prices.csv:NVDA`.",
+  "next_action": "NAME_ONE_OF_ITS_SYMBOLS"
+ },
+ "analysis.file_part_unknown": {
+  "detail": "The file has nothing called `asked`. After its path stand a column of `columns`, a symbol where its rows are of several, and `share`, `percent` or `worth` for what the numbers are, each behind a colon: `mine.csv:strategy:percent`.",
+  "next_action": "NAME_A_COLUMN_IT_HAS"
+ },
+ "analysis.file_not_numbers": {
+  "detail": "The column `asked` holds something that is no number, so nothing can be reckoned from it.",
+  "next_action": "GIVE_NUMBERS_ALONE"
+ },
+ "analysis.file_two_readings": {
+  "detail": "The numbers of `asked` admit more than one reading; what the account would have made and swung in a year by each stands beside it. `share`, `percent` or `worth` behind a colon says which: `mine.csv:strategy:percent`.",
+  "next_action": "SAY_SHARE_PERCENT_OR_WORTH"
+ },
+ "analysis.file_too_short": {
+  "detail": "`asked` has `has` days with a value, and this needs `needs`.",
+  "next_action": "GIVE_MORE_DAYS"
+ },
+ "analysis.file_not_daily": {
+  "detail": "The rows of `asked` stand a `a_row_is` apart, and this is reckoned from day to day. `analyze look`, `analyze compare` and `strategy check` read such a file.",
+  "next_action": "GIVE_ROWS_BY_DAY"
+ },
+ "analysis.file_beside_opens": {
+  "detail": "`asked` is told at its closes and `beside` trades at the open, so their days are not the same.",
+  "next_action": "ASK_ABOUT_EACH_ALONE"
+ },
+ "table.flows_twice": {
+  "detail": "The columns in `columns` each tell of money paid in or out, and do not agree. One of them left in the file settles it.",
+  "next_action": "KEEP_ONE_COLUMN_OF_PAYMENTS"
+ },
+ "table.flow_without_worth": {
+  "detail": "On `day` money was paid in (`paid_in`) or taken out (`taken_out`), and the file does not say what the account was worth that day, so what it made around that day cannot be told. That day's worth on the row settles it.",
+  "next_action": "GIVE_THE_WORTH_OF_THAT_DAY"
+ },
+ "table.flows_unfit": {
+  "detail": "On `day` the file says `paid` was paid in (below zero: out), and what the account was worth went from `before` to `after`, which does not bear that out. Its sign or its day may be another, or that row's worth may be told before the payment.",
+  "next_action": "CHECK_THAT_PAYMENT"
+ },
+ "table.flows_unread": {
+  "detail": "A line of `asked` says that money was put in or taken out (`line`), and no amount stands on it, so a deposit would be read as a gain. A column `amount` holds the money each such line moved; what each month returned can stand in its place.",
+  "next_action": "SAY_HOW_MUCH_EACH_LINE_MOVED"
+ },
  "analysis.kind_not_taken": {
   "detail": "This tool is not asked about the kind of thing in `asked`; `takes` lists the kinds it is asked about.",
   "next_action": "ASK_ABOUT_A_KIND_IT_TAKES"
  },
  "analysis.name_unknown": {
-  "detail": "Nothing here has the name in `asked`. Give a company's symbol, which always finds it: names are known here once the workspace has the SEC's file of companies. Or give `SPY`, `book`, `strategy:<name>` or `sector:<name>`; `nearest` holds the closest ones that stand.",
+  "detail": "Nothing here has the name in `asked`. Give a company's symbol: names are known here once the workspace has the SEC's file of companies. One that was renamed or delisted may not be found by its old symbol. Or give `SPY`, `book`, `strategy:<name>`, `sector:<name>` or a CSV or Parquet file of your own by its path; `nearest` holds the closest ones that stand.",
   "next_action": "ASK_AGAIN_WITH_A_NEAREST_NAME"
  },
  "analysis.share_not_held": {
@@ -3411,7 +3504,7 @@
   "next_action": "NONE"
  },
  "analysis.another_name_needed": {
-  "detail": "What `asked` holds has nothing to be set beside. Name one more thing after it.",
+  "detail": "What `asked` holds has nothing to be set beside; one more thing goes after it. An account's statement, a CSV or Parquet file, stands where a name does, as `statement.csv SPY`: money paid in and out is left aside.",
   "next_action": "NAME_ONE_MORE"
  },
  "analysis.too_many_beside": {

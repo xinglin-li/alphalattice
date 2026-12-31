@@ -98,6 +98,7 @@ def lead(
     held_list: FloatArray,
     *,
     annual_sessions: float = TRADING_SESSIONS_PER_YEAR,
+    together: int = TOGETHER,
 ) -> Lead:
     """The lead of a strategy's daily returns over its list's, both after costs, on the same days.
 
@@ -109,7 +110,7 @@ def lead(
     ahead = np.asarray(strategy, dtype=np.float64) - np.asarray(held_list, dtype=np.float64)
     if ahead.ndim != 1 or not ahead.size:
         raise ValueError("a lead is of sessions, one after another")
-    found = error_of(ahead)
+    found = error_of(ahead, together=together)
     return Lead(
         float(ahead.mean()) * annual_sessions,
         None if found is None else found * annual_sessions,

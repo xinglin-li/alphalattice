@@ -25,7 +25,8 @@
   "takes": [
     "SHARE",
     "INDEX",
-    "SECTOR"
+    "SECTOR",
+    "FILE"
   ],
   "input_schema": {
     "type": "object",
@@ -85,6 +86,10 @@
     }
   },
   "facts": {
+    "own_file": {
+      "type": "object",
+      "description": "Of a file of your own: the `column` read, what it was `read_as`, how far apart its rows stand (`a_row_is`), its days, each column `left_out` with why, and what is `not_in_it`."
+    },
     "settles": {
       "type": "string",
       "description": "The session whose close the range is for."

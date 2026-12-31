@@ -26,7 +26,7 @@ import shutil
 import sys
 import tempfile
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from datetime import date, datetime, time, timedelta
 from difflib import get_close_matches
 from itertools import chain
@@ -40,6 +40,12 @@ from alphalattice.foundation.data_layer import (
     source_tables,
     sql_known,
     sql_slips,
+)
+from alphalattice.foundation.data_layer.member_days import (
+    FILED,
+    MemberAsked,
+    line_of,
+    member_asked,
 )
 from alphalattice.foundation.data_layer.root import sql_path
 from alphalattice.foundation.data_layer.world_tables import (
@@ -114,6 +120,12 @@ _SEALED_VALUE_DAYS: Final = dict.fromkeys(
 _WITHOUT_SEALED_VALUES: Final = frozenset(
     {"company", "member", "agent_daily", "node_io", "search_size", "search_size_by_selection"}
 )
+_FILED_PRECISION: Final = 28
+_FILED_DECIMALS: Final = 8
+_AS_TRADED: Final = (
+    "filed_usd_per_share is as traded on filed_on. A split or a dividend between two days is not"
+    " taken out of it, so it gives no return by itself: `total_return` in `price` does."
+)
 
 
 def _literal_day(value: str) -> date | None:
@@ -125,6 +137,105 @@ def _literal_day(value: str) -> date | None:
         except ValueError:
             return None
     return None
+
+
+def filings_asked(statement: str) -> bool:
+    """Whether a statement asks for a past day of the list a fund's filings are held for, so that
+    they are laid before it is read; False of one that will be refused."""
+    import duckdb  # lazy: a question's own parse
+
+    with storage.memory() as con:
+        try:
+            tree = _tree(con, statement)
+            asked = _member_asked(tree, _on_the_surface(tree))
+        except (duckdb.Error, DataError):
+            return False
+    return asked is not None and asked.index == FILED and asked.left_since is None
+
+
+def _member_asked(tree: dict[str, Any], named: Iterable[str]) -> MemberAsked | None:
+    if "member" not in named:
+        return None
+    held = {name: of["columns"] for name, of in VIEWS.items()}
+    return member_asked([node for node, _ in _scoped(tree, frozenset())], named, held)
+
+
+@contextmanager
+def _member_scope(con: Any, asked: MemberAsked | None) -> Iterator[list[str] | None]:
+    """Lay the rows of the days asked over the `member` view for this statement alone, and give
+    what is said of them; None where the statement reads the store's own roster."""
+    if asked is None:
+        yield None
+        return
+    if asked.index == FILED and asked.left_since is None:
+        rows, notes = past_members.filed_members(con, asked)
+        notes = [*notes, *([_AS_TRADED] if rows and asked.by_share else ())]
+        laid = _pyarrow().Table.from_pylist(rows, schema=_member_schema())
+    else:
+        notes, laid = _roster_of(con, asked)
+    if laid is None:
+        yield notes
+        return
+    con.register("member", laid)
+    try:
+        yield notes
+    finally:
+        con.unregister("member")
+
+
+def _pyarrow() -> Any:
+    import pyarrow as pa  # lazy: the reading process holds the data extra
+
+    return pa
+
+
+def _member_schema() -> Any:
+    """Every registered column of `member`, those a past day's list has among them."""
+    pa = _pyarrow()
+    days = dict.fromkeys(("since", "until", "day", "filed_on", "public_on"), pa.date32())
+    numbers = dict.fromkeys(
+        ("filed_shares", "filed_value_usd", "filed_usd_per_share"),
+        pa.decimal128(_FILED_PRECISION, _FILED_DECIMALS),
+    )
+    kinds = days | numbers
+    columns = SURFACE["market"]["member"]["columns"]
+    return pa.schema([(one, kinds.get(one, pa.string())) for one in columns])
+
+
+def _roster_of(con: Any, asked: MemberAsked) -> tuple[list[str], Any]:
+    """A list a store has watched, on days since its first one, or who left it since a day."""
+    index, wanted = asked.index, asked.days or (asked.left_since or date.min,)
+    since = None
+    if _has_market(con):
+        (since,) = storage.first(
+            con.execute("SELECT min(since) FROM member WHERE list = ?", [index])
+        )
+    name = "S&P 500" if index == "SP500" else index
+    if since is None or wanted[0] < since:
+        known = (
+            f"This store first observed its roster on {since}."
+            if since is not None
+            else "This store holds no roster for it."
+        )
+        raise past_members.not_held(f"{name} history from {wanted[0]} is not held. {known}")
+    notes = [f"{name} is held from {since}; this answer uses observations in this store."]
+    if asked.left_since is not None:
+        return notes, None
+    if asked.span is not None or asked.basis != "observed":
+        raise past_members.not_held(
+            f"{name} is held from {since}; read its list on days, or who left since a day."
+        )
+    schema = _member_schema()
+    held = {one: f"m.{one}" for one in ("list", "symbol", "since", "until")}
+    held |= {"name": "c.name", "day": "asked.day", "basis": "'observed'"}
+    chosen = ", ".join(f"{held.get(one, 'NULL')} AS {one}" for one in schema.names)
+    laid = con.execute(
+        f"SELECT {chosen} FROM member m LEFT JOIN company c ON c.symbol = m.symbol,"
+        " (SELECT unnest(?::DATE[]) AS day) asked"
+        " WHERE m.list = ? AND m.since <= asked.day AND (m.until IS NULL OR m.until > asked.day)",
+        [[*asked.days], index],
+    ).to_arrow_table()
+    return notes, laid.cast(schema)
 
 
 def price_days(statement: str | None) -> tuple[date, date] | None:
@@ -215,23 +326,33 @@ def answer(
     when its answer holds a path of this machine."""
     import duckdb  # lazy: the reading process holds the data extra
 
-    named, tree = _admitted(con, statement)
+    named, tree, membership = _admitted(con, statement)
     try:
-        if count_all:
-            return _capped(con, statement, root, named, tree, rows, file, waits, preview)
-        result = con.execute(statement)
-        columns = [column[0] for column in result.description]
-        types = [str(column[1]) for column in result.description]
-        found = _preview(result, rows)
+        with _member_scope(con, membership) as member_notes:
+            if count_all:
+                return _capped(
+                    con, statement, root, named, tree, rows, file, waits, preview, member_notes
+                )
+            result = con.execute(statement)
+            columns = [column[0] for column in result.description]
+            types = [str(column[1]) for column in result.description]
+            found = _preview(result, rows)
+            notes = _statement_notes(con, columns, named, tree, waits, member_notes)
     except duckdb.Error as error:
         raise _refused(error, "experience.sql_refused", statement, named) from None
-    notes = _statement_notes(con, columns, named, tree, waits)
     return _preview_answer(root, columns, types, found[:rows], len(found) > rows, notes)
 
 
 def _statement_notes(
-    con: Any, columns: list[str], named: tuple[str, ...], tree: dict[str, Any], waits: str | None
+    con: Any,
+    columns: list[str],
+    named: tuple[str, ...],
+    tree: dict[str, Any],
+    waits: str | None,
+    member_notes: list[str] | None = None,
 ) -> list[str]:
+    if member_notes is not None:
+        return member_notes
     return [
         *([ONE_DAYS] if _gives_a_days_return(columns, tree, named) else ()),
         *_notes(con, tree, named, waits),
@@ -289,6 +410,7 @@ def _capped(
     file: Path | None,
     waits: str | None,
     preview: Callable[[dict[str, Any]], None] | None,
+    member_notes: list[str] | None = None,
 ) -> dict[str, Any]:
     """Read a single ordered stream, preserving its preview before counting or writing the tail."""
     import pyarrow as pa  # lazy: the reading process holds the data extra
@@ -296,7 +418,7 @@ def _capped(
     query = con.sql(statement)
     columns, kinds = query.columns, query.types
     types = list(map(str, kinds))
-    notes = _statement_notes(con, columns, named, tree, waits)
+    notes = _statement_notes(con, columns, named, tree, waits, member_notes)
     found: dict[str, Any] | None = None
     try:
         with query.to_arrow_reader(shown + 1) as batches:
@@ -458,22 +580,29 @@ def take_with_tree(
     waits: str | None,
     requested: str | None = None,
     exact: bool = False,
+    past_lists: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """What `take` says of the file it wrote, and the statement's parse tree. An `exact` Parquet
     file holds a sum of whole numbers as the decimal it is, and each column's type by its name."""
     import duckdb  # lazy: the reading process holds the data extra
 
-    named, tree = _admitted(con, statement)
+    named, tree, membership = _admitted(con, statement)
     if kept := [view for view in named if view in SURFACE["history"]]:
         raise DataError(
             f"`{kept[0]}` is a view of the history, which is asked and not taken: send this"
             " statement to `alphalattice data ask`",
             code="data_take.history_view",
         )
+    if membership is not None and membership.left_since is None and not past_lists:
+        line = line_of(membership.index, membership.days or membership.span or ())
+        raise DataError(
+            f"a table begins from a past day's list by its file: `{line}` writes it",
+            code="experience.sql_refused",
+        )
     form, read = _FORMS[parquet]
     path = sql_path(file)
     try:
-        with storage.transaction(con):
+        with _member_scope(con, membership) as member_notes, storage.transaction(con):
             con.execute(f"CREATE OR REPLACE TEMP VIEW taken AS {statement}").complete()
             table = con.sql("FROM taken")
             kinds = [*zip(table.columns, map(str, table.types), strict=True)]
@@ -502,13 +631,17 @@ def take_with_tree(
                         f" FROM {read.format(path=path)}"
                     )
                 )
+            if member_notes is not None and not rows:
+                raise DataError(
+                    " ".join(["it would hold no row.", *member_notes]), code="data_take.empty"
+                )
             missing = []
             if requested is not None:
                 (wanted,) = storage.first(
                     con.execute(f"SELECT list(DISTINCT symbol) FROM ({requested})")
                 )
                 missing = sorted(set(wanted or ()) - set(shown or ()))
-            lacks = _not_here(con, tree, named)
+            lacks = _not_here(con, tree, named) if member_notes is None else []
             if missing:
                 lacks.append(
                     f"No price stands here in these days for {len(missing)} of the companies"
@@ -524,7 +657,8 @@ def take_with_tree(
                 )
                 said = "".join(f". {one[:-1]}" for one in lacks)
                 raise DataError(detail + said, code="data_take.empty")
-            notes = _notes(con, tree, named, waits) + lacks
+            notes = _notes(con, tree, named, waits) if member_notes is None else member_notes
+            notes = [*notes, *lacks]
     except duckdb.IOException:
         free = shutil.disk_usage(file.parent).free if file.parent.is_dir() else 0
         raise DataError(
@@ -537,7 +671,7 @@ def take_with_tree(
     lines = _lines(tree, named)
     told = {
         "rows": rows,
-        "columns": {name: lines.get(name.lower()) for name in table.columns},
+        "columns": {name: lines.get(name.lower()) for name, _ in kinds},
         "first_day": first,
         "last_day": last,
         "notes": notes,
@@ -561,7 +695,13 @@ def table(
     split has a say in its rows through a floor on a price, the statement with that floor on the
     price as it was traded."""
     told, tree = take_with_tree(
-        con, statement=statement, file=file, parquet=True, waits=waits, exact=exact
+        con,
+        statement=statement,
+        file=file,
+        parquet=True,
+        waits=waits,
+        exact=exact,
+        past_lists=False,
     )
     if (size := file.stat().st_size) > at_most:
         raise DataError(
@@ -646,12 +786,16 @@ def _lines(tree: dict[str, Any], named: Iterable[str]) -> dict[str, str]:
     return lines
 
 
-def _admitted(con: Any, statement: str) -> tuple[tuple[str, ...], dict[str, Any]]:
-    """The views one SELECT names and its parse tree, once it may be run. Refused by name:
+def _admitted(
+    con: Any, statement: str
+) -> tuple[tuple[str, ...], dict[str, Any], MemberAsked | None]:
+    """The views one SELECT names, its parse tree and what it asks of past lists, once it may be
+    run. Refused by name:
     `experience.sql_invalid` unless it is one statement of at most `CHARACTERS` that DuckDB
     classifies SELECT; `experience.sql_unreadable` where its parser stops, with the place and the
     usual cause; `experience.sql_off_the_surface` when it reads past the views' surface
-    (`_on_the_surface`); `experience.no_market` when it asks for prices and none stand here."""
+    (`_on_the_surface`); `experience.no_market` when it asks for prices and none stand here; and
+    `experience.sql_refused` for a form a past day's list cannot be read from (`member_asked`)."""
     import duckdb  # lazy: the reading process holds the data extra
 
     if not isinstance(statement, str) or not 0 < len(statement.strip()) <= CHARACTERS:
@@ -673,32 +817,41 @@ def _admitted(con: Any, statement: str) -> tuple[tuple[str, ...], dict[str, Any]
         raise DataError(f"this is {kinds}; {change}", code="experience.sql_invalid")
     tree = _tree(con, statement)
     named = _on_the_surface(tree)
-    if not SURFACE["market"].keys().isdisjoint(named) and not _has_market(con):
+    membership = _member_asked(tree, named)
+    if (
+        membership is None
+        and not SURFACE["market"].keys().isdisjoint(named)
+        and not _has_market(con)
+    ):
         raise DataError(NO_MARKET, code="experience.no_market")
     factor_view.needed(named)
-    return named, tree
+    return named, tree, membership
 
 
 def as_meant(statement: str) -> tuple[str, list[str]]:
     """A statement with every view it names under another spelling written by its own name, and
-    what that view holds, said of each: a guess is taken where it can mean one thing alone."""
-    import duckdb  # lazy: a question's own parse
+    what that view holds, said of each: a guess is taken where it can mean one thing alone.
+    Asked only of one that the reader refused for a name it does not hold. Nothing is said of a
+    name that was left as it stands, so what comes back with a word is a changed statement."""
+    import duckdb  # lazy: a guessed name's own parse
 
     with storage.memory() as con:
         try:
             tree = _tree(con, statement)
         except duckdb.Error:
             return statement, []
-    meant = {
-        name: view
+    places = [
+        (int(place), node["table_name"], view, bool(node.get("alias")))
         for node, ctes in _scoped(tree, frozenset())
         if node["type"] == "BASE_TABLE" and not node.get("schema_name")
         if (name := node.get("table_name", "").lower()) not in {*VIEWS, *ctes, FACTOR}
         and (view := sql_slips.spelled(name, SURFACE["market"])) is not None
-    }
-    for name, view in meant.items():
-        statement = sql_slips.respelled(statement, name, view)
-    return statement, [
+        and view not in ctes  # there its own name is the statement's table
+        and (place := node.get("query_location")) is not None
+    ]
+    places = [one for one in places if sql_slips.respelled(statement, [one]) != statement]
+    meant = {name.lower(): view for _, name, view, _ in places}
+    return sql_slips.respelled(statement, places), [
         f"`{name}` was read as `{view}`. {VIEWS[view]['line']}" for name, view in meant.items()
     ]
 
@@ -866,9 +1019,9 @@ def _notes(con: Any, tree: dict[str, Any], named: Iterable[str], waits: str | No
     (since,) = storage.first(con.execute("SELECT min(since) FROM member"))
     return [
         *waiting,
-        f"The lists are known from {since}. For an earlier day this answer holds the companies in"
-        " them then, not that day's: the ones that had left are missing, which flatters whatever"
-        " buys what has fallen.",
+        "This store holds no observed roster."
+        if since is None
+        else f"The first observed list here is from {since}.",
     ]
 
 
@@ -921,10 +1074,13 @@ def words_named(statement: str, column: str) -> tuple[str, ...]:
         try:
             tree = _tree(con, statement)
             named = _on_the_surface(tree)
+            _member_asked(tree, named)
         except (duckdb.Error, DataError):
             return ()
     if SURFACE["market"].keys().isdisjoint(named):
         return ()
+    if column == "symbol" and set(named) == {"member"}:
+        return ()  # who is in a list is told by the list, and no price is brought for it
     return tuple(
         dict.fromkeys(
             value for node, _ in _scoped(tree, frozenset()) for value in _compared(node, column)

@@ -10,6 +10,7 @@
   "says": {
     "en": [
       "Did my strategy really do better than the S&P 500?",
+      "Here is my broker's statement, did I beat the market?",
       "Which swings more, Nvidia or Tesla?",
       "From 2024-04-01 through 2024-09-30, which gained more in its local currency, Vodafone in London or Verizon in New York? Does converting both returns to US dollars reverse the order?",
       "Between two funds, which returned more over the same period?",
@@ -18,6 +19,7 @@
     ],
     "zh": [
       "我的策略真的比标普 500 好吗？",
+      "这是我的对账单，扣掉入金和出金，我的收益率跑赢大盘了吗？",
       "英伟达和特斯拉，谁的波动更大？",
       "2024 年 4 月 1 日至 9 月 30 日，伦敦上市的沃达丰和纽约上市的威瑞森，按各自本币计算哪只涨得更多？都换算成美元后，收益排名是否改变？",
       "两只基金在同一段时间里，哪只收益更高？",
@@ -30,7 +32,8 @@
     "INDEX",
     "SECTOR",
     "STRATEGY",
-    "BOOK"
+    "BOOK",
+    "FILE"
   ],
   "input_schema": {
     "type": "object",
@@ -48,6 +51,10 @@
     "return": {
       "unit": "fraction",
       "meaning": "What a dollar put in came to over the last 252 sessions, or from the day named, its dividends put back in"
+    },
+    "return_a_year": {
+      "unit": "fraction",
+      "meaning": "Beside a file of your own: what a dollar came to a year, over all the days they share or from the day named; from 252 sessions"
     },
     "deepest_fall_since": {
       "unit": "fraction",
@@ -75,9 +82,13 @@
     }
   },
   "facts": {
+    "own_file": {
+      "type": "object",
+      "description": "Of a file of your own: the `column` read, what it was `read_as`, how far apart its rows stand (`a_row_is`), its days, each column `left_out` with why, and what is `not_in_it`."
+    },
     "verdict": {
       "type": "string",
-      "description": "`better` or `worse` than the first, `not told apart`, `cannot be told` where the one ahead is a strategy tested on today's companies, or `too short` under 504 sessions. Absent wherever either is a strategy file that was judged: the versions tried are not counted here, and its own judge gave its one verdict with them counted."
+      "description": "By the average day, not by what each came to: `better` or `worse` than the first, `not told apart`, `cannot be told` where the one ahead is a strategy tested on today's companies, or `too short` under 504 sessions. Absent wherever either is a strategy file that was judged: the versions tried are not counted here, and its own judge gave its one verdict with them counted."
     },
     "beside": {
       "type": "string",
@@ -91,8 +102,8 @@
   "listed": "Use to compare stocks, funds or indexes: which had the better return, and whether the difference is real.",
   "shelf": {
     "does": {
-      "en": "Compares returns and volatility over the same period, and tests whether the difference is significant.",
-      "zh": "在同一区间比较多个对象的收益与波动，并检验差异是否显著。"
+      "en": "Compares stocks, funds, strategies or your own account's statement over the same days, money paid in and out left aside, and tests whether the difference is significant.",
+      "zh": "在同一区间比较股票、基金、策略或自己的账户对账单（资金存取自动剔除），并检验差异是否显著。"
     },
     "unfit": {
       "en": "It does not say who will do better next. To test whether a pattern predicts returns, use Factor test.",
@@ -102,7 +113,7 @@
       {
         "id": "total-return",
         "of": [
-          "return"
+          "return", "return_a_year"
         ]
       },
       {

@@ -903,7 +903,7 @@
   "limit_removed": "The limit to remove.",
   "model_id": "An Alpha model, by the id its declaration names (`model list` lists them).",
   "model_lifecycle": "A component's model lifecycle: `LIGHT`, the default, or `FULL` by name.",
-  "names": "1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>` or `sector:<name>`.",
+  "names": "1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>`, `sector:<name>` or your own CSV or Parquet file: an account's `statement.csv`, money paid in and out left aside, or `prices.csv:close`.",
   "network_enabled": "true lets this workspace reach the network; false keeps it offline, by the person's own words alone.",
   "observed_through": "The last session the update observes, as YYYY-MM-DD.",
   "opening_asks": "true asks for a first use's opening questions to put to the person now; granted once.",

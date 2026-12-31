@@ -622,6 +622,8 @@ def test_an_entry_is_opened_by_its_name_and_advises_commands_that_exist() -> Non
         told = _told(f"open {name}", ("command", "study run"))
         assert told["found"][0]["knowledge"] == name
         assert len(json.dumps(told, ensure_ascii=False).encode()) <= _room(entry), name
+        if entry.enough:  # told in full, and the command behind it keeps its call
+            assert "example" in told["found"][1]["commands"][0], name
         assert {*entry.use} <= COMMANDS.keys(), name
         if entry.call is not None:  # a call of a command it advises, by fields that command has
             assert entry.call.command in entry.use, name
@@ -1220,15 +1222,25 @@ def test_a_few_words_that_hold_a_pages_name_open_it(asked: str, leads: str | Non
 @pytest.mark.parametrize("name", [*NEEDS], ids=str)
 def test_a_whole_question_is_told_what_it_needs_in_one_answer(name: str) -> None:
     """In either language every fact stands in the first thing told, with a call its command takes
-    as it is sent, in the room of a command asked for by its name; the command nearest to the
-    sentence keeps a line of its own behind it."""
+    as it is sent. The command nearest to the sentence keeps its call behind it, whichever it is
+    and whatever a page, a claim and two lessons beside it would take."""
     paged = search_docs.PageSearch(_Paged(1.0), (), (), judged=(name,))
-    for asked in ("is it any good", "\u8fd9\u4e2a\u600e\u4e48\u6837"):
-        told = _told(asked, ("command", "study run"), pages=paged, sent=_printed)
-        assert _printed(told) <= search_docs.SETTLES_BYTES
-        facts = needs_of()[name].facts
-        assert len(told["found"][0]["needs_to_know"]) == len(facts), asked
-        assert any("commands" in one for one in told["found"][1:]), "the command is only a name"
+    learned = [
+        {"experience": f"E{at}", "lesson": "x" * 300, "state": "unverified"} for at in (1, 2)
+    ]
+    facts, whole = (
+        needs_of()[name].facts,
+        [one for one in COMMANDS if search_docs.whole_of(one) == one],
+    )
+    beside = (("page", STEP), ("knowledge", "trap/hidden-bets"), ("command", "data ask"))
+    asked = ("is it any good", "\u8fd9\u4e2a\u600e\u4e48\u6837")
+    for at, near in enumerate(whole[[*NEEDS].index(name) :: 4]):
+        lead = ("command", near)
+        told = _told(asked[at % 2], lead, *beside, pages=paged, learned=learned, sent=_printed)
+        assert _printed(told) <= search_docs.SETTLES_BYTES, near
+        assert len(told["found"][0]["needs_to_know"]) == len(facts), near
+        first = next(one["commands"][0] for one in told["found"] if "commands" in one)
+        assert first["command"] == f"alphalattice {near}" and "example" in first, near
     for fact in facts:
         if fact.call is not None:
             assert not tool_lines.unknown_fields(fact.call.command, fact.call.fields), fact.know.en

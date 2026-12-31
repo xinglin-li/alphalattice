@@ -84,13 +84,20 @@ def answer(
     """
     sessions, found = SPANS[ahead], courses(names)
     trade = [
-        one.sessions[-1] for one in found if one.sessions[-1] == (one.market or one.sessions[-1])
+        one.sessions[-1]
+        for one in found
+        if one.kind != "FILE" and one.sessions[-1] == (one.market or one.sessions[-1])
     ]
     close = min(trade) if trade else max(one.sessions[-1] for one in found)
     # one whose first close comes after has no day before it to say a range from
-    lacks = [Lack(one.name, "range", _NEEDS, 0) for one in found if one.sessions[0] > close]
-    begins = [one for one in found if one.sessions[0] <= close]
-    own = [one.on(one.sessions[one.sessions <= close]) for one in begins]
+    # a person's file has a clock of its own, and is told from its own last day
+    late = [one for one in found if one.kind != "FILE" and one.sessions[0] > close]
+    lacks = [Lack(one.name, "range", _NEEDS, 0) for one in late]
+    begins = [one for one in found if one not in late]
+    own = [
+        one if one.kind == "FILE" else one.on(one.sessions[one.sessions <= close]) for one in begins
+    ]
+    ahead_of = further([one for one in found if one.kind != "FILE"], close)
     subjects: list[Subject] = []
     begun: dict[str, list[str]] = {}  # by last close, those the market has opened on since
     for one, whole in zip(own, begins, strict=True):
@@ -99,15 +106,16 @@ def answer(
         priced = whole.known()  # read once: one's own sessions are the first of these
         known = priced[: len(one.sessions)]
         figures, short = _foretold(one, sessions, known)
-        earlier = said_ranges(of)
+        kept = one.kind != "FILE"  # nothing of a person's file is written down
+        earlier = said_ranges(of) if kept else ()
         facts: dict[str, Any] = {"settles": settles.isoformat()}
         if "low" in figures:
             ends = figures["low"].value, figures["high"].value
             own_range = Forecast(of, one.name, day, settles, sessions, *ends, CHANCE, METHOD)
-            stands = keep(own_range)
-            if stands is None:
+            stands = keep(own_range) if kept else None
+            if stands is None and kept:
                 begun.setdefault(day.isoformat(), []).append(one.title)
-            else:  # what was said first is what it is held to, whatever the prices say now
+            elif stands is not None:  # what was said first is what it is held to
                 figures |= _priced(one, stands.low, stands.high, figures)
             facts["method"] = {"name": (stands or own_range).method, "how": say("method")}
             facts["kept"] = stands is not None
@@ -142,7 +150,7 @@ def answer(
             say("begun", title=reduce(lambda a, b: say("also", a=a, b=b), titles), day=day)
             for day, titles in begun.items()
         ]
-        + ([say("late", day=str(close), **late)] if (late := further(found, close)) else [])
+        + ([say("late", day=str(close), **ahead_of)] if ahead_of else [])
         + _deceives(own, subjects, say),
         following={
             f"a_{span}_ahead": {

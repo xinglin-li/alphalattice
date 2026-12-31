@@ -463,6 +463,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.a_share_figure_moves_by_a_split_alone": {
+      "description": "If a part of the company given away moved its earnings a share as a split does, or a split did not, each figure before that day would stand beside the prices in another count of shares.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.a_stopped_filing_search_goes_on": {
       "description": "If a stopped search began again, the SEC would be asked twice for what was read and a long question might never end.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -1146,6 +1152,13 @@
       "owner": "alphalattice.control.product_host.composition",
       "layer": "integration",
       "seconds": 5
+    },
+    "composition.a_dated_index_question_uses_its_filings": {
+      "description": "A new workspace can ask the two QQQ schedules around a date or the schedule public by that date, and an unavailable S&P 500 history is named.",
+      "lower_layer": "The Host must admit the verified shared source and the separate locked reading process must see it over its registered view.",
+      "owner": "alphalattice.control.product_host.composition",
+      "layer": "integration",
+      "seconds": 10
     },
     "composition.a_day_is_found_again_by_its_id": {
       "description": "If a day could not be opened from the list, or the record said another thing of it than Home, a person could not ask about it later.",
@@ -4162,6 +4175,12 @@
       "owner": "alphalattice.capabilities.domain_contracts",
       "layer": "contract",
       "seconds": 5
+    },
+    "domain_contracts.a_path_is_told_from_a_name": {
+      "description": "If a company's symbol were read as a path, or a path sent as its caller's folder alone knows it, a question would be answered of another thing or of nothing.",
+      "owner": "alphalattice.capabilities.domain_contracts",
+      "layer": "unit",
+      "seconds": 1
     },
     "domain_contracts.a_record_is_sealed_once": {
       "description": "If a record's validator encoded the payload its creator had just sealed, every sealed record would be encoded twice; a record read back still proves its digest.",
@@ -8406,6 +8425,13 @@
       "seconds": 20,
       "lower_layer": "An answer is written through the lake's one writer beside the Host's log, and an earlier release's tables come to both by the product's own move."
     },
+    "market_data_ops.every_payout_a_source_lists_stands": {
+      "description": "If a payout the source lists were dropped for standing near another, a fund's total return would be too low and nothing would say so.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "integration",
+      "lower_layer": "The payout is dropped inside the library that reads the source's own document, and comes back through the store's audit.",
+      "seconds": 10
+    },
     "market_data_ops.failures_record_once_and_review_by_the_last": {
       "description": "Failures written as one relation keep each distinct attempt once and review each listing by its last failure, as one write at a time does.",
       "owner": "alphalattice.foundation.market_data_ops",
@@ -8545,6 +8571,12 @@
       "owner": "alphalattice.foundation.market_data_ops",
       "layer": "integration",
       "seconds": 15
+    },
+    "market_data_ops.only_a_payout_told_twice_is_left_out": {
+      "description": "A payout is left out only where its payer pays by the quarter or less often and the list tells the one before it again; the record names it.",
+      "owner": "alphalattice.foundation.market_data_ops",
+      "layer": "unit",
+      "seconds": 1
     },
     "market_data_ops.only_a_restatement_waits_for_its_full_audit": {
       "description": "A rolling daily stores a late volume print and a new dividend at its implied factor without a further fetch, and reads the source again itself for a mismatched rescale or a dividend a library's repair changed.",
@@ -13578,6 +13610,12 @@
     },
     "tools.a_past_fall_is_told_with_todays_holdings": {
       "description": "If a past fall were told over other days than the index's, or a name not listed yet were counted, the person would read a loss their holdings never stood for.",
+      "owner": "alphalattice.tools",
+      "layer": "unit",
+      "seconds": 1
+    },
+    "tools.a_persons_file_stands_where_a_name_does": {
+      "description": "If a person's own file were taken for a company, read by the wrong column or unit, or refused with no word of its columns, the figures told of it would be another thing's.",
       "owner": "alphalattice.tools",
       "layer": "unit",
       "seconds": 1

@@ -70,6 +70,9 @@ yours to decide; what holds for strategy files:
 ## Where the rest stands
 
 `search_docs` opens each page by its name: judge-a-strategy-file, run-a-study, earlier-research,
-reflect-on-a-closed-question, the-five-minute-trial, and the [guide](../../../AGENTS.md)'s. In
+reflect-on-a-closed-question, the-five-minute-trial, open-the-workspace, the-first-use,
+review-the-positions-of-a-date, convene-the-committee, run-a-strategy-forward, stop-and-finish,
+read-an-answer, work-with-specialists, a-problem-no-graph-fits, on-claude-code, on-codex and
+what-the-person-decides. In
 [references](references/intents.md): intents, operating, goals, pipeline-issues, research-lead, specialist-handoff, evidence-analysis-handoff, cro-handoff,
 committee, outside-strategy, research-contract, research-delivery, native-visibility.

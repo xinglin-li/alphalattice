@@ -52,9 +52,10 @@ terminal and in the ChatGPT desktop app, not in the IDE extension.
 
 1. The plugin downloads AlphaLattice and Python through uv. Until that is done, an answer says how
    many MB have arrived; send the message again a little later.
-2. Your agent makes the workspace and reads the public data of the companies you named.
-3. It answers your question and gives you the link to the Workbench, the page in your browser that
-   shows research, positions and tasks.
+2. Your agent reads the public data of the companies you named and answers. A question leaves
+   nothing in your folder.
+3. The first strategy, model or portfolio you ask for makes a workspace there, in `workspaces`. The
+   Workbench, a page in your browser, shows its research, positions and tasks.
 
 Later sessions start from the copy on your computer. [Getting started](getting-started.md) goes on
 from here.
@@ -78,24 +79,23 @@ with Python 3.14. It asks nothing and needs no administrator. The first install 
 270 MB on Windows, 260 MB on a Mac and 360 MB on Linux. Then:
 
 1. Open a new terminal, make a new, empty folder and go into it.
-2. Start AlphaLattice there:
+2. Ask your first question. `RKLB` is Rocket Lab's symbol; put any other in its place:
+
+    ```text
+    alphalattice analyze look RKLB
+    ```
+
+    It reads the public prices of that name and leaves nothing in the folder. The answer is written
+    for programs: look for `sentence`, which says in words how the price has done.
+
+3. To see your research in the browser, start the Workbench:
 
     ```text
     alphalattice serve
     ```
 
     It makes two folders: `alphalattice-workspace` for your research and `alphalattice-data` for its
-    data. It opens the Workbench, the page in your browser that shows both. Leave this terminal open.
-
-3. Open a second terminal in the same folder and ask your first question. `RKLB` is Rocket Lab's
-   symbol; put any other in its place:
-
-    ```text
-    alphalattice analyze look RKLB
-    ```
-
-    It reads the public prices of that name. The answer is written for programs: look for `sentence`,
-    which says in words how the price has done.
+    data. Leave this terminal open while you use the page.
 
 **What your computer needs**
 
@@ -128,8 +128,8 @@ Your research stays on your computer until you delete it.
 5. To clear everything, delete the folders below as well. **The first one holds every workspace's
    backups,** so delete it last.
 
-**Backups, the model that reads filings, and the data of a workspace started without its own data
-folder**
+**Backups, the model that reads filings, what you asked before a folder had a workspace, and the data
+of a workspace started without its own data folder**
 
 ```text
 Windows          %LOCALAPPDATA%\AlphaLattice

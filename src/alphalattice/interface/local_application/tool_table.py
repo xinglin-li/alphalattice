@@ -209,8 +209,9 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
             "reads coverage and counts no look; sort groups by a signal; regress "
             "tests a signal (on) against a forward return (outcome) with controls "
             "(beside); test compares outcomes or a sort by regime. Positions lays "
-            "out shares held by day (of); curve sets an account's worth (of), or "
-            "the best of many, beside a fund."
+            "out shares held by day (of); curve sets an account (of), or the best "
+            "of many, beside cash (or its rate a year), a fund and a pool column, "
+            "as share, percent or worth."
         ),
     },
     "save_as": {
@@ -236,7 +237,11 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
     "pair": {
         "type": "array",
         "items": {"type": "string"},
-        "description": ("Exactly two names of stocks, funds or indices, in the order to fit them."),
+        "description": (
+            "Exactly two names of stocks, funds or indices, in the order to fit "
+            "them. A CSV or Parquet file of your own stands by its path: "
+            "`prices.csv`, or `prices.csv:close` for one column."
+        ),
     },
     "names": {
         "type": "array",
@@ -245,13 +250,13 @@ FIELDS: Final[dict[str, dict[str, Any]]] = {
         "maxItems": 5,
         "description": (
             "1-5 symbols, company names, `SPY`, `book` (your latest research "
-            "positions), `strategy:<name>` or `sector:<name>`. A name is read "
-            "once the SEC's file of companies is here. A company no index list "
-            "here holds is fetched from Yahoo as it is asked about, where the "
-            "workspace's network allows it. If Yahoo is temporarily unavailable, "
-            "Market History can answer for a complete recent US share price "
-            "window. The answer names its source and excludes dividends, index "
-            "comparisons and dollar volume."
+            "positions), `strategy:<name>`, `sector:<name>` or your own CSV or "
+            "Parquet file: an account's `statement.csv`, money paid in and out "
+            "left aside, or `prices.csv:close`. A name is read once the SEC's "
+            "file of companies is here. A company no index list here holds is "
+            "fetched from Yahoo where the workspace's network allows it. If Yahoo "
+            "is unavailable, Market History can answer for a recent window of US "
+            "prices alone, and the answer says so."
         ),
     },
     "since": {
@@ -670,10 +675,11 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             "meaning": (
                 "The answer in sentences, first of all: one for each `sort`, `test` "
                 "and `regress`, in their order, saying what came after and whether "
-                "luck alone brings it. Of a curve asked alone, the lead first: how "
-                "far its lead, and what it made above cash, stand from what luck "
-                "gives the best of so many versions, all fixed before any was tested. "
-                "That is no verdict."
+                "luck alone brings it. Of a curve asked alone, first real or luck, "
+                "with how often luck alone does as well and what a record can never "
+                "show; then what it made by itself with its error, and how its lead "
+                "over cash, over the fund and over its pool stands to luck, for "
+                "versions all fixed before any was tested. It is no judge's verdict."
             ),
         },
         {
@@ -775,26 +781,32 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
             + (
                 "`return` (fraction): What a dollar put in came to over the last 252 "
                 "sessions, or from the day named, its dividends put back in; "
-                "`deepest_fall_since` (fraction): Its deepest fall in those days, "
-                "from its high to its low; `volatility_annualized` (fraction): How "
-                "far its daily returns spread over the last 252 sessions, as a yearly "
-                "rate; `lead_a_year` (fraction): How much more its daily returns came "
-                "to than the first one's, on average over all the days they share, or "
-                "from the day named, as a yearly rate; from 252 sessions; "
-                "`lead_over_the_days` (fraction): The same for those days as they "
-                "are, where they are fewer; `lead_needed` (fraction): How large a "
-                "yearly lead these days would take to tell the two apart, either way; "
-                "`more_years` (years): How many more whole years would tell them "
-                "apart, at this lead and as they swing now; absent past 50. "
-                "`verdict`: `better` or `worse` than the first, `not told apart`, "
-                "`cannot be told` where the one ahead is a strategy tested on today's "
-                "companies, or `too short` under 504 sessions. Absent wherever either "
-                "is a strategy file that was judged: the versions tried are not "
-                "counted here, and its own judge gave its one verdict with them "
-                "counted. `beside`: The first name, which each of the others is "
-                "compared with. A share no index list here holds says so in "
-                "`in_a_list`, with the first day of its prices in `prices_from` and "
-                "whether they came for this very question in `fetched_now`."
+                "`return_a_year` (fraction): Beside a file of your own: what a dollar "
+                "came to a year, over all the days they share or from the day named; "
+                "from 252 sessions; `deepest_fall_since` (fraction): Its deepest fall "
+                "in those days, from its high to its low; `volatility_annualized` "
+                "(fraction): How far its daily returns spread over the last 252 "
+                "sessions, as a yearly rate; `lead_a_year` (fraction): How much more "
+                "its daily returns came to than the first one's, on average over all "
+                "the days they share, or from the day named, as a yearly rate; from "
+                "252 sessions; `lead_over_the_days` (fraction): The same for those "
+                "days as they are, where they are fewer; `lead_needed` (fraction): "
+                "How large a yearly lead these days would take to tell the two apart, "
+                "either way; `more_years` (years): How many more whole years would "
+                "tell them apart, at this lead and as they swing now; absent past 50. "
+                "`own_file`: Of a file of your own: the `column` read, what it was "
+                "`read_as`, how far apart its rows stand (`a_row_is`), its days, each "
+                "column `left_out` with why, and what is `not_in_it`. `verdict`: By "
+                "the average day, not by what each came to: `better` or `worse` than "
+                "the first, `not told apart`, `cannot be told` where the one ahead is "
+                "a strategy tested on today's companies, or `too short` under 504 "
+                "sessions. Absent wherever either is a strategy file that was judged: "
+                "the versions tried are not counted here, and its own judge gave its "
+                "one verdict with them counted. `beside`: The first name, which each "
+                "of the others is compared with. A share no index list here holds "
+                "says so in `in_a_list`, with the first day of its prices in "
+                "`prices_from` and whether they came for this very question in "
+                "`fetched_now`."
             ),
         },
         _FORM["lacks"],
@@ -828,16 +840,19 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "as likely more as less; of a share and SPY; `traded_low` (usd): The "
                 "money traded a day it stays above in 9 of 10 cases; `traded_high` "
                 "(usd): The money traded a day it stays below in 9 of 10 cases. "
-                "`settles`: The session whose close the range is for. `method`: How "
-                "the range was worked out: its `name`, and `how` in a sentence. "
-                "`kept`: Whether this range stands in the record, to be marked when "
-                "its day has come. `said_before`: The last five ranges said here of "
-                "it, of any span: the day each was `said`, the day it `settles`, its "
-                "`low` and `high`, what `came`, and whether it `held`; `state` is "
-                "`SETTLED`, `OPEN`, or `NOT_SETTLED` where it had no close within "
-                "five sessions of that day. A share no index list here holds says so "
-                "in `in_a_list`, with the first day of its prices in `prices_from` "
-                "and whether they came for this very question in `fetched_now`."
+                "`own_file`: Of a file of your own: the `column` read, what it was "
+                "`read_as`, how far apart its rows stand (`a_row_is`), its days, each "
+                "column `left_out` with why, and what is `not_in_it`. `settles`: The "
+                "session whose close the range is for. `method`: How the range was "
+                "worked out: its `name`, and `how` in a sentence. `kept`: Whether "
+                "this range stands in the record, to be marked when its day has come. "
+                "`said_before`: The last five ranges said here of it, of any span: "
+                "the day each was `said`, the day it `settles`, its `low` and `high`, "
+                "what `came`, and whether it `held`; `state` is `SETTLED`, `OPEN`, or "
+                "`NOT_SETTLED` where it had no close within five sessions of that "
+                "day. A share no index list here holds says so in `in_a_list`, with "
+                "the first day of its prices in `prices_from` and whether they came "
+                "for this very question in `fetched_now`."
             ),
         },
         _FORM["lacks"],
@@ -867,17 +882,20 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "fitted gap.; `adf_p_value` (fraction): The Augmented Dickey-Fuller "
                 "p-value.; `kpss_statistic` (ratio): KPSS level-stationarity "
                 "statistic on the fitted gap.; `kpss_p_value` (fraction): The KPSS "
-                "p-value, bounded by its reference table.. `verdict`: The three "
-                "tests' joint answer over the first half. `ratio_broke`: Whether a "
-                "gap that had been returning widened and failed to reach the fitted "
-                "center in the later check. `common_days`: Common sessions with "
-                "usable prices. `omitted_days`: Sessions missing one or both usable "
-                "prices in the shared span. `pairs_looked_at`: Pair questions counted "
-                "under the current goal. `half_time`: Fitted sessions to halve the "
-                "gap with its 95% range. A null upper bound means the interval has no "
-                "finite upper end. A share no index list here holds says so in "
-                "`in_a_list`, with the first day of its prices in `prices_from` and "
-                "whether they came for this very question in `fetched_now`."
+                "p-value, bounded by its reference table.. `own_file`: Of a file of "
+                "your own: the `column` read, what it was `read_as`, how far apart "
+                "its rows stand (`a_row_is`), its days, each column `left_out` with "
+                "why, and what is `not_in_it`. `verdict`: The three tests' joint "
+                "answer over the first half. `ratio_broke`: Whether a gap that had "
+                "been returning widened and failed to reach the fitted center in the "
+                "later check. `common_days`: Common sessions with usable prices. "
+                "`omitted_days`: Sessions missing one or both usable prices in the "
+                "shared span. `pairs_looked_at`: Pair questions counted under the "
+                "current goal. `half_time`: Fitted sessions to halve the gap with its "
+                "95% range. A null upper bound means the interval has no finite upper "
+                "end. A share no index list here holds says so in `in_a_list`, with "
+                "the first day of its prices in `prices_from` and whether they came "
+                "for this very question in `fetched_now`."
             ),
         },
         _FORM["lacks"],
@@ -931,27 +949,30 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "Recent annualized volatility divided by the earlier median; "
                 "`volatility_21_sessions_percentile` (fraction): Recent volatility's "
                 "midrank where at least five earlier blocks lie on each side. "
-                "`sector`: A share's Sector. `filings`: Its last three filings held "
-                "here, each with its `form`, the day it was `public`, the end of its "
-                "`period` and its `title`. `in_the_book`: Its observed `weight` and "
-                "`rank` by weight in the running strategy's book, and `of` how many "
-                "positions. `largest`: The book's largest holding. `positions_for`: "
-                "The session the book's positions are for. `positions_strategy`: The "
-                "strategy whose delivered positions are being described. "
-                "`positions_in_use`: Whether that strategy was at work when the "
-                "holdings were requested. `other_running_strategies`: The other "
-                "strategies running alongside the one whose holdings are shown. "
-                "`strategies_at_work`: Each of several at work: its day, `holdings` "
-                "and what it `waits` for. `stopped_on`: The recorded day the strategy "
-                "stopped. `position_basis`: The delivery's basis: a conditional "
-                "estimate for the next entry or an observed research entry. "
-                "`volatility_history`: Complete and omitted earlier 21-session "
-                "windows, with counts above and below the recent one when available. "
-                "`market_quote`: One local daily quote with its market, day, UTC "
-                "exchange close or midnight boundary, currency, quote unit and scale, "
-                "and price basis. A share no index list here holds says so in "
-                "`in_a_list`, with the first day of its prices in `prices_from` and "
-                "whether they came for this very question in `fetched_now`."
+                "`own_file`: Of a file of your own: the `column` read, what it was "
+                "`read_as`, how far apart its rows stand (`a_row_is`), its days, each "
+                "column `left_out` with why, and what is `not_in_it`. `sector`: A "
+                "share's Sector. `filings`: Its last three filings held here, each "
+                "with its `form`, the day it was `public`, the end of its `period` "
+                "and its `title`. `in_the_book`: Its observed `weight` and `rank` by "
+                "weight in the running strategy's book, and `of` how many positions. "
+                "`largest`: The book's largest holding. `positions_for`: The session "
+                "the book's positions are for. `positions_strategy`: The strategy "
+                "whose delivered positions are being described. `positions_in_use`: "
+                "Whether that strategy was at work when the holdings were requested. "
+                "`other_running_strategies`: The other strategies running alongside "
+                "the one whose holdings are shown. `strategies_at_work`: Each of "
+                "several at work: its day, `holdings` and what it `waits` for. "
+                "`stopped_on`: The recorded day the strategy stopped. "
+                "`position_basis`: The delivery's basis: a conditional estimate for "
+                "the next entry or an observed research entry. `volatility_history`: "
+                "Complete and omitted earlier 21-session windows, with counts above "
+                "and below the recent one when available. `market_quote`: One local "
+                "daily quote with its market, day, UTC exchange close or midnight "
+                "boundary, currency, quote unit and scale, and price basis. A share "
+                "no index list here holds says so in `in_a_list`, with the first day "
+                "of its prices in `prices_from` and whether they came for this very "
+                "question in `fetched_now`."
             ),
         },
         _FORM["lacks"],
@@ -981,11 +1002,14 @@ ANSWERS: Final[dict[str, list[dict[str, Any]]]] = {
                 "far the second is from the first; `on_its_worst_days` (fraction): "
                 "Its mean return on SPY's worst twentieth of days, `count` being how "
                 "many; `its_worst_days` (fraction): SPY's own mean return on those "
-                "days. `companies`: How many companies a Sector is the mean of. "
-                "`without`: The company left out of its own Sector. A share no index "
-                "list here holds says so in `in_a_list`, with the first day of its "
-                "prices in `prices_from` and whether they came for this very question "
-                "in `fetched_now`."
+                "days. `own_file`: Of a file of your own: the `column` read, what it "
+                "was `read_as`, how far apart its rows stand (`a_row_is`), its days, "
+                "each column `left_out` with why, and what is `not_in_it`. "
+                "`companies`: How many companies a Sector is the mean of. `without`: "
+                "The company left out of its own Sector. A share no index list here "
+                "holds says so in `in_a_list`, with the first day of its prices in "
+                "`prices_from` and whether they came for this very question in "
+                "`fetched_now`."
             ),
         },
         _FORM["lacks"],
@@ -1056,6 +1080,7 @@ LISTED: Final[dict[str, str]] = {
 FIGURES: Final[dict[str, dict[str, str]]] = {
     "ANALYZE_COMPARE": {
         "return": "fraction",
+        "return_a_year": "fraction",
         "deepest_fall_since": "fraction",
         "volatility_annualized": "fraction",
         "lead_a_year": "fraction",
@@ -1130,10 +1155,10 @@ FIGURES: Final[dict[str, dict[str, str]]] = {
 }
 """Each number a question gives, by its operation, with the unit it is in."""
 TAKES: Final[dict[str, tuple[str, ...]]] = {
-    "ANALYZE_COMPARE": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
-    "ANALYZE_FORETELL": ("SHARE", "INDEX", "SECTOR"),
-    "ANALYZE_GAP": ("SHARE", "INDEX"),
-    "ANALYZE_LOOK": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
-    "ANALYZE_RELATE": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK"),
+    "ANALYZE_COMPARE": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK", "FILE"),
+    "ANALYZE_FORETELL": ("SHARE", "INDEX", "SECTOR", "FILE"),
+    "ANALYZE_GAP": ("SHARE", "INDEX", "FILE"),
+    "ANALYZE_LOOK": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK", "FILE"),
+    "ANALYZE_RELATE": ("SHARE", "INDEX", "SECTOR", "STRATEGY", "BOOK", "FILE"),
 }
 """The kinds of thing each question can be asked about."""

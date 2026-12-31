@@ -11,14 +11,15 @@ Did JPMorgan really do better than Bank of America?
 
 It is too early to say. JPMorgan led over one year and over ten, but the ten-year gap may still be chance.
 
-> 2025-12-23 to 2026-12-24, 252 sessions: JPMorgan Chase returned -2.6%; Bank of America returned -13.3%. Over all 2514 sessions they share, from 2016-12-22: Bank of America was behind JPMorgan Chase by 4.8 points a year, margin in points: ±4.2: not told apart from luck; at this lead it would take 20 years more to tell.
+> 2025-12-29 to 2026-12-30, 252 sessions, dividends included: JPMorgan Chase returned -3.0%; Bank of America returned -13.7%. Over all 2512 sessions they share, from 2016-12-30: JPMorgan Chase returned +363.5%; Bank of America returned +165.0%; Bank of America's average day was behind JPMorgan Chase's by 4.8 points a year, one standard error is 4.2: not told apart from luck; at this lead it would take 21 years more to tell.
 
 The answer covers two periods:
 
 | Period | Result | What it tells you |
 | --- | --- | --- |
-| Last 252 trading days | JPMorgan -2.6%, Bank of America -13.3% | Which one returned more this year |
-| All 2,514 trading days | 4.8 points a year apart | It takes 8.3 points to rule out chance |
+| Last 252 trading days | JPMorgan -3.0%, Bank of America -13.7% | Which one returned more this year |
+| All 2,512 trading days | JPMorgan +363.5%, Bank of America +165.0% | Which one returned more over the whole time |
+| The average day of those | 4.8 points a year apart | It takes 8.3 points to rule out chance |
 
 The 8.3 points are about twice the margin of 4.2, which is the standard error. A smaller gap may still be chance.
 
@@ -45,6 +46,20 @@ Name both dates to compare returns and test the difference over that period. Wit
 | Which one moves more | Which swings more, Nvidia or Tesla? |
 
 You can compare two to five at once. The more you compare, the larger a lead each one needs.
+
+## Your own account {#account}
+
+```text
+Here is my broker's statement, statement.csv. Did I beat the market?
+```
+
+Since 0.3.5, a CSV or Parquet file can stand where a name does. It needs a column of dates and one of what the account was worth. Your agent asks for `statement.csv` beside `SPY`.
+
+- **Money paid in and out is left aside**, so a deposit is no gain. It is read from its own column, or from lines such as `deposit` with an amount. The answer says how much came and went, on how many days, and what the account gained in money.
+- **A payment that cannot be placed is refused**, with its day: one the account's worth does not bear out, or one on a day with no worth given.
+- **What the file is silent of is said**: holdings, fees and dividends. A fee billed from elsewhere is not in the figures.
+
+If the file tells of no payments, they cannot be left aside. The answer says so, and names the days on which the worth leaps.
 
 ## Two shares in different markets {#markets}
 

@@ -3,20 +3,23 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.past_members import SHARED_NASDAQ_FILINGS
 from alphalattice.foundation.data_layer.project import lineage
 from alphalattice.foundation.market_data_ops.sources.filings import (
     FILING_LIST_FUNDS,
+    NASDAQ_100_LIST,
     FilingMember,
     FundFiling,
     filing_membership_clock,
     read_fund_filing_csv,
+    shipped_fund_filings,
 )
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.world import (
@@ -79,9 +82,28 @@ class FilingLists:
         return workspace_id
 
 
-def _filing_list_name(workspace_id: str, list_name: str) -> str:
+def admit_shipped_membership(asked: Callable[[], bool]) -> None:
+    """Publish the checked source's shipped filings to the shared log, the first time something
+    is `asked` of them; what asks is looked at only while they do not stand there."""
+    port = history.store()
+    if port is None or history.version("universe", SHARED_NASDAQ_FILINGS) is not None:
+        return
+    if not asked():
+        return
+    with port.admitting(), port.log.unit():
+        if history.version("universe", SHARED_NASDAQ_FILINGS) is not None:
+            return
+        for filing in shipped_fund_filings(NASDAQ_100_LIST):
+            admit_fund_filing(None, NASDAQ_100_LIST, filing)
+
+
+def _filing_list_name(workspace_id: str | None, list_name: str) -> str:
     if list_name not in FILING_LIST_FUNDS:
         raise ValueError(f"Unknown fund filing list {list_name!r}.")
+    if workspace_id is None:
+        if list_name != NASDAQ_100_LIST:
+            raise ValueError(f"{list_name} has no shared filing source.")
+        return SHARED_NASDAQ_FILINGS
     return universe_name(workspace_id, f"filings/{list_name}")
 
 
@@ -120,7 +142,7 @@ def _read_filing_revision(spec: dict[str, Any]) -> FundFiling:
     )
 
 
-def admit_fund_filing(workspace_id: str, list_name: str, filing: FundFiling) -> str:
+def admit_fund_filing(workspace_id: str | None, list_name: str, filing: FundFiling) -> str:
     """Admit the checked filing on the open Host's writer, as the list's next revision.
 
     The filing and every position it holds are one record of the Host's log, so an admission

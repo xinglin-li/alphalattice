@@ -133,11 +133,12 @@
   },
   "analyze compare": {
    "line": {
-    "en": "Says what one stock, fund or strategy came to, or which of several did better over the same days and whether the difference is real or could be chance.",
-    "zh": "查看一只股票、基金或策略的收益，或比较几只在相同日期的表现，并判断差异是否显著。"
+    "en": "Says how one stock, fund, strategy or your own account did, or which of several did better over the same days and whether the difference is real or could be chance. An account's statement stands as a file, `statement.csv SPY`: deposits and withdrawals are left aside, which is its time-weighted return.",
+    "zh": "查看一只股票、基金、策略或自己账户的收益，或比较几只在相同日期的表现，并判断差异是否显著。账户对账单直接写文件名，例如 `statement.csv SPY`，其中的入金和出金会自动剔除，得到时间加权收益率。"
    },
    "en": [
     "Did my strategy really do better than the S&P 500?",
+    "Here is my broker's statement, did I beat the market?",
     "Which swings more, Nvidia or Tesla?",
     "From 2024-04-01 through 2024-09-30, which gained more in its local currency, Vodafone in London or Verizon in New York? Does converting both returns to US dollars reverse the order?",
     "Between two funds, which returned more over the same period?",
@@ -146,6 +147,7 @@
    ],
    "zh": [
     "我的策略真的比标普 500 好吗？",
+    "这是我的对账单，扣掉入金和出金，我的收益率跑赢大盘了吗？",
     "英伟达和特斯拉，谁的波动更大？",
     "2024 年 4 月 1 日至 9 月 30 日，伦敦上市的沃达丰和纽约上市的威瑞森，按各自本币计算哪只涨得更多？都换算成美元后，收益排名是否改变？",
     "两只基金在同一段时间里，哪只收益更高？",
@@ -156,6 +158,7 @@
     "compare the returns of two or more stocks, funds or an index since a date and test whether the difference is real",
     "total return, volatility and maximum drawdown of several stocks since a date, dividends reinvested",
     "did A outperform B",
+    "an account's or broker's statement with deposits and withdrawals: its time-weighted return beside the S&P 500",
     "which of two stocks gained more over a past date range or ending on a date"
    ],
    "example": {
@@ -289,15 +292,21 @@
    },
    "en": [
     "If I had put $10,000 in Microsoft three months ago, what is it worth?",
+    "Here is my account's statement: how has it done, with my deposits left out?",
     "Is Nvidia more volatile than usual?",
     "What would $25,000 put in the Utilities sector at the close on 2024-04-01 have been worth at the close on 2024-09-30?",
-    "Is a day like today's rare for this share?"
+    "Is a day like today's rare for this share?",
+    "Show gold and crude oil side by side.",
+    "How much has my own portfolio made this year?"
    ],
    "zh": [
     "三个月前买一万美元微软，现在值多少？",
+    "这是我的账户对账单，扣除存款后收益怎么样？",
     "英伟达最近的波动比平时大吗？",
     "若于 2024 年 4 月 1 日收盘时在公用事业行业组合投入 25,000 美元，至 9 月 30 日收盘的价值是多少，其间最大回撤是多少？",
-    "今天的涨幅对它来说罕见吗？"
+    "今天的涨幅对它来说罕见吗？",
+    "把黄金和原油放在一起看看走势。",
+    "我自己的组合今年赚了多少？"
    ],
    "tasks": [
     "one stock's total return, volatility and maximum drawdown this year or since a date",
@@ -405,14 +414,16 @@
     "Which stocks fell out of this comparison, and which industry fills the highest score group?",
     "Which of these five banks tends to move first?",
     "Do the shares my own list rates highest earn more afterwards?",
-    "My spreadsheet scores stocks: do high scores pay later?"
+    "My spreadsheet scores stocks: do high scores pay later?",
+    "Which shares dropped the most in one month, and how did they do in the month after?"
    ],
    "zh": [
     "做一个因子：现价高出两年内最低收盘价多少，得分高的股票后来收益更高吗？",
     "比较时哪些股票缺失了？得分最高的一组主要来自哪个行业？",
     "这五家银行里，哪一家的走势通常领先？",
     "我自己打的分，分数高的股票之后收益更高吗？",
-    "我的表格给股票打了分，高分的后来涨得多吗？"
+    "我的表格给股票打了分，高分的后来涨得多吗？",
+    "一个月里跌得最多的股票，接下来一个月表现如何？"
    ],
    "tasks": [
     "rank or group every company of the list by a computed column and measure what happened over the following days or months",
@@ -989,14 +1000,16 @@
     "List the companies that fell more than ten percent last week.",
     "What were each stock's closing price and factor value on a given day?",
     "What revenue did the company report that year, and on which day did it become public?",
-    "When was this figure first known?"
+    "When was this figure first known?",
+    "When did the market learn about a company's earnings, on what date?"
    ],
    "zh": [
     "今年哪个行业表现最好？",
     "上周跌了百分之十以上的有哪些公司？",
     "每只股票某一天的收盘价和因子值是多少？",
     "公司当年公布的营收是多少，哪一天公开的？",
-    "这个数字最早哪天能看到？"
+    "这个数字最早哪天能看到？",
+    "市场是哪天知道这份业绩的？"
    ],
    "tasks": [
     "query prices, companies, industries, index lists or company figures with one SQL SELECT",
@@ -2097,7 +2110,11 @@
     "Have we tested this idea already?",
     "Have we done this before, and what came of it?",
     "Why was this idea given up before?",
-    "We dropped this last time: what was the reason?"
+    "We dropped this last time: what was the reason?",
+    "What did we find out about this last year?",
+    "We already looked at this once, how did it turn out?",
+    "Why was this work shelved?",
+    "Go through our old notes: has anybody here worked on this?"
    ],
    "zh": [
     "帮我找找和这个问题最相关的过往经验。",
@@ -2107,7 +2124,11 @@
     "这个做法之前研究过吗？",
     "以前做过这个吗，结果怎么样？",
     "当初为什么没有采用这个做法？",
-    "上次放弃这个，原因是什么？"
+    "上次放弃这个，原因是什么？",
+    "翻一下以前的记录，这个想法做过没有？",
+    "去年研究过的那个方向，后来怎么不做了？",
+    "这件事当时为什么搁置了？",
+    "我们早就看过这个了吧，结论是什么？"
    ],
    "tasks": [
     "search earlier research, lessons and conclusions by a question",
@@ -3571,12 +3592,14 @@
    "en": [
     "Drop that study, I don't want to build on it.",
     "Keep that result, it is what I was after.",
-    "Do that test again, but leave out the small companies."
+    "Do that test again, but leave out the small companies.",
+    "Drop this study, it trades too much."
    ],
    "zh": [
     "那项研究弃用吧，以后别拿它做依据。",
     "这个结果我采纳了。",
-    "这个检验重做一次，把小公司去掉。"
+    "这个检验重做一次，把小公司去掉。",
+    "这项研究不采用，换手太高。"
    ],
    "tasks": [
     "mark a finished research as adopted, to be redone or dropped, as the person said"
@@ -4401,14 +4424,16 @@
     "Is my short-selling rule for a single share any good?",
     "Does this strategy file run without errors? Check it.",
     "Could the returns of this backtest be luck?",
-    "Here are the daily returns in a table: skill or chance?"
+    "Here are the daily returns in a table: skill or chance?",
+    "I fear that the gain comes from a few good days alone."
    ],
    "zh": [
     "这个回测是不是运气？自己写的回测赚了钱，或从几十个版本里留下最好的，可信吗？",
     "单只股票做多做空的规则，帮我检验一下。",
     "策略文件能跑通吗？帮我检查一遍。",
     "这份回测是不是只靠运气？",
-    "用每日收益的表格，看看这个策略是不是碰运气。"
+    "用每日收益的表格，看看这个策略是不是碰运气。",
+    "我担心收益只来自少数几天。"
    ],
    "tasks": [
     "test whether a backtest of your own in Python or pandas is significant or luck, from a CSV of daily returns or equity",
@@ -4428,8 +4453,8 @@
    },
    "reference": {
     "when": {
-     "en": "Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many versions, all fixed before any was tested, they are past what luck gives the best. That is no verdict. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.",
-     "zh": "检查策略文件能否加载，并在受限环境的小样本上运行；也可给出自己回测所得 CSV 的完整路径，其中须有日期，以及每日收益率或账户净值，返回结果分别给出其相对 SPY 的超额收益和高出现金的收益，附误差，并说明最多相当于多少个版本中最好的一个仅凭随机波动所能达到的水平；这一比较只适用于检验之前就已全部确定的版本，不是检验结论。CSV 每列为一个版本时，检验选定的或其中最好的一个，并给出同样多的版本仅凭随机波动能达到的水平。策略文件检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。"
+     "en": "Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many versions, all fixed before any was tested, they are past what luck gives the best. That is no verdict. What an account was worth is not judged where money was paid in or taken out: give its return by day. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.",
+     "zh": "检查策略文件能否加载，并在受限环境的小样本上运行；也可给出自己回测所得 CSV 的完整路径，其中须有日期，以及每日收益率或账户净值，返回结果分别给出其相对 SPY 的超额收益和高出现金的收益，附误差，并说明最多相当于多少个版本中最好的一个仅凭随机波动所能达到的水平；这一比较只适用于检验之前就已全部确定的版本，不是检验结论。账户有过资金存入或取出时，不按净值判断，请改为提供每日收益率。CSV 每列为一个版本时，检验选定的或其中最好的一个，并给出同样多的版本仅凭随机波动能达到的水平。策略文件检查通过后，tried_before 列出工作区内同一名单的历史试验，包括目标下的试验和独立试验。失败和表现更差的试验排在前面，各组按登记时间从新到旧排列。每条包含标签、改动、结果和原先给出的概率。omitted 统计因五条或 1,200 字符上限而省略的试验。"
     },
     "instead": {
      "en": "Use strategy judge to submit a checked file for evaluation.",
@@ -4566,12 +4591,15 @@
    "en": [
     "Run my strategy over the past and show me its scorecard.",
     "Would this idea have beaten just holding the whole list?",
-    "Judge my model file over the past."
+    "Judge my model file over the past.",
+    "What is left of the strategy's return after trading costs?",
+    "It buys and sells a lot every week; does it still earn after costs?"
    ],
    "zh": [
     "拿过去的数据把我的策略跑一遍，给我看成绩单。",
     "这个想法放到历史上，能跑赢整个名单吗？",
-    "拿历史检验一下我的模型文件。"
+    "拿历史检验一下我的模型文件。",
+    "扣掉交易成本后，这个策略还剩多少收益？"
    ],
    "tasks": [
     "test or backtest a strategy file over the past, with costs, against its list or benchmark",
@@ -7619,6 +7647,79 @@
     "用户想试用，但这个文件夹还没有安装 AlphaLattice",
     "先安装，再让用户打开新会话开始试用"
    ]
+  },
+  "agents/what-the-person-decides#how-to-ask-and-what-a-yes-covers": {
+   "en": [
+    "how do I ask the person for a yes, and what does it cover?",
+    "send the person's own words with --person-said and --asked",
+    "nobody answered my question, may I go on?",
+    "does one yes hold for the next request"
+   ],
+   "zh": [
+    "怎样征得用户同意，一次同意管多大范围？",
+    "用 --person-said 和 --asked 转达用户原话",
+    "没人回答我的问题，能继续吗？",
+    "一次同意下次还算数吗"
+   ]
+  },
+  "agents/what-the-person-decides#the-decisions-one-by-one": {
+   "en": [
+    "which decisions are the person's and not mine?",
+    "may I turn the network on by myself",
+    "may I delete stored data without asking",
+    "who decides on downloading a retrieval model"
+   ],
+   "zh": [
+    "没有用户同意，我能启动或停止策略吗？",
+    "哪些事必须由用户决定，我不能代办？",
+    "我可以自己打开联网吗",
+    "不问用户能删除存储的数据吗",
+    "下载检索模型由谁决定"
+   ]
+  },
+  "agents/what-the-person-decides#before-a-strategy-starts": {
+   "en": [
+    "may I start a strategy for the person",
+    "may I put a strategy to work without their yes",
+    "what do I tell the person before a strategy is activated?",
+    "introduce the strategy once and ask in one line"
+   ],
+   "zh": [
+    "启用策略之前要先向用户说明什么？",
+    "先介绍一次策略，再用一句话征求同意"
+   ]
+  },
+  "agents/what-the-person-decides#what-the-first-use-delegates": {
+   "en": [
+    "what may I do without asking while the first use is open?",
+    "when does the first use's delegation end"
+   ],
+   "zh": [
+    "首次使用期间，哪些事不用再问用户？",
+    "首次使用的授权什么时候结束"
+   ]
+  },
+  "agents/what-the-person-decides#what-always-holds": {
+   "en": [
+    "what must I never do in this project?",
+    "may I edit a stored record so that a check passes",
+    "may I start a second Host or a second writer"
+   ],
+   "zh": [
+    "在这个项目里绝对不能做什么？",
+    "能不能改存储的记录让检查通过",
+    "可以再启动一个 Host 或第二个写入进程吗"
+   ]
+  },
+  "agents/what-the-person-decides#what-to-tell-the-person": {
+   "en": [
+    "which link do I give the person, and what do I say of a strategy's return?",
+    "may I state a return for a strategy file that is not judged"
+   ],
+   "zh": [
+    "要把哪个链接给用户，策略收益该怎么说？",
+    "策略文件还没检验，能报收益吗"
+   ]
   }
  },
  "guide": [
@@ -8069,9 +8170,9 @@
      "note": "One to five names: a company by its symbol, or by its name once the SEC's file of companies is here, `SPY`, `book` (the strategy at work), `strategy:<name>` (a judged file by its name, or one that comes with AlphaLattice) or `sector:<name>`. Add `--since <day>` and `--amount <dollars>`. With no day it counts the last 252 sessions, and `return_this_year` the year so far. The last 21 sessions' volatility is compared with earlier complete, non-overlapping windows. It answers in seconds, needs no goal and changes nothing. Give the person `sentence`, the days it covers and what `deceives` says; `lacks` names what the days cannot tell. For an unknown name, ask again with one of `nearest`. A company none of the lists holds is fetched as you ask, by `compare`, `relate` and `foretell` too: tell the person that no list holds it, since when it has prices and what `lacks` says of it. It is no advice and no forecast."
     },
     {
-     "asks": "Which of these did better, is my strategy really better than the S&P 500, or which swings more?",
+     "asks": "Which of these did better, did my account or my broker's statement beat the market, is my strategy really better than the S&P 500, or which swings more?",
      "route": "`alphalattice analyze compare <names>`",
-     "note": "One to five names, as `look` takes them. One alone is told what it came to; of several, each is set beside the first and has a lead. With no day named, what each returned is of the last 252 sessions and the lead is of all the days they share; `--since <day>` counts both from that day. Give the person `sentence`: the lead, its give or take, and whether the two are told apart. `cannot be told` means the strategy ahead was tested on today's companies. A judged file beside `SPY` gets no word here: its verdict is its scorecard's. `not told apart` is an answer, and never becomes \"slightly better\". Asked which swings more, tell `volatility_annualized`. Repeat what `deceives` says. Asked which of two yearly figures is better with nothing behind them, ask how long both ran. It is no advice."
+     "note": "One to five names, as `look` takes them. One alone is told what it came to; of several, each is set beside the first and has a lead. An account's statement stands where a name does, `statement.csv SPY`: money paid in and out is left aside, so its return is time-weighted, and nothing has to be worked out by hand. With no day named, what each returned is of the last 252 sessions and the lead is of all the days they share; `--since <day>` counts both from that day. Give the person `sentence`: the lead, its give or take, and whether the two are told apart. `cannot be told` means the strategy ahead was tested on today's companies. A judged file beside `SPY` gets no word here: its verdict is its scorecard's. `not told apart` is an answer, and never becomes \"slightly better\". Asked which swings more, tell `volatility_annualized`. Repeat what `deceives` says. Asked which of two yearly figures is better with nothing behind them, ask how long both ran. It is no advice."
     },
     {
      "asks": "What does a stock or my strategy move with, how much does it fall when the market falls hard, or has that changed?",

@@ -154,11 +154,13 @@ schema:
       - name: value
         description: >-
           The value over that period, in `unit` and never in thousands. Earnings a share and counts of shares are in today's
-          shares, as prices are.
+          shares, as prices are, by the splits since the first price held here.
       - name: unit
         description: "What it is counted in: USD, shares or USD/shares."
       - name: public_at
-        description: When it was public, New York time. Most results come after 16:00, the close.
+        description: >-
+          When the 10-Q or 10-K that gave it was public, New York time. A company often announces its results before that, by
+          hours or by weeks, and that day is not here.
       - name: known_day
         description: The first trading day at whose close it was public. Judge a value from this day's close; empty until that day is held here.
       - name: until
@@ -187,23 +189,28 @@ schema:
               SELECT symbol, last(value ORDER BY period_end) AS revenue FROM figure WHERE figure = 'revenue' AND period_end -
               period_start > 340 AND public_at < '2025-01-02' AND (until IS NULL OR until >= '2025-01-02') GROUP BY symbol
               ORDER BY revenue DESC
-          - question: Which companies reported results after the close this month?
+          - question: Which companies' reports became public after the close this month?
             statement: >-
               SELECT symbol, min(public_at) AS public_at FROM figure WHERE figure = 'net_income' AND public_at >= (SELECT
               max(public_at) FROM figure) - INTERVAL 1 MONTH AND hour(public_at) >= 16 GROUP BY symbol ORDER BY public_at
       - property: statement
         # The newest rule a company was read by. A share figure is moved by the splits that came into force after it was public,
-        # as far as this copy has prices, so it stands beside the prices of `price`.
+        # as far as this copy has prices, so it stands beside the prices of `price`. A split is the price source's own word,
+        # whether its prices carry it already or not. A ratio that is no simple fraction is a part of the company given away,
+        # which moves a price and no count of shares (`projection.is_share_split`, whose rule this is).
         value: |
           WITH held AS (
             SELECT * FROM reported_figure_known QUALIFY rule = max(rule) OVER (PARTITION BY issuer_id)
           ), split AS (
-            SELECT a.listing_id, a.effective_date, product(a.ratio) AS ratio FROM lake.world.corporate_action a
-            JOIN (SELECT definition_id, json_extract_string(spec, '$.daily_price_basis') = 'unadjusted' AS raw FROM log.definition_version
-                  QUALIFY row_number() OVER (PARTITION BY definition_id ORDER BY version DESC) = 1) b ON b.definition_id = a.provider_id AND b.raw
+            SELECT m.share AS listing_id, a.effective_date, product(a.ratio ORDER BY a.ratio) AS ratio FROM lake.world.corporate_action a
+            JOIN (SELECT DISTINCT listing_id, source, since, before, share FROM market_piece) m ON m.listing_id = a.listing_id
+              AND m.source = a.provider_id AND a.effective_date >= coalesce(m.since, a.effective_date)
+              AND a.effective_date < coalesce(m.before, DATE '9999-12-31')
             JOIN (SELECT provider_id, listing_id, max(session_date) AS ended FROM raw_bar_latest GROUP BY ALL) e
               ON e.provider_id = a.provider_id AND e.listing_id = a.listing_id AND a.effective_date <= e.ended
             WHERE a.kind = 'split' AND NOT a.retracted
+              AND len(list_filter(range(1, 101), lambda n: (round(a.ratio * n) > 0 AND abs(round(a.ratio * n) / n / a.ratio - 1) <= 5e-6)
+                OR (round(n / a.ratio) > 0 AND abs(round(n / a.ratio) / n * a.ratio - 1) <= 5e-6))) > 0
               AND NOT EXISTS (SELECT 1 FROM lake.world.superseded s WHERE s.table_id = world_table_id('corporate_action') AND s.version_id = a.version_id)
             GROUP BY ALL
           ), named AS (

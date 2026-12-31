@@ -45,6 +45,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     ManifestListing,
     UniverseManifest,
 )
+from alphalattice.foundation.market_data_ops.sources.payouts import new_close_pair
 from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     PriceActionIntegritySentinelReport,
     TradingSessionAuthority,
@@ -65,7 +66,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     SanitizedBatch,
     sanitize_payload,
 )
-from alphalattice.foundation.market_data_ops.storage import market_snapshots
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, payouts_listed_twice
 from alphalattice.foundation.market_data_ops.storage.action_audit import (
     ADJUSTMENT_SEGMENTS,
     PRECISION_KEPT,
@@ -1239,6 +1240,8 @@ class CurrentUniverseMaintenance:
             <= existing["session_date"][-1].as_py()
         ):  # a new action the library's repair may have made up: the whole history says
             raise _AuditOwed(item.listing_id)
+        if rolling and new_close_pair(hydration.actions, before_actions):
+            raise _AuditOwed(item.listing_id)
         batch = self._standing(batch, before_bars, before_actions)  # a re-rounded rescale stands
         # Pure pre-admission observation: how the candidate batch disagrees with
         # already-qualified history, by content identity, before qualification
@@ -1623,6 +1626,9 @@ class CurrentUniverseMaintenance:
                 )
                 return "FAILED"
         raw_sessions = bars["session_date"]
+        payouts_listed_twice.keep(
+            self.store.path.parent, listing.symbol, finished.actions, before_actions
+        )
         adjusted_sessions = finished.adjusted_sessions
         if (
             len(adjusted_sessions) != len(raw_sessions)

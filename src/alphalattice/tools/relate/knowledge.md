@@ -34,6 +34,8 @@ An error of a slope allows for days that are alike when they follow each other a
 
 `on_its_worst_days` is what it returned on the market's worst twentieth of days, on average. It answers "how much does it fall when the market falls hard", and it rests on few days: `count` says how many.
 
+**A file of your own** stands where a name does: `prices.csv`, or `prices.csv:close` for one column and `prices.csv:NVDA` for one symbol, a CSV or a Parquet with a column of days. 自己的 CSV 或 Parquet 文件可直接写在名称的位置。 Its close, what an account was worth or what each row returned is read, and `own_file` says which column, in what unit, how far apart its rows stand and what was left out. It needs a row a day.
+
 ## When it deceives
 
 - **Together is not because.** Two things may move with a third that nobody named.

@@ -87,7 +87,7 @@ def _where() -> tuple[HostLog, Any, str]:
 def test_a_kept_table_comes_back_as_it_was_made(host, monkeypatch):
     rows = agent_tables.rows_of(host, "SELECT * FROM price")
     assert (rows.through, rows.notes) == ("2026-11-30", ("a note",))
-    assert [one.item() for one in rows.sessions[:3]] == DAYS
+    assert {*DAYS} <= {*rows.sessions.tolist()}, "each of its days is a session"
     assert [rows.columns[one].known for one in ("total_return", "traded")] == [0, None]
     made = dict(rows.columns) | {
         "after_5": TableColumn(np.r_[np.nan, np.arange(8.0)], 5, 5, ("shares_today",)),
@@ -234,6 +234,13 @@ def test_a_table_that_cannot_be_read_or_kept_says_why(host, monkeypatch, tmp_pat
     assert set(own.columns) == {"symbol", "day", "surprise"}
     assert (own.columns["surprise"].known, own.through) == (None, None)
     np.testing.assert_array_equal(own.columns["surprise"].values, [0.5, np.nan])
+    assert own.sessions[0] <= np.datetime64("2026-10-27"), "where a month's return began"
+    path.write_text("Date,ret\n1993-01-29,0.5\n1993-02-26,0.1\n", encoding="utf-8")
+    assert str(agent_tables.rows_of(host, str(path)).sessions[0]) == "1993-01-04"
+    path.write_text("Date,ret\n1992-12-31,0.5\n1993-01-29,0.1\n", encoding="utf-8")
+    with pytest.raises(NotHeld, match=r"table\.before_calendar") as refused:
+        agent_tables.rows_of(host, str(path))
+    assert refused.value.said == {"asked": "1992-12-31", "first": "1993-01-04"}
     monkeypatch.setattr(agent_tables, "free_floor_shortfall", lambda _root: 1)
     assert agent_tables.keep_table(host, "full", rows.columns, rows.steps, None).kept == "NOT_KEPT"
     monkeypatch.setattr(agent_tables, "AT_MOST", 10)

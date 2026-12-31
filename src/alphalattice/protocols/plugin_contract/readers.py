@@ -6,6 +6,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from functools import reduce
+from itertools import pairwise
 from typing import Any, Final, Literal
 
 import numpy as np
@@ -280,7 +281,8 @@ class TableRows:
     columns: Mapping[str, TableColumn] | None
     """None for a table whose rows are gone: `steps` makes them again."""
     sessions: NDArray[np.datetime64]
-    """Every session of the exchange from the first row's day to today's, or to the last row's."""
+    """Every session of the exchange from a month and more before the first row's day, where what
+    the row returned began, to today's, or to the last row's."""
     steps: Mapping[str, Any]
     """What makes it: `from`, a SELECT or a file, and `do`, every step since."""
     through: str | None
@@ -380,8 +382,9 @@ class Course:
     that is when it trades. Every one of an ask is on the same clock."""
 
     name: str
-    """As the front knows it: `NVDA`, `SPY`, `book`, `strategy:<name>` or `sector:<name>`."""
-    kind: Literal["SHARE", "INDEX", "BOOK", "STRATEGY", "SECTOR"]
+    """As the front knows it: `NVDA`, `SPY`, `book`, `strategy:<name>`, `sector:<name>` or a
+    file's path."""
+    kind: Literal["SHARE", "INDEX", "BOOK", "STRATEGY", "SECTOR", "FILE"]
     title: str
     """Its name in the language asked."""
     clock: Literal["CLOSE", "OPEN"]
@@ -418,6 +421,14 @@ class Course:
     """The last day it is read to, where the latest year stays closed until a strategy is put to
     work: beside a file that was judged and is not at work, or a curve somebody hands over. None
     where every day held is read."""
+    own: Mapping[str, Any] | None = None
+    """How a person's own file was read, where it is one: its column, step, days and what was left
+    out."""
+
+    @property
+    def by_day(self) -> bool:
+        """Whether it has a row a session; a person's file may have one a week or a month."""
+        return self.own is None or self.own["a_row_is"] == "DAY"
 
     def known(self) -> NDArray[np.bool_]:
         """The sessions it has a price on, of a Sector one of its companies."""
@@ -470,6 +481,20 @@ class Course:
         )
 
 
+@dataclass(frozen=True, slots=True)
+class OwnDays:
+    """One course out of a person's own file, on the exchange's sessions."""
+
+    sessions: NDArray[np.datetime64]
+    """From its first day to its last, every session between them."""
+    worth: NDArray[np.float64]
+    """What a dollar in it came to; NaN on a session it has no row for."""
+    price: NDArray[np.float64] | None
+    traded: NDArray[np.float64] | None
+    read: Mapping[str, Any]
+    """How it was read (`Course.own`)."""
+
+
 def courses_through(found: Sequence[Course], since: str | None, until: str) -> tuple[Course, ...]:
     """Keep the original trading clocks and only sessions through the requested day."""
     newest = max(one.sessions[-1] for one in found).item()
@@ -515,6 +540,18 @@ class Together:
     """One row a session and one column a course, in the order asked."""
     places: NDArray[np.int64]
     """Where each session stands among all that any of them has."""
+    apart: float = 1.0
+    """How many sessions a return runs over: more than one where a person's file has a row a week
+    or a month, and the others are told over its rows (`by_rows`)."""
+
+    @property
+    def spanned(self) -> int:
+        """How many sessions the returns run over in all."""
+        return round(len(self.sessions) * self.apart)
+
+    def rows_of(self, sessions: int) -> int:
+        """How many returns run over so many sessions."""
+        return max(1, round(sessions / self.apart))
 
     @property
     def left_out(self) -> int:
@@ -533,10 +570,13 @@ class Together:
                 asked = np.datetime64(date.fromisoformat(day))
             except ValueError as error:
                 raise NotHeld("analysis.day_invalid", asked=day) from error
-            kept = self._rows((self.starts if self.opens else self.sessions) > asked)
+            begins = self.sessions
+            if self.opens or self.apart > 1.0:
+                begins = self.starts + np.timedelta64(0 if self.opens else CLOSED, "D")
+            kept = self._rows(begins > asked)
             if not len(kept.sessions):
                 raise NotHeld("analysis.no_close_since", asked=day)
-        if (has := len(kept.sessions)) < LEAST:
+        if (has := kept.spanned) < LEAST:
             raise NotHeld("analysis.too_few_days", has=has, needs=LEAST)
         return kept
 
@@ -609,6 +649,38 @@ def together(found: Sequence[Course]) -> Together:
     return Together(opens, every[places - 1], every[places], table[places], places)
 
 
+def by_rows(found: Sequence[Course]) -> Together:
+    """Several courses over the rows of the person's files among them that have fewer than one a
+    session: each is held from one such row to the next, as the record itself was read. What
+    happened between two rows is seen of none.
+
+    Raises:
+        NotHeld: There are no two rows in a run that all of them have a price on.
+    """
+    coarse = [one for one in found if not one.by_day]
+    rows = reduce(np.intersect1d, [one.sessions[one.known()] for one in coarse])
+    priced = np.ones(len(rows), dtype=np.bool_)
+    for one in found:
+        priced &= np.isin(rows, one.sessions[one.known()])
+    ends = np.flatnonzero(priced[1:] & priced[:-1]) + 1
+    if not len(ends):
+        raise NotHeld("analysis.no_day_in_common")
+    table = np.empty((len(ends), len(found)))
+    for column, one in enumerate(found):
+        at = np.searchsorted(one.sessions, rows[priced])
+        came = [one.path(int(a), int(b))[-1] - 1.0 for a, b in pairwise(at)]
+        table[:, column] = np.asarray(came)[np.cumsum(priced)[ends] - 2]
+    starts, sessions = rows[ends - 1], rows[ends]
+    clock = coarse[0].sessions
+    over = np.searchsorted(clock, sessions) - np.searchsorted(clock, starts)
+    whole = np.isfinite(table).all(axis=1)
+    if not whole.any():
+        raise NotHeld("analysis.no_day_in_common")
+    return Together(
+        False, starts[whole], sessions[whole], table[whole], ends[whole], float(over[whole].mean())
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class AtWork:
     """One strategy at work beside others (`BookNow.at_work`)."""
@@ -670,9 +742,11 @@ __all__ = [
     "FundDays",
     "MarketQuote",
     "NotHeld",
+    "OwnDays",
     "PriceHistory",
     "StudyRecord",
     "Together",
+    "by_rows",
     "further",
     "together",
 ]

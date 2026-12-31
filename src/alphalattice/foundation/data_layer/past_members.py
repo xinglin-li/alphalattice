@@ -1,4 +1,4 @@
-"""The companies that have left a named list, and the days before the first use, in `price`.
+"""Dated fund membership and the companies that have left a named list, in `price`.
 
 A named list's filings bring prices the workspace's own do not reach, each under a listing no other
 read takes. Once some stand here, market_past.sql says which of them are pieces of which company,
@@ -7,17 +7,257 @@ as a strategy's judge takes them.
 
 from __future__ import annotations
 
+import json
 import sys
-from collections.abc import Collection, Iterator
+from collections.abc import Collection, Iterable, Iterator
+from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
+from itertools import pairwise
 from typing import Any, Final
 
+from alphalattice.capabilities.data.errors import DataError
+from alphalattice.foundation.data_layer.member_days import MemberAsked
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.kernel import storage
 
 _NUMBERED: Final = r"\.([A-Z]{2}[A-Z0-9]{9}[0-9]|[0-9-]{20}/.+)$"
 """What `company` adds to a symbol another company has today: the earlier one's number, or the
 filing that names it where it has none."""
+
+
+SHARED_NASDAQ_FILINGS: Final = "filing-source/NASDAQ-100"
+"""The name of the checked QQQ source held once in the Host's universe log."""
+_DAYS_SAID: Final = 12
+"""How many days a note names, so that an answer never drops it for its length."""
+
+
+def filed_members(con: Any, asked: MemberAsked) -> tuple[list[dict[str, Any]], list[str]]:
+    """The rows and the notes of the filed list: as observed around each day asked, as published
+    by its close, or what changed over a span. Each filing is read once, whatever the days."""
+    (records,) = storage.first(
+        con.execute(
+            "SELECT list(spec ORDER BY version) FROM log.definition"
+            " WHERE family = 'universe' AND name = ? AND version > 1",
+            [SHARED_NASDAQ_FILINGS],
+        )
+    )
+    filings = [json.loads(raw) for raw in records or ()]
+    schedules = {date.fromisoformat(spec["report_day"]): spec for spec in filings}
+    if not schedules:
+        raise not_held(
+            "No fund filing of this list is laid here yet. The first question of it by"
+            " `alphalattice data ask` lays them"
+        )
+    if asked.span is not None:
+        return _dated_changes(schedules, sorted(schedules), *asked.span)
+    told = [_on_a_day(filings, schedules, day, asked.basis) for day in asked.days]
+    if not any(one.rows for one in told):
+        raise not_held(" ".join(dict.fromkeys(note for one in told for note in one.notes)))
+    rows = [row for one in told for row in one.rows]
+    return rows, told[0].notes if len(told) == 1 else _notes_of_days(asked, told, schedules)
+
+
+@dataclass(frozen=True)
+class _DayTold:
+    """One day's rows with what is said of them alone: how many names two filings disagree on, and
+    whether the last filing stands in for a later day."""
+
+    day: date
+    rows: list[dict[str, Any]]
+    notes: list[str]
+    unsure: int = 0
+    stands_in: bool = False
+
+
+def _on_a_day(
+    filings: list[dict[str, Any]], schedules: dict[date, dict[str, Any]], day: date, basis: str
+) -> _DayTold:
+    days = sorted(schedules)
+    first_source = f"First observed schedule: {_schedule(schedules[days[0]])}."
+    known = max(
+        (spec for spec in filings if spec["first_session"] <= day.isoformat()),
+        key=lambda spec: (spec["known_us"], spec["accession"]),
+        default=None,
+    )
+    public = (
+        f"Last schedule public by the {day} close: {_schedule(known)}."
+        if known
+        else f"No schedule was public by the {day} close. {first_source}"
+    )
+    if basis == "known":
+        if known is None:
+            return _DayTold(day, [], [public])
+        reported = date.fromisoformat(known["report_day"])
+        rows = [_member_row(one, day, reported, None, basis, known) for one in _held(known)]
+        return _DayTold(day, rows, [public, first_source])
+
+    early = max((one for one in days if one <= day), default=None)
+    late = min((one for one in days if one >= day), default=None)
+    if early is None:
+        outside = f"Nasdaq-100 membership on {day} is outside the observed history."
+        return _DayTold(day, [], [f"{outside} {first_source}"])
+
+    before = schedules[early]
+    if late is None:
+        rows = [_member_row(one, day, early, None, basis, before) for one in _held(before)]
+        stand_in = (
+            f"The last observed QQQ holdings are a stand-in for {day}: {_schedule(before)}. "
+            "There is no later schedule held to confirm that date."
+        )
+        return _DayTold(day, rows, [stand_in, public, first_source], stands_in=True)
+    after = schedules[late]
+    held = _positions(before)
+    steady = held.keys() & _positions(after).keys()
+    rows = [_member_row(held[key], day, early, None, basis, before) for key in sorted(steady)]
+    if early == late:
+        observed = f"Observed QQQ holdings: {_schedule(before)}."
+        return _DayTold(day, rows, [observed, public, first_source])
+    notes = [
+        f"The rows occur in both QQQ schedules: {_schedule(before)} and {_schedule(after)}.",
+        public,
+        first_source,
+    ]
+    changes = _changes(before, after, day)
+    for change in ("joined", "left"):
+        names = [f"{row['name']} ({row['symbol']})" for row in changes if row["change"] == change]
+        if names:
+            notes.append(f"Observed {change} between {early} and {late}: {', '.join(names)}.")
+    return _DayTold(day, rows, notes, unsure=len(changes))
+
+
+def _notes_of_days(
+    asked: MemberAsked, told: list[_DayTold], schedules: dict[date, dict[str, Any]]
+) -> list[str]:
+    """What is said of several days at once: which filing each row is of, and every day of which
+    something is not known."""
+    days = sorted(schedules)
+    empty = [str(one.day) for one in told if not one.rows]
+    unsure = [f"{one.day} ({one.unsure})" for one in told if one.unsure]
+    later = [str(one.day) for one in told if one.stands_in]
+    by_close = "Each day has the last schedule public by its close."
+    around = (
+        "filed_on is the day of the schedule a row is from, and public_on the day it was"
+        " published: what stands here for a day was not all known on it. With basis = 'known' each"
+        " day has the last schedule public by its close."
+    )
+    return [
+        by_close if asked.basis == "known" else around,
+        *(
+            [
+                "Between two schedules only the names in both are told. Those that joined or left"
+                " between them are not in the rows, since the day they did is not filed, for these"
+                f" days, with how many: {_some(unsure)}."
+            ]
+            if unsure
+            else []
+        ),
+        *(
+            [
+                f"Not known, and so without a row: {_some(empty)}. The first schedule is of"
+                f" {days[0]}, public {schedules[days[0]]['public_day']}."
+            ]
+            if empty
+            else []
+        ),
+        *(
+            [f"After the last schedule, of {days[-1]}, its holdings stand in for {_some(later)}."]
+            if later
+            else []
+        ),
+    ]
+
+
+def _some(days: list[str]) -> str:
+    """Days in words, no more than an answer has room for."""
+    rest = f" and {len(days) - _DAYS_SAID} more" if len(days) > _DAYS_SAID else ""
+    return ", ".join(days[:_DAYS_SAID]) + rest
+
+
+def not_held(why: str) -> DataError:
+    return DataError(why, code="experience.no_member_history")
+
+
+def _dated_changes(
+    schedules: dict[date, Any], days: list[date], first: date, last: date
+) -> tuple[list[dict[str, Any]], list[str]]:
+    rows: list[dict[str, Any]] = []
+    notes = (
+        [f"First observed schedule: {_schedule(schedules[days[0]])}."] if first < days[0] else []
+    )
+    for early, late in pairwise(days):
+        if first <= late <= last:
+            before, after = schedules[early], schedules[late]
+            notes.append(f"Observed changes between {_schedule(before)} and {_schedule(after)}.")
+            rows.extend(_changes(before, after, late))
+    if not rows and not notes:
+        notes.append("There are no observed changes with a later schedule day in this span.")
+    return rows, notes
+
+
+def _schedule(spec: dict[str, Any]) -> str:
+    return (
+        f"{spec['report_day']} (public {spec['public_day']}, {spec['form']} "
+        f"{spec['accession']}, {spec['filing_url']})"
+    )
+
+
+def _held(spec: dict[str, Any]) -> Iterable[dict[str, str]]:
+    return _positions(spec).values()
+
+
+def _positions(spec: dict[str, Any]) -> dict[str, dict[str, str]]:
+    # Securities without a published ISIN cannot be linked across two schedules.
+    return {
+        position["source"].get("isin") or f"{spec['accession']}/{position['source_key']}": position[
+            "source"
+        ]
+        for position in spec["positions"]
+    }
+
+
+def _member_row(
+    source: dict[str, str],
+    day: date,
+    since: date,
+    until: date | None,
+    basis: str,
+    filing: dict[str, Any],
+) -> dict[str, Any]:
+    shares = Decimal(raw_shares) if (raw_shares := source.get("filed_shares")) else None
+    value = Decimal(raw_value) if (raw_value := source.get("filed_value_usd")) else None
+    return {
+        "list": "NASDAQ100",
+        "symbol": source.get("as_filed_ticker") or source["ticker"],
+        "name": source["issuer"],
+        "since": since,
+        "until": until,
+        "day": day,
+        "change": None,
+        "basis": basis,
+        "filed_on": date.fromisoformat(filing["report_day"]),
+        "public_on": date.fromisoformat(filing["public_day"]),
+        "filed_shares": shares,
+        "filed_value_usd": value,
+        "filed_usd_per_share": (
+            (value / shares).quantize(Decimal("0.00000001"))
+            if shares is not None and shares > 0 and value is not None
+            else None
+        ),
+    }
+
+
+def _changes(before: dict[str, Any], after: dict[str, Any], day: date) -> list[dict[str, Any]]:
+    early, late = (date.fromisoformat(spec["report_day"]) for spec in (before, after))
+    prior, later = _positions(before), _positions(after)
+    return [
+        _member_row(positions[key], day, early, late, "observed", filing) | {"change": change}
+        for change, positions, other, filing in (
+            ("joined", later, prior, after),
+            ("left", prior, later, before),
+        )
+        for key in sorted(positions.keys() - other.keys())
+    ]
 
 
 def older_prices(con: Any) -> bool:

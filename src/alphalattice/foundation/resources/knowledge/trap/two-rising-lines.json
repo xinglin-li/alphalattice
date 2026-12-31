@@ -78,6 +78,10 @@
   "en": "Changes over a day can hide a link that works over months, so a slow one is tested on longer steps that do not overlap.",
   "zh": "日度变化可能掩盖数月才显现的联系；检验慢变量应使用更长且不重叠的步长。"
  },
+ "enough": {
+  "en": "Three questions, each with its own test. Do they move together: the correlation of daily returns, which over n independent days is told from none beyond about 1.96 ÷ √n, 0.12 for a year. Does the gap between the prices close again: the Engle-Granger test, fitted with a constant, whose statistic has to lie below −3.34 at 5% over a long span, and not below −1.96; `analyze gap` makes it with two more checks and gives one verdict of the three. Does one lead: whether its return today explains the other's tomorrow, on days not used to find the pair. Short of its bar each is undecided. None of the three shows that one causes the other.",
+  "zh": "这里有三个问题，各有各的检验。是否同涨同跌：看日收益率的相关系数，n 个独立交易日时，超过约 1.96 ÷ √n 才能与零区分，一年约为 0.12。价差是否会收敛：用 Engle-Granger 检验，回归含常数项、长样本时，统计量须低于 −3.34（5% 水平），而不是 −1.96；`analyze gap` 会另加两项检查，并由三项共同得出判断。一方是否领先：看它今天的收益能否解释另一方明天的收益，且检验所用的日子不能是用来挑出这对序列的日子。未达到相应界限的，属尚无定论。三者都不能证明一方导致另一方变动。"
+ },
  "measured": {
   "en": "Of 20,000 pairs of made-up prices with no link, over 250 days, 40% had a correlation beyond 0.5 either way at their levels, and none in their daily changes. Among the 111,156 pairs that 472 companies make, over ten years, the middle correlation was 0.65 for the levels and 0.32 for the daily returns.",
   "zh": "在 20,000 对互不相关的模拟价格中（250 天），40% 的水平值相关系数绝对值超过 0.5，而日变化无一超过。472 家公司十年数据组成的 111,156 对中，相关系数的中位数在水平值上为 0.65，在日收益率上为 0.32。",

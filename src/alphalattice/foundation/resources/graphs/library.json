@@ -17,6 +17,7 @@
  },
  "none_fits": "a-problem-no-graph-fits",
  "offer": "Before you work on a problem you may look in the library of task graphs for one like it, take ideas from it, join two or go your own way; a plain question needs none. `search_docs` opens each by name, and \"task graphs\" says what each is for: answer-from-givens, find-a-fact, compare, make-a-rule, test-a-claim, test-a-rule, recall, keep-running.",
+ "offer_short": "eight maps of how a kind of question is settled, each opened by its name; take ideas from one, join two or go your own way",
  "own_code": "Your own Python file can call these commands as functions and get tables back: `from alphalattice import script`, run by `alphalattice script run FILE`.",
  "order": [
   "answer-from-givens",

@@ -36,8 +36,9 @@ class RequestFields(RequestFieldModel):
             "reads coverage and counts no look; sort groups by a signal; regress "
             "tests a signal (on) against a forward return (outcome) with controls "
             "(beside); test compares outcomes or a sort by regime. Positions lays "
-            "out shares held by day (of); curve sets an account's worth (of), or "
-            "the best of many, beside a fund."
+            "out shares held by day (of); curve sets an account (of), or the best "
+            "of many, beside cash (or its rate a year), a fund and a pool column, "
+            "as share, percent or worth."
         ),
         max_length=20,
     )
@@ -63,19 +64,23 @@ class RequestFields(RequestFieldModel):
     )
     pair: tuple[str, ...] | None = Field(
         default=None,
-        description=("Exactly two names of stocks, funds or indices, in the order to fit them."),
+        description=(
+            "Exactly two names of stocks, funds or indices, in the order to fit "
+            "them. A CSV or Parquet file of your own stands by its path: "
+            "`prices.csv`, or `prices.csv:close` for one column."
+        ),
     )
     names: tuple[str, ...] | None = Field(
         default=None,
         description=(
             "1-5 symbols, company names, `SPY`, `book` (your latest research "
-            "positions), `strategy:<name>` or `sector:<name>`. A name is read "
-            "once the SEC's file of companies is here. A company no index list "
-            "here holds is fetched from Yahoo as it is asked about, where the "
-            "workspace's network allows it. If Yahoo is temporarily unavailable, "
-            "Market History can answer for a complete recent US share price "
-            "window. The answer names its source and excludes dividends, index "
-            "comparisons and dollar volume."
+            "positions), `strategy:<name>`, `sector:<name>` or your own CSV or "
+            "Parquet file: an account's `statement.csv`, money paid in and out "
+            "left aside, or `prices.csv:close`. A name is read once the SEC's "
+            "file of companies is here. A company no index list here holds is "
+            "fetched from Yahoo where the workspace's network allows it. If Yahoo "
+            "is unavailable, Market History can answer for a recent window of US "
+            "prices alone, and the answer says so."
         ),
         min_length=1,
         max_length=5,

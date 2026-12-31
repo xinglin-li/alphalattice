@@ -89,9 +89,10 @@ searched: a reader takes in all three, and a wish with a command of its own leav
 NAMED_BYTES: Final = 3_000
 """The room of a command asked for by its bare name, as it is sent, where a sentence's answer has
 2,400 (`ANSWER_BYTES`): its whole card has it, or loses what `_CAUTIONS` names, the first first."""
-SETTLES_BYTES: Final = 4_800
+SETTLES_BYTES: Final = 5_600
 """The room of an answer that opens with what a whole question needs to know, or with an entry that
-says what evidence settles its matter (`enough`): that is told in full, in the trade's own terms."""
+says what evidence settles its matter (`enough`): that is told in full, in the trade's own terms,
+and the command nearest to the sentence keeps its call behind it."""
 _CAUTIONS: Final = ("instead", "next", "more", "page")
 """What of a card tells no field, no call and nobody's yes: when another command is the one, what
 comes next, the longer words for what it does, and its page."""
@@ -1408,7 +1409,7 @@ def told(
     call = {
         thing: _forms(thing, nearest[thing], held, language, carded=True, figure=figure)[0][-1]
         for thing in things[:most]
-        if thing == does and things[0][0] not in {"knowledge", "question"}
+        if thing == does and (settles or things[0][0] not in {"knowledge", "question"})
     }  # the room of the first command's call, which only what is known and leads takes
 
     def whole(parts: Mapping[str, Any], left: list[str]) -> dict[str, Any]:
@@ -1456,7 +1457,7 @@ def told(
         )
         if thing[0] == "knowledge" and not primary:
             forms, short = short, []  # its claim; the whole takes what room is left, at the end
-        if carded and opening[0] != "question":  # whose facts have calls of their own
+        if carded:
             short = []  # the first command has its call, or stands by its name
         ways = [(them, one) for them in (beside, {}) for one in forms]
         ways.extend(({}, one) for one in short)

@@ -43,6 +43,18 @@ Energy has 21. A backtest on it is refused, and the answer says why.
 
 The result states these limits before any number.
 
+## The companies on a past day {#past-day}
+
+```text
+Which companies were in the Nasdaq-100 on June 30, 2020?
+```
+
+The answer comes from the holdings reports of a fund that follows the index, from June 2019 on. For several days, such as every quarter's end, ask for one file. Each row gives the company, the fund's shares and their value, and the day the report was published, about two months after the day it describes.
+
+- On a day between two reports, companies that joined or left in between are not listed. The answer says how many.
+- The price per share in a report is that day's. A later split is not taken out.
+- The S&P 500 and the Dow are known from the day your workspace first saved them.
+
 ## Limits {#limits}
 
 - An index, an industry and the most traded are chosen among the companies the workspace already holds. For a company you name that is not among them, prices are fetched when the strategy is tested, if the workspace network is on.

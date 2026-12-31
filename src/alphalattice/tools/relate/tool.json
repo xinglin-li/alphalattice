@@ -24,7 +24,8 @@
     "INDEX",
     "SECTOR",
     "STRATEGY",
-    "BOOK"
+    "BOOK",
+    "FILE"
   ],
   "input_schema": {
     "type": "object",
@@ -81,6 +82,10 @@
     }
   },
   "facts": {
+    "own_file": {
+      "type": "object",
+      "description": "Of a file of your own: the `column` read, what it was `read_as`, how far apart its rows stand (`a_row_is`), its days, each column `left_out` with why, and what is `not_in_it`."
+    },
     "companies": {
       "type": "integer",
       "description": "How many companies a Sector is the mean of."

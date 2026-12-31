@@ -136,12 +136,9 @@
     "en": "A rule that changes its holdings each week can lose its whole lead to costs.",
     "zh": "每周换仓的规则，领先部分可能全被成本吃掉。"
    },
-   "call": {
-    "command": "strategy new",
-    "fields": {
-     "plugin_name": "my-idea",
-     "start": "momentum"
-    }
+   "ask": {
+    "en": "How often may it trade, and what does a trade cost you?",
+    "zh": "它可以多久交易一次，每笔交易的成本是多少？"
    }
   },
   {
@@ -162,8 +159,8 @@
   }
  ],
  "enough": {
-  "en": "Better needs its measure first: return after costs, volatility, maximum drawdown or the Sharpe ratio, over one stated span. For return: the lead of the best of N candidates over holding the list equally has a t value above the threshold for N (2.57 for 10, 3.28 for 100, one-sided 5%). For less risk the evidence comes far sooner: were daily returns normal, three years would give the volatility to ±5% of itself (1.96 divided by the square root of twice the sessions), and the fat tails of prices make that about ±10%, so a candidate a fifth calmer shows within about three years. Where one passes, name it with its lead or its lower risk, the span and N. Where none does, say that none was shown to be better.",
-  "zh": "先确定“更好”按什么衡量：扣除成本后的收益、波动率、最大回撤还是夏普比率，并固定同一段区间。比收益：N 个候选中最好的一个，相对等权持有名单的超额收益 t 值须高于 N 次检验的临界值（单侧 5%：10 个为 2.57，100 个为 3.28）。比风险则快得多：若日收益服从正态分布，三年数据可把波动率估到约 ±5%（1.96 除以两倍交易日数的平方根）；实际收益有厚尾，误差约为 ±10%。波动率低两成的候选，约三年就能确认。有候选通过，就给出名称、超额收益或降低的风险、区间和 N；没有通过，就说明没有找到经检验更好的。"
+  "en": "Better needs its measure first, over one stated span: return after costs, volatility, the deepest fall, or return for the risk. For return, take the lead L of a candidate over holding the list equally, its block standard error s, the bar c for all N candidates looked at (over nine years 2.61 for 10, 3.38 for 100) and the smallest lead worth having, m. `strategy judge` calls it better where L is above c·s over 504 sessions or more, and holds that back where past days were read on today's list or where files judged before explain the lead. It calls it worse where L is below −1.66·s, the bar for one over nine years; between them it is undecided. Whether the lead also reaches m is a further question, the person's own, and the range L ± c·s answers it. For risk, compare the two over the same days and give the difference its own error, by drawing blocks of days again; N candidates need the same correction. One volatility is known to about ±5% of itself after three years were the days normal and independent; prices have fat tails and calm and wild spells, so it is known less well, and by how much only the data say. The deepest fall has no such error: it is a fact of those days, and shows no lasting difference. Where none is shown better, say that.",
+  "zh": "先确定“更好”按什么衡量，并固定同一段区间：扣除成本后的收益、波动率、最大回撤，还是单位风险的收益。比收益：取候选相对等权持有名单的超额收益 L、它的区块标准误 s、按全部 N 个看过的候选校正的临界值 c（九年样本，10 个为 2.61，100 个为 3.38），以及值得追求的最低超额 m。`strategy judge` 判“更好”的条件是：样本不少于 504 个交易日，且 L 高于 c·s；但历史各日按今天的名单选股，或超额可由此前检验过的策略解释时，不给“更好”。L 低于 −1.66·s（九年样本单次检验的临界值）时判“更差”；介于两者之间为尚无定论。超额能否达到 m 是另一个问题，由用户决定，要看范围 L ± c·s。比风险：在相同日期上比较两者，用区块自助法给出差异的误差；有 N 个候选时，同样需要校正。若日收益服从正态分布且相互独立，三年数据可把一个波动率估到约 ±5%；实际价格有厚尾，波动也会聚集，误差更大，大多少只能由数据给出。最大回撤没有这样的误差：它只是那段日期里的事实，不能证明差异会持续。没有候选得到证实时，就如实说明。"
  },
  "like": [
   "make-a-rule",

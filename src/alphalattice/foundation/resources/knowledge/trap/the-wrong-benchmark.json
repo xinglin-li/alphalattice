@@ -76,8 +76,8 @@
   "zh": "等权基准自身也有偏向，即偏向股票池中较小的公司，因此跑赢等权与跑赢指数是两个结论。"
  },
  "enough": {
-  "en": "A benchmark is fit where it is what the money would else be in: total return with dividends, the same currency, days and costs, the same kind of asset and about the same market beta. For a beta b other than 1, set the rule against b parts of the market and 1 − b of cash. For a rule that picks from a list, it is that list held equally. Against such a benchmark a t value above the threshold is a lead.",
-  "zh": "合适的基准，是这笔钱原本会投向的对象：含分红的总收益，币种、日期和成本口径一致，资产类别相同，市场 beta 相近。beta 为 b 而非 1 时，应与 b 份市场加 1 − b 份现金的组合比较；从名单中选股的规则，基准是等权持有该名单。以此为基准，t 值高于临界值，即可认定领先。"
+  "en": "A benchmark is fit where it is what the money would else be in: total return with dividends, the same currency, days and costs, the same kind of asset and about the same market beta. For a steady beta b other than 1, set the rule against b parts of the market and 1 − b of cash, at a rate one could really lend or borrow at. For a rule that picks from a list, it is that list held equally. The lead over it is then judged by the bar for the tries made (best-of-many); under the bar it is undecided.",
+  "zh": "合适的基准，是这笔钱原本会投向的对象：含分红的总收益，币种、日期和成本口径一致，资产类别相同，市场 beta 相近。若 beta 稳定且为 b 而非 1，应与 b 份市场加 1 − b 份现金的组合比较，现金利率须是实际能够借入或贷出的利率。从名单中选股的规则，基准是等权持有该名单。相对基准的超额收益，再按尝试次数的临界值判断（见 best-of-many）；低于临界值属尚无定论。"
  },
  "use": [
   "analyze compare",

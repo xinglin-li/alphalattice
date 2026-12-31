@@ -82,3 +82,4 @@ def test_the_library_holds_every_task_once_and_names_only_what_it_has() -> None:
         for told in (one.not_for.en, one.joins.en):
             assert set(re.findall(r"\b[a-z]+(?:-[a-z]+)+\b", told)) <= GRAPHS.keys(), name
     assert LIBRARY.offer.endswith(f": {', '.join(GRAPHS)}.")
+    assert LIBRARY.offer_short.startswith("eight maps") and len(GRAPHS) == 8

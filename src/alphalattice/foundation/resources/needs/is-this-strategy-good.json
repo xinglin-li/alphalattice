@@ -131,17 +131,15 @@
     "en": "Today's list leaves out those that fell away, and the test looks better than it was.",
     "zh": "用今天的名单会漏掉已经被淘汰的公司，检验结果因此偏好。"
    },
-   "call": {
-    "command": "data ask",
-    "fields": {
-     "sql": "SELECT list, min(since) AS known_from, count(*) FILTER (until IS NOT NULL) AS left_since FROM member GROUP BY list"
-    }
+   "ask": {
+    "en": "Which companies could it choose from on each past day: the list as it stood then, or today's?",
+    "zh": "过去每一天它能从哪些公司里选：是当天的名单，还是今天的名单？"
    }
   },
   {
    "know": {
-    "en": "Whether each figure it uses was public on the day it was used.",
-    "zh": "所用的每个数字，在使用当天是否已经公开。"
+    "en": "What each figure it uses said on the day it was used.",
+    "zh": "所用的每个数字，在使用当天公布的是多少。"
    },
    "missed": {
     "en": "A quarter's profit is known weeks after the quarter ends, and is often corrected later.",
@@ -150,8 +148,12 @@
    "call": {
     "command": "data ask",
     "fields": {
-     "sql": "SELECT period_end, value, public_at FROM figure WHERE symbol = 'KO' AND figure = 'net_income' ORDER BY public_at DESC LIMIT 4"
+     "sql": "SELECT period_start, period_end, value, unit, public_at FROM figure WHERE symbol = 'KO' AND figure = 'net_income' AND public_at < TIMESTAMP '2024-07-01' AND (until IS NULL OR until >= TIMESTAMP '2024-07-01') ORDER BY public_at DESC LIMIT 4"
     }
+   },
+   "ask": {
+    "en": "Which figures does it use, and on which days does it decide?",
+    "zh": "它用到哪些数字，在哪些日子做决定？"
    }
   },
   {
@@ -163,18 +165,15 @@
     "en": "A rising market lifts nearly every rule.",
     "zh": "市场上涨时，几乎所有规则都赚钱。"
    },
-   "call": {
-    "command": "strategy new",
-    "fields": {
-     "plugin_name": "my-idea",
-     "start": "momentum"
-    }
+   "ask": {
+    "en": "May I have the rule written out, to judge it against holding its whole list after costs?",
+    "zh": "能把规则写给我吗？我好在扣除成本后，把它和持有整份名单作比较。"
    }
   }
  ],
  "enough": {
-  "en": "Yes: after costs, the annualised lead over the same list held equally has a t value (the lead divided by its block standard error) above the one-sided 5% threshold for all N versions tried: 1.64 for one, 2.57 for 10, 3.02 for 40 (Šidák, long samples). The list is the one known on each day, and every input was public by then. Then say yes, with the lead and its 95% interval, lead ± 1.96 standard errors; that later years may differ is true of every result and no ground for a no. No: the upper end of that interval lies below the lead that would be worth having. Between the two: not shown either way. An information ratio of 0.5 a year needs about 11 years to pass at one version, a ratio of 1 about 3.",
-  "zh": "判“是”：扣除成本后，相对等权持有同一名单的年化超额收益，其 t 值（超额收益除以区块标准误）高于按全部 N 个试过的版本校正的单侧 5% 临界值：1 个版本为 1.64，10 个为 2.57，40 个为 3.02（Šidák 校正，长样本）；名单为逐日成分，所用数据当日均已公开。满足时就应回答“是”，并给出超额收益及其 95% 区间（±1.96 个标准误）。“未来可能不同”对任何结果都成立，不是判“否”的理由。判“否”：区间上端低于值得追求的超额收益。介于两者之间：尚不能判断。单个版本要通过检验，信息比率 0.5 约需 11 年，1 约需 3 年。"
+  "en": "This is the verdict `strategy judge` gives, on the lead L a year after costs over the same list held equally and its block standard error s. Better: L above c(N)·s, where c(N) is the bar for all N versions tried, one-sided 5%, Šidák, Student's t: over nine years 1.66 for one, 2.61 for 10 and 3.09 for 40; over two years 1.71, 2.80 and 3.38. Worse: L below −c(1)·s, by the bar for one, since picking the best of many flatters a lead and no loss. Between the two it cannot be told from luck: undecided. Nine years, 40 versions and s = 0.5 points: better above 1.55 points, worse below −0.83. No verdict is given under 504 sessions, and \"better\" is held back where past days were read on today's list or where files judged before explain the lead. It rests on every version being counted and every input public on its day. Whether a lead is large enough is a further question, and the person's: with m the least lead worth having, L = 2 in this example has the range 0.5 to 3.5, so it is better than the list, falls short of m = 4, and is open for m = 1. That later years may differ is true of every result and is alone no ground for a no.",
+  "zh": "以下即 `strategy judge` 给出判断的规则。L 为扣除成本后相对等权持有同一名单的年化超额收益，s 为它的区块标准误。“更好”：L 高于 c(N)·s，c(N) 是按全部 N 个试过的版本校正的临界值（单侧 5%，Šidák 校正，t 分布）；九年样本下，1 个版本为 1.66，10 个为 2.61，40 个为 3.09；两年样本下分别为 1.71、2.80、3.38。“更差”：L 低于 −c(1)·s，用单次检验的临界值，因为从多个版本中挑最好的，只会高估超额，不会夸大亏损。介于两者之间，无法与偶然区分，尚无定论。例如九年样本、40 个版本、s 为 0.5 个百分点时，高于 1.55 个百分点为更好，低于 −0.83 为更差。不足 504 个交易日不给判断；历史各日按今天的名单选股，或超额可由此前检验过的策略解释时，不给“更好”。前提是所有版本都已计入，所用数据当日均已公开。超额是否够大，是另一个问题，由用户决定：设值得追求的最低超额为 m，本例中 L 为 2 时范围是 0.5 到 3.5，因此它好于名单，达不到 m = 4，对 m = 1 则尚无定论。“未来可能不同”对任何结果都成立，单凭这一点不能判“否”。"
  },
  "like": [
   "test-a-rule"

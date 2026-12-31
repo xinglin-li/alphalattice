@@ -31,7 +31,7 @@ from alphalattice.interface.local_application.tool_lines import Door, as_call
 TEST_SOURCE = "src/alphalattice/interface/local_application/tool_lines.py"
 _ANYWHERE = {"workspace", "view", "request_timeout", "goal", "list_next", "next_from", "notify"}
 """What any command takes, for where it goes or how its line prints."""
-_SECONDS = {"max_wait", "port", "tries"}
+_SECONDS = {"max_wait", "port", "tries", "cash"}
 """The options that are a number of the command line's own, and no request's."""
 LINE = "alphalattice --workspace /w "
 

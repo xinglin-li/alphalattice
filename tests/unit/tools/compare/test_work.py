@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 from datetime import date
 from typing import Any
@@ -118,9 +119,11 @@ def test_a_lead_of_the_average_day_may_leave_its_holder_with_less() -> None:
     assert wild["lead_a_year"] > 0 > wild["return"] - _values(told.subjects[0])["return"]
     # with no day named, the returns are a year's and the lead rests on every day they share
     spans = [told.subjects[1].figures[one].count for one in ("return", "lead_a_year")]
-    assert (
-        spans == [252, len(DAYS) - 1] and f"over_all({len(DAYS) - 1}, {DAYS[0]}, " in told.sentence
-    )
+    assert spans == [252, len(DAYS) - 1]
+    # what each came to over those days is said before whose average day was ahead
+    (said,) = re.findall(r"over_all_came\((.*)\)", told.sentence)
+    ko, wild_came = (float(one) for one in re.findall(r"came\([^,]+, ([+-][\d.]+)%", said))
+    assert wild_came < 0 < ko and said.index("came(") < said.index("ahead_a_year(")
     assert "compounded(WILD, KO)" in told.deceives
 
 

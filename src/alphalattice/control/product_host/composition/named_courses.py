@@ -16,6 +16,7 @@ from numpy.typing import NDArray
 
 from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.own_file import OwnFile, own_file
 from alphalattice.control.observation_runtime.log_reads import LogObservations
 from alphalattice.control.product_host.composition.company_name_display import (
     company_names,
@@ -103,6 +104,7 @@ from alphalattice.protocols.plugin_contract.readers import (
     MarketComparison,
     MatchedShare,
     NotHeld,
+    OwnDays,
     validate_until,
 )
 
@@ -293,7 +295,7 @@ def is_sector(name: str) -> bool:
 
 def of_a_list(name: str) -> bool:
     """Whether only a prepared list can answer for a name: a strategy, its book or an industry."""
-    return name.upper() != INDEX and not is_company(name)
+    return name.upper() != INDEX and own_file(name) is None and not is_company(name)
 
 
 def kind_of(name: str) -> Literal["BOOK", "SECTOR", "STRATEGY"]:
@@ -311,33 +313,41 @@ def courses(
     outside: Collection[str] = (),
     open_to: date | None = None,
     read_book: BookDelivery | None = None,
+    read_file: Callable[[OwnFile], OwnDays] | None = None,
 ) -> tuple[Course, ...]:
     """What a dollar in each thing named came to, each on its own sessions and all on one clock.
     Beside a file that was judged, no price is read after the last holding it was judged on.
 
     Args:
         operations: The Host's operations: its workspace, its saved books and its register.
-        names: A symbol, `SPY`, `book`, `strategy:<name>` or `sector:<name>`.
+        names: A symbol, `SPY`, `book`, `strategy:<name>`, `sector:<name>` or a file's path.
         beside: After them also SPY, where a price of it is here, and, where the first is a
             company, its Sector.
         outside: The symbols among them that no index list here holds.
         open_to: The last day anything may be read to, where a later one stays closed.
+        read_file: Reads the one course out of a person's file; without it no file is a name.
 
     Raises:
         NotHeld: A name nothing here has, with the nearest that stand; a share the workspace
             holds no price of, SPY among them; or `book` with no strategy at work.
     """
     named = asked = tuple(dict.fromkeys(name.strip() for name in names))
-    known = _Names(operations, index_alone=all(name.upper() == INDEX for name in named))
+    files = {name: own for name in named if (own := own_file(name)) is not None}
+    known = _Names(
+        operations, index_alone=all(name.upper() == INDEX or name in files for name in named)
+    )
     if beside:
         asked = tuple(dict.fromkeys((*asked, INDEX, *known.own_sector(asked[0]))))
     runs = {name for name in asked if name.casefold() == BOOK or _is(STRATEGY, name)}
+    if files and runs:
+        raise NotHeld("analysis.file_beside_opens", asked=next(iter(files)), beside=min(runs))
     held: dict[str, tuple[str, list[str]]] = {}
     for name in asked:
-        if name not in runs and name.upper() != INDEX:
+        if name not in runs and name not in files and name.upper() != INDEX:
             held[name] = _members(known, name, outside)
     # Before a price is read: one that is not here costs the others none of theirs.
     ran = {name: _run(known, name, read_book) for name in asked if name in runs}
+    ran |= {name: _own(name, own, read_file) for name, own in files.items()}
     closed = [day for day in (open_to, *(one.open_to for one in ran.values())) if day is not None]
     open_to = min(closed, default=None)
     prepared = prepared_index(known.workspace)
@@ -349,7 +359,11 @@ def courses(
     if fund is not None and prepared is None:
         fetched = {*apart, fund}  # before a list is prepared, the index is one that was asked for
     through = date.max if open_to is None else open_to
-    prices = listing_prices(known.workspace, asked_for, date.min, through, asked_for=fetched)
+    prices = (
+        listing_prices(known.workspace, asked_for, date.min, through, asked_for=fetched)
+        if asked_for
+        else {}
+    )
     if fund is None or fund not in prices:
         fund = None
         if any(name.upper() == INDEX for name in named):
@@ -362,7 +376,7 @@ def courses(
             )
         return tuple(replace(ran[name], open_to=open_to) for name in asked)
     record_price_read((date.min, through))
-    at: Literal["CLOSE", "OPEN"] = "OPEN" if ran else "CLOSE"
+    at: Literal["CLOSE", "OPEN"] = "OPEN" if runs else "CLOSE"
     of_lists = [own.sessions[-1] for one, own in prices.items() if one not in apart]
     lists = max(of_lists or [own.sessions[-1] for own in prices.values()]).item()
     spy = None if fund is None else prices[fund]
@@ -608,6 +622,27 @@ def _exchange(prices: Mapping[str, ProjectedColumns]) -> NDArray[np.datetime64]:
     first = min(one.sessions[0] for one in prices.values())
     last = max(one.sessions[-1] for one in prices.values())
     return market_days.sessions(listing_market(prices), first.item(), last.item())
+
+
+def _own(asked: str, own: OwnFile, read_file: Callable[[OwnFile], OwnDays] | None) -> Course:
+    """A person's own file as a course at the exchange's closes, SPY not beside it yet. Nothing of
+    it is kept."""
+    if read_file is None:
+        raise NotHeld("analysis.kind_not_taken", asked=asked, takes=["SHARE", "INDEX"])
+    found = read_file(own)
+    return Course(
+        name=asked,
+        kind="FILE",
+        title=own.title,
+        clock="CLOSE",
+        sessions=found.sessions,
+        worth=found.worth[:, None],
+        index=np.full(len(found.sessions), np.nan),
+        price=found.price,
+        traded=found.traded,
+        listed=False,
+        own=found.read,
+    )
 
 
 def _is(prefix: str, name: str) -> bool:

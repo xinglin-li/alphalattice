@@ -43,6 +43,121 @@ SCENARIOS: dict[str, dict[str, Any]] = {
             "ticker-change": [
                 {"kind": "ticker-change", "symbol": "AAPL", "to": "AAPX", "on": "2026-07-30"}
             ],
+            "january-paid-in-december": [
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2025-11-03",
+                    "amount": 0.31,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2025-12-01",
+                    "amount": 0.31,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2025-12-18",
+                    "amount": 0.312,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-02-02",
+                    "amount": 0.31,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-03-02",
+                    "amount": 0.312,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-04-01",
+                    "amount": 0.31,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-05-01",
+                    "amount": 0.313,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-06-01",
+                    "amount": 0.31,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-01",
+                    "amount": 0.311,
+                },
+            ],
+            "dividend-listed-twice-before": [
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2025-12-05",
+                    "amount": 0.26,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-03-06",
+                    "amount": 0.26,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-06-05",
+                    "amount": 0.27,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-06-15",
+                    "amount": 0.27,
+                },
+            ],
+            "dividend-listed-twice": [
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2025-11-10",
+                    "amount": 0.26,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-02-09",
+                    "amount": 0.26,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-05-11",
+                    "amount": 0.27,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-21",
+                    "amount": 0.27,
+                },
+                {
+                    "kind": "dividend",
+                    "symbol": "AAPL",
+                    "ex": "2026-07-30",
+                    "known": "2026-07-30",
+                    "amount": 0.27,
+                },
+            ],
             "special-dividend": [
                 {
                     "kind": "dividend",

@@ -17,6 +17,7 @@ from alphalattice.control.product_host.composition.data_question import (
     bring,
     factors_here,
     holdout_query_notice,
+    lay_filings,
     needed,
     refused_in_words,
     said_once,
@@ -102,6 +103,8 @@ def route(call: WorkspaceOperationCall[QuestionHost]) -> dict[str, Any]:
         )
         if chosen.listed is not None:
             resolved_input("table_list", asked.listed, chosen.listed)
+        if chosen.statement == asked.statement:  # a table of prices asks for no past list
+            lay_filings(chosen.statement, call.caller)
         found = history.take_table(
             statement=chosen.statement,
             parquet=parquet,

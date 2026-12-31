@@ -86,8 +86,8 @@
   ]
  },
  "enough": {
-  "en": "Regress the daily returns above cash on the market's, and on size, value and momentum where shares are chosen by them. The lead is the rule's own where the intercept, annualised, exceeds 1.96 of its standard errors; the betas say what the rest came from. An intercept within that range with a beta whose interval excludes zero says that the return is that bet's.",
-  "zh": "把扣除现金利率后的每日收益对市场收益回归；若选股涉及规模、价值、动量，也加入这些因子。年化截距超过其标准误的 1.96 倍，说明超额收益属于规则本身；各个 beta 说明其余收益来自哪里。截距未超过、而某个 beta 的区间不含零，说明收益来自该项风险敞口。"
+  "en": "Regress the daily returns above cash on the market's, and on size, value and momentum where shares are chosen by them. A beta whose range, ±1.96 errors, leaves out zero shows that exposure. The intercept, annualised, with its range is what the exposures do not explain: a lead of its own is shown where the whole range lies above zero, and none worth m a year where it lies below m. A range that holds zero and m is undecided, and does not show that the exposure earned it all. `analyze relate` gives the exposure to the market or a sector; a regression on size, value and momentum has to be run in your own code.",
+  "zh": "把扣除现金利率后的每日收益对市场收益回归；若选股涉及规模、价值、动量，也加入这些因子。某个 beta 的范围（±1.96 个标准误）不含零，说明存在该项敞口。年化截距及其范围是这些敞口不能解释的部分：整个范围高于零，说明规则自身有超额；整个范围低于 m，说明没有每年 m 的超额。范围同时包含零和 m 时尚无定论，也不能说明收益全部来自敞口。`analyze relate` 给出对市场或行业的敞口；对规模、价值、动量的回归需自行编写代码。"
  },
  "measured": {
   "en": "Of seven strategies compared over the same days in September 2026, all seven lost the part of their lead that came from the choice of industries, at the same time.",

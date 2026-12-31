@@ -39,6 +39,7 @@ from alphalattice.foundation.market_data_ops.sources.manifest import (
     UniverseManifest,
     asked_name_manifest,
 )
+from alphalattice.foundation.market_data_ops.sources.payouts import paid_in
 from alphalattice.foundation.market_data_ops.sources.price_integrity import BAR_SESSION_NOT_TRADING
 from alphalattice.foundation.market_data_ops.sources.providers import (
     INCOMPLETE,
@@ -55,7 +56,7 @@ from alphalattice.foundation.market_data_ops.sources.sanitization import (
     bar_values,
     sanitize_payload,
 )
-from alphalattice.foundation.market_data_ops.storage import market_snapshots
+from alphalattice.foundation.market_data_ops.storage import market_snapshots, payouts_listed_twice
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
@@ -166,6 +167,10 @@ _HELD_AS: Final = {"ETF": FUND, "EQUITY": COMPANY, None: COMPANY}
 """What a name of the lists' own market is held as, by what its source says it is; one it says
 nothing of is taken for a company."""
 
+FROM_ITS_FIRST_DAY: Final[Mapping[str, date]] = MappingProxyType({"BIL": date(2007, 5, 30)})
+"""A fund whose prices are read from its own first day, where others are read for ten years: what
+this one of Treasury bills paid is what a person's record is set beside as cash, however old. One
+held since it was read for ten years keeps the days it has, and the record's answer names them."""
 _turns: dict[Path, Lock] = {}
 """One fetch at a time in a workspace: another ask waits, then finds what the first brought."""
 _asked: dict[tuple[history.Place, str], tuple[date, _Refusal | None]] = {}
@@ -316,6 +321,39 @@ class AskedNames:
         history.keep_workspace_files(
             workspace, {_as_read_file(symbol): json.dumps(document, sort_keys=True).encode()}
         )
+
+    def payouts_added(self, symbol: str, within: tuple[date, date]) -> tuple[date, ...]:
+        """The earlier payouts of some days that a name's read brought and it had lacked, each told
+        once: those of other days wait for an answer over them."""
+        added = self._payouts_untold(symbol)
+        told = tuple(day for day in added if within[0] <= day <= within[1])
+        if told:
+            self._keep_payouts_added(symbol, {*added} - {*told})
+        return told
+
+    def _payouts_untold(self, symbol: str) -> tuple[date, ...]:
+        """The payouts added to a name that no answer has told yet, oldest first."""
+        if (workspace := history.kept_file_workspace(self._workspace)) is None:
+            return ()
+        kept = history.read_kept_file(workspace, _payouts_file(symbol)) or b"[]"
+        return tuple(map(date.fromisoformat, json.loads(kept)))
+
+    def _keep_payouts_added(self, symbol: str, days: Collection[date]) -> None:
+        """Keep the days still to be told; none of them keeps that the name was read whole."""
+        if (workspace := history.kept_file_workspace(self._workspace)) is not None:
+            waits = json.dumps([day.isoformat() for day in sorted(days)]).encode()
+            history.keep_workspace_files(workspace, {_payouts_file(symbol): waits})
+
+    def _may_lack_payouts(self, symbols: Iterable[str]) -> set[str]:
+        """Those of these names whose whole history was never read since every payout stands."""
+        if (workspace := history.kept_file_workspace(self._workspace)) is None:
+            return set()
+        return {
+            one
+            for one in symbols
+            if ((of := asked_market(one)) is None or of.day_ends != "midnight")
+            and history.read_kept_file(workspace, _payouts_file(one)) is None
+        }
 
     def store(self) -> MarketDataRepository | None:
         """The store of their prices; None before the first."""
@@ -509,6 +547,7 @@ class AskedNames:
         """Those a request for which has left since they were last asked for."""
         ended: dict[str, float] = {}
         """When each company's last ask ended, as its own thread read it."""
+        lacking = self._may_lack_payouts(held.keys() & {*symbols})
 
         def allowed() -> None:
             if not permitted():
@@ -533,7 +572,7 @@ class AskedNames:
         def read(symbol: str) -> tuple[HydrationEvidence, date]:
             listing, known = self._manifest(symbol).listings[0], held.get(symbol)
             last = through[symbol]
-            floor = history_floor(last)
+            floor = min(history_floor(last), FROM_ITS_FIRST_DAY.get(symbol, last))
 
             def ask(start: date) -> HydrationEvidence:
                 if stopped:  # it has turned one away, or is not reached: the others are not sent
@@ -565,8 +604,9 @@ class AskedNames:
             start = known.last + timedelta(days=1)
             found = ask(start)
             # A split or a payment since puts every earlier price on another basis, and what the
-            # source's library repaired it guessed from these few days.
-            if found.actions or found.repaired_sessions:
+            # source's library repaired it guessed from these few days. One read while the library
+            # could drop a payout is read whole once.
+            if found.actions or found.repaired_sessions or symbol in lacking:
                 try:
                     return ask(known.first), known.first
                 except ProviderFetchError as error:
@@ -609,6 +649,7 @@ class AskedNames:
                                 through[symbol],
                                 provider.name,
                                 observed_at,
+                                previous,
                             )
                         except (ProviderFetchError, ValueError) as error:
                             if symbol not in first and _may_differ(error) and time_for_more():
@@ -646,6 +687,7 @@ class AskedNames:
         through: date,
         provider: str,
         observed_at: datetime,
+        previous: AskedName | None,
     ) -> None:
         """Keep one company's prices and actions with the audit of them and what is said of its
         days, or nothing of it."""
@@ -667,6 +709,15 @@ class AskedNames:
             )
         batch = sanitize_payload(manifest, provider, {symbol: evidence.daily_rows}, (symbol,))
         days = [bar.session_date for bar in batch.bars]
+        held: tuple[CorporateActionEvent, ...] = ()
+        lacked: tuple[date, ...] = ()
+        if previous is not None and previous.first is not None and previous.last is not None:
+            held = self._store.actions(listing)
+            lacked = tuple(
+                day
+                for day in sorted(paid_in(evidence.actions).keys() - paid_in(held).keys())
+                if previous.first < day < previous.last
+            )
         if of is None and not {*days} <= {*exchange_sessions(min(days), max(days))}:
             raise ValueError(BAR_SESSION_NOT_TRADING)
         self._store.bootstrap(manifest)
@@ -699,6 +750,10 @@ class AskedNames:
             if of is not None:  # said once the audit has proved it, and gone with the prices
                 self._keep_as_read(symbol, found)
         self._store.audits.seal([receipt for receipt, _counts in audited])
+        if whole := previous is None or previous.first is None or start <= previous.first:
+            payouts_listed_twice.keep(self._workspace, symbol, evidence.actions, held)
+        if lacked or (whole and symbol in self._may_lack_payouts((symbol,))):
+            self._keep_payouts_added(symbol, {*self._payouts_untold(symbol), *lacked})
 
     def listing_id(self, symbol: str) -> str:
         """The id of a company in a workspace, the one a list gives it too."""
@@ -760,6 +815,12 @@ def _refusal(
     if _incomplete(error):
         return _Refusal(ANSWER_INCOMPLETE, True, cause)
     return _Refusal(NOT_IN_TIME if error.code == _TIMED_OUT else cause, True, cause)
+
+
+def _payouts_file(symbol: str) -> str:
+    """Kept once a name's whole history was read with every payout its source lists: the days of
+    those it had lacked, until an answer tells them."""
+    return f"asked-names/payouts/{symbol}.json"
 
 
 def _as_read_file(symbol: str) -> str:

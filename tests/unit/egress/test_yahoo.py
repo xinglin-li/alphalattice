@@ -24,8 +24,9 @@ from alphalattice.kernel.egress import (
 )
 
 TEST_SOURCE = "src/alphalattice/kernel/egress/yahoo.py"
-CHART, COOKIE = "https://query1.finance.yahoo.com/", "https://fc.yahoo.com/"
-OTHER_CHART = "https://query2.finance.yahoo.com/"
+CHART = "https://query1.finance.yahoo.com/v8/finance/chart/AAPL"
+OTHER_CHART = "https://query2.finance.yahoo.com/v8/finance/chart/AAPL"
+COOKIE = "https://fc.yahoo.com/"
 
 
 class Session:
@@ -60,31 +61,98 @@ def _session(ends: Exception | str, now: list[float] | None = None) -> Session:
 
 @pytest.mark.proves("egress.a_dead_line_is_told_soon")
 @pytest.mark.parametrize(
-    ("error", "attempts"),
+    ("error", "rotates"),
     [
-        pytest.param(ConnectionRefusedError("refused"), 1, id="refused"),
-        pytest.param(TimeoutError("curl: (28) Connection timed out after 5 s"), 3, id="timeout"),
-        pytest.param(ConnectionResetError("reset"), 3, id="reset"),
+        pytest.param(ConnectionRefusedError("refused"), False, id="refused"),
+        pytest.param(TimeoutError("curl: (28) Connection timed out after 5 s"), True, id="timeout"),
+        pytest.param(ConnectionResetError("reset"), True, id="reset"),
     ],
 )
 def test_a_host_that_is_not_reached_is_tried_once_in_a_while(
-    error: Exception, attempts: int, monkeypatch: pytest.MonkeyPatch
+    error: Exception, rotates: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Connecting has a bound of its own, shorter for a cookie. The next asker of a chart is told
-    at once at either host; the cookie's is still tried, and a little later the first is too."""
+    """Connect once per origin, including when multiple companies ask within a question."""
     waited: list[float] = []
     monkeypatch.setattr(yahoo, "pause", waited.append)
     now = [0.0]
+    monkeypatch.setattr(yahoo, "monotonic", lambda: now[0])
+    monkeypatch.setattr(
+        "alphalattice.kernel.egress.http.time", SimpleNamespace(monotonic=lambda: now[0])
+    )
     session = _session(error, now)
-    for url in (CHART, OTHER_CHART, COOKIE):
+    with sends_ending_by(20.0):
+        for _ in range(20):
+            for url in (COOKIE, CHART):
+                with pytest.raises(EgressUnreached):
+                    session.request("GET", url, timeout=9)
+        assert session.sent == [
+            (COOKIE, (2.0, 7.0)),
+            (CHART, (4.375, 4.625)),
+            *([(OTHER_CHART, (5.0, 4.0))] if rotates else []),
+        ]
+        assert waited == ([0.25] if rotates else [])
+        now[0] = 11.0
         with pytest.raises(EgressUnreached):
-            session.request("GET", url, timeout=9)
-    assert session.sent == [(CHART, (5.0, 4.0))] * attempts + [(COOKIE, (2.0, 7.0))] * attempts
-    assert len(waited) == 2 * (attempts - 1)
-    now[0] = 11.0
+            session.request("GET", COOKIE)
+        assert len(session.sent) == 2 + int(rotates)
     with pytest.raises(EgressUnreached):
-        session.request("GET", CHART, timeout=1)
-    assert session.sent[2 * attempts :] == [(CHART, 1)] * attempts
+        session.request("GET", COOKIE, timeout=1)
+    assert session.sent[-1] == (COOKIE, 1)
+
+
+@pytest.mark.proves("egress.a_dead_line_is_told_soon")
+@pytest.mark.parametrize("cookies_fail", [False, True], ids=["has-crumb", "no-cookies"])
+@pytest.mark.parametrize("twin_answers", [False, True], ids=["both-down", "twin-answers"])
+def test_chart_addresses_share_time_after_cookie_requests(
+    monkeypatch: pytest.MonkeyPatch, cookies_fail: bool, twin_answers: bool
+) -> None:
+    """Share one connection budget across twenty names and reserve time for a second address."""
+    now = 0.0
+    starts: list[tuple[str, float, float]] = []
+
+    def clock() -> float:
+        return now
+
+    def wait(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    class Timed(Session):
+        def request(
+            self, _method: str, url: str, *, timeout: object, **_: object
+        ) -> SimpleNamespace:
+            assert isinstance(timeout, tuple)
+            connecting, total = timeout
+            starts.append((url, now, connecting))
+            if url == OTHER_CHART and twin_answers:
+                wait(0.05)
+                assert connecting + total == pytest.approx(20.0 - starts[-1][1])
+                return SimpleNamespace(url=url, status_code=200, headers={})
+            wait(connecting)
+            raise TimeoutError("connection timed out")
+
+    monkeypatch.setattr(yahoo, "monotonic", clock)
+    monkeypatch.setattr(yahoo, "pause", wait)
+    monkeypatch.setattr(yahoo, "PACE", Pace(clock))
+    monkeypatch.setattr("alphalattice.kernel.egress.http.time", SimpleNamespace(monotonic=clock))
+    native = Timed()
+    session = yahoo_session(lambda: native, clock=clock)
+    cookie_hosts = [COOKIE, "https://guce.yahoo.com/consent"] if cookies_fail else []
+    with sends_ending_by(20.0):
+        for url in cookie_hosts:
+            with pytest.raises(EgressUnreached):
+                session.request("GET", url)
+        if twin_answers:
+            assert session.request("GET", CHART).status_code == 200
+            assert now < 9.0
+        else:
+            for _ in range(20):
+                with pytest.raises(EgressUnreached):
+                    session.request("GET", CHART)
+            assert now == pytest.approx(9.0)
+    assert [url for url, _, _ in starts] == [*cookie_hosts, CHART, OTHER_CHART]
+    each_chart = 2.375 if cookies_fail else 4.375
+    assert [bound for _, _, bound in starts] == [*[2.0] * len(cookie_hosts), each_chart, each_chart]
 
 
 @pytest.mark.proves("egress.a_dead_line_is_told_soon")
@@ -100,7 +168,8 @@ def test_a_connection_timeout_can_be_followed_by_an_answer(monkeypatch: pytest.M
     monkeypatch.setattr(yahoo, "pause", waited.append)
     session = yahoo_session(lambda: next(sessions))
     session.request("GET", CHART)
-    assert len(original.sent) == len(fresh.sent) == 1
+    assert [url for url, _ in original.sent] == [CHART]
+    assert [url for url, _ in fresh.sent] == [OTHER_CHART]
     assert fresh.cookies is jar and closed == [True]
     assert waited == [0.25]
 
@@ -184,9 +253,12 @@ def test_a_connection_does_not_wait_for_a_turn_outside_its_window(
         sent.append(request.url)
         return httpx.Response(200)
 
-    with HttpEgress(
-        source, transport=httpx.MockTransport(respond), pace=Pace(clock), sleep=wait
-    ) as client:
+    with (
+        HttpEgress(
+            source, transport=httpx.MockTransport(respond), pace=Pace(clock), sleep=wait
+        ) as client,
+        sends_ending_by(clock() + 30.0),
+    ):
         assert client.get("https://a.example.org/").status_code == 200
         with pytest.raises(EgressTimeout):
             client.get("https://a.example.org/")
@@ -301,7 +373,10 @@ def test_tcp_and_tls_share_the_connection_window(
     monkeypatch.setattr("httpcore.SyncBackend.connect_tcp", connect_tcp)
     monkeypatch.setattr("alphalattice.kernel.egress.http.time", line)
     source = HttpSource("public", frozenset({"a.example.org"}), 12.0, 30.0)
-    with HttpEgress(source, pace=Pace(line.monotonic)) as client:
+    with (
+        HttpEgress(source, pace=Pace(line.monotonic)) as client,
+        sends_ending_by(line.monotonic() + 60.0),
+    ):
         if handshake == 10.0:
             with pytest.raises(EgressTimeout):
                 client.get("https://a.example.org/")
@@ -353,7 +428,7 @@ def test_a_send_near_the_end_of_its_time_judges_no_line() -> None:
         session.request("GET", CHART)
     with pytest.raises(EgressUnreached):
         session.request("GET", CHART)
-    assert len(session.sent) == 4
+    assert len(session.sent) == 3
 
 
 @pytest.mark.proves("egress.a_dead_line_is_told_soon")

@@ -67,14 +67,17 @@ def spelled(name: str, views: Collection[str]) -> str | None:
     return found[0] if len(found) == 1 else None
 
 
-def respelled(statement: str, name: str, view: str) -> str:
-    """`statement` with the relation `name` written as `view`, its texts left as they are."""
-    return re.sub(
-        rf"'(?:[^']|'')*'|(?<![\w.])\"?{re.escape(name)}\"?(?!\w)",
-        lambda found: found[0] if found[0][0] == "'" else view,
-        statement,
-        flags=re.IGNORECASE,
-    )
+def respelled(statement: str, places: Collection[tuple[int, str, str, bool]]) -> str:
+    """`statement` with each relation at its place, so many bytes in, read from the view it means:
+    `(place, name, view, aliased)`. One without an alias keeps its written name as that, so every
+    other word stands as it was. A place that does not hold the name is left alone."""
+    told = statement.encode()
+    for place, name, view, aliased in sorted(places, reverse=True):
+        found = re.match(rf'"{re.escape(name)}"|{re.escape(name)}(?!\w)', told[place:].decode())
+        if found is not None:
+            kept = "" if aliased else f" AS {found[0]}"
+            told = told[:place] + f"{view}{kept}".encode() + told[place + len(found[0].encode()) :]
+    return told.decode()
 
 
 def lists_columns(statement: str) -> tuple[str, ...] | None:

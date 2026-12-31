@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from collections.abc import Iterator
@@ -9,6 +10,7 @@ from contextlib import closing
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pyarrow as pa
 import pytest
@@ -20,12 +22,21 @@ from alphalattice.evidence.alternative_evidence.sources.reported_figures import 
     figures,
     notices,
 )
-from alphalattice.evidence.alternative_evidence.storage.company_figures import admit_figures
-from alphalattice.evidence.alternative_evidence.storage.filing_notices import Name, bind_issuers
+from alphalattice.evidence.alternative_evidence.storage.company_figures import (
+    admit_figures,
+    standing,
+)
+from alphalattice.evidence.alternative_evidence.storage.filing_notices import (
+    Name,
+    admit_notices,
+    bind_issuers,
+)
 from alphalattice.foundation.data_layer import create_data_root, sql_read
 from alphalattice.foundation.data_layer.chain import canonical
 from alphalattice.foundation.data_layer.log import HostLog
 from alphalattice.foundation.data_layer.store import StorePort, as_columns, stage
+from alphalattice.foundation.data_layer.world_tables import WORLD
+from alphalattice.foundation.market_data_ops.publication.projection import is_share_split
 from alphalattice.interface.local_application import search_docs
 from tests._support.history_fixtures import open_store_fixture, read_apart
 from tests.alternative_evidence_desk.sec_company_files import SEC_COMPANY_FILES
@@ -37,6 +48,8 @@ SHARES = {
 SPLITS = {"AAPL": (date(2020, 8, 31), 4.0), "GOOG": (date(2022, 7, 18), 20.0)}
 SPLITS |= {"GOOGL": SPLITS["GOOG"], "XOM": (date(2026, 6, 1), 2.0)}
 """Apple's and Alphabet's as they were, and one Exxon never had."""
+SPUN_OFF = ("AAPL", (date(2023, 1, 4), 1.281))
+"""A part of the company given away, as a source tells it: GE's ratio, on a day of Apple's."""
 MARKET = str(uuid.UUID(int=99))
 SINCE, EARLIER = date(2004, 8, 19), date(2001, 1, 2)
 """A share's first day as a first reading gave it, and as a later one did: both rows are kept."""
@@ -51,11 +64,13 @@ def company(*numbers: str) -> Figures:
 
 
 @pytest.fixture
-def port(tmp_path: Path) -> Iterator[StorePort]:
-    """Five shares of four companies, with `SPLITS`."""
+def port(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[StorePort]:
+    """Five shares of four companies, with `SPLITS` and `SPUN_OFF`, from a source whose prices
+    stand as the test asks, or unadjusted."""
+    basis = getattr(request, "param", "unadjusted")
     create_data_root(tmp_path / "data")
     with HostLog.open(tmp_path / "data") as log:
-        for name, spec in (("SEC_EDGAR", {}), ("display", {"daily_price_basis": "unadjusted"})):
+        for name, spec in (("SEC_EDGAR", {}), ("display", {"daily_price_basis": basis})):
             key = {"family": "provider", "name": name, "version": 1, "spec": spec}
             text = canonical(key | {"text": f"The {name} provider."}).decode()
             log.record("definition.registered", ("definition", f"provider/{name}"), key, text=text)
@@ -64,7 +79,8 @@ def port(tmp_path: Path) -> Iterator[StorePort]:
             bar = dict.fromkeys(("open", "high", "low", "close", "volume"), 1.0)
             split = {"kind": "split", "action_id": "s", "provisional": False}
             split |= {"provenance": "fixture"} | seen
-            each = [({"listing_id": SHARES[one]}, day, by) for one, (day, by) in SPLITS.items()]
+            told = [*SPLITS.items(), SPUN_OFF]
+            each = [({"listing_id": SHARES[one]}, day, by) for one, (day, by) in told]
             for table, rows in (
                 ("market", [{"market_id": MARKET, "mic": "XNAS", "valid_from": SINCE}]),
                 ("listing", [{"listing_id": o, "market_id": MARKET} for o in SHARES.values()]),
@@ -85,6 +101,10 @@ def port(tmp_path: Path) -> Iterator[StorePort]:
                 with stage(opened.root, table, lineage, pa.table(as_columns(rows))) as staged:
                     opened.commit(staged)
             yield opened
+
+
+def in_new_york(moment: datetime) -> str:
+    return moment.astimezone(ZoneInfo("America/New_York")).date().isoformat()
 
 
 def ask(port: StorePort, statement: str) -> list[tuple[Any, ...]]:
@@ -136,10 +156,11 @@ def test_a_table_of_figures_is_known_from_the_first_close_after_each(port: Store
 
 
 @pytest.mark.proves("alternative_evidence.a_question_reads_what_was_public_that_day")
+@pytest.mark.parametrize("port", ["unadjusted", "split_adjusted"], indirect=True)
 def test_a_share_figure_stands_beside_the_prices_of_today(port: StorePort) -> None:
     """What was public before a split moves by it once, though the share is bound from two days, and
-    nothing public after: Apple's earnings a share are a quarter of what was printed, a count of
-    Exxon's shares twice it. No dollar moves."""
+    nothing public after, whether the source's prices carry the split or not; a part given away
+    moves nothing. Apple's earnings are a quarter of what was printed, Exxon's shares twice it."""
     for symbol in ("AAPL", "GOOGL", "XOM"):
         for since in (SINCE, EARLIER):
             names: dict[Name, date] = {("listing", SHARES[symbol]): since}
@@ -163,6 +184,14 @@ def test_a_share_figure_stands_beside_the_prices_of_today(port: StorePort) -> No
         ("XOM", "USD", 1.0),
         ("XOM", "shares", 2.0),
     ]
+    # The view's own rule parts from the prices' on no ratio, a whole one or a part given away.
+    declared = WORLD["reported_figure"].declared
+    assert declared is not None and declared.view is not None
+    rule = re.search(r"(len\(list_filter\(range.*?\)\) > 0)", str(declared.view.statement), re.S)
+    assert rule is not None
+    ratios = [4.0, 1.5, 1.05, 1 / 8, 0.333333, 250.0, 1.281, 1.253, 1.589, 1.128, 1.998, 0.9535]
+    asked = f"SELECT ratio, {rule[1]} FROM (SELECT unnest({ratios}::DOUBLE[]) AS ratio) a"
+    assert dict(ask(port, asked)) == {one: is_share_split(one) for one in ratios}
 
 
 @pytest.mark.proves("alternative_evidence.a_question_reads_what_was_public_that_day")
@@ -176,3 +205,28 @@ def test_two_shares_of_one_company_read_the_same_figures(port: StorePort) -> Non
     each = "SELECT * EXCLUDE symbol FROM figure WHERE symbol = '{}' ORDER BY ALL"
     first, second = (ask(port, each.format(one)) for one in ("GOOG", "GOOGL"))
     assert first == second and len(first) == len(company("GOOGL").rows)
+
+
+@pytest.mark.proves("alternative_evidence.a_question_reads_what_was_public_that_day")
+def test_how_far_a_companys_figures_reach_is_told_beside_its_reports(port: StorePort) -> None:
+    """With its notices and no figure, all its reports are without one; read, none is, and its
+    first figure a share is dated. A share bound to no company is left out."""
+    (apple,) = bind_issuers(port, [{("listing", SHARES["AAPL"]): SINCE}], fetched_at=READ)
+    listed = notices(SEC_COMPANY_FILES["AAPL"]["submissions"]["filings"]["recent"])
+    admit_notices(port, {apple: listed}, fetched_at=READ)
+    periodic = [one for one in listed if one.form in ("10-Q", "10-K")]
+    asked = [SHARES["AAPL"], SHARES["XOM"]]
+    last = max(periodic, key=lambda one: one.public_at)
+    since = {"form": last.form, "count": len(periodic), "latest": in_new_york(last.public_at)}
+    none = {"newest_figure": None, "first_of_shares": None, "without_figures": since}
+    assert standing(port, asked) == {SHARES["AAPL"]: none}
+    read = company("AAPL")
+    admit_figures(port, apple, read, fetched_at=READ)
+    (after,) = standing(port, asked).values()
+    assert after == {
+        "newest_figure": in_new_york(max(r.public_at for r in read.rows)),
+        "first_of_shares": in_new_york(
+            min(r.public_at for r in read.rows if r.point.unit in ("shares", "USD/shares"))
+        ),
+        "without_figures": None,
+    }

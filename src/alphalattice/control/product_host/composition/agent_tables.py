@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -21,6 +22,7 @@ from numpy.typing import NDArray
 from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.arrow_identity import arrow_table_content_hash
+from alphalattice.capabilities.domain_contracts.own_file import own_file
 from alphalattice.control.product_host.verdicts.index_days import project_held_prices
 from alphalattice.control.task_control.file_list import OWN_LIST
 from alphalattice.control.workspace_runtime.storage.capacity import free_floor_shortfall
@@ -53,6 +55,7 @@ from alphalattice.foundation.market_data_ops.storage.listing_markets import own_
 from alphalattice.foundation.market_data_ops.storage.world_reads import cutoff
 from alphalattice.interface.local_application.cli_contract import REQUEST_PROVENANCE
 from alphalattice.kernel.clock import utc_now
+from alphalattice.kernel.identity import identity_blake3
 from alphalattice.kernel.storage import drop, hold
 from alphalattice.protocols.plugin_contract import readers
 
@@ -338,11 +341,20 @@ def _by_our_names(read: dict[str, readers.TableColumn]) -> dict[str, readers.Tab
         named[ours if ours in {"day", "symbol"} and ours not in read else name] = one
     if "day" not in named and _UNNAMED in named:
         named["day"] = named.pop(_UNNAMED)
+    if "day" not in named:  # under whatever name, a file's only column of dates is its days
+        dates = [name for name, one in named.items() if one.values.dtype.kind == "M"]
+        if len(dates) == 1:
+            named["day"] = named.pop(dates[0])
     return named
 
 
+_BEGAN: Final = timedelta(days=40)
+"""How long before its day a row's return may have begun: a month, and the session before it."""
+
+
 def _of(read: Mapping[str, readers.TableColumn]) -> NDArray[np.datetime64]:
-    """The sessions from the rows' first day on, to today or to their last where that is later."""
+    """The sessions from a month and more before the rows' first day, where what its row returned
+    began, to today or to their last where that is later."""
     if "day" not in read or not len(read["day"].values):
         return _sessions(())
     try:
@@ -354,7 +366,10 @@ def _of(read: Mapping[str, readers.TableColumn]) -> NDArray[np.datetime64]:
     days = days[~np.isnat(days)]
     if not len(days):
         return _sessions(())
-    return _sessions((days.min().item(), max(days.max().item(), utc_now().date())))
+    first, known = days.min().item(), market_days.first_known(own_market(OWN_LIST))
+    if first < known:
+        raise readers.NotHeld("table.before_calendar", asked=str(first), first=str(known))
+    return _sessions((max(first - _BEGAN, known), max(days.max().item(), utc_now().date())))
 
 
 def _sessions(span: tuple[date, date] | tuple[()]) -> NDArray[np.datetime64]:
@@ -694,7 +709,15 @@ def look_ahead(operations: _PortfolioOperationsCore, spans: int) -> int:
 def pair_look(operations: _PortfolioOperationsCore, pair: tuple[str, str]) -> int:
     """Count this pair once among the pairs this goal or session has asked about."""
     log, workspace, _ = _opened()
-    return tables.pair_look(log, workspace, _looked_by(operations), pair)
+    first, second = map(_counted_as, pair)
+    return tables.pair_look(log, workspace, _looked_by(operations), (first, second))
+
+
+def _counted_as(name: str) -> str:
+    """What a name is counted by: a person's file by a digest, so no path of theirs is kept."""
+    if own_file(name) is None:
+        return name
+    return f"file:{identity_blake3(os.path.normcase(name).encode()).hexdigest()[:16]}"
 
 
 def tries_told(

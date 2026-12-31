@@ -40,6 +40,7 @@ from alphalattice.foundation.market_data_ops.storage import duckdb, world, world
 from alphalattice.foundation.market_data_ops.storage.action_audit import ActionAuditObservation
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
 from alphalattice.kernel.egress import request_leaves
+from alphalattice.tools.table.curve import CASH
 
 TEST_SOURCE = "src/alphalattice/foundation/market_data_ops/runtime/asked_names.py"
 PROFILE = Path("config/market-profiles/us-current-index-research.yaml")
@@ -69,7 +70,7 @@ class Source:
 
     def __init__(self) -> None:
         self.asked: list[tuple[str, date]] = []
-        self.dividends: dict[str, date] = {}
+        self.dividends: dict[str, tuple[date, ...]] = {}
         self.busy: set[str] = set()
         self.refusals: dict[str, str] = {}
         self.invalid_prices: set[str] = set()
@@ -113,7 +114,7 @@ class Source:
             raise ProviderFetchError("data.rate_limited", "busy", retryable=True)
         if self.down:
             raise ProviderFetchError("data.provider_fetch_failed", "no host", retryable=False)
-        paid = self.dividends.get(provider_symbol)
+        paid = self.dividends.get(provider_symbol, ())
 
         def close(day: date) -> float:
             turn = day.toordinal() * (1 + sum(map(ord, provider_symbol)) % 10)
@@ -134,20 +135,20 @@ class Source:
                 | flat
                 | {"close": close(day), "volume": -1 if wrong == "volume" else 1_000}
                 | {"split_ratio": 0.0, "capital_gain": 0.0}
-                | {"cash_dividend": 1.0 if day == paid else 0.0}
+                | {"cash_dividend": 1.0 if day in paid else 0.0}
                 for day in days
             ),
             actions=tuple(
                 CorporateActionEvent(listing_id, self.name, day, "CASH_DIVIDEND", None, 1.0)
                 for day in days
-                if day == paid
+                if day in paid
             ),
             adjusted_closes=tuple(
                 ProviderAdjustedClosePoint(
                     listing_id,
                     self.name,
                     day,
-                    99.0 if paid is not None and day < paid else close(day),
+                    close(day) * 0.99 ** sum(day < each for each in paid),
                 )
                 for day in days
             ),
@@ -605,7 +606,7 @@ def test_an_asked_name_is_fetched_once_and_served_beside_the_lists(tmp_path: Pat
         assert again["NOPE"].failure_code == asked_names.NO_PRICES
 
         source.asked.clear()
-        source.dividends["VTI"] = MONDAY
+        source.dividends["VTI"] = (MONDAY,)
         may = iter((True, False))  # turned off between the new day's request and the history's
         stopped = asked.fetch(
             ("VTI",), source, through=MONDAY, observed_at=NOW, permitted=lambda: next(may)
@@ -627,7 +628,45 @@ def test_an_asked_name_is_fetched_once_and_served_beside_the_lists(tmp_path: Pat
         sent = {symbol: [at for name, at in source.asked if name == symbol] for symbol in later}
         assert sent["RKLB"] == [date(2026, 8, 1)], "the day after the last one held"
         assert len(sent["VTI"]) == 2 and sent["VTI"][1] == FIRST
+        # what cash paid is told of a record of any age, so its fund is read from its first day
+        source.asked.clear()
+        asked.fetch((CASH,), source, through=MONDAY, observed_at=NOW)
+        assert source.asked == [(CASH, asked_names.FROM_ITS_FIRST_DAY[CASH])]
         assert not (tmp_path / "workspace" / "market-data.duckdb").exists()
+
+
+@pytest.mark.proves("market_data_ops.an_asked_name_is_sent_for_once")
+def test_a_name_kept_while_a_payout_could_be_dropped_is_read_whole_once(tmp_path: Path) -> None:
+    """At its next new day, whatever that day brings; what it had lacked is told once."""
+    source, paid = Source(), date(2026, 6, 15)
+    with _opened(tmp_path) as asked:
+        asked.fetch(("VTI",), source, through=date(2026, 7, 30), observed_at=NOW)
+        every, may = (date.min, date.max), (date(2026, 5, 1), date(2026, 5, 29))
+        assert asked.payouts_added("VTI", every) == ()
+        history.remove_workspace_file("w1", "asked-names/payouts/VTI.json")  # as it was kept then
+        source.dividends["VTI"] = (paid,)
+        source.asked.clear()
+        for through in (FRIDAY, MONDAY):
+            told = asked.fetch(("VTI",), source, through=through, observed_at=NOW)["VTI"]
+            assert (told.last, told.failure_code) == (through, None)
+        assert source.asked == [("VTI", FRIDAY), ("VTI", FIRST), ("VTI", date(2026, 8, 1))]
+        assert [asked.payouts_added("VTI", of) for of in (may, every, every)] == [(), (paid,), ()]
+
+
+@pytest.mark.proves("market_data_ops.an_asked_name_is_sent_for_once")
+def test_payouts_that_two_reads_brought_each_wait_for_an_answer_over_them(tmp_path: Path) -> None:
+    """The next payout has the whole history read again, before the first one found was told."""
+    source, before, paid = Source(), date(2026, 5, 14), date(2026, 6, 15)
+    every = (date.min, date.max)
+    with _opened(tmp_path) as asked:
+        asked.fetch(("VTI",), source, through=date(2026, 7, 30), observed_at=NOW)
+        history.remove_workspace_file("w1", "asked-names/payouts/VTI.json")  # as it was kept then
+        for through, listed in ((FRIDAY, (paid,)), (MONDAY, (before, paid, MONDAY))):
+            source.dividends["VTI"] = listed
+            told = asked.fetch(("VTI",), source, through=through, observed_at=NOW)["VTI"]
+            assert (told.last, told.failure_code) == (through, None)
+        assert asked.payouts_added("VTI", (paid, paid)) == (paid,)
+        assert [asked.payouts_added("VTI", every) for _ in range(2)] == [(before,), ()]
 
 
 @pytest.mark.proves("market_data_ops.an_asked_name_is_sent_for_once")

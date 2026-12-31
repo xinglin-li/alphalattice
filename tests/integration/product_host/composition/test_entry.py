@@ -425,8 +425,11 @@ def test_returns_by_day_are_put_to_the_host_in_the_same_line(
         named = ["--workspace", str(workspace), "strategy", "check", *line]
         return cli.main(named, serve=lambda _: 99, plugin=entry.plugin)
 
-    assert check("mine.csv", "--beside", "QQQ", "--tries", "6", "--kept", "ret") == 0
+    line = ("--beside", "QQQ", "--tries", "6", "--kept", "ret", "--pool", "all", "--as", "share")
+    line += ("--cash", "4")
+    assert check("mine.csv", *line) == 0
     step = {"do": "curve", "of": "ret", "beside": "QQQ", "tries": 6, "kept": "ret"}
+    step |= {"pool": "all", "as": "share", "cash": 4.0}
     rows = str(tmp_path / "work" / "mine.csv")
     assert asked == [{"operation": "ANALYZE_TABLE", "rows_from": rows, "steps": [step]}]
     for line, code in (

@@ -63,7 +63,7 @@
   ]
  },
  "ignored": {
-  "en": "Eight rises in twelve look like a signal, and are what the stock does without one.",
+  "en": "Eight rises in twelve look like a signal, and a stock often does as much without one.",
   "zh": "十二次中有八次上涨看似信号，其实没有信号时也常常如此。"
  },
  "instead": {
@@ -79,12 +79,12 @@
   "zh": "十来次事件不足以下结论：真实效应同样容易漏掉。"
  },
  "enough": {
-  "en": "Set the rate after the event against the rate after all days of the same names and span. With n events that share no days, k rises beat a base rate p0 where the binomial chance of k or more is below 5%: at p0 = 57.5%, 11 of 12 or 29 of 40. Above that the event adds something; its size is the difference between the two rates, or between the two mean returns, with its standard error.",
-  "zh": "应与同一批股票、同一区间内所有日子之后的比例相比。设 n 次事件互不重叠，基准比例为 p0；出现 k 次及以上上涨的二项概率低于 5%，才算超过基准：p0 为 57.5% 时，12 次中须有 11 次，40 次中须有 29 次。达到这一界限，说明事件确有增量；其大小为两个比例之差，或两组平均收益之差，并附标准误。"
+  "en": "What is judged is the average return after the event less that of a control: `test` in `analyze table` takes the other names on the same day, or, for a single name, its own other days. It gives the difference its error from blocks of days, since events close in time share one market, and returns the bar for the days it had and the questions asked. Past that bar the event adds something, or takes something away, by the sign. Under it the matter is undecided, and so it is where the test gives no verdict because the days are too few. A count such as 8 rises of 12 settles nothing: the events are seldom independent, and the usual rate is itself an estimate.",
+  "zh": "要检验的是事件之后的平均收益与对照组之差：`analyze table` 的 `test` 以同一天的其他股票为对照；只有一只股票时，以它自己的其余日子为对照。时间相近的事件受同一市场影响，因此它按交易日区块计算差异的标准误，并按可用天数和检验的问题数给出临界值。超过该临界值，说明事件之后的收益确有差别，高低看正负号；未超过则尚无定论；天数太少、检验不给判断时，同样尚无定论。“12 次中涨了 8 次”这类次数本身不能说明问题：事件很少相互独立，平时的上涨比例也只是估计值。"
  },
  "measured": {
-  "en": "In the ten years to 22 December 2026 the fund SPY stood higher 21 sessions later after 69% of all days, and 472 companies of an index list after 57.5%. At the companies' rate, 8 or more rises in 12 events that share no days come by luck in 37 cases of 100. After a fall of 10% in five sessions the companies rose in 63 cases of 100: the fall adds 5 or 6, not 63.",
-  "zh": "截至 2026 年 12 月 22 日的十年中，SPY 在 69% 的交易日之后第 21 个交易日收盘更高；某指数名单中的 472 家公司为 57.5%。按公司的这一比例，12 次互不重叠的事件中至少涨 8 次，纯属偶然的概率为 37/100。五个交易日内下跌 10% 之后，每 100 次有 63 次上涨：下跌带来的增量只有 5 到 6 次，而非 63 次。",
+  "en": "In the ten years to 22 December 2026 the fund SPY stood higher 21 sessions later after 69% of all days, and 472 companies of an index list after 57.5%. After a fall of 10% in five sessions the companies rose in 63 cases of 100. Whether the fall has a part in that is what the test is for; twelve cases do not settle it.",
+  "zh": "截至 2026 年 12 月 22 日的十年中，SPY 在 69% 的交易日之后第 21 个交易日收盘更高；某指数名单中的 472 家公司为 57.5%。五个交易日内下跌 10% 之后，每 100 次有 63 次上涨。其中是否有下跌的作用，要由检验来回答；十二次事件不足以判断。",
   "when": "2026-12-31"
  },
  "use": [

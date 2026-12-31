@@ -54,7 +54,8 @@
    "How do I open the workbench?",
    "What do I say first?",
    "How do I set up my first run?",
-   "How do I keep a limit on a stock?"
+   "How do I keep a limit on a stock?",
+   "Can AlphaLattice place trades with my broker?"
   ],
   "zh": [
    "怎么安装？",
@@ -63,7 +64,8 @@
    "怎么更新或卸载？",
    "是免费的吗？会上传我的数据吗？",
    "怎么打开工作台？",
-   "第一次用该先做什么？"
+   "第一次用该先做什么？",
+   "它会自动下单吗？"
   ]
  },
  "facts": [
@@ -98,7 +100,7 @@
    "call": {
     "command": "data ask",
     "fields": {
-     "sql": "SELECT period_end, value, public_at FROM figure WHERE symbol = 'KO' AND figure = 'revenue' ORDER BY public_at DESC LIMIT 4"
+     "sql": "SELECT period_start, period_end, value, unit, public_at FROM figure WHERE symbol = 'KO' AND figure = 'revenue' ORDER BY public_at DESC LIMIT 4"
     }
    }
   },

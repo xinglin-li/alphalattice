@@ -76,6 +76,10 @@
   "en": "Every share depends on its best days: this shows what hangs on them, and proves no fault.",
   "zh": "任何股票都依赖最好的几天：去掉后变差只说明依赖程度，并不说明策略有错。"
  },
+ "enough": {
+  "en": "Leaving out days that gained makes any record look worse, so it proves nothing by itself; leave out as many of the worst too. The test is made on all the days: the mean over its block standard error against the bar for the tries made, 1.66 for one over nine years. Large days widen that error, but a result that hangs on a few of them may pass all the same. Under the bar it is undecided. On either side of it, say what the largest day, trade and name brought: whether such a day can come again is not in the record.",
+  "zh": "只去掉上涨的几天，任何记录都会变差，单凭这一点说明不了问题；应同时去掉同样多的最差几天。检验要用全部交易日：均值除以区块标准误，与按尝试次数计算的临界值比较，九年样本单次为 1.66。单日大幅波动会使标准误变大，但依赖少数几天的结果仍有可能通过。低于临界值属尚无定论。无论是否通过，都应说明最大的一天、一笔交易和一只股票各贡献多少：这样的日子会不会再来，记录本身无法说明。"
+ },
  "measured": {
   "en": "The fund SPY returned 278% in the ten years to 22 December 2026, and 99% without its ten best of 2,512 sessions. Of 472 companies of an index list 6% lost money over the ten years; without the ten best sessions of each, 42% would have. This is no estimate of the error.",
   "zh": "截至 2026 年 12 月 22 日的十年中，SPY 上涨 278%；去掉 2,512 个交易日中最好的十天，只剩 99%。某指数名单的 472 家公司中，十年亏损的占 6%；若各去掉最好的十天，则为 42%。这并非误差估计。",

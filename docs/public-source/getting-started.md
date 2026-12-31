@@ -15,12 +15,11 @@ Ask about any company, fund or index by its name or symbol:
 How has Rocket Lab done this year?
 ```
 
-AlphaLattice makes the workspace, reads that company's public prices and answers. Naming the company is
-your yes to read them, so nothing is asked first. An industry, a ranking or a strategy needs a list of
+AlphaLattice reads that company's public prices and answers, and leaves nothing in your folder. Naming the
+company is your yes to read them, so nothing is asked first. An industry, a ranking or a strategy needs a list of
 companies. The answer says so, and tells you how to get one in the same folder.
 
-With no agent, start AlphaLattice [in a terminal](install.md#in-a-terminal) with `alphalattice serve`.
-Then type the question in a second terminal, in the same folder:
+With no agent, type the question [in a terminal](install.md#in-a-terminal):
 
 ```text
 alphalattice analyze look RKLB

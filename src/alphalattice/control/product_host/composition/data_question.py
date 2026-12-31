@@ -4,7 +4,7 @@ companies a question names."""
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import closing
 from contextvars import ContextVar
 from dataclasses import replace
@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple, Protocol, cast
 
 from alphalattice.capabilities.data import market_days
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.own_file import own_file
 from alphalattice.control.data_platform.readiness import (
     daily_source_ready_at,
     latest_settled_us_session,
@@ -52,12 +53,15 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     workspace_files_transport,
 )
 from alphalattice.evidence.alternative_evidence.sources.reported_figures import RULE
+from alphalattice.evidence.alternative_evidence.storage.company_figures import standing
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.data_layer.factor_view import Factors
+from alphalattice.foundation.data_layer.member_days import FILED
 from alphalattice.foundation.data_layer.sql_read import (
     as_meant,
     columns_listed,
+    filings_asked,
     price_days,
     symbols_named,
     words_named,
@@ -86,11 +90,17 @@ from alphalattice.foundation.market_data_ops.sources.providers import (
     fetches_locally,
     market_provider,
 )
-from alphalattice.foundation.market_data_ops.storage import coverage, market_snapshots, world_reads
+from alphalattice.foundation.market_data_ops.storage import (
+    coverage,
+    market_snapshots,
+    payouts_listed_twice,
+    world_reads,
+)
 from alphalattice.foundation.market_data_ops.storage.duckdb import (
     MarketDataRepository,
     market_store,
 )
+from alphalattice.foundation.market_data_ops.storage.filing_lists import admit_shipped_membership
 from alphalattice.foundation.market_data_ops.storage.listing_ids import asked_listing, world_listing
 from alphalattice.interface.local_application.cli_contract import (
     REQUEST_PROVENANCE,
@@ -136,6 +146,10 @@ if TYPE_CHECKING:
 _OF_REPORTS: Final = re.compile(r"\b(?:figure|filing)\b", re.IGNORECASE)
 """The views that hold what companies have reported, as a statement names them."""
 FIGURES: Final = tuple(str(one) for one in RULE["figures"])
+OF_SHARES: Final = ("earnings_per_share", "diluted_shares", "shares_outstanding")
+"""The figures a split moves."""
+FORMS_READ: Final = ("10-Q", "10-K")
+_LISTINGS: Final = (world_listing, asked_listing)
 """The figures `figure` holds of every company, by the registered rule."""
 _PHRASES: Final = 3
 """The most words of a statement offered to the search of a company's filings."""
@@ -161,9 +175,10 @@ _PUBLIC: Final = (YFinanceMarketDataProvider,)
 """The sources shipped here that anybody reads unnamed, so that asking about a company is the yes
 to them. A plugin's own source, whatever it says of itself, is asked for."""
 _TOO_MANY: Final = "asked_names.too_many_to_fetch"
-_PRICES_ALONE: ContextVar[bool] = ContextVar("a_question_of_prices", default=False)
+_PRICES_ALONE: ContextVar[bool | None] = ContextVar("a_question_of_prices", default=None)
 """Whether a tool that answers from prices sends for them: it has no use for their reports, which
-are read with them only where the person agreed to filings."""
+are read with them only where the person agreed to filings. None outside a question's own fetch,
+whose answer nobody but the question reads."""
 _LEAST_DAYS: ContextVar[int] = ContextVar("the_days_a_question_needs", default=0)
 """How many days with a price a question needs of a company: one whose list here has fewer is sent
 for as one no list has."""
@@ -368,6 +383,13 @@ def holdout_query_notice(
     return worded("research_holdout.query_notice", slots={"day": cutoff.isoformat()})
 
 
+def lay_filings(statement: str, caller: OperationCaller) -> None:
+    """Lay the filings a statement asks a past day's list of, once; a script and a caller that
+    only reads lay nothing."""
+    if FILED in statement and not (runs.asks() or reads_only(caller)):
+        admit_shipped_membership(partial(filings_asked, statement))
+
+
 def read_sql(
     request: PortfolioResearchOperationRequest,
     operations: QuestionHost,
@@ -382,11 +404,12 @@ def read_sql(
         if not runs.asks():
             del listed["types"]
         return listed
-    statement, read_as = as_meant(statement)
     sent = _sent_for(statement, operations, caller)
     unread = cast(Mapping[str, str] | None, sent.pop("unread", None))  # named, so told by name
     asked = "" if unread is not None else statement
     try:
+        if request.operation == "DATA_ASK":
+            lay_filings(statement, caller)
         found = history.read_sql(
             statement=statement,
             waits=partial(told, operations, asked),
@@ -395,6 +418,15 @@ def read_sql(
             save_capped=request.operation == "DATA_ASK" and not reads_only(caller),
         )
     except DataError as error:  # the read's own code, or the history unavailable
+        if error.failure.code == "experience.sql_off_the_surface":
+            meant, read_as = as_meant(statement)
+            if read_as:  # refused before anything was sent for; now each view has its own name
+                field = "sql" if request.operation == "DATA_ASK" else "experience_statement"
+                again = replace(request, **{field: meant})
+                answered = read_sql(again, operations, caller)
+                if "notes" in answered:
+                    answered["notes"] = [*read_as, *cast(list[str], answered["notes"])]
+                return answered
         used = {key: sent[key] for key in ("network_use",) if key in sent}  # read all the same
         if "stopped" in sent and error.failure.code == "experience.no_market":
             return refused(sent["stopped"]) | used  # no price stands: none could be fetched
@@ -411,15 +443,19 @@ def read_sql(
         workspace, now = operations.workspace_session.workspace, operations.goals.clock()
         said = refusal_words(str(stopped), workspace=workspace, now=now)
         found["notes"] = [str(said["detail"]), *found["notes"]]
-    found["notes"] = [*read_as, *found["notes"]]
-    named = [one for one in symbols_named(statement) if asked_market(one) is not None]
-    ranges, paid = (one.search(statement) is not None for one in (_OF_A_RANGE, _OF_A_PAYMENT))
+    ranges = _OF_A_RANGE.search(statement) is not None
+    paid = days if _OF_A_PAYMENT.search(statement) else None
     read_close = days is not None and _MAY_READ_A_CLOSE.search(statement)
     closes = _days_shown(found) or days if read_close else None
-    found["notes"] += as_read(operations, named, ranges=ranges, paid=paid, closes=closes)
+    symbols = symbols_named(statement)
+    found["notes"] += as_read(operations, symbols, ranges=ranges, paid=paid, closes=closes)
+    figures: tuple[str, ...] = ()
+    if _OF_REPORTS.search(statement):
+        figures = words_named(statement, "figure")
+        found["notes"] = [*found["notes"], *_how_far_reports_reach(operations, symbols, figures)]
     for symbol, why in (unread or {}).items():
         found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
-    if said_apart := _said_in_its_filings(statement, unread or {}):
+    if said_apart := _said_in_its_filings(symbols, figures, unread or {}):
         found["notes"] = [said_apart, *found["notes"]]
     if _reads_closes_alone(statement):
         found["notes"] = [*found["notes"], str(worded("data_ask.close_without_dividends"))]
@@ -456,11 +492,13 @@ def read_sql(
     return ({"summary": warning} if warning else {}) | found | sent
 
 
-def _said_in_its_filings(statement: str, unread: Collection[str]) -> str | None:
+def _said_in_its_filings(
+    symbols: Sequence[str], words: Sequence[str], unread: Collection[str]
+) -> str | None:
     """What an answer over `figure` says of a word asked that is none of its figures, or of a
     company whose reports are not here: that the company's own filings say it, and the one call
-    that quotes them."""
-    words = words_named(statement, "figure")
+    that quotes them. `symbols` and `words` are those the statement compares `symbol` and `figure`
+    with."""
     lacking = [
         " ".join(re.findall(r"[^\W_]+", word))
         for word in words
@@ -468,7 +506,7 @@ def _said_in_its_filings(statement: str, unread: Collection[str]) -> str | None:
     ]
     asked = [" ".join(re.findall(r"[^\W_]+", word)) for word in words] if unread else lacking
     told = [word for word in dict.fromkeys(asked) if len(word) > 2]
-    companies = [one for one in symbols_named(statement) if not unread or one in unread]
+    companies = [one for one in symbols if not unread or one in unread]
     if not told or not companies:
         return None
     line = ["alphalattice", "evidence", "search", companies[0]]
@@ -481,6 +519,51 @@ def _said_in_its_filings(statement: str, unread: Collection[str]) -> str | None:
         " employees, stands in the text of its filings, and one call finds and quotes it, with or"
         f" without a price here: `{join(line, shell())}`, in the words the filing would use."
     )
+
+
+def _how_far_reports_reach(
+    operations: QuestionHost, symbols: Sequence[str], words: Sequence[str]
+) -> Iterator[str]:
+    """What the figures held here of these companies cannot say, in words, whether or not anything
+    was sent for: whose last report has no figure here, and why; and, where a figure a split moves
+    is among the `words` asked, the day splits are known from, which is the first price's."""
+    port, apart = history.store(), asked_names(operations.workspace_session.workspace)
+    if port is None or not symbols:
+        return
+    ids = {symbol: apart.listing_id(symbol) for symbol in symbols}
+    # a company in a list has another listing there than where it was asked about by name
+    each = {name(one): symbol for symbol, one in ids.items() for name in _LISTINGS}
+    reach = {each[listing]: said for listing, said in standing(port, [*each]).items()}
+    for symbol, said in reach.items():
+        if (last := said["without_figures"]) is None:
+            continue
+        read = last["form"] in FORMS_READ
+        code = "form_not_read" if not read else "behind" if said["newest_figure"] else "no_figure"
+        slots = {"name": symbol, "newest": said["newest_figure"]} | last
+        yield str(worded(f"company_reports.{code}", slots=slots))
+    of_shares = not words or any(_like(one).fullmatch(each) for one in words for each in OF_SHARES)
+    old = {symbol: said["first_of_shares"] for symbol, said in reach.items() if of_shares}
+    if any(old.values()):
+        yield from _splits_known_from({one: first for one, first in old.items() if first})
+
+
+def _splits_known_from(first_of_shares: Mapping[str, str]) -> Iterator[str]:
+    """Of the companies whose first figure of shares is older than their first price, that day."""
+    names = ", ".join(f"('{symbol}')" for symbol in first_of_shares if _SYMBOL.fullmatch(symbol))
+    try:
+        found = history.read_sql(
+            statement="SELECT symbol, first_day FROM company JOIN"
+            f" (VALUES {names}) asked(symbol) USING (symbol) ORDER BY ALL"
+        )
+    except DataError:  # another statement has the reader, or no price stands
+        return
+    before: dict[str, list[str]] = {}
+    for symbol, day in () if found is None else found["rows"]:
+        if day is not None and first_of_shares[symbol] < str(day):
+            before.setdefault(str(day), []).append(symbol)
+    for day, those in before.items():
+        slots = {"names": ", ".join(those), "day": day}
+        yield str(worded("company_reports.splits_known_from", slots=slots))
 
 
 def _like(word: str) -> re.Pattern[str]:
@@ -639,10 +722,14 @@ def _settled(of: Market, now: datetime) -> date:
 
 
 def is_company(name: str) -> bool:
-    """Whether a name asked can be a company's: it is not the index, a strategy or an industry.
-    Those words mean the same to every command, so none is ever looked for as a company."""
+    """Whether a name asked can be a company's: it is not the index, a strategy, an industry or a
+    file. Those words mean the same to every command, so none is ever looked for as a company."""
     asked = name.strip().casefold()
-    return asked not in {INDEX.casefold(), BOOK} and not asked.startswith((STRATEGY, SECTOR))
+    return (
+        asked not in {INDEX.casefold(), BOOK}
+        and not asked.startswith((STRATEGY, SECTOR))
+        and own_file(asked) is None
+    )
 
 
 def _several(fits: Iterable[tuple[str, str | None]]) -> _Found:
@@ -1197,7 +1284,9 @@ def fetch_prices(
             if own.last is not None:
                 key = "closed_at" if of.day_ends == "exchange_close" else "ended_at"
                 market_facts[key] = market_days.session_end(of, own.last).isoformat()
-                if gone := as_read(operations, [one.symbol], ranges=True, paid=True):
+                # What a question sends for itself nobody reads, so it uses up no notice.
+                paid = _ANY_DAY if _PRICES_ALONE.get() is None else None
+                if gone := as_read(operations, [one.symbol], ranges=True, paid=paid):
                     market_facts["as_read"] = gone
         if (
             own.again
@@ -1603,16 +1692,26 @@ def as_read(
     symbols: Iterable[str],
     *,
     ranges: bool = False,
-    paid: bool = False,
+    paid: tuple[date, date] | None = None,
     closes: tuple[date, date] | None = _ANY_DAY,
 ) -> list[str]:
     """How these names' days here are other than their source gave them, in words: the days left
-    out and why; where a day's range is read (`ranges`), how often a rate's was widened; where a
-    payment is (`paid`), which share one on the day of a split is per, and by what; where closes
+    out and why; where a day's range is read (`ranges`), how often a rate's was widened; where the
+    payments of some days are (`paid`), which share one on the day of a split is per, and by what,
+    one the source listed twice, and, once, those that were missing here until now; where closes
     are, of which days (`closes`), those of a half day that its exchange closed at another."""
     symbols = tuple(symbols)
-    apart = asked_names(operations.workspace_session.workspace)
+    workspace = operations.workspace_session.workspace
+    apart = asked_names(workspace)
     said = []
+    for symbol in symbols if paid else ():
+        if added := apart.payouts_added(symbol, paid):
+            of = {"name": symbol, "days": ", ".join(map(str, added))}
+            said.append(str(worded("asked_names.payouts_added", slots=of)))
+    for symbol, first, again in payouts_listed_twice.told(workspace, symbols) if paid else ():
+        if paid[0] <= again.day <= paid[1]:
+            of = {"name": symbol, "amount": f"{again.amount:g}", "day": again.day, "first": first}
+            said.append(str(worded("asked_names.payout_listed_twice", slots=of)))
     for symbol, found in apart.as_read(symbols).items():
         for why in dict.fromkeys(found.left_out.values()):
             days = [day.isoformat() for day, one in found.left_out.items() if one == why]
@@ -1722,6 +1821,7 @@ def refused_in_words(error: DataError) -> dict[str, Any]:
         "experience.sql_off_the_surface",
         "experience.sql_refused",
         "experience.no_market",
+        "experience.no_member_history",
         "experience.no_factor_values",
         "experience.sql_names_no_workspace",
         "experience.sql_busy",

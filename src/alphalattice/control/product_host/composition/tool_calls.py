@@ -25,13 +25,14 @@ import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
 from alphalattice.capabilities.domain_contracts.environment import package_versions
+from alphalattice.capabilities.domain_contracts.own_file import READ, OwnFile, own_file
 from alphalattice.control.product_host.scripts import runs
 from alphalattice.control.product_host.verdicts.index_days import open_to, prepared_index
 from alphalattice.foundation.data_layer import history, tables
 from alphalattice.foundation.data_layer.calls import read_price_days, record_price_read
 from alphalattice.foundation.data_layer.sql_read import price_days, symbols_named
 from alphalattice.foundation.market_data_ops.runtime.asked_names import one_question
-from alphalattice.interface.local_application.cli_contract import refusal_words
+from alphalattice.interface.local_application.cli_contract import refusal_words, worded
 from alphalattice.interface.local_application.failure_codes import (
     located_failure,
     public_failure,
@@ -49,11 +50,13 @@ from alphalattice.interface.local_application.tool_table import (
     TAKES,
     WORK,
 )
+from alphalattice.kernel.files import resolved_path
 from alphalattice.kernel.identity import blake3_filename, change_xxh3_128_hex, is_blake3
 from alphalattice.markets import asked_market
 from alphalattice.protocols.plugin_contract.readers import (
     Course,
     NotHeld,
+    OwnDays,
     PriceWindows,
     TableBars,
     TableColumn,
@@ -249,13 +252,13 @@ _LIBRARIES: Final[dict[str, tuple[str, ...]]] = {
     "gap": (*_FITTED, "statsmodels.tools", "statsmodels.tsa.stattools"),
     "look": ("scipy.stats",),
     "relate": _FITTED,
-    "table": (*_FITTED, "pandas"),
+    "table": (*_FITTED, "pandas", "scipy.special"),
 }
 """The statistics each tool's work imports when it first answers, so none waits for them all."""
 _FIRST: Final = Lock()
 
 
-def _work_of(tool: str) -> Any:
+def _work_of(tool: str, part: str = "work") -> Any:
     """What a tool's requests are answered by. Its statistics are imported here, one request at a
     time: while one thread runs a package's first lines (`scipy.stats`), another that asks for a
     part of it by name is refused by the interpreter (`_DeadlockError`), as one of three questions
@@ -263,7 +266,7 @@ def _work_of(tool: str) -> Any:
     with _FIRST:
         for library in _LIBRARIES.get(tool, ()):
             import_module(library)
-        return import_module(f"alphalattice.tools.{tool}.work")
+        return import_module(f"alphalattice.tools.{tool}.{part}")
 
 
 @one_question()
@@ -337,8 +340,9 @@ def _worked_out(
                 _rowed, readers["table_rows"], ask, partial(half_day_closes, operations)
             )
         if operation in FIGURES:
+            named_so = [name for name in names if own_file(name) is None]
             spellings = (
-                market_names(names, operations.workspace_session.workspace)
+                market_names(named_so, operations.workspace_session.workspace)
                 if tool in {"look", "compare", "relate", "foretell", "gap"}
                 else {}
             )
@@ -350,7 +354,8 @@ def _worked_out(
             ]
             shared = shared_fund_words(spellings)
             if words:
-                given = {**given, name_field: tuple(spellings[name].symbol for name in names)}
+                whole = {name: spelling.symbol for name, spelling in spellings.items()}
+                given = {**given, name_field: tuple(whole.get(name, name) for name in names)}
                 words = [*shared, *words]
             brought = dict[str, Brought]()
             if "market_comparison" in readers:
@@ -363,7 +368,12 @@ def _worked_out(
                     caller=caller,
                     unknown=partial(unknown_name, operations),
                 )
+            read = dict[str, Mapping[str, Any]]()
             if "courses" in readers:
+                if len(named_so) < len(names):
+                    readers["courses"] = partial(
+                        readers["courses"], read_file=_file_reader(operations)
+                    )
                 second = (
                     partial(
                         price_windows,
@@ -387,14 +397,20 @@ def _worked_out(
                     second=second,
                     read_book=read_book,
                     allow_missing_book=tool == "look",
+                    coarse=tool in {"look", "compare"},
+                    tells_index=tool == "look",
+                    read=read,
                 )
             told = work.answer(**given, **readers, say=partial(_said, tool))
-            words += days_unknown(names, lambda: operations.goals.clock())
+            words += days_unknown(named_so, lambda: operations.goals.clock())
             if words and isinstance(told, Told):
                 told = replace(told, sentence=" ".join([*words, told.sentence]))
-            answered = tool_answer(operation, _beside_the_lists(told, brought))
+            answered = tool_answer(operation, _of_files(_beside_the_lists(told, brought), read))
             asked = [one.symbol or name for name, one in spellings.items()]
-            if gone := as_read(operations, asked, paid=True, closes=read_price_days()):
+            told_of = [days for one in told.subjects for days in one.figures.values()]
+            span = [day for one in told_of for day in (one.first, one.last) if day is not None]
+            paid = (min(span), max(span)) if span else None
+            if gone := as_read(operations, asked, paid=paid, closes=read_price_days()):
                 answered["deceives"] = [*told.deceives, *gone]
             return answered | said_once(uses), not lacked
         if operation == "ANALYZE_TABLE":
@@ -484,6 +500,100 @@ def _open_courses(
     return courses(*asked, **how, open_to=until)
 
 
+def _file_reader(operations: Any) -> Callable[[OwnFile], OwnDays]:
+    """Reads the courses a question asks of a person's files. Each file is read once a question,
+    so two of its columns are of one edition, whatever is saved in its place meanwhile."""
+    held: dict[Path, TableRows] = {}
+    own_days = _work_of("table", "own").own_days
+
+    def read(own: OwnFile) -> OwnDays:
+        if own.path.suffix.lower() not in READ:
+            raise NotHeld("analysis.file_form", asked=str(own.path), takes=sorted(READ))
+        place = resolved_path(own.path)
+        if place not in held:
+            held[place] = rows_of(operations, str(own.path))
+        if (columns := held[place].columns) is None:
+            raise NotHeld("table.source_unreadable", asked=str(own.path))
+        found: OwnDays = own_days(columns, own.parts, held[place].sessions, asked=own.title)
+        return found
+
+    return read
+
+
+def _of_files(told: Told, read: Mapping[str, Mapping[str, Any]]) -> Told:
+    """An answer with which of its subjects is a file, and what was read of each and not."""
+    if not read:
+        return told
+    titles = {one.name: one.title for one in told.subjects}
+    subjects = [
+        one
+        if (how := read.get(one.name)) is None
+        else replace(one, facts={**one.facts, "own_file": {**how, "not_in_it": _not_in_it(how)}})
+        for one in told.subjects
+    ]
+    words = [
+        str(
+            worded(
+                "analysis.file_read",
+                slots={
+                    "name": titles[name],
+                    "column": how["column"],
+                    "read_as": worded(f"analysis.file_as.{how['read_as'].lower()}"),
+                    "step": worded(f"analysis.file_step.{how['a_row_is'].lower()}"),
+                    "first": how["first"],
+                    "last": how["last"],
+                    "rows": how["rows"],
+                },
+            )
+        )
+        for name, how in read.items()
+        if name in titles
+    ]
+    words += [
+        _flows_said(titles[name], how["flows"])
+        for name, how in read.items()
+        if name in titles and "flows" in how
+    ]
+    untold, lacks = [], []
+    for name, how in read.items():
+        if name not in titles or how["read_as"] not in {"WORTH", "RETURN", "RETURN_PERCENT"}:
+            continue
+        if how["read_as"] == "WORTH" and "flows" not in how:
+            days = how.get("leaps", ())
+            key = "analysis.file_leaps" if days else "analysis.file_without_flows"
+            slots = {"name": titles[name]} | ({"days": ", ".join(days)} if days else {})
+            untold.append(str(worded(key, slots=slots)))
+        lacks += [
+            Lack(name, what, str(worded(f"{key}.needs")), 0, key, str(worded(f"{key}.detail")))
+            for what in how["silent_of"]
+            for key in [f"analysis.file_silent.{what}"]
+        ]
+    return replace(
+        told,
+        sentence=" ".join([told.sentence, *words]),
+        subjects=subjects,
+        lacks=[*told.lacks, *lacks],
+        deceives=[*told.deceives, *untold],
+    )
+
+
+def _flows_said(title: str, flows: Mapping[str, Any]) -> str:
+    """What was left aside of an account's file and what it gained in money."""
+    slots = {"name": title, "days": flows["days"]} | {
+        one: f"{flows[one]:,.0f}" for one in ("put_in", "taken_out", "gained")
+    }
+    if not flows["days"]:
+        return str(worded("analysis.file_flows_none", slots={"name": title}))
+    said = str(worded("analysis.file_flows", slots=slots))
+    if flows["from_elsewhere"]:
+        said += " " + str(worded("analysis.file_flows_elsewhere"))
+    return said
+
+
+def _not_in_it(how: Mapping[str, Any]) -> list[str]:
+    return [one for one in _NOT_IN_IT if one != "dividends" or how["read_as"] == "PRICE"]
+
+
 def _taken(
     courses: Callable[..., tuple[Course, ...]],
     kinds: tuple[str, ...],
@@ -496,6 +606,9 @@ def _taken(
     allow_missing_book: bool,
     every: bool = False,
     least_days: int = 0,
+    coarse: bool = False,
+    tells_index: bool = False,
+    read: dict[str, Mapping[str, Any]] | None = None,
     second: Callable[..., PriceWindows | None] | None = None,
     **asked: bool,
 ) -> tuple[Course, ...] | PriceWindows:
@@ -516,6 +629,8 @@ def _taken(
     if mentions_book and (not allow_missing_book or len(asks) == 1) and not read_book().in_use:
         raise NotHeld("analysis.nothing_at_work", asked=BOOK)
     companies = [name for name in asks if is_company(name)]
+    # files alone need the index only where one is told or set beside it
+    indexed = tells_index or asked.get("beside") or any(own_file(name) is None for name in asks)
     if prepared_index(operations.workspace_session.workspace) is None:
         if (of_lists := [*filter(of_a_list, asks)]) and not (
             mentions_book or _a_book_stands(operations, read_book)
@@ -524,7 +639,7 @@ def _taken(
         run = next((one.lack for name, one in brought.items() if not is_sector(name)), None)
         if run is not None:
             raise needed(run.name, run, [run])
-        if len(brought) < len(asks):
+        if len(brought) < len(asks) and indexed:
             companies.append(INDEX)
     if companies:
         brought |= ask(companies, least_days)
@@ -581,7 +696,14 @@ def _taken(
     for name, one in brought.items():
         if one.short and one.lack is not None:
             raise needed(name, one.lack, [one.lack])
-    if INDEX not in brought and not any(np.isfinite(one.index).any() for one in found):
+    for one in found:
+        if one.own is None:
+            continue
+        if not (coarse or one.by_day):
+            raise NotHeld("analysis.file_not_daily", asked=one.name, a_row_is=one.own["a_row_is"])
+        if read is not None:
+            read[one.name] = one.own
+    if indexed and INDEX not in brought and not any(np.isfinite(one.index).any() for one in found):
         lack = lacking(INDEX, NotHeld("analysis.prices_not_held"))
         brought[INDEX] = Brought(None, lack=lack)  # they stand beside no index, and say so
     index = brought.get(INDEX)
@@ -704,6 +826,8 @@ def _beside_the_lists(told: Told, brought: Mapping[str, Brought]) -> Told:
     return replace(told, subjects=subjects, lacks=[*lacks, *told.lacks])
 
 
+_NOT_IN_IT: Final = ("dividends", "sector", "filings", "place_among_others")
+"""What the prices held here say of a company and a person's file does not."""
 _OUTSIDE: Final = "asked_names.in_no_list"
 _LACKS: Final = "asked_names.list_lacks"
 _OF_A_LIST: Final = ("sector", "place_among_others", "filings")

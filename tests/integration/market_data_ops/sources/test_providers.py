@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from functools import partial, partialmethod
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -34,7 +36,9 @@ from alphalattice.foundation.market_data_ops.publication.projection import (
     project_as_traded_series,
     project_research_series,
 )
+from alphalattice.foundation.market_data_ops.sources import payouts, providers
 from alphalattice.foundation.market_data_ops.sources import universe as current_universe
+from alphalattice.foundation.market_data_ops.sources.payouts import Repeat, named_in
 from alphalattice.foundation.market_data_ops.sources.providers import (
     INCOMPLETE,
     NO_SUCH,
@@ -47,6 +51,7 @@ from alphalattice.foundation.market_data_ops.sources.universe import (
     candidate_manifest_document,
     membership_fingerprint,
 )
+from alphalattice.foundation.market_data_ops.storage import payouts_listed_twice
 from alphalattice.foundation.market_data_ops.storage.rebase import recorded as recorded_rebases
 from alphalattice.investment.portfolio_strategy_lab.application.decision_updates import (
     continue_issued_observations,
@@ -58,6 +63,7 @@ from alphalattice.investment.portfolio_strategy_lab.policies.post_observed_autho
 from alphalattice.investment.portfolio_strategy_lab.publication.portfolio_ledger import (
     PortfolioLedgerStore,
 )
+from alphalattice.kernel.egress import sends_ending_by
 from tests.portfolio_strategy_lab.local_web_support import TEST_PACKAGE
 from tests.portfolio_strategy_lab.synthetic_numerical import HASH, build_numerical, prepared_for
 from tests.workspace_maintenance.acquisition_manifest import acquisition_manifest
@@ -186,6 +192,64 @@ def test_only_a_restatement_of_stored_history_reads_the_whole_of_it(
     assert stored[before] == pytest.approx(sent[before]["adjclose"], rel=1e-12)
     earliest = min(stored)  # the whole stored series is rescaled, its first session too
     assert stored[earliest] == pytest.approx(sent[earliest]["adjclose"], rel=1e-9)
+
+
+@pytest.mark.proves("market_data_ops.every_payout_a_source_lists_stands")
+def test_a_payout_that_comes_soon_after_another_stands_as_the_source_lists_it(tmp_path, request):
+    """A monthly payer pays January's in December. The library drops it as a slip; the store has
+    each payout and each adjusted close of the source."""
+    replay, workspace = _replayed("january-paid-in-december", tmp_path, request)
+    assert [(day, amount) for day, _kind, amount, _ratio in _actions(workspace)] == [
+        (event.ex, event.amount) for event in replay.events
+    ]
+    sent = replay.history("AAPL", replay.today)
+    assert _adjusted(workspace, replay.today) == pytest.approx(
+        {day: bar["adjclose"] for day, bar in sent.items()}, rel=1e-9
+    )
+
+
+@pytest.mark.proves("market_data_ops.every_payout_a_source_lists_stands")
+@pytest.mark.parametrize(
+    ("case", "marked"),
+    [
+        ("dividend-listed-twice", True),
+        ("dividend-listed-twice", False),
+        ("dividend-listed-twice-before", True),
+    ],
+    ids=("with an update", "with an update the library marks nothing in", "before the first"),
+)
+def test_a_payout_that_a_source_lists_twice_is_kept_once_and_named(
+    tmp_path, request, monkeypatch, case, marked
+):
+    """Each update leaves it out of the payouts and of the adjusted closes, also where its own days
+    begin with the repeated one or the library marks no day as repaired."""
+    replay, workspace = _replayed(case, tmp_path, request)
+    if not marked:
+
+        def without_marks(frame, listed):
+            return payouts.as_listed(frame.drop(columns="Repaired?"), listed)
+
+        monkeypatch.setattr(providers, "as_listed", without_marks)
+    *paid, again = replay.events
+    once = replace(replay, events=(*paid,))
+    for day in replay.days[1:]:
+        state = workspace.daily(day)
+        assert (state.state, state.failure_code) == ("UPDATED", None)
+        held = workspace.market.actions(LISTING)
+        assert [one.effective_date for one in held] == [event.ex for event in paid]
+        assert [named_in(one.provenance) for one in held] == [
+            *[None] * (len(paid) - 1),
+            Repeat(again.ex, again.amount),
+        ]
+        assert payouts_listed_twice.told(tmp_path / "workspace", ["AAPL"]) == [
+            ("AAPL", paid[-1].ex, Repeat(again.ex, again.amount))
+        ]
+        closes = {day: bar for day, bar in once.history("AAPL", day).items() if day < again.ex}
+        kept, last = _adjusted(workspace, day), max(closes)
+        assert {one: kept[one] / kept[last] for one in closes} == pytest.approx(
+            {one: bar["adjclose"] / closes[last]["adjclose"] for one, bar in closes.items()},
+            rel=1e-9,
+        )
 
 
 PRICES = ("open", "high", "low", "close")
@@ -696,6 +760,12 @@ def test_a_provider_outage_ends_as_its_failure_or_its_retry(
         pytest.param("AAPL", {"fc": "late", "guce": "elsewhere"}, None, id="the-consent-road"),
         pytest.param(
             "AAPL",
+            {"fc": "lost", "guce": "lost", "query2": "lost"},
+            None,
+            id="twin-chart-answers-without-cookies",
+        ),
+        pytest.param(
+            "AAPL",
             {"fc": "lost", "guce": "lost", "query1": "lost", "query2": "lost"},
             ("data.provider_timeout", NOT_REACHED),
             id="no-connection",
@@ -747,17 +817,30 @@ def test_what_ends_on_the_way_is_not_told_of_the_company(
         start=replay.start,
         end=replay.today,
     )
-    if told is None:
-        assert fetch().daily_rows
-    else:
-        for _ in range(2):  # a second company of the same question
-            with pytest.raises(ProviderFetchError) as failed:
-                fetch()
-            assert (failed.value.code, failed.value.answer) == told
+    with sends_ending_by(monotonic() + 20):
+        if told is None:
+            assert fetch().daily_rows
+        else:
+            names = (
+                [f"SMCI-{index}" for index in range(20)]
+                if "lost" in down.values()
+                else [symbol] * 2
+            )
+            for name in names:
+                with pytest.raises(ProviderFetchError) as failed:
+                    fetch(provider_symbol=name)
+                assert (failed.value.code, failed.value.answer) == told
     hosts = [host for host, _path, _query in replay.requests]
     assert "www.yahoo.com" not in hosts
-    if "lost" in down.values():
-        assert len(hosts) == len(set(hosts))
+    if all(down.get(host) == "lost" for host in ("fc", "guce", "query1", "query2")):
+        assert hosts == [
+            "fc.yahoo.com",
+            "guce.yahoo.com",
+            "query2.finance.yahoo.com",
+            "query1.finance.yahoo.com",
+        ]
+    if told is None and down.get("query2") == "lost":
+        assert "query1.finance.yahoo.com" in hosts
 
 
 @pytest.mark.proves("market_data_ops.provider_sessions_follow_the_calendar_through_the_wire")

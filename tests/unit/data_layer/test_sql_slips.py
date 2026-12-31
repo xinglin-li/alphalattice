@@ -59,9 +59,34 @@ def test_another_spelling_is_a_view_only_where_it_means_all_its_rows() -> None:
     meant = {"prices": "price", "figure_history": "figure", "companies": "company"}
     meant |= dict.fromkeys(("price_latest", "splits", "my_prices"))
     assert {one: sql_slips.spelled(one, views) for one in meant} == meant
-    statement = "SELECT h.day, 'prices' FROM \"Prices\" AS h JOIN my_prices USING (day)"
-    told = "SELECT h.day, 'prices' FROM price AS h JOIN my_prices USING (day)"
-    assert sql_slips.respelled(statement, "prices", "price") == told
+    statement = "SELECT 'é', close AS prices FROM \"Prices\" AS h JOIN prices USING (day)"
+    places = [(statement.encode().index(b'"Prices"'), "Prices", "price", True)]
+    places.append((statement.encode().index(b"prices USING"), "prices", "price", False))
+    told = "SELECT 'é', close AS prices FROM price AS h JOIN price AS prices USING (day)"
+    assert sql_slips.respelled(statement, places) == told
+    assert sql_slips.respelled(statement, [(0, "prices", "price", False)]) == statement
+
+
+@pytest.mark.proves("data_layer.a_guessed_name_is_read_where_it_means_one_thing")
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        ("SELECT value FROM ^figure_history", "SELECT value FROM figure AS figure_history"),
+        ("SELECT close AS prices FROM ^prices", "SELECT close AS prices FROM price AS prices"),
+        (
+            "SELECT prices.day FROM ^prices WHERE 'prices' <> ''",
+            "SELECT prices.day FROM price AS prices WHERE 'prices' <> ''",
+        ),
+    ],
+)
+def test_a_name_is_changed_at_its_own_place_alone(written: str, read: str) -> None:
+    """A label, a qualified column and a text that are written the same stay, and the table keeps
+    the name they go by."""
+    before, after = written.split("^")
+    name = after.split()[0]
+    view = sql_slips.spelled(name, ("price", "figure"))
+    assert view is not None
+    assert sql_slips.respelled(before + after, [(len(before), name, view, False)]) == read
 
 
 @pytest.mark.proves("data_layer.a_guessed_name_is_read_where_it_means_one_thing")

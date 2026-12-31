@@ -30,8 +30,8 @@ Holding SPY all the time earned 14.3% a year on the same days, so the rule faile
 | A rule in words | A verdict |
 | Code from any tool, such as Vibe-Trading, Qlib, backtrader or Pine | A verdict. Your agent reads the code and writes the rule again; the code never runs |
 | A table of positions: day, symbol and weight | A verdict |
-| A curve alone, or the daily returns of a backtest in your own code | How it stands to what luck gives, beside an index and beside cash. No verdict |
-| The daily returns of every version you tried, a column for each | How the best one, or the one you kept, stands to what luck brings the best of so many. No verdict |
+| A curve alone, or the returns by day, week or month of a backtest in your own code | Real or luck: how often luck alone does as well, beside cash and an index. No verdict |
+| The returns of every version you tried, a column for each | How the best one, or the one you kept, stands to what luck brings the best of so many. No verdict |
 
 Tell your agent what else you know: where it came from, the day it was made public, the yearly return, the costs, the dates and how many versions were tried. Nothing here is required.
 
@@ -46,9 +46,11 @@ If you go on, each change is one more test, up to twelve. In the end a version p
 
 ## Limits {#limits}
 
-- The last year is kept out of every test, so a recent post has no days of its own here yet. A curve is set beside the index up to the same day, and what it made on its own is told over all its days.
+- The last year is kept out of every test, so a recent post has no days of its own here yet. A curve is set beside cash and the index up to the same day, and what it made by itself is told over all its days.
 - A rule that sells short, borrows or trades within the day cannot be tested from its rules. Run it in your own code and hand over what it returned each day.
 - A company picked today was picked knowing that it did well. Test the rule on [a list known day by day](lists.md).
+- Money you paid into an account or took out is no gain. If you did, hand over what the account returned each day without it, not what the account was worth. Where a column tells of a payment, or the worth leaps, you get no verdict. To set a statement beside the market with its payments left out, see [Your own account](../ask/compare.md#account).
+- A return far too high for its swings most often comes from a price that was not yet known. The answer says so first: move every decision one day later, run it again and hand over what is left.
 - A curve does not show its companies, its costs or how its trades were filled. The comparison with luck holds only for versions fixed before any was tested: when each version is made from the best before it, luck goes much further. Testing the rules here settles it.
 
 To test a rule of your own, see [Test a strategy](strategy.md). For the verdicts, see [Read the verdict](../guide/strategy-lead.md).

@@ -1818,13 +1818,13 @@ Shows a feature trial's steps and, once complete, its comparison; changes nothin
 
 ### analyze compare
 
-Says what one stock, fund or strategy came to, or which of several did better over the same days and whether the difference is real or could be chance.
+Says how one stock, fund, strategy or your own account did, or which of several did better over the same days and whether the difference is real or could be chance. An account's statement stands as a file, `statement.csv SPY`: deposits and withdrawals are left aside, which is its time-weighted return.
 
 Which did better, and is the difference real?
 
 - Required `<name>`.
 - Optional `--since`, `--until`.
-  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
+  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>`, `sector:<name>` or your own CSV or Parquet file: an account's `statement.csv`, money paid in and out left aside, or `prices.csv:close`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
   - `--until` — The ending close, inclusive (YYYY-MM-DD).
 
@@ -1864,7 +1864,7 @@ How far may it move next, and how sure is that?
 - Required `<name>`.
 - Optional `--ahead`.
   - `--ahead` — How far: `day` (the next session), `week` (5 sessions) or `month` (21).
-  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
+  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>`, `sector:<name>` or your own CSV or Parquet file: an account's `statement.csv`, money paid in and out left aside, or `prices.csv:close`.
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -1922,7 +1922,7 @@ How has it done, and how does it move?
 - Required `<name>`.
 - Optional `--amount`, `--since`, `--until`.
   - `--amount` — Dollars put in at that close, to say what they are worth now. above 0
-  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>` or `sector:<name>`.
+  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (your latest research positions), `strategy:<name>`, `sector:<name>` or your own CSV or Parquet file: an account's `statement.csv`, money paid in and out left aside, or `prices.csv:close`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
   - `--until` — The ending close, inclusive (YYYY-MM-DD).
 
@@ -1965,7 +1965,7 @@ What does it move with, and has that changed?
 
 - Required `<name>`.
 - Optional `--since`, `--until`.
-  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>` or `sector:<name>`.
+  - `<name>` — 1-5 symbols, company names, `SPY`, `book` (the strategy in use), `strategy:<name>`, `sector:<name>` or your own CSV or Parquet file: an account's `statement.csv`, money paid in and out left aside, or `prices.csv:close`.
   - `--since` — The day to count from, at its close (YYYY-MM-DD).
   - `--until` — The ending close, inclusive (YYYY-MM-DD).
 
@@ -2303,13 +2303,16 @@ Says at once how the daily returns of a backtest you wrote yourself, or of the b
 Run a strategy's file on a few made-up days in its own guarded process: it passes, or the first fault names what is wrong and what to change. Of a CSV of daily returns from a backtest of your own, say how they stand to what luck gives; of another strategy seen elsewhere, what to bring.
 
 - `--output` — Save the full answer.
-- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py. Or the full path of a CSV with a day and a daily return, or what the account was worth, from code of your own: how it stands to what luck gives is answered at once; with a column for each version you tried, how the best of them does. Of any other file somebody handed over, what kind of strategy it is and what to bring for it; left out, every kind's.
+- `<name>` — The strategy: its file's name in the workspace's strategies/, without .py. Or the full path of a CSV with a day and what each day, week or month returned, or what the account was worth, from code of your own: what it made, and how that stands to cash, to an index and to luck, is answered at once; with a column for each version you tried, how the best of them does. Of any other file somebody handed over, what kind of strategy it is and what to bring for it; left out, every kind's.
 - `--file` — The file of the strategy, by its full path: the same as giving it as NAME. A CSV needs no workspace named.
 - `--beside` — With a CSV of returns, the symbol it is set beside; SPY when omitted.
+- `--pool` — With a CSV of returns, the column of what it chose from or would be held instead of: it is set beside that column too, which counts as no version.
+- `--cash` — With a CSV of returns, what cash paid, in per cent a year, as 4. Left out, it is what a fund of Treasury bills paid on the same days.
+- `--as` — With a CSV of returns, what its columns hold: share, where a gain of 1.2 per cent is 0.012; percent, where it is 1.2; or worth. Needed only where the numbers could be either; the answer says how they were read.
 - `--tries` — With a CSV of returns, how many versions this one was chosen from, itself counted; the most ever told of a file is what counts. One with a column for each counts them.
 - `--kept` — With a CSV of several versions, the column of the one that was kept; the one that earned the most for its swings when omitted.
 
-- Use it — Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many versions, all fixed before any was tested, they are past what luck gives the best. That is no verdict. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
+- Use it — Check that a strategy file can load and run on a small guarded sample, or give the full path of a CSV with a day and a daily return, or what the account was worth, from a backtest of your own: its lead over SPY and its gain above cash are each told with their error, and for how many versions, all fixed before any was tested, they are past what luck gives the best. That is no verdict. What an account was worth is not judged where money was paid in or taken out: give its return by day. A CSV with a column for each version you tried is told by the one kept, or by the best of them, beside what luck alone brings the best of so many. On success of a file, tried_before gives earlier tries on the same list in this workspace, including goal and loose tries. Failures and worse outcomes come first, then newer entries within each group. Each row gives the label, change, outcome and original chance. omitted counts tries left out by the five-row or 1,200-character limit.
 - Other cases — `strategy judge` for a rule written as a strategy file: it is tested whole, with costs and what was known each day.
 
 **Example**

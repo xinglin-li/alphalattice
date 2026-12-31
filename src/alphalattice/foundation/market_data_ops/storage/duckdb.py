@@ -130,6 +130,7 @@ from alphalattice.foundation.market_data_ops.storage import (
     listing_quality,
     market_snapshots,
     own_records,
+    payouts_listed_twice,
     world_reads,
 )
 from alphalattice.foundation.market_data_ops.storage import world as world_tables
@@ -4222,6 +4223,9 @@ class MarketDataRepository(WorkspaceRepository):
                 )
             )
         self.audits.seal(receipts)
+        symbols = {one.listing_id: one.symbol for one in manifest.listings}
+        for item in observations:
+            payouts_listed_twice.keep(self.path.parent, symbols[item.listing_id], item.actions)
         if observations:
             fetched.let_go(listings, "taken_in", at_us=_us(observations[0].observed_at))
         return receipts

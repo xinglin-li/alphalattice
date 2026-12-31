@@ -73,6 +73,10 @@
   "en": "Old years may truly not belong, as before a rule or a market changed. Then the reason is given before the result is seen.",
   "zh": "较早的年份有时确实不适用，例如制度或市场结构改变之前；此时应在看到结果之前说明理由。"
  },
+ "enough": {
+  "en": "The bar for one try, 1.66 over nine years, holds only where the first day was fixed before any result was seen, or is the first day of a data span that was itself fixed so. Where several starts were looked at, count each as a try and use the bar for that many (best-of-many); it is then strict, since the spans share most of their days. Beside it give the lead for every possible start with the same end: lowest, middle and highest. They are no separate evidence, but a lead that changes sign among them is undecided.",
+  "zh": "只有起始日在看到结果之前就已确定，或是数据区间的第一天，且该区间也是事先确定的，才能使用单次检验的临界值（九年样本为 1.66）。看过多个起始日时，每个都算一次尝试，应使用相应次数的临界值（见 best-of-many）；这些区间大部分日子重合，因此该临界值偏严。同时给出终点相同、起始日逐一变化时的超额收益：最低、居中和最高。它们不是彼此独立的证据，但如果其中正负号发生变化，就属尚无定论。"
+ },
  "measured": {
   "en": "With no lead at all, a 10-year test passed 1.96 on either side in 5% of 20,000 simulated histories with a fixed start, and in 15% where the start was picked from the first five years.",
   "zh": "在没有任何超额的 20,000 段模拟历史中，10 年检验在固定起始日下有 5% 超过 1.96（双侧）；从前五年中挑选起始日时为 15%。",

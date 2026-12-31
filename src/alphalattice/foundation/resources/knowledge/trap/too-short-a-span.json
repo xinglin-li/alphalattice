@@ -84,8 +84,8 @@
   "zh": "市场已经改变时，增加年份无济于事：较早的年份回答的可能是一个不复存在的市场。"
  },
  "enough": {
-  "en": "The t value of a mean return is about the yearly Sharpe or information ratio times the square root of the years. One version passes the one-sided 5% level (t 1.64) after about 11 years at a ratio of 0.5, 2.7 years at 1 and 0.7 at 2. So a short span is enough where the ratio is high: a t above the threshold holds whatever the number of years, as long as the span has both rising and falling markets.",
-  "zh": "平均收益的 t 值约等于年化夏普比率（或信息比率）乘以年数的平方根。单个版本达到单侧 5% 水平（t 为 1.64），比率 0.5 约需 11 年，1 约需 2.7 年，2 约需 0.7 年。因此比率足够高时，短样本也够用：只要样本同时含有上涨和下跌行情，t 值超过临界值，结论就成立，与年数多少无关。"
+  "en": "What settles it is the bar for the tries made (best-of-many), and not a number of years. AlphaLattice gives no verdict on a strategy under 504 sessions, and asks more where a forecast looks further ahead. For planning: on average t grows as the yearly information ratio times the square root of the years, so the expected t reaches 1.64 after about 11 years at a ratio of 0.5, 2.7 at 1 and 0.7 at 2; at that point about half of such records have passed, and half have not. A record under the bar is undecided. A pass speaks of the conditions the span held: one of rising markets alone says nothing of a falling one.",
+  "zh": "决定结论的是按尝试次数计算的临界值（见 best-of-many），而不是年数。样本不足 504 个交易日时，AlphaLattice 不对策略下结论；预测期较长时要求更多。估算所需年数时可用：t 值的平均水平等于年化信息比率乘以年数的平方根，因此期望 t 值达到 1.64，比率 0.5 约需 11 年，1 约需 2.7 年，2 约需 0.7 年；到那时，这样的策略约有一半通过，另一半尚未通过。未达临界值属尚无定论。通过检验的结论只适用于样本所含的行情：只含上涨行情的样本，不能说明下跌时会怎样。"
  },
  "measured": {
   "en": "With a lead whose yearly ratio of return to risk is truly 0.5, a t-value of 1.96 was reached in 10% of simulated spans of 2 years, 20% of 5 years, 35% of 10 years and 61% of 20 years (100,000 spans each). Worked by hand: a lead of 18 points a year over 3 years, moving 22 points a year, is a t-value of 18/22 × √3 = 1.42; with no lead at all, 16 tests of 100 give as much one way or the other (normal approximation). After 5.7 years a lead of this size reaches 1.96 half of the time.",

@@ -55,7 +55,7 @@ def the_closed_year_of_a_curve(_: Path, _m: Any) -> Told:
     winner, loser = (_curve(by) for by in (0.01, -0.01))
     beside = winner["beside"]
     assert (beside["last"], beside["points_closed"]) == (str(SESSIONS[-253]), 252)
-    assert "curve_closed" in winner["in_words"]
+    assert any("curve_closed" in said.split("+") for said in winner["in_words"])
     of_the_index = ("lead", "beside")
     return tuple([one[part] for part in of_the_index] for one in (winner, loser))
 

@@ -79,8 +79,8 @@
   "zh": "胜率高本身并非缺点：保险业即是如此，只要风险定价合理便值得承担。"
  },
  "enough": {
-  "en": "What decides is the expectancy a trade, p × average win − (1 − p) × average loss, after costs, and not the win rate p. It is above zero where p exceeds average loss ÷ (average loss + average win): 75% where a loss is three times a win. It is shown where the mean of the trades divided by its standard error (their standard deviation over the square root of their number) exceeds 1.64, with trades that do not overlap, and the span holds at least one of the falls the rule is exposed to.",
-  "zh": "起决定作用的是扣除成本后的每笔期望收益：p × 平均盈利 −（1 − p）× 平均亏损，而不是胜率 p。p 高于“平均亏损 ÷（平均亏损 + 平均盈利）”时期望为正：亏损为盈利的三倍时，胜率须超过 75%。各笔交易互不重叠，平均每笔收益除以其标准误（标准差除以笔数的平方根）超过 1.64，且样本中至少出现过一次该规则所承担的下跌，才算得到证实。"
+  "en": "Two figures, and they are not the same. The expectancy a trade, p × average win − (1 − p) × average loss after costs, describes the record: it is above zero where the win rate p exceeds average loss ÷ (average loss + average win), 75% where a loss is three times a win. What `strategy check` tests is another: the mean of the account's daily returns, with an error from blocks of days, since trades share days and one market. Above its bar, 1.66 over nine years for one rule fixed beforehand, the daily return is told from chance; under it, undecided. Where sizes vary or trades overlap the two can differ in sign, so give both. Neither covers a fall that the record does not hold.",
+  "zh": "这里有两个不同的数字。扣除成本后的每笔期望收益，即 p × 平均盈利 −（1 − p）× 平均亏损，只是对记录的描述：胜率 p 高于“平均亏损 ÷（平均亏损 + 平均盈利）”时为正，亏损为盈利的三倍时，胜率须超过 75%。`strategy check` 检验的是另一个量：账户逐日收益的均值；各笔交易日期重叠，又受同一市场影响，因此标准误按交易日区块计算。对事先确定的单个规则，高于临界值（九年样本为 1.66），说明逐日收益可与偶然区分；低于则尚无定论。仓位大小不一或交易重叠时，两者的正负号可能不同，应一并给出。两者都不能说明样本中没有出现过的大跌。"
  },
  "measured": {
   "en": "A made-up strategy that gains 1% in 96 months of 100 and loses 30% in the other four, each month drawn by itself, loses 0.24% a month on average. In 38 of 100 runs its first two years show no loss at all. After ten years 71 of 100 stand below their start.",

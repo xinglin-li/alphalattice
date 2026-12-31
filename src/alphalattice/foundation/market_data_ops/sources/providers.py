@@ -17,7 +17,7 @@ from importlib.metadata import PackageNotFoundError, version
 from itertools import pairwise, repeat
 from pathlib import Path
 from threading import Lock
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any, Final, Protocol, runtime_checkable
 from zoneinfo import ZoneInfo
 
@@ -36,6 +36,13 @@ from alphalattice.foundation.market_data_ops.sources.newest_row import (
     regular_hours,
     settle,
 )
+from alphalattice.foundation.market_data_ops.sources.payouts import (
+    Listed,
+    Repeat,
+    as_listed,
+    each_once,
+    naming,
+)
 from alphalattice.foundation.market_data_ops.sources.price_integrity import (
     SplitAdjustedPriceIntegrityError,
     split_adjusted_history_holds,
@@ -50,6 +57,7 @@ YFINANCE_PRICE_POLICY: Mapping[str, object] = {
     "auto_adjust": False,
     "repair": True,
     "repair_hours": "regular",
+    "payouts": "as-listed-but-one-told-twice",
     "newest_close": "own-regular-price-else-regular-hours-and-estimated-volume-else-missing",
     "split_integrity": "action-aligned-open-ratio-and-unexplained-fivefold-discontinuity",
 }
@@ -334,15 +342,18 @@ def names_no_symbol(error: ProviderFetchError) -> bool:
 
 def says_nothing_stands(document: Any, start: object = None) -> bool:
     """Whether a chart answer says itself that nothing stands under its symbol from `start`, in
-    seconds: it names no such symbol, no data of these days, or a last trade before them. An
-    answer that is only empty says nothing."""
+    seconds: it names no such symbol, no data of these days, a last trade before them, or, as of
+    a fund that goes by another symbol now, no trade and no currency at all. An answer that is
+    only empty says nothing."""
     try:
         chart = document["chart"]
         if error := chart.get("error"):
             told = str(error.get("description") or "")
             return error.get("code") == "Not Found" or told.startswith("Data doesn't exist for")
         (found,) = chart["result"]
-        return not found.get("timestamp") and found["meta"]["regularMarketTime"] < start
+        traded, meta = found["meta"]["regularMarketTime"], found["meta"]
+        never = traded is None and meta["currency"] is None
+        return not found.get("timestamp") and (never or traded < start)
     except (AttributeError, KeyError, TypeError, ValueError):
         return False
 
@@ -475,6 +486,7 @@ class YFinanceMarketDataProvider:
         last_quoted: date | None = None,
         absent: set[str] | None = None,
         lost: list[Exception] | None = None,
+        listed: Listed | None = None,
     ) -> Iterator[Any]:
         """Coalesce native GETs and check daily chart bodies before normalization.
 
@@ -482,7 +494,7 @@ class YFinanceMarketDataProvider:
         and named in `provisional` when it was built from the session's regular hours. Every
         intraday answer, which only the library's repair asks for, holds regular hours alone.
         A quote's day ends at midnight, so nothing is built for it: `last_quoted` is the last day
-        that is read of one.
+        that is read of one. The payouts the source lists itself go into `listed`.
         The symbol goes into `absent` where an answer says itself that nothing stands under it,
         and a request that got no answer into `lost`, since the library drops some of them.
         """
@@ -530,6 +542,8 @@ class YFinanceMarketDataProvider:
             if last_quoted is not None:
                 drop_after(document, last_quoted)
             verify(document)
+            if listed is not None:
+                listed.hear(document)
             if quotes is not None:
                 with suppress(KeyError, TypeError, IndexError):
                     meta = document["chart"]["result"][0]["meta"]
@@ -639,10 +653,12 @@ class YFinanceMarketDataProvider:
         provisional: list[date] | None = None,
         *,
         quotes: set[tuple[str | None, str | None, str | None]] | None = None,
+        repeats: dict[date, Repeat] | None = None,
         repair: bool = True,
         midnight: bool = False,
     ) -> Any:
-        """One symbol's daily chart as the library reads it.
+        """One symbol's daily chart as the library reads it; of one it repairs, every payout the
+        source lists stands but one told twice, which goes into `repeats` by the one it repeats.
 
         Raises:
             ProviderFetchError: The source says itself that it has none, or its answer has no
@@ -650,6 +666,7 @@ class YFinanceMarketDataProvider:
         """
         absent: set[str] = set()
         lost: list[Exception] = []
+        listed = Listed()
         with self._ticker(
             yf,
             symbol,
@@ -658,6 +675,7 @@ class YFinanceMarketDataProvider:
             last_quoted=end if midnight else None,
             absent=absent,
             lost=lost,
+            listed=listed,
         ) as ticker:
             try:
                 frame = ticker.history(
@@ -679,6 +697,10 @@ class YFinanceMarketDataProvider:
                 ) from error
         if absent and frame.empty:
             raise no_such_symbol(symbol)
+        if repair and listed.paid and not frame.empty:
+            frame, told_again = as_listed(frame, listed)
+            if repeats is not None:
+                repeats |= told_again
         return frame
 
     @spanned("network", "yfinance_daily")
@@ -732,6 +754,7 @@ class YFinanceMarketDataProvider:
         yf = self._module()
         provisional: list[date] = []
         quotes: set[tuple[str | None, str | None, str | None]] = set()
+        repeats: dict[date, Repeat] = {}
         market = asked_market(provider_symbol)
         midnight = market is not None and market.day_ends == "midnight"
         repair = repair and not midnight
@@ -743,6 +766,7 @@ class YFinanceMarketDataProvider:
                 end,
                 provisional,
                 quotes=quotes,
+                repeats=repeats,
                 repair=repair,
                 midnight=midnight,
             )
@@ -778,6 +802,7 @@ class YFinanceMarketDataProvider:
                 provider_symbol=provider_symbol,
                 start=start,
                 end=end,
+                repeats=repeats,
             ),
             adjusted_closes=self._adjusted_closes_from_columns(
                 columns,
@@ -891,12 +916,14 @@ class YFinanceMarketDataProvider:
             raise _error(exc) from exc
         if frame is None or frame.empty:
             return ()
+        frame, repeats = each_once(frame)
         return self._actions_from_columns(
             _HistoryColumns.read(frame, _ACTION_COLUMNS),
             listing_id=listing_id,
             provider_symbol=provider_symbol,
             start=start,
             end=end,
+            repeats=repeats,
         )
 
     def _checked_daily_rows(
@@ -982,6 +1009,7 @@ class YFinanceMarketDataProvider:
         provider_symbol: str,
         start: date,
         end: date,
+        repeats: Mapping[date, Repeat] = MappingProxyType({}),
     ) -> tuple[CorporateActionEvent, ...]:
         events: list[CorporateActionEvent] = []
         splits, dividends, gains = (columns.numbers(name)[0] for name in _ACTION_COLUMNS)
@@ -1022,6 +1050,7 @@ class YFinanceMarketDataProvider:
                         effective_date,
                         "CASH_DIVIDEND",
                         cash_amount=dividend,
+                        provenance=naming(repeats.get(effective_date)),
                     )
                 )
             if capital_gain not in (None, 0.0):

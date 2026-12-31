@@ -113,24 +113,37 @@ CODEX_PROJECT_DOC_MAX_BYTES = 32 * 1024
 GUIDE_RESERVE_BYTES = 2 * 1024
 HOSTS = (".agents", ".claude")
 GUIDE_KEPT_BYTES = CODEX_PROJECT_DOC_MAX_BYTES - 2 * GUIDE_RESERVE_BYTES
-GUIDE_OWN_BYTES = 8 * 1024
-"""The guide holds the key things alone: what it is, where to ask, what a person decides, what is
-never done. A step of a work stands on a page of `docs/agents`, which `search_docs` opens."""
-"""Even a cut twice the reserve keeps these whole: what only a person decides, how to ask for a
-strategy's activation, the first use, where a workspace goes, and which Workbench link the person
-gets on a first use and a Daily, and by what form it is known. A heading protects its section;
-other words, their paragraph."""
+GUIDE_OWN_BYTES = 5_600
+"""The guide holds the key things alone: when to think of it, where to ask, what it does, what a
+person decides, what is never done. A rule whole, and a step of a work, stand on a page of
+`docs/agents`, which `search_docs` opens."""
+"""Even a cut twice the reserve keeps these whole: what only a person decides and how it is asked,
+that no record is edited and no check gone around, and which Workbench link the person gets. A
+heading protects its section; other words, their paragraph."""
 PROTECTED = (
     b"## What only a person decides",
-    b"Outside the first use, activation is the person's",
-    b"## In the first use",
-    b"Create each workspace inside the folder the person opened, as `workspaces/<name>`",
-    b"Give the person the launch link once the Host serves",
-    b"`/launch?key=` link on serve's `Portfolio Research workspace:` line or "
-    b"`workbench.launch_url`",
-    b"On a Host already serving, run `alphalattice --workspace <workspace> workbench link`",
-    b"criterion answers (yours, from the recorded evidence, never the person's)",
+    b"Ask once, in one line, and send a clear yes in their own words",
+    b"One yes is for one act, once",
+    b"Say first what it would hold, its rules, its first day and how to stop it",
+    b"never while they have it off",
+    b"a stop, submission, abandonment or expiry ends it and closes the network it opened",
+    b"sending a report, which they see first. Never relay a payment",
+    b"## What always holds",
+    b"Never edit a stored record or go around a check",
+    b"give the person its launch link, and it alone",
+    b"`alphalattice --workspace <workspace> workbench link`",
 )
+RULES_PAGE = "what-the-person-decides"
+RULES = (
+    "Relay only the person's words that answer that question.",
+    "leave it open and ask it again.",
+    "Outside the first use, activation is the person's",
+    "Create each workspace inside the folder the person opened, as `workspaces/<name>`",
+    "Give the person the launch link once the Host serves",
+    "`/launch?key=` link on serve's `Portfolio Research workspace:` line",
+    "criterion answers (yours, from the recorded evidence, never the person's)",
+)
+"""What left the guide for that page, which the guide names, and stands there whole."""
 
 
 def _text_lines(path: str) -> list[str]:
@@ -171,9 +184,13 @@ def test_each_place_where_an_agent_begins_offers_the_graphs_in_the_librarys_word
     commands, word for word, before anything a cut of an app could take. The research Skill, which
     is opened beside one of them, does not say it again."""
     guide = " ".join((ROOT / "AGENTS.md").read_text(encoding="utf-8").split())
-    said = {"the guide": guide, "the introduction": " ".join(INTRODUCTION.split())}
+    introduction = " ".join(INTRODUCTION.split())
+    assert f"`{RULES_PAGE}`" in guide and library().offer_short in guide
+    rules = " ".join((ROOT / f"docs/agents/{RULES_PAGE}.md").read_text(encoding="utf-8").split())
+    assert [one for one in RULES if one not in rules] == []
+    assert library().own_code in guide
     for words in (library().offer, library().own_code):
-        assert [one for one, text in said.items() if words not in text] == []
+        assert words in introduction
         for at in HOSTS:
             skill = (ROOT / f"{at}/skills/alphalattice-research/SKILL.md").read_text("utf-8")
             assert words not in " ".join(skill.split())
@@ -237,12 +254,12 @@ def test_codex_loads_the_whole_agent_guide_beside_a_persons_own_instructions(cas
         assert _guide_faults(guide) == [] and len(guide) <= GUIDE_OWN_BYTES
         return
     if case == "a 30,721-byte guide":
-        bigger = guide + b"x" * (CODEX_PROJECT_DOC_MAX_BYTES - GUIDE_RESERVE_BYTES + 1 - len(guide))
+        bigger = guide + b"\n## Other\n\n"  # a guide's last section would grow with it
+        bigger += b"x" * (CODEX_PROJECT_DOC_MAX_BYTES - GUIDE_RESERVE_BYTES + 1 - len(bigger))
         assert len(bigger) == 30_721 and _guide_faults(bigger) == ["size 30721"]
         return
     if case == "a protected rule cut":
-        cut = guide.replace(PROTECTED[3], b"For a new workspace under the current data root")
-        cut = cut.replace(PROTECTED[5], b"launch link")
+        cut = guide.replace(PROTECTED[3], b"Tell of it").replace(PROTECTED[5], b"reports")
         assert _guide_faults(cut) == [f"{PROTECTED[i].decode()} missing" for i in (3, 5)]
         return
     decisions = guide.index(PROTECTED[0])
@@ -256,5 +273,5 @@ def test_codex_loads_the_whole_agent_guide_beside_a_persons_own_instructions(cas
     faults = _guide_faults(late)
     assert [fault.split(" ends at ")[0] for fault in faults] == [
         "## What only a person decides",
-        "Outside the first use, activation is the person's",
+        "Ask once, in one line, and send a clear yes in their own words",
     ]

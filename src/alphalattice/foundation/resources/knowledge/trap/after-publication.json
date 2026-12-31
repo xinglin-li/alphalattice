@@ -77,6 +77,10 @@
    "jensen"
   ]
  },
+ "enough": {
+  "en": "The days after publication are the test, since nobody could fit the rule to them. For that one rule, as it was printed, take its mean over its block standard error on those days alone, against the bar for one try, 1.66 over nine years; for several published rules, the bar for that many. Above it the pattern has lasted so far. Below it is undecided, and with few years since publication that is the usual outcome. Lower than in the published years is no proof of decay: a rule is published because those years were good, and a constant effect falls back too. Decay is claimed only against earlier years the authors did not use, or with their selection allowed for.",
+  "zh": "发表之后的日子才是真正的检验，因为没有人能用这些日子去拟合规则。对按原文写定的单条规则，只用发表后的日子计算均值与区块标准误之比，与单次检验的临界值比较，九年样本为 1.66；同时检验多条已发表规则时，使用相应次数的临界值。高于临界值，说明这一规律到目前为止仍然存在。低于则尚无定论；发表后年数不多时，这是常见结果。发表后低于论文所用年份，并不能证明规律减弱：正因为那些年份表现好，它才得以发表，即使效应不变，之后也会回落。只有与作者未使用过的更早年份相比，或已校正其挑选过程，才能说它减弱了。"
+ },
  "use": [
   "strategy judge"
  ],

@@ -37,7 +37,7 @@ from alphalattice.evidence.alternative_evidence.sources.admission import (
     evidence_source_consent,
     record_evidence_source_consent,
 )
-from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer import history, sql_read
 from alphalattice.foundation.data_layer.calls import tracking_price_reads
 from alphalattice.foundation.market_data_ops.runtime import asked_names
 from alphalattice.foundation.market_data_ops.sources.contracts import (
@@ -45,6 +45,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import (
     ProviderAdjustedClosePoint,
 )
 from alphalattice.foundation.market_data_ops.sources.manifest import COMPANY, FUND
+from alphalattice.foundation.market_data_ops.sources.payouts import Repeat, naming
 from alphalattice.foundation.market_data_ops.sources.providers import (
     HydrationEvidence,
     YFinanceMarketDataProvider,
@@ -555,6 +556,7 @@ def test_asked_quotes_follow_their_day_and_keep_their_source_basis(workspace: Pa
     ]
 
 
+ALL_DAYS = (date.min, date.max)
 RECORDED = {
     # Rows that Yahoo gave on 2026-12-30: open, high, low, close, volume.
     "0700.HK": ("HKD", "EQUITY", "Asia/Hong_Kong", "2017-08-23", (298.6814880371094,) * 4 + (0,)),
@@ -629,7 +631,9 @@ class Recorded(Source):
                 for one in near
             ),
             actions=tuple(
-                CorporateActionEvent(listing_id, self.name, ex, kind, ratio, cash)
+                CorporateActionEvent(
+                    listing_id, self.name, ex, kind, ratio, cash, provenance=naming(self.again)
+                )
                 for kind, ratio, cash in events
             ),
             adjusted_closes=tuple(
@@ -648,6 +652,8 @@ class Recorded(Source):
 
     taken = 0.0
     """What its adjusted closes take off for the payment."""
+    again: Repeat | None = None
+    """The payment told once more, which was left out."""
 
 
 @pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
@@ -805,6 +811,61 @@ def test_a_day_left_out_counts_until_a_price_of_it_stands(workspace: Path, read:
 
 
 @pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+def test_an_answer_names_a_payment_left_out_in_its_days_and_once_those_added(
+    workspace: Path,
+) -> None:
+    """A name kept without a payment gets it with its next days. The one its source lists again is
+    named by every answer over that day that reads payments, and by no other."""
+    source = Recorded()
+    host, _ = _asked_on(workspace, "VOD.L", source)
+    kept_for = history.kept_file_workspace(workspace)
+    assert kept_for is not None
+    history.remove_workspace_file(kept_for, "asked-names/payouts/VOD.L.json")
+    source.paid_on, source.taken = date(2024, 4, 4), 0.5
+    source.again = Repeat(date(2024, 4, 12), 0.5)
+    now = host.goals.clock()
+    host.goals.clock = lambda: now + timedelta(days=5)
+    (told,) = _fetch(host, "VOD.L")["companies"]
+    added, left_out = [one for one in told["as_read"] if "2024-04" in one]
+    assert "2024-04-04" in added
+    assert "2024-04-12" in left_out and "0.5" in left_out
+
+    def notes(column: str, first: str) -> list[str]:
+        sql = f"SELECT day, {column} FROM price WHERE symbol = 'VOD.L' AND day >= '{first}'"
+        asked = PortfolioResearchOperationRequest(operation="DATA_ASK", sql=sql)
+        return [one for one in host.execute(asked, "HUMAN")["notes"] if "2024-04" in one]
+
+    assert notes("total_return", "2024-04-01") == [left_out]
+    assert notes("total_return", "2024-04-15") == notes("close", "2024-04-01") == []
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
+def test_the_answer_that_brings_a_payment_in_says_so_where_it_gives_the_return(
+    workspace: Path,
+) -> None:
+    """The fetch is the question's own, and nobody reads that answer. One over other days, or of
+    closes alone, says nothing and leaves it to the one it changes."""
+    source = Recorded()
+    host, before = _asked_on(workspace, "VOD.L", source)
+    kept_for = history.kept_file_workspace(workspace)
+    assert kept_for is not None
+    history.remove_workspace_file(kept_for, "asked-names/payouts/VOD.L.json")
+    source.paid_on, source.taken = date(2024, 4, 4), 0.5
+    now = host.goals.clock()
+    host.goals.clock = lambda: now + timedelta(days=5)
+
+    def notes(column: str, first: str) -> list[str]:
+        sql = f"SELECT day, {column} FROM price WHERE symbol = 'VOD.L' AND day >= '{first}'"
+        asked = PortfolioResearchOperationRequest(operation="DATA_ASK", sql=sql)
+        return [one for one in host.execute(asked, "HUMAN")["notes"] if "2024-04-04" in one]
+
+    assert notes("close", "2024-04-01") == notes("total_return", "2024-04-15") == []
+    held = data_question.asked_names(workspace).held(["VOD.L"])["VOD.L"].last
+    assert held is not None and str(held) > before["last_day"]  # the first question read it
+    assert [len(notes("total_return", "2024-04-01")) for _ in range(2)] == [1, 0]
+
+
+@pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
 @pytest.mark.parametrize("agrees", [True, False])
 def test_a_payment_on_the_day_of_a_split_stands_where_the_source_proves_it(
     workspace: Path, agrees: bool
@@ -815,7 +876,9 @@ def test_a_payment_on_the_day_of_a_split_stands_where_the_source_proves_it(
     host, told = _asked_on(workspace, "VOD.L", source)
     if not agrees:
         _refused_by(told, "ambiguous_same_day_actions")
-        assert not data_question.as_read(host, ["VOD.L"], paid=True), "nothing proved, none said"
+        assert not data_question.as_read(host, ["VOD.L"], paid=ALL_DAYS), (
+            "nothing proved, none said"
+        )
         return
     (note,) = told["as_read"]
     assert "2024-05-01" in note and "per new share" in note
@@ -825,6 +888,41 @@ def test_a_payment_on_the_day_of_a_split_stands_where_the_source_proves_it(
     ((came,),) = answer["rows"]
     close = RECORDED["VOD.L"][4][3]
     assert came == pytest.approx(0.5 / close) and note in answer["notes"]
+
+
+@pytest.mark.proves("data_layer.a_guessed_view_is_read_and_said")
+def test_a_guessed_view_is_asked_about_only_after_its_refusal(
+    workspace: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The columns keep the names they were given, and the answer says what was read. A statement
+    whose views stand is never searched for a guess, whatever its other names look like, and one
+    with a table of its own by the view's name is refused as it was written."""
+    host, _ = _asked_on(workspace, "VOD.L", Recorded())
+    guessed: list[str] = []
+    meant = data_question.as_meant
+    monkeypatch.setattr(data_question, "as_meant", lambda one: (guessed.append(one), meant(one))[1])
+
+    def asked(view: str) -> dict[str, Any]:
+        rows = f"FROM {view} WHERE symbol = 'VOD.L' ORDER BY day LIMIT 2"
+        return sent(f"SELECT close AS prices {rows}")
+
+    def sent(sql: str) -> dict[str, Any]:
+        read = PortfolioResearchOperationRequest(operation="DATA_ASK", sql=sql)
+        return cast(dict[str, Any], host.execute(read, "HUMAN"))
+
+    plain = asked("price")
+    assert not guessed and plain["columns"] == ["prices"]
+    told = asked("prices")
+    assert len(guessed) == 1 and (told["columns"], told["rows"]) == (["prices"], plain["rows"])
+    assert told["notes"][0].startswith("`prices` was read as `price`.")
+    assert asked("no_view")["failure_code"] == "experience.sql_off_the_surface"
+    own = sent("WITH price AS (SELECT 1 AS close) SELECT close FROM prices")
+    assert own["failure_code"] == "experience.sql_off_the_surface"
+    # Where the parser's place does not hold the name nothing changes, and it is asked but once.
+    guessed.clear()
+    monkeypatch.setattr(sql_read.sql_slips, "respelled", lambda statement, _: statement)
+    assert asked("prices")["failure_code"] == "experience.sql_off_the_surface"
+    assert len(guessed) == 1
 
 
 @pytest.mark.proves("product_host.an_asked_share_keeps_its_market_day_and_quote_unit")
@@ -1338,6 +1436,66 @@ def test_an_answer_on_reports_says_how_far_the_list_is_read(
     assert "not all read yet" in str(told(host, asked))
     reading.companies = list
     assert told(host, asked) is None
+
+
+_LATEST = {"count": 3, "latest": "2026-11-05"}
+_REACH: dict[str, tuple[str, dict[str, Any], str | None]] = {
+    "another-form": (
+        "revenue",
+        {"without_figures": _LATEST | {"form": "20-F"}},
+        "APP: figures here are read from forms 10-Q and 10-K alone",
+    ),
+    "none-kept": (
+        "revenue",
+        {"without_figures": _LATEST | {"form": "10-K"}},
+        "APP has no figure here, though it reports on a form that is read",
+    ),
+    "behind": (
+        "revenue",
+        {"newest_figure": "2026-02-20", "without_figures": _LATEST | {"form": "10-Q"}},
+        "APP: its newest figure here is from its report of 2026-02-20",
+    ),
+    "split-unknown": (
+        "earnings_per_share",
+        {"first_of_shares": "2009-03-18"},
+        "not moved by a split before that day",
+    ),
+    "no-share-asked": ("revenue", {"first_of_shares": "2009-03-18"}, None),
+}
+
+
+@pytest.mark.proves("product_host.a_question_on_reports_says_how_far_they_are_read")
+@pytest.mark.parametrize("case", _REACH, ids=str)
+def test_an_answer_says_what_a_companys_figures_cannot(
+    workspace: Path, sent: list[str], monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    """A company on a form that is not read, one whose newest reports have no figure yet, and a
+    figure a share older than the first price; nothing where the figure asked is moved by none.
+    The same once the network is off, since the figures held still answer."""
+    figure, stands, wanted = _REACH[case]
+    reach = dict.fromkeys(("newest_figure", "first_of_shares", "without_figures")) | stands
+    monkeypatch.setattr(
+        data_question, "standing", lambda port, listings: dict.fromkeys(listings, reach)
+    )
+    host = _host(workspace, Source())
+    host.reported_figures = SimpleNamespace(
+        command=SimpleNamespace(task=lambda: None, companies=lambda: ())
+    )
+    host.execute = lambda request, caller: data_question.route(
+        WorkspaceOperationCall(host, request, caller)
+    )
+    asked = f"SELECT value FROM figure WHERE symbol = 'APP' AND figure = '{figure}'"
+    request = PortfolioResearchOperationRequest(operation="DATA_ASK", experience_statement=asked)
+
+    def told() -> list[str]:
+        notes = data_question.route(WorkspaceOperationCall(host, request, "HUMAN"))["notes"]
+        ours = [said for *_, said in _REACH.values() if said is not None]
+        return [said for said in ours if any(said in note for note in notes)]
+
+    assert told() == ([] if wanted is None else [wanted])
+    sent.clear()
+    set_network_access(workspace, enabled=False, now=NOW)
+    assert told() == ([] if wanted is None else [wanted]) and not sent
 
 
 _OWN_WORDS: dict[str, tuple[str, str | None]] = {

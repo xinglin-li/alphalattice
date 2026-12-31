@@ -99,12 +99,12 @@
   ]
  },
  "enough": {
-  "en": "The best of N passes where its t value exceeds the threshold for N independent tests, one-sided 5%: 1.64 for 1, 2.57 for 10, 2.93 for 30, 3.02 for 40, 3.28 for 100 (Šidák). Versions that are much alike count as fewer, so the threshold is then too strict, not too mild. Above it the search does not explain the result: it holds. Below it, chance is not ruled out: the best of 30 with no lead at all averages a t of 2.04.",
-  "zh": "N 个版本中最好的一个，t 值须高于 N 次独立检验的单侧 5% 临界值：1 个为 1.64，10 个为 2.57，30 个为 2.93，40 个为 3.02，100 个为 3.28（Šidák 校正）。版本彼此相近时，有效检验次数更少，此临界值偏严而非偏松。高于临界值，说明结果不能用反复挑选解释，成立；低于临界值，则不能排除偶然：30 个毫无优势的版本，最好一个的 t 值平均就有 2.04。"
+  "en": "Hold the best of N against the bar for N: one-sided 5%, Šidák, Student's t by the blocks of 21 sessions the span holds. Over nine years it is 1.66 for one, 2.61 for 10, 2.99 for 30, 3.09 for 40 and 3.38 for 100; over two years 1.71, 2.80, 3.26, 3.38 and 3.76. Above it, that none of them has a lead is rejected at 5%, given that every try is counted; tell the lead L with its range, L ± c·s, s its standard error and c the bar. Below it, luck is not ruled out, and neither is a lead: undecided. The bar takes the tries as independent; for versions much alike it is stricter than need be.",
+  "zh": "用 N 次检验的临界值衡量 N 个版本中最好的一个：单侧 5%，Šidák 校正，t 分布，自由度按样本所含的 21 个交易日区块计算。九年样本下，1 个为 1.66，10 个为 2.61，30 个为 2.99，40 个为 3.09，100 个为 3.38；两年样本下分别为 1.71、2.80、3.26、3.38、3.76。高于临界值，且全部尝试都已计入，即可在 5% 水平上拒绝“没有一个版本领先”；此时应给出超额收益 L 及其范围 L ± c·s，s 为标准误，c 为临界值。低于临界值，既不能排除偶然，也不能排除确有超额，属尚无定论。该临界值假定各次尝试相互独立；版本彼此相近时偏严。"
  },
  "measured": {
-  "en": "The best of twelve scores had a t-value of 2.07 over 1,751 trading days. Read alone its one-sided p-value is 0.02; as the best of twelve, had none of them any effect, it is 0.12. The same test would miss a true effect of that size three times in five. Of 30 versions with no skill and nothing in common, tested over 3 years, the best one shows a t-value of 2.0 in the middle case, and past 2.9 only one time in twenty (20,000 runs): so a best of 30 at 2.4 is no more than luck often gives.",
-  "zh": "十二个打分中最好的一个，在 1,751 个交易日上 t 值为 2.07：单独看，单侧 p 值为 0.02；若十二个都没有效应，按十二选一计为 0.12。同一检验对这一幅度的真实效应，五次中会漏掉三次。30 个毫无能力且互不相关的版本各检验 3 年，最好的一个在中位情形下 t 值为 2.0，超过 2.9 的只有二十分之一（20,000 次模拟）；因此 30 个版本中最好的一个 t 值为 2.4，并未超出运气常能达到的水平。",
+  "en": "Of 30 versions with no skill and nothing in common, tested over 3 years, the best one shows a t-value of 2.0 in the middle case, and past 2.9 only one time in twenty (20,000 runs): so a best of 30 at 2.4 is no more than luck often gives.",
+  "zh": "30 个毫无能力且互不相关的版本各检验 3 年，最好的一个在中位情形下 t 值为 2.0，超过 2.9 的只有二十分之一（20,000 次模拟）；因此 30 个版本中最好的一个 t 值为 2.4，并未超出运气常能达到的水平。",
   "when": "2026-09"
  },
  "use": [

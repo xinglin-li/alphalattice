@@ -41,35 +41,35 @@
     "zh": "标普 500 指数"
   },
   "ahead_a_year": {
-    "en": "{title} was ahead of {beside} by {lead} points a year, one standard error is {error}: {word}",
-    "zh": "{title}年化领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "en": "{title}'s average day was ahead of {beside}'s by {lead} points a year, one standard error is {error}: {word}",
+    "zh": "{title}的日均收益年化领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
     "one": {
       "by": "lead",
-      "en": "{title} was ahead of {beside} by {lead} point a year, one standard error is {error}: {word}"
+      "en": "{title}'s average day was ahead of {beside}'s by {lead} point a year, one standard error is {error}: {word}"
     }
   },
   "behind_a_year": {
-    "en": "{title} was behind {beside} by {lead} points a year, one standard error is {error}: {word}",
-    "zh": "{title}年化落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "en": "{title}'s average day was behind {beside}'s by {lead} points a year, one standard error is {error}: {word}",
+    "zh": "{title}的日均收益年化落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
     "one": {
       "by": "lead",
-      "en": "{title} was behind {beside} by {lead} point a year, one standard error is {error}: {word}"
+      "en": "{title}'s average day was behind {beside}'s by {lead} point a year, one standard error is {error}: {word}"
     }
   },
   "ahead_over_the_days": {
-    "en": "{title} was ahead of {beside} by {lead} points over these days, one standard error is {error}: {word}",
-    "zh": "{title}区间内领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "en": "{title}'s average day was ahead of {beside}'s by {lead} points over these days, one standard error is {error}: {word}",
+    "zh": "{title}的日均收益在区间内累计领先{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
     "one": {
       "by": "lead",
-      "en": "{title} was ahead of {beside} by {lead} point over these days, one standard error is {error}: {word}"
+      "en": "{title}'s average day was ahead of {beside}'s by {lead} point over these days, one standard error is {error}: {word}"
     }
   },
   "behind_over_the_days": {
-    "en": "{title} was behind {beside} by {lead} points over these days, one standard error is {error}: {word}",
-    "zh": "{title}区间内落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "en": "{title}'s average day was behind {beside}'s by {lead} points over these days, one standard error is {error}: {word}",
+    "zh": "{title}的日均收益在区间内累计落后{beside} {lead} 个百分点（标准误 {error} 个百分点），{word}",
     "one": {
       "by": "lead",
-      "en": "{title} was behind {beside} by {lead} point over these days, one standard error is {error}: {word}"
+      "en": "{title}'s average day was behind {beside}'s by {lead} point over these days, one standard error is {error}: {word}"
     }
   },
   "better": {
@@ -157,6 +157,14 @@
       "en": "Over the {days} session they share, from {first}: {said}"
     }
   },
+  "over_all_came": {
+    "en": "Over all {days} sessions they share, from {first}: {came}; {said}",
+    "zh": "按各项共有的全部 {days} 个交易日（自 {first} 起）：{came}；{said}",
+    "one": {
+      "by": "days",
+      "en": "Over the {days} session they share, from {first}: {came}; {said}"
+    }
+  },
   "came": {
     "en": "{title} returned {came}",
     "zh": "{title}收益率 {came}"
@@ -169,9 +177,51 @@
       "en": "{title}'s days before {day} are a backtest; all of its days bear costs of {bps} basis point a side."
     }
   },
+  "over_rows": {
+    "en": "{first} to {last}, {days} rows of the record: {came}. {led}.",
+    "zh": "{first} 至 {last}，共 {days} 行记录：{came}。{led}。",
+    "never_one": "A year of a record holds more than one row."
+  },
+  "over_all_rows": {
+    "en": "Over all {days} rows they share, from {first}: {said}",
+    "zh": "按各项共有的全部 {days} 行记录（自 {first} 起）：{said}",
+    "never_one": "It is told only of more rows than a year holds."
+  },
+  "by_rows": {
+    "en": "The rows of {title} stand further apart than a day, so all are told from row to row; a fall between two rows is not seen.",
+    "zh": "{title}的数据不是逐日的，因此各项均按其行距计算；两行之间的下跌无法看到。"
+  },
+  "a_year": {
+    "en": "{title} made {came} a year",
+    "zh": "{title}年化收益率 {came}"
+  },
   "alone": {
-    "en": "One name alone has nothing to lead or trail; another stands after it, as `{name} {other}`, and a record of your own beside the S&P 500 in `strategy check mine.csv`",
-    "zh": "只有一个名称时没有可比的差距；在它后面再写一个即可对比，例如 `{name} {other}`；自己的收益记录可用 `strategy check mine.csv` 与标普 500 对比",
+    "en": "One name alone has nothing to lead or trail; another stands after it, as `{name} {other}`. An account's statement stands where a name does, as `statement.csv SPY`: money paid in and out is left aside",
+    "zh": "只有一个名称时没有可比的差距；在它后面再写一个即可对比，例如 `{name} {other}`。账户对账单可以直接当名称使用，例如 `statement.csv SPY`，其中的资金存取会自动剔除",
     "never_one": "It names the thing asked, and counts nothing."
+  },
+  "rates_ahead": {
+    "en": "{title} made {came} a year, {gap} points ahead of {beside} at {its}",
+    "zh": "{title}年化收益率 {came}，比{beside}的 {its} 高 {gap} 个百分点",
+    "never_one": "A gap is told to a tenth of a point, so one is 1.0 points."
+  },
+  "rates_behind": {
+    "en": "{title} made {came} a year, {gap} points behind {beside} at {its}",
+    "zh": "{title}年化收益率 {came}，比{beside}的 {its} 低 {gap} 个百分点",
+    "never_one": "A gap is told to a tenth of a point, so one is 1.0 points."
+  },
+  "mean_ahead": {
+    "en": "by the average of its rows, which is what luck is judged by, it was {lead} points a year ahead, one standard error is {error}: {word}",
+    "zh": "按各行平均值计（运气以此判断），年化领先 {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "never_one": "A gap is told to a tenth of a point, so one is 1.0 points."
+  },
+  "mean_behind": {
+    "en": "by the average of its rows, which is what luck is judged by, it was {lead} points a year behind, one standard error is {error}: {word}",
+    "zh": "按各行平均值计（运气以此判断），年化落后 {lead} 个百分点（标准误 {error} 个百分点），{word}",
+    "never_one": "A gap is told to a tenth of a point, so one is 1.0 points."
+  },
+  "with_dividends": {
+    "en": "{came}, its dividends included",
+    "zh": "{came}（含股息）"
   }
 }

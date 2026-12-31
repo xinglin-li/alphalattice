@@ -648,7 +648,8 @@ def test_every_documented_command_line_parses(
 
     assert "alphalattice --version or -V" in command_parser(frozenset()).format_help()
     repository = SCRIPT.parents[1]
-    guide = " ".join((repository / "AGENTS.md").read_text(encoding="utf-8").split())
+    rules = repository / "docs/agents/what-the-person-decides.md"  # which the guide names
+    guide = " ".join(rules.read_text(encoding="utf-8").split())
     references = [
         repository / layer / "skills/alphalattice-research/references" / name
         for layer in (".agents", ".claude")

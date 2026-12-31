@@ -34,7 +34,15 @@ from .frame import BY_A_FILE, DAY, NAME, OF_A_FILE, Shape, Table, table
 
 TAKES: Final[Mapping[str, tuple[str, ...]]] = {
     "positions": ("of",),
-    "curve": ("of", "kept", "beside", "tries"),
+    "curve": (
+        "of",
+        "kept",
+        "beside",
+        "pool",
+        "cash",
+        "as",
+        "tries",
+    ),
     "transform": ("known", "made_by", "join", "new", "left", "groups", "after", "less"),
     "describe": ("columns", "expected", "outcome"),
     "check": ("columns", "expected"),
@@ -289,7 +297,7 @@ def answer(
     told: dict[str, object] = _plain(
         {
             "status": "ANALYZE_TABLE",
-            "in_words": _whole_answer(host, in_words) or None,
+            **({"in_words": spoken} if (spoken := _whole_answer(host, in_words)) else {}),
             "found": said,
             "table": {
                 "name": save_as,
@@ -332,10 +340,17 @@ def _whole(
         columns = begun.columns
         if steps and (first := _FIRST.get(do := str(steps[0].get("do")))) is not None:
             if do == "curve":
-                named, kept = _listed(steps[0], "of"), steps[0].get("kept")
-                kept = None if kept is None else _asked(steps[0], "kept")
+                named = _listed(steps[0], "of")
+                words = ("kept", "pool", "as")
+                one = {it: _asked(steps[0], it) for it in words if it in steps[0]}
                 host.handed_over = columns
-                columns, host.curve_read = curve.handed_over(columns, named, kept)
+                columns, host.curve_read = curve.handed_over(
+                    columns,
+                    named,
+                    one.get("kept"),
+                    pool=one.get("pool"),
+                    said=one.get("as"),
+                )
             columns = first(columns, begun.sessions)
         return table(columns, begun.sessions), False
     first = host.rows(str(begun.steps["from"]), exact=begun.steps.get("exact", False))
@@ -366,7 +381,9 @@ def _done(host: _Host, found: Table, step: Mapping[str, Any]) -> _Done:
         return _Done(laid, step, lambda: told)
     if step["do"] == "curve":
         index = str(step.get("beside") or market_of(None).reference).upper()
-        how = {"read": host.curve_read, "tries": step.get("tries")}
+        said = (("tries", "tries"), ("rate", "cash"))
+        how = {name: step.get(one) for name, one in said}
+        how |= {"read": host.curve_read, "named": bool(step.get("beside"))}
         if host.tries is not None:
             how["counted"] = partial(host.tries, host.handed_over)
         column = host.curve_read.get("column") or _asked(step, "of")

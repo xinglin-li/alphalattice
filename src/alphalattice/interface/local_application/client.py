@@ -41,6 +41,7 @@ from uuid import UUID, uuid4
 if TYPE_CHECKING:
     from alphalattice.protocols.actor_execution.bundles import AgentBundleRecord
 
+from alphalattice.capabilities.domain_contracts.own_file import with_whole_paths
 from alphalattice.capabilities.domain_contracts.project_layout import (
     WorkspaceDataRootRefusal,
     bundle_workspace_location,
@@ -390,6 +391,7 @@ class LocalResearchClient:
             if agent_app(host).supports_wake and (path := codex_command(host=host)[0]) is not None:
                 document = {**document, "wake_codex_path": path}
         document = cli_contract.reconcile_sql(document.get("operation"), document)
+        document = with_whole_paths(document, cli_invocation.cwd())
         return self._exchange(OPERATIONS_PATH, document, timeout=timeout)
 
     def publish_sector_development(self, document: dict[str, Any]) -> dict[str, Any]:

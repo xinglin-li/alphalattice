@@ -1043,6 +1043,11 @@ def _client_command(child: argparse.ArgumentParser, row: LocalCommand) -> None:
         if verb == "check":
             child.add_argument("--file", metavar="FILE", help=arguments["--file"])
             child.add_argument("--beside", metavar="SYMBOL", help=arguments["--beside"])
+            child.add_argument("--pool", metavar="COLUMN", help=arguments["--pool"])
+            child.add_argument("--cash", type=float, metavar="PERCENT", help=arguments["--cash"])
+            child.add_argument(
+                "--as", choices=("share", "percent", "worth"), help=arguments["--as"]
+            )
             child.add_argument("--tries", type=int, metavar="N", help=arguments["--tries"])
             child.add_argument("--kept", metavar="COLUMN", help=arguments["--kept"])
         if "--like" in arguments:
@@ -2097,7 +2102,8 @@ def _plugin(
             name = str(handed)
         answer = plugin(Path(args.workspace), (noun, verb), name, **chosen)
         question = answer.get("question")
-        options = {k: getattr(args, k, None) for k in ("beside", "tries", "kept")}
+        said = ("beside", "pool", "cash", "as", "tries", "kept")
+        options = {k: getattr(args, k, None) for k in said}
         asked = {k: v for k, v in options.items() if v is not None}
         if asked and question is None:
             raise ValueError("strategy_check.only_of_returns")

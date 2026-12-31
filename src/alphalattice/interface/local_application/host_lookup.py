@@ -179,7 +179,9 @@ def may_open(workspace: Path) -> bool:
         # The folder's own project, wherever the question is asked from, before the caller's.
         try:
             project = session_project(asked, None).resolve()
-        except NativeBridgeError:
+        except NativeBridgeError as error:
+            if str(error) != "native_bridge.project_declaration_missing":
+                return False
             project = cwd
         own = asked.parent.parent if asked.parent.name == "workspaces" else asked.parent
         projects = {project} if asked == project else {own}

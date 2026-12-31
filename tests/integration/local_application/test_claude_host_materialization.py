@@ -304,8 +304,8 @@ def test_every_shipped_guide_reads_the_persons_user_layer():
     claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
     assert "@.alphalattice/user/memory/MEMORY.md" in claude
     assert "@.alphalattice/user/guide.md" in claude
-    # What stands before its first heading: where to ask, then its first step.
-    first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").partition("\n## ")[0]
+    # The guide's last rule, which it says once.
+    first = (ROOT / "AGENTS.md").read_text(encoding="utf-8").partition("\n## What always holds")[2]
     assert "`.alphalattice/user/memory/MEMORY.md`" in first
     assert "`.alphalattice/user/guide.md`" in first
     # Read once a session, kept; a checkpoint opens only its new role's instructions, and a

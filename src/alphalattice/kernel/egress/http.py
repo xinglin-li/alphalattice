@@ -213,6 +213,11 @@ def sends_ending_by(moment: float, left: Callable[[], object] | None = None) -> 
         _ENDS.reset(ends)
 
 
+def send_deadline() -> float:
+    """The common send deadline of this question, or infinity without a bounded caller."""
+    return _ENDS.get()
+
+
 def request_leaves() -> None:
     """Tell whoever bounds this thread's sends that a request leaves now."""
     if (left := _LEFT.get()) is not None:
@@ -251,8 +256,13 @@ def retry_connection[T](
     interrupted: Callable[[Exception], bool],
     wait: Callable[[float], object],
 ) -> T:
-    """Open a connection, with up to two fresh attempts after a timeout or reset."""
-    end = min(_ENDS.get(), time.monotonic() + _CONNECTION_WINDOW)
+    """Retry interrupted connections within a question's window, when the caller has one.
+
+    Standalone source requests keep the transport's declared connection and pool limits.
+    """
+    end = send_deadline()
+    if math.isfinite(end):
+        end = min(end, time.monotonic() + _CONNECTION_WINDOW)
     for attempt in range(2):
         try:
             return ask(attempt, end)

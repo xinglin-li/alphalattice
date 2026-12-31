@@ -25,6 +25,61 @@
 "count": 1,
 "description": "The level of heading that names a version on a page of notes."
 },
+"src/alphalattice/foundation/data_layer/account_columns.py::FIRST_ROWS::400": {
+"class": "METHOD",
+"count": 1,
+"description": "How many of a table's first rows say what its columns hold."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_ALIKE::5.0": {
+"class": "METHOD",
+"count": 1,
+"description": "How many times larger or smaller the middle move of a version may be than another's."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_FEW::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The most columns with no word of an account that are read as accounts whatever they hold."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_ONE_BEGINNING::0.1": {
+"class": "METHOD",
+"count": 1,
+"description": "How far from the middle one an account may stand on the first day and have begun with it."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_RETURN::50.0": {
+"class": "METHOD",
+"count": 1,
+"description": "The middle move, in per cent, above which a column holds money and no return."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_ROWS_TO_TELL::60": {
+"class": "METHOD",
+"count": 1,
+"description": "From how many rows on a running total is told from tied returns by how much its steps vary."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_SAME_WHOLE::0.02": {
+"class": "METHOD",
+"count": 1,
+"description": "How far the sum of a day's shares may move and still be the one whole."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_TOTAL::0.5": {
+"class": "METHOD",
+"count": 1,
+"description": "How much less than its rows the steps of a running total vary, at the least."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_runs::1e-09": {
+"class": "METHOD",
+"count": 1,
+"description": "The spread of a column, in its own size, below which it never moved."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_runs::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The power of a spread, a variance beside the square of a size."
+},
+"src/alphalattice/foundation/data_layer/account_columns.py::_spread::2": {
+"class": "METHOD",
+"count": 1,
+"description": "The power of a variance."
+},
 "src/alphalattice/foundation/data_layer/passages.py::rare::0.5": {
 "class": "METHOD",
 "count": 2,
@@ -39,6 +94,21 @@
 "class": "LIMIT",
 "count": 1,
 "description": "One set of sections for each language the documentation is written in, and one for the agents' own pages."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::FROM_ITS_FIRST_DAY::2007": {
+"class": "METHOD",
+"count": 1,
+"description": "The year of the first day of the fund of Treasury bills."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::FROM_ITS_FIRST_DAY::30": {
+"class": "METHOD",
+"count": 1,
+"description": "The day of the month of that first day."
+},
+"src/alphalattice/foundation/market_data_ops/runtime/asked_names.py::FROM_ITS_FIRST_DAY::5": {
+"class": "METHOD",
+"count": 1,
+"description": "The month of that first day."
 },
 "src/alphalattice/foundation/market_data_ops/sources/h10_rates.py::_MAX_BYTES::1000000": {
 "class": "EXECUTION",
@@ -12547,6 +12617,21 @@
 "count": 1,
 "description": "The longest a later unit waits for its book's first unit before it takes its share of the cores."
 },
+"src/alphalattice/foundation/market_data_ops/sources/payouts.py::ALIKE::0.08": {
+"class": "METHOD",
+"count": 1,
+"description": "How far a payout's amount may lie from the one before it for the two to be one told twice: the price library's own bound, within which it drops one of them."
+},
+"src/alphalattice/foundation/market_data_ops/sources/payouts.py::days::17": {
+"class": "METHOD",
+"count": 1,
+"description": "How many days apart two payouts stand at most for one to be the other told twice: the price library's own bound."
+},
+"src/alphalattice/foundation/market_data_ops/sources/payouts.py::days::60": {
+"class": "METHOD",
+"count": 1,
+"description": "The least number of days between such a pair and the payouts around it for the payer to pay by the quarter or less often: of 464 payers since December 2016 it finds 3, and none of the 116 payouts of funds that pay by the month."
+},
 "src/alphalattice/foundation/market_data_ops/sources/newest_row.py::CLOSE_AGREEMENT::0.01": {
 "class": "METHOD",
 "count": 1,
@@ -13667,11 +13752,6 @@
 "count": 1,
 "description": "The monthly tuple's 9, passed as the profile's minimum calendar years."
 },
-"src/alphalattice/control/task_control/handed_over.py::_CURVES::2": {
-"class": "METHOD",
-"count": 1,
-"description": "The most columns of a table with no names that are read as a curve and one beside it."
-},
 "src/alphalattice/control/task_control/strategy_day.py::FEWEST::5": {
 "class": "METHOD",
 "count": 1,
@@ -14306,6 +14386,41 @@
 "class": "METHOD",
 "count": 1,
 "description": "DuckDB's conversion of calendar months to a duration for a rendered interval."
+},
+"src/alphalattice/foundation/data_layer/member_days.py::_LINE_DAYS::30": {
+"class": "LIMIT",
+"count": 1,
+"description": "The days a refusal's line names at most, so that its words stay whole in an answer."
+},
+"src/alphalattice/foundation/data_layer/member_days.py::_quarter_ends::3": {
+"class": "METHOD",
+"count": 2,
+"description": "The months of a quarter, counted to each quarter's last month."
+},
+"src/alphalattice/foundation/data_layer/member_days.py::_quarter_ends::13": {
+"class": "METHOD",
+"count": 1,
+"description": "The month after December, where a year's quarters end."
+},
+"src/alphalattice/foundation/data_layer/member_days.py::_refused::2": {
+"class": "METHOD",
+"count": 1,
+"description": "Two days in a statement are read as the first and the last of a span."
+},
+"src/alphalattice/foundation/data_layer/past_members.py::_DAYS_SAID::12": {
+"class": "LIMIT",
+"count": 1,
+"description": "The days one note names at most, so that an answer never leaves it out for its length."
+},
+"src/alphalattice/foundation/data_layer/sql_read.py::_FILED_PRECISION::28": {
+"class": "METHOD",
+"count": 1,
+"description": "Decimal precision of filed position amounts in the dated member view."
+},
+"src/alphalattice/foundation/data_layer/sql_read.py::_FILED_DECIMALS::8": {
+"class": "METHOD",
+"count": 1,
+"description": "Decimal places in the shipped position amounts and their derived USD value per share."
 },
 "src/alphalattice/foundation/data_layer/sql_read.py::_NANOSECONDS_PER_MICROSECOND::1000": {
 "class": "METHOD",

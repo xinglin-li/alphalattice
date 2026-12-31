@@ -4,23 +4,20 @@ A strategy seen elsewhere comes as words, as code, as positions by day or as a c
 check` names the kind and what it needs. A file is told by its name's end and, where it is a table,
 by its first line. Nothing in it is ever run.
 
-A curve needs nothing more: what an account was worth by day, or what each day returned, as the
-person's own code wrote it. It is answered at once, by the question put to it here. So is a file
-with a column for each version that was tried; its first rows tell it from one with a column of
-shares for each name.
+A curve needs nothing more: what an account was worth by day, or what each row returned, as the
+person's own code wrote it. It is answered at once, by the question put to it here, which names
+every column that holds an account; `account_columns` tells them from a column for each name.
 """
 
 from __future__ import annotations
 
 import csv
-import re
-from collections.abc import Mapping, Sequence
-from itertools import islice, pairwise
-from math import isfinite
+from collections.abc import Sequence
+from itertools import islice
 from pathlib import Path
-from statistics import median, pvariance
 from typing import Any, Final
 
+from alphalattice.foundation.data_layer.account_columns import FIRST_ROWS, accounts, named_account
 from alphalattice.foundation.data_layer.table_rows import READS
 from alphalattice.foundation.data_layer.world_tables import SURFACE
 from alphalattice.kernel.files import path_spelling, resolved_path
@@ -32,30 +29,6 @@ CURVE: Final = "CURVE"
 KINDS: Final = (WORDS, CODE, POSITIONS, CURVE)
 _SHARES: Final = ("weight", "share", "position", "allocation", "pct", "percent")
 """The words a column of shares goes by, the likeliest first."""
-_ACCOUNT: Final = (
-    ("equity", "worth", "nav", "balance", "value"),
-    ("return", "returns", "ret", "rets", "pnl"),
-    ("strategy", "portfolio", "net"),
-)
-"""The words a column of an account goes by: what it was worth, what it returned, whose it is."""
-_NOT_ITS_OWN: Final = frozenset(
-    {"benchmark", "bench", "market", "index", "spy", "hold", "bh", "asset", "underlying"}
-    | {"gross", "cum", "cumulative", "drawdown", "position", "signal", "price", "close"}
-)
-"""The words that say a column is of what the account is set beside, or no account at all."""
-_WORDS: Final = re.compile(r"[A-Z]?[a-z]+|[A-Z]+")
-_CURVES: Final = 2
-"""The most columns of a table with no names that are read as a curve, and one beside it: of more,
-each is a version's or a name's."""
-_ROWS: Final = 400
-"""How many of a table's first rows are read to tell versions from names."""
-_RETURN: Final = 10.0
-"""The middle move, in per cent, above which a column holds no return by day."""
-_SAME_WHOLE: Final = 0.02
-"""How far the sum of a day's shares may move, in what they come to, and still be the one whole."""
-_ONE_BEGINNING: Final = 0.1
-"""How far from the middle one an account may stand on the first day and have begun with it."""
-_EMPTY: Final = frozenset({"", "nan", "none", "null"})
 _CLAIM: Final[dict[str, Any]] = {
     "source": "...",
     "public": "YYYY-MM-DD",
@@ -101,8 +74,8 @@ def what_to_bring(name: str | None, workspace: Path) -> dict[str, Any] | None:
 
 
 def _table(path: Path) -> tuple[str, str | list[str], bool]:
-    """Whether a table is positions or a curve, the column that says it or those of its versions,
-    and whether it has a column for each name in place of a row."""
+    """Whether a table is positions or a curve, the columns that say it, and whether it has a
+    column for each name in place of a row."""
     heads, *rows = _begins(path) or [[]]
     ours = {head: SURFACE["columns_also"].get(head.lower(), head.lower()) for head in heads}
     others = [head for head in heads if head and ours[head] not in {"day", "symbol"}]
@@ -110,37 +83,14 @@ def _table(path: Path) -> tuple[str, str | list[str], bool]:
         likely = (head for word in _SHARES for head in others if head.lower().startswith(word))
         if (held := next(likely, None)) is not None:
             return POSITIONS, held, False
-        account, _ = _account(others)
-        return (POSITIONS, _first(others), False) if account is None else (CURVE, account, False)
-    account, alike = _account(others)
-    if len(alike) > _CURVES:
-        cells = {
-            head: [row[heads.index(head)] for row in rows if len(row) == len(heads)]
-            for head in alike
-        }
-        if len(versions := _versions(cells)) > _CURVES:
-            return CURVE, versions, False
-    if account is not None:
-        return CURVE, account, False
-    if len(others) > _CURVES:
-        return POSITIONS, _SHARES[0], True
-    return CURVE, _first(others), False
-
-
-def _first(others: Sequence[str]) -> str:
-    return next(iter(others), _SHARES[0])
-
-
-def _account(heads: Sequence[str]) -> tuple[str | None, list[str]]:
-    """The column that says how the account itself did, among all a backtest writes; and every one
-    that goes by the same word, or where none does by such a word every one that may be its own."""
-    said = {head: {word.lower() for word in _WORDS.findall(head)} for head in heads}
-    own = [head for head in heads if not said[head] & _NOT_ITS_OWN]
-    for words in _ACCOUNT:
-        for head in own:
-            if by := said[head] & {*words}:
-                return head, [one for one in own if by & said[one]]
-    return None, own
+        if (account := named_account(others)) is not None:
+            return CURVE, account, False
+        return POSITIONS, next(iter(others), _SHARES[0]), False
+    whole = [row for row in rows if len(row) == len(heads)]
+    read = accounts({head: [row[heads.index(head)] for row in whole] for head in others}).read
+    if read:
+        return CURVE, read[0] if len(read) == 1 else [*read], False
+    return POSITIONS, _SHARES[0], True
 
 
 def _begins(path: Path) -> list[list[str]]:
@@ -149,49 +99,7 @@ def _begins(path: Path) -> list[list[str]]:
         first = lines.readline()
         lines.seek(0)
         parts = csv.reader(lines, delimiter=max(",;\t|", key=first.count))
-        return [[cell.strip() for cell in row] for row in islice(parts, _ROWS + 1)]
-
-
-def _versions(cells: Mapping[str, Sequence[str]]) -> list[str]:
-    """The columns that are a version of one strategy each, by their numbers: what a day returned,
-    of both signs and with no run; or what an account was worth, each from the one beginning. Shares
-    held by day come to the same whole each day, and are none."""
-    held = {head: told for head, column in cells.items() if (told := _numbers(column))}
-    wholes = [(sum(row), sum(map(abs, row))) for row in zip(*held.values(), strict=True)]
-    sums = [whole for whole, _ in wholes]
-    if not sums or max(sums) - min(sums) <= _SAME_WHOLE * max(size for _, size in wholes):
-        return []
-    runs = {head for head, told in held.items() if _moves(told) < pvariance(told)}
-    returned = {
-        head
-        for head, told in held.items()
-        if head not in runs and min(told) < 0 < max(told) and _middle(told) <= _RETURN
-    }
-    if len(returned) > _CURVES:
-        return [head for head, told in held.items() if head in returned or not any(told)]
-    began = median(told[0] for told in held.values())
-    return [
-        head
-        for head, told in held.items()
-        if head in runs and min(told) > 0 and abs(told[0] - began) <= _ONE_BEGINNING * began
-    ]
-
-
-def _numbers(cells: Sequence[str]) -> list[float]:
-    """A column's numbers, an empty cell as nothing gained; none where a cell is no number."""
-    try:
-        told = [0.0 if cell.lower() in _EMPTY else float(cell.rstrip("%")) for cell in cells]
-    except ValueError:
-        return []
-    return told if all(map(isfinite, told)) else []
-
-
-def _moves(told: Sequence[float]) -> float:
-    return pvariance([after - before for before, after in pairwise(told)] or [0.0])
-
-
-def _middle(told: Sequence[float]) -> float:
-    return median(abs(one) for one in told if one)
+        return [[cell.strip() for cell in row] for row in islice(parts, FIRST_ROWS + 1)]
 
 
 def _answer(kinds: Sequence[str], *, wide: bool = False) -> dict[str, Any]:

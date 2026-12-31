@@ -51,17 +51,33 @@
   ]
  },
  "member": {
-  "line": "One row a company a stay in an index list. The lists are known from the day `since` names: a past day's list is not here, and a company that left before it cannot be seen.",
+  "line": "One row per security in an index list. The Nasdaq-100 of a past day, from 2019-06-30 on, is a fund's own filings: name the day, or several with day IN, and `data take` writes them to one file. Use day BETWEEN two dates with `change` for who joined or left. Other lists are available from their first observation in this store.",
   "columns": {
    "list": "The list: SP500, NASDAQ100 or DJIA.",
-   "symbol": "The company, by its symbol today.",
-   "since": "The day this copy first saw it in the list, not the day it joined.",
-   "until": "The day it was gone from the list; empty while it is in it."
+   "symbol": "The company symbol. A filing question uses the filing’s ticker when available.",
+   "since": "The first observed day for an index row. A dated observation uses its earlier filing day.",
+   "until": "For a store roster, the first day it was observed gone. For a dated change, the later filing day.",
+   "name": "The name the fund filed, for a past day. Today's names are in `company`.",
+   "day": "The requested day for a dated answer, or the later schedule day for an observed change.",
+   "change": "Joined or left between the two cited schedules, in a dated span.",
+   "basis": "Use known with a single day to read the last filing public by its close. A dated answer defaults to observed.",
+   "filed_on": "For a dated QQQ result, the reporting date of the schedule that supplied the position's shares and value.",
+   "public_on": "The day that schedule was published, about two months after filed_on.",
+   "filed_shares": "Shares reported on filed_on for a dated QQQ result.",
+   "filed_value_usd": "The fund's reported USD value for the position on filed_on.",
+   "filed_usd_per_share": "The fund's filed value divided by its filed shares on filed_on, rounded to eight decimal places. It is as traded that day: a split between two days is not taken out."
   },
   "marks": {"day": "since", "unsaid": ["until"]},
   "days": ["since", "since"],
   "also": ["members", "membership", "universe", "universes", "universe_member", "universe_member_asof", "universe_member_versions", "index_member", "constituents", "lists"],
   "asks": [
+   ["Who was in the Nasdaq-100 in March 2021?", "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND day = DATE '2021-03-15' ORDER BY symbol"],
+   ["Who was in the Nasdaq-100 in June 2020?", "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND day = DATE '2020-06-30' ORDER BY symbol"],
+   ["2020 年 6 月纳斯达克 100 有哪些公司", "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND day = DATE '2020-06-30' ORDER BY symbol"],
+   ["What was the Nasdaq-100 at each of several quarter ends?", "SELECT day, symbol, name, filed_shares, filed_value_usd, filed_usd_per_share, filed_on, public_on FROM member WHERE list = 'NASDAQ100' AND day IN ('2020-06-30', '2020-09-30', '2020-12-31') ORDER BY day, symbol"],
+   ["Which Nasdaq-100 holdings were publicly known on March 15, 2021?", "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND day = DATE '2021-03-15' AND basis = 'known' ORDER BY symbol"],
+   ["Who joined or left the Nasdaq-100 between two days?", "SELECT day, symbol, name, change FROM member WHERE list = 'NASDAQ100' AND day BETWEEN DATE '2020-12-01' AND DATE '2021-03-31' ORDER BY day"],
+   ["Which companies have left the S&P 500 since 2019?", "SELECT symbol, until FROM member WHERE list = 'SP500' AND until >= DATE '2019-01-01' ORDER BY until"],
    ["Which companies are in the Dow today?", "SELECT symbol FROM member WHERE list = 'DJIA' AND until IS NULL ORDER BY symbol"],
    ["How many are in each list?", "SELECT list, count(*) AS companies FROM member WHERE until IS NULL GROUP BY list"],
    ["Which Nasdaq-100 companies are not in the S&P 500?", "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND until IS NULL EXCEPT SELECT symbol FROM member WHERE list = 'SP500' AND until IS NULL"]
