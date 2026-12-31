@@ -356,13 +356,26 @@ def test_generated_interfaces_read_their_owners_and_refuse_an_edit(
             return published.split(f"\n### {command}\n", 1)[1].split("\n### ", 1)[0]
 
         cancel = entry("task cancel")
-        assert "- Required `<task>`." in cancel and "`--task`" not in cancel
+        assert "- Required `<id>`." in cancel and "`--task`" not in cancel
         judge = entry("strategy judge")
+        assert "- Required `<name>`." in judge
+        assert "without .py" in judge
         option_line = next(line for line in judge.splitlines() if line.startswith("- Optional "))
         assert all(flag not in option_line for flag in ("--idea", "--label", "--chance"))
         assert "Supply all three to enter a new judgement" in judge
         assert "alphalattice strategy new example --like hold-the-list" in entry("strategy new")
         assert "alphalattice strategy check example" in entry("strategy check")
+
+        from alphalattice.interface.local_application import cli
+
+        parser = cli.command_parser()
+        assert set(re.findall(r"^### (.+)$", published, re.M)) == {
+            child.prog.removeprefix(parser.prog + " ") for child in cli.command_parsers(parser)
+        }
+        assert "`--dir`" in entry("first-use prepare")
+        assert "`--sentence`" in entry("tryout run")
+        for flag in ("--save-declaration", "--asked", "--question-code", "--notify"):
+            assert f"`{flag}`" in published
         for command in ("declaration convert", "study plan", "handoff preview"):
             assert entry(command).count("`--file`") == 1
         page.write_text(published + "\nStale.\n", encoding="utf-8", newline="\n")

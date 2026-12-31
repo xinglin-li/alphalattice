@@ -2299,7 +2299,8 @@
     "change_reason",
     "goal_hash",
     "goal_id",
-    "goal_statement"
+    "goal_statement",
+    "person_confirmation"
    ],
    "required": [
     "change_reason",

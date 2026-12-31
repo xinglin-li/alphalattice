@@ -159,7 +159,10 @@ def _own_file(
             "next_action": "SERVE_A_RESEARCH_WORKSPACE",
         }
     factors = {
-        each.factor_id: f"{factor_named(each.factor_id)} Formula: {each.formula}"
+        each.factor_id: (
+            f"{factor_named(each.factor_id)} Formula: {each.formula} "
+            f"Return convention: {each.return_convention}"
+        )
         for each in FeatureCatalog.load().factors
     }
     if noun == "model" and name in build_installed_alpha_model_catalog().adapter_ids:

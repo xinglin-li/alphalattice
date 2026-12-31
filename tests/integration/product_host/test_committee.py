@@ -1259,7 +1259,10 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
             file_floor=lambda: None,
         )
 
+    exercised: set[str] = set()
+
     def refused(document, rule):
+        exercised.add(rule)
         with patch.object(committee, "floor_of", wraps=committee.floor_of) as read:
             answer = send(document)
         assert answer["failure_code"] == f"committee.message_refused:{rule}", answer
@@ -1267,7 +1270,14 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
         assert answer_problem("COMMITTEE_SUBMIT", answer) is None
         token = cli_contract.ANSWER_LANGUAGE.set(language)
         try:
-            detail = worded(answer["detail"])
+            detail = cli_contract.envelope(
+                operation="COMMITTEE_SUBMIT",
+                outcome="REFUSED",
+                body=answer,
+                elapsed_seconds=0,
+            )["detail"]
+            if rule in {"REPLY_TO", "SHAPE"} and "next_templates" in answer["detail"]:
+                assert worded("committee.repair.send") in detail
         finally:
             cli_contract.ANSWER_LANGUAGE.reset(token)
         assert detail is not None
@@ -1357,6 +1367,12 @@ def test_a_refused_floor_message_carries_its_repair(tmp_path, readback, vendor, 
         assert repair["committee_message"]["reply_to"] == asked
         assert repair["committee_message"]["text"] == "Proceed."
     assert send(repair)["status"] == "COMMITTEE_MESSAGE_ACCEPTED"
+
+    assert {
+        rule
+        for rule in committee.RULE_WORDS
+        if f"committee.{rule.lower()}.detail" in cli_contract.message_catalog.id_only_messages()
+    } <= exercised
 
 
 @pytest.mark.proves("product_host.a_short_line_stays_with_its_first_admitted_stance")
@@ -4277,9 +4293,19 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     row |= {"raw_rebases": split, "caveat": "Its bars were scaled by the split's factor."}
     shown = {"words": "The rule decided.", "decided": [row]}
 
-    def read(**seen: Any) -> dict[str, Any]:
+    published_list, later_list = "a" * 64, "b" * 64
+    active_list = [published_list]
+    populations = {published_list: (470, 469), later_list: (472, 471)}
+
+    def read(*, manifest_revision: str | None = None, **seen: Any) -> dict[str, Any]:
         decided.update(seen)
-        return shown | kept_observation_rows(seen["retained"], {})
+        source, effective = populations[manifest_revision or active_list[0]]
+        return {
+            **shown,
+            **kept_observation_rows(seen["retained"], {}),
+            "source_population": source,
+            "effective_population": effective,
+        }
 
     delivered = export_update_delivery(
         request=request,
@@ -4371,7 +4397,7 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
     app = SimpleNamespace(
         readbacks=VerifiedReadbacks(),
         review=None,
-        updates=object(),
+        updates=SimpleNamespace(publication_manifest_revision=lambda _: published_list),
         research_updates=SimpleNamespace(
             readback=lambda *_, **__: {**readback, **facts},
             final_names=lambda _: (publication["content_hash"], publication["publication_hash"]),
@@ -4402,6 +4428,19 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names
         ]
+        original_clock = now[0]
+        opened = positions.schedule.entry_open_at
+        now[0] = opened - timedelta(minutes=1)
+        before_entry = host._delivery_export(app, request, "HUMAN")
+        active_list[0] = later_list
+        now[0] = opened + timedelta(days=1)
+        reopened = host._delivery_export(app, request, "HUMAN")
+        active_list[0], now[0] = published_list, original_clock
+        assert (
+            before_entry["data_decisions"]["effective_population"],
+            reopened["data_decisions"]["effective_population"],
+            reopened["export_hash"] == before_entry["export_hash"],
+        ) == (469, 469, True)
         # What the schedule said of itself as it admitted a day is in that session's report alone.
         admitted = {"authority": SCHEDULE, "operation": "RESEARCH_UPDATE_RUN"}
         told = {"notices": {"schedule_decides": {"cases": 10, "share": "2%"}}}
@@ -4414,6 +4453,32 @@ def test_a_dates_delivery_carries_the_closed_floor_as_its_commentary(
             host._delivery_export(app, replace(request, update_publication_hash=name), "HUMAN")
             for name in names
         ]
+    entry = positions.schedule.entry_session
+    reviewed = entry + timedelta(days=1)
+    replaced = {
+        "entry_session": reviewed.isoformat(),
+        "replaced": [
+            {"entry_session": entry.isoformat(), "review_selector": readback["review_selector"]}
+        ],
+    }
+    app.research_updates.readback = lambda *_, **__: {**readback, **facts, "update": replaced}
+    app.readbacks = VerifiedReadbacks()
+    with patch.object(
+        committee,
+        "delivery_completed",
+        side_effect=lambda _goals, _task, answer, _caller: {
+            **answer,
+            "detail": committee.COMPLETE_DATE,
+            "next_action": "COMPLETE_THE_GOAL",
+        },
+    ) as complete:
+        earlier = host._delivery_export(app, request, "HUMAN")
+    assert earlier["detail"] == str(worded("evidence_review.day_was_replaced")).format(
+        asked=entry.isoformat(), newest=reviewed.isoformat()
+    )
+    assert earlier["sections"]["evidence_cro"]["status"] == "NOT_SELECTED"
+    complete.assert_not_called()
+
     assert scheduled[0] == scheduled[1] and scheduled[0]["export_hash"] != exports[0]["export_hash"]
     assert scheduled[0]["schedule_notices"]["schedule_decides"]["cases"] == 10
     assert exports[0] == exports[1] and exports[0]["commentary"] == said

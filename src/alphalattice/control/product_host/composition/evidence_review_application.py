@@ -532,6 +532,27 @@ def _of_two_days(key: str, asked: str, newest: str) -> str:
     return cast(str, worded(f"evidence_review.{key}")).format(asked=asked, newest=newest)
 
 
+def say_which_day_was_reviewed(
+    days: Mapping[str, Any], name: str | None, body: dict[str, object]
+) -> dict[str, object]:
+    """Name the reviewed entry beside the positions of a day it replaced."""
+    asked = next(
+        (
+            day["entry_session"]
+            for day in days.get("replaced", ())
+            if day["review_selector"]["update_publication_hash"] == name
+        ),
+        None,
+    )
+    if asked is None:
+        return body
+    words = _of_two_days("day_was_replaced", asked, days["entry_session"])
+    return {
+        **body,
+        "detail": " ".join(filter(None, (words, cast("str | None", body.get("detail"))))),
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class ReviewOutcome:
     """What asking for a refresh or a review produced, without waiting for any of it."""
@@ -3228,22 +3249,14 @@ class EvidenceReviewApplication:
             return body
         newest = (read_newest or self._newest_book)(selector.update_task_id)
         said = cast(dict[str, Any], newest.get("update") or {})
-        replaced = {
-            day["review_selector"]["update_publication_hash"]: day["entry_session"]
-            for day in said.get("replaced", ())
-        }
-        named = selector.update_publication_hash
-        if replaced and named not in replaced:  # its sealed content's name opens it as well
-            opened = self.opened(selector)
-            subject = None if opened is None else opened.update_subject
-            named = None if subject is None else subject.update_publication_hash
-        if (asked := replaced.get(named)) is None:
-            return body
-        words = _of_two_days("day_was_replaced", asked, said["entry_session"])
-        return {
-            **body,
-            "detail": " ".join(filter(None, (words, cast("str | None", body.get("detail"))))),
-        }
+        shown = say_which_day_was_reviewed(said, selector.update_publication_hash, body)
+        if shown is not body or not said.get("replaced"):
+            return shown
+        # Its sealed content's name opens it as well.
+        opened = self.opened(selector)
+        subject = None if opened is None else opened.update_subject
+        named = None if subject is None else subject.update_publication_hash
+        return say_which_day_was_reviewed(said, named, body)
 
     def _newest_book(self, update_task_id: UUID) -> dict[str, object]:
         """The update as its owner reads back its newest book, the one a review reads."""

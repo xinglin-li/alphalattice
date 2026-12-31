@@ -1557,6 +1557,15 @@ class GoalApplication:
         )
         if not workspace_daily:
             held = self.store.bound(session)
+            if (
+                request.operation == "GOAL_NOTE"
+                and (request.goal_statement or {}).get("kind") == "PM_RESPONSE"
+            ):
+                goal = (
+                    self._selected(request)
+                    if request.goal_id or request.goal_hash
+                    else self.attributed_goal(provenance)
+                )
             if goal is None or held is None or held.goal_id != goal.goal_id:
                 raise _relay_session_required(missing_goal=True)
         found = (
@@ -2433,13 +2442,31 @@ class GoalApplication:
                 ref, _ = self._sealed_reference(goal, draft_ref, caller, scope=scope)
             return self._save(request, caller, goal, references=(*goal.references, ref))
         if request.operation == "GOAL_NOTE":
-            return self._note(request, caller, goal)
+            return self._note(request, caller, goal, provenance)
         raise ValueError("goal.operation_not_supported")
 
     def _note(
-        self, request: PortfolioResearchOperationRequest, caller: str, goal: Goal
+        self,
+        request: PortfolioResearchOperationRequest,
+        caller: str,
+        goal: Goal,
+        provenance: RequestProvenance | None,
     ) -> dict[str, Any]:
         """Record one attributed statement against its verified references."""
+        relay = None
+        proposal = request.goal_statement or {}
+        if proposal.get("kind") == "PM_RESPONSE" and caller != "HUMAN":
+            confirmation = request.person_confirmation
+            session = self._session(provenance)
+            if (
+                provenance is None
+                or not provenance.relayed
+                or session is None
+                or confirmation is None
+                or confirmation.words != proposal.get("text")
+            ):
+                raise ValueError("person_confirmation.not_the_persons_words")
+            relay = goal_history.RelayedNote(f"{session.vendor}:{session.session_id}")
         goal, document = goal_history.replay_note(
             request.goal_statement, goal, self.store, caller, request.change_reason
         )
@@ -2457,7 +2484,9 @@ class GoalApplication:
             for ref in goal.references:
                 if ref.reference_id in statement.evidence:
                     self._verified(ref, caller, scope=scope)
-        return self._save(request, caller, goal, statements=(*goal.statements, statement))
+        return self._save(
+            request, caller, goal, beside=relay, statements=(*goal.statements, statement)
+        )
 
     def _open(
         self,
@@ -2979,7 +3008,7 @@ class GoalApplication:
         *,
         goal_id: UUID | None = None,
         reason: str | None = None,
-        beside: goal_history.Opening | goal_history.Ending | None = None,
+        beside: goal_history.Opening | goal_history.Ending | goal_history.RelayedNote | None = None,
         declared: str | None = None,
         **changes: Any,
     ) -> dict[str, Any]:
@@ -3030,8 +3059,12 @@ class GoalApplication:
                 saved = self.store.publish(
                     value, prior.goal_hash, actor=goal_history.actor_of(caller)
                 )
-                ending = beside if isinstance(beside, goal_history.Ending) else None
-                hypothesis_id = goal_history.saved(prior, saved, caller, ending)
+                event = (
+                    beside
+                    if isinstance(beside, (goal_history.Ending, goal_history.RelayedNote))
+                    else None
+                )
+                hypothesis_id = goal_history.saved(prior, saved, caller, event)
         answer: dict[str, Any] = {
             "status": "GOAL_SAVED",
             **self._identity_of(saved),

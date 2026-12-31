@@ -838,10 +838,11 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
 
         observer = self.observer
         provenance = REQUEST_PROVENANCE.get()
-        # Delegated or relayed authority affects admission, never the observed caller.
+        # A Goal note's owner records the caller and checks its relay itself.
         authority = (
             "HUMAN"
-            if provenance is not None and (provenance.delegation or provenance.relayed)
+            if provenance is not None
+            and (provenance.delegation or (provenance.relayed and request.operation != "GOAL_NOTE"))
             else caller
         )
         span = (
@@ -1010,14 +1011,12 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         self, request: PortfolioResearchOperationRequest, caller: OperationCaller
     ) -> dict[str, object]:
         """Export dated sealed disclosures."""
-        from . import committee  # lazy: this operation reads the committee
         from .research_delivery import export_research_delivery  # lazy: numpy, for an export only
 
         if request.update_task_id is not None:
             task, now = str(request.update_task_id), self.dispatcher.clock()
             self._file_floor(task, now)
-            exported = self._update_export(request, now)
-            return committee.delivery_completed(self.goals, task, exported, caller)
+            return self._update_export(request, now, caller)
         return export_research_delivery(
             workspace=self.workspace_session.workspace,
             request=request,
@@ -1027,12 +1026,24 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         )
 
     def _update_export(
-        self, request: PortfolioResearchOperationRequest, now: datetime
+        self, request: PortfolioResearchOperationRequest, now: datetime, caller: OperationCaller
     ) -> dict[str, object]:
-        """A date's published positions as their delivery, composed from what is sealed."""
+        """A date's published positions and the review's standing for that day."""
+        from . import committee, evidence_review_application  # lazy: a dated delivery
         from .research_delivery import export_update_delivery  # lazy: numpy, for an export only
 
-        return export_update_delivery(**self._export_parts(request, now))
+        parts = self._export_parts(request, now)
+        exported = export_update_delivery(**parts)
+        readback = parts["readback"]
+        named = readback["review_selector"]["update_publication_hash"]
+        shown = evidence_review_application.say_which_day_was_reviewed(
+            readback.get("update") or {}, named, exported
+        )
+        if shown is not exported:
+            return shown
+        return committee.delivery_completed(
+            self.goals, str(request.update_task_id), exported, caller
+        )
 
     def _export_parts(
         self,
@@ -1040,11 +1051,31 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         now: datetime,
         day: PublishedDay | None = None,
     ) -> dict[str, Any]:
+        parts = self._delivery_parts(request, now, day=day)
+        data_issues = self.data_issues
+
+        def read_data_decisions(**recorded: Any) -> dict[str, Any] | None:
+            from ....investment.portfolio_strategy_lab.application import (  # lazy: for reports
+                decision_updates,
+            )
+
+            assert self.updates is not None
+            publication = decision_updates.PortfolioUpdatePublication.model_validate(
+                parts["readback"]["publication"]
+            )
+            return cast(
+                dict[str, Any] | None,
+                data_issues.rule_decisions(
+                    manifest_revision=self.updates.publication_manifest_revision(publication),
+                    **recorded,
+                ),
+            )
+
         return {
             "workspace": self.workspace_session.workspace,
-            **self._delivery_parts(request, now, day=day),
-            "read_data_decisions": self.data_issues.rule_decisions,
-            "read_left_out": self.data_issues.left_out,
+            **parts,
+            "read_data_decisions": read_data_decisions,
+            "read_left_out": data_issues.left_out,
             "read_index": None if (data := self.data_update) is None else data.index_notes,
         }
 
@@ -1118,7 +1149,15 @@ class PortfolioOperationsDispatch(_PortfolioOperationsCore):
         before: dict[str, str] = {}
         carried: set[str] = set()
         rows = (
-            self._positions(readback, committee_context=context, before=before, day=day)
+            self._positions(
+                readback,
+                committee_context=context,
+                before=before,
+                day=day,
+                position_at=datetime.fromisoformat(
+                    cast(dict[str, str], readback["publication"])["published_at"]
+                ),
+            )
             if positions is None
             else positions(readback, before=before, carried=carried, now=now)
         )

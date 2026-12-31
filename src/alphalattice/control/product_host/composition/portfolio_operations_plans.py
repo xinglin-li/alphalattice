@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import suppress
+from datetime import datetime
 from functools import partial
 from time import monotonic
 from typing import (
@@ -508,10 +509,13 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
         committee_context: dict[str, Any] | None = None,
         before: dict[str, str] | None = None,
         day: PublishedDay | None = None,
+        position_at: datetime | None = None,
     ) -> dict[str, object]:
-        """Owner position rows and Committee context at the Host clock, and a caller's offer;
-        `before` takes each listing's share before the date (`position_rows`), and a page's `day`
-        says how its review stands."""
+        """Owner position rows, Committee context and a caller's offer.
+
+        Position rows use the Host clock unless a dated report supplies its publication time.
+        `before` takes each listing's share before the date, and `day` carries its review standing.
+        """
         # lazy: only this operation needs evidence review delivery.
 
         from . import committee  # lazy: this operation reads the committee
@@ -540,7 +544,7 @@ class PortfolioOperationsPlans(_PortfolioOperationsCore):
                 else None
             ),
             risk=self._date_risk,
-            now=self.dispatcher.clock(),
+            now=position_at or self.dispatcher.clock(),
             before=before,
         )
         body.pop("committee_context", None)

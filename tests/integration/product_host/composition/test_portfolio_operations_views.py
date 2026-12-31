@@ -17,6 +17,7 @@ from alphalattice.control.product_host.composition import (
     day_facts,
     portfolio_operations_views,
     research_delivery,
+    research_history,
     workbench_review,
 )
 from alphalattice.control.product_host.composition.local_web_session import read_workbench_today
@@ -84,7 +85,16 @@ LOST_REVIEW, UPDATE = _lost("CRO_REVIEW"), "portfolio_public_watermark_advanceme
 
 
 def _asked(
-    books, reviewed, still_open, day, monkeypatch, of=None, update=None, begun=(), owed=True
+    books,
+    reviewed,
+    still_open,
+    day,
+    monkeypatch,
+    of=None,
+    update=None,
+    begun=(),
+    owed=True,
+    web=False,
 ):
     """Ask for a day over what History lists; the first screen is its book's. `begun` names the
     updates whose review road was approved."""
@@ -127,7 +137,13 @@ def _asked(
             "reviewed": review is not None,
         },
     )
-    answer = PortfolioOperationsViews.today(host, day, "en", of, update)
+    if web:
+        host.today = lambda day, language, book, update: PortfolioOperationsViews.today(
+            host, day, language, book, update
+        )
+        answer = read_workbench_today(host, {"date": [day]} if day else {})
+    else:
+        answer = PortfolioOperationsViews.today(host, day, "en", of, update)
     assert asked == [None], "History is asked once, for every entry"
     assert len(read) == len(set(read)), "and each committee once"
     return answer
@@ -159,6 +175,20 @@ NOW = datetime(2026, 12, 17, tzinfo=UTC)
 READING, HASH = Reading(), fixture_digest("a day's publication")
 MON, TUE, WED = "2026-12-14", "2026-12-15", "2026-12-16"
 TWO_DAYS = [_book("tue", TUE), _book("mon", MON)]
+
+
+def _damaged_update(dated):
+    task = str(UUID(int=42))
+    row = _lost(UPDATE, MON, MON) | {
+        "entry_id": f"task:{task}",
+        "record_id": f"task:{task}",
+        "task_id": task,
+    }
+    kept = [SimpleNamespace(update_subject=SimpleNamespace(update_task_id=task, entry_session=MON))]
+    research_history._bind_unread_dates([row], {}, kept if dated else [])
+    return row
+
+
 NONE, DELIVERED = (None, None, False), ("DELIVERED", None, True)
 
 
@@ -197,6 +227,8 @@ NONE, DELIVERED = (None, None, False), ("DELIVERED", None, True)
         ([*TWO_DAYS, _lost(UPDATE, MON, WED)], "tue mon", "", None, f"store.lost_{UPDATE}", *NONE),
         ([*TWO_DAYS, _lost(UPDATE, MON)], "tue mon", "", None, f"store.lost_{UPDATE}", *NONE),
         ([*TWO_DAYS, _lost("research_experiment", WED)], "tue", "", None, "tue", *DELIVERED),
+        ([_book("tue", TUE), _damaged_update(True)], "tue", "", None, "tue", *DELIVERED),
+        ([_book("tue", TUE), _damaged_update(False)], "tue", "", None, "tue", *DELIVERED),
     ],
     ids=[
         "the latest delivered",
@@ -221,6 +253,8 @@ NONE, DELIVERED = (None, None, False), ("DELIVERED", None, True)
         "one that began before and ended after cannot be read",
         "one that began before and still runs cannot be read",
         "a study cannot be read",
+        "the damaged day has an intact dated review",
+        "the damaged day has only its Task identity",
     ],
 )
 def test_home_shows_the_latest_delivered_day_or_the_day_named(
@@ -237,6 +271,17 @@ def test_home_shows_the_latest_delivered_day_or_the_day_named(
         return
     assert (answer["book"], answer["review"]) == (shown, standing)
     assert answer["reviewed"] is (shown in reviewed.split())
+    if tomb := next((row for row in books if row.get("entry_id")), None):
+        known = tomb.get("positions_sessions", [])
+        assert answer["days"] == [TUE, *known]
+        [damage] = answer["damage"]
+        assert damage["dates"] == known and damage["id"] == tomb["record_id"]
+        assert damage["ended_at"] == tomb["ended_at"]
+        assert damage["command"].endswith("history list --entry " + tomb["entry_id"])
+        refused = _asked(books, reviewed.split(), [], MON, monkeypatch, web=True)
+        assert refused["status"] == "REFUSED" and refused["refused"] == tomb["failure_code"]
+        assert refused["date"] == MON and refused["damage"] == [damage]
+
     assert answer["earlier_update"] == (None if on_its_page else shown), "any other, by its update"
     owed = (True, "an update brings it") if on_its_page else (False, "")
     assert (answer["owed"], answer["waits"]) == owed, "of any other, a later one came"

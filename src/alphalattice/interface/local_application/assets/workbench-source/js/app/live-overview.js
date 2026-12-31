@@ -52,6 +52,14 @@ const LiveOverview = (() => {
     const prices = priced(needs, x), why = prices ? t('workbench.page.overview_prices', {n: count(prices)}) : x.why;
     return work(LiveRecord.titleOf(x), Board.state('stopped', say('halted', {why})), (x.session || '').slice(5), prices ? {page: 'data'} : {page: 'requests', extra: {card: x.id}});
   }
+  function damaged(read) {
+    const visible = (read?.damage || []).filter((record) => !record.dates.length || !read.date || record.dates.includes(read.date));
+    return visible.length ? html`<ul class="page-rows">${visible.map((record) => work(
+      LiveToday.damageWord(record),
+      html`<code>${record.id}</code> <code>${record.command || ''}</code> ${LiveToday.say('damage_restore')}`,
+      record.ended_at ? new Date(record.ended_at).toLocaleString(I18N.zh ? 'zh-CN' : 'en-US') : ''
+    ))}</ul>` : '';
+  }
   const WORTH = 2; // the few worth a look, by worth and never by date, a strategy below its history first; one alone beside an update that stopped
   const found = (worth, few) => worth.length ? part(say('worth', {n: count(worth.length)}), html`<ul class="page-rows">${worth.slice(0, few).map((x) => work(x.name, x.said, aged(x.at), x.way))}</ul>`) : '';
   /* What it did a day over two weeks of the reader's own days, by kind: today's count beside the day they come to on average, over a bar a day whose press goes
@@ -98,12 +106,13 @@ const LiveOverview = (() => {
    * positions, or one not read, says so in the day's place; the strategy and the research stand all the same. */
   function page({needs: all, unprepared, loaded = '', begun}) {
     const {value: v, error, loading} = Data.today(), today = v?.status === 'TODAY', none = v?.status === 'NO_BOOK', word = t(dockWord('overview'));
-    const head = objectHead(word, '', today ? LiveToday.report(v) : '', html`${today ? daily() : ''}${!v && unprepared ? '' : LiveToday.days(v)}`, [], {plain: true});
+    const read = error?.body?.damage ? error.body : v;
+    const head = objectHead(word, '', today ? LiveToday.report(v) : '', html`${today ? daily() : ''}${!read && unprepared ? '' : LiveToday.days(read)}`, [], {plain: true});
     const stops = (v || error) && !unprepared ? LiveHistory.stops() : [], needs = {...all, ...all.beside(stops.some((x) => priced(all, x)))};
     if (!v && !error) return html`${head}${loading && !unprepared ? html`<div class="page-column" aria-busy="true">${waiting(needs)}</div>` : agent(needs, false)}`;
     LiveToday.follow(today ? v : null, null, {needs: () => needs.count || needs.unread ? {name: waitsFor(needs), body: needs.list()} : null});
     const off = error || none && v.date ? LiveToday.instead(v, error) : '', line = strategy(today ? v : null, v?.days?.length), tried = tries(), empty = none && !v.date && LiveStrategies.first() === null && !line && !unprepared && (begun || Data.history().length) ? html`<p class="page-none">${LiveToday.say('no_day')}</p>` : '';
-    return html`${head}<div class="page-column"${loading ? ' aria-busy="true"' : ''}>${off}${today ? LiveToday.near(v) : ''}${line}${row(today ? changes(v) : '', today ? review(v) : '', agent(needs, !unprepared, stops))}${loaded}${tried}${LiveStrategies.table()}${empty}</div>`;
+    return html`${head}<div class="page-column"${loading ? ' aria-busy="true"' : ''}>${off}${damaged(read)}${today ? LiveToday.near(v) : ''}${line}${row(today ? changes(v) : '', today ? review(v) : '', agent(needs, !unprepared, stops))}${loaded}${tried}${LiveStrategies.table()}${empty}</div>`;
   }
   return {page};
 })();

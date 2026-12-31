@@ -432,6 +432,10 @@ def draw(
     """
     measure = size if measure is None else measure
     body = data if isinstance(data := answer.get("data"), Mapping) else {}
+    if head is HEADS[("road", "run")] and body.get("status") == "ENDED" and body.get("summary"):
+        # An ended road has no running Task to put beside its step.
+        ended_facts = ("summary", *(path for path in head.facts if path != "running_task_id"))
+        head = head._replace(facts=ended_facts)
 
     asks, words = ("", []) if asked_already else asked(body, language)
     ways = _ways(answer, head)

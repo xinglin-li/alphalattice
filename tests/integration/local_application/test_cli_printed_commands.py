@@ -160,7 +160,7 @@ def test_every_refusal_and_answer_template_command_parses(
             head = match["full"] or match["plain"]
             parser = cli.command_parser(cli._named(head.split()))
             terminal = next(
-                part for part in cli._commands_of(parser) if part.prog == f"alphalattice {head}"
+                part for part in cli.command_parsers(parser) if part.prog == f"alphalattice {head}"
             )
             options = {
                 option: action for action in terminal._actions for option in action.option_strings
@@ -269,10 +269,14 @@ def test_a_door_refusal_filled_with_its_subject_reads_in_chinese(
     token = cli_contract.ANSWER_LANGUAGE.set("zh")
     try:
         for code in templated:
-            detail = cli_contract.refusal_words(
-                fill_subject(code + ":{subject}", "2026-09-10"), workspace=tmp_path, now=now
+            refusal = fill_subject(code + ":{subject}", "2026-09-10")
+            detail = cli_contract.refusal_words(refusal, workspace=tmp_path, now=now)["detail"]
+            chinese = cli_contract.envelope(
+                operation="PORTFOLIO_UPDATE",
+                outcome="REFUSED",
+                body={"status": "REFUSED", "failure_code": refusal, "detail": detail},
+                elapsed_seconds=0,
             )["detail"]
-            chinese = cli_contract.worded(detail)
             assert chinese != detail and "2026-09-10" in str(chinese), (code, chinese)
         session = "2026-09-14"
         unkeyed = "an unkeyed provider need"

@@ -24,6 +24,9 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from alphalattice.capabilities.domain_contracts import project_layout, spawn
 from alphalattice.capabilities.domain_contracts.identity import canonical_hash
 from alphalattice.control.product_host.composition.goals import GoalApplication
+from alphalattice.control.product_host.composition.portfolio_operations_dispatch import (
+    PortfolioOperationsDispatch,
+)
 from alphalattice.control.product_host.composition.roads import UpdateRoad
 from alphalattice.control.product_host.publication.goals import (
     GoalStore,
@@ -36,15 +39,15 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
 )
 from alphalattice.interface.local_application.failure_codes import located_failure
-from alphalattice.interface.local_application.goals import (
-    GoalDeclaration,
-)
+from alphalattice.interface.local_application.goals import GoalDeclaration, GoalSession
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchRequestDocument,
+    decision_hash,
 )
+from alphalattice.interface.local_application.questions import PersonConfirmation
 from alphalattice.kernel.execution import EVENTS
 from tests._support.goal_stores import damaged, goal_store
 from tests._support.identity_fixtures import fixture_digest
@@ -1494,25 +1497,100 @@ def test_goal_reference_requires_a_reference_in_the_exact_saved_revision(goal_ap
     assert calls == []
 
 
-def test_goal_narrative_reads_the_saved_revision_without_any_owner_read(goal_app):
+def _relay_pm_response(app, document, monkeypatch):
+    """The recorded requester is the relay's session, even when the note names its speaker."""
+    from alphalattice.interface.local_application import goal_history
+
+    goal = app.store.load(document["goal_hash"])
+    goal_id = goal.goal_id
+    app.store.bind(GoalSession(vendor=SESSION.vendor, session_id=SESSION.session), goal_id)
+    words = document["goal_statement"]["text"]
+    request = Request(**document)
+    refused = r"^person_confirmation\.not_the_persons_words$"
+    with pytest.raises(ValueError, match=refused):
+        app.operate(request, "EXTERNAL_AUTOMATION", SESSION)
+    assert app.store.head(goal_id) == goal
+
+    confirmation = PersonConfirmation(
+        question="What do you make of this conclusion?",
+        words=words,
+        decision_hash=decision_hash(document),
+    )
+    relayed = PortfolioResearchRequestDocument.model_validate(
+        document | {"person_confirmation": confirmation.model_dump(mode="json")}
+    ).to_operation_request()
+    with pytest.raises(ValueError, match=refused):
+        app.operate(relayed, "EXTERNAL_AUTOMATION", SESSION)
+    wrong = replace(
+        relayed, person_confirmation=confirmation.model_copy(update={"words": "Different words"})
+    )
+    checked = replace(SESSION, relayed=True)
+    with pytest.raises(ValueError, match=refused):
+        app.operate(wrong, "EXTERNAL_AUTOMATION", checked)
+    assert app.store.head(goal_id) == goal
+
+    witnesses: list[tuple] = []
+    monkeypatch.setattr(
+        goal_history.history,
+        "record",
+        lambda name, subject, attributes, *, text, actor: witnesses.append(
+            (name, subject, attributes, text, actor)
+        ),
+    )
+    receipt = app.relayed(relayed, "EXTERNAL_AUTOMATION", None, SESSION)
+    assert receipt is not None and receipt["words"] == words
+    dispatcher = SimpleNamespace(
+        observer=None,
+        _recovery_context=lambda request: None,
+        _execute_within_memory=lambda request, caller, **_: app.operate(
+            request, caller, REQUEST_PROVENANCE.get()
+        ),
+    )
+    scope = REQUEST_PROVENANCE.set(checked)
+    try:
+        answer = PortfolioOperationsDispatch._execute_observed(
+            dispatcher, relayed, caller="EXTERNAL_AUTOMATION"
+        )
+    finally:
+        REQUEST_PROVENANCE.reset(scope)
+    saved = app.store.load(answer["goal_hash"])
+    assert saved.submitted_by == "EXTERNAL_AUTOMATION"
+    assert saved.statements[0].text == words
+    assert witnesses == [
+        (
+            "feedback.given",
+            ("goal", str(goal_id)),
+            {"adopted": False, "relayed": True},
+            words,
+            ("agent", f"{SESSION.vendor}:{SESSION.session}"),
+        )
+    ]
+    return answer
+
+
+@pytest.mark.parametrize("kind", ["DECISION", "PM_RESPONSE"])
+def test_goal_narrative_reads_the_saved_revision_without_any_owner_read(
+    goal_app, monkeypatch, kind
+):
     app, opened, calls, body, _tasks = goal_app
     attached = _attach(app, opened)
-    noted = app.operate(
-        Request(
-            operation="GOAL_NOTE",
-            goal_hash=attached["goal_hash"],
-            change_reason="Record what the evidence leaves open",
-            goal_statement={
-                "statement_id": "open-question",
-                "kind": "DECISION",
-                "attribution": "Researcher",
-                "text": "Costs remain unmeasured",
-                "evidence": ["alpha"],
-                "disposition": "OPEN",
-            },
-        ),
-        "HUMAN",
-    )
+    document = {
+        "operation": "GOAL_NOTE",
+        "goal_hash": attached["goal_hash"],
+        "change_reason": "Record what the evidence leaves open",
+        "goal_statement": {
+            "statement_id": "open-question",
+            "kind": kind,
+            "attribution": "Researcher",
+            "text": "Costs remain unmeasured",
+            "evidence": ["alpha"],
+            "disposition": "REJECTED" if kind == "PM_RESPONSE" else "OPEN",
+        },
+    }
+    if kind == "PM_RESPONSE":
+        noted = _relay_pm_response(app, document, monkeypatch)
+    else:
+        noted = app.operate(Request(**document), "HUMAN")
     calls.clear()
     body["evidence"]["evidence_hash"] = fixture_digest(
         "c"
@@ -1528,7 +1606,9 @@ def test_goal_narrative_reads_the_saved_revision_without_any_owner_read(goal_app
     assert "gaps" not in narrative and "verification_counts" not in narrative
     assert [row["state"] for row in narrative["references"]] == ["SAVED_NOT_VERIFIED"]
     assert narrative["goal"]["statements"][0]["text"] == "Costs remain unmeasured"
-    assert narrative["open_choices"][0]["statement_id"] == "open-question"
+    assert [choice["statement_id"] for choice in narrative["open_choices"]] == (
+        [] if kind == "PM_RESPONSE" else ["open-question"]
+    )
     assert narrative["statement_context"]["open-question"]["design"] == "CURRENT_DESIGN"
     assert narrative["head_hash"] == noted["goal_hash"]
     assert narrative["next_requests"]["show"] == {

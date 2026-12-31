@@ -235,6 +235,21 @@ class ObservationStore:
             uris.append(self.content.uri(_OBSERVATIONS.category, identity))
         return tuple(uris)
 
+    def decision_observation_source(self, content_hash: str) -> str:
+        """Read the source revision from a committed snapshot's head, without its rows."""
+        head = CommittedIndex(self.root, self.content).read(_OBSERVATIONS, content_hash)
+        if head is None:
+            raise ContentAddressedStoreError(f"content_store.artifact_missing:{content_hash}")
+        try:
+            snapshot = json.loads(head.payload_json)["snapshot"]
+            if snapshot["content_hash"] != content_hash:
+                raise ValueError("observation identity differs")
+            source: str = snapshot["source_hash"]
+            self.content.require_hash(source)
+        except (KeyError, TypeError, ValueError) as error:
+            raise ContentAddressedStoreError("content_store.artifact_tampered") from error
+        return source
+
     def load_decision_observation(self, content_hash: str) -> LocalQAMarketSnapshot:
         """Reopen a complete, identity-checked source from legacy JSON or shared parts.
 

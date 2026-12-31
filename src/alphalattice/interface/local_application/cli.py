@@ -396,7 +396,7 @@ def _ours(parser: argparse.ArgumentParser, message: str) -> list[str]:
     declared = {
         flag(name) for operation in command_table()["fields"] for name in _fields(operation)[1]
     }
-    for known in (parser, root, *_commands_of(root)):
+    for known in (parser, root, *command_parsers(root)):
         declared.update(known._option_string_actions)
     named = [word.partition("=")[0].rstrip(",:") for word in message.split()]
     if message.startswith("unrecognized arguments: "):
@@ -442,7 +442,7 @@ def _repair(parser: argparse.ArgumentParser, message: str) -> dict[str, Any]:
                 name = " ".join(
                     (root.prog, parsed.noun, getattr(parsed, "verb", None) or "")
                 ).rstrip()
-                owner = next(child for child in _commands_of(root) if child.prog == name)
+                owner = next(child for child in command_parsers(root) if child.prog == name)
                 help_line = f"{owner.prog} --help"
                 choices = owner._option_string_actions
             elif "invalid choice: " in message:
@@ -1185,7 +1185,7 @@ def command_parser(named: frozenset[str] | None = None) -> _Parser:
         _section(child)
     # Every command reads the global options after its action too, as GNU reads options
     # anywhere on the line: AX14's agent put --view full after the action.
-    for command in _commands_of(parser):
+    for command in command_parsers(parser):
         _global_options(command, anywhere=True)
     return parser
 
@@ -1286,7 +1286,7 @@ def _global_options(parser: argparse.ArgumentParser, *, anywhere: bool) -> None:
     )
 
 
-def _commands_of(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentParser]:
+def command_parsers(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentParser]:
     """Each command's own parser: an object's actions, and an object that runs without one."""
     for action in parser._actions:
         if isinstance(action, argparse._SubParsersAction):
@@ -1297,7 +1297,7 @@ def _commands_of(parser: argparse.ArgumentParser) -> Iterator[argparse.ArgumentP
                 if not any(one.required for one in verbs):
                     yield child
                 if verbs:
-                    yield from _commands_of(child)
+                    yield from command_parsers(child)
 
 
 def _own_needs(command: argparse.ArgumentParser, declared: str) -> list[str]:
@@ -1342,7 +1342,7 @@ def needs() -> dict[str, list[str]]:
     declared = {" ".join(words): row.needs for words, row in profile.local.items()} | ROOT_NEEDS
     own = {
         (name := one.prog.removeprefix("alphalattice ")): _own_needs(one, declared.get(name, ""))
-        for one in _commands_of(command_parser(frozenset(nouns)))
+        for one in command_parsers(command_parser(frozenset(nouns)))
     }
     asked = {" ".join(words): _operation_needs(one) for words, one in profile.operations.items()}
     return own | asked
@@ -2208,7 +2208,7 @@ def _command_line(
             and args.capability is None
             and {"-h", "--help"} & set(args.schema_options)
         ):  # no capability yet: the command's own help
-            next(c for c in _commands_of(parser) if c.prog.endswith(" plugin run")).print_help()
+            next(c for c in command_parsers(parser) if c.prog.endswith(" plugin run")).print_help()
             return 0
         args.command_line = tuple(arguments)
         args.replay_line = tuple(replay)
@@ -3097,7 +3097,7 @@ def call_option_fields(command: str) -> frozenset[str]:
     """The existing parser's field names, including local options, for a call's history."""
     parser = command_parser(frozenset({command.partition(" ")[0]}))
     own = next(
-        (child for child in _commands_of(parser) if child.prog == f"{parser.prog} {command}"),
+        (child for child in command_parsers(parser) if child.prog == f"{parser.prog} {command}"),
         parser,
     )
     return frozenset(

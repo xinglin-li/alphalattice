@@ -682,7 +682,7 @@ def update_delivery(
         else:
             entries = floor.rules
         ruled = GoalStore.ruled(str(request.update_task_id), (*entries, *ledger))
-        data_decisions = read_data_decisions(**ruled._asdict())
+        data_decisions = read_data_decisions(**ruled._asdict()) if any(ruled) else None
     publication = readback.get("publication")
     if not isinstance(publication, dict) or request.update_publication_hash not in (
         publication["content_hash"],

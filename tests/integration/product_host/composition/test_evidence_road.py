@@ -4302,10 +4302,11 @@ def _ran(
     ],
 )
 def test_a_dated_review_answers_from_its_cro_bundle(
-    scripted: Any, case: str, expected: str, code: str | None
+    scripted: Any, case: str, expected: str, code: str | None, record_property: Any
 ) -> None:
     """Replay the second Daily at the dated CRO bundle and the Task it admitted."""
     from alphalattice.control.product_host.composition.roads import RoadStep, RoadWalk
+    from alphalattice.interface.local_application import answer_heads
 
     host, roads = scripted(set(), set())
     folder = host.workspace_session.workspace / "review"
@@ -4317,6 +4318,27 @@ def test_a_dated_review_answers_from_its_cro_bundle(
     reads: list[tuple[UUID | None, str | None, str | None]] = []
     statuses: list[str] = []
     carried = case.startswith("carried-")
+    held = [
+        {"listing_id": f"listing-{i}", "ticker": f"N{i}", "ending_weight": (10 - i) / 100}
+        for i in range(5)
+    ]
+    coverage = {
+        "reviewed_ending_weight": "70%",
+        "accounted_ending_weight": "90%",
+        "nothing_filed_ending_weight": "20%",
+        "unreached_ending_weight": "10%",
+    }
+    view = {
+        "disposition": "ACCEPT_WITH_LIMITS",
+        "claim_limits": ["Filings only."],
+        "limitations": ["Two holdings remain unread."],
+        "coverage": coverage,
+        "book": {
+            "update_subject": host.dated,
+            "held_count": 7,
+            "largest_holdings": held,
+        },
+    }
     host.states[task] = "QUEUED"
     roads._live |= {TaskLifecycle.QUEUED}
     execute_original = host.execute
@@ -4369,8 +4391,13 @@ def test_a_dated_review_answers_from_its_cro_bundle(
                             else publication
                         ),
                         "next_requests": {"committee": committee},
+                        **view,
+                        "disposition": "HOLD"
+                        if case == "carried-published-other-current"
+                        else view["disposition"],
                     }
                 return {
+                    **view,
                     "status": "EVIDENCE_CRO",
                     "state": "REVIEW_PUBLISHED",
                     "review_publication_hash": (
@@ -4425,6 +4452,24 @@ def test_a_dated_review_answers_from_its_cro_bundle(
         assert reads == [exact_read, (*date, None)]
         assert answer["checkpoint"]["status"] == "REVIEW_PUBLISHED"
         assert answer["checkpoint"]["publication"]["review_publication_hash"] == publication
+        answer_bytes = len(
+            json.dumps(answer, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        )
+        record_property("daily_answer_bytes", answer_bytes)
+        assert answer.get("summary") == {
+            "verdict": view["disposition"],
+            "limits": "Filings only. Two holdings remain unread.",
+            "coverage": coverage,
+            "positions_count": 7,
+            "top_holdings": [
+                {"name": row["ticker"], "weight": row["ending_weight"]} for row in held
+            ],
+        }, answer_bytes
+        assert "summary" not in answer["checkpoint"]
+        compact = answer_heads.draw(
+            {"status": "ENDED", "data": answer}, answer_heads.HEADS[("road", "run")]
+        )
+        assert compact["data"]["summary"] == answer["summary"]
         offered = (answer.get("next_requests") or {}).get("committee")
         assert offered == (committee if case == "carried-published-current" else None)
     elif case == "carried-date-absent":

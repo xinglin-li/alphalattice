@@ -147,8 +147,8 @@ The `universe` line can name a list taken from your workspace's own. Nothing is 
 | Line | The list |
 |---|---|
 | `"index: SP500"` | The members of an index on each day, as your store knew them. The large list holds `SP500`, `NASDAQ100` and `DJIA`. |
-| `"industry: Healthcare"` | The companies of one industry, as known on each day. |
-| `"names: AAPL, MSFT, NVDA, ..."` | The companies you write, the same on every day: 30 to 400 of them. |
+| `"industry: Technology"` | The companies of one industry, as known on each day. |
+| `names:` | The companies you write, the same on every day: 30 to 400 of them. |
 | `"largest: 200"` | On each day, the 200 companies most money was traded in over the 21 sessions before it. |
 
 - **The lead is over the same names.** The file is set beside holding that list in equal shares.
@@ -219,7 +219,7 @@ alphalattice --workspace "<dir>" strategy judge my-idea --vary HOLD=10,20,40 --v
 - **A version you judged before** is not run again: its row shows the scorecard it has, with the bar it was held to then.
 - **A version its check refuses** stands in the table with the reason. It saw no price, so it raises no bar. One that stops on a later day ends alone, and the next goes on.
 - **You can end it early.** Those that ran keep their results and their bar; those that never began count for nothing in what you judge later. Ask for the same versions again and it goes on with the rest.
-- **Each version runs on the list its own file names,** and is measured against that list. `--vary "universe=index: SP500,industry: Energy"` tries one rule on several lists. The table then has a column for the list and names no leader, since leads over different lists are not one contest. A list whose prices are not here is that version's own refusal; the others go on. Names written by hand go in a file of their own.
+- **Each version runs on the list its own file names,** and is measured against that list. `--vary "universe=index: SP500,industry: Technology"` tries one rule on several lists. The table then has a column for the list and names no leader, since leads over different lists are not one contest. A list whose prices are not here is that version's own refusal; the others go on. Names written by hand go in a file of their own.
 - **A research that said how many versions it will try holds a set to it.** A set that would pass the number is refused whole, with how many are left; leave some out, or say why with `--search-overrun-reason`.
 - **The same versions are one set,** in whatever order you name them. One more version makes another set.
 

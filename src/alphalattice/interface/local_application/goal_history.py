@@ -154,6 +154,13 @@ class Ending:
     directions: Mapping[str, GoalDirection] = MappingProxyType({})
 
 
+@dataclass(frozen=True, slots=True)
+class RelayedNote:
+    """The session that passed on the exact words of a person."""
+
+    agent: str
+
+
 def opening(goal: Goal, beside: Opening | None) -> dict[str, Any]:
     """What the first revision's event says beside the revision. The work it follows stands on this
     event alone: a later one would read as a work opened later."""
@@ -162,12 +169,15 @@ def opening(goal: Goal, beside: Opening | None) -> dict[str, Any]:
     return known if parent is None else {**known, "parent": str(parent)}
 
 
-def saved(prior: Goal, goal: Goal, caller: str, beside: Ending | None = None) -> str | None:
+def saved(
+    prior: Goal, goal: Goal, caller: str, beside: Ending | RelayedNote | None = None
+) -> str | None:
     """Tell what a revision after the first adds: a statement, or the goal's end."""
     if len(goal.statements) > len(prior.statements):
-        return noted(str(goal.goal_id), goal.statements[-1], caller)
+        relay = beside if isinstance(beside, RelayedNote) else None
+        return noted(str(goal.goal_id), goal.statements[-1], caller, relay)
     if goal.state != "OPEN":
-        closed(goal, beside or Ending())
+        closed(goal, beside if isinstance(beside, Ending) else Ending())
     return None
 
 
@@ -436,7 +446,9 @@ def actor_of(caller: str) -> tuple[str, str]:
     return ("person" if caller == "HUMAN" else "agent", caller)
 
 
-def noted(goal_id: str, statement: GoalStatement, caller: str) -> str | None:
+def noted(
+    goal_id: str, statement: GoalStatement, caller: str, relay: RelayedNote | None = None
+) -> str | None:
     """A conclusion as the history's conclusion; a response to one as feedback. Whoever sent the
     statement said it, under the name it gives."""
     subject, actor = ("goal", goal_id), (actor_of(caller)[0], statement.attribution)
@@ -448,5 +460,8 @@ def noted(goal_id: str, statement: GoalStatement, caller: str) -> str | None:
         history.record("conclusion.drawn", subject, text=statement.text, actor=actor)
     elif statement.kind == "PM_RESPONSE" and statement.disposition in _ADOPTED:
         adopted = {"adopted": _ADOPTED[statement.disposition]}
+        if relay:
+            adopted["relayed"] = True
+            actor = ("agent", relay.agent)
         history.record("feedback.given", subject, adopted, text=statement.text, actor=actor)
     return None

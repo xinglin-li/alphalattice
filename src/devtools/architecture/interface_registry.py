@@ -16,6 +16,7 @@ from griffe import Alias, find_breaking_changes, visit
 from pydantic import BaseModel, TypeAdapter
 
 from alphalattice.capabilities.domain_contracts.runtime_resources import REQUESTS_RESOURCE
+from alphalattice.interface.local_application import cli
 from alphalattice.interface.local_application.answers import ANSWERS
 from alphalattice.interface.local_application.cli_contract import SAID_FIELDS
 from alphalattice.interface.local_application.cli_invocation import ForwardedCli
@@ -317,6 +318,7 @@ def _command_arguments(
     operation: str,
     command: str,
     guide: dict[str, Any] | None,
+    positionals: dict[str, argparse.Action],
     language: Language,
     words: dict[str, Any],
 ) -> list[str]:
@@ -324,6 +326,7 @@ def _command_arguments(
     shape = table["fields"][operation]
     flags = table["flags"]
     positional = table["positional"].get(operation)
+    parsed = positionals.get(positional) if positional else None
     required = set(shape["required"])
     alternatives = table["alternatives"].get(operation, [])
     choices = {field for option in alternatives for field in option}
@@ -332,6 +335,8 @@ def _command_arguments(
 
     def argument(field: str) -> str:
         label = flags[field]
+        if field == positional and parsed is not None and isinstance(parsed.metavar, str):
+            label = parsed.metavar.lower()
         return f"`<{label}>`" if field == positional else f"`--{label}`"
 
     lines = []
@@ -364,7 +369,9 @@ def _command_arguments(
             argument(name): " ".join(
                 part
                 for part in (
-                    table["descriptions"].get(name),
+                    parsed.help.removeprefix("required unless --from supplies it; ")
+                    if name == positional and parsed is not None and parsed.help
+                    else table["descriptions"].get(name),
                     table["limits"].get(name),
                 )
                 if part
@@ -376,9 +383,27 @@ def _command_arguments(
     return lines or [words["none"]]
 
 
+def _parser_arguments(
+    parser: argparse.ArgumentParser, *, positionals: bool = False
+) -> dict[tuple[str, ...], str]:
+    """The parser's visible arguments, with aliases kept together."""
+    return {
+        tuple(action.option_strings)
+        or (f"<{str(action.metavar or action.dest).lower()}>",): action.help or ""
+        for action in parser._actions
+        if action.help != argparse.SUPPRESS
+        and not isinstance(action, argparse._SubParsersAction)
+        and (action.option_strings or positionals)
+    }
+
+
+def _argument_line(names: tuple[str, ...], help_text: str) -> str:
+    labels = ", ".join(f"`{name}`" for name in names)
+    return f"- {labels} — {help_text}" if help_text else f"- {labels}"
+
+
 def command_reference_text(root: Path, language: Language = "en") -> str:
-    """Generate the public command reference from this checkout's operation table: the English
-    in the registry's own words, the Chinese in `CHINESE_COMMANDS`, which names every one."""
+    """Generate English from the complete CLI and Chinese from its authored command guide."""
     table = json.loads((root / COMMAND_TABLE).read_text(encoding="utf-8"))
     chinese = json.loads((root / CHINESE_COMMANDS).read_text(encoding="utf-8"))
     words = (_REFERENCE_WORDS | {"zh": chinese["page"]})[language]
@@ -389,20 +414,42 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
     guides = {
         name: row["reference"] for name, row in requested["commands"].items() if "reference" in row
     }
+    parser = cli.command_parser()
+    commands = {
+        child.prog.removeprefix(parser.prog + " "): child for child in cli.command_parsers(parser)
+    }
+    global_options = _parser_arguments(parser)
+    cli_options = {
+        name: _parser_arguments(child, positionals=name not in table["commands"])
+        for name, child in commands.items()
+    }
+    option_uses: dict[tuple[str, ...], list[str]] = defaultdict(list)
+    for options in cli_options.values():
+        for names, help_text in options.items():
+            if names[0].startswith("--") and global_options.get(names) != help_text:
+                option_uses[names].append(help_text)
+    shared = {
+        names: uses[0]
+        for names, uses in option_uses.items()
+        if len(uses) > 1 and len(set(uses)) == 1
+    }
+    if set(guides) != set(captures):
+        raise ValueError("generated examples differ from the command declarations")
     local = {
         " ".join(words): row
         for words, row in registered_commands().local.items()
         if " ".join(words) in guides
     }
-    if set(guides) != set(captures):
-        raise ValueError("generated examples differ from the command declarations")
-    declared_commands = table["commands"] | dict.fromkeys(local, ())
+    translated_commands = table["commands"] | dict.fromkeys(local, ())
     for kind, named, known in (
-        ("commands", chinese["commands"], declared_commands),
+        ("commands", chinese["commands"], translated_commands),
         ("sections", chinese["sections"], sections),
     ):
         if odd := sorted(set(named) ^ set(known)):
             raise ValueError(f"interface_registry.chinese_{kind}_differ: {', '.join(odd)}")
+    declared_commands = (
+        dict.fromkeys(commands, ()) | table["commands"] if language == "en" else translated_commands
+    )
     for command, operations in sorted(declared_commands.items()):
         guide = guides.get(command)
         lines = [f"### {command}", ""]
@@ -419,26 +466,45 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
                     "",
                 )
             )
-        elif command in local:
-            registered = local[command]
-            local_arguments = STRATEGY_FILE_ARGUMENTS[registered.words]
-            lines.extend(
-                (
-                    registered.purpose,
-                    "",
-                    *(f"- `{flag}` — {words}" for flag, words in local_arguments.items()),
-                    "",
-                )
-            )
+        child = commands.get(command)
+        if language == "en" and child is not None and not operations:
+            lines.extend(((child.description or "").strip(), ""))
+        positionals = {
+            action.dest: action
+            for action in (child._actions if child is not None else ())
+            if language == "en" and not action.option_strings
+        }
         for operation in operations:
             description = table["purposes"].get(operation)
             if not isinstance(description, str) or not description.strip():
                 raise ValueError(
                     f"interface_registry.command_description_missing: {command} ({operation})"
                 )
-            arguments = _command_arguments(table, operation, command, guide, language, words)
+            arguments = _command_arguments(
+                table, operation, command, guide, positionals, language, words
+            )
             told = (description.strip(), "") if language == "en" else ()
             lines.extend((*told, *arguments, ""))
+        if language == "en":
+            written = {
+                flag
+                for line in lines
+                if line.lstrip().startswith("- ")
+                for flag in re.findall(r"`(\S+?)`", line.split(" — ", 1)[0].split(". ", 1)[0])
+            }
+            repeated: list[str] = []
+            for names, help_text in cli_options.get(command, {}).items():
+                if written.intersection(names) or global_options.get(names) == help_text:
+                    continue
+                if shared.get(names) == help_text:
+                    repeated.extend(names)
+                else:
+                    lines.append(_argument_line(names, help_text))
+            if repeated:
+                flags = ", ".join(f"`{name}`" for name in repeated)
+                lines.append(f"- [Shared options](#shared-options) — {flags}.")
+            if lines[-1]:
+                lines.append("")
         if guide is not None:
             lines.extend(_reference_example(guide, captures[command], language, words))
         noun = command.split()[0]
@@ -447,7 +513,9 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
         sections[group_of[noun]].extend(lines)
 
     page = [
-        "<!-- Generated from the command registry. -->",
+        "<!-- Generated from the CLI parser and the command registry. -->"
+        if language == "en"
+        else "<!-- Generated from the command registry. -->",
         *words["opening"],
         "",
         words["find"],
@@ -456,17 +524,27 @@ def command_reference_text(root: Path, language: Language = "en") -> str:
     for path in requested["reference_paths"]:
         target = " → ".join(f"[{name}](#{name.replace(' ', '-')})" for name in path["commands"])
         page.append(f"- {path['asks'][language]} — {target}")
+    if language == "en":
+        page.extend(("", "## Global options", ""))
+        page.extend(_argument_line(names, words) for names, words in global_options.items())
+        page.extend(
+            ("", "## Shared options", "", "Each command lists the shared options it accepts.", "")
+        )
+        page.extend(_argument_line(names, words) for names, words in sorted(shared.items()))
     page.extend(("", words["all"], ""))
-    for group, commands in sections.items():
-        if commands:
+    for group, entries in sections.items():
+        if entries:
             anchor = re.sub(r"[^\w\- ]", "", group.lower()).replace(" ", "-")
             title = group if language == "en" else f"{chinese['sections'][group]} {{#{anchor}}}"
-            page.extend((f"## {title}", "", *commands))
+            page.extend((f"## {title}", "", *entries))
     return "\n".join(page).rstrip() + "\n"
 
 
 def _reference_example(
-    guide: dict[str, Any], answer: dict[str, Any], language: Language, words: dict[str, Any]
+    guide: dict[str, Any],
+    answer: dict[str, Any],
+    language: Language,
+    words: dict[str, Any],
 ) -> list[str]:
     return [
         *[f"- {part}" for part in reference_words(guide, language)],

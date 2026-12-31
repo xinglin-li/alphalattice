@@ -1310,12 +1310,11 @@ def _semantic_root(arguments: argparse.Namespace, *, workspace: Path, recipe: st
     """
     if recipe == RECIPE_MINILM_CPU and arguments.semantic_model is not None:
         return Path(arguments.semantic_model).resolve()
-    name = model_store.RETRIEVAL_STORE
     return Path(
         model_store.bind_recipe(
             _model_store(arguments),
-            name,
-            workspace / "evidence-cro-authority" / f"semantic-model-{name}",
+            model_store.RETRIEVAL_STORE,
+            workspace / model_store.WORKSPACE_RETRIEVAL_DIRECTORY,
         )
     )
 

@@ -4,8 +4,8 @@ A line names one list, in one form:
 
     us-current-index-research    the workspace's own list
     index: SP500                 an index the store holds, by its name there
-    industry: Energy             one industry, by its name there
-    names: AAPL, MSFT, NVDA      names written by hand
+    industry: Technology         one industry, by its name there
+    names:                       followed by 30 to 400 tickers written by hand
     largest: 200                 those most money was traded in over the 21 sessions before a day
 """
 
@@ -23,7 +23,8 @@ LEAST_NAMES: Final = 30
 MOST_NAMES: Final = 400
 """The most names a line holds."""
 FORMS: Final = (
-    f'"{OWN_LIST}", "index: SP500", "industry: Energy", "names: AAPL, MSFT, ..." or "largest: 200"'
+    f'"{OWN_LIST}", "index: SP500", "industry: Technology" or "largest: 200";'
+    f" for a list by hand, write names: followed by {LEAST_NAMES} to {MOST_NAMES} tickers"
 )
 """Each form, as a refusal shows it."""
 _SHOWN: Final = 5

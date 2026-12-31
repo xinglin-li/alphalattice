@@ -1885,7 +1885,9 @@ class WorkspaceBackups:
         missing = sorted(
             {
                 next((one for one in listed if path.startswith(f"{one}/")), path)
-                for path in unproved(target, apart=listed)
+                for path in unproved(
+                    target, apart=listed | {model_store.WORKSPACE_RETRIEVAL_DIRECTORY}
+                )
             }
         )
         return {

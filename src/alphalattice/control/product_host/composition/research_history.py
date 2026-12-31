@@ -33,6 +33,7 @@ from alphalattice.control.product_host.publication.portfolio_research import (
 )
 from alphalattice.control.task_control.contracts import TaskLifecycle, TaskRecord
 from alphalattice.foundation.data_layer import history
+from alphalattice.foundation.data_layer.history_forward_record import reviewed_publications
 from alphalattice.foundation.data_layer.reading import with_sealed_days
 from alphalattice.interface.local_application.failure_codes import public_failure
 from alphalattice.investment.portfolio_strategy_lab.application.advancement_task import (
@@ -146,6 +147,30 @@ def strategy_key(book: RunningBook) -> str:
     return str(getattr(book, "entry", None) or getattr(book, "book_task_id", None))
 
 
+def damaged_days(listing: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Home's damaged updates and reviews, with their existing History read command."""
+    from alphalattice.interface.local_application.cli_contract import (  # lazy: repair
+        command,
+    )
+
+    rows = []
+    for lost in listing["blocked_entries"]:
+        if lost.get("kind") not in (*_UPDATES, "CRO_REVIEW") or not lost.get("entry_id"):
+            continue
+        rows.append(
+            {
+                "id": lost["record_id"],
+                "review": lost["kind"] == "CRO_REVIEW",
+                "ended_at": lost.get("ended_at"),
+                "dates": lost.get("positions_sessions", []),
+                "command": command(
+                    {"operation": "RESEARCH_HISTORY", "history_entry_id": lost["entry_id"]}
+                ),
+            }
+        )
+    return rows
+
+
 def refuse_unread(
     listing: Mapping[str, Any], what: Literal["review", "update"], after: str | None = None
 ) -> None:
@@ -171,6 +196,34 @@ def refuse_unread(
         older = after and at and datetime.fromisoformat(at) < datetime.fromisoformat(after)
         if lost.get("kind") in kinds and not older:
             raise ValueError(lost["failure_code"])
+
+
+def _bind_unread_dates(
+    failures: list[dict[str, Any]],
+    rows: Mapping[str, HistoryEntry],
+    publications: Sequence[PortfolioReviewPublication],
+) -> None:
+    """Attach holding dates only from an intact review of the Task or an intact reviewed book."""
+    by_task: dict[str, set[str]] = {}
+    for publication in publications:
+        if subject := publication.update_subject:
+            by_task.setdefault(str(subject.update_task_id), set()).add(subject.entry_session)
+    by_publication = {
+        row.book.update_publication_hash: row.positions_session
+        for row in rows.values()
+        if row.kind == "CONTINUOUS_UPDATE" and row.book is not None and row.positions_session
+    }
+    unread_reviews = [row["record_id"] for row in failures if row.get("kind") == "CRO_REVIEW"]
+    reviewed: dict[str, str] = {}
+    if unread_reviews and by_publication and (held := history.opened_log()):
+        reviewed = reviewed_publications(*held, unread_reviews)
+    for lost in failures:
+        if lost.get("kind") in _UPDATES and (dates := by_task.get(lost.get("task_id", ""))):
+            lost["positions_sessions"] = sorted(dates)
+        elif lost.get("kind") == "CRO_REVIEW":
+            publication_id = reviewed.get(lost["record_id"])
+            if publication_id and (session := by_publication.get(publication_id)):
+                lost["positions_sessions"] = [session]
 
 
 def sealed_record(
@@ -708,6 +761,7 @@ class ResearchHistory:
                         "next_requests": {"task": {"operation": "STATUS", "task_id": task_id_text}},
                     }
                 )
+        publications: tuple[PortfolioReviewPublication, ...] = ()
         if self.review_artifacts is not None:
             publications, unreadable_reviews = _review_metadata(self.review_artifacts)
             failures.extend(
@@ -761,6 +815,8 @@ class ResearchHistory:
                     review_publication_hash=publication.publication_hash,
                 )
                 rows[entry.entry_id] = entry
+        if limit is None and failures:
+            _bind_unread_dates(failures, rows, publications)
         specialized_tasks = {
             entry.task_id for entry in rows.values() if entry.kind != "TASK_RECORD"
         }

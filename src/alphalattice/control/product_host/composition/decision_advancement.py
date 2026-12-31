@@ -606,10 +606,19 @@ def _days_replaced(
     branch: tuple[PortfolioUpdatePublication, ...],
     history: tuple[PortfolioUpdatePublication, ...],
 ) -> dict[str, object]:
-    """Where one update published several days' books and `value` is the newest, the day it enters
-    on and the ones it replaced, which no review reads; nothing for any other."""
-    if len(branch) < 2 or value.content_hash != branch[-1].content_hash:
+    """Name the newest entry and the earlier entries it replaced in this update.
+
+    A read of an earlier publication carries only its own replacement. A publication from
+    outside this update has no replacement here.
+    """
+    if len(branch) < 2:
         return {}
+    newest = branch[-1]
+    earlier = branch[:-1]
+    if value.content_hash != newest.content_hash:
+        earlier = tuple(prior for prior in earlier if prior.content_hash == value.content_hash)
+        if not earlier:
+            return {}
 
     def day(v: PortfolioUpdatePublication) -> dict[str, object]:
         at = next(i for i, held in enumerate(history) if held.content_hash == v.content_hash)
@@ -622,8 +631,7 @@ def _days_replaced(
         entry = positions.schedule.entry_session.isoformat()
         return {"entry_session": entry, "review_selector": selector}
 
-    earlier = [day(v) for v in branch[:-1]]
-    return {"entry_session": day(value)["entry_session"], "replaced": earlier}
+    return {"entry_session": day(newest)["entry_session"], "replaced": [day(v) for v in earlier]}
 
 
 def _record_key(plan: DecisionAdvancementPlan, part: str | int) -> str:

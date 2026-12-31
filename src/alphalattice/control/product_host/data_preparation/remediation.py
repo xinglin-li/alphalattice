@@ -594,6 +594,7 @@ class WorkspaceDataIssueApplication:
         every: tuple[FeatureInputAgentCase, ...] | None = None,
         *,
         input_available: bool = True,
+        manifest_revision: str | None = None,
         choices=None,
         case_tokens: set[str] | None = None,
         audits: Sequence[tuple[str, str]] | None = None,
@@ -614,20 +615,28 @@ class WorkspaceDataIssueApplication:
         """
         if not input_available:
             return None
-        manifest = manifest or self._active_manifest()
+        if manifest_revision is not None:
+            manifest = self.market.load_universe_manifest_revision(manifest_revision)
+        elif manifest is None:
+            manifest = self._active_manifest()
         if manifest is None:
             return None
-        if every is None:
+        if every is None and manifest_revision is None:
             every = self._cases(manifest_revision=manifest.revision_sha256)
         choices = choices if choices is not None else self.panel.feature_input_decisions()
-        active = {
-            q.listing_id
-            for q in self.panel.active_listing_quarantines(
-                manifest.revision_sha256, include_profile_history=True
-            )
-        }
+        active = (
+            None
+            if manifest_revision is not None
+            else {
+                q.listing_id
+                for q in self.panel.active_listing_quarantines(
+                    manifest.revision_sha256, include_profile_history=True
+                )
+            }
+        )
         manifests = {manifest.revision_sha256: manifest}
         symbols = {item.listing_id: item.symbol for item in manifest.listings}
+        names = set(symbols)
         decided, rules, aside, seen = [], set(), set(), dict[Any, dict[str, Any]]()
         for document, saved in choices:
             case = FeatureInputAgentCase.read_document(document)
@@ -638,8 +647,12 @@ class WorkspaceDataIssueApplication:
                 continue
             option, rule = choice
             rules.add(rule)
+            # In a dated report, membership in the published list decides whether an
+            # earlier quarantine excluded a listing from that update.
+            listings = set(case.listing_ids)
+            excluded = listings - names if active is None else listings & active
             if option == QUARANTINE:
-                aside.update(set(case.listing_ids) & active)
+                aside.update(excluded)
             if not set(case.listing_ids) <= symbols.keys():  # set aside: its own manifest names it
                 if case.manifest_revision not in manifests:
                     manifests[case.manifest_revision] = self.market.load_universe_manifest_revision(
@@ -649,7 +662,7 @@ class WorkspaceDataIssueApplication:
                     item.listing_id: item.symbol
                     for item in manifests[case.manifest_revision].listings
                 }
-            decided += self._rule_rows(case, choice, symbols, active, seen)
+            decided += self._rule_rows(case, choice, symbols, excluded, seen)
         configured = self._configured()
         audit_rows, audit_rules, held, unreadable = self._audit_rows(
             choices, (audits, held, kept, panel), symbols, configured, days
@@ -657,7 +670,6 @@ class WorkspaceDataIssueApplication:
         decided, rules = decided + audit_rows, rules | audit_rules
         if not (decided or unreadable):  # a split's kept observations come with its kept row
             return None
-        names = {item.listing_id for item in manifest.listings}
         source, left = len(names | aside), len(names - aside)
         whose, origins = self._rule_origins(rules, configured)
         bounds = self._rule_bounds(decided, configured, held)

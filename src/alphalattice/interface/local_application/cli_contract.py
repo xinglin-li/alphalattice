@@ -2630,8 +2630,22 @@ def worded(detail: str | None, *, slots: Mapping[str, object] | None = None) -> 
 def _refusal_sentence(code: str | None, detail: str | None) -> str | None:
     """Read a recorded refusal under its own code if that code still accounts for its words."""
     if ANSWER_LANGUAGE.get() == "zh" and detail and isinstance(code, str):
-        key, _, subject = code.partition(":")
-        if key in message_catalog.id_only_messages():
+        key, separator, subject = code.partition(":")
+        only = message_catalog.id_only_messages()
+        # The floor's code tail names the rule; its detail carries the repair as the subject.
+        qualified = (
+            f"committee.{subject.lower()}.detail" if key == "committee.message_refused" else code
+        )
+        if separator and qualified in only:
+            fixed, slots = message_catalog.sentence_parts(catalog_words()[qualified]["en"])
+            if (
+                slots == ("subject",)
+                and detail.startswith(fixed[0])
+                and detail.endswith(fixed[-1])
+                and (parts := _sentence_slots(detail, fixed))
+            ):
+                return worded(qualified, slots={"subject": _chinese(parts[0])})
+        if key in only:
             row = catalog_words()[key]
             if message_catalog.sentence_parts(row["en"])[1] == ("subject",):
                 for value in dict.fromkeys(

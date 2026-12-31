@@ -250,6 +250,8 @@ RETRIEVAL_STORE_PACKS: tuple[PackDefinition, PackDefinition] = (STATIC_ENCODER, 
 upstream at its pinned revision; the retrieval measurement chose them."""
 RETRIEVAL_STORE: Final = "retrieval-store"
 """The name the pack installer takes for RETRIEVAL_STORE_PACKS, beside the recipes'."""
+WORKSPACE_RETRIEVAL_DIRECTORY: Final = f"evidence-cro-authority/semantic-model-{RETRIEVAL_STORE}"
+"""The workspace links rebuilt from the application's installed retrieval packs."""
 PACKS: tuple[PackDefinition, ...] = (
     MINILM_ENCODER,
     MSMARCO_RERANKER,

@@ -1590,6 +1590,7 @@ class _PortfolioOperationsCore:
             committee_context: dict[str, Any] | None = None,
             before: dict[str, str] | None = None,
             day: PublishedDay | None = None,
+            position_at: datetime | None = None,
         ) -> dict[str, object]: ...
 
         def pending_decisions(self, *, caller: OperationCaller = "HUMAN") -> dict[str, object]: ...

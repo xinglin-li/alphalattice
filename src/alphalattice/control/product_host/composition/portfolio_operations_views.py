@@ -5,9 +5,10 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
+from alphalattice.control.product_host.composition.local_web_query import TodayUnreadable
 from alphalattice.control.product_host.composition.plain_refusals import (
     explain,
 )
@@ -418,7 +419,11 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             ValueError: A record that could have been the date's cannot be read.
         """
         from . import committee  # lazy: this read asks whether a committee closed
-        from .research_history import refuse_unread, strategy_key  # lazy: with the History
+        from .research_history import (  # lazy: a dated read opens History
+            damaged_days,
+            refuse_unread,
+            strategy_key,
+        )
 
         floors: dict[str, Floor | None] = {}
 
@@ -449,9 +454,30 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 and update in (None, e["book"]["update_task_id"])
                 and (book is None or extends(e) == book)
             ]
+            damage = (
+                damaged_days(listing)
+                if listing["blocked_entries"] and book is None and update is None
+                else []
+            )
+            dates = {date for item in damage for date in item["dates"]}
+
+            def unread(what: Literal["review", "update"], after: str | None = None) -> None:
+                try:
+                    refuse_unread(listing, what, after=after)
+                except ValueError as error:
+                    if not damage:
+                        raise
+                    offered = dates | {str(item["positions_session"]) for item in books}
+                    raise TodayUnreadable(
+                        str(error),
+                        {"date": day, "days": sorted(offered, reverse=True), "damage": damage},
+                    ) from error
+
             if not books:
-                refuse_unread(listing, "update")
+                unread("update")
                 none: dict[str, object] = {"status": "NO_BOOK", "date": day}
+                if damage:
+                    none["damage"] = damage
                 if day is None:
                     return none
                 own = [
@@ -459,7 +485,11 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                     for e in listed
                     if e["kind"] == "CONTINUOUS_UPDATE" and (book is None or extends(e) == book)
                 ]
-                return none | _without(day, own, now, language)
+                answer = none | _without(day, own, now, language)
+                if dates:
+                    healthy = cast(list[str], answer["days"])
+                    answer["days"] = sorted(set(healthy) | dates, reverse=True)
+                return answer
             reviews: dict[str, dict[str, Any]] = {}
             for entry in listed:
                 if entry["kind"] == "CRO_REVIEW":
@@ -469,7 +499,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             def standing(book: dict[str, Any], review: dict[str, Any] | None) -> str:
                 """Whether a date's positions are delivered, or what they still wait for."""
                 if review is None:
-                    refuse_unread(listing, "review")
+                    unread("review")
                     return "REVIEW_UNFINISHED"
                 stood = floor(*_named(book["book"]))
                 waits = stood is not None and committee.verdict(stood, now) is None
@@ -491,7 +521,7 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
             def newest_and_latest(books: list[dict[str, Any]]) -> tuple[_Stands, _Stands]:
                 """The newest of these books, and the newest delivered of them, else that one."""
                 # a later update that cannot be read may hold the latest day
-                refuse_unread(listing, "update", after=str(books[0]["recorded_at"]))
+                unread("update", after=str(books[0]["recorded_at"]))
                 reads = map(stands, books)
                 newest = next(reads)
                 if newest[1] == "DELIVERED":
@@ -511,7 +541,9 @@ class PortfolioOperationsViews(_PortfolioOperationsCore):
                 if e["strategy_package_id"] == package and extends(e) == extends(shown)
             ]
             days = sorted({str(e["positions_session"]) for e in own}, reverse=True)
-            answer["days"] = days
+            answer["days"] = sorted(set(days) | dates, reverse=True) if damage else days
+            if damage:
+                answer["damage"] = damage
             running = () if self.activations is None else self.activations.running()
             answer["running"] = package in running
             if shown is not own[0] or shown["positions_session"] < days[0]:

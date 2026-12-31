@@ -1442,6 +1442,7 @@
     "strategy_judge.cash_effect": {"owner": "alphalattice.control.product_host.composition", "kind": "MESSAGE", "arguments": [], "words": {"en": "The difference in cash exposure contributes to the differences in return and volatility.", "zh-CN": "收益和波动率的差异部分来自现金占比的不同。"}},
     "strategy_judge.list_not_held": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The file names a list this workspace does not hold.", "zh-CN": "文件所写的名单，本工作区没有。"}},
     "strategy_judge.list_too_short": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The list has too few names on a day to rank them.", "zh-CN": "这份名单在某一天的公司太少，无法排名。"}},
+    "strategy_judge.list_too_short.detail": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["fewest", "day", "minimum"], "words": {"en": "the list has {fewest} names on {day}, and a ranking needs {minimum} on every day", "zh-CN": "{day} 的名单只有 {fewest} 家公司，排名要求每天至少有 {minimum} 家。"}, "one": {"by": "fewest", "en": "the list has {fewest} name on {day}, and a ranking needs {minimum} on every day"}},
     "strategy_judge.list_without_industries": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The list is ranked inside industries, and on some day none of its companies has a known one.", "zh-CN": "这份名单按行业内部排名，但某一天其中没有一家公司的行业是已知的。"}},
     "strategy_judge.list_not_prepared": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "More than a tenth of the list has no price or no factor in this workspace.", "zh-CN": "名单中超过十分之一的公司在本工作区没有行情或因子。"}},
     "strategy_judge.list_not_settled": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A newer index list is waiting to be recorded here, so the file was not judged yet.", "zh-CN": "更新的指数名单正待写入，因此暂未评判。"}},
@@ -3880,6 +3881,9 @@
         "en": "{n} to decide"
       }
     },
+    "workbench.page.today_update_unread": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "An update that cannot be read", "zh-CN": "有一次更新无法读取"}},
+    "workbench.page.today_review_unread": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "A review that cannot be read", "zh-CN": "有一份审查无法读取"}},
+    "workbench.page.today_damage_restore": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Open the record, then restore from a verified backup.", "zh-CN": "先打开记录，再用已验证的备份恢复。"}},
     "workbench.page.today_needs_unread": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Pending items unavailable", "zh-CN": "待办读取失败"}},
     "workbench.page.today_weight": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Weight", "zh-CN": "权重"}},
     "workbench.page.today_road": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Weight change", "zh-CN": "权重变化"}},

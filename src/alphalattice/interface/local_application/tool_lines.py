@@ -22,8 +22,8 @@ from typing import Any, Final, NamedTuple
 from alphalattice.interface.local_application import cli_invocation
 from alphalattice.interface.local_application.answer_heads import ASKS, at
 from alphalattice.interface.local_application.cli import (
-    _commands_of,
     command_parser,
+    command_parsers,
     read_line,
 )
 from alphalattice.interface.local_application.cli_contract import (
@@ -143,7 +143,7 @@ def command_of(name: str) -> argparse.ArgumentParser | None:
     """A command's own parser, by its words; None for a name that is no command."""
     parser = command_parser(frozenset({name.partition(" ")[0]}))
     prog = f"{parser.prog} {name}"
-    return next((child for child in _commands_of(parser) if child.prog == prog), None)
+    return next((child for child in command_parsers(parser) if child.prog == prog), None)
 
 
 def fields_of(name: str) -> dict[str, Field]:

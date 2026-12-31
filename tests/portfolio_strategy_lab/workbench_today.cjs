@@ -429,5 +429,26 @@ run('workbench_today',async()=>{
   });
   await check('a day not read says so in one sentence with the way to read it again, and shows no code of the program',async()=>{
     for(const hash of ['#page=overview',HELD,REBALANCE]){const failed=words(await reader({hash,day:null,state:{error:Error('fixture.unreadable: Not read.')}}).open());assert.ok(failed.includes("Positions unavailable Try again")&&!failed.includes('fixture'),failed);}
+    const date = '2026-12-21', ended = '2026-12-19T16:30:00Z';
+    const command = id => 'alphalattice history list --entry ' + id;
+    const damage = [
+      {dates:[date], id:'task:older', review:false, ended_at:ended, command:command('task:older')},
+      {dates:[], id:'review:unbound', review:true, ended_at:null, command:command('review:unbound')},
+    ];
+    for (const language of ['en', 'zh-CN']) {
+      const latest = reader({day:{...RAN, damage}});
+      vm.runInContext('I18N.set(' + JSON.stringify(language) + ')', latest.c);
+      const first = await latest.open(), header = latest.head(first, 'state');
+      assert.ok(header.includes(latest.word('today_update_unread')), 'the damaged update stands at its date');
+      assert.ok(!header.includes('review:unbound'), 'a review without a date stays outside the date selector');
+      assert.ok(words(first).includes(latest.word('today_review_unread') + ' review:unbound'));
+      assert.ok(words(first).includes(command('review:unbound')));
+      const error = Object.assign(Error('kept refusal'), {body:{damage,date,days:RAN.days}});
+      const picked = reader({hash:'#page=overview&date='+date, day:null, state:{error}});
+      vm.runInContext('I18N.set(' + JSON.stringify(language) + ')', picked.c);
+      const named = words(await picked.open());
+      assert.ok(named.includes(picked.word('today_not_read')));
+      assert.ok(named.includes(command('task:older')) && named.includes(picked.word('today_damage_restore')));
+    }
   });
 });

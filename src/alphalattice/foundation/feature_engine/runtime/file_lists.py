@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Final, NamedTuple
 import numpy as np
 
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.runtime_resources import message_entries
 from alphalattice.control.task_control.file_list import LEAST_NAMES, FileList, Form
 from alphalattice.foundation.feature_engine.runtime.past_rows import ReadAt
 from alphalattice.foundation.market_data_ops.sources.membership import MembershipEpoch
@@ -163,9 +164,10 @@ def require_enough(named: NamedList) -> None:
         ((day, len(names)) for day, names in named.members.items()), key=lambda one: one[1]
     )
     if fewest < LEAST_NAMES:
+        message = message_entries()["strategy_judge.list_too_short.detail"]
+        form = "one" if fewest == 1 else "words"
         raise DataError(
-            f"the list has {fewest} names on {day.isoformat()}, and a ranking needs"
-            f" {LEAST_NAMES} on every day",
+            message[form]["en"].format(fewest=fewest, day=day.isoformat(), minimum=LEAST_NAMES),
             code="strategy_judge.list_too_short",
         )
 

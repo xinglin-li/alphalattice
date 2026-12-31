@@ -59,16 +59,16 @@ requirements = {
         frozenset({"goal_hash", "goal_reference_id"}),
         frozenset({"goal_hash", "goal_reference_id"}),
     ),
-    **{
-        op: (
-            frozenset({field, "change_reason"}),
-            frozenset({"goal_id", "goal_hash", field, "change_reason"}),
-        )
-        for op, field in (
-            ("GOAL_ATTACH", "goal_reference"),
-            ("GOAL_NOTE", "goal_statement"),
-        )
-    },
+    "GOAL_ATTACH": (
+        frozenset({"goal_reference", "change_reason"}),
+        frozenset({"goal_id", "goal_hash", "goal_reference", "change_reason"}),
+    ),
+    "GOAL_NOTE": (
+        frozenset({"goal_statement", "change_reason"}),
+        frozenset(
+            {"goal_id", "goal_hash", "goal_statement", "change_reason", "person_confirmation"}
+        ),
+    ),
     "GOAL_CONTINUE": (
         frozenset({"goal_hash", "task_id"}),
         frozenset({"goal_hash", "task_id", "research_input_id", "input_binding_hash"}),

@@ -4022,7 +4022,8 @@
             "change_reason",
             "goal_hash",
             "goal_id",
-            "goal_statement"
+            "goal_statement",
+            "person_confirmation"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
           "required": [

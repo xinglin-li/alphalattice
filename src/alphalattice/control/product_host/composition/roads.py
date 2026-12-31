@@ -2209,6 +2209,11 @@ class Roads:
             "outcome": state.ended,
             "checkpoint": refs,
         }
+        if summary := refs.get("summary"):
+            answer["summary"] = summary
+            answer["checkpoint"] = {
+                name: value for name, value in refs.items() if name != "summary"
+            }
         if state.ended in {REFUSED_AT_START, REFUSED}:  # its caller's way on, outside the road
             answer |= {
                 "failure_code": refs.get("failure_code"),

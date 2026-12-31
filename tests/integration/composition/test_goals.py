@@ -48,11 +48,18 @@ from alphalattice.interface.local_application.cli_contract import (
     RequestProvenance,
     worded,
 )
-from alphalattice.interface.local_application.goals import Goal, GoalCompletion, GoalSubmission
+from alphalattice.interface.local_application.goals import (
+    Goal,
+    GoalCompletion,
+    GoalSession,
+    GoalSubmission,
+)
 from alphalattice.interface.local_application.operations import GRAMMAR
 from alphalattice.interface.local_application.portfolio_research import (
     PortfolioResearchOperationRequest as Request,
 )
+from alphalattice.interface.local_application.portfolio_research import decision_hash
+from alphalattice.interface.local_application.questions import PersonConfirmation
 from tests._support.goal_stores import goal_store
 from tests._support.history_fixtures import FILE_ENTRY, instructed
 from tests._support.history_fixtures import recording_history as recording_history
@@ -268,6 +275,49 @@ def test_an_opening_keeps_the_persons_sentence_and_who_opened_it(
     goal = goals.store.load(opened["goal_hash"])
     assert SENTENCE not in goal.model_dump_json() and SENTENCE not in json.dumps(opened)
     assert {"AGENTS.md", "alphalattice_cro"} <= instructed("goal", opened["goal_id"])
+
+    goals.store.bind(GoalSession(vendor=who.vendor, session_id=who.session), goal.goal_id)
+    words = "Leave that conclusion open."
+    document = {
+        "operation": "GOAL_NOTE",
+        "goal_hash": goal.goal_hash,
+        "change_reason": "Record the person's response",
+        "goal_statement": {
+            "statement_id": "person-response",
+            "kind": "PM_RESPONSE",
+            "attribution": "PM",
+            "text": words,
+            "disposition": "REJECTED",
+        },
+    }
+    confirmation = PersonConfirmation(
+        question="What do you make of this conclusion?",
+        words=words,
+        decision_hash=decision_hash(document),
+    )
+    note = Request(**document, person_confirmation=confirmation)
+    assert goals.relayed(note, "EXTERNAL_AUTOMATION", goal, who) is not None
+    goals.operate(note, "EXTERNAL_AUTOMATION", replace(who, relayed=True))
+    end = Request(operation="GOAL_ABANDON", goal_id=goal.goal_id, change_reason="Set this aside.")
+    closed = goals.operate(end, "EXTERNAL_AUTOMATION", who)
+    reread = goals.operate(Request(operation="GOAL_NARRATIVE", goal_id=goal.goal_id), "HUMAN")
+
+    ledger = history.opened_log()
+    assert ledger is not None
+    [(actor_kind, actor_id)] = ledger[0].read(
+        "SELECT actor_kind, actor_id FROM event WHERE type = 'feedback.given' AND subject_id = ?",
+        (opened["goal_id"],),
+    )
+    assert (actor_kind, actor_id) == ("agent", f"{who.vendor}:{who.session}")
+    assert _event(opened["goal_id"], "feedback.given") == (
+        {"adopted": False, "relayed": True},
+        words,
+    )
+    assert _event(opened["goal_id"], "goal.closed")[1] == "Set this aside."
+    assert (reread["head_hash"], reread["goal"]["state"]) == (closed["goal_hash"], "ABANDONED")
+    assert reread["goal"]["statements"][0]["text"] == words
+    assert _opening(opened["goal_id"]) == (said, objective)
+    assert goals.store.load(earlier.goal_hash) == earlier
 
 
 @pytest.mark.proves("composition.only_a_works_own_end_has_it_sent_on")

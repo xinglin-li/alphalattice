@@ -384,6 +384,7 @@ def test_a_strategy_is_written_checked_and_told_what_to_change(
         and "63 daily total returns" in new["data"]["factors"]["vol_63"]
         and "strategy check mine" in new["data"]["next"]
     )
+    assert "provider_adjusted_log_return" in new["data"]["factors"]["mom_252_21"]
     assert (failed, told["failure_code"]) == (2, "task_control.strategy_failed")
     line = (
         asked.splitlines().index('    rise = day.factors["mom_252_21"].dropna().sort_index()') + 1

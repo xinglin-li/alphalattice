@@ -12,6 +12,15 @@ from alphalattice.interface.local_application.person_report import Language
 from alphalattice.interface.local_application.web import LocalWebError
 
 
+class TodayUnreadable(ValueError):
+    """A day's existing refusal, together with the date list and the recovery entries."""
+
+    def __init__(self, code: str, answer: dict[str, object]):
+        """Preserve the refusal code and add the Overview recovery facts."""
+        super().__init__(code)
+        self.answer = {**answer, "status": "REFUSED", "refused": code}
+
+
 class _Days(Protocol):
     """The Host's operations, by the one read of theirs that Home asks."""
 
@@ -109,4 +118,7 @@ def read_workbench_today(operations: _Days, query: Mapping[str, list[str]]) -> d
     """Home's one read: the latest delivered date's first screen, or a named day's; of one update,
     or of one saved book's own updates, when the query names it."""
     asked, language = dated(query), language_of(query)
-    return operations.today(asked["day"], language, book=asked["book"], update=asked["update"])
+    try:
+        return operations.today(asked["day"], language, book=asked["book"], update=asked["update"])
+    except TodayUnreadable as error:
+        return error.answer

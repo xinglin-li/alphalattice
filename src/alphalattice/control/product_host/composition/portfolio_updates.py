@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
-from typing import Self, cast
+from typing import Self, cast, overload
 from uuid import UUID
 
 import numpy as np
@@ -588,20 +588,30 @@ class PortfolioUpdateApplication:
             raw = self.raw_basis(previous, read=read)
             verify_issued_continuation(old, current, raw_previous=raw)
 
+    @overload
     def raw_basis(
+        self, previous: PortfolioUpdatePublication, *, read: None = None
+    ) -> LocalQAMarketSnapshot: ...
+
+    @overload
+    def raw_basis[ObservationT](
+        self, previous: PortfolioUpdatePublication, *, read: Callable[[str], ObservationT]
+    ) -> ObservationT: ...
+
+    def raw_basis[ObservationT](
         self,
         previous: PortfolioUpdatePublication,
         *,
-        read: Callable[[str], LocalQAMarketSnapshot] | None = None,
-    ) -> LocalQAMarketSnapshot:
+        read: Callable[[str], ObservationT] | None = None,
+    ) -> LocalQAMarketSnapshot | ObservationT:
         """Open the exact raw market basis used by a previous publication.
 
         Args:
             previous: Exact retained publication.
-            read: Reader held by the current observation comparison.
+            read: The observation reader, or the full snapshot reader when omitted.
 
         Returns:
-            Identity-validated raw market snapshot.
+            The raw snapshot or its projection from the supplied reader.
 
         Raises:
             ValueError: A revised publication lacks its original raw basis.
@@ -611,6 +621,10 @@ class PortfolioUpdateApplication:
             raise ValueError("portfolio_update.previous_raw_basis_missing")
         acquire = self.store.load_decision_observation if read is None else read
         return acquire(plan.raw_market_hash or plan.market_hash)
+
+    def publication_manifest_revision(self, publication: PortfolioUpdatePublication) -> str:
+        """Name the manifest the publication's raw observations were captured on."""
+        return self.raw_basis(publication, read=self.store.decision_observation_source)
 
     def revision_impact(
         self,

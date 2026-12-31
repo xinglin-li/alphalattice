@@ -1626,6 +1626,12 @@ def forward_log(tmp_path_factory):
             forward_record.record_review(log, "w1", publication=day, review="review-" + day)
         log.clock(at_least=start + 30 * HOUR_US)  # every holding has ended
         forward_record.record_review(log, "w1", publication="d6", review="review-d6")
+        reviews = ["review-d2", "review-d6", "review-never-booked"]
+        assert forward_record.reviewed_publications(log, "w1", reviews) == {
+            "review-d2": "d2",
+            "review-d6": "d6",
+        }
+        assert forward_record.reviewed_publications(log, "another", reviews) == {}
         before = log.clock()
         for day, net in (("d1", 0.01), ("d3", -0.03), ("d5", 0.04), ("d6", 0.05)):
             settle(day, day, net)

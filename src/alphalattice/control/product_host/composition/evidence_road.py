@@ -245,6 +245,7 @@ class _HostChain(_Chain):
             **view,
             **refs,
             "status": "REVIEW_PUBLISHED",
+            "summary": _daily_review_summary(view),
             "publication": {
                 "review_publication_hash": published,
                 "subject": {key: value for key, value in book.items() if key != "operation"},
@@ -583,7 +584,7 @@ def _publication(walk: RoadWalk) -> dict[str, Any] | None:
         final["cro_bundle"] = cro
         final["book"] = walk.held.get("book")
     elif final.get("status") == "REVIEW_PUBLISHED":
-        final["publication"] = _published(walk, str(folder), final.get("receipts") or [])
+        final.update(_published(walk, str(folder), final.get("receipts") or []))
     return final
 
 
@@ -630,9 +631,44 @@ def _published(walk: RoadWalk, folder: str, receipts: list[dict[str, Any]]) -> d
         {"operation": "EVIDENCE_CRO", **subject, "review_publication_hash": published},
     )
     return {
-        "review_publication_hash": published,
-        "subject": subject,
-        **({"state": view["state"]} if "state" in view else {}),
+        "publication": {
+            "review_publication_hash": published,
+            "subject": subject,
+            **({"state": view["state"]} if "state" in view else {}),
+        },
+        "summary": _daily_review_summary(view),
+    }
+
+
+def _daily_review_summary(view: Mapping[str, Any]) -> dict[str, Any]:
+    """Keep the published day's verdict and the figures already in its review view."""
+    book = view.get("book") or {}
+    verdict = view.get("disposition")
+    if view.get("state") != "REVIEW_PUBLISHED" or not book.get("update_subject") or not verdict:
+        return {}
+    limits = (*view.get("claim_limits", ()), *view.get("limitations", ()))
+    coverage = view.get("coverage") or {}
+    return {
+        "verdict": verdict,
+        "limits": " ".join(" ".join(limits).split()),
+        "coverage": {
+            key: coverage[key]
+            for key in (
+                "reviewed_ending_weight",
+                "accounted_ending_weight",
+                "nothing_filed_ending_weight",
+                "unreached_ending_weight",
+            )
+            if coverage.get(key) is not None
+        },
+        "positions_count": book.get("held_count"),
+        "top_holdings": [
+            {
+                "name": row.get("name") or row.get("ticker") or row["listing_id"],
+                "weight": row["ending_weight"],
+            }
+            for row in (book.get("largest_holdings") or ())[:5]
+        ],
     }
 
 
@@ -1285,6 +1321,10 @@ def _refs(final: Mapping[str, Any]) -> dict[str, Any]:
         refs["corrections"] = [_correction(c) for c in corrections]
     if isinstance(published := final.get("publication"), dict) and published:
         refs["publication"] = published
+        if final.get("status") == "REVIEW_PUBLISHED":
+            summary = final.get("summary") or _daily_review_summary(final)
+            if summary:
+                refs["summary"] = summary
     if isinstance(stop := final.get("evidence_review"), dict):
         refs["stopped_at"] = stop.get("stopped_at")
     return refs

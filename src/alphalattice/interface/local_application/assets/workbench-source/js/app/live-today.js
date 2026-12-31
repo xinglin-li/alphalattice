@@ -58,10 +58,12 @@ const LiveToday = (() => {
   }
   /* The day in view, chosen from all it has run and one press from the day before and after; the day on screen stays
    * whole until the one asked for has come. */
+  const damageWord = (record) => say(record.review ? 'review_unread' : 'update_unread');
   function days(v) {
-    const all = v?.days || [], shown = v?.date || Data.todayAsked(), noted = v?.book_task_id ? LiveHistory.noted(v.book_task_id) : new Map();
+    const all = v?.days || [], shown = v?.date || Data.todayAsked() || all[0], noted = v?.book_task_id ? LiveHistory.noted(v.book_task_id) : new Map();
+    const damaged = new Map((v?.damage || []).flatMap((record) => record.dates.map((date) => [date, damageWord(record)])));
     if (!shown && reading().loading) return Board.days('todayDate', 'today-day', [], '', Board.bar(), true);
-    return shown ? Board.days('todayDate', 'today-day', (all.includes(shown) ? all : [shown, ...all].sort().reverse()).map((d) => ({value: d, title: dayWords(d).join(''), meta: noted.get(d) || ''})), shown, shown, reading().loading, Data.todayAsked() || shown) : '';
+    return shown ? Board.days('todayDate', 'today-day', (all.includes(shown) ? all : [shown, ...all].sort().reverse()).map((d) => ({value: d, title: dayWords(d).join(''), meta: damaged.get(d) || noted.get(d) || ''})), shown, shown, reading().loading, Data.todayAsked() || shown) : '';
   }
   function go(date) {
     if (!date || date === (Data.todayAsked() || reading().value?.date)) return;
@@ -194,5 +196,5 @@ const LiveToday = (() => {
     return words ? html`<p class="page-way">${words}</p>` : '';
   }
   const set = (name) => (value) => { S[name] = value; patchMain(); };
-  return {whose, names, movedOf, kindWords, positions, changed, biggest, risks, besideList, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, wholeDay, days, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
+  return {whose, names, movedOf, kindWords, positions, changed, biggest, risks, besideList, sectorsMoved, SIDES, sectorWord, sectorKind, company, dates, follow, opened, near, missed, leftOut, instead, awaited, dayWords, dayOnly, wholeDay, days, damageWord, go, reviewAt, reportAt, verdict, verdictOf, report, unfinished, dayNamed, land, facts, kind: set('kind'), level: set('level'), sector: (name) => { S.sector = S.sector === name ? '' : name; patchMain(); }, say, refused};
 })();

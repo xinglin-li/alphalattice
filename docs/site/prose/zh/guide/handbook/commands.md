@@ -201,7 +201,7 @@ alphalattice data take "SELECT symbol, day, close FROM price WHERE symbol = 'EXA
 在目标记录中添加一条决定、结论或尚待验证的假设。
 
 - 必填：`--reason`、`--file`。
-- 可选：`--revision`、`<goal>`。
+- 可选：`--revision`、`<goal>`、`--person-said`。
 
 ### goal open
 

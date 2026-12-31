@@ -26,6 +26,7 @@ from alphalattice.control.product_host.research_authoring.feature_activations im
     workspace_feature_catalog,
 )
 from alphalattice.control.task_control import file_list
+from alphalattice.control.task_control.file_list import LEAST_NAMES as RANKING_MINIMUM
 from alphalattice.control.task_control.strategy_child import NO_ROOM
 from alphalattice.control.task_control.strategy_day import DayTable, FloatArray
 from alphalattice.control.task_control.strategy_guard import StrategyRefused
@@ -42,6 +43,7 @@ from alphalattice.foundation.market_data_ops.sources.contracts import RawDailyBa
 from alphalattice.foundation.market_data_ops.sources.sanitization import SanitizedBatch
 from alphalattice.foundation.market_data_ops.storage import world_reads
 from alphalattice.foundation.market_data_ops.storage.duckdb import MarketDataRepository
+from alphalattice.interface.local_application import cli_contract
 from alphalattice.investment.portfolio_strategy_lab.application import (
     list_trial,
     model_trial,
@@ -199,6 +201,77 @@ def test_a_model_is_read_on_the_names_of_its_list_alone(
     assert card["in_words"][0].startswith("Its names were chosen today")
 
 
+def _assert_the_guide_and_refusal_list_examples_can_be_ranked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Use the reported large-list industry counts with the real ranking floor."""
+    import re
+    from datetime import timedelta
+    from pathlib import Path
+
+    import pyarrow as pa
+
+    from alphalattice.control.task_control.file_list import Form, read_list
+    from alphalattice.foundation.feature_engine.runtime.file_lists import (
+        NamedList,
+        by_index,
+        by_industry,
+        by_largest,
+        by_names,
+        require_enough,
+    )
+    from alphalattice.foundation.market_data_ops.storage.world_companies import IndexDays
+
+    monkeypatch.setattr(file_list, "LEAST_NAMES", RANKING_MINIMUM)
+    monkeypatch.setattr(file_lists, "LEAST_NAMES", RANKING_MINIMUM)
+    root = Path(__file__).resolve().parents[4]
+    day = date(2026, 3, 2)
+    offered = []
+    with pytest.raises(ValueError, match="has no form") as refused:
+        read_list("country: US")
+    offered.extend(re.findall(r'"([^"]+)"', str(refused.value)))
+    for path in (
+        "docs/public-source/extending.md",
+        "docs/site/prose/zh/guide/handbook/extending.md",
+    ):
+        guide = (root / path).read_text(encoding="utf-8")
+        lines = re.findall(r'\| `"([^"\n]+)"` \|', guide)
+        offered.extend(
+            line for line in lines if line.startswith(("index:", "industry:", "largest:", "names:"))
+        )
+        for choices in re.findall(r'--vary "universe=([^"]+)"', guide):
+            offered.extend(choices.split(","))
+    assert offered
+
+    names = tuple(f"s{at}" for at in range(250))
+    own = {day: names}
+    sectors = {day: dict(zip(names[:104], ["Energy"] * 21 + ["Technology"] * 83, strict=True))}
+    dated = IndexDays(
+        {day: frozenset(names)},
+        dict(zip(names, names, strict=True)),
+        day,
+        0,
+        {day: (day, 1)},
+    )
+    before = day - timedelta(days=1)
+    bar = pa.table({"session_date": [before], "close": [10.0], "volume": [1000]})
+    traded = dict.fromkeys(names, bar)
+    for line in dict.fromkeys(offered):
+        named = read_list(line)
+        if named is None:
+            selected = NamedList(own, {})
+        elif named.form is Form.INDUSTRY:
+            selected = by_industry(own, sectors, named.value)
+        elif named.form is Form.INDEX:
+            assert named.value == "SP500"
+            selected = by_index(own, dict(zip(names, names, strict=True)), dated, None)
+        elif named.form is Form.LARGEST:
+            selected = NamedList(by_largest(own, (before, day), traded, named.count), {})
+        else:
+            selected = by_names(own, dict(zip(names, names, strict=True)), named.names, own)
+        require_enough(selected)
+
+
 @pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_on_the_list_it_names")
 @pytest.mark.parametrize(
     ("line", "floor", "code", "said"),
@@ -229,6 +302,19 @@ def test_a_list_that_cannot_be_judged_is_refused_before_a_try_is_entered(
     assert (answer["status"], answer["failure_code"]) == ("REFUSED", f"strategy_judge.{code}")
     assert said in answer["detail"] and len(told) == line.startswith("index")
     assert ledger()[0].read("SELECT count(*) FROM trial") == entered
+    if code == "list_too_short":
+        token = cli_contract.ANSWER_LANGUAGE.set("zh")
+        try:
+            detail = cli_contract.envelope(
+                operation="STRATEGY_JUDGE", outcome="REFUSED", body=answer, elapsed_seconds=0
+            )["detail"]
+        finally:
+            cli_contract.ANSWER_LANGUAGE.reset(token)
+        day = answer["detail"].split()[6].rstrip(",")
+        assert detail.startswith(f"{day} 的名单只有 5 家公司")
+        assert f"排名要求每天至少有 {floor} 家" in detail
+        with monkeypatch.context() as limits:
+            _assert_the_guide_and_refusal_list_examples_can_be_ranked(limits)
 
 
 @pytest.mark.proves("portfolio_strategy_lab.a_file_is_judged_on_the_list_it_names")
