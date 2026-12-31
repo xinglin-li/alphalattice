@@ -2338,7 +2338,7 @@
       "consumers": [
         "cli:evidence search"
       ],
-      "description": "Asks the SEC's own full-text search which filings of a list of companies hold a phrase, and reads when each was accepted; opens the text of none.",
+      "description": "Quotes what one named company's own SEC filings say in the words given, each sentence or table row with its filing and link, in one call; or, by a question in a file, asks which filings of a list of companies hold a phrase, and opens none.",
       "implementations": [
         "alphalattice.control.product_host.composition.filing_search_operations:route"
       ],
@@ -2348,12 +2348,13 @@
         "answer": "alphalattice.interface.local_application.answers.FilingSearchAnswer",
         "request": {
           "allowed": [
-            "filing_question"
+            "companies",
+            "filing_phrases",
+            "filing_question",
+            "filing_years"
           ],
           "model": "alphalattice.interface.local_application.portfolio_research.PortfolioResearchRequestDocument",
-          "required": [
-            "filing_question"
-          ]
+          "required": []
         }
       },
       "stability": "userspace"

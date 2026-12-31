@@ -834,7 +834,8 @@ def test_the_right_family_is_among_the_first_three(
 
 AGENTS_ASKED = Path(__file__).with_name("agents_asked.tsv")
 """What agents put to the search while they worked: whether the ranking was `tried` on it or it was
-`kept` apart until that was done, what answers it and the sentence, word for word."""
+`kept` apart until that was done, what answers it and the sentence, word for word. The `own` are
+questions about a number a company counts in its own way, which no table here holds."""
 
 
 @pytest.mark.proves("local_application.a_task_leads_to_its_command_as_agents_say_it")
@@ -858,7 +859,7 @@ def test_what_an_agent_wrote_for_a_task_finds_its_command(
     def meets(wanted: list[str], names: list[str]) -> bool:
         return any(f"{name} ".startswith(f"{one} ") for one in wanted for name in names)
 
-    count = dict.fromkeys(("tried", "kept"), (0, 0, 0))
+    count = dict.fromkeys(("tried", "kept", "own"), (0, 0, 0))
     from alphalattice.interface.local_application.cli_profile import RETIRED_COMMANDS
 
     for line in AGENTS_ASKED.read_text(encoding="utf-8").splitlines():
@@ -873,7 +874,7 @@ def test_what_an_agent_wrote_for_a_task_finds_its_command(
         shown = any(meets(wanted, one) for one in found)
         first = any(meets(wanted, one[:1]) for one in found[:1])
         count[half] = tuple(map(sum, zip(count[half], (1, shown, first), strict=True)))
-    assert [whole for whole, _, _ in count.values()] == [70, 80]
+    assert [whole for whole, _, _ in count.values()] == [70, 80, 13]
     for whole, shown, first in count.values():
         assert shown >= 0.85 * whole and first >= 0.75 * whole, count
 

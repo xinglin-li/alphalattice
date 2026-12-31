@@ -2040,35 +2040,19 @@ alphalattice evidence quote --search=01a2bfb2-020 --file=filing-quotes.json
 
 ### evidence search
 
-查找哪些公司的 SEC 公告用到某个说法，以及 SEC 受理的时间。
+引用一家公司 SEC 公告的原文，例如预订额、会员数或员工人数；也可查找名单中哪些公司用到某个说法。
 
 向 SEC 自身的全文检索提出查询，看某些公司的哪些文件含有某个短语，并读取各文件的受理时间。不打开任何文件的正文。
 
-- 必填：`--file`。
+- 可选：`--year`。
+- 从以下几组参数中选一组：(`<companies>` 和 `--phrase`) 或 (`--file`)。
 
-- 后续步骤 — 用 `evidence quote` 打开找到的公告。
+- 后续步骤 — 查询名单时，用 `evidence quote` 打开找到的公告。
 
 **示例**
 
 ```sh
-alphalattice evidence search --file=filing-question.json
-```
-
-`filing-question.json`:
-
-```json
-{
-  "phrases": [
-    "single customer",
-    "major customer"
-  ],
-  "companies": "NASDAQ100",
-  "filed_from": "2025-12-28",
-  "filed_to": "2026-12-28",
-  "forms": [
-    "10-K"
-  ]
-}
+alphalattice evidence search '--phrase=gross booking value' ABNB
 ```
 
 ### evidence select

@@ -42,8 +42,9 @@ network yes stands, until the person tells you to stop. It covers the SEC budget
 network, and the Evidence install the Host offers, as it stands.
 
 - Network access. A question that names a company, a fund or an index is itself the yes to read its
-  public data, for that question alone; the person's own "network off" stands above it and only
-  they lift it. Every other use is asked, except under the first use's delegation.
+  public data, what its own filings say among it, for that question alone; the person's own
+  "network off" stands above it and only they lift it. Every other use is asked, except under the
+  first use's delegation.
 - Strategy activation, except under the first use's delegation; deactivation always. Model and
   Factor activation.
 - Daily research automation, the daily committee setting, how a review's Analyst bundles are read,

@@ -525,6 +525,14 @@ def _said(*answers: tuple[str, str]) -> Callable[..., None]:
     return lambda _workspace, host, _patch: host.goals.store.decisions.extend(answers)
 
 
+def _both(*arranged: Callable[..., None]) -> Callable[..., None]:
+    def all_of(*given: Any) -> None:
+        for one in arranged:
+            one(*given)
+
+    return all_of
+
+
 def _unread(workspace: Path, _host: Any, _patch: pytest.MonkeyPatch) -> None:
     (workspace / CONTROL_PATH).parent.mkdir(parents=True, exist_ok=True)
     (workspace / CONTROL_PATH).write_text("{", encoding="utf-8")
@@ -543,6 +551,18 @@ _ALLOWED: dict[str, tuple[Callable[..., None], str]] = {
     "a-first-use-open": (_until("goal:one", 24), "FIRST_USE_DELEGATION"),
     "a-trial-open": (_until("tryout-goal:one", 24), "TRYOUT_DELEGATION"),
     "a-first-use-ended": (_until("goal:one", -1), "ASKED"),
+    "a-no-with-a-first-use-open": (
+        _both(_until("goal:one", 24), _said((_ASKED, "decline"))),
+        _OFF,
+    ),
+    "a-no-with-a-trial-open": (
+        _both(_until("tryout-goal:one", 24), _said(("network.workspace_access", "decline"))),
+        _OFF,
+    ),
+    "a-no-to-daily-updates-with-a-first-use-open": (
+        _both(_until("goal:one", 24), _said(("network.daily_updates", "decline"))),
+        "FIRST_USE_DELEGATION",
+    ),
     "a-control-that-does-not-read": (_unread, _OFF),
     "the-operators-switch": (
         lambda _w, _h, patch: patch.setenv("ALPHALATTICE_NETWORK_DISABLED", "1"),
@@ -724,8 +744,8 @@ def test_a_company_named_brings_its_reports_and_no_consent_is_kept(
     workspace: Path, sent: list[str]
 ) -> None:
     """They come with its prices and are not read again; one the SEC does not answer for keeps its
-    prices and says so. After the person's stop, or over a consent that does not read, nothing is
-    sent."""
+    prices and says so. After the person's stop, their no to an earlier question, a first use
+    open or not, or over a consent that does not read, nothing is sent."""
     host = _host(workspace, Source())
 
     def fetched() -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -749,6 +769,9 @@ def test_a_company_named_brings_its_reports_and_no_consent_is_kept(
         record_evidence_source_consent(workspace, replace(DEFAULT_SOURCE_CONSENT, actor=actor))
         sent.clear()
         assert fetched()[1][1]["why"] == company_reports.NOT_OPEN and not sent
+    record_evidence_source_consent(workspace, replace(DEFAULT_SOURCE_CONSENT, actor="HUMAN"))
+    _both(_until("goal:one", 24), _said((_ASKED, "decline")))(workspace, host, None)
+    assert fetched()[1][1]["why"] == company_reports.NOT_OPEN and not sent
 
 
 @pytest.mark.proves("product_host.a_question_on_reports_says_how_far_they_are_read")
@@ -783,3 +806,37 @@ def test_an_answer_on_reports_says_how_far_the_list_is_read(
     assert "not all read yet" in str(told(host, asked))
     reading.companies = list
     assert told(host, asked) is None
+
+
+_OWN_WORDS: dict[str, tuple[str, str | None]] = {
+    "a-word-it-lacks": ("figure ILIKE '%booking%'", "--phrase booking"),
+    "one-of-two": ("lower(figure) LIKE '%revenue%' OR figure = 'paid_members'", "'paid members'"),
+    "only-what-it-has": ("figure ILIKE '%net%income%' OR figure IN ('revenue')", None),
+    "no-word": ("figure IS NOT NULL", None),
+}
+
+
+@pytest.mark.proves("product_host.an_answer_on_figures_says_what_it_never_holds")
+@pytest.mark.parametrize("case", _OWN_WORDS, ids=str)
+def test_a_word_that_is_no_figure_is_told_who_says_it(
+    workspace: Path, sent: list[str], case: str
+) -> None:
+    """Also where another word of the statement brought rows: the figures held are named, and the
+    one call that quotes the company's own filings, with its symbol and the word."""
+    words, wanted = _OWN_WORDS[case]
+    statement = f"SELECT DISTINCT figure FROM figure WHERE symbol = 'APP' AND ({words})"
+    host = _host(workspace, Source())
+    host.reported_figures = SimpleNamespace(
+        command=SimpleNamespace(task=lambda: None, companies=lambda: ())
+    )
+    host.execute = lambda request, caller: data_question.route(
+        WorkspaceOperationCall(host, request, caller)
+    )
+    request = PortfolioResearchOperationRequest(
+        operation="DATA_ASK", experience_statement=statement
+    )
+    notes = data_question.route(WorkspaceOperationCall(host, request, "HUMAN"))["notes"]
+    told = [note for note in notes if "alphalattice evidence search APP" in note]
+    assert len(told) == (wanted is not None)
+    if wanted is not None:
+        assert notes[0] == told[0] and wanted in told[0] and "20 figures" in told[0]

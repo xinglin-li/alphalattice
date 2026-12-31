@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Final, Literal
@@ -82,13 +82,16 @@ class NetworkAccess:
 
     def for_a_question(self, declined: Callable[[], bool]) -> NetworkAccess:
         """What decides for one call that names its companies, whose asking is the yes to their
-        public data. An offline hold, the person's own off, a control that does not read and a
-        network question they `declined` stand above it; a delegation that has ended does not."""
+        public data. An offline hold, the person's own setting and a control that does not read
+        stand above it, and so does a network question they `declined`, also over a first use's or
+        a trial's delegation; a delegation that has ended does not."""
         unread = self.decided_by == "WORKSPACE_CONTROL" and self.set_by is None
         held = self.decided_by in {"RUN_HELD_OFFLINE", "OPERATOR_OFFLINE_SWITCH"}
-        if self.allowed or self.persons or unread or held or declined():
+        if self.persons or unread or held:
             return self
-        return NetworkAccess(True, "ASKED")
+        if declined():
+            return replace(self, allowed=False)
+        return self if self.allowed else NetworkAccess(True, "ASKED")
 
     def use(self) -> dict[str, object]:
         """Whose setting lets a step use the network, and the one line said each time it does.

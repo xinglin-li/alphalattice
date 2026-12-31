@@ -165,6 +165,8 @@ FIELD_OWNER: dict[str, RequestFamily] = {
     "ledger_page": "review",
     "documents_page": "review",
     "filing_question": "review",
+    "filing_phrases": "review",
+    "filing_years": "review",
     "filing_quotes": "review",
     "filing_search_id": "review",
     "citation_entity_id": "review",

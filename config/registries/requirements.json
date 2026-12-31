@@ -355,6 +355,12 @@
       "layer": "unit",
       "seconds": 1
     },
+    "alternative_evidence.a_filings_number_is_told_with_its_heads": {
+      "description": "If a number were told without the head, the unit or the heading that says what it is, an agent would give a quarter for a year or millions for dollars.",
+      "owner": "alphalattice.evidence.alternative_evidence",
+      "layer": "unit",
+      "seconds": 1
+    },
     "alternative_evidence.a_first_time_is_judged_by_every_earlier_filing": {
       "description": "If one earlier filing were missed, a company that had long said it would stand on a list of those that say it for the first time.",
       "owner": "alphalattice.evidence.alternative_evidence",
@@ -9634,6 +9640,13 @@
       "layer": "integration",
       "seconds": 5
     },
+    "product_host.a_companys_filings_are_read_under_its_question_alone": {
+      "description": "If a question's yes to its company's filings outlived the answer, covered a list, a script or the service's own work, or stood over the person's stop or their earlier no, filings would be read without them.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 12,
+      "lower_layer": "Whose yes counts is read from the workspace's own files, and is asked again before every request the SEC client sends."
+    },
     "product_host.a_copied_workspace_starts_no_host": {
       "description": "If a copied folder opened as its original does, a Daily there would publish into the original's data with nothing said to the person.",
       "owner": "alphalattice.control.product_host",
@@ -10820,6 +10833,13 @@
       "seconds": 10,
       "lower_layer": "The choice stands on the case, receipt and Goal records of a real workspace store, which no unit double keeps."
     },
+    "product_host.an_answer_on_figures_says_what_it_never_holds": {
+      "description": "If the table of figures answered a word it never holds with silence, an agent would take the company to say nothing of it and leave for the web.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The statement is parsed by the reading process and the figures come from the store; a unit test may open neither."
+    },
     "product_host.an_asked_share_keeps_its_market_day_and_quote_unit": {
       "description": "An asked share is read through the latest completed session of its own market, a halt leaves a missing price, and the stored quote and answer preserve the source's unit.",
       "owner": "alphalattice.control.product_host",
@@ -11148,6 +11168,13 @@
       "layer": "integration",
       "lower_layer": "The six owners' own admissions must each ask the one rule, which no part of it alone shows.",
       "seconds": 5
+    },
+    "product_host.one_call_quotes_what_a_companys_filings_say": {
+      "description": "If a company's own number came without its period, its unit or its filing, or took a road of several calls, an agent would leave for the web, where none of it can be checked.",
+      "owner": "alphalattice.control.product_host",
+      "layer": "integration",
+      "seconds": 10,
+      "lower_layer": "The request, the person's setting and the SEC client meet only in the operation; which sentence is told is a unit's."
     },
     "product_host.one_day_asked_twice_is_one_update": {
       "description": "If the daily update and an agent asking for the same day were two updates, each such morning would end with a stopped update beside a finished day.",

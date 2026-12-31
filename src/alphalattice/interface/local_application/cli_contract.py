@@ -940,11 +940,15 @@ def _request_route_problem(request: Mapping[str, Any]) -> str | None:
     """Whether a request is accepted and names the object its command acts on."""
     if problem := request_problem(request):
         return problem
-    operation = str(request.get("operation"))
-    positional = command_table()["positional"].get(operation)
-    if isinstance(positional, str) and not request.get(positional):
-        return f"{positional} is not named"
-    return None
+    operation, table = str(request.get("operation")), command_table()
+    positional = table["positional"].get(operation)
+    if not isinstance(positional, str) or request.get(positional):
+        return None
+    # A command that takes one of several groups of fields may act on what another group names.
+    ways = table["alternatives"].get(operation, ())
+    if any(positional not in way and all(map(request.get, way)) for way in ways):
+        return None
+    return f"{positional} is not named"
 
 
 def _collection_item_refused(row: Mapping[str, Any]) -> bool:
@@ -2944,7 +2948,7 @@ def operation_schema(
     }
 
 
-GIVEN_AGAIN: Final = frozenset({"strategy_vary"})
+GIVEN_AGAIN: Final = frozenset({"filing_phrases", "filing_years", "strategy_vary"})
 """The lists whose option is given once for each of their parts, as it is written."""
 SAID_FIELDS: Final = frozenset({"file_kind"})
 """A stored judgment may hold a kind. The command takes the file's workspace-relative name."""

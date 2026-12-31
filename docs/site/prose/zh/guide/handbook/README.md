@@ -41,7 +41,6 @@ AlphaLattice 在本机计算股票研究，并记录其证据。研究报告记�
 
 ## 了解设计 {#design}
 
-- [架构](architecture.md)：各负责方及其边界。
 - [遥测约定](../../reference/telemetry.md)：span、事件和属性的名称。
 - [发布记录](release-notes.md)：功能和平台情况。
 - [参考索引](../../index.md)：生成的 API 文档。

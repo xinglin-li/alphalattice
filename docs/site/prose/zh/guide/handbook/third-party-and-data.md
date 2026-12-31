@@ -16,7 +16,7 @@ AlphaLattice 使用下列来源。自行添加的插件适用其数据提供方�
 | 维基百科 | 指数的当前成分股。再利用条目文本适用相应许可，通常适用 CC BY-SA 4.0。提供 GFDL 许可时，可按该许可证使用。按所用许可注明出处。[维基媒体使用条款](https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use) |
 | 美国证监会（SEC） | EDGAR 的公开公告、公告目录及申报数据。SEC 允许访问和再利用 EDGAR 公开申报材料及其制作的内容。自动访问须遵守公平访问规则。[再利用规则](https://www.sec.gov/about/webmaster-frequently-asked-questions)及[访问规则](https://www.sec.gov/search-filings/edgar-application-programming-interfaces) |
 | 美联储 | 用于核对 Yahoo 汇率的 H.10 数据。除另有注明，美联储理事会网站的公开资料可复制及分发。理事会请使用者注明来源。[美联储网站条款](https://www.federalreserve.gov/disclaimer.htm) |
-| 香港交易所 | 相关港股的每手股数及股票印花税标志。按香港交易所网站条款，程序化访问须取得明确书面许可。[香港交易所使用条款](https://www.hkex.com.hk/Global/Exchange/Terms-of-Use?sc_lang=zh-HK) |
+| 香港交易所 | 每手股数及股票印花税标志取自[证券名单](https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx)。请使用浏览器下载后提供。未提供工作簿时，名单仍可使用，按单股计算，并在结果中注明。 |
 | Hugging Face | 本地公告检索所用的两个模型包。分别适用 MIT 和 Apache-2.0 许可证。参见[模型资料](../../reference/data-source-details.md#local-retrieval-models)及[第三方声明](https://github.com/xinglin-li/alphalattice/blob/main/NOTICE)。 |
 
 <a id="network-and-installation"></a>

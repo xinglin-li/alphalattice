@@ -27,9 +27,12 @@ from alphalattice.control.product_host.composition.company_name_display import (
     written_name,
 )
 from alphalattice.control.product_host.composition.company_reports import (
+    NOT_A_FILER,
     NOT_OPEN,
     Company,
     bring_reports,
+    numbers,
+    registry_of,
 )
 from alphalattice.control.product_host.composition.plain_refusals import refused
 from alphalattice.control.product_host.maintenance.data_update import PROFILE
@@ -42,10 +45,12 @@ from alphalattice.control.workspace_runtime.network_access import NetworkAccess,
 from alphalattice.evidence.alternative_evidence.sources.admission import (
     files_of_a_question,
     files_permitted,
+    workspace_files_transport,
 )
+from alphalattice.evidence.alternative_evidence.sources.reported_figures import RULE
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.factor_view import Factors
-from alphalattice.foundation.data_layer.sql_read import symbols_named
+from alphalattice.foundation.data_layer.sql_read import symbols_named, words_named
 from alphalattice.foundation.feature_engine.catalog.layer import FeatureCatalogLayer
 from alphalattice.foundation.feature_engine.producers.reference_data import MarketReference
 from alphalattice.foundation.feature_engine.storage.value_store import FeatureValueStore
@@ -115,6 +120,10 @@ if TYPE_CHECKING:
 
 _OF_REPORTS: Final = re.compile(r"\b(?:figure|filing)\b", re.IGNORECASE)
 """The views that hold what companies have reported, as a statement names them."""
+FIGURES: Final = tuple(str(one) for one in RULE["figures"])
+"""The figures `figure` holds of every company, by the registered rule."""
+_PHRASES: Final = 3
+"""The most words of a statement offered to the search of a company's filings."""
 _LISTS: Final = "us-current-index-research"
 INDEX: Final = str(market(None).reference)
 """The fund a question's figures are set beside: that of the market a name asked by its symbol alone
@@ -132,7 +141,7 @@ AT_MOST: Final = 20
 _SYMBOL: Final = re.compile(r"[A-Z][A-Z0-9]{0,5}([.-][A-Z]{1,2})?")
 TOLD: Final = 20
 """How many of the companies asked about are told one by one."""
-_READS_ONLY: Final = "asked_names.session_reads_only"
+READS_ONLY: Final = "asked_names.session_reads_only"
 _PUBLIC: Final = (YFinanceMarketDataProvider,)
 """The sources shipped here that anybody reads unnamed, so that asking about a company is the yes
 to them. A plugin's own source, whatever it says of itself, is asked for."""
@@ -283,7 +292,12 @@ def _sent_for(
     if _companies_of(owed) > AT_MOST:
         return {"stopped": _TOO_MANY}
     body = _send_for(owed, operations, caller, prices_alone=not reports)
-    brought = {one["symbol"]: one.get("reports") or {} for one in body.get("companies", ())}
+    # Why a company's reports were not read; or, of one with no price, which has none here, why not.
+    brought = {
+        one["symbol"]: one.get("reports") or ({} if "first_day" in one else one)
+        for one in body.get("companies", ())
+        if "symbol" in one
+    }
     unread = {symbol: each["why"] for symbol, each in brought.items() if "why" in each}
     off = NOT_OPEN in unread.values() and not here.access().allowed
     if body.get("failure_code") != NOT_ALLOWED and not off:
@@ -360,7 +374,42 @@ def read_sql(
         found["notes"] = [str(said["detail"]), *found["notes"]]
     for symbol, why in (unread or {}).items():
         found["notes"] = [*found["notes"], f"{symbol}: {refusal_words(why)['detail']}"]
+    if said_apart := _said_in_its_filings(statement, unread or {}):
+        found["notes"] = [said_apart, *found["notes"]]
     return found | sent
+
+
+def _said_in_its_filings(statement: str, unread: Collection[str]) -> str | None:
+    """What an answer over `figure` says of a word asked that is none of its figures, or of a
+    company whose reports are not here: that the company's own filings say it, and the one call
+    that quotes them."""
+    words = words_named(statement, "figure")
+    lacking = [
+        " ".join(re.findall(r"[^\W_]+", word))
+        for word in words
+        if not any(_like(word).fullmatch(figure) for figure in FIGURES)
+    ]
+    asked = [" ".join(re.findall(r"[^\W_]+", word)) for word in words] if unread else lacking
+    told = [word for word in dict.fromkeys(asked) if len(word) > 2]
+    companies = [one for one in symbols_named(statement) if not unread or one in unread]
+    if not told or not companies:
+        return None
+    line = ["alphalattice", "evidence", "search", companies[0]]
+    line += [part for word in told[:_PHRASES] for part in ("--phrase", word)]
+    none = " or ".join(f"'{word}'" for word in lacking if word in told)
+    missing = f" None is called like {none}." if none else ""
+    return (
+        f"`figure` holds the same {len(FIGURES)} figures for every company: {', '.join(FIGURES)}."
+        f"{missing} What a company counts in its own way, such as bookings, members, stores or"
+        " employees, stands in the text of its filings, and one call finds and quotes it, with or"
+        f" without a price here: `{shlex.join(line)}`, in the words the filing would use."
+    )
+
+
+def _like(word: str) -> re.Pattern[str]:
+    """The names a word of a statement stands for, as `LIKE` reads its marks."""
+    marks = {"%": ".*", "_": "."}
+    return re.compile("".join(marks.get(one, re.escape(one)) for one in word), re.IGNORECASE)
 
 
 class _Found(NamedTuple):
@@ -504,6 +553,14 @@ def _renamed(symbols: Collection[str]) -> dict[str, _Now] | None:
     return now
 
 
+def _called(workspace: Path, registry: SecIssuerRegistrySnapshot | None) -> dict[str, str]:
+    """Each company's name by its symbol, as the SEC's file and the lists call it."""
+    filed = () if registry is None else registry.entries
+    return {
+        one.ticker.replace("-", "."): written_name(one.legal_name) for one in filed
+    } | company_names(workspace, registry)
+
+
 class _Asked:
     """The companies one question names, what stands here of each, and which are owed: those no
     list has a price of and whose prices end before the last settled session."""
@@ -556,11 +613,7 @@ class _Asked:
         """Each company's name by its symbol, as the SEC's file and the lists call it, read only
         where a name asked is no list's symbol."""
         if self._names is None:
-            registry = self.registry
-            filed = () if registry is None else registry.entries
-            self._names = {
-                one.ticker.replace("-", "."): written_name(one.legal_name) for one in filed
-            } | company_names(self.workspace, registry)
+            self._names = _called(self.workspace, self.registry)
         return self._names
 
     def source(self) -> HistoricalHydrationProvider | None:
@@ -579,25 +632,14 @@ class _Asked:
         """What decides now whether this question may use the network. It names its companies, so
         asking is the yes to them for this call alone (`NetworkAccess.for_a_question`); a script's
         run and the service's own work have the workspace's setting and nothing more."""
-        found = network_access(self.workspace, now=self.operations.goals.clock())
-        return found if self.by_a_script else found.for_a_question(lambda: self.declined)
-
-    @property
-    def declined(self) -> bool:
-        """Whether the person's last answer to a question about the network was a no, which stands
-        until they act on it again. A no to daily updates is not one: it leaves the asking free."""
-        standing = self.operations.goals.store.decisions.standing(
-            (PRICES_QUESTION, NETWORK_QUESTION)
-        )
-        last = next(iter(standing), None)
-        return last is not None and last.request.get("choice") == "decline"
+        return _question_access(self.operations, by_a_script=self.by_a_script)
 
     def admitted(self, caller: OperationCaller) -> HistoricalHydrationProvider | str:
         """The source that may be asked now, or why none may: the service's own run or a session
         that only reads asks, the source has no such history, or the network is off for it. The
         question's own yes is to a source that is shipped here and needs no key (`_PUBLIC`)."""
         if self.reads_only(caller):
-            return _READS_ONLY
+            return READS_ONLY
         if (source := self.source()) is None:
             return "asked_names.source_lacks_history"
         if fetches_locally(source):
@@ -607,6 +649,90 @@ class _Asked:
         if not access.allowed or (asked and not isinstance(source, _PUBLIC)):
             return NOT_ALLOWED
         return source
+
+
+def _question_access(operations: QuestionHost, *, by_a_script: bool) -> NetworkAccess:
+    """What decides now whether a question that names its companies may use the network."""
+    workspace = operations.workspace_session.workspace
+    found = network_access(workspace, now=operations.goals.clock())
+    return found if by_a_script else found.for_a_question(partial(_declined, operations))
+
+
+def _declined(operations: QuestionHost) -> bool:
+    """Whether the person's last answer to a question about the network was a no, which stands
+    until they act on it again. A no to daily updates is not one: it leaves the asking free."""
+    standing = operations.goals.store.decisions.standing((PRICES_QUESTION, NETWORK_QUESTION))
+    last = next(iter(standing), None)
+    return last is not None and last.request.get("choice") == "decline"
+
+
+class Filer(NamedTuple):
+    """The one company a question names, as the SEC's file of companies has it."""
+
+    symbol: str
+    cik: str
+    name: str | None
+
+
+class FilesOfAQuestion:
+    """The SEC's files of the one company a question names, its filings' text among them, read
+    under that question's own yes (`files_of_a_question`): for this answer alone, on a budget of
+    its own, and asked again before every request and before what was read is handed on. Nothing
+    is recorded as agreed to."""
+
+    def __init__(self, operations: QuestionHost, *, requests: int, size: int) -> None:
+        """Open the official client.
+
+        Raises:
+            ValueError: `alternative_evidence.network_disabled` where the person's setting, their
+                stop or their earlier no stands above the question.
+        """
+        self.operations, clock = operations, operations.goals.clock
+        self.workspace = operations.workspace_session.workspace
+        self._access = partial(_question_access, operations, by_a_script=runs.asks())
+        self.agreed = files_permitted(self.workspace, clock())
+        self._permitted = lambda: files_of_a_question(self.workspace, self._access())
+        self.transport = workspace_files_transport(
+            self.workspace,
+            clock=clock,
+            maximum_requests=requests,
+            maximum_bytes=size,
+            permitted=self._permitted,
+        )
+
+    def close(self) -> None:
+        """Close the client."""
+        self.transport.close()
+
+    def filer(self, asked: str) -> Filer | dict[str, Any]:
+        """The company `asked` is a name of, or the refusal that says why none is."""
+        review, now = self.operations.review, self.operations.goals.clock()
+        held = None if review is None else review.registry
+        registry = registry_of(self.workspace, held, self.transport, now)
+        names = cache(lambda: _called(self.workspace, registry))
+        found = _company(asked, (), names, partial(_renamed, [_symbol(asked)]))
+        if found.symbol is None:
+            assert found.code is not None
+            fits = ", ".join(f"{one['symbol']} ({one['name']})" for one in found.fits)
+            said = f"{refusal_words(found.code)['detail']} {fits}".strip()
+            return refused(found.code) | {"detail": said}
+        if (cik := numbers(registry).get(found.symbol)) is None:
+            return refused(NOT_A_FILER)
+        resolved_input("companies", [asked], [found.symbol])
+        return Filer(found.symbol, cik, names().get(found.symbol))
+
+    def use(self, filer: Filer, opened: int) -> dict[str, object]:
+        """`network_use` of the answer: whose yes it was read under, and what was read.
+
+        Raises:
+            ValueError: `alternative_evidence.network_disabled` where that yes no longer stands,
+                so that nothing read under it is handed on.
+        """
+        if not self._permitted():
+            raise ValueError("alternative_evidence.network_disabled")
+        used = self._access().use()
+        words = str(worded("asked_names.filings_read_now")).format(name=filer.symbol, count=opened)
+        return {**used, "under": used["under"] if self.agreed else "ASKED", "words": words}
 
 
 def reads_only(caller: OperationCaller) -> bool:
@@ -656,7 +782,7 @@ def fetch_prices(
     agreed = files_permitted(here.workspace, here.now)
     if here.reads_only(caller):
         if shares:  # their reports would be sent for, also where no price is owed
-            stopped = _READS_ONLY
+            stopped = READS_ONLY
             wanted = [*dict.fromkeys([*wanted, *(one.symbol for one in shares)])]
     elif (agreed or not _PRICES_ALONE.get()) and (shares or not here.markets):
         reports = bring_reports(

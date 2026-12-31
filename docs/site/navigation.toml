@@ -552,12 +552,6 @@ kind = "prose"
 legacy = {en = "where-a-change-goes.md"}
 
 [[pages]]
-path = "guide/handbook/architecture.md"
-group = "agents"
-kind = "prose"
-legacy = {en = "architecture.md"}
-
-[[pages]]
 path = "guide/handbook/design-principles.md"
 group = "agents"
 kind = "prose"

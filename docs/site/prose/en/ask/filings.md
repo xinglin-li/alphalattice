@@ -6,6 +6,24 @@ description: Search SEC filings across your whole list, and read each company's 
 # What do the filings say?
 
 ```text
+How many people does Microsoft employ, and how many of them outside the United States?
+```
+
+Ask one company for a number it counts in its own way, or a whole list for what its companies disclose.
+
+## One company's own number {#one-company}
+
+Your agent finds the filing, opens it and quotes the sentence, in one step:
+
+| Filing | What it says |
+| --- | --- |
+| Microsoft, 10-K for the year to June 30, 2024 | About 228,000 full-time employees: 126,000 in the United States and 102,000 elsewhere |
+
+Bookings, members, stores, deliveries, backlog, or a customer's share of sales work the same way. Each number comes with its period, its unit and a link to the filing. Name the years you want, up to five, and it reads those annual reports.
+
+## A whole list {#list}
+
+```text
 Which companies on my list say they depend on one customer?
 ```
 
@@ -46,7 +64,7 @@ On December 24, 2026, this search found 59 S&P 500 companies that had mentioned 
 - The SEC's search finds words, not meanings. If nothing comes back, ask again with other words.
 - A filing says what a company disclosed. It does not say what that means for the price. To find out, [test it as a signal](../research/signal.md).
 - A company that changed its SEC number is searched under the earlier one too. The list of such changes covers the 1,500 largest companies, so a smaller one may lack its earlier filings.
-- It needs the network and your agreement to read SEC filings.
+- A question about one company reads its filings for that answer alone, unless you turned the network or the reading of filings off. Searching a list needs your agreement to read SEC filings.
 
 ## Ask next {#next}
 

@@ -49,6 +49,9 @@ Latest released version: [0.3.3.1](#0331). Earlier measurements describe their o
 
 ## 0.3.4 (unreleased)
 
+<details>
+<summary>Commands removed in 0.3.4</summary>
+
 ### Removed
 
 - Removed `command:committee verdict`. Submit committee verdicts with committee submit.
@@ -60,7 +63,9 @@ Latest released version: [0.3.3.1](#0331). Earlier measurements describe their o
 - Removed `command:goal schema`. Read goal schemas and save a starter declaration with schema show goal.
 - Removed `command:operation list` and its help entry `command:operation`. Run schema show without a name for the complete operation map.
 - Removed `command:request`. Use the command named by the document or the registered MCP run tool.
-- Historical compatibility entry for 0.1.6. `refusal:native_bridge.child_not_a_specialist` was removed in 0.1.6. Usage is read independently of specialist-role verification; the separate verification fact remains.
+Historical compatibility entry for 0.1.6. `refusal:native_bridge.child_not_a_specialist` was removed in 0.1.6. Usage is read independently of specialist-role verification; the separate verification fact remains.
+
+</details>
 
 ## 0.3.3
 

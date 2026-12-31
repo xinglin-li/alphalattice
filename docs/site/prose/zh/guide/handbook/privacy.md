@@ -27,7 +27,7 @@ AlphaLattice 不向开发者发送任何内容。工作区、行情、研究记�
 <details>
 <summary>主机名称</summary>
 
-- 数据源。Yahoo Finance 使用 finance.yahoo.com、query1.finance.yahoo.com、query2.finance.yahoo.com、fc.yahoo.com、guce.yahoo.com 和 consent.yahoo.com。Market History 使用 getmarkethistory.com。维基百科使用 en.wikipedia.org。SEC EDGAR 使用 www.sec.gov、data.sec.gov 和 efts.sec.gov。香港交易所使用 www.hkex.com.hk。美联储 H.10 汇率使用 www.federalreserve.gov。
+- 数据源。Yahoo Finance 使用 finance.yahoo.com、query1.finance.yahoo.com、query2.finance.yahoo.com、fc.yahoo.com、guce.yahoo.com 和 consent.yahoo.com。Market History 使用 getmarkethistory.com。维基百科使用 en.wikipedia.org。SEC EDGAR 使用 www.sec.gov、data.sec.gov 和 efts.sec.gov。美联储 H.10 汇率使用 www.federalreserve.gov。
 - 程序文件。alphalattice.dev 提供安装程序。GitHub（github.com）和 PyPI（pypi.org）提供发行文件与软件包。系统尚未安装 uv 时，安装程序从 astral.sh 获取 uv，并提供 docs.astral.sh 上的帮助。
 - 模型文件。Hugging Face 使用 huggingface.co，并通过 hf.co 域名下的主机分发文件。
 
@@ -37,7 +37,11 @@ AlphaLattice 不向开发者发送任何内容。工作区、行情、研究记�
 
 公开数据请求可包含证券代码、公司名称、日期及搜索词。从 0.3.3.1 起，点名公司、基金或指数，即同意为本次回答获取相关公开数据。此前拒绝联网或已关闭联网的设置继续有效。一次提问涉及的公司中，如果有超过 20 家在本机没有行情，本次不会获取这些公司的行情。回答与活动记录会说明获取内容及依据。同意在本次回答结束时失效。
 
-行情来自 Yahoo Finance。该来源暂时无法提供数据时，仅向 Market History 发送美股证券代码以取得日收盘价。一般提问可读取 SEC 财务数据及公告目录。读取公告正文须另行取得同意。首次使用、每日更新、准备整份股票池、在首次使用之外下载模型、使用自有或需要密钥的数据源，以及导出或分享你的资料，均须先取得同意。参见[授权原文和试用规则](../../reference/telemetry-configuration.md#workspace-network-and-consent)。
+行情来自 Yahoo Finance。该来源暂时无法提供数据时，仅向 Market History 发送美股证券代码以取得日收盘价。
+
+点名公司的提问可读取该公司的 SEC 财务数据及公告目录，也可读取该公司最多五份公告的正文，用于引用原文；正文不会保存。其他读取公告的情形，例如审阅或检索整份名单，须另行取得同意。
+
+首次使用、每日更新、准备整份股票池、在首次使用之外下载模型、使用自有或需要密钥的数据源，以及导出或分享你的资料，均须先取得同意。参见[授权原文和试用规则](../../reference/telemetry-configuration.md#workspace-network-and-consent)。
 
 <a id="native-export-and-readings"></a>
 

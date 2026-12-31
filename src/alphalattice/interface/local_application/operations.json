@@ -5,6 +5,15 @@
   "ANALYZE_TABLE"
  ],
  "alternatives": {
+  "EVIDENCE_SEARCH": [
+   [
+    "companies",
+    "filing_phrases"
+   ],
+   [
+    "filing_question"
+   ]
+  ],
   "EXPERIMENT_DECLARATION_CONVERT": [
    [
     "experiment_yaml"
@@ -839,9 +848,11 @@
   "feature_preparation_hash": "The prepared Feature input whose controls a study reads, by its hash.",
   "feature_trial_id": "A feature trial, by the ID its request answered with.",
   "file_kind": "`model` for a model's file, in models/; without it, a strategy's, in strategies/.",
+  "filing_phrases": "The words the company's own filing would use for it, such as `gross booking value` or `full-time employees`; given again, any of them counts.",
   "filing_question": "The question asked of a list's filings, as in `{phrases: [labor shortage], companies: [DE, WMT], filed_from: 2026-10-01, filed_to: 2026-12-23}`: `companies` is a list of tickers or an index's name (SP500, NASDAQ100, DJIA), and `forms`, `first_since` and `press_releases` are optional.",
   "filing_quotes": "The filings to open or quote, as in `{0000320193-26-000026: null}`, by accession number: null opens one, and a sentence of it in place of null puts its company on the list.",
   "filing_search_id": "The filing search whose filings are opened or quoted.",
+  "filing_years": "The years whose annual reports are read, up to five; left out, its newest filings are.",
   "finding_handle": "A CRO finding, by its handle (FIND-...).",
   "first_day": "The span's first day, as YYYY-MM-DD.",
   "formation_session": "The session the scores are formed on, as YYYY-MM-DD.",
@@ -1678,11 +1689,12 @@
   },
   "EVIDENCE_SEARCH": {
    "allowed": [
-    "filing_question"
+    "companies",
+    "filing_phrases",
+    "filing_question",
+    "filing_years"
    ],
-   "required": [
-    "filing_question"
-   ]
+   "required": []
   },
   "EVIDENCE_SELECT": {
    "allowed": [
@@ -3186,9 +3198,11 @@
   "feature_preparation_hash": "preparation",
   "feature_trial_id": "trial",
   "file_kind": "file-kind",
+  "filing_phrases": "phrase",
   "filing_question": "file",
   "filing_quotes": "file",
   "filing_search_id": "search",
+  "filing_years": "year",
   "finding_handle": "finding",
   "first_day": "first-day",
   "formation_session": "session",
@@ -3810,6 +3824,7 @@
   "DATA_ISSUE_PREVIEW": "data_issue_case_token",
   "DATA_ISSUE_REOPEN": "data_issue_symbol",
   "DATA_TAKE": "experience_statement",
+  "EVIDENCE_SEARCH": "companies",
   "EXPERIMENT_CONTINUE": "task_id",
   "EXPERIMENT_CURATE": "task_id",
   "EXPERIMENT_CURATION": "task_id",
@@ -3943,7 +3958,7 @@
   "EVIDENCE_PREVIEW": "Previews a book's evidence preparation: scope, sources and prerequisites; no Task or acquisition.",
   "EVIDENCE_QUOTE": "Opens filings a search found, or places a company on its list by a sentence its filing holds letter for letter.",
   "EVIDENCE_REFRESH": "Requests an evidence refresh with admitted model authority.",
-  "EVIDENCE_SEARCH": "Asks the SEC's own full-text search which filings of a list of companies hold a phrase, and reads when each was accepted; opens the text of none.",
+  "EVIDENCE_SEARCH": "Quotes what one named company's own SEC filings say in the words given, each sentence or table row with its filing and link, in one call; or, by a question in a file, asks which filings of a list of companies hold a phrase, and opens none.",
   "EVIDENCE_SELECT": "Records which published analysis a book's review reads; refuses one that is not eligible.",
   "EXPERIENCE_ABOUT": "Corrects what a recorded lesson is about, so that later work on the same finds it: the list given takes the place of the one it has.",
   "EXPERIENCE_BRIEF": "Reads what to know before new work on a goal within a token budget at the chosen time, with current decisions and lessons ahead of saved reviews and the goal's own reviews ahead of reviews from goals of the same kind in the workspace.",
@@ -4502,6 +4517,16 @@
   "filing_search_id": [
    {
     "kind": "id"
+   }
+  ],
+  "filing_years": [
+   {
+    "items": [
+     {
+      "kind": "integer"
+     }
+    ],
+    "kind": "list"
    }
   ],
   "first_day": [
@@ -5520,6 +5545,8 @@
   "experiment_curation.expected_receipt_hash",
   "experiment_curation.limitations_acknowledged",
   "experiment_curation.limitations_acknowledged[]",
+  "filing_phrases[]",
+  "filing_years[]",
   "goal_declaration.budget",
   "goal_declaration.budget.maximum_model_calls",
   "goal_declaration.budget.maximum_numerical_calls",
@@ -5935,6 +5962,9 @@
   "file_kind": [
    "string"
   ],
+  "filing_phrases": [
+   "array"
+  ],
   "filing_question": [
    "object"
   ],
@@ -5943,6 +5973,9 @@
   ],
   "filing_search_id": [
    "string"
+  ],
+  "filing_years": [
+   "array"
   ],
   "finding_handle": [
    "string"

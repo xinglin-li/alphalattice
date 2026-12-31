@@ -424,8 +424,10 @@ GRAMMAR: Final[dict[str, Command]] = {
     "EVIDENCE_SEARCH": Command(
         "evidence",
         "search",
-        "Asks the SEC's own full-text search which filings of a list of companies hold a phrase, "
-        "and reads when each was accepted; opens the text of none.",
+        "Quotes what one named company's own SEC filings say in the words given, each sentence or "
+        "table row with its filing and link, in one call; or, by a question in a file, asks which "
+        "filings of a list of companies hold a phrase, and opens none.",
+        "companies",
     ),
     "EVIDENCE_QUOTE": Command(
         "evidence",
@@ -1537,7 +1539,9 @@ FLAGS: Final[dict[str, str]] = {
     "goal_hash": "revision",
     "goal_reference_id": "reference",
     "filing_quotes": "quotes",
+    "filing_phrases": "phrase",
     "filing_search_id": "search",
+    "filing_years": "year",
     "goal_id": "goal",
     "handoff_hash": "handoff",
     "history_cursor": "cursor",
@@ -2025,6 +2029,7 @@ ALTERNATIVES: Final[dict[str, tuple[tuple[str, ...], ...]]] = {
     # The plan reads one declaration, its YAML text or its object, and refuses both or none
     # (`research_experiment.one_document_required`).
     "REFLECTION_READ": (("goal_id",), ("road_id",), ("task_id",)),
+    "EVIDENCE_SEARCH": (("companies", "filing_phrases"), ("filing_question",)),
     "EXPERIMENT_PLAN": (("experiment_yaml",), ("experiment_document",)),
     "EXPERIMENT_DECLARATION_CONVERT": (("experiment_yaml",), ("experiment_document",)),
     # A delivery reports a study's book or a date's published positions.

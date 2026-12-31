@@ -56,14 +56,14 @@
       "en": "Hong Kong, Japan, UK and mainland China stocks",
       "zh": "港股、日股、英股与 A 股"
      },
-     "planned": "0.3.4"
+     "function": "ask-performance"
     },
     "other-assets": {
      "name": {
       "en": "Cryptocurrencies, futures and exchange rates",
       "zh": "加密货币、期货与汇率"
      },
-     "planned": "0.3.4"
+     "function": "ask-performance"
     }
    }
   },
@@ -120,14 +120,14 @@
       "en": "Prices for Hong Kong, Japan, the UK and mainland China",
       "zh": "港股、日股、英股与 A 股行情"
      },
-     "planned": "0.3.4"
+     "function": "ask-performance"
     },
     "other-asset-prices": {
      "name": {
       "en": "Prices of cryptocurrencies, futures and exchange rates",
       "zh": "加密货币、期货与汇率数据"
      },
-     "planned": "0.3.4"
+     "function": "ask-performance"
     },
     "macro": {
      "name": {
@@ -223,7 +223,7 @@
       "en": "Factor values",
       "zh": "因子值"
      },
-     "planned": "0.3.4"
+     "function": "ask-sql"
     },
     "indicators": {
      "name": {
@@ -419,7 +419,7 @@
       "en": "Hong Kong trading rules",
       "zh": "港股交易规则"
      },
-     "planned": "0.3.4"
+     "function": "research-strategy"
     }
    }
   },

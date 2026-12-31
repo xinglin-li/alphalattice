@@ -27,7 +27,7 @@ AlphaLattice sends nothing to a data source when the answer has current local da
 <details>
 <summary>Host names</summary>
 
-- Data sources. Yahoo Finance uses finance.yahoo.com, query1.finance.yahoo.com, query2.finance.yahoo.com, fc.yahoo.com, guce.yahoo.com and consent.yahoo.com. Market History uses getmarkethistory.com. Wikipedia uses en.wikipedia.org. SEC EDGAR uses www.sec.gov, data.sec.gov and efts.sec.gov. Hong Kong Exchanges and Clearing uses www.hkex.com.hk. Federal Reserve H.10 exchange rates use www.federalreserve.gov.
+- Data sources. Yahoo Finance uses finance.yahoo.com, query1.finance.yahoo.com, query2.finance.yahoo.com, fc.yahoo.com, guce.yahoo.com and consent.yahoo.com. Market History uses getmarkethistory.com. Wikipedia uses en.wikipedia.org. SEC EDGAR uses www.sec.gov, data.sec.gov and efts.sec.gov. Federal Reserve H.10 exchange rates use www.federalreserve.gov.
 - Program files. alphalattice.dev serves the installer. GitHub (github.com) and PyPI (pypi.org) serve the release and packages. The installer uses astral.sh to fetch uv when it is absent and points to docs.astral.sh for help.
 - Model files. Hugging Face uses huggingface.co and file delivery under hf.co.
 
@@ -37,7 +37,11 @@ A plugin you add uses the sources you authorize for it. Turning the workspace ne
 
 Public-data requests include symbols, company names, dates and search terms. Since 0.3.3.1, naming a company, fund or index permits AlphaLattice to fetch its public data for that answer. A prior refusal or a network setting you turned off still applies. If more than 20 named companies lack local prices, none are fetched. The answer and activity record show what was fetched and why. The permission expires with the answer.
 
-Prices come from Yahoo Finance. During a Yahoo outage, only a US share's symbol is sent to Market History to obtain the daily close. An ordinary question can fetch SEC figures and filing lists. Reading the full filings requires separate consent. AlphaLattice also asks before first use and daily updates, preparing a whole list, downloading a model outside first use, using your own or keyed sources, and exporting or sharing your material. See the [exact consent and trial rules](verification/telemetry-configuration.md#workspace-network-and-consent).
+Prices come from Yahoo Finance. During a Yahoo outage, only a US share's symbol is sent to Market History to obtain the daily close.
+
+A question that names a company can fetch its SEC figures and filing list, and read the text of up to five of its filings to quote what they say. That text is not kept. Any other reading of filings, such as a review or a search across a list, requires separate consent.
+
+AlphaLattice also asks before first use and daily updates, preparing a whole list, downloading a model outside first use, using your own or keyed sources, and exporting or sharing your material. See the [exact consent and trial rules](verification/telemetry-configuration.md#workspace-network-and-consent).
 
 <a id="native-export-and-readings"></a>
 

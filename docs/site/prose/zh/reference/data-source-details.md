@@ -15,7 +15,7 @@ AlphaLattice 采用 Apache-2.0 许可证。软件、模型和数据各自保留�
 - 安装时的 `--network` 同意与工作区的授权彼此独立，上述覆盖设置仍会使下载保持离线。
 - 本地导入只接受已持有且固定版本的文件。
 
-每个对外请求都有超时时间，并有针对各数据源的 HTTPS 主机清单。请求经过重定向时，连接前会先检查新的目的地。该清单涵盖 Yahoo Finance、Market History、维基百科、SEC EDGAR、香港交易所、美联储 H.10 汇率及 Hugging Face 的文件分发主机。对外网络关闭时，产品的本地服务（Host）仍可访问。
+每个对外请求都有超时时间，并有针对各数据源的 HTTPS 主机清单。请求经过重定向时，连接前会先检查新的目的地。该清单涵盖 Yahoo Finance、Market History、维基百科、SEC EDGAR、美联储 H.10 汇率及 Hugging Face 的文件分发主机。对外网络关闭时，产品的本地服务（Host）仍可访问。
 
 ## 本地检索模型 {#local-retrieval-models}
 
@@ -74,7 +74,7 @@ Yahoo Finance 暂时无法回答美股价格问题时，Host 会向 `getmarkethi
 已准入的实时证据使用 `httpx` 读取以下地址：`https://www.sec.gov/files/company_tickers.json`，`https://data.sec.gov/submissions/CIK<10-digit-CIK>.json`，以及 `https://www.sec.gov/Archives/edgar/data/` 下选定的正文。
 
 - 之后的每次审阅先按公司编号和日期查询 SEC 自己的全文检索，确认哪些公司在上次读取公告列表后提交过公告，并只读取这些公司的列表。
-- 公告检索（`evidence search`）读取同一全文检索 `https://efts.sec.gov/LATEST/search-index`。地址中含有你问题的短语、日期和公司编号，并读取每份找到的公告的标题部分。`evidence quote` 最多读取其中 25 份。
+- 公告检索（`evidence search`）读取同一全文检索 `https://efts.sec.gov/LATEST/search-index`。地址中含有你问题的短语、日期和公司编号，并读取每份找到的公告的标题部分。`evidence quote` 最多读取其中 25 份。点名一家公司时，同一命令读取该公司最多三份公告的正文；点明年份时，读取这些年份的年报，最多五份。此时不读取标题部分。
 - 明确的 XBRL 请求使用 `https://data.sec.gov/api/xbrl/companyfacts/CIK<10-digit-CIK>.json`。
 
 公司改设新的母公司或迁册后，会以新编号申报，更早的年份仍留在旧编号下。安装包附有[这类变更的清单](https://github.com/xinglin-li/alphalattice/blob/main/src/alphalattice/evidence/alternative_evidence/sources/issuer-successions.json)，逐条列明日期和 SEC 公告。公司的财务数据、报告和公告检索都按清单衔接：埃克森美孚 2026 年 7 月以前的年份仍归它自己。清单取自 SEC 代码表中最大的 1,500 家公司，未收录的变更会使该公司缺少更早的年份。每日公告审阅会读取公司在 30 天窗口内用过的每个编号。
@@ -83,7 +83,7 @@ Yahoo Finance 暂时无法回答美股价格问题时，Host 会向 `getmarkethi
 
 向 SEC 的请求每秒最多发起五次，两次发起之间至少间隔 0.2 秒；该限速按每个主机计算，同一进程中的所有客户端共用。另外适用响应与尝试次数的上限、对 429 及服务器错误的延迟重试，以及允许路径的检查。
 
-实时准入需要数据源的同意和工作区的网络授权。点名问到公司披露的内容时，只读取 SEC 的公告目录和财务数据文件，不读取公告正文。否则，Evidence 离线使用其已记录的包。复用的公告无需重新获取。一次审查采用在读取截止日之前已被 SEC 接受的公告。AlphaLattice 不向用户提供的官方文件授予任何许可。
+实时准入需要数据源的同意和工作区的网络授权。点名问到公司披露的内容时，读取 SEC 的公告目录和财务数据文件；问到公告中怎么说时，还会读取所引用的少数几份公告的正文，仅用于本次回答。否则，Evidence 离线使用其已记录的包。复用的公告无需重新获取。一次审查采用在读取截止日之前已被 SEC 接受的公告。AlphaLattice 不向用户提供的官方文件授予任何许可。
 
 ## 费用与范围 {#cost-and-scope}
 
@@ -95,4 +95,4 @@ Yahoo Finance 暂时无法回答美股价格问题时，Host 会向 `getmarkethi
 
 ## 香港交易所上市资料 {#hong-kong-exchanges-and-clearing}
 
-本产品读取上市资料工作簿中的相关港股每手股数及印花税标志，请求发送至 www.hkex.com.hk，无需密钥。[香港交易所网站条款](https://www.hkex.com.hk/Global/Exchange/Terms-of-Use?sc_lang=zh-HK)要求程序化访问事先取得明确书面许可。
+本产品从您提供的工作簿读取港股每手股数及股票印花税标志。请在浏览器中打开[证券名单](https://www.hkex.com.hk/eng/services/trading/securities/securitieslists/ListOfSecurities.xlsx)，将下载的工作簿保存为工作区内的 `data/ListOfSecurities.xlsx`。本产品仅在本机读取该文件，不访问交易所网站。未提供工作簿时，名单仍可使用。此时按单股计算并计收股票印花税，结果将注明采用的规则。

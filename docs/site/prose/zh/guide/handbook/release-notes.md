@@ -2,6 +2,23 @@
 
 这里列出最近几个版本的主要变化。全部版本的记录见[英文发布记录](https://github.com/xinglin-li/alphalattice/blob/main/docs/public-source/release-notes.md)。
 
+## 0.3.4 {#034}
+
+<details>
+<summary>0.3.4 移除的命令</summary>
+
+- **committee verdict**：改用 `committee submit` 提交投委会结论。
+- **model judge**：改用 `strategy judge`，并指定模型文件。
+- **evidence refresh**：改用 `bundle prepare` 准备分析员所需的最新资料。
+- **review request**：改用 `bundle prepare` 准备风控复核资料。
+- **storage pin**：改用 `storage show` 查看保留内容。研究输入由其关联记录保留。
+- **storage rebuild**：改用 `storage show` 查看存储状态。
+- **goal schema**：改用 `schema show goal` 查看格式及生成示例。
+- **operation list** 及其帮助入口 **operation**：改用 `schema show` 查看全部操作。
+- **request**：改用文档指明的命令，或已配置的 MCP `run` 工具。
+
+</details>
+
 ## 0.3.3.1 {#0331}
 
 安装后打开一个空文件夹，直接询问一只股票的近期表现，即可获得附有数据的回答。

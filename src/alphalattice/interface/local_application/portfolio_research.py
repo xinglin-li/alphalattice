@@ -439,9 +439,12 @@ class PortfolioResearchOperationRequest(ToolInputs):
     documents_page: int | None = None
     """The page of the workspace's retained documents (`EVIDENCE_DOCUMENTS`), from 1."""
     filing_question: dict[str, Any] | None = None
+    filing_phrases: tuple[str, ...] | None = None
+    filing_years: tuple[int, ...] | None = None
     filing_search_id: UUID | None = None
     filing_quotes: dict[str, str | None] | None = None
-    """What a list's filings are asked (`EVIDENCE_SEARCH`), and the sentences that answer it
+    """What a list's filings are asked (`EVIDENCE_SEARCH`), the words looked for in the filings of
+    the one company in `companies` and the years of its reports, and the sentences that answer it
     (`EVIDENCE_QUOTE`)."""
     citation_entity_id: str | None = None
     citation_unit_id: str | None = None

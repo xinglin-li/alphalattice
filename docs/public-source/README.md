@@ -35,7 +35,6 @@ how to ask for it and how far it goes.
 | [Telemetry conventions](verification/telemetry.md) | Span, event, and attribute names |
 | [Third-party data](third-party-and-data.md) | Models, sources, terms |
 | [Temporal statements](temporal-statements.md) | Dates, membership, Sector, prices |
-| [Architecture](architecture.md) | Owners and boundaries |
 | [Release notes](release-notes.md) | Capabilities and platform context |
 
 For generated API documentation, use the [reference index](../index.md).

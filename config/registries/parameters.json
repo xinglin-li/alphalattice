@@ -150,6 +150,36 @@
 "count": 1,
 "description": "Rounds of asking again without the companies already answered; those left are named as not settled."
 },
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::OPENED_OF_ONE::3": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Filings opened for a question of one company that names no years: the newest of each form."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::_ABOVE::4": {
+"class": "METHOD",
+"count": 1,
+"description": "Lines over a table looked at for its unit; a page's foot of two lines may stand between."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::_HEADS::5": {
+"class": "METHOD",
+"count": 1,
+"description": "Rows of a table's heads told with a row; a period, its years, a unit and the columns' names are four."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::_LONG_CELL::200": {
+"class": "METHOD",
+"count": 1,
+"description": "Letters above which a table's cell is text the table only lays out, and a line no list's point or heading."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::_LONG_SENTENCE::600": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Letters above which a sentence is cut around the words asked; what is left out is marked."
+},
+"src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::_UNDER::8": {
+"class": "EXECUTION",
+"count": 1,
+"description": "Rows told under a row that only names them, such as a figure by region."
+},
 "src/alphalattice/evidence/alternative_evidence/sources/filing_search.py::PAGE::100": {
 "class": "METHOD",
 "count": 1,

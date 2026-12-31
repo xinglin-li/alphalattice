@@ -566,6 +566,12 @@ def _columns_read(tree: dict[str, Any]) -> set[str] | None:
 def symbols_named(statement: str) -> tuple[str, ...]:
     """The symbols one SELECT over the market compares with, from its words alone; none of one
     that names no symbol there or that will be refused."""
+    return words_named(statement, "symbol")
+
+
+def words_named(statement: str, column: str) -> tuple[str, ...]:
+    """The texts one SELECT over the market compares a column with, from its words alone: by `=`
+    or `IN`, and of any column but `symbol` by `LIKE` too, its marks kept."""
     import duckdb  # lazy: a question's own parse
 
     with storage.memory() as con:
@@ -577,25 +583,36 @@ def symbols_named(statement: str) -> tuple[str, ...]:
     if SURFACE["market"].keys().isdisjoint(named):
         return ()
     return tuple(
-        dict.fromkeys(value for node, _ in _scoped(tree, frozenset()) for value in _compared(node))
+        dict.fromkeys(
+            value for node, _ in _scoped(tree, frozenset()) for value in _compared(node, column)
+        )
     )
 
 
-def _compared(node: Mapping[str, Any]) -> Iterator[str]:
-    """The texts a node of the parse tree compares a `symbol` with, by `=` or `IN`."""
+def _compared(node: Mapping[str, Any], column: str = "symbol") -> Iterator[str]:
+    """The texts a node of the parse tree compares a column with, by `=` or `IN`, and of any but
+    `symbol` by `LIKE`, also through `lower(...)`."""
     if node["type"] == "COMPARE_EQUAL":
         sides = [node.get("left"), node.get("right")]
     elif node["type"] == "COMPARE_IN":
         sides = list(node.get("children") or ())
+    elif column != "symbol" and node.get("function_name") in {"~~", "~~*"}:
+        sides = _given_to(node)
+        sides = [*sides, *(inner for one in sides for inner in _given_to(one))]
     else:
         return
     columns = [one.get("column_names", [""])[-1].lower() for one in sides if one]
-    if "symbol" not in columns:
+    if column not in columns:
         return
     for one in sides:
         literal = (one or {}).get("literal") or {}
         if literal.get("kind") == "STRING":
             yield literal["text"]
+
+
+def _given_to(node: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """What a function of the parse tree is given."""
+    return [one["expression"] for one in node.get("arguments") or ()]
 
 
 def _has_market(con: Any) -> bool:

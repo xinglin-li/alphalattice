@@ -6,18 +6,18 @@
  "asks": {
   "en": [
    "How much did Nvidia earn last quarter?",
-   "What was Costco's revenue last year?",
-   "When did Apple last pay a dividend, and how much?"
+   "When did Apple last pay a dividend, and how much?",
+   "How many employees does Apple have?"
   ],
   "zh": [
    "英伟达上个季度赚了多少钱？",
-   "好市多去年的营收是多少？",
-   "苹果上一次分红是什么时候，分了多少？"
+   "苹果上一次分红是什么时候，分了多少？",
+   "苹果现在有多少员工？"
   ]
  },
  "gives": {
-  "en": "The figure, the period it covers and where it comes from.",
-  "zh": "数值、对应的报告期和来源。"
+  "en": "The figure, the period it covers and where it comes from; or the sentence of the company's own filing that states it.",
+  "zh": "数值、对应的报告期和来源；或公司公告中写明该数值的原文。"
  },
  "steps": {
   "a": {
@@ -52,6 +52,29 @@
    "gate": true,
    "commands": [
     "data ask"
+   ]
+  },
+  "f": {
+   "kind": "get",
+   "says": {
+    "en": "Quote the company's own filings",
+    "zh": "引用公司自己的公告原文"
+   },
+   "option": "us-filing-texts",
+   "commands": [
+    "evidence search"
+   ]
+  },
+  "h": {
+   "kind": "get",
+   "says": {
+    "en": "Do they say it?",
+    "zh": "公告是否写明"
+   },
+   "option": "us-filing-texts",
+   "gate": true,
+   "commands": [
+    "evidence search"
    ]
   },
   "c": {
@@ -96,6 +119,26 @@
   },
   {
    "from": "g",
+   "to": "f",
+   "when": {
+    "en": "No",
+    "zh": "否"
+   }
+  },
+  {
+   "from": "f",
+   "to": "h"
+  },
+  {
+   "from": "h",
+   "to": "c",
+   "when": {
+    "en": "Yes",
+    "zh": "是"
+   }
+  },
+  {
+   "from": "h",
    "to": "x",
    "when": {
     "en": "No",

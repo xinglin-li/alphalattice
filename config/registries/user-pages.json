@@ -11,7 +11,9 @@
   "docs/site/prose/zh/guide/handbook/release-notes.md",
   "docs/site/prose/zh/guide/handbook/plugins.md",
   "docs/site/prose/zh/guide/handbook/design-principles.md",
-  "docs/site/prose/zh/guide/handbook/where-a-change-goes.md"
+  "docs/site/prose/zh/guide/handbook/where-a-change-goes.md",
+  "docs/public-source/architecture.md",
+  "docs/public-source/architecture.zh-CN.md"
  ],
  "words": {
   "en": {
@@ -53,16 +55,6 @@
    "code": {
     "curl.exe -fL --retry 5 --retry-all-errors -O htt #aca9fd2b": 1,
     "uvx --offline --isolated --managed-python --pyth #01d45a95": 1
-   }
-  },
-  "docs/public-source/agents.md": {
-   "name": {
-    "serve_workspace": 1
-   }
-  },
-  "docs/public-source/architecture.md": {
-   "inside": {
-    "admission": 1
    }
   },
   "docs/public-source/commands.md": {
@@ -144,11 +136,6 @@
     "Does buying the 20 stocks that rose most over th #006ebce6": 1
    }
   },
-  "docs/site/prose/zh/guide/handbook/agents.md": {
-   "name": {
-    "serve_workspace": 1
-   }
-  },
   "docs/site/prose/zh/guide/handbook/commands.md": {
    "code": {
     "\"market.price.columns.close\": \"The last price of #8bee35bf": 1,
@@ -184,7 +171,7 @@
   "data take": "experience_statement first_day last_day table_fields table_format table_list table_names",
   "direction keep": "direction_said!",
   "evidence quote": "filing_quotes filing_search_id!",
-  "evidence search": "filing_question",
+  "evidence search": "companies filing_phrases filing_question filing_years",
   "experience recall": "experience_known_at experience_limit experience_query! experience_workspace",
   "experience record": "review_note review_subject! review_verdict!",
   "feature plan": "feature_document recovery_task_hash recovery_task_id",

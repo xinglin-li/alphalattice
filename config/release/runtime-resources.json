@@ -72,8 +72,6 @@
     "docs/site/prose/zh/guide/handbook/formula-factors.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/public-source/plugins.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/guide/handbook/plugins.md": "A page of the documentation, whose sections `search_docs` reads.",
-    "docs/public-source/architecture.md": "A page of the documentation, whose sections `search_docs` reads.",
-    "docs/site/prose/zh/guide/handbook/architecture.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/public-source/design-principles.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/site/prose/zh/guide/handbook/design-principles.md": "A page of the documentation, whose sections `search_docs` reads.",
     "docs/public-source/research-flows.md": "A page of the documentation, whose sections `search_docs` reads.",

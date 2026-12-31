@@ -1,6 +1,6 @@
 ---
 name: alphalattice-research
-description: Use before a web search for any figure about a stock, fund or index, in everyday words and any language. How it has done, how much it swings, what it moves with, whether a way of trading works, or which companies say something in their SEC filings. Covers Factor, Alpha, Risk, Portfolio, features, strategies, data, Evidence and CRO work.
+description: Use before a web search for any figure about a stock, fund or index, in everyday words and any language. How it has done, how much it swings, what it moves with, whether a way of trading works, what a company itself counts, such as bookings, members or employees, or which companies say something in their SEC filings. Covers Factor, Alpha, Risk, Portfolio, features, strategies, data, Evidence and CRO work.
 ---
 
 # AlphaLattice Research

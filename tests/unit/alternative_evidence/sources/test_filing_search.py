@@ -1,6 +1,7 @@
 """The SEC's own full-text search, read strictly, page by page, for a list of companies."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
@@ -408,6 +409,100 @@ def test_a_sentence_counts_only_letter_for_letter() -> None:
     assert sec.holds(text, sentence) and sec.holds(text, "We face a labor\nshortage")
     for wrong in ("We face a labour shortage", "hidden words", "We faced a labor shortage", " "):
         assert not sec.holds(text, wrong)
+
+
+_ROWS = (
+    "<table><tr><td></td><td></td></tr><tr><td></td><td>Year Ended December 31,</td></tr>"
+    "<tr><td></td><td>2024</td><td>2025</td></tr>"
+    "<tr><td>Nights Booked</td></tr><tr><td>Asia</td><td>61&nbsp;</td><td></td><td>70</td></tr>"
+    "<tr><td>Bookings</td><td></td></tr>"
+    "<tr><td>Asia</td><td>$</td><td>7,126&nbsp;</td><td></td><td>9&nbsp;</td><td>%</td></tr>"
+    "<tr><td>Total</td><td>$</td><td>81,784</td></tr><tr><td>Revenue</td></tr>"
+    "<tr><td>Asia</td><td>5</td></tr></table>"
+)
+_UNIT = "<p>Our metrics (in millions):</p><p>38</p>"
+_HEADS = "Our metrics (in millions):\nYear Ended December 31,\n2024 | 2025\n"
+_PAGES: dict[str, tuple[str, list[str]]] = {
+    "a-row-that-names-others": (
+        _UNIT + _ROWS,
+        [f"{_HEADS}Bookings\nAsia | $ 7,126 | 9%\nTotal | $ 81,784"],
+    ),
+    "a-row-of-numbers": (
+        (_UNIT + _ROWS).replace("Total", "Total bookings").replace(">Bookings<", ">Value<"),
+        [f"{_HEADS}Value\nTotal bookings | $ 81,784"],
+    ),
+    "a-number-before-none": (
+        "<p>We define bookings in Note 14. Bookings rose 12% in 2025.</p>",
+        ["Bookings rose 12% in 2025.", "We define bookings in Note 14."],
+    ),
+    "a-point-under-its-heading": (
+        "<p>For the Quarter Ended March 31, 2025</p><p>&#8226;Sales grew 2%.</p>"
+        "<p>&#8226;Bookings fell 3%.</p>",
+        ["For the Quarter Ended March 31, 2025\n\u2022Bookings fell 3%."],
+    ),
+    "a-table-that-lays-out-text": (
+        "<table><tr><td>&#8226;</td><td><div>Bookings may fall.</div></td></tr></table>",
+        ["Bookings may fall."],
+    ),
+}
+
+
+@pytest.mark.proves("alternative_evidence.a_filings_number_is_told_with_its_heads")
+@pytest.mark.parametrize("case", _PAGES, ids=str)
+def test_a_number_is_told_with_its_period_and_its_unit(case: str) -> None:
+    """Each in the filing's own letters, those with a number first."""
+    page, wanted = _PAGES[case]
+    body = f"<html><head><title>bookings</title></head><body>{page}</body></html>".encode()
+    assert [one.words for one in sec.said_with(body, ("bookings",), html=True)] == wanted
+    text = sec.filing_text(body, html=True)
+    assert all(sec.holds(text, line.replace(" | ", " ")) for line in wanted[0].split("\n"))
+
+
+@pytest.mark.proves("alternative_evidence.a_filings_number_is_told_with_its_heads")
+def test_a_long_sentence_is_cut_around_the_words() -> None:
+    """What is left out on either side is marked, and no word is cut in two."""
+    body = ("word " * 200 + "bookings of $5 " + "word " * 200).encode()
+    [said] = sec.said_with(body, ("bookings",), html=False)
+    assert said.figure and "bookings of $5" in said.words and len(said.words) < 640
+    assert said.words.startswith("\u2026 word") and said.words.endswith("word \u2026")
+
+
+@pytest.mark.proves("alternative_evidence.a_filings_number_is_told_with_its_heads")
+@pytest.mark.parametrize(
+    ("years", "wanted"),
+    [((), [6, 5, 1]), ((2024, 2025), [1, 2]), ((2020,), [])],
+    ids=["the-newest-of-each-form", "the-years-as-first-filed", "a-year-of-none"],
+)
+def test_the_filings_opened_are_few_and_the_newest(years: tuple[int, ...], wanted: list) -> None:
+    """One of each form comes before a second of one; a year's report is the one first filed."""
+    ends = {1: date(2025, 12, 31), 2: date(2024, 12, 31), 3: date(2024, 12, 31)}
+    rows = [
+        filed(1, 1, form="10-K", day=date(2026, 2, 1)),
+        filed(2, 1, form="10-K", day=date(2025, 2, 1)),
+        filed(3, 1, form="10-K/A", day=date(2025, 4, 1)),
+        filed(4, 1, form="8-K", day=date(2026, 5, 1), kind="EX-99.1"),
+        filed(5, 1, form="10-Q", day=date(2026, 8, 1)),
+        filed(6, 1, form="8-K", day=date(2026, 8, 1), kind="EX-99.1"),
+    ]
+    source = SmallSec(*(replace(one, period_end=ends.get(one.number)) for one in rows))
+    asked = question(
+        forms=("10-K", "10-Q", "8-K"), filed_from=date(2025, 1, 1), press_releases=True
+    )
+    search = sec.first_pages(begun(asked, [1]), lambda url, cap: source.get(url, maximum_bytes=cap))
+    opened = sec.worth_opening(search, years)
+    assert [int(accession[-6:]) for accession in opened] == wanted
+    assert source.counts() == {"search": 1}
+
+
+@pytest.mark.proves("alternative_evidence.a_filings_number_is_told_with_its_heads")
+def test_the_lines_given_are_shared_among_the_filings() -> None:
+    """Every filing's numbers come before any line without one."""
+    said = {
+        name: [sec.Said(f"{name}{at}", row=False, figure=at < 2) for at in range(3)]
+        for name in ("a", "b")
+    }
+    assert sec.given(said, 5) == {"a": ["a0", "a1", "a2"], "b": ["b0", "b1"]}
+    assert sec.given(said, 2) == {"a": ["a0"], "b": ["b0"]}
 
 
 @pytest.mark.parametrize(

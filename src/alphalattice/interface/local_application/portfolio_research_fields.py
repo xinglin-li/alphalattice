@@ -705,7 +705,11 @@ requirements = {
     ),
     # The workspace's retained documents, every issuer's, a page at a time (A6).
     "EVIDENCE_DOCUMENTS": (frozenset(), frozenset({"documents_page"})),
-    "EVIDENCE_SEARCH": (frozenset({"filing_question"}),) * 2,
+    # One company's own filings, or the question of a list (`ALTERNATIVES`).
+    "EVIDENCE_SEARCH": (
+        frozenset(),
+        frozenset({"companies", "filing_phrases", "filing_years", "filing_question"}),
+    ),
     "EVIDENCE_QUOTE": (frozenset({"filing_search_id", "filing_quotes"}),) * 2,
     # A packet is one preparation's, or one unit's of a coverage run;
     # the unit rides with the Task id, and the answer names it back.

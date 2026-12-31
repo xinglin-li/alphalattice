@@ -108,7 +108,10 @@ countries, the exchange rate between their currencies.
 When Yahoo fails for the moment, the daily closes of a US share may come from Market History
 (`getmarkethistory.com`), which needs no key either. Only the symbol is sent, and the answer names the source.
 
-The text of a filing is not read. A review reads it, and asks you before.
+Ask for something a company states only in its own words, such as its bookings, its members or its employees, and
+AlphaLattice asks the SEC's search which of that company's filings say it, reads the text of up to three of them, or
+of the annual reports of up to five years you name, and quotes the sentences. The text is not kept. A review, or a
+search across a list of companies, reads filings too, and asks you before.
 
 If a question names more than twenty companies whose prices are not on your computer, AlphaLattice reads none of
 them and says so.

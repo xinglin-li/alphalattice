@@ -249,8 +249,10 @@ class HttpxSecOfficialTransport:
         maximum_total_attempts: int | None = None,
         maximum_total_response_bytes: int | None = None,
         ledger: SecCampaignLedger | None = None,
+        admitted: Callable[[], bool] | None = None,
     ) -> None:
-        """Configure the official client, rate limit, and campaign budgets."""
+        """Configure the official client, rate limit, and campaign budgets. `admitted` says
+        whether its owner's yes still holds; it is read as each request leaves, a retry's too."""
         if "@" not in user_agent:
             raise ValueError("alternative_evidence.sec_user_agent_invalid")
         if ledger is not None:
@@ -294,6 +296,7 @@ class HttpxSecOfficialTransport:
             headers={"User-Agent": self._user_agent, "Accept-Encoding": "gzip"},
             transport=transport,
             per_second=requests_per_second,
+            admitted=admitted,
             # A supplied transport reaches no host, so it takes no turn from one that does.
             pace=PACE if transport is None else Pace(monotonic),
             sleep=sleeper,

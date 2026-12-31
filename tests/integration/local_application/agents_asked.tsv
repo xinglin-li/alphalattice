@@ -178,3 +178,16 @@ kept	strategy new	strategy new a strategy file from a template, to edit
 kept	preparation confirm,decision answer	ask the person's confirmation for workspace preparation: the question code and words to relay
 kept	network set,decision answer	how do I relay the person's yes answer to the network question offered with a question id
 kept	decision answer	alphalattice decision answer fields and example
+own	evidence search	How many employees does Apple have?
+own	evidence search	What were Uber's gross bookings last quarter?
+own	evidence search	How many warehouses does Costco run?
+own	evidence search	How big is Lockheed Martin's backlog?
+own	evidence search	How many cars did Tesla deliver last quarter?
+own	evidence search	How many active accounts does PayPal have?
+own	evidence search	What was Chipotle's comparable restaurant sales growth last quarter?
+own	evidence search	How many rooms are in Marriott's development pipeline?
+own	evidence search	What share of Micron's revenue comes from its largest customer?
+own	evidence search	How many paid members does Costco have, in its own words?
+own	evidence search	苹果现在有多少员工？
+own	evidence search	优步上个季度的总预订额是多少？
+own	evidence search	洛克希德马丁的积压订单有多大？

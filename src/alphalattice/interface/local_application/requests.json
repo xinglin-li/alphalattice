@@ -1553,42 +1553,41 @@
   },
   "evidence search": {
    "line": {
-    "en": "Finds which companies' SEC filings use a phrase, and when the SEC accepted each.",
-    "zh": "查找哪些公司的 SEC 公告用到某个说法，以及 SEC 受理的时间。"
+    "en": "Quotes what a company's own SEC filings say, such as bookings, members or employees; or finds which companies of a list use a phrase.",
+    "zh": "引用一家公司 SEC 公告的原文，例如预订额、会员数或员工人数；也可查找名单中哪些公司用到某个说法。"
    },
    "en": [
-    "Which companies mention a labour shortage in their filings?",
-    "Which of these companies say this for the first time?",
-    "Search the SEC filings for this phrase across my list."
+    "How many stores, users or employees does this company have?",
+    "What were the company's bookings, orders or deliveries last quarter?",
+    "Which of these companies say this for the first time?"
    ],
    "zh": [
-    "哪些公司在财报里提到缺人？",
-    "这几家里，谁是第一次在财报里这么说？",
-    "在名单上的公司财报里搜这句话。"
+    "这家公司有多少门店、用户或员工？",
+    "这家公司上个季度交付了多少，积压订单有多大，最大客户占收入多少？",
+    "哪些公司在财报里提到缺人？"
    ],
    "tasks": [
+    "how many stores, clubs, hotels, rooms, warehouses, users, accounts, subscribers or employees a company has or added",
+    "how many cars, planes, homes or units a company produced, delivered or sold in a quarter or a year",
+    "how large a company's bookings, orders, backlog, pipeline, churn, retention rate or same-store sales are",
+    "what part of a company's sales comes from one customer, channel, product or country",
+    "quote the sentence of a company's report or press release that states a number",
     "search the text of many companies' 10-K, 10-Q and 8-K filings for a phrase",
     "which companies say something in their filings"
    ],
    "example": {
     "fields": {
-     "filing_question": {
-      "phrases": [
-       "single customer",
-       "major customer"
-      ],
-      "companies": "NASDAQ100",
-      "filed_from": "2025-12-28",
-      "filed_to": "2026-12-28",
-      "forms": [
-       "10-K"
-      ]
-     }
+     "companies": [
+      "ABNB"
+     ],
+     "filing_phrases": [
+      "gross booking value"
+     ]
     }
    },
    "next": {
-    "en": "Open what it found with `evidence quote`.",
-    "zh": "用 `evidence quote` 打开找到的公告。"
+    "en": "Of a list, open what it found with `evidence quote`.",
+    "zh": "查询名单时，用 `evidence quote` 打开找到的公告。"
    }
   },
   "evidence select": {
@@ -5260,11 +5259,11 @@
     "Does it update every day by itself?",
     "What happens every trading day?"
    ],
-   "guide/handbook/agents#specialists-and-evidence": [
+   "guide/handbook/agents#who-reads-the-filings-and-how-do-the-specialists-help": [
     "Which helpers or subagents does it start?",
     "What do the specialists do?"
    ],
-   "guide/handbook/agents#goals-and-team": [
+   "guide/handbook/agents#where-can-i-see-the-result-and-who-did-the-work": [
     "How do several agents work together on a goal?"
    ],
    "guide/handbook/getting-started#ask-a-question-first": [
@@ -5668,11 +5667,11 @@
     "它每天会自动更新吗？",
     "每个交易日它会做什么？"
    ],
-   "guide/handbook/agents#specialists-and-evidence": [
+   "guide/handbook/agents#who-reads-the-filings-and-how-do-the-specialists-help": [
     "它会启动哪些助手？",
     "这些专家智能体各自做什么？"
    ],
-   "guide/handbook/agents#goals-and-team": [
+   "guide/handbook/agents#where-can-i-see-the-result-and-who-did-the-work": [
     "几个智能体怎么一起完成一个目标？"
    ],
    "guide/handbook/getting-started#ask-a-question-first": [
@@ -7519,6 +7518,11 @@
      "asks": "Prepare, read or submit Evidence for this book.",
      "route": "`alphalattice evidence continue --help`; `alphalattice evidence documents --help`; `alphalattice evidence export --help`; `alphalattice evidence install --help`; `alphalattice evidence ledger --help`; `alphalattice evidence packet --help`; `alphalattice evidence preview --help`; `alphalattice bundle prepare --help`; `alphalattice evidence run --help`; `alphalattice evidence select --help`; `alphalattice evidence show --help`; `alphalattice evidence submit --help`",
      "note": "Use bundle prepare for fresh Analyst material. Selection, extraction, packets and the ledger retain coverage and source limits. Downloads require admitted network and consent."
+    },
+    {
+     "asks": "What is a number that a company counts in its own way: bookings, members, stores, backlog, employees?",
+     "route": "`alphalattice evidence search --help`",
+     "note": "Name one company and the words its filing would use, its short form too: the call finds, opens and quotes, each number with its period, its unit and the link. Name years for their annual reports. The question is the yes; the person's stop or a network turned off stands above it."
     },
     {
      "asks": "Which companies of a list say something in their filings, or say it for the first time?",

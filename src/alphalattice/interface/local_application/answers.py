@@ -1041,31 +1041,41 @@ class DataSurfaceAnswer(_Answer):
 
 
 class FilingSearchAnswer(_Answer):
-    """The filings of a list of companies that hold a phrase, and the companies left out."""
+    """What one company's filings say in the words asked; or the filings of a list of companies
+    that hold a phrase, and the companies left out."""
 
     model_config = ConfigDict(extra="forbid")
-    status: Literal["FILINGS_FOUND", "FILING_SEARCH_GOES_ON"]
-    """Whether the search is whole, or stopped at its time and goes on when asked again."""
-    search_id: str
-    """The search, for `evidence quote`; the same question asked again answers it."""
+    status: Literal[
+        "FILINGS_FOUND", "FILING_SEARCH_GOES_ON", "SENTENCES_FOUND", "NO_SENTENCE_FOUND"
+    ]
+    """Whether one company's sentences were found; or whether a list's search is whole, or stopped
+    at its time and goes on when asked again."""
+    company: dict[str, Any] | None = None
+    """The one company asked about: its symbol, its name and its number at the SEC."""
+    search_id: str | None = None
+    """A list's search, for `evidence quote`; the same question asked again answers it."""
     phrases: list[dict[str, Any]]
     """Each phrase with the documents the SEC's search counts for it and how many were not read."""
     companies_asked: int | None = None
     """How many companies and tickers of the list were asked about."""
     filings: list[dict[str, Any]] = Field(default_factory=list)
     """The filings found, the newest first: each one's company, form, day filed, moment accepted,
-    phrases and link. An amendment is its own filing."""
+    phrases and link. An amendment is its own filing. Of one company, those opened: each one's
+    form, day filed, period, link and `sentences`, a table's row under the table's heads."""
     filings_not_shown: int = 0
     """How many more were found than are shown."""
     left_out: dict[str, Any] = Field(default_factory=dict)
     """The companies the answer cannot speak for or leaves out: with no SEC number, with no filing
-    in the span, or that had said it before; and of those shown, which had filed nothing before."""
+    in the span, or that had said it before; and of those shown, which had filed nothing before.
+    Of one company, the years asked whose annual report does not hold the words."""
     claim_limit: str | None = None
     """What the answer does not show."""
     next_action: str
     """What to do with it."""
     next_requests: dict[str, dict[str, Any]] = Field(default_factory=dict)
     """The request that opens the filings found, or that asks the same question again."""
+    network_use: dict[str, Any] | None = None
+    """Under whose yes one company's filings were read just now."""
     attributed_goal_id: str | None = None
     """The open goal this request counted toward."""
 

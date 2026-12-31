@@ -1764,7 +1764,7 @@
     "evidence_search.source_in_use": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "An Evidence Task is reading the SEC now, and one reads at a time. Ask the same question again when it ends.", "zh-CN": "有一个 Evidence 任务正在读取 SEC，同一时间只能有一个在读。等它结束后，把同一个问题再问一次。"}},
     "evidence_search.budget_spent": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The SEC budget the person agreed to is spent. Everything read is kept; only they can agree to more.", "zh-CN": "用户同意的 SEC 读取额度已经用完。已读到的内容都保留着；只有用户可以同意增加额度。"}},
     "evidence_search.source_not_open": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The SEC may not be read from this workspace: its network is off, or the person has not agreed to SEC filings. Ask them once, in one line.", "zh-CN": "这个工作区现在不能读取 SEC：网络是关闭的，或者用户还没有同意获取 SEC 文件。请用一句话问用户一次。"}},
-    "evidence_search.sec_did_not_answer": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The SEC's search did not answer. Every page read is kept: ask the same question again.", "zh-CN": "SEC 的搜索没有回应。已经读到的每一页都保留着：把同一个问题再问一次即可。"}},
+    "evidence_search.sec_did_not_answer": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "The SEC did not answer. Ask the same question again: of a list's search every page already read is kept.", "zh-CN": "SEC 没有回应。把同一个问题再问一次即可；查询名单时，已经读到的每一页都会保留。"}},
     "evidence_search.not_found": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No finished search here has that id. Ask the question first, and read it to its end.", "zh-CN": "这里没有这个编号的已完成搜索。请先提问，并等它读完。"}},
     "evidence_search.enough_filings_opened": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This search has opened the 25 filings it may. Ask a narrower question for more.", "zh-CN": "这次搜索已经打开了上限 25 份文件。要看更多，请把问题问得更窄。"}},
     "evidence_search.filing_not_in_search": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "This search did not find that filing.", "zh-CN": "这次搜索没有找到这份文件。"}},
@@ -3514,6 +3514,7 @@
     "workbench.page.storage_clean_found": {"by_id": true, "owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": ["size"], "words": {"en": "{size} removable", "zh-CN": "可清理 {size}"}},
     "workbench.page.came_to_filings_found": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Filings found", "zh-CN": "已找到文件"}},
     "workbench.page.came_to_filing_sentences": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Sentences quoted", "zh-CN": "已引用原句"}},
+    "workbench.page.came_to_no_sentence_found": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "No sentence found", "zh-CN": "未找到原句"}},
     "workbench.page.came_to_prices_asked": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Prices looked up", "zh-CN": "已查询价格"}},
     "workbench.page.came_to_filing_search_goes_on": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Search not finished", "zh-CN": "搜索尚未完成"}},
     "workbench.page.came_to_person_decision_required": {"owner": "alphalattice.interface.local_application", "kind": "MESSAGE", "arguments": [], "words": {"en": "Decision required", "zh-CN": "需要决定"}},
@@ -9150,6 +9151,18 @@
       "words": {
         "en": "No company here goes by this name, now or before: names are known here once the workspace has the SEC's file of companies. Give its symbol, which always finds it.",
         "zh-CN": "没有公司现在或曾经使用这个名称：工作区有了 SEC 的公司名录后，这里才认得公司名称。请给出股票代码，用代码总能找到。"
+      }
+    },
+    "asked_names.filings_read_now": {
+      "owner": "alphalattice.interface.local_application",
+      "kind": "MESSAGE",
+      "arguments": [
+        "name",
+        "count"
+      ],
+      "words": {
+        "en": "The SEC's filings of {name} were searched just now, and the text of {count} was read.",
+        "zh-CN": "刚刚检索了 {name} 在 SEC 的公告，并读取了其中 {count} 份的原文。"
       }
     },
     "asked_names.prices_read_now": {

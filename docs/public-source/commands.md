@@ -2985,11 +2985,12 @@ Prepares Evidence for a book or the five-minute trial's ranked holdings as a Tas
 
 ### evidence search
 
-Finds which companies' SEC filings use a phrase, and when the SEC accepted each.
+Quotes what a company's own SEC filings say, such as bookings, members or employees; or finds which companies of a list use a phrase.
 
-Asks the SEC's own full-text search which filings of a list of companies hold a phrase, and reads when each was accepted; opens the text of none.
+Quotes what one named company's own SEC filings say in the words given, each sentence or table row with its filing and link, in one call; or, by a question in a file, asks which filings of a list of companies hold a phrase, and opens none.
 
-- Required `--file`.
+- Optional `--year`.
+- Supply one set of arguments (`<name>` and `--phrase`) or (`--file`).
 
 - `--output` — Save the owner's full answer, in --format; --from reads it.
 - `--format` — How --output writes the answer: json or yaml whole, html as its report.
@@ -2997,29 +2998,12 @@ Asks the SEC's own full-text search which filings of a list of companies hold a 
 - `--section` — Print one part of the answer by its dotted path (result.evidence_report), a list's items from the fourth as items.3: (omitted_sections names each part the compact view left out); --output still saves it whole.
 - [Shared options](#shared-options) — `--from`, `--choices`, `--wait`, `--list-next`, `--next-from`.
 
-- Next — Open what it found with `evidence quote`.
+- Next — Of a list, open what it found with `evidence quote`.
 
 **Example**
 
 ```sh
-alphalattice evidence search --file=filing-question.json
-```
-
-`filing-question.json`:
-
-```json
-{
-  "phrases": [
-    "single customer",
-    "major customer"
-  ],
-  "companies": "NASDAQ100",
-  "filed_from": "2025-12-28",
-  "filed_to": "2026-12-28",
-  "forms": [
-    "10-K"
-  ]
-}
+alphalattice evidence search '--phrase=gross booking value' ABNB
 ```
 
 ### evidence select
