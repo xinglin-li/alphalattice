@@ -221,6 +221,41 @@ class TestTheListOfPastDays:
         assert rows == plain
         assert {row[7] for row in rows if row[0] == "2020-06-30"} == {"2020-08-26"}
 
+    def test_a_look_at_what_the_table_holds_shows_the_filed_list(self, dated: Any) -> None:
+        """An agent looks before it asks: told of nothing, it stops there."""
+        told = dated.ask(
+            "SELECT list, COUNT(*) AS rows, MIN(since), MAX(until), COUNT(DISTINCT symbol)"
+            " FROM member GROUP BY list"
+        )
+        [[index, stays, first, last, symbols]] = told["rows"]
+        assert (index, first, last) == ("NASDAQ100", "2019-06-30", "2026-09-30")
+        assert stays >= symbols > 150
+        said = " ".join(told["notes"])
+        assert "30 reports" in said and "no observed roster" not in said
+        [line] = re.findall(r'`alphalattice data take "(.+?)"`', said)
+        assert len({row[0] for row in _written(dated.take(line))[1:]}) == 30
+
+        few = dated.ask("SELECT * FROM member LIMIT 5")
+        assert len(few["rows"]) == 5 and few["notes"] == told["notes"]
+        last_filed = {row[1] for row in dated.ask(FILED.format("= '2026-09-30'"))["rows"]}
+        now = "SELECT symbol, name FROM member WHERE list = 'NASDAQ100' AND until IS NULL"
+        assert {row[0] for row in dated.ask(now)["rows"]} == last_filed
+
+    def test_a_list_nobody_holds_is_not_told_from_one_that_is_filed(self, dated: Any) -> None:
+        """Two lists set against each other need both; one of them has no row here."""
+        told = dated.ask(
+            "SELECT symbol FROM member WHERE list = 'NASDAQ100' EXCEPT"
+            " SELECT symbol FROM member WHERE list = 'SP500'"
+        )
+        assert not told.get("rows")
+
+    def test_who_left_the_filed_list_is_told_by_its_changes(self, dated: Any) -> None:
+        refused = dated.ask(
+            "SELECT symbol FROM member WHERE list = 'NASDAQ100' AND until >= DATE '2025-01-01'"
+        )
+        [line] = re.findall(r'`alphalattice data ask "(.+?)"`', refused["statement_error"])
+        assert {"joined", "left"} == {row[3] for row in dated.ask(line)["rows"]}
+
     def test_every_question_the_register_puts_to_a_past_list_is_answered(self, dated: Any) -> None:
         asks = sql_read.SURFACE["market"]["member"]["asks"]
         past = [sql for _, sql in asks if " day " in sql]
@@ -366,11 +401,13 @@ class TestTheListOfPastDays:
         "of",
         [
             "m.basis <> 'observed'",
+            "m.basis <> 'known'",
+            "NOT m.basis = 'known'",
             "m.basis IN ('known', 'observed')",
             "m.basis = 'known' AND m.symbol NOT IN (SELECT symbol FROM member WHERE"
             " list = 'NASDAQ100' AND basis = 'observed' AND day = '2020-06-30')",
         ],
-        ids=["not-the-one", "either", "one-against-the-other"],
+        ids=["not-as-filed", "not-as-known", "denied", "either", "one-against-the-other"],
     )
     def test_no_line_is_offered_where_the_basis_is_left_open(self, dated: Any, of: str) -> None:
         refused = dated.ask(
@@ -407,18 +444,32 @@ def test_the_list_of_today_stands_beside_other_views_as_it_did(host: Any, statem
 
 
 @pytest.mark.proves("composition.a_dated_index_question_uses_its_filings")
-def test_todays_list_asked_with_names_is_told_the_question_that_gives_them(host: Any) -> None:
+def test_todays_list_has_its_names_and_a_name_that_left_is_told_where_it_stands(host: Any) -> None:
     def ask(sql: str) -> dict[str, Any]:
         request = cast(Any, SimpleNamespace(operation="DATA_ASK", sql=sql))
         return data_question.read_sql(request, host, caller="HUMAN")
 
-    refused = ask("SELECT symbol, name FROM member WHERE list = 'SP500' AND until IS NULL")
-    [line] = re.findall(r'`alphalattice data ask "(.+?)"`', refused["statement_error"])
-    assert ask(line)["rows"]
-    today = ask("SELECT DISTINCT max(since) AS last FROM member WHERE list = 'SP500'")["rows"][0][0]
+    named = ask("SELECT symbol, name FROM member WHERE list = 'SP500' AND until IS NULL")
+    assert named["rows"] and all(row[1] for row in named["rows"])
+    today = ask("SELECT max(since) FROM member WHERE list = 'SP500'")["rows"][0][0]
     dated = ask(f"SELECT * FROM member WHERE list = 'SP500' AND day = '{today}'")
     held = {row[dated["columns"].index("symbol")] for row in dated["rows"]}
-    assert held == {row[0] for row in ask(line)["rows"]}
+    assert held == {row[0] for row in named["rows"]}
+    refused = ask("SELECT m.name FROM member m JOIN price p USING (symbol) WHERE m.list = 'SP500'")
+    [line] = re.findall(r'`alphalattice data ask "(.+?)"`', refused["statement_error"])
+    assert ask(line)["rows"]
+
+    whole = ask("SELECT list, count(*) FROM member GROUP BY list ORDER BY list")
+    assert [row[0] for row in whole["rows"]] == ["NASDAQ100", "SP500"]
+    found = history.read_sql(
+        statement="SELECT day, close FROM price WHERE symbol = 'ATVI'",
+        waits=lambda: None,
+        factors=lambda: None,
+    )
+    assert found is not None
+    [line] = re.findall(r'`alphalattice data ask "(.+?)"`', " ".join(found["notes"]))
+    worth = ask(line)["rows"]
+    assert len(worth) > 10 and all(row[1] == "ATVI" and Decimal(row[2]) > 0 for row in worth)
 
 
 @pytest.mark.proves("composition.every_door_asks_the_factors_of_its_own_workspace")

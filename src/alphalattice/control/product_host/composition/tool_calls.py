@@ -61,8 +61,9 @@ from alphalattice.protocols.plugin_contract.readers import (
     TableBars,
     TableColumn,
     TableRows,
+    courses_through,
 )
-from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Told, told_lack
+from alphalattice.protocols.plugin_contract.tool import Figure, Lack, Subject, Told, told_lack
 
 from .agent_tables import (
     bars_of,
@@ -369,11 +370,14 @@ def _worked_out(
                     unknown=partial(unknown_name, operations),
                 )
             read = dict[str, Mapping[str, Any]]()
+            window: tuple[date | None, date | None] = (None, None)
+            read_file = None
+            taken: list[tuple[Course, ...]] = []
             if "courses" in readers:
                 if len(named_so) < len(names):
-                    readers["courses"] = partial(
-                        readers["courses"], read_file=_file_reader(operations)
-                    )
+                    window = _asked_days(given)
+                    read_file = _file_reader(operations, *window)
+                    readers["courses"] = partial(readers["courses"], read_file=read_file)
                 second = (
                     partial(
                         price_windows,
@@ -400,8 +404,21 @@ def _worked_out(
                     coarse=tool in {"look", "compare"},
                     tells_index=tool == "look",
                     read=read,
+                    taken=taken,
+                    apart=tool != "look",
+                    unpaid=tool == "gap",
                 )
-            told = work.answer(**given, **readers, say=partial(_said, tool))
+            try:
+                told = work.answer(**given, **readers, say=partial(_said, tool))
+                other = _as_if_before(taken[-1], read_file) if read_file and taken else None
+                if other is not None and tool == "compare":
+                    again = readers | {"market_comparison": None, "courses": lambda *_, **__: other}
+                    beside = work.answer(**given, **again, say=partial(_said, tool))
+                    if _verdicts(told) != _verdicts(beside):
+                        raise _left_open(taken[-1])
+            except _InDoubt as doubt:
+                no_lead = "no_gap" if tool == "gap" else "no_lead"
+                told = _told_in_doubt(doubt.found, *window, no_lead=no_lead)
             words += days_unknown(named_so, lambda: operations.goals.clock())
             if words and isinstance(told, Told):
                 told = replace(told, sentence=" ".join([*words, told.sentence]))
@@ -500,13 +517,31 @@ def _open_courses(
     return courses(*asked, **how, open_to=until)
 
 
-def _file_reader(operations: Any) -> Callable[[OwnFile], OwnDays]:
-    """Reads the courses a question asks of a person's files. Each file is read once a question,
-    so two of its columns are of one edition, whatever is saved in its place meanwhile."""
+def _asked_days(given: Mapping[str, Any]) -> tuple[date | None, date | None]:
+    """The first and last day a question names, each None where it names none.
+
+    Raises:
+        NotHeld: `analysis.day_invalid`, one of them is no day.
+    """
+    named = []
+    for one in (given.get("since"), given.get("until")):
+        try:
+            named.append(None if one is None else date.fromisoformat(one))
+        except ValueError as error:
+            raise NotHeld("analysis.day_invalid", asked=one) from error
+    return named[0], named[1]
+
+
+def _file_reader(
+    operations: Any, since: date | None = None, until: date | None = None
+) -> Callable[[OwnFile], OwnDays]:
+    """Reads the courses a question asks of a person's files, from its first day to its last. Each
+    file is read once a question, so two of its columns are of one edition, whatever is saved in
+    its place meanwhile."""
     held: dict[Path, TableRows] = {}
     own_days = _work_of("table", "own").own_days
 
-    def read(own: OwnFile) -> OwnDays:
+    def read(own: OwnFile, before: bool = False) -> OwnDays:
         if own.path.suffix.lower() not in READ:
             raise NotHeld("analysis.file_form", asked=str(own.path), takes=sorted(READ))
         place = resolved_path(own.path)
@@ -514,10 +549,16 @@ def _file_reader(operations: Any) -> Callable[[OwnFile], OwnDays]:
             held[place] = rows_of(operations, str(own.path))
         if (columns := held[place].columns) is None:
             raise NotHeld("table.source_unreadable", asked=str(own.path))
-        found: OwnDays = own_days(columns, own.parts, held[place].sessions, asked=own.title)
+        span = {"since": since, "until": until, "before": before}
+        found: OwnDays = own_days(columns, own.parts, held[place].sessions, asked=own.title, **span)
         return found
 
     return read
+
+
+_TOLD_FROM: Final = 5e-5
+"""From how far apart on, half a hundredth of a point, the two ways of counting are told."""
+_DAYS_SAID: Final = 5
 
 
 def _of_files(told: Told, read: Mapping[str, Mapping[str, Any]]) -> Told:
@@ -552,7 +593,12 @@ def _of_files(told: Told, read: Mapping[str, Mapping[str, Any]]) -> Told:
     words += [
         _flows_said(titles[name], how["flows"])
         for name, how in read.items()
-        if name in titles and "flows" in how
+        if name in titles and "flows" in how and _doubt_of(how) != "CURRENCY"
+    ]
+    words += [
+        str(worded("analysis.file_currency", slots={"name": titles[name], "currency": money}))
+        for name, how in read.items()
+        if name in titles and (money := how.get("currency")) not in {None, "USD"}
     ]
     untold, lacks = [], []
     for name, how in read.items():
@@ -584,10 +630,157 @@ def _flows_said(title: str, flows: Mapping[str, Any]) -> str:
     }
     if not flows["days"]:
         return str(worded("analysis.file_flows_none", slots={"name": title}))
-    said = str(worded("analysis.file_flows", slots=slots))
+    said = [str(worded("analysis.file_flows", slots=slots))]
     if flows["from_elsewhere"]:
-        said += " " + str(worded("analysis.file_flows_elsewhere"))
-    return said
+        said.append(str(worded("analysis.file_flows_elsewhere")))
+    if gross := flows.get("gross_apart"):
+        slots = {"name": title, "days": _some(gross["days"])}
+        for side in ("columns", "lines"):
+            came, went = gross[side]
+            slots |= {f"{side}_in": f"{came:,.2f}", f"{side}_out": f"{went:,.2f}"}
+        said.append(str(worded("analysis.file_flows_gross", slots=slots)))
+    readings = [flows[f"paid_{side}_its_move"] for side in ("before", "after")]
+    if "doubt" not in flows and abs(readings[0] - readings[1]) >= _TOLD_FROM:
+        said.append(str(worded("analysis.file_flows_hour", slots=_readings(title, flows))))
+        said.append(str(worded("analysis.file_flows_second", slots={"name": title})))
+    return " ".join(said)
+
+
+def _readings(title: str, flows: Mapping[str, Any]) -> dict[str, str]:
+    """What an account returned as if each payment came before its row's move, and as if after."""
+    slots = {side: f"{flows[f'paid_{side}_its_move']:+.2%}" for side in ("before", "after")}
+    return slots | {"name": title, "first": flows["first"], "last": flows["last"]}
+
+
+class _InDoubt(Exception):
+    """What a person's account did cannot be judged by one number, so no verdict is given."""
+
+    def __init__(self, found: tuple[Course, ...]) -> None:
+        super().__init__("analysis.file_doubt")
+        self.found = found
+
+
+def _doubt_of(how: Mapping[str, Any] | None) -> str | None:
+    """Why no one return of a person's file can be told; None where one can."""
+    why = {} if how is None else how.get("flows", {}).get("doubt", {})
+    return None if (code := why.get("why")) is None else str(code)
+
+
+def _in_other_money(found: Sequence[Course]) -> bool:
+    """Whether a file names another currency than what stands beside it: a share, a fund and the
+    index are told in dollars."""
+    monies = {"USD" if one.own is None else one.own.get("currency") for one in found} - {None}
+    return len(monies) > 1
+
+
+def _moved_by_timing(one: Course) -> bool:
+    """Whether a course is an account whose moves hang on when its payments came."""
+    flows = {} if one.own is None else one.own.get("flows", {})
+    return bool(flows) and flows["moves_apart"] > 0.0
+
+
+def _left_open(found: tuple[Course, ...]) -> _InDoubt:
+    """No verdict of these, each account whose moves hang on when its payments came marked so."""
+    for one in filter(_moved_by_timing, found):
+        if one.own is not None:
+            one.own["flows"]["doubt"] = {"why": "HOUR"}
+    return _InDoubt(found)
+
+
+def _as_if_before(
+    found: Sequence[Course], read_file: Callable[..., OwnDays]
+) -> tuple[Course, ...] | None:
+    """The same courses, each account's payments counted before their rows' moves; None where that
+    changes none of them."""
+    if not any(map(_moved_by_timing, found)):
+        return None
+    again = []
+    for one in found:
+        if _moved_by_timing(one) and (own := own_file(one.name)) is not None:
+            one = replace(one, worth=read_file(own, before=True).worth[:, None])
+        again.append(one)
+    return tuple(again)
+
+
+def _verdicts(told: Told) -> list[object]:
+    return [one.facts.get("verdict") for one in told.subjects]
+
+
+def _told_in_doubt(
+    found: Sequence[Course],
+    since: date | None = None,
+    until: date | None = None,
+    *,
+    no_lead: str = "no_lead",
+) -> Told:
+    """The figures of a person's account whose file leaves them open to more than one reading, what
+    each other thing came to over the same days of it, and what the file lacks; no lead is told,
+    and nothing of a day after `until`."""
+    if until is not None:
+        begun = None if since is None else since.isoformat()
+        found = courses_through(found, begun, until.isoformat())
+    said, lacks = [], []
+    of_file = next(one for one in found if one.own is not None)
+    first, last = of_file.sessions[0], of_file.sessions[-1]
+    if since is not None:
+        begun_at = of_file.sessions[of_file.sessions <= np.datetime64(since)]
+        first = max([first, *begun_at[-1:]])
+    if first >= last:
+        raise NotHeld("analysis.no_close_since", asked=None if since is None else str(since))
+    for one in found:
+        if one.own is None or (why := _doubt_of(one.own)) is None:
+            if (came := _came(one, first, last)) is not None:
+                said.append(came)
+            continue
+        key = f"analysis.file_doubt.{why.lower()}"
+        said.append(_doubt_said(one, one.own["flows"], key))
+        needs, detail = (str(worded(f"{key}.{part}")) for part in ("needs", "detail"))
+        lacks.append(Lack(one.name, "return", needs, 0, key, detail))
+    if len(found) > 1:
+        said.append(str(worded(f"analysis.file_doubt.{no_lead}")))
+    subjects = [Subject(one.name, one.title, {}, {}) for one in found]
+    return Told(" ".join(said), "CLOSE_TO_CLOSE", subjects, lacks, [])
+
+
+def _came(one: Course, first: np.datetime64, last: np.datetime64) -> str | None:
+    """What a thing came to between two days, in words; None where it has no price on two."""
+    at = max(0, int(np.searchsorted(one.sessions, first, side="right")) - 1)
+    to = int(np.searchsorted(one.sessions, last, side="right")) - 1
+    if to <= at:
+        return None
+    path = one.path(at, to)
+    path = path[np.isfinite(path)]
+    if len(path) < 2:
+        return None
+    slots = {"name": one.title, "came": f"{path[-1] / path[0] - 1:+.1%}"}
+    slots |= {"first": str(one.sessions[at]), "last": str(one.sessions[to])}
+    return str(worded("analysis.file_doubt.beside", slots=slots))
+
+
+def _doubt_said(one: Course, flows: Mapping[str, Any], key: str) -> str:
+    """The figures that do stand of an account in doubt, by why it is."""
+    doubt = flows["doubt"]
+    slots = _readings(one.title, flows)
+    if doubt["why"] == "CURRENCY":
+        totals: dict[str, float] = {}
+        for paid in doubt["payments"]:
+            totals[paid["currency"]] = totals.get(paid["currency"], 0.0) + paid["amount"]
+        slots |= {"paid": ", ".join(f"{code} {sum_:,.2f}" for code, sum_ in totals.items())}
+        slots |= {"days": _some(sorted({paid["day"] for paid in doubt["payments"]}))}
+        slots |= dict(zip(("before", "after"), (f"{v:,.2f}" for v in flows["worth"]), strict=True))
+        if doubt["account"] is None:
+            return str(worded("analysis.file_doubt.currency_unnamed", slots=slots))
+        return str(worded(key, slots=slots | {"account": doubt["account"]}))
+    if doubt["why"] == "HOUR":
+        return str(worded("analysis.file_flows_hour", slots=slots))
+    slots |= {side: ", ".join(doubt[side]) for side in ("counted", "other")}
+    slots |= {"days": _some(doubt["days"]), "apart": f"{doubt['apart']:,.2f}"}
+    return str(worded(key, slots=slots))
+
+
+def _some(days: Sequence[str]) -> str:
+    """The first of these days, and that there are more; the answer's `own_file` has every one."""
+    return ", ".join(days[:_DAYS_SAID]) + (" …" if len(days) > _DAYS_SAID else "")
 
 
 def _not_in_it(how: Mapping[str, Any]) -> list[str]:
@@ -609,6 +802,9 @@ def _taken(
     coarse: bool = False,
     tells_index: bool = False,
     read: dict[str, Mapping[str, Any]] | None = None,
+    taken: list[tuple[Course, ...]] | None = None,
+    apart: bool = False,
+    unpaid: bool = False,
     second: Callable[..., PriceWindows | None] | None = None,
     **asked: bool,
 ) -> tuple[Course, ...] | PriceWindows:
@@ -618,7 +814,11 @@ def _taken(
     `every` one or none stands, refuses the question. A listed company with prices on fewer than
     `least_days` is sent for as one no list has, and where it does not come that is the refusal.
     The index they all stand beside comes with them where no list's preparation has brought it;
-    where it does not come the names are answered for all the same, and the answer lacks it."""
+    where it does not come the names are answered for all the same, and the answer lacks it. An
+    account whose file leaves its return open is judged by no tool (`_InDoubt`), and, for a tool
+    that sets things `apart`, neither is one worth another money than what stands beside it, nor,
+    for one that takes it `unpaid`, one that money was paid into or out of. What
+    is given is kept in `taken`."""
     asks = tuple(
         dict.fromkeys(INDEX if one.strip().upper() == INDEX else one.strip() for one in names)
     )
@@ -712,6 +912,12 @@ def _taken(
     for one in found:
         if one.kind not in kinds:
             raise NotHeld("analysis.kind_not_taken", asked=one.name, takes=list(kinds))
+    if any(_doubt_of(one.own) for one in found) or (apart and _in_other_money(found)):
+        raise _InDoubt(found)
+    if unpaid and any(one.own and one.own.get("flows", {}).get("days") for one in found):
+        raise _left_open(found)
+    if taken is not None:
+        taken.append(found)
     return found
 
 

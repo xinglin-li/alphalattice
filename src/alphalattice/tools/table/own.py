@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from datetime import date
 from pathlib import PurePath
 from typing import Any, Final
 
@@ -24,7 +25,7 @@ from alphalattice.foundation.data_layer.account_columns import (
 from alphalattice.protocols.plugin_contract.readers import NotHeld, OwnDays, TableColumn
 
 from .curve import SAID, handed_over, on_sessions
-from .flows import flows_of, leaps, left_aside
+from .flows import account_currency, flows_of, leaps, left_aside, names_payments
 from .frame import DAY, NAME, Array
 
 _WHOLE: Final = (
@@ -56,12 +57,21 @@ _PAID: Final = frozenset(
 """The words of a list of what was paid, which is nothing an account was worth."""
 _AFTER: Final = frozenset({"after", "net", "less", "before", "gross"})
 _VOLUME: Final = frozenset({"volume"})
+_TOLD_FROM: Final = 5e-5
+"""From how far apart on, half a hundredth of a point, two readings of a return are told as two."""
 _SHOWN: Final = 20
 """The most columns or symbols a refusal names."""
 
 
 def own_days(
-    columns: Mapping[str, TableColumn], parts: Sequence[str], sessions: Array, *, asked: str
+    columns: Mapping[str, TableColumn],
+    parts: Sequence[str],
+    sessions: Array,
+    *,
+    asked: str,
+    since: date | None = None,
+    until: date | None = None,
+    before: bool = False,
 ) -> OwnDays:
     """The one course a file is asked about, on the exchange's sessions.
 
@@ -70,6 +80,11 @@ def own_days(
         parts: What was written after the file's name: a column, a symbol, or what its numbers are.
         sessions: The exchange's, from before the file's first day.
         asked: The file as it was written, for a refusal.
+        since: The day a question counts from. An account with payments is read from its last
+            worth by then, so none before it is told or leaves anything open.
+        until: The last day a question is about. A later row is not read, and has no worth.
+        before: Whether an account is worked as if each payment came before its row's move, and not
+            after it.
 
     Raises:
         NotHeld: The file has no days, several columns or symbols could be meant, or its numbers
@@ -77,6 +92,12 @@ def own_days(
     """
     if DAY not in columns:
         raise NotHeld("analysis.file_without_days", asked=asked, columns=[*columns][:_SHOWN])
+    every = columns[DAY].values.astype("datetime64[D]")
+    if until is not None:
+        rows_in = every <= np.datetime64(until)
+        columns = {name: replace(one, values=one.values[rows_in]) for name, one in columns.items()}
+        if not rows_in.any():
+            raise NotHeld("analysis.file_too_short", asked=asked, has=0, needs=2)
     columns, column, said = _meant(columns, parts, asked)
     cells = {name: one for name, one in columns.items() if name not in {DAY, NAME}}
     told = accounts({name: one.values[:FIRST_ROWS].tolist() for name, one in cells.items()})
@@ -100,11 +121,17 @@ def own_days(
     volume = _first(cells, (_VOLUME,)) if priced and close is not None else None
     beside = {name for name in (close, volume) if priced and name is not None}
     kept = {name: _as_numbers(one) for name, one in columns.items()}
-    rows, money = len(columns[DAY].values), dict[str, Any]()
+    rows = len(kept[DAY].values)
+    money = dict[str, Any]()
     if not priced and _is_worth(kept[column], column, said):
         said = "worth"
+        if since is not None and names_payments(kept, column):
+            kept = _begun(kept, column, since)
+            rows = len(kept[DAY].values)
+        if (currency := account_currency(kept, column)) is not None:
+            money["currency"] = currency
         if (flows := flows_of(kept, column)) is not None:
-            kept, money["flows"] = left_aside(kept, column, flows)
+            kept, money["flows"] = left_aside(kept, column, flows, before=before)
         elif days := leaps(kept, column):
             money["leaps"] = days
     try:
@@ -122,7 +149,7 @@ def own_days(
         raise NotHeld("table.curve_not_worth", asked=column)
     if len(days) < 2:
         raise NotHeld("analysis.file_too_short", asked=asked, has=len(days), needs=2)
-    span = sessions[(sessions >= days[0]) & (sessions <= days[-1])]
+    span = sessions[(sessions >= days[0]) & (sessions <= max(days[-1], np.nanmax(every)))]
     price = _on(span, kept, close, sessions) if priced and close is not None else None
     count = _on(span, kept, volume, sessions) if volume is not None else None
     why = dict(told.left)
@@ -148,7 +175,28 @@ def own_days(
     grown = np.full(len(span), np.nan)
     grown[at] = worth / worth[0]
     traded = None if price is None or count is None else price * count
+    if "flows" in money and "doubt" not in money["flows"] and _by_timing(money["flows"]):
+        every_day = read["a_row_is"] == "DAY" and np.isfinite(grown[span <= days[-1]]).all()
+        if not every_day:  # what stands between two rows is more than one day's move
+            money["flows"]["doubt"] = {"why": "HOUR"}
     return OwnDays(span, grown, price, traded, facts)
+
+
+def _by_timing(flows: Mapping[str, Any]) -> bool:
+    """Whether an account's moves are others by when its payments came. Two readings may end at
+    one return and have gone there by other days, by which a lead and its luck are judged."""
+    return bool(flows["moves_apart"] >= _TOLD_FROM)
+
+
+def _begun(columns: Mapping[str, TableColumn], account: str, since: date) -> dict[str, TableColumn]:
+    """The rows from the day of an account's last worth by `since` on; all of them where that
+    leaves no two days."""
+    days = columns[DAY].values.astype("datetime64[D]")
+    valued = days[np.isfinite(columns[account].values.astype(np.float64)) & ~np.isnat(days)]
+    if not (by := valued[valued <= np.datetime64(since)]).size or valued.max() <= by.max():
+        return dict(columns)
+    rows = days >= by.max()
+    return {name: replace(one, values=one.values[rows]) for name, one in columns.items()}
 
 
 def _is_worth(one: TableColumn, name: str, said: str | None) -> bool:

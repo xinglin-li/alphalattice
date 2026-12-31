@@ -767,7 +767,7 @@ def _failed_start(
         code, detail = refused
         if code == "data_layer.extension_unavailable":
             return _refusal(code, detail, "RESTORE_LOCKED_DATA_DEPENDENCIES")
-        result = _root_held(workspace, detail, seconds)
+        result = _root_held(workspace, seconds)
         if result is HostStartOutcome.REUSED:
             log_path.unlink(missing_ok=True)
         return result
@@ -912,13 +912,17 @@ def _data_start_refusal(text: str) -> tuple[str, str] | None:
     return None
 
 
-def _root_held(workspace: Path, detail: str, seconds: float) -> HostStartOutcome:
+_ONCE_MORE: Final = "SEND_THE_SAME_REQUEST_AGAIN_THEN_NAME_A_FRESH_DATA_ROOT"
+"""A holder that is not known yet is most often this project's own Host, still starting."""
+
+
+def _root_held(workspace: Path, seconds: float) -> HostStartOutcome:
     """Name the authenticated serving Host when the data-root lock has another holder."""
     answer: dict[str, object] = {
         "status": "REFUSED",
         "failure_code": "data_layer.host_running",
-        "next_action": "WAIT_FOR_THE_HOST_OR_NAME_A_FRESH_DATA_ROOT",
-        "detail": detail,
+        "next_action": _ONCE_MORE,
+        "detail": str(worded("host.start.data_root_held", slots={"root": data_root()})),
     }
     if seconds > 0:
         contact = connect_current_host(workspace, seconds, mode="held")
@@ -931,6 +935,7 @@ def _root_held(workspace: Path, detail: str, seconds: float) -> HostStartOutcome
                 workspace=str(serving),
                 stop_command=stop_command(serving),
                 next_action="USE_THE_SERVING_HOST_OR_NAME_A_FRESH_DATA_ROOT",
+                detail=str(worded("host.contact.occupied")),
             )
             if contact.status == "SERVING":
                 del answer["failure_code"], answer["next_action"]
@@ -1476,10 +1481,8 @@ def _serve(
                 raise
             if handed:
                 # The parent reports the holder using its remaining start budget.
-                return _refusal(
-                    error.failure.code, str(error), "WAIT_FOR_THE_HOST_OR_NAME_A_FRESH_DATA_ROOT"
-                )
-            return _public_start_exit(_root_held(arguments.workspace, str(error), READY_SECONDS))
+                return _refusal(error.failure.code, str(error), _ONCE_MORE)
+            return _public_start_exit(_root_held(arguments.workspace, READY_SECONDS))
         if stop.is_set():  # stopped while starting: no launch line, no browser; `finally` stops it
             return 0
         # The launch URL gives the browser that opens it the session, and only it (HB):

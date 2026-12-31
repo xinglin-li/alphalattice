@@ -258,8 +258,9 @@ def held(root: Path | None = None) -> HostLog:
             if error.failure.code != "data_layer.host_running":
                 raise
             raise DataError(
-                f"another AlphaLattice Host holds the data root {where}; close it, or start this "
-                f"one with {DATA_ROOT_ENV} set to a folder of its own",
+                "Send the same request once more: where the AlphaLattice Host that holds the data "
+                f"root {where} serves this project, it answers. Where it serves another, set "
+                f"{DATA_ROOT_ENV} to a folder of this project's own",
                 code="data_layer.host_running",
             ) from error
         except (sqlite3.Error, OSError) as error:

@@ -26,6 +26,7 @@ import pytest
 
 from alphalattice.capabilities.data.calendar import exchange_calendar
 from alphalattice.capabilities.data.errors import DataError
+from alphalattice.capabilities.domain_contracts.own_file import own_file
 from alphalattice.control.product_host.composition import (
     company_days,
     company_prices,
@@ -75,8 +76,9 @@ from alphalattice.protocols.plugin_contract.readers import (
     TableColumn,
     TableRows,
 )
-from alphalattice.protocols.plugin_contract.tool import Lack
+from alphalattice.protocols.plugin_contract.tool import Lack, Subject, Told
 from alphalattice.tools.book_risk import work
+from alphalattice.tools.compare import work as compare_work
 from devtools.architecture.answer_continuations import request_line
 from tests.integration.market_data_ops.runtime import test_asked_names as kept_prices
 from tests.integration.market_data_ops.runtime.test_asked_names import (
@@ -1730,3 +1732,58 @@ def test_a_share_leaves_a_stopped_and_unreadable_book_unread(day, monkeypatch):
     assert [one["name"] for one in answer["subjects"]] == ["KO"]
     assert reads == []
     assert whole
+
+
+@pytest.mark.proves("product_host.a_tools_answer_has_one_form")
+def test_a_verdict_on_an_account_is_asked_of_both_readings_of_its_payments(day, monkeypatch):
+    """Both readings end at one return, by a tenth or a fifth on the first day, and the verdict
+    hangs on that day: none is told. A gap concludes nothing of an account with payments. A
+    question of listed shares alone opens no file reader."""
+    days = np.arange(np.datetime64("2025-12-29"), np.datetime64("2026-01-02"))
+    columns = {
+        "day": TableColumn(days, None),
+        "account_value": TableColumn(np.array([100.0, 220.0, 440 * 12 / 13, 440 * 12 / 13]), None),
+        "deposit": TableColumn(np.array([0.0, 100.0, 220.0, 0.0]), None),
+    }
+    opened = []
+
+    def courses(_operations, names, read_file=None, **_):
+        found = [_course(name, "SHARE", days) for name in names]
+        opened.append(read_file is not None)
+        if read_file is not None:
+            own = read_file(own_file("mine.csv"))
+            found[0] = replace(found[0], kind="FILE", worth=own.worth[:, None], own=own.read)
+        return tuple(found)
+
+    asked = []
+
+    def answer(names, *, courses, say, bar, market_comparison=None):
+        first, _other = courses(names)
+        asked.append(first.worth[1, 0])
+        said = {"verdict": "better" if first.worth[1, 0] > bar else "worse"}
+        subjects = [Subject(first.name, first.title, {}, said), Subject("VTI", "VTI", {}, {})]
+        return Told("told", "CLOSE_TO_CLOSE", subjects, [], [])
+
+    monkeypatch.setattr(compare_work, "answer", answer)
+    monkeypatch.setattr(tool_calls, "rows_of", lambda *_: TableRows(columns, days, {}, None))
+    monkeypatch.setattr(tool_calls, "bring", _all_held)
+    monkeypatch.setattr(tool_calls, "READERS", {**tool_calls.READERS, "courses": courses})
+
+    def compare(*names, bar):
+        given = {"names": names, "bar": bar}
+        return tool_calls._worked_out(day.host, "compare", ("courses",), given, "HUMAN")[0]
+
+    apart = compare("mine.csv", "VTI", bar=1.15)
+    assert asked == pytest.approx([1.2, 1.1])
+    assert "No lead" in apart["sentence"] and "before its row's move" in apart["sentence"]
+    assert ("mine.csv", "return") in [(one["name"], one["figure"]) for one in apart["lacks"]]
+    assert not any("verdict" in one for one in apart["subjects"])
+    alike = compare("mine.csv", "VTI", bar=1.05)
+    assert alike["subjects"][0]["verdict"] == "better"
+    compare("KO", "VTI", bar=1.05)
+    assert opened == [True, True, False] and len(asked) == 5
+    pair, named = {"pair": ("mine.csv", "VTI")}, ("courses", "pair_look")
+    gap = tool_calls._worked_out(day.host, "gap", named, pair, "HUMAN")[0]
+    assert catalog_words()["analysis.file_doubt.no_gap"]["en"] in gap["sentence"]
+    assert "before its row's move" in gap["sentence"]
+    assert not any({"verdict", "ratio_broke"} & one.keys() for one in gap["subjects"])

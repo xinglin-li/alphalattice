@@ -578,6 +578,43 @@ def test_a_file_stands_beside_a_name_and_neither_is_taken_for_the_other(host, mo
 
 
 @pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
+def test_an_account_is_judged_only_where_both_readings_of_its_payments_agree(host, monkeypatch):
+    """As much as the account held is paid in on a day it moved. Both readings of its return are
+    told, with what the other came to over the same days and nothing of which did better, and
+    nothing of a day after the last one asked."""
+    columns = {
+        "day": TableColumn(np.array(DAYS, dtype="datetime64[D]"), None),
+        "account_value": TableColumn(np.array([100.0, 220.0, 220.0, 220.0]), None),
+        "deposit": TableColumn(np.array([0.0, 100.0, 0.0, 0.0]), None),
+    }
+    monkeypatch.setattr(tool_calls, "rows_of", lambda *_: TableRows(columns, DAYS, {}, None))
+    read = tool_calls._file_reader(None)
+    found = named_courses.courses(host, ["mine.csv", "NVDA"], read_file=read)
+    assert tool_calls._as_if_before(found[1:], read) is None
+    other = tool_calls._as_if_before(found, read)
+    assert [_worth(one[0])[-1] for one in (found, other)] == pytest.approx([1.2, 1.1])
+    assert other[1] is found[1]
+    found[0].own["flows"]["doubt"] = {"why": "HOUR"}
+    told = tool_calls._told_in_doubt(found)
+    assert "+10.00%" in told.sentence and "+20.00%" in told.sentence and "Nvidia" in told.sentence
+    assert "No lead" in told.sentence and not any(one.figures for one in told.subjects)
+    assert [(one.name, one.figure) for one in told.lacks] == [("mine.csv", "return")]
+    last = DAYS[2].item()
+    bounded = named_courses.courses(
+        host, ["mine.csv", "NVDA"], read_file=tool_calls._file_reader(None, None, last)
+    )
+    bounded[0].own["flows"]["doubt"] = {"why": "HOUR"}
+    said = tool_calls._told_in_doubt(bounded, None, last).sentence
+    assert str(DAYS[2]) in said and str(DAYS[3]) not in said
+    euros = dict(columns) | {"currency": TableColumn(np.array(["EUR"] * 4, dtype=object), None)}
+    monkeypatch.setattr(tool_calls, "rows_of", lambda *_: TableRows(euros, DAYS, {}, None))
+    abroad = named_courses.courses(
+        host, ["mine.csv", "NVDA"], read_file=tool_calls._file_reader(None)
+    )
+    assert tool_calls._in_other_money(abroad) and not tool_calls._in_other_money(found)
+
+
+@pytest.mark.proves("product_host.a_name_means_one_thing_to_every_tool")
 def test_a_file_alone_needs_no_price_and_no_register(host, monkeypatch):
     read, _opened = _file(monkeypatch, DAYS, [50, 55, 55, 60])
     monkeypatch.setattr(named_courses, "prepared_index", lambda _workspace: None)

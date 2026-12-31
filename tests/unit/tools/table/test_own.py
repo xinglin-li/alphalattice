@@ -313,16 +313,18 @@ HELD = SHOP + 40.0 * np.where(np.arange(len(DAYS)) >= 300, SHOP / SHOP[300], 0.0
         {"net_cash_flow": FLOWS},
         {"deposits": FLOWS},
         {"deposits": FLOWS, "net_cash_flow": FLOWS},
-        {"deposits": FLOWS + 5, "withdrawals": np.full(len(DAYS), 5.0), "net_flow": FLOWS},
+        {"deposits": FLOWS * 1.1, "withdrawals": FLOWS / 10, "net_flow": FLOWS},
     ],
     ids=["net", "gross", "net_beside_gross", "both_ways"],
 )
 def test_a_payment_told_in_two_columns_is_left_aside_once(told):
     own = _of(_table(equity=HELD, **told))
-    assert own.worth == pytest.approx(SHOP / SHOP[0])
+    said, true = own.read["flows"], SHOP / SHOP[0]
+    assert own.worth == pytest.approx(true)
     both = "withdrawals" in told
-    assert own.read["flows"]["put_in"] == (45.0 + 5 * (len(DAYS) - 2) if both else 40.0)
-    assert own.read["flows"]["taken_out"] == (5.0 * (len(DAYS) - 1) if both else 0.0)
+    assert said["paid_after_its_move"] == pytest.approx(true[-1] - 1, abs=1e-6)
+    assert own.read["flows"]["put_in"] == (44.0 if both else 40.0)
+    assert own.read["flows"]["taken_out"] == (4.0 if both else 0.0)
 
 
 @pytest.mark.parametrize(
@@ -401,3 +403,170 @@ def test_what_is_told_after_what_was_paid_is_still_the_account(name):
 def test_a_deposit_with_no_amount_on_its_line_is_refused(amount):
     with pytest.raises(NotHeld, match=r"table\.flows_unread"):
         _of(_statement({3: ("deposit", 1900.0), 5: ("deposit", amount)}))
+
+
+def _paid(first: float, last: float, **columns: Any) -> dict[str, Any]:
+    """What is said of the money moved in an account of six quiet days, its worth from `first` to
+    `last` on the third."""
+    worth = [first, first, last, last, last, last]
+    return dict(_of(_table(DAYS[:6], **{"account_value": worth, **columns})).read["flows"])
+
+
+def _readings(said: dict[str, Any]) -> list[Any]:
+    return [said["paid_before_its_move"], said["paid_after_its_move"]]
+
+
+def test_a_payment_is_worked_before_its_rows_move_and_after_it():
+    """100, with 100 paid in and 220 at the close: 10% or 20%, by which came first. The file does
+    not say, and by day the verdict beside another thing is asked of both."""
+    deposit = [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]
+    said = _paid(100.0, 220.0, deposit=deposit)
+    assert _readings(said) == pytest.approx([0.10, 0.20]) and "doubt" not in said
+    columns = _table(DAYS[:6], account_value=[100.0, 100.0, *[220.0] * 4], deposit=deposit)
+    for before, came in ((True, 1.10), (False, 1.20)):
+        own = own_days(columns, (), SESSIONS, asked="mine.csv", before=before)
+        assert own.worth[-1] == pytest.approx(came)
+
+
+def test_an_account_not_valued_every_trading_day_leaves_a_payments_step_open():
+    """The same payment between two worths a week apart: figures, and nothing to judge by."""
+    weeks = DAYS[:60:5]
+    worth = [100.0, 100.0, *[220.0] * (len(weeks) - 2)]
+    deposit = [0.0, 0.0, 100.0, *[0.0] * (len(weeks) - 3)]
+    said = _of(_table(weeks, account_value=worth, deposit=deposit)).read["flows"]
+    assert _readings(said) == pytest.approx([0.10, 0.20]) and said["doubt"] == {"why": "HOUR"}
+
+
+def test_a_column_and_lines_that_tell_other_payments_are_both_named():
+    """A deposit stands in the column and a withdrawal on a line alone: none of it is lost."""
+    what = ["", "", "", "", "withdrawal", ""]
+    amount, deposit = [0.0, 0.0, 0.0, 0.0, 500.0, 0.0], [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]
+    worth = [1000.0, 1000.0, 1100.0, 1100.0, 600.0, 600.0]
+    columns = _table(DAYS[:6], account_value=worth, deposit=deposit, what=what, amount=amount)
+    doubt = _of(columns).read["flows"]["doubt"]
+    assert doubt["why"] == "SOURCES" and doubt["days"] == [str(DAYS[2]), str(DAYS[4])]
+    assert (doubt["counted"], doubt["other"], doubt["apart"]) == (["what"], ["deposit"], 600.0)
+    same = _table(
+        DAYS[:6],
+        account_value=[1000.0, 1000.0, *[1100.0] * 4],
+        deposit=deposit,
+        what=["", "", "deposit", "", "", ""],
+        amount=deposit,
+    )
+    assert "doubt" not in _of(same).read["flows"]
+
+
+@pytest.mark.parametrize(
+    ("columns", "account"),
+    [
+        ({"deposit_eur": [0.0, 0.0, 90.0, 0.0, 0.0, 0.0]}, None),
+        (
+            {
+                "what": ["", "", "deposit", "", "", ""],
+                "amount": [0.0, 0.0, 90.0, 0.0, 0.0, 0.0],
+                "currency": ["USD", "USD", "EUR", "USD", "USD", "USD"],
+            },
+            "USD",
+        ),
+    ],
+    ids=["a_columns_name", "a_column_of_currencies"],
+)
+def test_a_payment_in_another_currency_is_named_and_no_rate_is_guessed(columns, account):
+    """1,000 dollars rose to 1,100 by a deposit of 90 euros worth 100: nothing was made."""
+    said = _paid(1000.0, 1100.0, **columns)
+    doubt = said["doubt"]
+    assert (doubt["why"], doubt["account"]) == ("CURRENCY", account)
+    assert doubt["payments"] == [{"day": str(DAYS[2]), "currency": "EUR", "amount": 90.0}]
+
+
+def test_a_payment_in_the_accounts_own_currency_is_left_aside():
+    deposit = [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]
+    columns = _table(
+        DAYS[:6], account_value_usd=[1000.0, 1000.0, *[1100.0] * 4], deposit_usd=deposit
+    )
+    own = _of(columns)
+    assert "doubt" not in own.read["flows"] and own.worth[-1] == pytest.approx(1.0)
+
+
+def test_the_same_net_of_other_sums_leaves_the_return_and_names_the_sums():
+    """100 in by the column; 200 in and 100 out by the lines of the same day."""
+    days = np.r_[DAYS[:3], DAYS[2], DAYS[3:6]]
+    told = _table(
+        days,
+        account_value=[1000.0, 1000.0, 1200.0, 1100.0, 1100.0, 1100.0, 1100.0],
+        deposit=[0.0, 0.0, 100.0, 0.0, 0.0, 0.0, 0.0],
+        what=["", "", "deposit", "withdrawal", "", "", ""],
+        amount=[0.0, 0.0, 200.0, 100.0, 0.0, 0.0, 0.0],
+    )
+    own = _of(told)
+    said = own.read["flows"]
+    assert "doubt" not in said and own.worth[-1] == pytest.approx(1.0)
+    assert (said["put_in"], said["taken_out"]) == (200.0, 100.0), "from the lines, which have each"
+    sums = {"days": [str(DAYS[2])], "columns": [100.0, 0.0], "lines": [200.0, 100.0]}
+    assert said["gross_apart"] == sums
+
+
+def test_a_currency_nobody_listed_is_still_another_one():
+    currency = ["USD", "USD", "XAF", "USD", "USD", "USD"]
+    deposit = [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]
+    doubt = _paid(1000.0, 1100.0, deposit=deposit, currency=currency)["doubt"]
+    assert (doubt["account"], doubt["payments"][0]["currency"]) == ("USD", "XAF")
+    all_of_it = _of(_table(DAYS[:6], balance=[1.0, 1.1] * 3, currency=["XAF"] * 6), "worth")
+    assert all_of_it.read["currency"] == "XAF" and "flows" not in all_of_it.read
+
+
+def test_only_the_days_asked_about_leave_a_return_open():
+    """A payment after the last day asked is not read; one before the first leaves no doubt."""
+    deposit = [0.0, 0.0, 100.0, 0.0, 0.0, 0.0]
+    columns = _table(
+        DAYS[:6], account_value=[100.0, 101.0, 220.0, 222.0, 224.0, 226.0], deposit=deposit
+    )
+
+    def asked(**days: Any) -> Any:
+        own = own_days(columns, (), SESSIONS, asked="mine.csv", **days)
+        assert own.sessions[-1] == DAYS[5], "the file is known to go on"
+        return own.read.get("flows")
+
+    before, after = asked(until=DAYS[1].item()), asked(since=DAYS[2].item())
+    assert before is None or "doubt" not in before
+    assert "doubt" not in after and (after["first"], after["last"]) == (str(DAYS[2]), str(DAYS[5]))
+    assert _readings(after) == pytest.approx([226 / 220 - 1] * 2, abs=1e-6)
+    assert _readings(asked())[0] != _readings(asked())[1]
+
+
+def test_two_readings_that_end_at_one_return_still_went_there_by_other_days():
+    """Up a tenth or a fifth on one day, down by as much more on the next: one return over the
+    two, and another average and another luck beside anything."""
+    paid = [0.0, 100.0, 220.0, 0.0, 0.0, 0.0]
+    worth = [100.0, 220.0, *[440 * 12 / 13] * 4]
+    said = _of(_table(DAYS[:6], account_value=worth, deposit=paid)).read["flows"]
+    before, after = _readings(said)
+    assert before == pytest.approx(after, abs=1e-6) and said["moves_apart"] > 0.1
+    weeks = _of(_table(DAYS[:30:5], account_value=worth, deposit=paid)).read["flows"]
+    assert weeks["doubt"] == {"why": "HOUR"}
+
+
+@pytest.mark.parametrize("why", ["currency", "sources", "hour", "twice", "unread"])
+def test_a_payment_before_the_first_day_asked_leaves_nothing_open(why):
+    """The account stood at 150 by the day asked from, whatever was paid in before."""
+    paid = {"deposit": [0.0, 50.0, 0.0, 0.0, 0.0, 0.0]}
+    if why == "currency":
+        paid["currency"] = ["USD", "EUR", "USD", "USD", "USD", "USD"]
+    if why == "sources":
+        paid |= {"what": ["", "deposit", "", "", "", ""], "amount": [0.0, 30.0, 0.0, 0.0, 0.0, 0.0]}
+    if why == "twice":
+        paid["net_flow"] = [0.0, 30.0, 0.0, 0.0, 0.0, 0.0]
+    if why == "unread":
+        paid = {"what": ["", "deposit", "", "", "", ""]}
+    worth = [100.0, 150.0, 150.0, 153.0, 156.0, 165.0]
+    columns = _table(DAYS[:6], account_value=worth, **paid)
+    own = own_days(columns, (), SESSIONS, asked="mine.csv", since=DAYS[2].item())
+    assert "flows" not in own.read and own.worth[-1] == pytest.approx(1.10)
+    assert (own.sessions[0], own.read["first"]) == (DAYS[2], str(DAYS[2]))
+    assert own.read["rows"] == 4
+    if why in {"twice", "unread"}:
+        with pytest.raises(NotHeld, match=rf"table\.flows_{why}"):
+            own_days(columns, (), SESSIONS, asked="mine.csv")
+        return
+    whole = own_days(columns, (), SESSIONS, asked="mine.csv").read["flows"]
+    assert why == "hour" or whole["doubt"]["why"] == why.upper()

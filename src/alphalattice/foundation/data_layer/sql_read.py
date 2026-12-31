@@ -44,8 +44,10 @@ from alphalattice.foundation.data_layer import (
 from alphalattice.foundation.data_layer.member_days import (
     FILED,
     MemberAsked,
+    changes_line,
     line_of,
     member_asked,
+    worth_line,
 )
 from alphalattice.foundation.data_layer.root import sql_path
 from alphalattice.foundation.data_layer.world_tables import (
@@ -120,6 +122,8 @@ _SEALED_VALUE_DAYS: Final = dict.fromkeys(
 _WITHOUT_SEALED_VALUES: Final = frozenset(
     {"company", "member", "agent_daily", "node_io", "search_size", "search_size_by_selection"}
 )
+_STANDING: Final = ("list", "symbol", "since", "until", "name")
+"""The columns of `member` that need no past day."""
 _FILED_PRECISION: Final = 28
 _FILED_DECIMALS: Final = 8
 _AS_TRADED: Final = (
@@ -150,7 +154,7 @@ def filings_asked(statement: str) -> bool:
             asked = _member_asked(tree, _on_the_surface(tree))
         except (duckdb.Error, DataError):
             return False
-    return asked is not None and asked.index == FILED and asked.left_since is None
+    return asked is not None and (asked.index == FILED or (asked.standing and not asked.index))
 
 
 def _member_asked(tree: dict[str, Any], named: Iterable[str]) -> MemberAsked | None:
@@ -161,13 +165,18 @@ def _member_asked(tree: dict[str, Any], named: Iterable[str]) -> MemberAsked | N
 
 
 @contextmanager
-def _member_scope(con: Any, asked: MemberAsked | None) -> Iterator[list[str] | None]:
+def _member_scope(
+    con: Any, asked: MemberAsked | None, waits: str | None = None
+) -> Iterator[list[str] | None]:
     """Lay the rows of the days asked over the `member` view for this statement alone, and give
-    what is said of them; None where the statement reads the store's own roster."""
+    what is said of them; None where the statement reads the store's own roster beside others."""
     if asked is None:
         yield None
         return
-    if asked.index == FILED and asked.left_since is None:
+    if asked.standing:
+        notes, laid = _what_stands(con, asked)
+        notes = [*([waits] if waits else ()), *notes]
+    elif asked.index == FILED and asked.left_since is None:
         rows, notes = past_members.filed_members(con, asked)
         notes = [*notes, *([_AS_TRADED] if rows and asked.by_share else ())]
         laid = _pyarrow().Table.from_pylist(rows, schema=_member_schema())
@@ -202,6 +211,43 @@ def _member_schema() -> Any:
     return pa.schema([(one, kinds.get(one, pa.string())) for one in columns])
 
 
+def _what_stands(con: Any, asked: MemberAsked) -> tuple[list[str], Any]:
+    """What the view holds for whoever looks at it: the lists this store has watched and, where the
+    filed one is not among them, each stay in the fund's reports; and what stands by the day."""
+    pa = _pyarrow()
+    days, stays = past_members.filed_stays(con)
+    here, since, own = _has_market(con), None, False
+    if here:
+        (since, own) = storage.first(
+            con.execute("SELECT min(since), bool_or(list = ?) FROM member", [FILED])
+        )
+    if not here and not days:
+        raise DataError(NO_MARKET, code="experience.no_market")
+    schema = pa.schema([one for one in _member_schema() if one.name in _STANDING])
+    rows = pa.Table.from_pylist([] if own else stays, schema=schema)
+    if here:
+        watched = con.execute(
+            "SELECT m.list, m.symbol, m.since, m.until, c.name FROM member m"
+            " LEFT JOIN company c ON c.symbol = m.symbol"
+        ).to_arrow_table()
+        rows = pa.concat_tables([watched.cast(schema), rows])
+    notes = [f"The first observed list here is from {since}."] if since is not None else []
+    if not days or asked.index not in {"", FILED}:
+        return notes or ["This store holds no observed roster."], rows
+    stands = (
+        f"The Nasdaq-100 of past days stands here by {len(days)} reports of a fund, from {days[0]}"
+        f" to {days[-1]}."
+    )
+    if own:
+        return [*notes, f"{stands} Name the day, or several with day IN."], rows
+    return [
+        *notes,
+        f"{stands} Its rows are stays: since is the first report that has the company, until the"
+        f" first that has it no more. `{line_of(FILED, days)}` writes the list on each of these"
+        " days to a file.",
+    ], rows
+
+
 def _roster_of(con: Any, asked: MemberAsked) -> tuple[list[str], Any]:
     """A list a store has watched, on days since its first one, or who left it since a day."""
     index, wanted = asked.index, asked.days or (asked.left_since or date.min,)
@@ -217,7 +263,9 @@ def _roster_of(con: Any, asked: MemberAsked) -> tuple[list[str], Any]:
             if since is not None
             else "This store holds no roster for it."
         )
-        raise past_members.not_held(f"{name} history from {wanted[0]} is not held. {known}")
+        days = past_members.filed_stays(con)[0] if index == FILED else []
+        way = f" A fund's reports tell it: `{changes_line(wanted[0], days[-1])}`" if days else ""
+        raise past_members.not_held(f"{name} history from {wanted[0]} is not held. {known}{way}")
     notes = [f"{name} is held from {since}; this answer uses observations in this store."]
     if asked.left_since is not None:
         return notes, None
@@ -328,7 +376,7 @@ def answer(
 
     named, tree, membership = _admitted(con, statement)
     try:
-        with _member_scope(con, membership) as member_notes:
+        with _member_scope(con, membership, waits) as member_notes:
             if count_all:
                 return _capped(
                     con, statement, root, named, tree, rows, file, waits, preview, member_notes
@@ -593,6 +641,10 @@ def take_with_tree(
             " statement to `alphalattice data ask`",
             code="data_take.history_view",
         )
+    if membership is not None and membership.standing and not past_lists:
+        membership = None  # a table begins from what this store has watched
+        if not _has_market(con):
+            raise DataError(NO_MARKET, code="experience.no_market")
     if membership is not None and membership.left_since is None and not past_lists:
         days = membership.days or membership.span or ()
         line = line_of(membership.index, days, known=membership.basis == "known")
@@ -603,7 +655,7 @@ def take_with_tree(
     form, read = _FORMS[parquet]
     path = sql_path(file)
     try:
-        with _member_scope(con, membership) as member_notes, storage.transaction(con):
+        with _member_scope(con, membership, waits) as member_notes, storage.transaction(con):
             con.execute(f"CREATE OR REPLACE TEMP VIEW taken AS {statement}").complete()
             table = con.sql("FROM taken")
             kinds = [*zip(table.columns, map(str, table.types), strict=True)]
@@ -1042,6 +1094,12 @@ def _not_here(con: Any, tree: dict[str, Any], named: Iterable[str]) -> list[str]
     said = [*factors, *said]
     if not (left := [one for one in asked if one not in held]):
         return said
+    if filed := past_members.filed_days(con, left):
+        days = sorted({day for one in filed.values() for day in one})
+        said.append(
+            f"{', '.join(filed)} stood in the Nasdaq-100 reports of a fund:"
+            f" `{worth_line(filed, days)}` tells what a share was worth on each of those days."
+        )
     none = f"No company here has the symbol {', '.join(left)}, so this answer holds nothing of it"
     if not all(re.fullmatch(r"[\w.-]+", one) for one in left):
         return [*said, f"{none}."]  # a word no exchange writes is no company to fetch

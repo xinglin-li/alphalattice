@@ -1172,6 +1172,7 @@ class _Heard:
         "observed",
         "held-same",
         "held-other",
+        "held-unknown",
         "occupied-other",
         "extension-path",
     ],
@@ -1185,7 +1186,7 @@ def test_a_detached_launch_hears_its_host_on_the_ready_pipe(
     # A served start also relays its Host's line saying it observes its memory budget, and why.
     from alphalattice.control.product_host import serving as web_launcher
 
-    if end in {"held-same", "held-other", "occupied-other"}:
+    if end in {"held-same", "held-other", "held-unknown", "occupied-other"}:
         _assert_held_root_reply(tmp_path, monkeypatch, capsys, end)
         return
 
@@ -1302,6 +1303,8 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
 
     def contact(workspace, _seconds, *, mode=None):
         assert mode == ("held" if end.startswith("held") else None)
+        if end == "held-unknown":
+            return web_launcher.HostContact("ABSENT")
         return web_launcher.HostContact(
             "SERVING" if workspace == serving else "OCCUPIED",
             {"workspace": str(serving), "url": address},
@@ -1324,6 +1327,11 @@ def _assert_held_root_reply(tmp_path, monkeypatch, capsys, end):
         else web_launcher.HostStartOutcome.REFUSED
     )
     answer = json.loads(capsys.readouterr().out)
+    if end == "held-unknown":  # it may be this project's own, still starting: never one to close
+        assert answer["next_action"].startswith("SEND_THE_SAME_REQUEST_AGAIN")
+        assert answer["detail"].startswith("Send the same request once more")
+        assert "stop" not in json.dumps(answer) and "close" not in json.dumps(answer)
+        return
     # the printed answer names no bare address; this workspace's reuse names its fresh-link command
     assert "://" not in json.dumps(answer)
     assert Path(answer["workspace"]).resolve() == serving.resolve()

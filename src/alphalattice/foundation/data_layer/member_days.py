@@ -50,6 +50,8 @@ class MemberAsked:
     basis: str = _OBSERVED
     by_share: bool = False
     """Whether it reads what the fund's holding was worth by the share."""
+    standing: bool = False
+    """Whether it reads the view by itself with no past day, as whoever looks at what it holds."""
 
 
 def member_asked(
@@ -63,10 +65,12 @@ def member_asked(
     reads = [one for one in nodes if one["type"] == "SELECT_NODE" and _reads_member(one)]
     dated = [_is_dated(one, held) for one in reads]
     if not any(dated):
+        if len(reads) == 1 and views == {"member"}:
+            index = _pinned(reads[0]).get("index") or ""
+            return _left_since(reads[0]) or MemberAsked(index, standing=True)
         if named_in := [one for one in reads if "name" in _columns(one, held)]:
             raise _without_names(named_in[0])
-        since = _left_since(reads[0]) if len(reads) == 1 and views == {"member"} else None
-        return since
+        return None
     asked = {_asked(one) for one in reads}
     if views != {"member"} or not all(dated) or None in asked:
         raise _refused(nodes, reads, beside=views != {"member"})
@@ -86,6 +90,25 @@ _LISTS: Final = frozenset(one.value for one in UniverseIndex)
 def _offered(index: str | None) -> str:
     """The list a line offered to be run names: one that is registered, never a statement's text."""
     return index if index in _LISTS else FILED
+
+
+def changes_line(first: date, last: date) -> str:
+    """The question that tells who joined or left the filed list between two days."""
+    return (
+        'alphalattice data ask "SELECT day, symbol, name, change FROM member'
+        f" WHERE list = '{FILED}' AND day BETWEEN '{first}' AND '{last}' ORDER BY day, symbol\""
+    )
+
+
+def worth_line(symbols: Iterable[str], days: Iterable[date]) -> str:
+    """The question that tells what a share of each of these filed symbols was worth by the day."""
+    names = ", ".join(f"'{one}'" for one in symbols)
+    said = ", ".join(f"'{day}'" for day in days)
+    return (
+        'alphalattice data ask "SELECT day, symbol, filed_usd_per_share FROM member'
+        f" WHERE list = '{FILED}' AND symbol IN ({names}) AND day IN ({said})"
+        ' ORDER BY symbol, day"'
+    )
 
 
 def line_of(index: str | None, days: Iterable[date], *, known: bool = False) -> str:
@@ -126,16 +149,13 @@ def _refused(
         spoken = {*_quarter_ends(min(spoken), max(spoken))} or spoken
     said = [_text(one) for one in nodes]  # also what a join's own condition compares with
     index = next((text for text in said if text in _LISTS), None)
-    known = _KNOWN in said
-    if (known and _OBSERVED in said) or (
-        not known and any(_pinned(one)["basis"] is None for one in reads)
-    ):
+    if (basis := _basis_of(nodes, reads)) is None:
         return DataError(
             "a past day's list is as filed of the day or as it was known by its close, and this"
             " statement leaves open which. Ask for one: basis = 'observed' or basis = 'known'",
             code="experience.sql_refused",
         )
-    line = line_of(index, sorted(spoken or _AN_EXAMPLE)[:_LINE_DAYS], known=known)
+    line = line_of(index, sorted(spoken or _AN_EXAMPLE)[:_LINE_DAYS], known=basis == _KNOWN)
     why = (
         "a past day's list is read alone: its symbols are that day's, and prices stand under"
         " today's"
@@ -147,6 +167,39 @@ def _refused(
         " `change`, tells who joined or left",
         code="experience.sql_refused",
     )
+
+
+def _basis_of(nodes: Sequence[Mapping[str, Any]], reads: Sequence[Mapping[str, Any]]) -> str | None:
+    """The one basis that every past list of a statement holds to, said or left to the usual one;
+    None where they differ, or where anything but that it equals one of them is said of it."""
+    bases, equal, shown = set(), 0, 0
+    for select in reads:
+        said = {
+            _text(sides[1 - at])
+            for condition in (select["where_clause"], *_join_conditions(select["from_table"]))
+            for one in _conjuncts(condition)
+            if one["type"] == "COMPARE_EQUAL"
+            for sides in [_sides(one)]
+            for at in (0, 1)
+            if _column(sides[at]) == "basis"
+        }
+        equal += len(said)
+        bases |= said or {_OBSERVED}
+        parts = [select[key] for key in ("select_list", "group_expressions", "modifiers")]
+        shown += sum(_column(one) == "basis" for one in _own(parts))
+    spoken = sum(_column(one) == "basis" for one in nodes)
+    if spoken != equal + shown or len(bases) != 1:
+        return None
+    (basis,) = bases
+    return basis if basis in {_OBSERVED, _KNOWN} else None
+
+
+def _join_conditions(source: Any) -> Iterator[Mapping[str, Any]]:
+    if isinstance(source, Mapping) and source.get("type") == "JOIN":
+        if source.get("condition") is not None:
+            yield source["condition"]
+        yield from _join_conditions(source.get("left"))
+        yield from _join_conditions(source.get("right"))
 
 
 def _tables(source: Any) -> Iterator[Mapping[str, Any]]:
@@ -330,4 +383,12 @@ def _quarter_ends(first: date, last: date) -> Iterator[date]:
                 yield day
 
 
-__all__ = ["FILED", "FILING_COLUMNS", "MemberAsked", "line_of", "member_asked"]
+__all__ = [
+    "FILED",
+    "FILING_COLUMNS",
+    "MemberAsked",
+    "changes_line",
+    "line_of",
+    "member_asked",
+    "worth_line",
+]

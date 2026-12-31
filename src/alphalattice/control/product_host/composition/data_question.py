@@ -57,7 +57,6 @@ from alphalattice.evidence.alternative_evidence.storage.company_figures import s
 from alphalattice.foundation.data_layer import history
 from alphalattice.foundation.data_layer.calls import record_price_read
 from alphalattice.foundation.data_layer.factor_view import Factors
-from alphalattice.foundation.data_layer.member_days import FILED
 from alphalattice.foundation.data_layer.sql_read import (
     as_meant,
     columns_listed,
@@ -386,7 +385,7 @@ def holdout_query_notice(
 def lay_filings(statement: str, caller: OperationCaller) -> None:
     """Lay the filings a statement asks a past day's list of, once; a script and a caller that
     only reads lay nothing."""
-    if FILED in statement and not (runs.asks() or reads_only(caller)):
+    if "member" in statement.lower() and not (runs.asks() or reads_only(caller)):
         admit_shipped_membership(partial(filings_asked, statement))
 
 

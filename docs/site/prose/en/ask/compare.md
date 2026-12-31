@@ -53,9 +53,12 @@ You can compare two to five at once. The more you compare, the larger a lead eac
 Here is my broker's statement, statement.csv. Did I beat the market?
 ```
 
-Since 0.3.5, a CSV or Parquet file can stand where a name does. It needs a column of dates and one of what the account was worth. Your agent asks for `statement.csv` beside `SPY`.
+Since 0.3.4, a CSV or Parquet file can stand where a name does. It needs a column of dates and one of what the account was worth. Your agent asks for `statement.csv` beside `SPY`.
 
 - **Money paid in and out is left aside**, so a deposit is no gain. It is read from its own column, or from lines such as `deposit` with an amount. The answer says how much came and went, on how many days, and what the account gained in money.
+- **The file does not say when in a day, or a month, a payment came.** So the return is worked twice: as if each payment came before its row's move, and as if after it. You get both. What the account did in between is not in the file. A verdict is given only where the account is valued every trading day and both returns lead to the same one.
+- **No exchange rate is guessed.** Where a payment is in another currency than the account, or the account in another currency than the fund beside it, you get the figures and no verdict.
+- **Two tellings of the payments are held against each other.** Where a column and the lines do not come to the same, the answer names the days and gives no verdict.
 - **A payment that cannot be placed is refused**, with its day: one the account's worth does not bear out, or one on a day with no worth given.
 - **What the file is silent of is said**: holdings, fees and dividends. A fee billed from elsewhere is not in the figures.
 

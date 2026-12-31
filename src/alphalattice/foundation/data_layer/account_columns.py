@@ -50,11 +50,16 @@ _PAID_IN: Final = _DEPOSITED | frozenset(
     {"contribution", "contributions", "flow", "flows", "inflow", "inflows", "cashflow", "cashflows"}
 )
 _TAKEN_OUT: Final = _WITHDRAWN | {"outflow", "outflows"}
-_OF_MONEY: Final = frozenset(
-    {"net", "cash", "external", "capital", "money", "amount", "total", "account", "value"}
-    | {"usd", "eur", "gbp", "jpy", "chf", "cad", "aud", "cny", "cnh", "rmb", "hkd", "twd", "sgd"}
-    | {"krw", "inr"}
+_CURRENCIES: Final = frozenset(
+    {"usd", "eur", "gbp", "jpy", "chf", "cad", "aud", "cny", "cnh", "rmb", "hkd", "twd", "sgd"}
+    | {"krw", "inr", "mxn", "brl", "nzd", "sek", "nok", "dkk", "pln", "czk", "huf", "ils", "zar"}
+    | {"rub", "thb", "idr", "myr", "php", "vnd", "aed", "sar", "clp", "cop", "ars", "egp", "pkr"}
 )
+"""The currencies a column's name can say; one that is a word of its own, as `try`, is left out."""
+_CURRENCIES_CHINESE: Final = {"人民币": "CNY", "美元": "USD", "港元": "HKD", "欧元": "EUR"}
+_OF_MONEY: Final = _CURRENCIES | {
+    *("net", "cash", "external", "capital", "money", "amount", "total", "account", "value")
+}
 """The words of a column of money paid into an account or taken out, and all that may stand beside
 them: `cash_flow_usd` is one, `order_flow` names a strategy and `bank_deposits_growth` a signal."""
 _BY_TIME: Final = frozenset({"daily", "weekly", "monthly", "yearly"})
@@ -109,6 +114,15 @@ def is_named_a_return(head: str) -> bool:
     """Whether a column's name says that it holds returns, and no running total of them."""
     said = words_of(head)
     return bool(said & RETURNS - {"pnl"}) and not said & {"cum", "cumulative", "total", "acc"}
+
+
+def currency_of(said: str) -> str | None:
+    """The one currency that a column's name or a statement's line gives, `USD`; None where it
+    gives none, or several."""
+    codes = {word.upper() for word in words_of(said) & _CURRENCIES}
+    codes |= {code for word, code in _CURRENCIES_CHINESE.items() if word in said}
+    codes = {"CNY" if code == "RMB" else code for code in codes}
+    return next(iter(codes)) if len(codes) == 1 else None
 
 
 def flows(heads: Sequence[str]) -> dict[str, int]:
@@ -312,6 +326,7 @@ __all__ = [
     "Accounts",
     "Why",
     "accounts",
+    "currency_of",
     "flows",
     "is_named_a_return",
     "named_account",

@@ -17,7 +17,7 @@ from itertools import pairwise
 from typing import Any, Final
 
 from alphalattice.capabilities.data.errors import DataError
-from alphalattice.foundation.data_layer.member_days import MemberAsked
+from alphalattice.foundation.data_layer.member_days import FILED, MemberAsked
 from alphalattice.foundation.data_layer.root import schema_text, statements
 from alphalattice.kernel import storage
 
@@ -32,9 +32,8 @@ _DAYS_SAID: Final = 12
 """How many days a note names, so that an answer never drops it for its length."""
 
 
-def filed_members(con: Any, asked: MemberAsked) -> tuple[list[dict[str, Any]], list[str]]:
-    """The rows and the notes of the filed list: as observed around each day asked, as published
-    by its close, or what changed over a span. Each filing is read once, whatever the days."""
+def _filings(con: Any) -> list[dict[str, Any]]:
+    """The filings of the shared source as they are laid here, the earliest first."""
     (records,) = storage.first(
         con.execute(
             "SELECT list(spec ORDER BY version) FROM log.definition"
@@ -42,7 +41,41 @@ def filed_members(con: Any, asked: MemberAsked) -> tuple[list[dict[str, Any]], l
             [SHARED_NASDAQ_FILINGS],
         )
     )
-    filings = [json.loads(raw) for raw in records or ()]
+    return sorted(map(json.loads, records or ()), key=lambda spec: str(spec["report_day"]))
+
+
+def filed_stays(con: Any) -> tuple[list[date], list[dict[str, Any]]]:
+    """The days of the filed reports, and one row for each stay of a company in them: from the
+    first report that has it to the first that has it no more."""
+    filings = _filings(con)
+    days = [date.fromisoformat(spec["report_day"]) for spec in filings]
+    ended: list[dict[str, Any]] = []
+    open_stays: dict[str, dict[str, Any]] = {}
+    for day, spec in zip(days, filings, strict=True):
+        held = _positions(spec)
+        for key in open_stays.keys() - held.keys():
+            ended.append(open_stays.pop(key) | {"until": day})
+        for key, source in held.items():
+            since = open_stays[key]["since"] if key in open_stays else day
+            named = {"symbol": _filed_symbol(source), "name": source["issuer"]}
+            open_stays[key] = {"list": FILED, "since": since, "until": None, **named}
+    return days, [*ended, *open_stays.values()]
+
+
+def filed_days(con: Any, symbols: Collection[str]) -> dict[str, list[date]]:
+    """The report days on which each of these symbols was filed as in the list."""
+    found: dict[str, list[date]] = {}
+    for spec in _filings(con):
+        for source in _held(spec):
+            if (symbol := _filed_symbol(source)) in symbols:
+                found.setdefault(symbol, []).append(date.fromisoformat(spec["report_day"]))
+    return found
+
+
+def filed_members(con: Any, asked: MemberAsked) -> tuple[list[dict[str, Any]], list[str]]:
+    """The rows and the notes of the filed list: as observed around each day asked, as published
+    by its close, or what changed over a span. Each filing is read once, whatever the days."""
+    filings = _filings(con)
     schedules = {date.fromisoformat(spec["report_day"]): spec for spec in filings}
     if not schedules:
         raise not_held(
@@ -202,6 +235,10 @@ def _schedule(spec: dict[str, Any]) -> str:
     )
 
 
+def _filed_symbol(source: dict[str, str]) -> str:
+    return source.get("as_filed_ticker") or source["ticker"]
+
+
 def _held(spec: dict[str, Any]) -> Iterable[dict[str, str]]:
     return _positions(spec).values()
 
@@ -228,7 +265,7 @@ def _member_row(
     value = Decimal(raw_value) if (raw_value := source.get("filed_value_usd")) else None
     return {
         "list": "NASDAQ100",
-        "symbol": source.get("as_filed_ticker") or source["ticker"],
+        "symbol": _filed_symbol(source),
         "name": source["issuer"],
         "since": since,
         "until": until,
